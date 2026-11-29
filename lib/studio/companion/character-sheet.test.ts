@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { StudioJobError } from "../worker/handlers";
-import { createCharacterSheetHandler } from "./character-sheet";
+import { createCharacterSheetHandler, type CharacterSheetDeps } from "./character-sheet";
 import type { FrameDrawer } from "./codex-image";
 
 const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(30_000)]);
@@ -12,7 +12,7 @@ const job = (over: Record<string, unknown> = {}) => ({ id: "11111111-1111-4111-8
   sheet: "turnaround", profile: { aspects: [{ key: "hair", value: "short dark", locked: true }, { key: "clothing", value: "navy sweater", locked: false }] },
   photos: [{ name: "photo-1.jpg", url: "https://r2.example/p1" }, { name: "photo-2.png", url: "https://r2.example/p2" }], uploads: [{ name: "sheet-1.png", url: "https://r2.example/up?sig=1" }], ...over } });
 const ctx = () => ({ signal: new AbortController().signal, workerId: "mac" });
-function setup(over: { transcribe?: (file: string) => Promise<Array<{ start: number; end: number; text: string }> | null>; draw?: FrameDrawer; enabled?: boolean; ready?: boolean; put?: number; photoStatus?: number } = {}) {
+function setup(over: { transcribe?: (file: string) => Promise<Array<{ start: number; end: number; text: string }> | null>; draw?: FrameDrawer; enabled?: boolean; ready?: boolean; progress?: CharacterSheetDeps["progress"]; put?: number; photoStatus?: number } = {}) {
   const puts: Array<{ url: string; type: string | null; size: number }> = [], gets: string[] = [], drawn: Parameters<FrameDrawer>[0][] = [];
   const fetcher = (async (input: URL | string, init?: RequestInit) => {
     const url = String(input);
@@ -20,7 +20,7 @@ function setup(over: { transcribe?: (file: string) => Promise<Array<{ start: num
     gets.push(url); return new Response(new Uint8Array([1, 2, 3, 4]), { status: over.photoStatus ?? 200 });
   }) as typeof fetch;
   const draw: FrameDrawer = over.draw ?? (async r => { drawn.push(r); await writeFile(r.out, png); return true; });
-  const handler = createCharacterSheetHandler({ enabled: () => over.enabled ?? true, ready: () => over.ready ?? true, draw, fetcher, workRoot: tmpdir(), transcribe: over.transcribe });
+  const handler = createCharacterSheetHandler({ enabled: () => over.enabled ?? true, ready: () => over.ready ?? true, draw, fetcher, workRoot: tmpdir(), progress: over.progress, transcribe: over.transcribe });
   return { handler, puts, gets, drawn };
 }
 
@@ -81,8 +81,15 @@ test("a storyboard draws one picture per beat from the right references, uploads
   assert.deepEqual(ok.puts.map(p => p.url), ["https://r2.example/up1", "https://r2.example/up2", "https://r2.example/up3"]);
   // beat 2 fails: the others still land
   let n = 0;
-  const partial = setup({ draw: async r => { n++; if (n === 2) return false; await writeFile(r.out, png); return true; } });
-  assert.deepEqual(await partial.handler(job(payload) as never, ctx()), { sheet: "storyboard", files: ["frame-1.png", "frame-3.png"] });
+  const updates: string[] = [];
+  const partial = setup({ progress: async (lease, event) => {
+    assert.equal(lease.workerId, "mac");
+    assert.equal(lease.leaseToken, "fixture-lease");
+    updates.push(`${event.beat}:${event.phase}`);
+    if (event.phase === "failed") throw new Error("offline preview updates");
+  }, draw: async r => { n++; if (n === 2) return false; await writeFile(r.out, png); return true; } });
+  assert.deepEqual(await partial.handler({ ...job(payload), lease_token: "fixture-lease" } as never, ctx()), { sheet: "storyboard", files: ["frame-1.png", "frame-3.png"] });
+  assert.deepEqual(updates, ["1:drawing", "1:ready", "2:drawing", "2:failed", "3:drawing", "3:ready"]);
   // nothing drawn is a failure the creator can retry; a beat with no upload link is skipped; a bad sheet name is refused
   const none = await setup({ draw: async () => false }).handler(job(payload) as never, ctx()).catch(e => e) as StudioJobError;
   assert.equal(none.code, "storyboard_failed");

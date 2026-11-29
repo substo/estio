@@ -1,6 +1,6 @@
 #!/usr/bin/env tsx
 import { createCodexFrameDrawer } from "../lib/studio/companion/codex-image";
-import { createCharacterSheetHandler } from "../lib/studio/companion/character-sheet";
+import { createCharacterSheetHandler, storyboardProgressWriter } from "../lib/studio/companion/character-sheet";
 import { createLocalSoundMaker } from "../lib/studio/companion/local-sound";
 import { catalogModel } from "../lib/studio/local-models";
 import { createSubscriptionTextRunHandler } from "../lib/studio/companion/text-run";
@@ -46,7 +46,7 @@ import { detectModel, hubDirectory, ModelManager, modelVenv } from "../lib/studi
 import { createPlaywrightYoutubeBrowser, createYoutubeSearchHandler, findChrome, openYoutubeLogin, youtubeBrowserProfile } from "../lib/studio/companion/youtube-search";
 import { CompanionMetrics, featureForStudioJob } from "../lib/studio/companion/metrics";
 
-const version = "studio-companion-19";
+const version = "studio-companion-20";
 const rediscoverMs = 10 * 60_000;
 const usage = "Usage: npm run start:studio-companion -- pair --origin <https origin> [--name 'My Mac'] | start [--once] | readiness | youtube-login\nRun in the background: bash scripts/studio-companion-launchagent.sh install";
 const messages: Record<string, string> = {
@@ -212,7 +212,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     const openEditor = createOpenEditorHandler(loopDeps);
     const voicePreview = createVoicePreviewHandler({ enabled: () => gate().processing, ready: async speaker => speaker.startsWith("clone-") ? localCloneReady() : localTtsReady(), reference: (ref, signal) => ensureVoiceReference(ref, { signal, transcribe: transcribeReference }),
       synth: (speaker, text, signal, reference) => reference ? synthesizeLocalClone({ text, refAudio: reference.audio, refText: reference.text, signal }) : synthesizeLocal({ text, voice: speaker, signal }) });
-    const characterSheet = createCharacterSheetHandler({ enabled: () => gate().processing, ready: sheetReady, draw: createCodexFrameDrawer(), transcribe: createFootageTranscriber({ tools: async () => { videoTools = await discoverVideoTools(); return videoTools; }, scriptsDir: fileURLToPath(new URL("./studio-video", import.meta.url)) }) });
+    const characterSheet = createCharacterSheetHandler({ progress: storyboardProgressWriter(credentials), enabled: () => gate().processing, ready: sheetReady, draw: createCodexFrameDrawer(), transcribe: createFootageTranscriber({ tools: async () => { videoTools = await discoverVideoTools(); return videoTools; }, scriptsDir: fileURLToPath(new URL("./studio-video", import.meta.url)) }) });
     const rawHandlers: Record<string, StudioJobHandler> = { "studio.source_details": withShutdown(sourceDetails), "studio.character_sheet": withShutdown(characterSheet), "studio.voice_preview": withShutdown(voicePreview), "studio.video_assemble": withShutdown(videoAssemble), "studio.video_edit": withShutdown(videoEdit), "studio.open_editor": withShutdown(openEditor), "studio.video_transcribe": withShutdown(video), "studio.youtube_search": withShutdown(youtubeSearch), "studio.text_run": withShutdown(textRun), "studio.library_summary": summary, "studio.onboarding_research": withShutdown(research), "studio.diagnostic": withShutdown(diagnostic) };
     const handlers = Object.fromEntries(Object.entries(rawHandlers).map(([kind, handler]) => [kind, metrics.wrap(featureForStudioJob, handler)]));
     const report = { instanceId, handlers: Object.keys(handlers) };

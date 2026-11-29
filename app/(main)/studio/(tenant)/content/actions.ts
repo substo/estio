@@ -1,6 +1,8 @@
 "use server";
 
 import { requestUploadTranscript } from "@/lib/studio/upload-transcripts";
+import { changeStoryboardDirection } from "@/lib/studio/storyboard-edit";
+import { StudioDbError } from "@/lib/studio/db";
 import { requestStoryboard } from "@/lib/studio/storyboard";
 import { approveClipSuggestion } from "@/lib/studio/clip-suggestions-server";
 import { notFound, redirect } from "next/navigation";
@@ -119,15 +121,35 @@ export async function makeVideoAction(locationId: string, recordId: string, _pre
 }
 
 /** Ask the signed-in user's own Mac to draw one picture per beat of the saved script. Nothing is paid for: the Mac draws with the creator's ChatGPT login. */
-export async function drawStoryboardAction(locationId: string, recordId: string, portrait: boolean, only?: number[]): Promise<{ error?: string; notice?: string }> {
+export async function drawStoryboardAction(locationId: string, recordId: string, version: number, portrait: boolean, only?: number[]): Promise<{ error?: string; notice?: string }> {
   if (!await getStudioAccess(locationId)) notFound();
   try {
-    const result = await requestStoryboard(locationId, recordId, portrait, Array.isArray(only) ? only.filter(n => Number.isInteger(n) && n >= 1 && n <= 40) : undefined);
+    const result = await requestStoryboard(locationId, recordId, version, portrait, Array.isArray(only) ? only.filter(n => Number.isInteger(n) && n >= 1 && n <= 40) : undefined);
     revalidatePath(`/studio/content/${recordId}`);
     return { notice: result.reused ? "The storyboard is already being drawn." : "Sent to your Mac. The pictures appear here as they finish." };
   } catch (error) {
     if (error instanceof StudioCommandError) return { error: error.message };
     return { error: "Studio could not send this to your Mac. Try again." };
+  }
+}
+
+/** Save a visual direction through the same version fence as script edits. */
+export async function saveStoryboardDirectionAction(locationId: string, recordId: string, version: number, beat: number, text: string) {
+  try {
+    const current = await getStudioContentRecord(locationId, recordId);
+    if (!current || current.record.archived) return { error: "This storyboard is read-only." };
+    if (Number(current.record.version) !== version) return { conflict: true as const, error: "The script changed. Reopen the shot to review its latest direction." };
+    const shot = changeStoryboardDirection(current.record.payload, beat, text);
+    if (!shot) return { error: "This shot could not be matched safely. Review the script before editing it." };
+    const draft = { kind: "content" as const, title: current.record.title, payload: { script: shot.script, scriptBlocks: shot.doc } };
+    await saveStudioContentRecord(locationId, recordId, draft, version);
+    revalidatePath(`/studio/content/${recordId}`);
+    return { ok: true as const };
+  } catch (error) {
+    if ((error instanceof StudioDbError || error instanceof StudioRestError) && error.code === "40001") {
+      return { conflict: true as const, error: "The script changed. Reopen the shot to review its latest direction." };
+    }
+    return { error: "Could not save this shot. Try again." };
   }
 }
 

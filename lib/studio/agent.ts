@@ -12,6 +12,7 @@ import { AGENT_MAX_ROUNDS, AGENT_MESSAGE_LIMIT, AGENT_PROMPT, isAgentSnapshot, r
 import { runAgentTool } from "./agent-tools";
 import { SPEAKING_WPM, formatClock, lengthFit, parseDurationRequest, scriptStats, aimWords, type LengthFit } from "./script-length";
 import { agentRoundRequestId } from "./agent-request";
+import { isShotDirectionSpan, isShotDirectionText } from "./storyboard-edit";
 import { sameScriptNarration } from "./video-assembly/script";
 import { safeStudioSourceUrl } from "./library-policy";
 import { citationClipRange, type SourceClipReference } from "./script-source-quotes";
@@ -360,6 +361,9 @@ export async function applyAgentProposal(locationId: string, command: AgentApply
     if (!proposal.replaces || selection.stage !== proposal.stage) throw new StudioCommandError("That proposal does not replace your selection. Ask again.", 409);
     // The span is located by its saved offsets (so repeated phrases are unambiguous) and must still hold exactly the words that were selected.
     if (current.text.slice(selection.start, selection.end) !== selection.text) throw new StudioCommandError("The selected text changed. Select it again and ask for a fresh edit.", 409);
+    if (selection.stage === "Script" && isShotDirectionSpan(current.text, selection.start, selection.end) && !isShotDirectionText(proposal.text)) {
+      throw new StudioCommandError("A shot direction needs to be one line of visual description. Ask for a fresh shot proposal.");
+    }
     const lead = /^\s*/.exec(selection.text)![0], trail = /\s*$/.exec(selection.text)![0];
     text = current.text.slice(0, selection.start) + lead + proposal.text + trail + current.text.slice(selection.end);
     if (text.length > stageTextLimit(proposal.stage)) throw new StudioCommandError(`This edit would make the ${proposal.stage} longer than its limit. Ask for a tighter version.`);

@@ -227,3 +227,12 @@ test("video_meta carries the lease and a validated source meta, and refuses malf
   assert.throws(() => readDeviceCommand("video_meta", { ...lease, meta: "nope" }));
   assert.throws(() => readDeviceCommand("video_meta", { workerId: "mac:1", meta: { title: "T" } }));
 });
+
+test("storyboard telemetry is limited to one leased shot and bounded phase and timing", () => {
+  const lease = { jobId: requestId, workerId: "mac", leaseToken: requestId };
+  const shot = { ...lease, beat: 40, phase: "ready", elapsedMs: 42100 };
+  assert.deepEqual(readDeviceCommand("storyboard_progress", { ...shot, ignored: "unused" }), shot);
+  for (const invalid of [{ beat: 41 }, { phase: "export" }, { elapsedMs: -1 }, { elapsedMs: 3600001 }, { leaseToken: "" }]) {
+    assert.throws(() => readDeviceCommand("storyboard_progress", { ...shot, ...invalid }), /Invalid command/);
+  }
+});

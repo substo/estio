@@ -10,6 +10,7 @@ import { agentCitationClipHref, agentCitationHref, citedQuote, proposalAnchor, t
 import { AGENT_MESSAGE_LIMIT, type AgentSelection } from "@/lib/studio/agent-policy";
 import { IDEA_CARD_FORMAT, ideaComparisonPrompt, ideaLabel, readIdeaCard } from "@/lib/studio/idea-cards";
 import { CREATION_STAGES, stageDraft, type CreationRecord, type CreationStage } from "@/lib/studio/creation-policy";
+import { isShotDirectionSpan } from "@/lib/studio/storyboard-edit";
 import { sameScriptNarration } from "@/lib/studio/video-assembly/script";
 import { formatClock, parseDurationRequest, scriptStats, targetWords } from "@/lib/studio/script-length";
 import { studioTextConsent, type StudioTextProvider } from "@/lib/studio/text-provider";
@@ -36,10 +37,11 @@ const readRoute = (scope: string): StudioTextProvider | null => {
 };
 
 /** One conversation for a source or a blank draft. No fields to fill: say what you want, or tap a starter. */
-export function AgentChat({ locationId, source, initialTurns, provider, onProvider, newDraftHref, resume, scope, focus, scriptEditor, focusProposal }: {
+export function AgentChat({ locationId, source, initialTurns, provider, onProvider, newDraftHref, resume, scope, focus, scriptEditor, focusProposal, draftPrompt }: {
   locationId: string; source: AgentSource | null; initialTurns: AgentTurnView[]; provider: StudioTextProvider; onProvider: (value: StudioTextProvider) => void; newDraftHref?: string;
   resume?: AgentResume | null; scope: string;
   focusProposal?: ProposalFocus | null;
+  draftPrompt?: { message: string; nonce: number } | null;
   focus?: { selection: AgentSelection; label: string } | null;
   scriptEditor?: { startApply: () => boolean; endApply: () => void; onApplied: (record: CreationRecord, stage: CreationStage) => void; clearFocus: () => void; onSent: () => void; onPlanClip?: () => void };
 }) {
@@ -187,6 +189,21 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
     };
     return () => { prepareMessage.current = null; };
   }, [text, sending, running, prepareMessage]);
+  const handledPrompt = useRef<{ nonce: number; message: string } | null>(null);
+  useEffect(() => {
+    if (!draftPrompt || handledPrompt.current?.nonce === draftPrompt.nonce) return;
+    const previous = text === handledPrompt.current?.message ? "" : text.trim();
+    handledPrompt.current = draftPrompt;
+    const next = [previous, draftPrompt.message].filter(Boolean).join("\n\n");
+    if (next.length > AGENT_MESSAGE_LIMIT) {
+      setError("Make room in your message, then open the shot assistant again.");
+      return;
+    }
+    setText(next);
+    setError("");
+    setResearchOpen(false);
+    requestAnimationFrame(() => field.current?.focus());
+  }, [draftPrompt, text]);
   function prepareCreativeMessage(message: string) {
     if (!prepareMessage.current?.(message)) setError("Make room in your message before adding this suggestion.");
     else setError("");
@@ -274,13 +291,14 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
           {turn.id === last?.id ? <Button type="button" variant="outline" className="min-h-9 text-xs" disabled={sending} onClick={() => void send(turn.message, turn.selection)}>Send again</Button> : null}
         </div> : null}
         {turn.result ? <div className="mr-6 space-y-3 rounded-lg bg-muted p-3">
-          {(() => { const ui = parseA2ui(turn.result.reply); return <><p className="whitespace-pre-wrap break-words">{ui.text}</p>{turn.id === last?.id && ui.components.length ? <A2uiView components={ui.components} disabled={sending || running} onSend={message => void send(message)} /> : null}</>; })()}
+          {(() => { const ui = parseA2ui(turn.result.reply); return <><p className="whitespace-pre-wrap break-words">{ui.text}</p>{turn.id === last?.id && ui.components.length ? <A2uiView components={ui.components} disabled={sending || Boolean(running)} onSend={message => void send(message)} /> : null}</>; })()}
           {turn.result.proposals.map((proposal, index) => {
             const savedText = record ? stageDraft(record.state, proposal.stage).text : "";
             const inDraft = savedText === proposal.text && Boolean(savedText);
             const replaces = proposal.stage === "Script" && savedText.trim().length > 0 && !inDraft && !proposal.replaces;
             const sel = turn.selection;
             const patchable = Boolean(proposal.replaces && sel && savedText.slice(sel.start, sel.end) === sel.text);
+            const shotDirection = patchable && sel?.stage === "Script" && isShotDirectionSpan(savedText, sel.start, sel.end);
             const composed = patchable && sel ? savedText.slice(0, sel.start) + /^\s*/.exec(sel.text)![0] + proposal.text + /\s*$/.exec(sel.text)![0] + savedText.slice(sel.end) : null;
             const after = composed ? scriptStats(composed) : null;
             const anchor = proposalAnchor({ turnId: turn.id, index });
@@ -325,7 +343,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
               {proposal.replaces ? <p className="text-xs text-muted-foreground" data-patch-note>{patchable && after ? <>Only the selected words change; the rest stays exactly as saved. {proposal.stage === "Script" ? <>After applying, the whole script is about {formatClock(after.seconds)} spoken ({after.spokenWords} words).</> : null} <strong>{scriptEditor ? "Undo last script change" : "Undo last change"}</strong> restores it.</> : "The selected words changed since this edit was written, so it can't be applied. Select them again."}</p> : null}
               {replaces ? <p className="text-xs text-muted-foreground">This replaces your saved {proposal.stage}. {scriptEditor ? <><strong>Undo last script change</strong> restores it.</> : <><strong>Undo last change</strong> in the Draft panel restores it.</>}</p> : null}
               <div className="flex flex-wrap gap-2">
-                {scriptEditor && proposal.stage !== "Script" && proposal.stage !== "Shoot plan" && !isIdea ? <Button asChild variant="outline" className="min-h-10"><Link href={`/studio/content/create?draft=${recordId}`}>Review in guided draft</Link></Button> : <Button type="button" className="min-h-10" disabled={inDraft || Boolean(proposal.replaces && !patchable) || Boolean(applying)} onClick={() => use(turn, index)}>{inDraft ? "In your draft" : isIdea ? "Use this direction" : proposal.stage === "Shoot plan" ? "Save filming checklist" : proposal.replaces ? "Replace selected text" : replaces ? `Replace saved ${proposal.stage}` : `Use as ${proposal.stage}`}</Button>}
+                {scriptEditor && proposal.stage !== "Script" && proposal.stage !== "Shoot plan" && !isIdea ? <Button asChild variant="outline" className="min-h-10"><Link href={`/studio/content/create?draft=${recordId}`}>Review in guided draft</Link></Button> : <Button type="button" className="min-h-10" disabled={inDraft || Boolean(proposal.replaces && !patchable) || Boolean(applying)} onClick={() => use(turn, index)}>{inDraft ? "In your draft" : isIdea ? "Use this direction" : proposal.stage === "Shoot plan" ? "Save filming checklist" : proposal.replaces ? shotDirection ? "Use shot direction" : "Replace selected text" : replaces ? `Replace saved ${proposal.stage}` : `Use as ${proposal.stage}`}</Button>}
                 {isIdea && record ? <Button type="button" variant="outline" className="min-h-10" disabled={shortlisted || Boolean(applying)}
                   onClick={() => void changeDraft("/studio/content/create/api", { action: "shortlist", stage: "Concept", text: proposal.text }, `${anchor}-shortlist`, "Concept")}>{shortlisted ? "Shortlisted" : "Shortlist"}</Button> : null}
                 {isIdea && turn.result!.proposals.filter(item => item.stage === "Concept" && !item.replaces).length > 1 ?

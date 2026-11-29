@@ -7,7 +7,7 @@ import { agentSessionKey, type AgentSelection } from "@/lib/studio/agent-policy"
 import type { CreationRecord, CreationStage } from "@/lib/studio/creation-policy";
 import type { StudioTextProvider } from "@/lib/studio/text-provider";
 import { AgentChat } from "../agent-chat";
-import { AgentDraftProvider, WritingAudiencePanel, useAgentDraft } from "../agent-workspace";
+import { AgentDraftProvider, WritingAudiencePanel } from "../agent-workspace";
 
 export type WritingAgentData = { record: CreationRecord; turns: AgentTurnView[]; plan: string[]; target: number | null; scope: string };
 const desktopQuery = "(min-width: 1024px)";
@@ -18,17 +18,8 @@ function subscribeDesktop(change: () => void) {
 }
 const isDesktop = () => window.matchMedia(desktopQuery).matches;
 
-/** Keep one chat mounted through sheet close, tab changes and resize so an in-flight turn or typed message survives. */
-/** Sends one prepared message into the chat each time `nonce` changes (the Storyboard step's "Plan the shots"). Inside the provider, so it reaches the same send as the box. */
-function StarterBridge({ starter }: { starter?: { message: string; nonce: number } | null }) {
-  const { sendRef } = useAgentDraft();
-  const sent = useRef(0);
-  useEffect(() => { if (starter && starter.nonce !== sent.current) { sent.current = starter.nonce; requestAnimationFrame(() => sendRef.current?.(starter.message)); } }, [starter, sendRef]);
-  return null;
-}
-
-export function ScriptWritingAgent({ locationId, data, active, open, onOpenChange, focus, returnFocus, startApply, endApply, onApplied, clearFocus, onSent, starter }: {
-  starter?: { message: string; nonce: number } | null;
+export function ScriptWritingAgent({ locationId, data, active, open, onOpenChange, focus, returnFocus, startApply, endApply, onApplied, clearFocus, onSent, prompt }: {
+  prompt?: { message: string; nonce: number } | null;
   locationId: string;
   data: WritingAgentData;
   active: boolean;
@@ -76,10 +67,10 @@ export function ScriptWritingAgent({ locationId, data, active, open, onOpenChang
   }, [active, data.record.id, desktop, open, returnFocus]);
 
   useEffect(() => {
-    if (!active || !open || !focus) return;
+    if (!active || !open || (!focus && !prompt)) return;
     setShowAudience(false);
     if (desktop) requestAnimationFrame(() => panel.current?.querySelector<HTMLElement>("[data-assistant-field]:enabled")?.focus());
-  }, [active, desktop, open, focus]);
+  }, [active, desktop, open, focus, prompt]);
 
   function backToWriting(focusMessage: boolean) {
     setShowAudience(false);
@@ -106,10 +97,9 @@ export function ScriptWritingAgent({ locationId, data, active, open, onOpenChang
         </div>
       </header>
       <AgentDraftProvider recordId={data.record.id} sessionKey={sessionKey} initialRecord={data.record} initialPlan={data.plan} initialTarget={data.target}>
-        <StarterBridge starter={starter} />
         <div className={showAudience ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
           <AgentChat locationId={locationId} source={null} initialTurns={data.turns} provider={provider} onProvider={setProvider} scope={data.scope}
-            focus={focus} scriptEditor={{ startApply, endApply, onApplied, clearFocus, onSent, onPlanClip: () => onOpenChange(false) }} />
+            focus={focus} draftPrompt={prompt} scriptEditor={{ startApply, endApply, onApplied, clearFocus, onSent, onPlanClip: () => onOpenChange(false) }} />
         </div>
         <div id={`${titleId}-audience`} hidden={!showAudience} className="min-h-0 flex-1 overflow-y-auto">
           <WritingAudiencePanel startSave={startApply} endSave={endApply} onSaved={onSent} onPrepared={() => backToWriting(true)} />

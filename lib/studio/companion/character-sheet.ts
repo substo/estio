@@ -9,6 +9,8 @@ import { cleanProfile } from "../character-profile";
 import { sheetPrompt, type SheetKind } from "../images/character-sheet";
 import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
 import type { FrameDrawer } from "./codex-image";
+import { deviceCall } from "./http-queue";
+import type { DeviceCredentials } from "./config";
 import type { FootageSegment } from "./footage-transcript";
 
 const payload = z.object({
@@ -36,11 +38,18 @@ async function getBytes(url: string, fetcher: typeof fetch, signal: AbortSignal,
   return bytes;
 }
 
+type StoryboardProgress = { beat: number; phase: "drawing" | "ready" | "failed"; elapsedMs: number };
+type StoryboardLease = { jobId: string; workerId: string; leaseToken: string };
+export const storyboardProgressWriter = ({ origin, token }: DeviceCredentials) =>
+  (lease: StoryboardLease, progress: StoryboardProgress) =>
+    deviceCall(origin, token, "storyboard_progress", { ...lease, ...progress }, z.boolean(), { timeoutMs: 2000 });
+
 export interface CharacterSheetDeps {
   enabled: () => boolean;
   /** The Codex CLI is installed and signed in with ChatGPT on this Mac. */
   ready: () => boolean;
   draw: FrameDrawer;
+  progress?: (lease: StoryboardLease, progress: StoryboardProgress) => Promise<unknown>;
   /** Offline Parakeet on this Mac: timed lines for a local media file, or null when the tools are not set up. */
   transcribe?: (file: string, signal?: AbortSignal) => Promise<FootageSegment[] | null>;
   workRoot?: string;
@@ -61,7 +70,8 @@ export function createCharacterSheetHandler(deps: CharacterSheetDeps): StudioJob
     catch (error) { if (signal.aborted) throw error; return false; }
   };
   /** One picture per beat from the creator's photos (and character sheets, when there are some). A beat that fails costs only that picture; none drawn is a failure the creator can retry. */
-  const drawStoryboard = async (p: z.infer<typeof payload>, photos: string[], dir: string, signal: AbortSignal) => {
+  const drawStoryboard = async (p: z.infer<typeof payload>, photos: string[], dir: string, signal: AbortSignal, lease: StoryboardLease | null) => {
+    const report = (progress: StoryboardProgress) => lease ? deps.progress?.(lease, progress).catch(() => undefined) : undefined;
     const sheets: string[] = [];
     for (const sheet of p.characterSheets ?? []) {
       try { const file = join(dir, sheet.name); await writeFile(file, await getBytes(sheet.url, fetcher, signal, MAX_SHEET), { mode: 0o600 }); sheets.push(file); }
@@ -73,15 +83,21 @@ export function createCharacterSheetHandler(deps: CharacterSheetDeps): StudioJob
       const name = `frame-${beat.n}.png`, target = p.uploads.find(u => u.name === name);
       if (!target) continue;
       const out = join(dir, name);
+      const started = Date.now();
+      await report({ beat: beat.n, phase: "drawing", elapsedMs: 0 });
+      const elapsed = () => Math.max(0, Math.min(3_600_000, Date.now() - started));
       // The first picture and the latest one set the scene; at most six images go to the model (scene, then sheets, then photos).
       const compatible = drawn.filter(frame => frame.person === beat.person).map(frame => frame.file);
       const scene = compatible.length > 1 ? [compatible[0], compatible[compatible.length - 1]] : compatible.slice(0, 1);
       const rest = beat.person ? [...sheets, ...photos].slice(0, 6 - scene.length) : [];
       const intro = beat.person ? (scene.length ? SCENE_INTRO : sheets.length ? SHEETS_INTRO : INTRO) : (scene.length ? OBJECT_SCENE_INTRO : OBJECT_INTRO);
       const ok = await deps.draw({ prompt: beat.prompt, references: [...scene, ...rest], out, signal, intro }).catch(error => { if (signal.aborted || error instanceof StudioJobError) throw error; console.log(JSON.stringify({ at: new Date().toISOString(), event: "storyboard_draw_error", beat: beat.n, name: error instanceof Error ? error.name : "unknown", message: error instanceof Error ? error.message.replace(/\s+/g, " ").slice(0, 200) : "" })); return false; });
-      if (!ok) { console.log(JSON.stringify({ at: new Date().toISOString(), event: "storyboard_draw_failed", beat: beat.n })); continue; }
+      if (!ok) { console.log(JSON.stringify({ at: new Date().toISOString(), event: "storyboard_draw_failed", beat: beat.n })); await report({ beat: beat.n, phase: "failed", elapsedMs: elapsed() }); continue; }
       const bytes = await readFile(out);
-      if (bytes.length <= MAX_SHEET && await put(target.url, bytes, signal)) { files.push(name); drawn.push({ file: out, person: beat.person }); } else console.log(JSON.stringify({ at: new Date().toISOString(), event: "storyboard_upload_failed", beat: beat.n, bytes: bytes.length }));
+      const uploaded = bytes.length <= MAX_SHEET && await put(target.url, bytes, signal);
+      if (uploaded) { files.push(name); drawn.push({ file: out, person: beat.person }); }
+      else console.log(JSON.stringify({ at: new Date().toISOString(), event: "storyboard_upload_failed", beat: beat.n, bytes: bytes.length }));
+      await report({ beat: beat.n, phase: uploaded ? "ready" : "failed", elapsedMs: elapsed() });
     }
     if (!files.length) throw new StudioJobError("storyboard_failed", "The Mac could not draw the storyboard. Try again.", false);
     return { sheet: "storyboard", files };
@@ -126,7 +142,8 @@ export function createCharacterSheetHandler(deps: CharacterSheetDeps): StudioJob
         catch (error) { if (context.signal.aborted) throw error; }
       }
       if (!references.length && p.sheet !== "storyboard") throw new StudioJobError("photos_unavailable", "The Mac could not download your photos. Try again.", false);
-      if (p.sheet === "storyboard") return await drawStoryboard(p, references, dir, context.signal);
+      if (p.sheet === "storyboard") return await drawStoryboard(p, references, dir, context.signal,
+        job.lease_token ? { jobId: job.id, workerId: context.workerId, leaseToken: job.lease_token } : null);
       if (!p.profile) throw new StudioJobError("invalid_job_payload", "This sheet request is invalid.", false);
       const out = join(dir, "sheet-1.png");
       const ok = await deps.draw({ prompt: sheetPrompt(p.sheet as SheetKind, cleanProfile(p.profile)), references, out, signal: context.signal, intro: INTRO });

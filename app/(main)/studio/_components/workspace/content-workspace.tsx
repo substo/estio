@@ -25,6 +25,7 @@ import { MakeVideoDialog } from "./make-video-dialog";
 import { PlayerStage } from "./player-stage";
 import { TimelineView } from "./timeline-view";
 import { StoryboardPanel, BRAINSTORM_MESSAGE } from "./storyboard-panel";
+import { storyboardDirectionSpan } from "@/lib/studio/storyboard-edit";
 import type { StoryboardView } from "@/lib/studio/storyboard";
 import type { ClipSuggestion, ClipVideo } from "@/lib/studio/clip-suggestions";
 import { TranscriptPanel } from "./transcript-panel";
@@ -44,17 +45,29 @@ export function ContentWorkspace(props: {
   const { locationId, recordId, loop, writingAgent } = props;
   const router = useRouter();
   const [writingOpen, setWritingOpen] = useState(false);
-  const [starter, setStarter] = useState<{ message: string; nonce: number } | null>(null);
+  const [prompt, setPrompt] = useState<{ message: string; nonce: number } | null>(null);
   const [writingFocus, setWritingFocus] = useState<{ selection: AgentSelection; label: string } | null>(null);
   const writingOrigin = useRef<HTMLElement | null>(null);
   const editorSaved = useRef(true);
   const applyingScript = useRef(false);
   const [scriptLock, setScriptLock] = useState(false);
   const [scriptRevision, setScriptRevision] = useState<{ version: number; text: string } | null>(null);
+  const promptSequence = useRef(0);
   const showWritingAgent = (origin: HTMLElement, focus?: NonNullable<typeof writingFocus>) => {
     writingOrigin.current = origin;
-    if (focus) setWritingFocus(focus);
+    setWritingFocus(focus ?? null);
     setWritingOpen(true);
+  };
+  const askAboutShot = (beat: number, origin: HTMLElement) => {
+    const row = props.storyboard?.beats.find(item => item.n === beat);
+    if (!row) return;
+    const span = storyboardDirectionSpan(props.form.payload ?? {}, beat);
+    showWritingAgent(origin, span ? { selection: { stage: "Script", action: "rewrite", ...span }, label: `Shot ${beat} visual direction` } : undefined);
+    const context = `Shot ${beat} narration: ${row.narration.slice(0, 480)}`;
+    const message = span
+      ? `Revise only the selected visual direction for shot ${beat}. Give a single line of visual direction without brackets or narration. ${context}\n\nWhat I want to change: `
+      : `Suggest a visual direction for shot ${beat} in your reply. Keep the saved script as it is. ${context}\n\nWhat I want to change: `;
+    setPrompt({ message, nonce: ++promptSequence.current });
   };
   const startApply = () => {
     if (!editorSaved.current || applyingScript.current) return false;
@@ -147,10 +160,12 @@ export function ContentWorkspace(props: {
         <div className="space-y-6"><ContentRecordForm {...props.form} scriptLock={scriptLock} scriptRevision={scriptRevision} onScriptSaved={writingAgent ? refreshSavedScript : undefined} onScriptSaveState={trackScriptSave}
           onAskAboutBlock={writingAgent ? (selection, label, origin) => showWritingAgent(origin, { selection, label }) : undefined} visible={mode === "script" ? "script" : mode === "details" ? "details" : "none"} />{mode === "details" ? props.detailsExtra : null}
           {mode === "storyboard" ? <StoryboardPanel locationId={locationId} recordId={recordId} view={props.storyboard ?? null} hasScript={props.hasScript} archived={props.archived} canPlan={Boolean(writingAgent)} clips={props.clips ?? { suggestions: [], videos: [] }}
-            onPlan={() => { setStarter({ message: BRAINSTORM_MESSAGE, nonce: Date.now() }); setWritingOpen(true); }} onMake={() => choose("edit")} /> : null}</div>
+            version={props.form.version} startSave={startApply} endSave={endApply}
+            onAskShot={writingAgent ? askAboutShot : undefined}
+            onPlan={origin => { showWritingAgent(origin); setPrompt({ message: BRAINSTORM_MESSAGE, nonce: ++promptSequence.current }); }} onMake={() => choose("edit")} /> : null}</div>
         <div hidden={mode !== "script" && mode !== "storyboard"} className="min-w-0 space-y-4">
           {writingAgent ? <ScriptWritingAgent locationId={locationId} data={writingAgent} active={mode === "script" || mode === "storyboard"} open={writingOpen} onOpenChange={setWritingOpen}
-            focus={writingFocus} returnFocus={writingOrigin} startApply={startApply} endApply={endApply} onApplied={syncProposal} onSent={refreshSavedScript} starter={starter} clearFocus={() => setWritingFocus(null)} /> : null}
+            focus={writingFocus} returnFocus={writingOrigin} startApply={startApply} endApply={endApply} onApplied={syncProposal} onSent={refreshSavedScript} prompt={prompt} clearFocus={() => setWritingFocus(null)} /> : null}
           {mode === "script" ? <>{props.nextSteps}<p className="text-xs text-muted-foreground">When the script is ready, switch to Edit and press Make video. Narration that already has up-to-date audio is reused, so only changed blocks are voiced again.</p></> : null}
         </div>
       </div>

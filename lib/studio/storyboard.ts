@@ -26,11 +26,12 @@ const identity = (a: { locationId: string; app: string; userId: string }) => ({ 
 export const beatHash = (beat: Pick<Beat, "narration" | "direction">) => createHash("sha256").update(`${beat.narration}\n${beat.direction ?? ""}`).digest("hex");
 
 /** Ask the signed-in user's own Mac to draw one picture per beat of the saved script. */
-export async function requestStoryboard(locationId: string, recordId: string, portrait: boolean, only?: number[]): Promise<{ jobId: string; reused: boolean }> {
+export async function requestStoryboard(locationId: string, recordId: string, version: number, portrait: boolean, only?: number[]): Promise<{ jobId: string; reused: boolean }> {
   const access = await getStudioAccess(locationId);
   if (!access || (await auth()).actor) throw new StudioCommandError("The storyboard can only be drawn from your own account.", 403);
   const record = await getStudioContentRecord(locationId, recordId);
-  if (!record) throw new StudioCommandError("This piece could not be found.", 404);
+  if (!record || record.record.archived) throw new StudioCommandError("This piece could not be found or is read-only.", 404);
+  if (Number(record.record.version) !== version) throw new StudioCommandError("The script changed. Review the latest shots before drawing.", 409);
   const script = typeof record.record.payload.script === "string" ? record.record.payload.script : "";
   const chosen = only ? new Set(only) : null;
   const beats = parseScript(script).slice(0, STORYBOARD_MAX).filter(b => !chosen || chosen.has(b.index));
@@ -48,15 +49,28 @@ export async function requestStoryboard(locationId: string, recordId: string, po
   }
 }
 
+export type DrawingShot = { phase: "drawing" | "ready" | "failed"; at: string; elapsedMs: number };
+export type StoryboardRun = {
+  jobId: string; status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+  createdAt: string; startedAt: string | null; finishedAt: string | null; leaseExpiresAt: string | null;
+  macName: string | null; macSeenAt: string | null; macPaused: boolean;
+  selected: number[]; shots: Record<number, DrawingShot>; completed: number[];
+};
+
 export interface StoryboardView {
   status: "none" | "queued" | "running" | "failed" | "cancelled" | "ready"; error: string | null;
-  /** One entry per beat of the saved script (the first six), with a picture when one was drawn for what the beat says now. */
+  /** One entry per beat of the saved script (up to the drawing limit), with a picture when one was drawn for what the beat says now. */
   beats: Array<{ n: number; narration: string; direction: string | null; url: string | null; stale: boolean }>;
-  drawnAt: string | null; truncated: boolean;
+  drawnAt: string | null; truncated: boolean; run: StoryboardRun | null;
 }
 
 type Drawing = { jobId: string; files: unknown; beats: unknown; finishedAt: string | null };
-type Raw = { latest: { jobId: string; status: string; error: string | null; finishedAt: string | null } | null; ready: Drawing[] | null };
+type Raw = {
+  latest: (Omit<StoryboardRun, "selected" | "completed"> & {
+    error: string | null; files: unknown; beats?: Array<{ n: number; h: string }>;
+  }) | null;
+  ready: Drawing[] | null;
+};
 /** Each beat's newest picture across the latest finished drawings (newest first), so redrawing a few beats keeps the rest. */
 const framesOf = (ready: Raw["ready"]) => {
   const out = new Map<number, { jobId: string; name: string; h: string }>();
@@ -78,17 +92,30 @@ export async function getStoryboard(locationId: string, recordId: string, script
   if (!access) return null;
   const all = parseScript(script), beats = all.slice(0, STORYBOARD_MAX);
   const raw = await studioDb.call<Raw>("studio_storyboard_state", { ...identity(access), p_record_id: recordId }).catch(() => null);
-  const frames = framesOf(raw?.ready ?? null);
+  const latest = raw?.latest ?? null;
+  const active = latest?.status === "queued" || latest?.status === "running";
+  const selected = latest?.beats?.map(b => b.n) ?? [];
+  const shots = latest?.shots ?? {};
+  const completed = selected.filter(n => latest?.status === "cancelled" ? false : latest?.status === "succeeded"
+    ? Array.isArray(latest.files) && latest.files.includes(`frame-${n}.png`)
+    : shots[n]?.phase === "ready");
+  const run: StoryboardRun | null = latest ? {
+    jobId: latest.jobId, status: latest.status, createdAt: latest.createdAt, startedAt: latest.startedAt,
+    finishedAt: latest.finishedAt, leaseExpiresAt: latest.leaseExpiresAt, macName: latest.macName, macSeenAt: latest.macSeenAt, macPaused: latest.macPaused,
+    selected, completed, shots,
+  } : null;
+  const liveDrawing = active && latest && completed.length ? [{
+    jobId: latest.jobId, beats: latest.beats, files: completed.map(n => `frame-${n}.png`), finishedAt: null,
+  }] : [];
+  const frames = framesOf([...liveDrawing, ...(raw?.ready ?? [])]);
   const config = readStudioR2Config(), store = config && frames.size ? createStudioR2Store(config) : null;
   const rows = await Promise.all(beats.map(async b => {
     const f = frames.get(b.index);
     const url = f && store ? await store.presignRead({ key: characterSheetKey(access.locationId, access.userId, f.jobId, f.name), contentType: "image/png", contentDisposition: "inline" }).catch(() => null) : null;
     return { n: b.index, narration: b.narration, direction: b.direction ?? null, url, stale: Boolean(url && f && f.h !== beatHash(b)) };
   }));
-  const latest = raw?.latest ?? null;
-  const active = latest?.status === "queued" || latest?.status === "running";
   const status: StoryboardView["status"] = active ? latest.status as "queued" | "running" : rows.some(r => r.url) ? "ready" : latest?.status === "failed" || latest?.status === "cancelled" ? latest.status : "none";
-  return { status, error: latest && (latest.status === "failed" || latest.status === "cancelled") ? latest.error : null, beats: rows, drawnAt: raw?.ready?.[0]?.finishedAt ?? null, truncated: all.length > beats.length };
+  return { status, error: latest && (latest.status === "failed" || latest.status === "cancelled") ? latest.error : null, beats: rows, drawnAt: raw?.ready?.[0]?.finishedAt ?? null, truncated: all.length > beats.length, run };
 }
 
 const SIGNED_SECONDS = 3600;
