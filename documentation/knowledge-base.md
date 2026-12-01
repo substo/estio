@@ -16,7 +16,9 @@ A Location keeps an ever-evolving, cited knowledge base about **subjects** it ca
 | **Entity** | Who/what a takeaway concerns or comes from: creator, company, product, offer, person. Enables "compare offers across creators". | `studio_knowledge_entities` + `studio_knowledge_insight_entities(role: about/by/competitor_of)`; creators reuse `studio_youtube_channels`/channel records via `channel_record_id` |
 | **Takeaway** (insight) | Existing atomic, cited statement (L1). Keeps `kind` (claim, method, example, …) as the epistemic type. Gains `lens`, `subject_id`, validity (`valid_from`, `superseded_by`, status `superseded`), `authority`. | `studio_knowledge_insights` |
 | **Watch** | A monitored source with authority and cadence: YouTube channel, web page/site section/sitemap, RSS/changelog, video comments, repository docs. | `studio_knowledge_watches` (+ existing schedule runner) |
-| **Authority** | `official` (vendor site/docs/changelog), `internal` (our repo/docs, owner notes), `expert` (creators), `community` (comments, forums). | on watch + evidence |
+| **Authority** | Informational label: `official` (vendor site/docs/changelog), `internal` (our repo/docs, owner notes), `expert` (creators), `community` (comments, forums). It describes a source; it does **not** decide approval. | on watch + evidence |
+| **Approval mode** | The **user's** choice per source (owner decision 2026-12-01): `auto` (apply automatically), `ask` (agent proposes, user approves/dismisses; default for every new source). Stored as the watch's tri-state trust (`true` = auto, `false` = ask); new watches never use the inherit/authority default. | `studio_knowledge_watches.trust_auto_apply` |
+| **Source suggestion** | A source the Discovery agent found for a subject (platform, URL/handle, why relevant, sample evidence), waiting for the user: Auto / Ask me / Dismiss. Accepting creates a Watch with that mode. Platforms we cannot collect yet (e.g. Facebook groups, X) are still suggested and saved as references, marked "can't watch yet". | `studio_knowledge_source_suggestions` (Phase 7) |
 | **Update** | A proposal produced by the Curator against the existing base: `add`, `corroborate`, `revise` (supersede), `contradict`, `retire`. Status `proposed` → `applied`/`dismissed`, or `auto_applied`. Carries evidence and the model's reasoning. | `studio_knowledge_updates` |
 | **Brief** | Layered synthesis for a topic or subject (L2–L4). Versioned; marked stale when its takeaways change. | `studio_knowledge_briefs` |
 
@@ -43,7 +45,7 @@ Levels are **not** separate agents. One synthesis job regenerates a topic's L2�
 1. **Watch → collect** (deterministic, cron every 5 min via existing `studio-schedules` dispatcher): due watches enqueue their collector. YouTube channel → existing discovery, then queue `studio.import_knowledge` for new videos (closes today's gap: discovery never reached Knowledge). Web page/docs → `fetch-public-page`, content fingerprint; unchanged pages cost nothing. Repository docs → Mac reads `documentation/**/*.md` + recent git log of a configured checkout; fingerprint per file. Comments → existing Mac `youtube-comments`.
 2. **Extract** (existing): outline v3 batches over the new evidence → findings.
 3. **Curate** (`studio.knowledge_curate`): for each new finding, retrieve candidate existing takeaways in the same subject (Postgres full-text `tsvector` + `pg_trgm`, no paid embeddings), ask the reasoning model for one decision per finding (`add` / `corroborate <id>` / `revise <id>` / `contradict <id>` / `ignore`) plus topic path, lens and entities. Each decision becomes an Update.
-4. **Policy** (deterministic): auto-apply when every evidence item is `official` or `internal` AND the decision is `add`/`corroborate`/`revise` on a factual lens (feature, pricing, change, how_to, statistic). Everything else (contradictions, community/expert claims, offers, opinions) waits for the owner. Owner can raise/lower per watch ("trust this source"). Corroborate from any source auto-applies (it only adds evidence).
+4. **Policy** (deterministic, owner decision 2026-12-01): **the user decides per source.** Updates whose evidence all comes from `auto` sources apply automatically (add/corroborate/revise/retire); updates touching any `ask` source are proposed for approval. Contradictions always ask. Manual "Add to subject" from a review asks unless the user chooses Apply now. The authority label only orders and colours evidence; it never approves on its own.
 5. **Synthesise** (`studio.knowledge_synthesize`): stale briefs regenerate L2–L4 bottom-up, cheapest first, bounded per run.
 
 Unattended jobs use `resolveLocationAiRoute({ background: true })`; Mac subscription first per the core principle, paid steps only if in the Location chain and under its cap. No new provider paths.
@@ -53,7 +55,12 @@ Unattended jobs use `resolveLocationAiRoute({ background: true })`; Mac subscrip
 - **Subjects** home: each subject as a card with its L4 headline, freshness and an "N updates waiting" badge.
 - **Subject page**: L3 summary on top; **lens chips** (Offers, Features, Problems, Changes, Results, Tactics…). Selecting a lens shows a comparison grouped by entity (e.g. Offers: Creator A sells a $97 membership + gym snapshot; Creator B 1:1 coaching…). Topic tree on the side; every card expands L3 → L2 → takeaways → quote → source player.
 - **Updates** inbox: one card per proposed update: "New / Changed / Conflicts", before → after, evidence quotes with source and authority, **Apply / Dismiss / Edit then apply**, bulk apply. Auto-applied changes appear in a "What changed" timeline with Undo.
-- **Sources** (watches): add YouTube channel, website/docs URL, repository, comments; authority and cadence; last checked; pause.
+- **Sources** (watches): per source an approval switch **Apply automatically / Ask me first**, plus cadence, last checked, pause. A **Suggested sources** section on top lists Discovery results grouped by platform with Auto / Ask me / Dismiss. Manual "Add source" stays as a compact action.
+
+## Subject setup agent and source Discovery (Phase 7)
+
+- **Setup conversation** (onboarding of a subject; reuses the existing Studio agent conversation, not a new chat system): the user says what the subject is and why ("I'm a GoHighLevel affiliate and teach it in my membership"). The agent proposes lenses and first topics, runs Discovery, then walks through the found sources asking, per source, *apply automatically, ask me first, or skip*. Business onboarding ends by offering to set up the first subject (usually the Location's own business, marked "our business").
+- **Discovery agent** (`studio.knowledge_discover`, task family `research`, Mac web search route used by onboarding research + existing YouTube search): per subject and per platform (YouTube channels, websites/docs/blogs/changelogs, podcasts, communities/forums, Facebook groups/pages, X/Instagram/TikTok handles), finds candidate sources with evidence of relevance and activity; dedupes against existing watches and dismissed suggestions. Runs on demand from setup and on a weekly cadence per subject (bounded number of suggestions per run); the user only sees new suggestions.
 
 Follow `ui-design-principles.md`: existing content first, creation behind compact actions, no idle automation telemetry.
 
@@ -81,8 +88,9 @@ Paid embeddings/pgvector, Facebook/Discord scraping (needs signed-in Mac browser
 | 4 Watches (web/docs/repo/comments) | `feature/kb-watches` | `20261217130000_studio_knowledge_watches` | 1 |
 | 5 Screens | `feature/kb-screens` | none | 1 (reads 2–4 contracts) |
 | 6 Consumers: agent, our-business subject, research scope | `feature/kb-consumers` | `20261217140000_studio_knowledge_consumers` | 2, 3 |
+| 7 Subject setup agent + source Discovery + per-source approval mode | `feature/kb-discovery` | `20261217150000_studio_knowledge_discovery` (adds `studio_knowledge_source_suggestions`) | 4, 5 |
 
-Phase 1 creates **all** tables and columns named above, so later phases add only functions/indexes and never conflict on schema. Phase branches merge into `feature/knowledge-base`, then into `release/studio-go-live` per `release-workflow.md`.
+Phase 1 creates the shared Knowledge Base schema. Later phases add functions and indexes against that foundation. Phase 7 adds the source suggestions table. Phase branches merge into `feature/knowledge-base`, then into `release/studio-go-live` per `release-workflow.md`.
 
 ### Phase 1 status
 
