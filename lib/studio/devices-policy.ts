@@ -146,6 +146,7 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
   if (v.knowledgeCurationVersion === 1) result.knowledgeCurationVersion = 1;
   if (v.knowledgeOutlineVersion === 2) result.knowledgeOutlineVersion = 2;
   // Route-aware companion: runs the provider/model each job carries instead of only Setup's (lib/ai/routing.ts).
+  if (v.knowledgeSynthesisVersion === 1) result.knowledgeSynthesisVersion = 1;
   if (v.textRouteVersion === 1) result.textRouteVersion = 1;
   if (v.deviceAiRouteVersion === 1) result.deviceAiRouteVersion = 1;
   if (v.nativeSubscriptionVersion === 1) {

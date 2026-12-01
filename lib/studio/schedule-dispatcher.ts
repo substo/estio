@@ -6,7 +6,7 @@ export interface DueSchedule {
   authorized_by: string; activation_token: string; next_run_at: string;
 }
 /** Bounded sweeps rely on transactional SQL fences, including concurrent hosts. */
-export async function dispatchDueStudioSchedules(deps: { db: StudioDb; authorizeEstio?: (candidate: DueSchedule) => Promise<boolean>; now?: Date }) {
+export async function dispatchDueStudioSchedules(deps: { db: StudioDb; authorizeEstio?: (candidate: DueSchedule) => Promise<boolean>; now?: Date; dispatchKnowledge?: () => Promise<{ queued: number; unconfirmed: number }> }) {
   const candidates = await deps.db.rows<DueSchedule>(Prisma.sql`select location_id,schedule_id,actor_app,authorized_by,activation_token,next_run_at from studio.studio_schedule_recurring t where enabled = ${true} and next_run_at <= ${(deps.now ?? new Date()).toISOString()}::timestamptz order by next_run_at asc,location_id asc,schedule_id asc limit 25`);
   const outcomes: Record<string, number> = {};
   const deadline = Date.now() + 45_000;
@@ -24,6 +24,15 @@ export async function dispatchDueStudioSchedules(deps: { db: StudioDb; authorize
     } catch {
       // An authority/storage outage is not proof of revocation. Leave due and
       // let the next sweep retry; a lost committed response is fenced by SQL.
+      outcomes.unconfirmed = (outcomes.unconfirmed ?? 0) + 1;
+    }
+  }
+  if (deps.dispatchKnowledge) {
+    try {
+      const knowledge = await deps.dispatchKnowledge();
+      if (knowledge.queued) outcomes.knowledgeSynthesisQueued = knowledge.queued;
+      if (knowledge.unconfirmed) outcomes.unconfirmed = (outcomes.unconfirmed ?? 0) + knowledge.unconfirmed;
+    } catch {
       outcomes.unconfirmed = (outcomes.unconfirmed ?? 0) + 1;
     }
   }

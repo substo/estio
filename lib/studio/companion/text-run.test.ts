@@ -207,3 +207,18 @@ test("staged creation uses the native script route and sends the selected span a
  assert.deepEqual(JSON.parse(rawSnapshot!), staged.payload.snapshot);
  assert.ok(input.includes(AI_WORKFLOW_CONTRACT_VERSION));
 });
+
+test("knowledge synthesis sends its dedicated prompt and preserves validated citations on the paired Mac", async () => {
+ const snapshot = { mode: "knowledge_synthesis", topic: { id, name: "Import" }, coverage: { totalTakeaways: 1, includedTakeaways: 1 },
+  takeaways: [{ id, statement: "CSV import is supported", authority: "official" }], children: [] };
+ const output = { headline: "CSV import", summary: "CSV import is supported.",
+  brief: `## Feature\n- CSV import is supported [t:${id}].`, cited_insight_ids: [id] };
+ const synthesis = { ...job, payload: { ...job.payload, workflow: "brand_profile", promptVersion: "studio.knowledge-synthesize.v1", snapshot } };
+ const run = handler(() => adapter(async request => {
+  assert.equal(request.workflowContext, "knowledge_synthesis");
+  assert.match(request.prompt, /Attribute unverified speaker claims/);
+  assert.match(request.prompt, /CSV import is supported/);
+  return request.validate(output);
+ }));
+ assert.deepEqual(await run(synthesis, context), { output, provider: "codex", model: "test-model" });
+});

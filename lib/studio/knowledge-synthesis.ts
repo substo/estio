@@ -1,0 +1,92 @@
+import "server-only";
+import { Prisma } from "@prisma/client";
+import { resolveLocationAiRoute } from "../ai/routing-service";
+import type { AiRouteDecision } from "../ai/routing";
+import { getStudioAccess } from "./access";
+import { StudioCommandError } from "./command-error";
+import type { StudioDb } from "./db";
+import { isKnowledgeId } from "./knowledge-policy";
+import type { SynthesisSnapshot } from "./knowledge-synthesis-policy";
+import { requireOwnStudioCommandLocation } from "./paid-workspace";
+import { studioDb } from "./studio-db";
+
+export interface TopicLayers {
+  headline: string;
+  summary: string;
+  brief: string;
+  citedInsights: string[];
+  stale: boolean;
+  generatedAt: string | null;
+  model: string | null;
+  pinned: boolean;
+  coverage: SynthesisSnapshot["coverage"] | null;
+}
+
+type SynthesisRequestResult =
+  | { outcome: "queued" | "already_queued"; jobId: string }
+  | { outcome: "pinned" | "empty" | "waiting_for_children" | "route_unavailable" };
+
+function routeForSynthesis(decision: AiRouteDecision) {
+  return {
+    requested: decision.requested,
+    candidates: decision.candidates.map(({ kind, model, deviceId }) => ({ kind, model, ...(deviceId ? { deviceId } : {}) })),
+    skipped: decision.skipped,
+  };
+}
+
+function requireKnowledgeIds(...ids: string[]) {
+  if (!ids.every(isKnowledgeId)) throw new StudioCommandError("Invalid Knowledge ID.");
+}
+
+export async function getTopicLayers(locationId: string, topicId: string): Promise<TopicLayers | null> {
+  const access = await getStudioAccess(locationId);
+  if (!access || !isKnowledgeId(topicId)) return null;
+  return studioDb.one<TopicLayers>(Prisma.sql`
+    SELECT b.headline,b.summary,b.brief,b.cited_insight_ids AS "citedInsights",b.stale,
+      j.finished_at AS "generatedAt",nullif(b.model,':owner-pinned') AS model,
+      coalesce(b.model=':owner-pinned',false) AS pinned,j.result->'coverage' AS coverage
+    FROM studio.studio_knowledge_briefs b
+    LEFT JOIN studio.studio_jobs j ON j.location_id=b.location_id AND j.id=b.generated_by_job_id
+    WHERE b.location_id=${access.locationId} AND b.topic_id=${topicId}::uuid`);
+}
+
+export async function requestSynthesis(locationId: string, requestId: string, topicId: string): Promise<SynthesisRequestResult> {
+  requireKnowledgeIds(requestId, topicId);
+  const access = await requireOwnStudioCommandLocation(locationId);
+  const decision = await resolveLocationAiRoute(locationId, "knowledge_synthesis", { access });
+  return studioDb.call("studio_enqueue_routed_text_run", {
+    p_location_id: access.locationId, p_actor_app: access.app, p_clerk_user_id: access.userId,
+    p_workflow: "knowledge_synthesis", p_command: { requestId, topicId, route: routeForSynthesis(decision) },
+  });
+}
+
+/** Editing pins all three layers. Null releases the pin and queues no generation itself. */
+export async function editTopicBrief(locationId: string, requestId: string, topicId: string,
+  layers: Pick<TopicLayers, "headline" | "summary" | "brief"> | null): Promise<{ topicId: string; pinned: boolean }> {
+  requireKnowledgeIds(requestId, topicId);
+  const access = await requireOwnStudioCommandLocation(locationId);
+  return studioDb.call("studio_edit_knowledge_brief", {
+    p_location: access.locationId, p_app: access.app, p_user: access.userId,
+    p_request: requestId, p_topic: topicId, p_layers: layers,
+  });
+}
+
+/** Called only by the authenticated schedule cron. SQL claims each Location's eligible leaves atomically. */
+export async function dispatchKnowledgeSynthesis(db: StudioDb) {
+  const locations = await db.call<{ location_id: string }[]>("studio_knowledge_synthesis_locations", { p_limit: 25 });
+  const result = { queued: 0, unconfirmed: 0 };
+  const deadline = Date.now() + 35_000;
+  for (const { location_id } of locations) {
+    if (Date.now() >= deadline) break;
+    try {
+      const decision = await resolveLocationAiRoute(location_id, "knowledge_synthesis", { background: true });
+      const outcomes = await db.call<SynthesisRequestResult[]>("studio_claim_knowledge_synthesis", {
+        p_location: location_id, p_limit: 5, p_route: routeForSynthesis(decision),
+      });
+      result.queued += outcomes.filter(outcome => outcome.outcome === "queued").length;
+    } catch {
+      result.unconfirmed++;
+    }
+  }
+  return result;
+}

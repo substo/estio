@@ -1,4 +1,5 @@
 #!/usr/bin/env tsx
+import { createKnowledgeSynthesisHandler } from "../lib/studio/worker/knowledge-synthesis";
 import { createBrandProfileHandler } from "../lib/studio/worker/brand-profile";
 import { createYoutubeDiscoveryHandler, productionYoutubeDiscoveryDeps } from "../lib/studio/worker/youtube-discovery";
 import os from "node:os";
@@ -51,6 +52,7 @@ async function main() {
   handlers["studio.brand_profile"] = createBrandProfileHandler(db);
   handlers["studio.idea_review"] = createIdeaReviewHandler(productionIdeaReviewDeps(db));
   handlers["studio.script_brief"] = createScriptBriefHandler(productionScriptBriefDeps(db));
+  handlers["studio.knowledge_synthesize"] = createKnowledgeSynthesisHandler(db);
   handlers["studio.import_knowledge"] = createImportKnowledgeHandler(db);
   handlers["studio.knowledge_extract"] = createKnowledgeExtractionHandler(productionKnowledgeExtractionDeps(db));
   handlers["studio.youtube_discovery"] = createYoutubeDiscoveryHandler(productionYoutubeDiscoveryDeps(db));
