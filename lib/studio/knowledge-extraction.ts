@@ -23,7 +23,7 @@ export async function getKnowledgeExtractionInputs(locationId:string,sourceId:st
  } catch(error) { if(error instanceof StudioDbError && ["22023","42501"].includes(error.code??""))return null;throw error; }
 }
 export function readStudioKnowledgeCommand(value: unknown) {
-  if (value && typeof value === "object" && "action" in value && ["enqueueOutline", "retryBatch", "annotate", "approve", "triage"].includes(String(value.action))) {
+  if (value && typeof value === "object" && "action" in value && ["enqueueOutline", "retryBatch", "annotate", "approve", "triage", "curate"].includes(String(value.action))) {
     return readKnowledgeOutlineCommand(value as Record<string, unknown>);
   }
   return readKnowledgeExtractionCommand(value);
@@ -31,6 +31,23 @@ export function readStudioKnowledgeCommand(value: unknown) {
 
 export async function executeKnowledgeExtraction(locationId:string,command:ReturnType<typeof readStudioKnowledgeCommand>){
  const access=await requireOwnStudioCommandLocation(locationId);
+ if (command.action === "curate") {
+   try {
+     const jobId = await studioDb.call<string>("studio_queue_knowledge_curate", {
+       p_location: access.locationId, p_app: access.app, p_actor: access.userId,
+       p_outline: command.outlineId, p_subject: command.subjectId, p_watch: null, p_authority: "community", p_apply_now: command.applyNow,
+     });
+     return { jobId };
+   } catch (error) {
+     if (error instanceof StudioDbError && error.code === "P0002") {
+       throw new StudioCommandError("Choose an available subject and a current, completed review.", 409);
+     }
+     if (error instanceof StudioDbError && error.code === "42501" && command.applyNow) {
+       throw new StudioCommandError("A Location owner or admin can use Apply now.", 403);
+     }
+     throw error;
+   }
+ }
  if (command.action === "enqueueOutline" || command.action === "retryBatch" || command.action === "annotate" || command.action === "approve" || command.action === "triage") {
    const rpc = command.action === "enqueueOutline" ? "studio_enqueue_knowledge_outline" : command.action === "retryBatch" ? "studio_retry_knowledge_outline_batch" : "studio_change_knowledge_outline";
    try {
@@ -53,7 +70,7 @@ export async function getKnowledgeExtraction(locationId:string,reviewId:string){
  const access=await getStudioAccess(locationId);if(!access||!reviewUuid.test(reviewId))return null;
  const review=await studioDb.one<StudioTextRun<KnowledgeExtractionResult,KnowledgeExtractionSnapshot>>(Prisma.sql`
   select id,job_id,model,prompt_version,snapshot,result,created_at,completed_at,stale_at_completion
-  from studio.studio_idea_reviews where location_id=${access.locationId} and id=${reviewId}::uuid and workflow='knowledge_extract' and snapshot->>'mode' is distinct from 'script_template'`);
+  from studio.studio_idea_reviews where location_id=${access.locationId} and id=${reviewId}::uuid and workflow='knowledge_extract' and snapshot->>'mode' in ('outline','record_text','source_units','upload_transcript')`);
  if(!review)return null;
  const [state,jobs]=await Promise.all([
   studioDb.call<ExtractionState>("studio_knowledge_extraction_state",{p_location_id:access.locationId,p_actor_app:access.app,p_clerk_user_id:access.userId,p_review_id:reviewId}),

@@ -13,6 +13,7 @@ export function createImportKnowledgeHandler(db: StudioDb): StudioJobHandler {
     } catch (error) {
       const code = error instanceof StudioDbError ? error.code : undefined;
       if (code === "P2010") throw new StudioJobError("knowledge_input_too_large", "This source exceeds the full extraction limit.", false);
+      if (code === "P0002") throw new StudioJobError("knowledge_scope_unavailable", "This source or subject is unavailable for Knowledge intake.", false);
       if (code === "42501") throw new StudioJobError("knowledge_access_changed", "The importing account no longer has access to this source.", false);
       if (code === "22023") throw new StudioJobError("knowledge_invalid_input", "Studio couldn’t use the saved source evidence.", false);
       if (code === "P2011") {

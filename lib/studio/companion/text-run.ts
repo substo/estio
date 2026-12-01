@@ -1,6 +1,6 @@
 import { ideaReviewSpec } from "../worker/openai-idea-review";
 import { scriptBriefSpec, scriptBriefSpecFor } from "../worker/script-brief";
-import { knowledgeExtractionSpec, knowledgeExtractionSpecFor } from "../worker/knowledge-extract";
+import { knowledgeExtractionSpec, sourceAnalysisSpecFor } from "../worker/knowledge-extract";
 import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
 import { CompanionProcessError } from "./process";
 import { runLocalRoute } from "./route";
@@ -25,7 +25,7 @@ export function createSubscriptionTextRunHandler(deps: {
       throw new StudioJobError("text_provider_changed", "Mac text settings changed. Start a new request.", false);
     if (p.provider !== "codex" && p.provider !== "claude" || !Object.hasOwn(specs, String(p.workflow)) || p.model != null && (typeof p.model !== "string" || !modelPattern.test(p.model)))
       throw new StudioJobError("invalid_job_payload", "Unsupported subscription workflow.", false);
-    const spec = p.workflow === "knowledge_extract" ? knowledgeExtractionSpecFor(p.snapshot)
+    const spec = p.workflow === "knowledge_extract" ? sourceAnalysisSpecFor(p.snapshot)
       : p.workflow === "script_brief" ? scriptBriefSpecFor(p.snapshot, typeof p.promptVersion === "string" ? p.promptVersion : undefined) : ideaReviewSpec;
     if (p.promptVersion !== spec.promptVersion || Buffer.byteLength(JSON.stringify(p.snapshot)) > 24000)
       throw new StudioJobError("text_run_version_unsupported", "Update the companion for this workflow version.", false);

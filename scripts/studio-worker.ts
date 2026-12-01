@@ -14,6 +14,7 @@ import { createDbStudioQueue } from "../lib/studio/worker/queue";
 import { createIdeaReviewHandler, productionIdeaReviewDeps } from "../lib/studio/worker/idea-review";
 import { createScriptBriefHandler, productionScriptBriefDeps } from "../lib/studio/worker/script-brief";
 import { createKnowledgeExtractionHandler, productionKnowledgeExtractionDeps } from "../lib/studio/worker/knowledge-extract";
+import { createKnowledgeCuratorHandler } from "../lib/studio/worker/knowledge-curator";
 import { createImportKnowledgeHandler } from "../lib/studio/worker/import-knowledge";
 import { runStudioWorker } from "../lib/studio/worker/runner";
 
@@ -51,6 +52,7 @@ async function main() {
   handlers["studio.brand_profile"] = createBrandProfileHandler(db);
   handlers["studio.idea_review"] = createIdeaReviewHandler(productionIdeaReviewDeps(db));
   handlers["studio.script_brief"] = createScriptBriefHandler(productionScriptBriefDeps(db));
+  handlers["studio.knowledge_curate"] = createKnowledgeCuratorHandler(db);
   handlers["studio.import_knowledge"] = createImportKnowledgeHandler(db);
   handlers["studio.knowledge_extract"] = createKnowledgeExtractionHandler(productionKnowledgeExtractionDeps(db));
   handlers["studio.youtube_discovery"] = createYoutubeDiscoveryHandler(productionYoutubeDiscoveryDeps(db));
