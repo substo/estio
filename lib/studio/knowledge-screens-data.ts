@@ -1,7 +1,7 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
 import { getStudioAccess } from "./access";
-import { listUpdates, type KnowledgeEntityKind, type KnowledgeEntityRole, type KnowledgeUpdate, type KnowledgeUpdateFilters } from "./knowledge-base";
+import { listUpdates, type KnowledgeEntityKind, type KnowledgeEntityRole, type KnowledgeUpdate, type KnowledgeUpdateFilters, type KnowledgeWatch } from "./knowledge-base";
 import type { KnowledgeAuthority, KnowledgeLens } from "./knowledge-base-policy";
 import type { KnowledgeInsightStatus } from "./knowledge";
 import { studioDb } from "./studio-db";
@@ -96,9 +96,15 @@ interface InsightVersion {
   version: number;
 }
 
+type UpdateWatch = Pick<KnowledgeWatch, "id" | "subject_id" | "enabled" | "trust_auto_apply">;
+
+export interface KnowledgeUpdateEvidence extends KnowledgeScreenEvidence {
+  watch: UpdateWatch | null;
+}
+
 export interface KnowledgeUpdateCard {
   update: KnowledgeUpdate;
-  evidence: KnowledgeScreenEvidence[];
+  evidence: KnowledgeUpdateEvidence[];
   target: InsightVersion | null;
   added: InsightVersion | null;
   before: string | null;
@@ -122,7 +128,8 @@ async function readUpdateCards(locationId: string, updates: readonly KnowledgeUp
   const evidenceIds = [...new Set(updates.flatMap(update => update.evidence_refs.flatMap(ref => "evidenceId" in ref ? [ref.evidenceId] : [])))];
   const sourceIds = [...new Set(updates.flatMap(update => update.evidence_refs.flatMap(ref => "sourceId" in ref ? [ref.sourceId] : [])))];
   const updateIds = updates.map(({ id }) => id);
-  const [insights, saved, sources, snapshots] = await Promise.all([
+  const watchIds = [...new Set(updates.flatMap(update => update.evidence_refs.flatMap(ref => ref.watchId ? [ref.watchId] : [])))];
+  const [insights, saved, sources, snapshots, watches] = await Promise.all([
     insightIds.length ? studioDb.rows<InsightVersion>(Prisma.sql`
       SELECT id,statement,status,version FROM studio.studio_knowledge_insights
       WHERE location_id=${locationId} AND id=ANY(${insightIds}::uuid[])`) : [],
@@ -141,7 +148,11 @@ async function readUpdateCards(locationId: string, updates: readonly KnowledgeUp
       FROM studio.studio_knowledge_reviews
       WHERE location_id=${locationId} AND insight_id=ANY(${insightIds}::uuid[])
         AND payload->>'update_id'=ANY(${updateIds}::text[]) AND payload->>'action'<>'undo'`) : [],
+    watchIds.length ? studioDb.rows<UpdateWatch>(Prisma.sql`
+      SELECT id,subject_id,enabled,trust_auto_apply FROM studio.studio_knowledge_watches
+      WHERE location_id=${locationId} AND id=ANY(${watchIds}::uuid[])`) : [],
   ]);
+  const watchById = new Map(watches.map(watch => [watch.id, watch]));
   const insightById = new Map(insights.map(item => [item.id, item]));
   const savedById = new Map(saved.map(item => [item.id, item]));
   const sourceById = new Map(sources.map(item => [item.sourceId, item]));
@@ -153,14 +164,15 @@ async function readUpdateCards(locationId: string, updates: readonly KnowledgeUp
     const after = snapshot.get(`${update.id}:${update.decision?.newInsightId}`)
       ?? update.decision?.edits.statement ?? update.proposed_statement ?? added?.statement ?? null;
     const evidence = update.evidence_refs.flatMap(ref => {
+      const match = ref.watchId ? watchById.get(ref.watchId) : undefined;
+      const watch = match?.subject_id === update.subject_id ? match : null;
       if ("evidenceId" in ref) {
         const entry = savedById.get(ref.evidenceId);
-        return entry ? [{ ...entry, authority: ref.authority }] : [];
+        return entry ? [{ ...entry, authority: ref.authority, watch }] : [];
       }
       const source = sourceById.get(ref.sourceId);
-      return source ? [{ ...source, id: null, authority: ref.authority, citation: ref.citation }] : [];
+      return source ? [{ ...source, id: null, authority: ref.authority, citation: ref.citation, watch }] : [];
     });
     return { update, evidence, target, added, before, after };
   });
 }
-

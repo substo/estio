@@ -1,10 +1,23 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import type { SynthesisRequestResult, TopicLayers } from "@/lib/studio/knowledge-synthesis";
 import { useKnowledgeRequestIds } from "../../use-knowledge-request";
 import { submitSubjectCommand } from "../actions";
+
+const refreshMessages: Record<SynthesisRequestResult["outcome"], string> = {
+  queued: "Summary refresh queued.",
+  already_queued: "A summary refresh is already queued.",
+  pinned: "Unpin the brief before refreshing.",
+  empty: "Add approved takeaways before refreshing.",
+  waiting_for_children: "Refresh the child topics first.",
+  route_unavailable: "No summary model is available for this workspace. Check AI settings.",
+};
 
 export function SubjectControl({ locationId, topicId, business }: { locationId: string; topicId: string; business?: boolean }) {
   const router = useRouter();
@@ -26,7 +39,11 @@ export function SubjectControl({ locationId, topicId, business }: { locationId: 
         : { action: "refresh", requestId, topicId });
       if (result.ok) {
         ids.complete(key);
-        setMessage({ text: isToggle ? business ? "Business designation removed." : "Marked as our business." : "Summary refresh requested.", error: false });
+        const outcome = result.data.synthesis;
+        setMessage({
+          text: outcome ? refreshMessages[outcome] : business ? "Business designation removed." : "Marked as our business.",
+          error: outcome === "route_unavailable",
+        });
         router.refresh();
       } else {
         setMessage({ text: result.error, error: true });
@@ -43,4 +60,69 @@ export function SubjectControl({ locationId, topicId, business }: { locationId: 
       disabled={pending} aria-pressed={business} onClick={submit}>{pending ? "Saving…" : label}</Button>
     {message ? <p role={message.error ? "alert" : "status"} className={`text-sm ${message.error ? "text-destructive" : "text-muted-foreground"}`}>{message.text}</p> : null}
   </div>;
+}
+
+export function BriefEditor({ locationId, topicId, brief }: { locationId: string; topicId: string; brief: TopicLayers | null }) {
+  const router = useRouter();
+  const ids = useKnowledgeRequestIds();
+  const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+
+  async function save(form: FormData | null) {
+    if (pending) return;
+    const layers = form ? {
+      headline: String(form.get("headline") ?? ""),
+      summary: String(form.get("summary") ?? ""),
+      brief: String(form.get("brief") ?? ""),
+    } : null;
+    const key = JSON.stringify([topicId, layers]);
+    setPending(true);
+    setError("");
+    try {
+      const result = await submitSubjectCommand(locationId, { action: "editBrief", requestId: ids.idFor(key), topicId, layers });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      ids.complete(key);
+      setOpen(false);
+      router.refresh();
+    } catch {
+      setError("The change could not be confirmed. Retry to check the same request.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void save(new FormData(event.currentTarget));
+  }
+
+  return <Dialog open={open} onOpenChange={next => { if (!pending) { setOpen(next); setError(""); } }}>
+    <DialogTrigger asChild><Button variant="outline" className="min-h-11">Edit brief</Button></DialogTrigger>
+    <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-lg">
+      <DialogHeader>
+        <DialogTitle>Edit brief</DialogTitle>
+        <DialogDescription>Saving pins these layers. Unpin to let future refreshes replace them.</DialogDescription>
+      </DialogHeader>
+      {open ? <form onSubmit={submit} className="space-y-4">
+        <label className="grid gap-1.5 text-sm font-medium">
+          Headline <Input name="headline" defaultValue={brief?.headline} maxLength={120} required disabled={pending} />
+        </label>
+        <label className="grid gap-1.5 text-sm font-medium">
+          Summary <Input name="summary" defaultValue={brief?.summary} maxLength={600} required disabled={pending} />
+        </label>
+        <label className="grid gap-1.5 text-sm font-medium">
+          Brief (Markdown) <Textarea name="brief" defaultValue={brief?.brief} maxLength={12500} rows={8} required disabled={pending} />
+        </label>
+        {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+        <DialogFooter>
+          {brief?.pinned ? <Button type="button" className="min-h-11" variant="outline" disabled={pending} onClick={() => void save(null)}>Unpin brief</Button> : null}
+          <Button type="submit" className="min-h-11" disabled={pending}>{pending ? "Saving…" : "Save and pin"}</Button>
+        </DialogFooter>
+      </form> : null}
+    </DialogContent>
+  </Dialog>;
 }

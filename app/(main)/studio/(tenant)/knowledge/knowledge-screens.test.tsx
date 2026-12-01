@@ -2,8 +2,11 @@ import React from "react";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { KnowledgeBrief, KnowledgeSubjectSummary } from "@/lib/studio/knowledge-base";
+import type { KnowledgeSubjectSummary } from "@/lib/studio/knowledge-base";
+import type { TopicLayers } from "@/lib/studio/knowledge-synthesis";
 import type { KnowledgeScreenEvidence, KnowledgeTakeaway, KnowledgeUpdateCard } from "@/lib/studio/knowledge-screens-data";
+import KnowledgeError from "./error";
+import KnowledgeLoading from "./loading";
 import { EmptyKnowledge, KnowledgeNav } from "./screen-ui";
 import { KnowledgeBriefPanel } from "./subjects/[subjectId]/brief";
 import { SubjectTakeaways } from "./subjects/[subjectId]/takeaways";
@@ -39,11 +42,12 @@ test("Knowledge home navigation keeps All takeaways reachable and the first-run 
 });
 
 test("brief renders real Markdown and an accessible takeaway link inside a native disclosure", () => {
-  const brief: KnowledgeBrief = { topic_id: id, headline: "Headline", summary: "Short synthesis.",
+  const brief: TopicLayers = { headline: "Headline", summary: "Short synthesis.",
     brief: `## Offers\n\n- **Membership** [t:${id}]\n- Literal \`[t:${id}]\`\n\n<script>bad()</script>`,
-    cited_insight_ids: [id], version: 1, stale: false, stale_since: null, generated_by_job_id: null, model: null, updated_at: "2026-12-01" };
+    citedInsights: [id], stale: false, pinned: true, model: null, coverage: null, generatedAt: null };
   const html = renderToStaticMarkup(<KnowledgeBriefPanel brief={brief} />);
   assert.match(html, /Short synthesis/);
+  assert.match(html, /Pinned/);
   assert.match(html, /<details[^>]*><summary[^>]*>.*Read the full brief/);
   assert.match(html, /<h3>Offers<\/h3>/);
   assert.match(html, /<li><strong>Membership<\/strong>/);
@@ -66,10 +70,35 @@ test("subject comparison discloses speaker claims and links to the passage and o
 });
 
 test("review card pairs earlier and proposed statements and collapses reasoning", () => {
-  const card = { update: { subject_id: id, action: "revise", proposed_lens: "pricing", proposed_topic_path: [], authority: "official", reasoning: "The price changed." },
-    before: "$50 per month", after: "$55 per month", evidence: [evidence] } as KnowledgeUpdateCard;
-  const html = renderToStaticMarkup(<UpdateCard card={card} subjectName="Platform" headingId="price-change" />);
+  const card: KnowledgeUpdateCard = {
+    update: {
+      id, subject_id: id, topic_id: id, action: "revise", target_insight_id: id, target_version: 1,
+      proposed_lens: "pricing", proposed_topic_path: [], proposed_entities: [], proposed_statement: "$55 per month",
+      proposed_kind: null, authority: "official", reasoning: "The price changed.", evidence_refs: [],
+      status: "proposed", decided_by: null, decided_at: null, produced_by_job_id: null, model: null,
+      idempotency_key: "price-change", created_at: "2026-12-01", undone_by: null, undone_at: null, decision: null,
+    },
+    target: null, added: null,
+    before: "$50 per month", after: "$55 per month", evidence: [
+      { ...evidence, watch: { id, subject_id: id, trust_auto_apply: false, enabled: true } },
+      { ...evidence, watch: { id, subject_id: id, trust_auto_apply: false, enabled: true } },
+      { ...evidence, watch: { id: sourceId, subject_id: id, trust_auto_apply: true, enabled: true } },
+    ],
+  };
+  const html = renderToStaticMarkup(<UpdateCard card={card} subjectName="Platform" headingId="price-change" sourceAction={() => <button>Always apply from this source</button>} />);
+  assert.match(html, /Ask me first/);
+  assert.match(html, /Apply automatically/);
+  assert.equal(html.match(/Always apply from this source/g)?.length, 1);
   assert.match(html, /<dt[^>]*>Before<\/dt><dd[^>]*>\$50 per month/);
   assert.match(html, /<dt[^>]*>Proposed change<\/dt><dd[^>]*>\$55 per month/);
   assert.match(html, /<details class="[^"]*"><summary[^>]*>.*Model reasoning<\/summary>/);
+});
+
+test("route states announce loading and give the error state a retry action", () => {
+  const loading = renderToStaticMarkup(<KnowledgeLoading />);
+  assert.match(loading, /aria-busy="true"/);
+  assert.match(loading, /role="status"[^>]*>Loading Knowledge/);
+  const error = renderToStaticMarkup(<KnowledgeError reset={() => {}} />);
+  assert.match(error, /role="alert"/);
+  assert.match(error, /<button[^>]*>Try again<\/button>/);
 });

@@ -55,7 +55,7 @@ export function AuthorityBadge({ authority }: { authority: KnowledgeAuthority | 
   return <Badge variant="outline" className="capitalize">{authority ?? "Unclassified"}</Badge>;
 }
 
-export function EvidenceQuote({ evidence }: { evidence: KnowledgeScreenEvidence }) {
+export function EvidenceQuote({ evidence, sourceDetails }: { evidence: KnowledgeScreenEvidence; sourceDetails?: ReactNode }) {
   const { citation, title, authority, savedSource, sourceId, id } = evidence;
   const quote = typeof citation.quote === "string" ? citation.quote : null;
   const rawTime = citation.start_sec;
@@ -67,10 +67,11 @@ export function EvidenceQuote({ evidence }: { evidence: KnowledgeScreenEvidence 
   const savedHref = savedSource ? id ? knowledgeCitationHref(sourceId, id) : `/studio/library/${sourceId}` : null;
   return <li className="space-y-1 break-words border-l-2 border-border pl-3 text-sm">
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      {savedHref ? <Link href={savedHref} className={cn(linkClass, "font-medium")}>{title}</Link>
-        : url ? <a href={url} target="_blank" rel="noreferrer" className={cn(linkClass, "font-medium")}>{title}</a>
-        : <span className="font-medium">{title}</span>}
+      {savedHref ? <Link href={savedHref} className={cn(linkClass, "min-w-0 max-w-full break-words font-medium")}>{title}</Link>
+        : url ? <a href={url} target="_blank" rel="noreferrer" className={cn(linkClass, "min-w-0 max-w-full break-words font-medium")}>{title}</a>
+        : <span className="min-w-0 max-w-full break-words font-medium">{title}</span>}
       <AuthorityBadge authority={authority} />
+      {sourceDetails}
     </div>
     {quote ? <blockquote className="whitespace-pre-wrap leading-relaxed">{quote}</blockquote> : null}
     {timedUrl ? <a href={timedUrl} target="_blank" rel="noreferrer" className={cn(linkClass, "inline-flex min-h-8 items-center")}>Open at {formatTimestamp(start!)}</a>

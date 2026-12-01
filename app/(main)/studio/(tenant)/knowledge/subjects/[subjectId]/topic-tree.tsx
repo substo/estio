@@ -26,6 +26,7 @@ export function TopicTree({ locationId, tree, selected, lens, editable }: {
   const router = useRouter();
   const ids = useKnowledgeRequestIds();
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const sheetTitleRef = useRef<HTMLHeadingElement>(null);
   const focusedMenu = useRef<HTMLButtonElement | null>(null);
   const [sheet, setSheet] = useState(false);
   const [editor, setEditor] = useState<{ node: KnowledgeTopicNode; operation: Operation }>();
@@ -98,7 +99,7 @@ export function TopicTree({ locationId, tree, selected, lens, editable }: {
       <SheetTrigger asChild><Button className="min-h-11 lg:hidden" variant="outline"><ListTree className="size-4" aria-hidden="true" /> Topics</Button></SheetTrigger>
       <SheetContent side="right" className="w-full max-w-[24rem] overflow-y-auto p-4">
         <SheetHeader className="mb-3 text-left">
-          <SheetTitle id="topics-sheet-title" tabIndex={-1}>Topics</SheetTitle>
+          <SheetTitle ref={sheetTitleRef} tabIndex={-1}>Topics</SheetTitle>
           <SheetDescription>Choose a topic to read its summary and takeaways.</SheetDescription>
         </SheetHeader>
         <nav aria-label="Topics"><ul>{treeView}</ul></nav>
@@ -111,7 +112,7 @@ export function TopicTree({ locationId, tree, selected, lens, editable }: {
         event.preventDefault();
         const trigger = focusedMenu.current;
         if (trigger?.isConnected) trigger.focus();
-        else if (sheet) document.getElementById("topics-sheet-title")?.focus();
+        else if (sheet) sheetTitleRef.current?.focus();
         else titleRef.current?.focus();
       }}>
         <DialogHeader>

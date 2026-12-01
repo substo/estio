@@ -9,7 +9,7 @@ import type { KnowledgeUpdateCard } from "@/lib/studio/knowledge-screens-data";
 import { canEditUpdate, undoDisabledReason, updateGroup } from "@/lib/studio/knowledge-screens-presenter";
 import { EmptyKnowledge } from "../screen-ui";
 import { useKnowledgeRequestIds } from "../use-knowledge-request";
-import { submitUpdateCommand } from "./actions";
+import { alwaysApplyFromSource, submitUpdateCommand } from "./actions";
 import { UpdateCard } from "./update-card";
 import { ConflictChoice, UpdateEdit, type UpdateTopicOption } from "./update-edit";
 
@@ -105,7 +105,9 @@ export function UpdateInbox({ locationId, cards, subjects, topics, canDecide, ti
     </label> : null;
     const hidden = !timeline && !editing && pending.includes(id);
     return <div key={id} hidden={hidden}><UpdateCard card={timeline && confirmed.includes(id) && !update.undone_at
-      ? { ...card, update: { ...update, undone_at: new Date().toISOString() } } : card} subjectName={subjects[update.subject_id] ?? "Subject"} selection={select} timeline={timeline} headingId={headingId}>
+      ? { ...card, update: { ...update, undone_at: new Date().toISOString() } } : card} subjectName={subjects[update.subject_id] ?? "Subject"} selection={select} timeline={timeline} headingId={headingId}
+      sourceAction={canDecide ? ({ watch, title }) => watch
+        ? <AlwaysApplySource locationId={locationId} subjectId={update.subject_id} watchId={watch.id} title={title} disabled={busy} /> : null : undefined}>
       {timeline ? <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <Button type="button" className="min-h-11" variant="outline" disabled={Boolean(reason) || busy}
           aria-describedby={reason ? `${headingId}-undo` : undefined} onClick={() => void decide("undo", [id])}>Undo</Button>
@@ -152,4 +154,42 @@ function UpdateDecisions({ card, busy, topics, decide }: {
       <Button type="button" className="min-h-11" disabled={busy} variant="ghost" onClick={() => void decide("dismiss")}>Dismiss</Button>
     </div>
   </div>;
+}
+
+function AlwaysApplySource({ locationId, subjectId, watchId, title, disabled }: {
+  locationId: string; subjectId: string; watchId: string; title: string; disabled: boolean;
+}) {
+  const router = useRouter();
+  const ids = useKnowledgeRequestIds();
+  const [pending, setPending] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit() {
+    if (pending || saved) return;
+    setPending(true);
+    setError("");
+    try {
+      const result = await alwaysApplyFromSource(locationId, { subjectId, watchId, requestId: ids.idFor(watchId) });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      ids.complete(watchId);
+      setSaved(true);
+      router.refresh();
+    } catch {
+      setError("The change could not be confirmed. Retry to check the same request.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return <>
+    <Button type="button" className="min-h-11 whitespace-normal text-left" variant="ghost" size="sm"
+      aria-label={`Always apply from this source: ${title}`} disabled={disabled || pending || saved} onClick={() => void submit()}>
+      {pending ? "Saving…" : saved ? "Approval mode saved" : "Always apply from this source"}
+    </Button>
+    {error ? <span role="alert" className="basis-full text-destructive">{error}</span> : null}
+  </>;
 }

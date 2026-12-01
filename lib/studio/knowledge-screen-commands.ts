@@ -15,6 +15,11 @@ export const subjectCommand = z.discriminatedUnion("action", [
   base.extend({ action: z.literal("merge"), topicId: id, intoId: id }),
   base.extend({ action: z.literal("ourBusiness"), subjectId: id.nullable() }),
   base.extend({ action: z.literal("refresh"), topicId: id }),
+  base.extend({ action: z.literal("editBrief"), topicId: id, layers: z.object({
+    headline: z.string().trim().min(1).max(120).regex(/^[^\r\n]+$/),
+    summary: z.string().trim().min(1).max(600).regex(/^[^\r\n]+$/),
+    brief: z.string().trim().min(1).max(12500),
+  }).nullable() }),
 ]);
 export type SubjectCommand = z.input<typeof subjectCommand>;
 
@@ -32,6 +37,8 @@ export const updateCommand = z.discriminatedUnion("action", [
   z.object({ action: z.literal("bulkApply"), items: z.array(base.extend({ updateId: id })).min(1).max(25) }),
 ]);
 export type UpdateCommand = z.input<typeof updateCommand>;
+export const sourceApprovalCommand = base.extend({ subjectId: id, watchId: id });
+export type SourceApprovalCommand = z.input<typeof sourceApprovalCommand>;
 
 export function parseScreenCommand<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, input: unknown): T {
   const result = schema.safeParse(input);

@@ -5,7 +5,8 @@ import {
   applyKnowledgeUpdate, createSubject, dismissKnowledgeUpdate, mergeTopics, moveTopic,
   renameSubject, renameTopic, setOurBusiness, undoKnowledgeUpdate, type KnowledgeUpdateResult,
 } from "./knowledge-base";
-import { knowledgeSynthesis } from "./knowledge-screens-adapters";
+import { StudioDbError } from "./db";
+import { editTopicBrief, requestSynthesis, type SynthesisRequestResult } from "./knowledge-synthesis";
 import { subjectTemplates } from "./knowledge-subject-templates";
 import type { ScreenActionResult, SubjectCommand, UpdateCommand } from "./knowledge-screen-commands";
 
@@ -19,7 +20,10 @@ export async function screenActionResult<T>(run: () => Promise<T>): Promise<Scre
   }
 }
 
-export async function executeSubjectCommand(locationId: string, command: SubjectCommand): Promise<{ topicId: string | null }> {
+export async function executeSubjectCommand(locationId: string, command: SubjectCommand): Promise<{
+  topicId: string | null;
+  synthesis?: SynthesisRequestResult["outcome"];
+}> {
   const { requestId } = command;
   let result;
   switch (command.action) {
@@ -44,9 +48,19 @@ export async function executeSubjectCommand(locationId: string, command: Subject
       result = await setOurBusiness(locationId, requestId, command.subjectId);
       break;
     case "refresh":
-      if (!knowledgeSynthesis.request) throw new StudioCommandError("Summary refresh is unavailable.", 404);
-      await knowledgeSynthesis.request(locationId, requestId, command.topicId);
-      result = { topicId: command.topicId };
+      result = { topicId: command.topicId, synthesis: (await requestSynthesis(locationId, requestId, command.topicId)).outcome };
+      break;
+    case "editBrief":
+      try {
+        result = await editTopicBrief(locationId, requestId, command.topicId, command.layers);
+      } catch (error) {
+        if (error instanceof StudioDbError) {
+          if (error.code === "22023") throw new StudioCommandError("Check the layers and cite current takeaways from this topic.");
+          if (error.code === "42501") throw new StudioCommandError("A Location owner or admin is required.", 403);
+          if (error.code === "P0002") throw new StudioCommandError("This topic is unavailable.", 404);
+        }
+        throw error;
+      }
       break;
   }
   revalidatePath("/studio/knowledge", "layout");

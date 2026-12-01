@@ -425,14 +425,6 @@ BEGIN
    UPDATE studio.studio_knowledge_topics SET payload=jsonb_set(payload,'{subject,is_our_business}','true')
     WHERE location_id=p_location AND id=v_id AND payload#>'{subject,is_our_business}'<>'true';
   END IF;
- ELSIF p_action='rename_topic' THEN
-  IF v_name IS NULL OR char_length(btrim(v_name)) NOT BETWEEN 1 AND 120 OR v_name ~ '[[:cntrl:]]' THEN
-   RAISE EXCEPTION 'Topic name required' USING ERRCODE='22023';
-  END IF;
-  UPDATE studio.studio_knowledge_topics SET payload=jsonb_set(payload,'{name}',to_jsonb(btrim(v_name)))
-   WHERE location_id=p_location AND id=v_id AND parent_id IS NOT NULL;
-  IF NOT FOUND THEN RAISE EXCEPTION 'Topic unavailable' USING ERRCODE='P0002'; END IF;
-  PERFORM studio.studio_mark_knowledge_briefs_stale(p_location,ARRAY[v_id]);
  ELSIF p_action='create_topic' THEN
   v_id:=studio.studio_knowledge_child_topic(p_location,v_id,coalesce(v_parent,v_id),v_name,p_app,p_user);
  ELSIF p_action IN ('move_topic','merge_topics') THEN
@@ -497,11 +489,6 @@ RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path TO '' AS $$
  SELECT studio.studio_knowledge_tree_command(p_location,p_app,p_user,p_request,'create_topic',
    jsonb_build_object('id',p_subject,'parentId',p_parent,'name',p_name));
 $$;
-CREATE OR REPLACE FUNCTION studio.studio_rename_knowledge_topic(p_location text,p_app text,p_user text,p_request uuid,p_topic uuid,p_name text)
-RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path TO '' AS $$
- SELECT studio.studio_knowledge_tree_command(p_location,p_app,p_user,p_request,'rename_topic',jsonb_build_object('id',p_topic,'name',p_name));
-$$;
-
 CREATE OR REPLACE FUNCTION studio.studio_move_knowledge_topic(p_location text,p_app text,p_user text,p_request uuid,p_topic uuid,p_parent uuid)
 RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path TO '' AS $$
  SELECT studio.studio_knowledge_tree_command(p_location,p_app,p_user,p_request,'move_topic',jsonb_build_object('id',p_topic,'parentId',p_parent));
@@ -800,7 +787,6 @@ REVOKE ALL ON FUNCTION
  studio.studio_rename_knowledge_subject(text,text,text,uuid,uuid,text),
  studio.studio_set_knowledge_our_business(text,text,text,uuid,uuid),
  studio.studio_create_knowledge_topic(text,text,text,uuid,uuid,uuid,text),
- studio.studio_rename_knowledge_topic(text,text,text,uuid,uuid,text),
  studio.studio_move_knowledge_topic(text,text,text,uuid,uuid,uuid),
  studio.studio_merge_knowledge_topics(text,text,text,uuid,uuid,uuid),
  studio.studio_knowledge_candidates(text,text,text,uuid,text,text,integer),
@@ -814,7 +800,6 @@ GRANT EXECUTE ON FUNCTION
  studio.studio_rename_knowledge_subject(text,text,text,uuid,uuid,text),
  studio.studio_set_knowledge_our_business(text,text,text,uuid,uuid),
  studio.studio_create_knowledge_topic(text,text,text,uuid,uuid,uuid,text),
- studio.studio_rename_knowledge_topic(text,text,text,uuid,uuid,text),
  studio.studio_move_knowledge_topic(text,text,text,uuid,uuid,uuid),
  studio.studio_merge_knowledge_topics(text,text,text,uuid,uuid,uuid),
  studio.studio_knowledge_candidates(text,text,text,uuid,text,text,integer),

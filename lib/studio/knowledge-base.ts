@@ -151,7 +151,7 @@ export async function listSubjects(locationId: string): Promise<KnowledgeSubject
         SELECT lens,count(*) AS total FROM studio.studio_knowledge_insights
         WHERE location_id=t.location_id AND subject_id=t.id AND status='approved'
           AND superseded_by IS NULL AND lens IS NOT NULL GROUP BY lens
-      ) counts) AS "lensCounts" 
+      ) counts) AS "lensCounts"
     FROM studio.studio_knowledge_topics t
     LEFT JOIN studio.studio_knowledge_briefs b ON b.location_id=t.location_id AND b.topic_id=t.id
     WHERE t.location_id=${access.locationId} AND t.subject_id=t.id

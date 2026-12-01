@@ -1,12 +1,13 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import type { KnowledgeUpdateCard } from "@/lib/studio/knowledge-screens-data";
+import type { KnowledgeUpdateCard, KnowledgeUpdateEvidence } from "@/lib/studio/knowledge-screens-data";
 import { lensLabels, subjectHref, updateLabels } from "@/lib/studio/knowledge-screens-presenter";
 import { Badge } from "@/components/ui/badge";
 import { AuthorityBadge, cardClass, disclosureClass, disclosureIcon, EvidenceQuote, KnowledgeDate, linkClass } from "../screen-ui";
 
-export function UpdateCard({ card, subjectName, children, selection, timeline, headingId }: {
+export function UpdateCard({ card, subjectName, children, selection, timeline, headingId, sourceAction }: {
   card: KnowledgeUpdateCard; subjectName: string; children?: ReactNode; selection?: ReactNode; timeline?: boolean; headingId: string;
+  sourceAction?: (entry: KnowledgeUpdateEvidence) => ReactNode;
 }) {
   const { update, before, after, evidence } = card;
   const lens = update.decision?.edits.lens ?? update.proposed_lens;
@@ -43,7 +44,15 @@ export function UpdateCard({ card, subjectName, children, selection, timeline, h
     {winner ? <p className="text-sm text-muted-foreground">Preferred takeaway: {winner === "target" ? "Existing statement" : "Proposed statement"}</p> : null}
     {evidence.length ? <section aria-label="Evidence" className="space-y-2">
       <h4 className="text-sm font-medium">Evidence</h4>
-      <ul className="space-y-3">{evidence.map((entry, index) => <EvidenceQuote key={`${entry.id ?? entry.sourceId}:${index}`} evidence={entry} />)}</ul>
+      <ul className="space-y-3">{evidence.map((entry, index) => {
+        const { watch } = entry;
+        const firstForWatch = watch && evidence.findIndex(item => item.watch?.id === watch.id) === index;
+        return <EvidenceQuote key={`${entry.id ?? entry.sourceId}:${index}`} evidence={entry} sourceDetails={<>
+          <Badge variant="secondary">{watch?.trust_auto_apply ? "Apply automatically" : "Ask me first"}</Badge>
+          {watch && !watch.enabled ? <span className="text-xs text-muted-foreground">Source paused</span> : null}
+          {firstForWatch && !watch.trust_auto_apply ? sourceAction?.(entry) : null}
+        </>} />;
+      })}</ul>
     </section> : <p className="text-sm text-muted-foreground">No evidence available.</p>}
     {update.reasoning ? <details className="group border-t">
       <summary className={`${disclosureClass} text-sm text-muted-foreground`}>{disclosureIcon} Model reasoning</summary>

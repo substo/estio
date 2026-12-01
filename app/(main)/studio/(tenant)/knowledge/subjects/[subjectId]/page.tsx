@@ -1,20 +1,21 @@
 import { auth } from "@clerk/nextjs/server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Inbox, Radio } from "lucide-react";
+import { ArrowLeft, Inbox } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getStudioAccess } from "@/lib/studio/access";
 import { getSubject } from "@/lib/studio/knowledge-base";
 import { isKnowledgeLens, KNOWLEDGE_LENSES } from "@/lib/studio/knowledge-base-policy";
 import { knowledgePage, knowledgeTopic } from "@/lib/studio/knowledge-policy";
-import { knowledgeSynthesis } from "@/lib/studio/knowledge-screens-adapters";
+import { getTopicLayers } from "@/lib/studio/knowledge-synthesis";
 import { listSubjectTakeaways } from "@/lib/studio/knowledge-screens-data";
 import { lensLabels, subjectHref, topicOptions, updatesHref } from "@/lib/studio/knowledge-screens-presenter";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import { KnowledgePagination, linkClass, screenClass } from "../../screen-ui";
 import { KnowledgeBriefPanel } from "./brief";
-import { SubjectControl } from "./subject-controls";
+import { SourcesSummary } from "./sources/sources-summary";
+import { BriefEditor, SubjectControl } from "./subject-controls";
 import { SubjectTakeaways } from "./takeaways";
 import { TopicTree } from "./topic-tree";
 
@@ -33,10 +34,12 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   if (!topic) notFound();
   const lens = isKnowledgeLens(query.lens) ? query.lens : undefined;
   const page = knowledgePage(query.page);
-  const result = await listSubjectTakeaways(locationId, subject.id, activeTopic, lens, page);
+  const [result, brief] = await Promise.all([
+    listSubjectTakeaways(locationId, subject.id, activeTopic, lens, page),
+    getTopicLayers(locationId, activeTopic),
+  ]);
   if (!result) notFound();
 
-  const brief = subject.briefs.find(item => item.topic_id === activeTopic);
   const editable = !session.actor;
   const lenses = KNOWLEDGE_LENSES.filter(item => item === lens || subject.subject.lenses.includes(item) || subject.lensCounts[item]);
   return <main className={screenClass}>
@@ -53,14 +56,16 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <Button asChild variant="outline" className="min-h-11"><Link href={updatesHref(subject.id)}><Inbox className="size-4" aria-hidden="true" /> Updates</Link></Button>
-        <Button asChild variant="outline" className="min-h-11"><Link href={`${subjectHref(subject.id)}/sources`}><Radio className="size-4" aria-hidden="true" /> Sources</Link></Button>
       </div>
     </header>
-    <KnowledgeBriefPanel brief={brief} refresh={editable && knowledgeSynthesis.request
-      ? <SubjectControl key={activeTopic} locationId={locationId} topicId={activeTopic} /> : null} />
+    <KnowledgeBriefPanel brief={brief} controls={editable ? <div className="flex flex-wrap gap-2" key={activeTopic}>
+      {!brief?.pinned ? <SubjectControl locationId={locationId} topicId={activeTopic} /> : null}
+      {access.role === "ADMIN" ? <BriefEditor locationId={locationId} topicId={activeTopic} brief={brief} /> : null}
+    </div> : null} />
     <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_16rem] lg:items-start">
       <div className="space-y-3 lg:col-start-2 lg:row-start-1">
         <TopicTree locationId={locationId} tree={subject.tree} selected={activeTopic} lens={lens} editable={editable} />
+        <SourcesSummary locationId={locationId} subjectId={subject.id} />
         {editable && access.role === "ADMIN" ? <SubjectControl locationId={locationId} topicId={subject.id} business={subject.subject.is_our_business} /> : null}
       </div>
       <div className="min-w-0 space-y-4 lg:col-start-1 lg:row-start-1">

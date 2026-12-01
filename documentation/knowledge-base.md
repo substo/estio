@@ -4,7 +4,7 @@ Design decided 2026-12-01 (owner brief + orchestrator design). This page is the 
 
 ## Goal
 
-A Location keeps an ever-evolving, cited knowledge base about **subjects** it cares about: its own product (e.g. Substo itself), a platform it teaches or is an affiliate for (e.g. GoHighLevel), a market. Background loops watch sources (YouTube channels, websites/docs, changelogs, comments, our own repository docs), extract atomic facts, merge them with what is already known, and either **apply automatically** (high-authority sources) or **ask the owner** ("Would you like to update this? Here is the evidence."). Every agent in the app (script, video, assistant) reads this internal knowledge first, and may go to the internet only when the person allows it.
+A Location keeps an ever-evolving, cited knowledge base about **subjects** it cares about: its own product (e.g. Substo itself), a platform it teaches or is an affiliate for (e.g. GoHighLevel), a market. Background loops watch sources (YouTube channels, websites/docs, changelogs, comments, our own repository docs), extract atomic facts, merge them with what is already known, and either **apply automatically** (when the user opts in for the source) or **ask the owner** ("Would you like to update this? Here is the evidence."). Every agent in the app (script, video, assistant) reads this internal knowledge first, and may go to the internet only when the person allows it.
 
 ## Concepts (one backend name each)
 
@@ -54,7 +54,7 @@ Unattended jobs use the shared Location route with `background: true`. Watch ext
 
 - **Subjects** home: each subject as a card with its L4 headline, freshness and an "N updates waiting" badge.
 - **Subject page**: L3 summary on top; **lens chips** (Offers, Features, Problems, Changes, Results, Tactics…). Selecting a lens shows a comparison grouped by entity (e.g. Offers: Creator A sells a $97 membership + gym snapshot; Creator B 1:1 coaching…). Topic tree on the side; every card expands L3 → L2 → takeaways → quote → source player.
-- **Updates** inbox: one card per proposed update: "New / Changed / Conflicts", before → after, evidence quotes with source and authority, **Apply / Dismiss / Edit then apply**, bulk apply. Auto-applied changes appear in a "What changed" timeline with Undo.
+- **Updates** inbox: one card per proposed update: "New / Changed / Conflicts", before → after, evidence quotes with source and authority, **Apply / Dismiss / Edit then apply**, bulk apply. Each evidence source shows its current approval mode. Owners and admins can choose **Always apply from this source** for a watch. Applied changes appear in a "What changed" timeline, with Undo available for eligible automatic changes.
 - **Sources** (watches): per source an approval switch **Apply automatically / Ask me first**, plus cadence, last checked, pause. A **Suggested sources** section on top lists Discovery results grouped by platform with Auto / Ask me / Dismiss. Manual "Add source" stays as a compact action.
 
 ## Subject setup agent and source Discovery (Phase 7)
@@ -86,7 +86,7 @@ Paid embeddings/pgvector, Facebook/Discord scraping (needs signed-in Mac browser
 | 2 Curator loop + policy + discovery→Knowledge | `feature/kb-curator` | `20261217110000_studio_knowledge_curator` | 1 |
 | 3 Synthesis layers | `feature/kb-synthesis` | `20261217120000_studio_knowledge_synthesis` | 1, 2 |
 | 4 Watches (web/docs/repo/comments) | `feature/kb-watches` | `20261217130000_studio_knowledge_watches` | 1 |
-| 5 Screens | `feature/kb-screens` | none | 1 (reads 2–4 contracts) |
+| 5 Screens | `feature/kb-screens` | `20261217135000_studio_knowledge_topic_rename` | 1–4 |
 | 6 Consumers: agent, our-business subject, research scope | `feature/kb-consumers` | `20261217140000_studio_knowledge_consumers` | 2, 3 |
 | 7 Subject setup agent + source Discovery + per-source approval mode | `feature/kb-discovery` | `20261217150000_studio_knowledge_discovery` (adds `studio_knowledge_source_suggestions`) | 4, 5 |
 
@@ -137,3 +137,11 @@ The existing five-minute `studio-schedules` cron claims up to 25 due watches. Th
 - Watch intake uses the recorded source authorizer for the existing extraction and Curator routes. Eligible personal steps come first. The Location’s ordered and budgeted OpenAI step can serve as fallback. Synthesis uses the recorded subject authorizer and its own Location fallback. Companion build `studio-companion-23` retains the Phase 2 and 3 capability flags.
 
 The commands in `lib/studio/knowledge-watches.ts` return `Promise<{ id: string }>`. All take a Location and a request containing `subjectId` and `requestId`. Create takes the watch configuration. Update takes `watchId` and either that configuration or `trustAutoApply` alone. Set enabled takes `watchId` and `enabled`. Delete and Run now take `watchId`. `SourcesSummary({ locationId, subjectId })` is available for the subject page.
+
+### Phase 5 status
+
+Both apps share the Studio Knowledge routes. `/studio/knowledge` opens on Subjects with headlines, freshness, lens counts and pending update links. **New subject** starts with a platform, product, market or blank template. **All takeaways** opens the existing review list, and existing takeaway, extraction and filtered list URLs still resolve.
+
+- A subject at `/studio/knowledge/subjects/[subjectId]` reads its selected topic’s Synthesis layers. The brief opens inline and citation chips link to the cited takeaway and its evidence. Lens views group takeaways by entity and show evidence, authority and unverified speaker claims. The topic tree opens in a sheet on mobile, with rename, move and merge in the topic menu. Owners and admins can set the business subject or pin and unpin a brief. The embedded Sources summary links to Phase 4’s source settings.
+- `/studio/knowledge/updates` groups proposals into New, Changed and Conflicts and accepts a subject filter. Evidence shows the source’s current approval setting. **Always apply from this source** changes future approval for the watch. Existing proposals can still be applied or dismissed individually. A contradiction requires a preferred statement. **What changed** lists manual and automatic applications and shows when an update can be undone.
+- Mutations use active-Location server actions and the existing request ledger. The topic rename migration adds a command that keeps the topic ID, enforces sibling name uniqueness and marks affected layers stale.
