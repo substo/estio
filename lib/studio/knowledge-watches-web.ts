@@ -1,0 +1,206 @@
+import { load } from "cheerio";
+import { setTimeout as delay } from "node:timers/promises";
+import { fetchPublicPage, PublicPageFetchError } from "../web/fetch-public-page";
+import {
+  MAX_SECTION_PAGES, MAX_WATCH_ITEMS, MAX_WATCH_TEXT, normalizeEvidenceText, parseWatchFeed,
+  parseWatchSitemap, sectionUrl,
+} from "./knowledge-watches-policy";
+
+const USER_AGENT = "StudioCrawler/1.0";
+const XML_TYPES = ["application/xml", "text/xml", "application/rss+xml", "application/atom+xml", "application/rdf+xml", "text/plain"];
+const ROBOTS_AGENT = USER_AGENT.split("/")[0].toLowerCase();
+
+export function watchRobots(text: string) {
+  interface Group { agents: string[]; rules: { allowed: boolean; path: string }[]; delay: number }
+  const groups: Group[] = [];
+  let group: Group | undefined;
+  let directives = false;
+  const sitemaps: string[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const [, name, value] = raw.replace(/#.*$/, "").match(/^\s*([\w-]+):\s*(.*?)\s*$/) ?? [];
+    switch (name?.toLowerCase()) {
+      case "sitemap": if (value) sitemaps.push(value); break;
+      case "user-agent":
+        if (!group || directives) { group = { agents: [], rules: [], delay: 0 }; groups.push(group); }
+        group.agents.push(value.toLowerCase());
+        directives = false;
+        break;
+      case "allow":
+      case "disallow":
+        if (group && value.startsWith("/")) group.rules.push({ allowed: name.toLowerCase() === "allow", path: value.slice(0, 1000) });
+        directives = true;
+        break;
+      case "crawl-delay":
+        if (group && /^\d+(?:\.\d+)?$/.test(value)) group.delay = Math.max(group.delay, Number(value));
+        directives = true;
+        break;
+    }
+  }
+  const exact = groups.filter(g => g.agents.includes(ROBOTS_AGENT));
+  const selected = exact.length ? exact : groups.filter(g => g.agents.includes("*"));
+  const rules = selected.flatMap(g => g.rules).map(rule => {
+    const anchored = rule.path.endsWith("$");
+    const pattern = anchored ? rule.path.slice(0, -1) : rule.path;
+    const [prefix, ...parts] = pattern.split("*");
+    const suffix = anchored && parts.length ? parts.pop()! : "";
+    const matches = (path: string) => {
+      if (!parts.length && !pattern.includes("*")) return anchored ? path === prefix : path.startsWith(prefix);
+      if (!path.startsWith(prefix) || !path.endsWith(suffix)) return false;
+      const limit = path.length - suffix.length;
+      let offset = prefix.length;
+      for (const part of parts) {
+        const index = path.indexOf(part, offset);
+        if (index < 0 || index + part.length > limit) return false;
+        offset = index + part.length;
+      }
+      return offset <= limit;
+    };
+    return { ...rule, matches };
+  }).sort((a, b) => b.path.length - a.path.length || Number(b.allowed) - Number(a.allowed));
+  return {
+    sitemaps: sitemaps.slice(0, 5),
+    delayMs: Math.max(1000, ...selected.map(g => g.delay * 1000)),
+    allowed: (url: URL) => rules.find(rule => rule.matches(url.pathname + url.search))?.allowed ?? true,
+  };
+}
+
+export function createWatchWebClient(signal: AbortSignal, fetchPage = fetchPublicPage) {
+  const policies = new Map<string, Promise<ReturnType<typeof watchRobots>>>();
+  const last = new Map<string, number>();
+  async function robots(origin: string) {
+    if (!policies.has(origin)) {
+      policies.set(origin, fetchPage(new URL("/robots.txt", origin), {
+        maxBytes: 512_000, maxRedirects: 3, userAgent: USER_AGENT, rawContentTypes: ["text/plain"],
+        beforeRequest: async () => { signal.throwIfAborted(); },
+      }).then(page => watchRobots(page.raw ?? "")).catch(error => {
+        if (error instanceof PublicPageFetchError && error.status !== undefined &&
+            [404, 410].includes(error.status)) return watchRobots("");
+        throw new Error("Couldn’t read this site’s robots.txt.");
+      }).finally(() => last.set(origin, Date.now())));
+    }
+    return policies.get(origin)!;
+  }
+  async function read(url: string, options: { xml?: boolean; scope?: (url: URL) => boolean } = {}) {
+    return fetchPage(url, {
+      userAgent: USER_AGENT, maxRedirects: 3, timeoutMs: 25_000,
+      maxTextChars: MAX_WATCH_TEXT, includeHtml: true, rawContentTypes: options.xml ? XML_TYPES : undefined,
+      beforeRequest: async hop => {
+        signal.throwIfAborted();
+        if (options.scope && !options.scope(hop)) throw new Error("The page redirected outside the watched section.");
+        const policy = await robots(hop.origin);
+        if (!policy.allowed(hop)) throw new Error("The site’s robots.txt disallows this page.");
+        if (policy.delayMs > 10_000) throw new Error("The site’s crawl delay exceeds this collector’s time limit.");
+        const wait = (last.get(hop.origin) ?? 0) + policy.delayMs - Date.now();
+        if (wait > 0) await delay(wait, undefined, { signal });
+        last.set(hop.origin, Date.now());
+      },
+    });
+  }
+  return { read, robots };
+}
+
+type WebClient = ReturnType<typeof createWatchWebClient>;
+type Page = Awaited<ReturnType<WebClient["read"]>>;
+export function watchPageContent(page: Page) {
+  if (!page.raw || !/html/i.test(page.contentType)) return { text: normalizeEvidenceText(page.text), links: [] as string[] };
+  const dom = load(page.raw);
+  dom("script,style,noscript,nav,footer,aside,template,[hidden],[aria-hidden=true]").remove();
+  const links = dom("a[href]").toArray().flatMap(element => dom(element).attr("href") ?? []).slice(0, 1000);
+  const primary = dom("main,[role=main]").first();
+  const article = dom("article").first();
+  const content = primary.length ? primary : article.length ? article : dom("body");
+  content.find("br").replaceWith("\n");
+  content.find("h1,h2,h3,h4,h5,h6,p,li,dt,dd,pre,td,blockquote").append("\n");
+  return { text: normalizeEvidenceText(content.text()), links };
+}
+
+export interface WatchWebEvidence { key: string; url: string; title: string; text: string }
+type SaveWeb = (evidence: WatchWebEvidence) => Promise<void>;
+function pageEvidence(url: string, page: Page, text = watchPageContent(page).text): WatchWebEvidence {
+  if (!text) throw new Error("The page did not contain readable text.");
+  return { key: url, url: page.finalUrl, title: page.title ?? new URL(url).pathname, text };
+}
+
+export async function collectWatchPage(web: WebClient, url: string, save: SaveWeb, scope?: (url: URL) => boolean) {
+  await save(pageEvidence(url, await web.read(url, { scope })));
+}
+
+export async function collectWatchFeed(web: WebClient, url: string, known: Record<string, string>, save: SaveWeb, scope?: (url: URL) => boolean) {
+  const feed = await web.read(url, { xml: true, scope });
+  const links = parseWatchFeed(feed.raw ?? "", feed.finalUrl).filter(link => !known[link] && (!scope || scope(new URL(link))));
+  let failed = false;
+  for (const link of links.reverse().slice(0, MAX_SECTION_PAGES)) {
+    let evidence: WatchWebEvidence;
+    try { evidence = pageEvidence(link, await web.read(link, { scope })); }
+    catch {
+      failed = true;
+      continue;
+    }
+    await save(evidence);
+  }
+  return failed;
+}
+
+export async function collectWatchSection(
+  web: WebClient, start: string, prefix: string, known: Record<string, string>, cursor: string | undefined, discovered: string[], save: SaveWeb,
+) {
+  const origin = new URL(start).origin;
+  const scope = (url: URL) => sectionUrl(url.href, start, origin, prefix) !== null;
+  const policy = await web.robots(origin);
+  const frontier = new Set<string>();
+  const add = (value: string, base: string) => {
+    const link = sectionUrl(value, base, origin, prefix);
+    if (link && frontier.size < MAX_WATCH_ITEMS && policy.allowed(new URL(link))) frontier.add(link);
+  };
+  Object.keys(known).sort().forEach(link => add(link, start));
+  discovered.forEach(link => add(link, start));
+  if (!/\.xml$/i.test(new URL(start).pathname)) add(start, start);
+  const rootMaps = /\.xml$/i.test(new URL(start).pathname) ? [start] : [...policy.sitemaps, `${origin}/sitemap.xml`];
+  const maps = new Set(rootMaps);
+  let mapCount = 0;
+  for (const map of maps) {
+    if (mapCount >= 5 || frontier.size >= MAX_WATCH_ITEMS) break;
+    const link = sectionUrl(map, start, origin, "/");
+    if (!link || !policy.allowed(new URL(link))) continue;
+    mapCount++;
+    try {
+      const file = await web.read(link, { xml: true, scope: hop => hop.origin === origin });
+      const { pages, sitemaps } = parseWatchSitemap(file.raw ?? "");
+      pages.forEach(page => add(page, file.finalUrl));
+      sitemaps.slice(0, 5).forEach(nested => {
+        try { maps.add(new URL(nested, file.finalUrl).href); } catch { /* Invalid sitemap link. */ }
+      });
+    } catch (error) {
+      if (map === start) throw error;
+      // An optional sitemap can be absent or inaccessible. Continue crawling the start page.
+    }
+  }
+  const ordered = [...frontier].sort();
+  const pending = cursor ? [...ordered.filter(link => link > cursor), ...ordered.filter(link => link <= cursor)] : ordered;
+  const seen = new Set(pending);
+  let last = cursor;
+  let saved = 0;
+  let failed = false;
+  for (let index = 0; index < Math.min(pending.length, MAX_SECTION_PAGES); index++) {
+    const url = pending[index];
+    last = url;
+    let page: Page;
+    try { page = await web.read(url, { scope }); }
+    catch (error) {
+      // Continue across optional or retired pages. Surface partial failures and rotate onward.
+      if (url === start || !(error instanceof PublicPageFetchError && [404, 410].includes(error.status ?? 0))) failed = true;
+      continue;
+    }
+    const { text, links } = watchPageContent(page);
+    if (!text) { failed = true; continue; }
+    await save(pageEvidence(url, page, text));
+    saved++;
+    for (const link of links) {
+      add(link, page.finalUrl);
+      const candidate = sectionUrl(link, page.finalUrl, origin, prefix);
+      if (candidate && frontier.has(candidate) && !seen.has(candidate)) { seen.add(candidate); pending.push(candidate); }
+    }
+  }
+  if (!saved) throw new Error("No readable pages were found in this section.");
+  return { cursor: last, failed, frontier: [...frontier] };
+}

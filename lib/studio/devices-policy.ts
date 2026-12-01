@@ -1,3 +1,4 @@
+import { repositoryWatchResult } from "./knowledge-watches-repository-result";
 import { readSourceDetailsMeta, readSourceDetailsOutcome, readSourceDetailsRows, SOURCE_DETAILS_BATCH } from "./source-details-policy";
 import { readSourceMeta } from "./youtube-source-meta";
 import { StudioCommandError } from "./command-error";
@@ -18,12 +19,12 @@ export type DeviceProvider = "codex" | "claude";
 /** A device counts as running while its last heartbeat is this recent (same window as hosted workers). */
 export const DEVICE_ONLINE_SECONDS = 90;
 /** Work a paired computer may run. Mac checks are always allowed; the others are granted while processing is On. */
-export const DEVICE_WORK_KINDS = ["studio.diagnostic", "studio.library_summary", "studio.onboarding_research", "studio.text_run", "studio.video_transcribe", "studio.youtube_search", "studio.video_assemble", "studio.video_edit", "studio.open_editor", "studio.voice_preview", "studio.character_sheet", "studio.source_details"] as const;
+export const DEVICE_WORK_KINDS = ["studio.diagnostic", "studio.library_summary", "studio.onboarding_research", "studio.text_run", "studio.video_transcribe", "studio.youtube_search", "studio.video_assemble", "studio.video_edit", "studio.open_editor", "studio.voice_preview", "studio.character_sheet", "studio.source_details", "studio.knowledge_repository"] as const;
 export type DeviceWorkKind = typeof DEVICE_WORK_KINDS[number];
 export const ONBOARDING_RESEARCH_KIND: DeviceWorkKind = "studio.onboarding_research";
 export const deviceWorkLabels: Record<DeviceWorkKind, string> = {
   "studio.text_run": "Knowledge, idea reviews and script briefs", "studio.diagnostic": "Mac checks", "studio.library_summary": "Library summaries", "studio.onboarding_research": "Business research", "studio.video_transcribe": "Video transcription (YouTube audio, captions, slides)", "studio.youtube_search": "Related YouTube search in your Mac's browser", "studio.video_assemble": "Script to edited video",
-  "studio.video_edit": "Agent edits to a made video", "studio.open_editor": "Open the edit in Substo Video", "studio.voice_preview": "Voice previews", "studio.character_sheet": "Character sheets", "studio.source_details": "YouTube details and comments",
+  "studio.video_edit": "Agent edits to a made video", "studio.open_editor": "Open the edit in Substo Video", "studio.voice_preview": "Voice previews", "studio.character_sheet": "Character sheets", "studio.source_details": "YouTube details and comments", "studio.knowledge_repository": "Read repository docs",
 };
 /** Local reasons a running companion is holding processing back (reported in its heartbeat). */
 export const DEVICE_BLOCK_REASONS = {
@@ -144,8 +145,10 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
   if (v.stagedCreationVersion === 1) result.stagedCreationVersion = 1;
   if (v.studioAgentVersion === 1 || v.studioAgentVersion === 2 || v.studioAgentVersion === 3 || v.studioAgentVersion === 4) result.studioAgentVersion = v.studioAgentVersion;
   if (v.knowledgeCurationVersion === 1) result.knowledgeCurationVersion = 1;
+  if (v.knowledgeCuratorVersion === 1) result.knowledgeCuratorVersion = 1;
   if (v.knowledgeOutlineVersion === 2) result.knowledgeOutlineVersion = 2;
   // Route-aware companion: runs the provider/model each job carries instead of only Setup's (lib/ai/routing.ts).
+  if (v.knowledgeSynthesisVersion === 1) result.knowledgeSynthesisVersion = 1;
   if (v.textRouteVersion === 1) result.textRouteVersion = 1;
   if (v.deviceAiRouteVersion === 1) result.deviceAiRouteVersion = 1;
   if (v.nativeSubscriptionVersion === 1) {
@@ -171,6 +174,8 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
     const c = v.capacity as Record<string, unknown>;
     result.capacity = compact({ codex: typeof c.codex === "boolean" ? c.codex : undefined, claude: typeof c.claude === "boolean" ? c.claude : undefined });
   }
+  if (v.knowledgeRepositoryVersion === 1) result.knowledgeRepositoryVersion = 1;
+  if (typeof v.knowledgeRepositoryReady === "boolean") result.knowledgeRepositoryReady = v.knowledgeRepositoryReady;
   if (typeof v.sourceDetailsReady === "boolean") result.sourceDetailsReady = v.sourceDetailsReady;
   if (Array.isArray(v.processingBlocked)) result.processingBlocked = v.processingBlocked.filter((x, i, all) => typeof x === "string" && x in DEVICE_BLOCK_REASONS && all.indexOf(x) === i);
   if (v.video && typeof v.video === "object" && !Array.isArray(v.video)) {
@@ -358,7 +363,7 @@ export function readDeviceCommand(operation: DeviceOperation, value: unknown): R
     valid(Number.isInteger(v.leaseSeconds) && Number(v.leaseSeconds) >= 10 && Number(v.leaseSeconds) <= 3600);
     out.leaseSeconds = v.leaseSeconds;
   }
-  if (operation === "claim") { valid(Number.isInteger(v.limit) && Number(v.limit) >= 1 && Number(v.limit) <= 50); return { ...out, limit: v.limit, textReady: v.textReady === true, summaryReady: v.summaryReady === true, researchReady: v.researchReady === true, videoReady: v.videoReady === true, youtubeReady: v.youtubeReady === true, assembleReady: v.assembleReady === true, previewReady: v.previewReady === true, sheetReady: v.sheetReady === true, sourceDetailsReady: v.sourceDetailsReady === true }; }
+  if (operation === "claim") { valid(Number.isInteger(v.limit) && Number(v.limit) >= 1 && Number(v.limit) <= 50); return { ...out, limit: v.limit, textReady: v.textReady === true, summaryReady: v.summaryReady === true, researchReady: v.researchReady === true, videoReady: v.videoReady === true, youtubeReady: v.youtubeReady === true, assembleReady: v.assembleReady === true, previewReady: v.previewReady === true, sheetReady: v.sheetReady === true, sourceDetailsReady: v.sourceDetailsReady === true, ...(v.knowledgeRepositoryReady === true ? { knowledgeRepositoryReady: true } : {}) }; }
   valid(typeof v.jobId === "string" && uuid.test(v.jobId) && typeof v.leaseToken === "string" && uuid.test(v.leaseToken));
   Object.assign(out, { jobId: v.jobId, leaseToken: v.leaseToken });
   if (operation === "storyboard_progress") {
@@ -391,6 +396,11 @@ export function readDeviceCommand(operation: DeviceOperation, value: unknown): R
   if (operation === "video_frames_verify") return { ...out, ...readFramesVerify(v) };
   if (operation === "video_export_reserve") return { ...out, ...readExportReserve(v) };
   if (operation === "video_export_verify") return out;
+  if (operation === "complete" && v.result && typeof v.result === "object" && "repositoryFiles" in v.result) {
+    const parsed = repositoryWatchResult.safeParse(v.result);
+    valid(parsed.success && new TextEncoder().encode(JSON.stringify(parsed.data)).length <= 28_000);
+    return { ...out, result: parsed.data };
+  }
   if (operation === "complete" && v.result && typeof v.result === "object" && "sourceDetailsDone" in v.result) {
     valid(v.result.sourceDetailsDone === true);
     return { ...out, result: { sourceDetailsDone: true } };

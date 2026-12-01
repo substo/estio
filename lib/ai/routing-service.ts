@@ -7,15 +7,17 @@ import { canManageStudioAi } from "@/lib/studio/ai-settings-policy";
 import { studioDb } from "@/lib/studio/studio-db";
 import { aiRoutingDocument, getLocationAiBudget, readLocationAiRouting, type AiRoutingBudget } from "./routing-store";
 import { getAiConnections } from "./connections";
-import { toClientConnection, type AiClientConnection, type AiConnection } from "./connections-model";
-import { aiRoutingSettingsSchema, resolveAiRoute, type AiRouteDecision, type AiRoutingSettings } from "./routing";
-import type { AiConnectionKind, AiRoutedOperation } from "./workflow-capabilities";
+import { toClientConnection, type AiClientConnection } from "./connections-model";
+import { aiRoutingSettingsSchema, type AiRoutingSettings } from "./routing";
+import type { AiRoutedOperation } from "./workflow-capabilities";
+
+import { AiRoutingError, resolveLocationAiRoute as resolveAuthorizedLocationAiRoute, toStudioTextRoute, type LocationAiRouteOptions } from "./location-ai-route";
+export { AiRoutingError, DEFAULT_PAID_ESTIMATE_MICROS, toStudioTextRoute } from "./location-ai-route";
 
 /**
  * Location AI routing for both apps (Estio CRM and Studio share one Location settings model). Reads are for Location
  * members; saving the order/task models needs AI-manager authority (Location admin, signed in as themselves).
  */
-export class AiRoutingError extends Error { constructor(message: string, public readonly status = 400) { super(message); } }
 
 export type { AiRoutingBudget } from "./routing-store";
 export { getLocationAiBudget } from "./routing-store";
@@ -65,34 +67,11 @@ export async function saveLocationAiRouting(locationId: string, input: { chain: 
   return getLocationAiRouting(access.locationId);
 }
 
-/** Estimated reservation for one paid text request (Studio text batches reserve $0.01). */
-export const DEFAULT_PAID_ESTIMATE_MICROS = 10_000;
-/**
- * Route one operation for the signed-in requester (or `background` for work with no requesting person). Feature phases call
- * this before admission and pass `toStudioTextRoute(decision)` (or their operation's equivalent) to the atomic SQL admission.
- */
-export async function resolveLocationAiRoute(locationId: string, operation: AiRoutedOperation, options: { background?: boolean; estimateMicros?: number; access?: StudioAccess;
-  /** Only these connection kinds, in the Location order; `first` is tried before the rest. Used for "my Mac subscription", which never reaches a paid or hosted step. */
-  only?: readonly AiConnectionKind[]; first?: AiConnectionKind | null } = {}): Promise<AiRouteDecision> {
+/** Resolve an operation using the request's Location membership. */
+export async function resolveLocationAiRoute(locationId: string, operation: AiRoutedOperation,
+  options: LocationAiRouteOptions & { access?: StudioAccess } = {}) {
   const access = options.access ?? await requireAccess(locationId);
-  const [{ settings: saved }, ai, budget] = await Promise.all([readRouting(access.locationId), getAiConnections(access.locationId), getLocationAiBudget(access.locationId)]);
-  let settings = saved;
-  if (options.only) {
-    const chain = settings.chain.filter(s => options.only!.includes(s.kind));
-    const lead = chain.find(s => s.kind === options.first);
-    settings = { ...settings, chain: lead ? [lead, ...chain.filter(s => s !== lead)] : chain };
-  }
-  return resolveAiRoute({ operation, settings, connections: ai.connections ?? [] as AiConnection[], requester: options.background ? null : { userId: access.userId },
-    budget: { capMicros: budget.capMicros, usedMicros: budget.spentMicros + budget.heldMicros, estimateMicros: options.estimateMicros ?? DEFAULT_PAID_ESTIMATE_MICROS } });
-}
-
-const STUDIO_TEXT_KINDS = new Set(["device_codex", "device_claude", "openai_key"]);
-/** `p_command.route` for studio_enqueue_routed_text_run: ordered candidates plus the reasons earlier steps were skipped. */
-export function toStudioTextRoute(decision: AiRouteDecision) {
-  const candidates = decision.candidates.filter(c => STUDIO_TEXT_KINDS.has(c.kind)).slice(0, 5)
-    .map(c => ({ kind: c.kind, model: c.model, ...(c.deviceId ? { deviceId: c.deviceId } : {}) }));
-  if (!candidates.length) throw new AiRoutingError(decision.stopReason ?? "No AI connection in this Location's order can run this now.", 409);
-  return { ...(decision.requested ? { requested: decision.requested } : {}), candidates, skipped: decision.skipped.slice(0, 8).map(s => ({ kind: s.kind, reason: s.reason.slice(0, 300) })) };
+  return resolveAuthorizedLocationAiRoute(access.locationId, operation, { ...options, actorId: access.userId });
 }
 
 export type StudioTextOperation = "idea_review" | "script_brief" | "knowledge_extract" | "video_template" | "source_assist";

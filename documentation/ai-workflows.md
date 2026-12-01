@@ -8,6 +8,8 @@ Shared by Estio and Substo. **2026-11-20 local candidate, not deployed.** The se
 | --- | --- | --- | --- |
 | Library summary | Requesting Account's paired Mac, Codex/ChatGPT or Claude/claude.ai | **Unsupported** | Saved description/transcript only; no automatic captions, video watching, vision or browsing. Follows the Location order the job carries (Codex ↔ Claude on that Mac, before generation only); without one, Setup's provider/model. Records the actual provider/model. |
 | Knowledge extraction | **Candidate:** requesting Account's paired Mac, selected Codex or Claude | Location OpenAI key, existing structured Responses adapter | Full selected input in bounded text batches with an updated companion; saved speech/OCR citations and one topic review; explicit **Approve selected** uses existing Knowledge approval. Historical range reviews retain pending application. |
+| Knowledge synthesis (L2–L4) | Explicit refresh can use the requester's ready paired Mac Codex or Claude with `studio-companion-22` and `knowledgeSynthesisVersion: 1`. The sweep can use Location-hosted ChatGPT. | Explicitly ordered Location OpenAI key with a shared monthly budget reservation. | `knowledge_synthesis` uses the `summaries` task family. One bounded text snapshot of approved takeaways, provenance and child layers. Strict cited JSON and version-fenced publication. |
+| Knowledge Curator | Authorizing Account’s own ready paired Mac, Codex or Claude, with `knowledgeCuratorVersion: 1` | Location OpenAI only when in the saved order and within the monthly cap | The Location order ranks its eligible Mac subscriptions ahead of any paid fallback, and the `research` task family selects the Mac model. Uses the existing fixed, metered hosted Studio text adapter. Compares saved and validated findings with Location-scoped candidates, returns one decision per finding, and leaves application to deterministic Knowledge policy. |
 | Idea review | **Candidate:** same Mac text route | Location OpenAI key | Selected ideas and bounded linked-source excerpts; advisory scores/recommendation; no edits/approval/publishing. |
 | Video template extraction | Requesting Account’s ready paired Mac with `videoTemplateVersion: 1` | Location OpenAI key, one standard text reservation | Saved YouTube speech timestamps and available OCR text, sampled when needed. Exact quoted citations and editable, separately approved writing guidance. |
 | Script brief | **Candidate:** same Mac text route | Location OpenAI key | Exactly one idea with saved evidence; citations/verification flags; separate version-fenced apply replaces the reviewed draft. |
@@ -81,7 +83,7 @@ Owner decision. Each Location orders its AI connections once, for example Codex 
 
 ## Runtime instructions: what actually reaches the AI
 
-The executable source is [`lib/ai/workflow-capabilities.ts`](../lib/ai/workflow-capabilities.ts), contract version `ai-workflows.2026-11-27.v6`. It is imported into the build; production does not need `documentation/`, which deployment excludes. This document is for people/contributors and is **not automatically read by a model**.
+The executable source is [`lib/ai/workflow-capabilities.ts`](../lib/ai/workflow-capabilities.ts), contract version `ai-workflows.2026-12-01.v8`. It is imported into the build; production does not need `documentation/`, which deployment excludes. This document is for people/contributors and is **not automatically read by a model**.
 
 Bounded operation-relevant instructions are explicitly prepended at:
 
@@ -90,7 +92,7 @@ Bounded operation-relevant instructions are explicitly prepended at:
 - the hosted subscription CLI prompt builder;
 - onboarding's direct provider prompt boundary;
 - Studio structured OpenAI request instructions;
-- native Mac generation for summaries, onboarding research, video relevance and the three text workflows (diagnostics remain their fixed check prompt).
+- native Mac generation for summaries, onboarding research, video relevance, extraction, Curator, idea review and script briefs (diagnostics remain their fixed check prompt).
 
 The Mac CLI still ignores repository rules and has tools/file execution disabled for ordinary text work. Onboarding research alone requests its restricted web tools. A runtime guide describes supported adapters and known limits; it does not grant tools, authorize a mutation, select a funding source, reveal keys or assert live readiness. Runtime tools, tenant/edition checks, validated input and the actual workflow admission remain authoritative. No reliance on a registry skill being selected or on a model independently reading this file.
 
@@ -223,3 +225,17 @@ The Mac keeps each made video as a real Substo Video project under `~/Movies/Sub
 ## A2UI-style replies in the Studio agent chats (2026-11-27)
 
 The creation agent (content page and Library source page share `agent-chat.tsx`) can end a reply with one fenced ```` ```a2ui ```` JSON block naming components from a closed catalog: `choices`, `form`, `checklist`, `cards`, `confirm`. `lib/studio/a2ui.ts` is the only gate: it validates shape and lengths, drops unknown components, allows at most four, and passes no HTML, links, styles or code. Invalid input degrades to the plain reply text. `a2ui-view.tsx` renders it with the existing UI kit, only on the latest reply. A click or submit is sent as an ordinary owner message beginning `[A2UI kind]`, so routing, history, limits and the "which route/model ran" line are unchanged. It is opt-in through the agent system prompt (`OPTIONAL UI (A2UI)`) and the capability contract (`ai-workflows.2026-11-27.v6`); there is no schema change, and no component can apply, save or publish anything. The one-shot Source assistant is not part of this.
+
+
+## Knowledge Curator
+
+The hosted `studio.knowledge_curate` job uses the authorizing Account recorded on the outline intake, approved-channel discovery, or manual request. Only that Account’s paired Mac is eligible, and SQL rechecks current Location and AI-manager authority. Background work without an authorizing Account continues to skip personal connections. The Curator resolves the Location’s `research` task family through the shared routing service. Paid fallback uses the same fixed, metered OpenAI adapter as extraction and requires a saved Location chain step and a budget reservation for each batch.
+
+The existing text-run transports carry prompt `studio.knowledge-curate.v1` inside the extraction envelope, using the existing lease, capacity fallback, usage and uncertain-outcome fences. A Mac needs `studio-companion-21` with `knowledgeCuratorVersion: 1`. The output is a decision over supplied candidate IDs. The server retains exact extraction citations and applies the Knowledge policy described in [Living Knowledge Base](knowledge-base.md#phase-2-status). The Curator cannot browse or use tools.
+
+
+## Unattended Knowledge extraction and synthesis
+
+Changed watch evidence enters the existing outline batches and Curator with the watch’s recorded authorizing Account. The extraction and research routes try that Account’s ready Codex or Claude on its paired Mac before an eligible Location OpenAI step. A paid step still requires a saved Location order and budget. Collection and fingerprint comparison are deterministic.
+
+The synthesis sweep reads the Account recorded by the subject creation command and tries its ready Mac first, then eligible Location-owned connections in the summaries order. A subject without a current authorizer uses the Location connections. The Mac runs synthesis through the existing text lease with `knowledgeSynthesisVersion: 1`. Repository collection is a separate deterministic Mac job in `studio-companion-23` with `knowledgeRepositoryVersion: 1`. [Living Knowledge Base](knowledge-base.md#phase-4-status)

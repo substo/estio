@@ -1,0 +1,20 @@
+import { notFound } from "next/navigation";
+import { getStudioAccess } from "@/lib/studio/access";
+import { canManageStudioAi } from "@/lib/studio/ai-settings-policy";
+import { getSubject } from "@/lib/studio/knowledge-base";
+import { listKnowledgeWatches } from "@/lib/studio/knowledge-watches";
+import { WATCH_SOURCE_LABELS } from "@/lib/studio/knowledge-watches-policy";
+import { studioRouteParams } from "@/lib/studio/route-context";
+import { SourcesView } from "./sources-view";
+
+export const dynamic = "force-dynamic";
+
+export default async function KnowledgeSourcesPage({ params }: { params: Promise<{ subjectId: string }> }) {
+  const { locationId, subjectId } = await studioRouteParams(params);
+  const [access, subject, watches] = await Promise.all([
+    getStudioAccess(locationId), getSubject(locationId, subjectId), listKnowledgeWatches(locationId, subjectId),
+  ]);
+  if (!access || !subject || !watches) notFound();
+  return <SourcesView locationId={locationId} subjectId={subjectId} subjectName={subject.name}
+    watches={watches} labels={WATCH_SOURCE_LABELS} canEdit={canManageStudioAi(access)} />;
+}

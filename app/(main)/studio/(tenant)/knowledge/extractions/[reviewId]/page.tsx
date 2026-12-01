@@ -10,7 +10,7 @@ export const dynamic="force-dynamic";
 export default async function ExtractionDetail({params,searchParams}:{params: Promise<{ reviewId:string }>; searchParams: Promise<{ passage?: string; transcript?: string }>}){
  const {locationId,reviewId}=await studioRouteParams(params);
  const outline=await getKnowledgeOutline(locationId,reviewId);
- if(outline)return <KnowledgeOutlineDetail outline={outline} query={await searchParams} />;
+ if(outline)return <KnowledgeOutlineDetail outline={outline} locationId={locationId} query={await searchParams} />;
  const data=await getKnowledgeExtraction(locationId,reviewId);if(!data)notFound();const {review,state,job}=data;const snapshot=review.snapshot;
  if(snapshot.mode==="outline")redirect(`/studio/knowledge/extractions/${snapshot.inputId}`);
  const available=review.result?.findings.map((f,index)=>({index,statement:f.statement})).filter(f=>!state.findings.some(a=>a.findingIndex===f.index))??[];

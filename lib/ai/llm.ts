@@ -20,6 +20,8 @@ import { GEMINI_FLASH_LATEST_ALIAS } from "@/lib/ai/models";
 
 interface CallLLMOptions {
     jsonMode?: boolean;
+    signal?: AbortSignal;
+    store?: boolean;
     jsonSchema?: Record<string, unknown>;
     jsonSchemaName?: string;
     temperature?: number;
@@ -129,6 +131,7 @@ function buildOpenAiRequestBody(modelId: string, systemPrompt: string, userConte
         model: stripOpenAiModelPrefix(modelId),
         instructions: systemPrompt,
         input: userContent || "",
+        ...(options.store === undefined ? {} : { store: options.store }),
     };
 
     if (typeof options.temperature === "number" && Number.isFinite(options.temperature)) {
@@ -175,6 +178,7 @@ async function callOpenAIWithMetadata(
     const requestBody = buildOpenAiRequestBody(modelId, systemPrompt, userContent, options);
     const response = await fetch("https://api.openai.com/v1/responses", {
         method: "POST",
+        signal: options.signal,
         headers: {
             Authorization: `Bearer ${apiKey}`,
             "Content-Type": "application/json",
@@ -201,7 +205,7 @@ async function callOpenAIWithMetadata(
     return {
         text,
         provider: "openai",
-        model: stripOpenAiModelPrefix(modelId),
+        model: options.operation === "knowledge_synthesis" && typeof payload?.model === "string" ? payload.model : stripOpenAiModelPrefix(modelId),
         usage: {
             promptTokens: inputTokens,
             completionTokens: outputTokens,

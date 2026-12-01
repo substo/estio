@@ -23,6 +23,7 @@ export async function listStudioSchedules(locationId: string, page: number) {
   const schedules = await studioDb.rows<StudioSchedule>(Prisma.sql`
     select id,version,preset_id,focus,interval_hours,daily_time,time_zone,updated_at
     from studio.studio_schedules where location_id=${access.locationId}
+      and id<>'00000000-0000-4000-8000-000000000004'::uuid
     order by created_at desc,id asc limit 21 offset ${page * 20}`);
   const visible = schedules.slice(0, 20);
   const active = visible.length ? await studioDb.rows<{ schedule_id: string }>(activeSchedulesQuery(access.locationId, visible.map(s => s.id))) : [];

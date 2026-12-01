@@ -1,8 +1,8 @@
-import "server-only";
+import db from "@/lib/db";
 import { Prisma } from "@prisma/client";
-import { studioDb } from "@/lib/studio/studio-db";
+import { createStudioDb } from "@/lib/studio/db";
 import { safeDeviceCapabilities } from "@/lib/studio/devices-policy";
-import { WORKER_ONLINE_SECONDS } from "@/lib/studio/jobs";
+import type { AiRoutedOperation } from "./workflow-capabilities";
 import type { AiConnections } from "./connections-model";
 import { loadAiConnections, type AiDeviceRow } from "./connections-store";
 
@@ -11,11 +11,16 @@ import { loadAiConnections, type AiDeviceRow } from "./connections-store";
  * value is read or returned, only whether each connection exists, its status and its models. Every Mac in the Location is
  * listed with its owner so routing can pick only the requester's own (see lib/ai/routing.ts); strip owners before display.
  */
-export async function getAiConnections(locationId: string): Promise<AiConnections> {
+const studioDb = createStudioDb(db);
+
+export async function getAiConnections(locationId: string, operation?: AiRoutedOperation): Promise<AiConnections> {
+  const requiredCapability = operation === "knowledge_curate" ? "knowledgeCuratorVersion"
+    : operation === "knowledge_synthesis" ? "knowledgeSynthesisVersion" : null;
   return loadAiConnections(locationId, {
     listDevices: () => studioDb.rows<AiDeviceRow>(Prisma.sql`
       select id, name, created_by, revoked_at, paused, processing_enabled, seen_at, report from studio.studio_devices t
-      where location_id = ${locationId} and revoked_at is null order by seen_at desc nulls last limit 20`),
-    safeCapabilities: safeDeviceCapabilities, onlineSeconds: WORKER_ONLINE_SECONDS,
+      where location_id = ${locationId} and revoked_at is null
+      ${requiredCapability ? Prisma.sql`and report->>${requiredCapability}='1'` : Prisma.empty} order by seen_at desc nulls last limit 20`),
+    safeCapabilities: safeDeviceCapabilities,
   });
 }

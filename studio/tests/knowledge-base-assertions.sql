@@ -12,7 +12,7 @@ DO $$
 DECLARE loc text:='knowledge-base-location'; other text:='knowledge-base-other'; actor text:='knowledge-owner'; app text:='substo';
  legacy uuid; legacy_insight uuid:=gen_random_uuid(); s uuid; second uuid; elsewhere uuid; a uuid; b uuid; leaf uuid; branch uuid;
  src uuid:=gen_random_uuid(); src2 uuid:=gen_random_uuid(); foreign_source uuid:=gen_random_uuid(); channel uuid:=gen_random_uuid();
- idempotency uuid:=gen_random_uuid(); request_id uuid; res jsonb; replay jsonb; u uuid; add_u uuid; rev_u uuid; stale_u uuid; watch_id uuid;
+ idempotency uuid:=gen_random_uuid(); request_id uuid; res jsonb; replay jsonb; u uuid; add_u uuid; rev_u uuid; stale_u uuid; watch_id uuid; official_watch uuid; community_watch uuid;
  old_i uuid; revised_i uuid; conflict_i uuid; prior_evidence uuid; root_refs jsonb; independent_refs jsonb; conflict_refs jsonb;
  denied_refs jsonb; expert_refs jsonb; i integer;
 BEGIN
@@ -117,9 +117,13 @@ BEGIN
 
  INSERT INTO studio.studio_knowledge_briefs(location_id,topic_id,headline,summary,brief,stale,stale_since)
  SELECT loc,x,'headline','summary','brief',false,NULL FROM unnest(ARRAY[s,a,b,leaf,second]) x;
- root_refs:=jsonb_build_array(jsonb_build_object('sourceId',src,'authority','official','citation',
+ INSERT INTO studio.studio_knowledge_watches(location_id,subject_id,source_type,target,authority,cadence_hours,trust_auto_apply)
+ VALUES(loc,s,'web_page','{"url":"https://example.test/official"}','official',24,true) RETURNING id INTO official_watch;
+ INSERT INTO studio.studio_knowledge_watches(location_id,subject_id,source_type,target,authority,cadence_hours,trust_auto_apply)
+ VALUES(loc,s,'web_page','{"url":"https://example.test/community"}','community',24,true) RETURNING id INTO community_watch;
+ root_refs:=jsonb_build_array(jsonb_build_object('sourceId',src,'authority','official','watchId',official_watch,'citation',
   jsonb_build_object('quote','Snapshots support appointment reminders','start_sec',42)));
- independent_refs:=jsonb_build_array(jsonb_build_object('sourceId',src2,'authority','community','citation',
+ independent_refs:=jsonb_build_array(jsonb_build_object('sourceId',src2,'authority','community','watchId',community_watch,'citation',
   jsonb_build_object('quote','I enabled appointment reminders','start_sec',13)));
  add_u:=pg_temp.propose(loc,s,'add','add',NULL,NULL,'Gym snapshots support automatic appointment reminders','feature',
   root_refs,'["Templates","Snapshots","Gym snapshot"]',
@@ -174,7 +178,7 @@ BEGIN
  SELECT id INTO prior_evidence FROM studio.studio_knowledge_evidence WHERE insight_id=old_i;
  stale_u:=pg_temp.propose(loc,s,'stale','retire',old_i,NULL,NULL,NULL,'[]');
  rev_u:=pg_temp.propose(loc,s,'revise','revise',old_i,NULL,'Gym snapshots support SMS appointment reminders','feature',
-   jsonb_build_array(jsonb_build_object('evidenceId',prior_evidence,'authority','official')));
+   jsonb_build_array(jsonb_build_object('evidenceId',prior_evidence,'authority','official','watchId',official_watch)));
  res:=studio.studio_apply_knowledge_update(loc,app,actor,gen_random_uuid(),rev_u,'auto');
  revised_i:=(res->>'newInsightId')::uuid;
  ASSERT (SELECT status='superseded' AND superseded_by=revised_i AND version=4 FROM studio.studio_knowledge_insights WHERE id=old_i);

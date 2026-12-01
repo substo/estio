@@ -9,7 +9,7 @@ import { AI_ROUTED_OPERATIONS, type AiConnectionKind, type AiTaskFamily } from "
  * for interactive work only, by the requester's own ChatGPT login (same subscription family, never a teammate's); the
  * Claude step is skipped. Audio, realtime and image adapters are not routed here.
  */
-export const CRM_ROUTED_OPERATIONS = ["crm_text", "crm_translation", "crm_extraction", "crm_summary", "onboarding_answer", "onboarding_research"] as const;
+export const CRM_ROUTED_OPERATIONS = ["crm_text", "crm_translation", "crm_extraction", "crm_summary", "onboarding_answer", "onboarding_research", "knowledge_synthesis"] as const;
 export type CrmRoutedOperation = typeof CRM_ROUTED_OPERATIONS[number];
 const SERVER_KINDS: readonly AiConnectionKind[] = ["chatgpt_subscription", "openai_key", "gemini_key"];
 export const PERSONAL_CHATGPT_LABEL = "Your ChatGPT";

@@ -65,7 +65,7 @@ const statusReason = (c: AiConnection) => {
 
 /**
  * Ordered eligible candidates for one operation, plus why every other step was skipped. Rules: capability first
- * (AI_ROUTED_OPERATIONS); personal steps only on the requester's own Mac and never for background work; paid steps only
+ * (AI_ROUTED_OPERATIONS); personal steps only on the authorized Account’s own Mac; paid steps only
  * when in the chain and within the monthly cap; a step's connection must be ready; a Mac-reported model list must contain
  * the chosen model. Admission in SQL rechecks everything atomically.
  */
@@ -74,13 +74,17 @@ export function resolveAiRoute(input: {
   /** Clerk user id of the person asking; null for background work. */
   requester: { userId: string } | null;
   budget: AiRouteBudget | null;
+  preferPersonal?: boolean;
 }): AiRouteDecision {
   const spec = AI_ROUTED_OPERATIONS[input.operation];
   const candidates: AiRouteCandidate[] = [];
   const skipped: AiRouteSkip[] = [];
   const skip = (kind: AiConnectionKind, reason: string) => { skipped.push({ kind, reason }); };
   let requested: AiRouteDecision["requested"] = null;
-  for (const step of input.settings.chain) {
+  const chain = input.operation === "knowledge_curate" || input.preferPersonal
+    ? [...input.settings.chain].sort((a, b) => Number(PERSONAL_CONNECTION_KINDS.includes(b.kind)) - Number(PERSONAL_CONNECTION_KINDS.includes(a.kind)))
+    : input.settings.chain;
+  for (const step of chain) {
     const label = AI_KIND_LABELS[step.kind];
     if (!(spec.kinds as readonly AiConnectionKind[]).includes(step.kind)) { skip(step.kind, capabilityReason(step.kind, spec.modality, input.operation)); continue; }
     const personal = PERSONAL_CONNECTION_KINDS.includes(step.kind);

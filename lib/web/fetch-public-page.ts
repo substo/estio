@@ -79,6 +79,12 @@ export type FetchPublicPageOptions = {
     /** Maximum characters of extracted page text returned. */
     maxTextChars?: number;
     userAgent?: string;
+    /** An opt-in set of document types retained verbatim (for feeds and robots.txt). */
+    rawContentTypes?: readonly string[];
+    /** Include the original HTML for structure-aware callers. */
+    includeHtml?: boolean;
+    /** Check crawler restrictions before every outbound hop. */
+    beforeRequest?: (url: URL) => Promise<void>;
     resolveHost?: HostResolver;
     transport?: PublicPageTransport;
 };
@@ -95,6 +101,7 @@ export type PublicPage = {
     ogImage: string | null;
     text: string;
     truncated: boolean;
+    raw?: string;
 };
 
 export const PUBLIC_PAGE_DEFAULTS = {
@@ -202,7 +209,7 @@ export function isBlockedAddress(ip: string): boolean {
 
 // ── URL and host checks ────────────────────────────
 
-function parsePublicUrl(raw: string | URL, base?: URL): URL {
+export function parsePublicUrl(raw: string | URL, base?: URL): URL {
     let url: URL;
     try {
         url = new URL(String(raw), base);
@@ -456,6 +463,7 @@ export async function fetchPublicPage(rawUrl: string | URL, options: FetchPublic
         for (let hop = 0; ; hop++) {
             const address = await untilAborted(vetHost(url, resolveHost), controller.signal, timeoutError);
 
+            if (options.beforeRequest) await untilAborted(options.beforeRequest(url), controller.signal, timeoutError);
             let response: PublicPageTransportResponse;
             try {
                 response = await transport({
@@ -464,7 +472,7 @@ export async function fetchPublicPage(rawUrl: string | URL, options: FetchPublic
                     signal: controller.signal,
                     headers: {
                         "user-agent": options.userAgent ?? PUBLIC_PAGE_DEFAULTS.userAgent,
-                        accept: "text/html,application/xhtml+xml,text/plain;q=0.9",
+                        accept: [...(options.rawContentTypes ?? []), "text/html", "application/xhtml+xml", "text/plain;q=0.9"].join(","),
                         "accept-encoding": "gzip, deflate, br",
                     },
                 });
@@ -494,7 +502,7 @@ export async function fetchPublicPage(rawUrl: string | URL, options: FetchPublic
 
             const contentType = headerValue(response.headers, "content-type");
             const mime = contentType.split(";")[0].trim().toLowerCase();
-            if (!ALLOWED_CONTENT_TYPES.has(mime)) {
+            if (!ALLOWED_CONTENT_TYPES.has(mime) && !options.rawContentTypes?.includes(mime)) {
                 response.cancel();
                 throw new PublicPageFetchError("unsupported_content_type", `Unsupported content type ${mime || "(none)"}.`);
             }
@@ -523,6 +531,7 @@ export async function fetchPublicPage(rawUrl: string | URL, options: FetchPublic
                 ...page,
                 text,
                 truncated: page.text.length > text.length,
+                ...(options.rawContentTypes?.includes(mime) || (options.includeHtml && mime !== "text/plain") ? { raw } : {}),
             };
         }
     } finally {
