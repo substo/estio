@@ -7,7 +7,7 @@ import { defaultDeviceConfig, safeDeviceCapabilities } from "../devices-policy";
 import { agentInstructionsV1 } from "../agent-policy-v1";
 import { agentInstructionsV2 } from "../agent-policy-v2";
 import { agentInstructionsV3 } from "../agent-policy-v3";
-import { AGENT_PROMPT, AGENT_PROMPT_V1, AGENT_PROMPT_V2, AGENT_PROMPT_V3, agentInstructions } from "../agent-policy";
+import { AGENT_PROMPT, AGENT_PROMPT_V1, AGENT_PROMPT_V2, AGENT_PROMPT_V3, AGENT_PROMPT_V5, agentInstructions } from "../agent-policy";
 import { scriptBriefSpecFor } from "../worker/script-brief";
 
 // Old vs new companion contract for the conversational agent, through the real native adapter with a fake CLI process.
@@ -98,4 +98,34 @@ test("the heartbeat capability whitelist reports version 1 to 4 and nothing else
   assert.equal(safeDeviceCapabilities({ studioAgentVersion: 4 }).studioAgentVersion, 4);
   assert.equal(safeDeviceCapabilities({ studioAgentVersion: 5 }).studioAgentVersion, undefined);
   assert.equal(safeDeviceCapabilities({ studioAgentVersion: "2" }).studioAgentVersion, undefined);
+});
+
+
+test("v5 web consent opens only the restricted research pass on round one", async () => {
+  const calls: Array<{ args: string[]; prompt?: string }> = [];
+  const sources = [{ url: "https://example.test/guide", title: "Guide", quote: "The timeline supports chapters." }];
+  const adapter = createLocalTextAdapter("codex", async request => {
+    if (request.args[0] === "--version") return { stdout: "codex-cli 0.171.0", stderr: "" };
+    if (request.args.includes("--help")) return { stdout: help, stderr: "" };
+    if (request.args[0] === "login") return { stdout: "Logged in using ChatGPT", stderr: "" };
+    calls.push({ args: request.args, prompt: request.input });
+    const output = request.args.includes('web_search="live"') ? { sources } : script(3000, true);
+    return { stdout: [{ type: "item.completed", item: { type: "agent_message", text: JSON.stringify(output) } },
+      { type: "turn.completed" }].map(event => JSON.stringify(event)).join("\n"), stderr: "" };
+  });
+  const run = createSubscriptionTextRunHandler({ adapter: () => adapter, usage, enabled: () => true, config: () => config, configVersion: () => 2 });
+  const v5 = { ...v4Snapshot, knowledgeConsumerVersion: 1, ourBusiness: { summary: "Internal timeline context." } };
+  await run(jobFor(AGENT_PROMPT_V5, v5), context);
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].args.includes('web_search="disabled"'));
+  const consent = { ...v5, researchScope: "internal_and_web" };
+  const result = await run(jobFor(AGENT_PROMPT_V5, consent), context);
+  assert.deepEqual(result.webSources, sources);
+  assert.ok(calls[1].args.includes('web_search="live"'));
+  assert.match(calls[1].prompt!, /Internal timeline context/);
+  assert.ok(calls[2].args.includes('web_search="disabled"'));
+  assert.match(calls[2].prompt!, /https:\/\/example.test\/guide/);
+  await run(jobFor(AGENT_PROMPT_V5, { ...consent, operation: { ...v5.operation, round: 2 }, webSources: sources }), context);
+  assert.equal(calls.length, 4);
+  assert.ok(calls[3].args.includes('web_search="disabled"'));
 });

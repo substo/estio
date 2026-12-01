@@ -61,7 +61,7 @@ export async function getCreationPage(locationId: string, id?: string, sourceId?
   const runs = id ? await studioDb.rows<{ id: string; stage: string; kind: string; created_at: string }>(Prisma.sql`
     SELECT id,snapshot#>>'{operation,stage}' AS stage,snapshot#>>'{operation,kind}' AS kind,created_at
     FROM studio.studio_idea_reviews WHERE location_id=${access.locationId} AND actor_app=${access.app}
-      AND created_by_clerk_user_id=${access.userId} AND workflow='script_brief' AND prompt_version=${CREATION_PROMPT}
+      AND created_by_clerk_user_id=${access.userId} AND workflow='script_brief' AND prompt_version IN (${CREATION_PROMPT},'studio.creation.v2')
       AND snapshot#>>'{ideas,0,id}'=${id}
     ORDER BY created_at DESC LIMIT 30`) : [];
   const linkedDrafts = id ? await studioDb.rows<LinkedDraft>(Prisma.sql`
@@ -85,7 +85,7 @@ async function loadRun(access: StudioAccess, reviewId: string) {
     FROM studio.studio_idea_reviews r JOIN studio.studio_jobs j ON j.location_id=r.location_id AND j.id=r.job_id
     LEFT JOIN studio.studio_records c ON c.location_id=r.location_id AND c.id=(r.snapshot#>>'{ideas,0,id}')::uuid
     WHERE r.id=${reviewId}::uuid AND r.location_id=${access.locationId} AND r.actor_app=${access.app}
-      AND r.created_by_clerk_user_id=${access.userId} AND r.workflow='script_brief' AND r.prompt_version=${CREATION_PROMPT}`);
+      AND r.created_by_clerk_user_id=${access.userId} AND r.workflow='script_brief' AND r.prompt_version IN (${CREATION_PROMPT},'studio.creation.v2')`);
 }
 export async function getCreationRun(locationId: string, reviewId: string): Promise<CreationRun | null> {
   const access = await requireCreationWriter(locationId);

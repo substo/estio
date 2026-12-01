@@ -1,3 +1,4 @@
+import { readWebResearchSources } from "./knowledge-consumer-policy";
 import { repositoryWatchResult } from "./knowledge-watches-repository-result";
 import { readSourceDetailsMeta, readSourceDetailsOutcome, readSourceDetailsRows, SOURCE_DETAILS_BATCH } from "./source-details-policy";
 import { readSourceMeta } from "./youtube-source-meta";
@@ -148,6 +149,7 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
   if (v.knowledgeCuratorVersion === 1) result.knowledgeCuratorVersion = 1;
   if (v.knowledgeOutlineVersion === 2) result.knowledgeOutlineVersion = 2;
   // Route-aware companion: runs the provider/model each job carries instead of only Setup's (lib/ai/routing.ts).
+  if (v.knowledgeWebResearchVersion === 1) result.knowledgeWebResearchVersion = 1;
   if (v.knowledgeSynthesisVersion === 1) result.knowledgeSynthesisVersion = 1;
   if (v.textRouteVersion === 1) result.textRouteVersion = 1;
   if (v.deviceAiRouteVersion === 1) result.deviceAiRouteVersion = 1;
@@ -405,7 +407,13 @@ export function readDeviceCommand(operation: DeviceOperation, value: unknown): R
     valid(v.result.sourceDetailsDone === true);
     return { ...out, result: { sourceDetailsDone: true } };
   }
-  if (operation === "complete") { out.result = v.result && typeof v.result === "object" && "preview" in v.result ? readPreviewResult(v.result) : v.result && typeof v.result === "object" && "sheet" in v.result ? readSheetResult(v.result) : v.result && typeof v.result === "object" && "assembly" in v.result ? readAssemblyResult(v.result) : v.result && typeof v.result === "object" && "editor" in v.result ? readEditorResult(v.result) : v.result && typeof v.result === "object" && "videos" in v.result ? readDeviceYoutubeSearchResult(v.result) : v.result && typeof v.result === "object" && "outcome" in v.result ? readVideoResult(v.result) : v.result && typeof v.result === "object" && "output" in v.result && typeof v.result.output === "object" ? readDeviceTextResult(v.result) : v.result && typeof v.result === "object" && "research" in v.result ? readDeviceResearchResult(v.result) : readDeviceDiagnosticResult(v.result); }
+  if (operation === "complete" && v.result && typeof v.result === "object" && "webSources" in v.result) {
+    const { webSources, ...result } = v.result;
+    valid("assembly" in result || "output" in result);
+    let sources;
+    try { sources = readWebResearchSources({ sources: webSources }); } catch { valid(false); }
+    out.result = { ...("assembly" in result ? readAssemblyResult(result) : readDeviceTextResult(result)), webSources: sources };
+  } else if (operation === "complete") { out.result = v.result && typeof v.result === "object" && "preview" in v.result ? readPreviewResult(v.result) : v.result && typeof v.result === "object" && "sheet" in v.result ? readSheetResult(v.result) : v.result && typeof v.result === "object" && "assembly" in v.result ? readAssemblyResult(v.result) : v.result && typeof v.result === "object" && "editor" in v.result ? readEditorResult(v.result) : v.result && typeof v.result === "object" && "videos" in v.result ? readDeviceYoutubeSearchResult(v.result) : v.result && typeof v.result === "object" && "outcome" in v.result ? readVideoResult(v.result) : v.result && typeof v.result === "object" && "output" in v.result && typeof v.result.output === "object" ? readDeviceTextResult(v.result) : v.result && typeof v.result === "object" && "research" in v.result ? readDeviceResearchResult(v.result) : readDeviceDiagnosticResult(v.result); }
   if (operation === "complete" && v.routeActual !== undefined) {
     const actual = object(v.routeActual);
     valid(isProvider(actual.provider) && typeof actual.model === "string" && modelPattern.test(actual.model));

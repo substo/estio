@@ -1,7 +1,7 @@
 import { copyFile, mkdir, readdir, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { runNativeProcess, type ProcessRunner } from "../companion/process";
-import { buildBrief } from "./brief";
+import { buildBrief, type BriefInput } from "./brief";
 import { buildMotionPassBrief, DEFAULT_MOTION_CHOICE } from "./motion-style";
 import { parseScriptTimeline } from "./script";
 import { prepareSourceQuotes } from "./source-quotes";
@@ -14,6 +14,7 @@ import { measureCompanionFeature, observeCompanionMetricUnits } from "../compani
 
 const videoExtensions = new Set([".mp4", ".mov", ".m4v", ".mkv", ".webm", ".mp3", ".wav", ".m4a"]);
 export interface AssembleOptions {
+  businessContext?: BriefInput["businessContext"];
   script: string; clipsDir: string; footageNames?: ReadonlyMap<string, string>; projectDir: string; editorDocs: string;
   /** The project file inside projectDir (a revision of the same piece gets the next free name). */ projectFile?: string;
   orientation?: "landscape" | "portrait"; voiceover?: boolean; music?: boolean; model?: string;
@@ -133,7 +134,7 @@ export async function assembleVideo(o: AssembleOptions): Promise<AssembleResult>
     if (segments?.length) footageTranscripts.push({ file: f, lines: segments.map(x => `${x.start.toFixed(1)}-${x.end.toFixed(1)} ${x.text}`).join("\n").slice(0, 6000) });
   }
   const separateMotion = "motionModel" in o && o.motionModel !== o.model && (o.motion?.style ?? "clean") !== "minimal";
-  const brief = buildBrief({ footageTranscripts, projectFile, editorDocs: o.editorDocs, orientation: o.orientation ?? "landscape", beats, voiceFiles, timings, clips, sourceQuotes: prepared.quotes, hasVoiceover: Boolean(o.voiceover), music: o.music ?? false, soundFiles, avatarFile, ...(shotFiles.length ? { shotFiles, shotSound } : {}), ...(frameFiles.some(Boolean) ? { frameFiles } : {}), ...(o.motion ? { motion: o.motion } : {}), ...(separateMotion ? { deferMotion: true } : {}) });
+  const brief = buildBrief({ businessContext: o.businessContext, footageTranscripts, projectFile, editorDocs: o.editorDocs, orientation: o.orientation ?? "landscape", beats, voiceFiles, timings, clips, sourceQuotes: prepared.quotes, hasVoiceover: Boolean(o.voiceover), music: o.music ?? false, soundFiles, avatarFile, ...(shotFiles.length ? { shotFiles, shotSound } : {}), ...(frameFiles.some(Boolean) ? { frameFiles } : {}), ...(o.motion ? { motion: o.motion } : {}), ...(separateMotion ? { deferMotion: true } : {}) });
   if (o.dryRun) return { projectDir: o.projectDir, projectFile, beats: beats.length, clips, voiceFiles, timings, brief };
   log("Editing with the agent");
   let agentOutput = await runEditingAgent({ cwd, brief, editorDocs: o.editorDocs, model: o.model, run, signal: o.signal });

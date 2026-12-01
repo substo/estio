@@ -15,7 +15,8 @@ const studioDb = createStudioDb(db);
 
 export async function getAiConnections(locationId: string, operation?: AiRoutedOperation): Promise<AiConnections> {
   const requiredCapability = operation === "knowledge_curate" ? "knowledgeCuratorVersion"
-    : operation === "knowledge_synthesis" ? "knowledgeSynthesisVersion" : null;
+    : operation === "knowledge_synthesis" ? "knowledgeSynthesisVersion"
+    : operation === "knowledge_web_research" ? "knowledgeWebResearchVersion" : null;
   return loadAiConnections(locationId, {
     listDevices: () => studioDb.rows<AiDeviceRow>(Prisma.sql`
       select id, name, created_by, revoked_at, paused, processing_enabled, seen_at, report from studio.studio_devices t

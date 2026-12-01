@@ -1,3 +1,4 @@
+import { readResearchScope } from "./knowledge-consumer-policy";
 import { StudioCommandError } from "./command-error";
 import { readIdeaReviewRequest, type IdeaSnapshot } from "./idea-review-policy";
 export const SCRIPT_BRIEF_PROMPT = "studio.script-brief.v2";
@@ -10,7 +11,7 @@ export interface ScriptBriefResult {
 export function readScriptBriefRequest(value: unknown) {
   const command = readIdeaReviewRequest(value);
   if (command.ideas.length !== 1) throw new StudioCommandError("Choose exactly one idea for a script brief.");
-  return command;
+  return { ...command, researchScope: readResearchScope((value as Record<string, unknown>).researchScope) };
 }
 export function readScriptBriefApply(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new StudioCommandError("Invalid draft application.");

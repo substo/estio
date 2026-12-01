@@ -5,6 +5,7 @@ import type { AiConnectionKind } from "@/lib/ai/workflow-capabilities";
 import type { StudioAccess } from "./access";
 import { StudioCommandError } from "./command-error";
 import { studioDb } from "./studio-db";
+import { WEB_RESEARCH_UNAVAILABLE, type ResearchScope } from "./knowledge-consumer-policy";
 import type { StudioTextProvider } from "./text-provider";
 
 /** "My Mac subscription" may use Codex or Claude on the requester's own Mac and nothing else: never a hosted or paid step. */
@@ -18,11 +19,22 @@ export async function macPreferredKind(access: StudioAccess): Promise<AiConnecti
   return row?.provider === "codex" ? "device_codex" : row?.provider === "claude" ? "device_claude" : null;
 }
 
-export async function resolveStudioTextCommand<T extends { provider: StudioTextProvider }>(
+export async function resolveStudioTextCommand<T extends { provider: StudioTextProvider; researchScope?: ResearchScope }>(
   access: StudioAccess,
   operation: StudioTextOperation,
   command: T,
 ) {
+  if (command.researchScope === "internal_and_web") {
+    if (command.provider === "openai") throw new StudioCommandError("Choose a paired Mac route to use internet research.", 409);
+    try {
+      const decision = await resolveLocationAiRoute(access.locationId, "knowledge_web_research", { access,
+        only: MAC_SUBSCRIPTION_KINDS, first: command.provider === "subscription" ? await macPreferredKind(access) : null });
+      return { ...command, provider: "location_order" as const, confirmRoute: true, confirmSubscription: true, route: toStudioTextRoute(decision) };
+    } catch (error) {
+      if (error instanceof AiRoutingError) throw new StudioCommandError(WEB_RESEARCH_UNAVAILABLE, 409);
+      throw error;
+    }
+  }
   if (command.provider === "openai") return command;
   try {
     if (command.provider === "subscription") {

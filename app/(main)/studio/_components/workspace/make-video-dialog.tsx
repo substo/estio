@@ -1,4 +1,5 @@
 "use client";
+import { InternetResearchToggle, useInternetResearch } from "../internet-research-toggle";
 import Link from "next/link";
 import { useActionState, useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -14,6 +15,7 @@ export function MakeVideoDialog({ locationId, recordId, voices, availability, so
   locationId: string; recordId: string; voices: VoiceRow[]; availability?: Availability; soundSources?: { music: string; effects: string }; motion?: MotionChoice; modelPrefs?: ModelPrefs; disabledReason: string | null; busy: boolean; trigger?: "primary" | "inline";
 }) {
   const [open, setOpen] = useState(false);
+  const webReady = useInternetResearch(locationId, "video", open);
   const [state, action, pending] = useActionState(makeVideoAction.bind(null, locationId, recordId), {} as { error?: string; notice?: string });
   // Without availability (older callers) every voice counts as usable.
   const avail: Availability = availability ?? { fish: true, elevenlabs: true, local: "ready", localClone: true };
@@ -80,6 +82,7 @@ export function MakeVideoDialog({ locationId, recordId, voices, availability, so
             </div>
           </details>
           <label className="flex min-h-11 items-center gap-2"><input type="checkbox" name="portrait" /> Force vertical (9:16); otherwise match the footage</label>
+          <InternetResearchToggle ready={webReady} disabled={pending} name="internetResearch" />
           <button type="submit" disabled={pending || (voiceover && !voices.some(v => v.id === voiceId && voiceStatus(v, avail).usable))} className="inline-flex min-h-11 items-center rounded-md bg-primary px-4 font-medium text-primary-foreground disabled:opacity-60">{pending ? (voiceover ? "Preparing narration…" : "Sending…") : "Make video"}</button>
           {state.error ? <p role="alert" className="text-destructive">{state.error}</p> : null}
           {state.notice ? <p role="status">{state.notice}</p> : null}

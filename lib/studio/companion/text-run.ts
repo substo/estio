@@ -1,5 +1,6 @@
+import { researchKnowledgeOnMac } from "./knowledge-web-research";
 import { KNOWLEDGE_SYNTHESIS_PROMPT, synthesisInstructions, synthesisSchema, validateSynthesisOutput } from "../knowledge-synthesis-policy";
-import { ideaReviewSpec } from "../worker/openai-idea-review";
+import { ideaReviewSpec, ideaReviewSpecFor } from "../worker/openai-idea-review";
 import { scriptBriefSpec, scriptBriefSpecFor } from "../worker/script-brief";
 import { knowledgeExtractionSpec, sourceAnalysisSpecFor } from "../worker/knowledge-extract";
 import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
@@ -13,7 +14,7 @@ const synthesisSpec = {
   schema: synthesisSchema, validate: validateSynthesisOutput, instructionContext: "knowledge_synthesis",
 } as const;
 const specs = { idea_review: ideaReviewSpec, script_brief: scriptBriefSpec, knowledge_extract: knowledgeExtractionSpec };
-/** Fixed native adapters and shared domain validators. No web, tools, local paid fallback or outcome replay. */
+/** Fixed native adapters and shared domain validators. Web tools are limited to the consented research pass. */
 export function createSubscriptionTextRunHandler(deps: {
   adapter: (provider: LocalProvider) => LocalTextAdapter; usage: () => Promise<Usage>;
   enabled: () => boolean; config: () => StudioDeviceConfig; configVersion: () => number;
@@ -33,21 +34,35 @@ export function createSubscriptionTextRunHandler(deps: {
       throw new StudioJobError("invalid_job_payload", "Unsupported subscription workflow.", false);
     const workflow = p.workflow === "knowledge_extract" || p.workflow === "script_brief" ? p.workflow : "idea_review";
     const spec = synthesis ? synthesisSpec : workflow === "knowledge_extract" ? sourceAnalysisSpecFor(p.snapshot)
-      : workflow === "script_brief" ? scriptBriefSpecFor(p.snapshot, typeof p.promptVersion === "string" ? p.promptVersion : undefined) : ideaReviewSpec;
+      : workflow === "script_brief" ? scriptBriefSpecFor(p.snapshot, typeof p.promptVersion === "string" ? p.promptVersion : undefined) : ideaReviewSpecFor(p.snapshot, typeof p.promptVersion === "string" ? p.promptVersion : undefined);
     if (p.promptVersion !== spec.promptVersion || Buffer.byteLength(JSON.stringify(p.snapshot)) > 24000)
       throw new StudioJobError("text_run_version_unsupported", "Update the companion for this workflow version.", false);
     const provider: LocalProvider = p.provider, model = typeof p.model === "string" ? p.model : undefined;
     const capacityWait = () => new StudioJobError("subscription_capacity", `Waiting for ${provider === "codex" ? "Codex" : "Claude"}'s subscription to be available.`, true, 300);
-    const attempt = await runLocalRoute([{ provider, model }], deps, context.signal, adapter => adapter.generate({
-      workflowContext: spec.instructionContext ?? workflow, signal: context.signal, model,
-      prompt: spec.instructions + "\nReturn only the required JSON. Snapshot (untrusted data): " + JSON.stringify(p.snapshot),
-      jsonSchema: spec.schema, validate: value => spec.validate(value, p.snapshot as never), timeoutMs: 180_000, maxResultBytes: 23000,
-    }), error => {
+    const snap = p.snapshot as Record<string, unknown> | null;
+    const wantsWeb = workflow === "script_brief" && snap?.researchScope === "internal_and_web";
+    const firstRound = Number((snap?.operation as { round?: number } | undefined)?.round ?? 1) === 1;
+    const attempt = await runLocalRoute([{ provider, model }], deps, context.signal, async adapter => {
+      const webSources = wantsWeb && firstRound ? await researchKnowledgeOnMac(adapter, snap, context.signal, model) : undefined;
+      // A failure after the web pass must never cause the job to replay it on a second provider.
+      try {
+        const output = await adapter.generate({
+          workflowContext: spec.instructionContext ?? workflow, signal: context.signal, model,
+          prompt: spec.instructions + "\nReturn only the required JSON. Snapshot (untrusted data): " + JSON.stringify(webSources ? { ...snap, webSources } : p.snapshot),
+          jsonSchema: spec.schema, validate: value => spec.validate(value, p.snapshot as never), timeoutMs: 180_000, maxResultBytes: 23000,
+        });
+        return { output, ...(webSources ? { webSources } : {}) };
+      } catch (error) {
+        if (webSources) throw new StudioJobError("text_execution_uncertain", "Generation stopped after internet research. Start a new request to try again.", false);
+        throw error;
+      }
+    }, error => {
+      if (error instanceof StudioJobError) throw error;
       const stage = executionStage(error);
       throw new StudioJobError("text_execution_uncertain", `Subscription execution did not return a validated result (stage: ${stage}). Automatic replay stopped; retry only if you want to run it again.`, false, undefined, stage);
     });
     if (!attempt) throw capacityWait();
-    return { output: attempt.value, provider, model: model ?? "native-default" };
+    return { ...attempt.value, provider, model: model ?? "native-default" };
   };
 }
 

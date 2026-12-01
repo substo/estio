@@ -2,7 +2,7 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 import type { StudioAccess } from "./access";
 import { studioDb } from "./studio-db";
-import { runAgentToolOn, type AgentToolData } from "./agent-tool-core";
+import { runAgentToolOn, type LayeredKnowledge, type AgentToolData } from "./agent-tool-core";
 import type { AgentObservation, AgentToolCall } from "./agent-policy";
 
 type SourceRow = { id: string; title: string; text: string; version: number };
@@ -37,6 +37,15 @@ export async function agentToolData(access: StudioAccess, recordId: string, stag
         ORDER BY i.id,e.id LIMIT ${limit}`);
       return rows.map(r => ({ evidenceId: r.evidence_id, statement: r.statement, quote: r.quote, start: r.start === null ? null : Number(r.start), sourceId: r.source_id, title: r.title }));
     },
+    async layers(query, subjectId, lens) {
+      return studioDb.call<LayeredKnowledge>("studio_search_knowledge", {
+        p_location: access.locationId, p_query: query, p_subject: subjectId, p_lens: lens,
+      });
+    },
+    async topicBrief(topicId) {
+      const { getTopicLayers } = await import("./knowledge-synthesis");
+      return getTopicLayers(access.locationId, topicId);
+    },
     async knowledge(patterns, limit) {
       if (!patterns.length) return [];
       const rows = await studioDb.rows<{ evidence_id: string; statement: string; quote: string; start: string | null; source_id: string; title: string }>(Prisma.sql`
@@ -59,6 +68,6 @@ export async function agentToolData(access: StudioAccess, recordId: string, stag
   };
 }
 
-export async function runAgentTool(access: StudioAccess, recordId: string, call: AgentToolCall, stageText: (stage: string) => string): Promise<AgentObservation> {
-  return runAgentToolOn(await agentToolData(access, recordId, stageText), call);
+export async function runAgentTool(access: StudioAccess, recordId: string, call: AgentToolCall, stageText: (stage: string) => string, version: string): Promise<AgentObservation> {
+  return runAgentToolOn(await agentToolData(access, recordId, stageText), call, version);
 }

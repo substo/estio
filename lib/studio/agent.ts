@@ -1,3 +1,4 @@
+import { WEB_RESEARCH_UNAVAILABLE, type ResearchScope, type WebResearchSource } from "./knowledge-consumer-policy";
 import "server-only";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
@@ -8,7 +9,7 @@ import { resolveStudioTextCommand } from "./text-route";
 import { studioDb } from "./studio-db";
 import { applyStagePatch, expose, hasCreationState, loadRecord, loadSource, requireCreationWriter, save, saveInitialCreationState, type StoredRecord } from "./creation";
 import { stageDraft, stageTextLimit, type CreationStage, type CreationState } from "./creation-policy";
-import { AGENT_MAX_ROUNDS, AGENT_MESSAGE_LIMIT, AGENT_PROMPT, isAgentSnapshot, readAgentResult, type AgentApplyCommand, type AgentFinal, type AgentSelection, type AgentResearch, type AgentItem, type AgentObservation, type AgentProposal, type AgentSnapshot, type AgentToolCall, type readAgentSendCommand } from "./agent-policy";
+import { AGENT_MAX_ROUNDS, AGENT_MESSAGE_LIMIT, AGENT_PROMPT_V5, isAgentSnapshot, readAgentResult, type AgentApplyCommand, type AgentFinal, type AgentSelection, type AgentResearch, type AgentItem, type AgentObservation, type AgentProposal, type AgentSnapshot, type AgentToolCall, type readAgentSendCommand } from "./agent-policy";
 import { runAgentTool } from "./agent-tools";
 import { SPEAKING_WPM, formatClock, lengthFit, parseDurationRequest, scriptStats, aimWords, type LengthFit } from "./script-length";
 import { agentRoundRequestId } from "./agent-request";
@@ -25,7 +26,7 @@ import { recordLinkId } from "./record-link-policy";
 import { agentCitationHref, citedQuote, recordedTranscriptOffset, type ProposalFocus } from "./citation-navigation";
 
 type TurnRow = { id: string; location_id: string; record_id: string; seq: number; message: string; provider: string; status: "running" | "done" | "failed";
-  rounds: Array<{ round: number; reviewId: string; tool: AgentToolCall | null; observation: AgentObservation | null }>; result: AgentFinal | null; error: string | null; created_by_clerk_user_id: string; created_at: string; target_seconds: number | null; selection: AgentSelection | null; evidence_choice: AgentItem[] | null };
+  rounds: Array<{ round: number; reviewId: string; tool: AgentToolCall | null; observation: AgentObservation | null }>; result: AgentFinal | null; error: string | null; created_by_clerk_user_id: string; created_at: string; target_seconds: number | null; selection: AgentSelection | null; evidence_choice: AgentItem[] | null; research_scope: ResearchScope };
 export type AgentTurnView = {
   id: string; seq: number; message: string; provider: "location_order" | "subscription" | "openai"; status: "running" | "done" | "failed"; error: string | null;
   /** Real activity only: what the assistant actually read, in order. */
@@ -35,6 +36,7 @@ export type AgentTurnView = {
   /** The saved text span this message was about (Expand / Tighten / Rewrite). */
   selection: AgentSelection | null;
   result: (Omit<AgentFinal, "proposals"> & { proposals: Array<AgentProposal & { length?: { spokenWords: number; cueWords: number; estimatedSeconds: number; targetSeconds: number | null; fit: LengthFit | null }; evidence: Array<{ id: string; label: string; quote: string; sourceId: string | null; at: number | null }> }> }) | null;
+  webSources?: WebResearchSource[];
   inputs: { reads: Array<{ tool: string; items: string[] }>; checks: string[]; context: string[] };
 };
 
@@ -49,13 +51,14 @@ export function describeAgentStep(tool: AgentToolCall, observation: AgentObserva
     case "read_stage": return `Read the current ${tool.stage ?? "stage"}`;
     case "search_library": return `Searched saved sources by title${tool.query ? ` for ${q(tool.query)}` : ""}`;
     case "load_skill": return `Loaded the ${(tool.skill ?? "").replaceAll("_", " ")} procedure`;
+    case "read_topic_brief": return "Read a saved Knowledge brief";
     case "search_knowledge": return `Searched approved Knowledge across the Library${tool.query ? ` for ${q(tool.query)}` : ""} · ${n} finding${n === 1 ? "" : "s"}`;
   }
 }
 
 async function loadTurn(access: StudioAccess, id: string) {
   return studioDb.one<TurnRow>(Prisma.sql`
-    SELECT id,location_id,record_id,seq,message,provider,status,rounds,result,error,created_by_clerk_user_id,created_at,target_seconds,selection,evidence_choice
+    SELECT id,location_id,record_id,seq,message,provider,status,rounds,result,error,created_by_clerk_user_id,created_at,target_seconds,selection,evidence_choice,research_scope
     FROM studio.studio_agent_turns WHERE id=${id}::uuid AND location_id=${access.locationId} AND created_by_clerk_user_id=${access.userId} AND actor_app=${access.app}`);
 }
 
@@ -121,8 +124,8 @@ async function views(access: StudioAccess, turns: TurnRow[], pending: Map<string
   const reviewIds = turns.flatMap(t => t.rounds.map(r => r.reviewId));
   // A running turn has no recorded round yet; its queued round is found by the deterministic request id.
   const pendingIds = turns.filter(t => t.status === "running").map(t => agentRoundRequestId(t.id, t.rounds.length + 1));
-  const models = reviewIds.length || pendingIds.length ? await studioDb.rows<{ id: string; request_id: string; execution_provider: string; model: string; why: string | null }>(Prisma.sql`
-    SELECT r.id::text,r.request_id::text,r.execution_provider,r.model,j.route->>'reason' AS why FROM studio.studio_idea_reviews r LEFT JOIN studio.studio_jobs j ON j.id=r.job_id
+  const models = reviewIds.length || pendingIds.length ? await studioDb.rows<{ id: string; request_id: string; execution_provider: string; model: string; why: string | null; web_sources: WebResearchSource[] | null }>(Prisma.sql`
+    SELECT r.id::text,r.request_id::text,r.execution_provider,r.model,j.route->>'reason' AS why,j.result->'webSources' AS web_sources FROM studio.studio_idea_reviews r LEFT JOIN studio.studio_jobs j ON j.id=r.job_id
     WHERE r.location_id=${access.locationId} AND (r.id=ANY(${reviewIds}::uuid[]) OR r.request_id=ANY(${pendingIds}::uuid[]))`) : [];
   const model = new Map(models.flatMap(m => [[m.id, m], [m.request_id, m]] as const));
   return turns.map(turn => {
@@ -135,6 +138,7 @@ async function views(access: StudioAccess, turns: TurnRow[], pending: Map<string
       target: turn.target_seconds, selection: turn.selection ?? null,
       waiting: turn.status === "running" ? pending.get(turn.id)?.waiting ?? "queued" : null,
       route: run ? `${run.execution_provider === "subscription" ? "Your Mac subscription" : "Location OpenAI key (paid)"} · ${run.model.replace(/^mac_/, "")}${run.why ? ` · ${run.why}` : ""}` : null,
+      webSources: turn.rounds.flatMap(round => model.get(round.reviewId)?.web_sources ?? []),
       result: turn.result && { ...turn.result, plan: turn.result.plan ?? [], proposals: turn.result.proposals.map(p => ({ ...p, ...(p.stage === "Script" && !p.replaces ? { length: measure(p.text, turn.target_seconds) } : {}),
         evidence: p.evidenceIds.flatMap(id => { const item = items.get(id); return item ? [{ id, label: item.label, quote: item.text, sourceId: item.sourceId ?? null, at: item.at ?? null }] : []; }) })) },
       inputs: { reads: [
@@ -165,7 +169,7 @@ export async function getAgentEvidenceChoices(locationId: string, recordId: stri
 export async function getAgentConversation(locationId: string, recordId: string, focusedTurnId?: string) {
   const access = await requireCreationWriter(locationId);
   const rows = await studioDb.rows<TurnRow>(Prisma.sql`
-    SELECT id,location_id,record_id,seq,message,provider,status,rounds,result,error,created_by_clerk_user_id,created_at,target_seconds,selection,evidence_choice FROM (
+    SELECT id,location_id,record_id,seq,message,provider,status,rounds,result,error,created_by_clerk_user_id,created_at,target_seconds,selection,evidence_choice,research_scope FROM (
       SELECT * FROM studio.studio_agent_turns WHERE location_id=${access.locationId} AND record_id=${recordId}::uuid
         AND actor_app=${access.app} AND created_by_clerk_user_id=${access.userId} ORDER BY seq DESC LIMIT 40) t ORDER BY seq`);
   if (focusedTurnId && !rows.some(row => row.id === focusedTurnId)) {
@@ -188,9 +192,10 @@ async function enqueueRound(access: StudioAccess, turn: TurnRow, round: number) 
     await studioDb.call("studio_enqueue_routed_text_run", {
       p_location_id: access.locationId, p_actor_app: access.app, p_clerk_user_id: access.userId, p_workflow: "script_brief",
       p_command: await resolveStudioTextCommand(access, "script_brief", { requestId, provider, confirmPaid: provider === "openai", confirmSubscription: provider === "subscription",
-        confirmRoute: provider === "location_order", focus: "", ideas: [{ id: record.id, version: record.version, agent: { turnId: turn.id, round } }] }),
+        confirmRoute: provider === "location_order", researchScope: turn.research_scope, focus: "", ideas: [{ id: record.id, version: record.version, agent: { turnId: turn.id, round } }] }),
     });
   } catch (error) {
+    if (error instanceof StudioDbError && error.code === "KW006") throw new StudioCommandError(WEB_RESEARCH_UNAVAILABLE, 409);
     if (error instanceof StudioDbError && (error.code === "SC001" || error.code === "P2017")) throw new StudioCommandError("Update your paired Mac companion and check Text work, sign-in and capacity.");
     throw error;
   }
@@ -201,6 +206,9 @@ const failTurn = (access: StudioAccess, turnId: string, message: string) => stud
 
 export async function sendAgentMessage(locationId: string, command: ReturnType<typeof readAgentSendCommand>) {
   const access = await requireCreationWriter(locationId);
+  if (command.researchScope === "internal_and_web") {
+    await resolveStudioTextCommand(access, "script_brief", command);
+  }
   let row = command.version === 0 ? null : await loadRecord(access, command.recordId, true);
   if (command.version > 0 && !row) throw new StudioCommandError("Creation draft unavailable.", 404);
   if (!row) {
@@ -228,8 +236,8 @@ export async function sendAgentMessage(locationId: string, command: ReturnType<t
   // What the owner highlighted on the source rides along as context for the model; it is not shown as something they typed.
   const highlighted = withHighlights(command.message, await highlightsForAgent(access.locationId, command.sourceId ?? expose(row).state.source?.id ?? null), AGENT_MESSAGE_LIMIT);
   try {
-    begun = await studioDb.call("studio_agent_begin_evidence_turn", { p_location: access.locationId, p_app: access.app, p_actor: access.userId,
-      p_record: row.id, p_turn: command.turnId, p_message: highlighted, p_provider: command.provider, p_target: target, p_selection: command.selection, p_evidence: command.evidenceIds });
+    begun = await studioDb.call("studio_agent_begin_scoped_turn", { p_location: access.locationId, p_app: access.app, p_actor: access.userId,
+      p_record: row.id, p_turn: command.turnId, p_message: highlighted, p_provider: command.provider, p_target: target, p_selection: command.selection, p_evidence: command.evidenceIds, p_scope: command.researchScope });
   } catch (error) {
     if (error instanceof StudioDbError && error.code === "P2018") throw new StudioCommandError("Some selected passages changed or are no longer available. Refresh the evidence choices and try again.", 409);
     if (error instanceof StudioDbError && error.code === "23505") throw new StudioCommandError("That message was already sent with different inputs. Refresh the conversation before retrying.", 409);
@@ -325,10 +333,10 @@ async function advanceStep(locationId: string, turnId: string): Promise<AgentTur
     if (!record) return fail("This draft is no longer available.");
     const state = expose(record).state;
     const repeat = turn.rounds.some(r => r.tool && JSON.stringify(r.tool) === JSON.stringify(step.tool));
-    observation = step.tool.name === "search_knowledge" && review.prompt_version !== AGENT_PROMPT ? { items: [], error: "That tool is not available in this conversation.", untrusted: true } : repeat ? { items: [], error: "Already read in this message.", untrusted: true }
-      : turn.evidence_choice != null && ["search_source", "read_source", "list_findings", "search_library", "search_knowledge"].includes(step.tool.name)
+    observation = repeat ? { items: [], error: "Already read in this message.", untrusted: true }
+      : turn.evidence_choice != null && (["search_source", "read_source", "list_findings", "search_library"].includes(step.tool.name) || (review.prompt_version !== AGENT_PROMPT_V5 && step.tool.name === "search_knowledge"))
         ? { items: [], error: "The owner restricted source evidence for this message. Use the passages already supplied, if any.", untrusted: true }
-      : await runAgentTool(access, turn.record_id, step.tool, stage => stageDraft(state, stage as CreationStage).text).catch(() => ({ items: [], error: "That read failed. Continue without it.", untrusted: true as const }));
+      : await runAgentTool(access, turn.record_id, step.tool, stage => stageDraft(state, stage as CreationStage).text, review.prompt_version).catch(() => ({ items: [], error: "That read failed. Continue without it.", untrusted: true as const }));
   }
   const recorded = await studioDb.call<TurnRow>("studio_agent_record_step", { p_location: access.locationId, p_app: access.app, p_actor: access.userId,
     p_turn: turn.id, p_round: round, p_review: review.id, p_observation: observation });

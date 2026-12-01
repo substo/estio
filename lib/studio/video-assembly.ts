@@ -1,3 +1,5 @@
+import { WEB_RESEARCH_UNAVAILABLE, type WebResearchSource } from "./knowledge-consumer-policy";
+import { videoWebResearchAvailable } from "./knowledge-consumer-readiness";
 import "server-only";
 import { after } from "next/server";
 import { Prisma } from "@prisma/client";
@@ -22,6 +24,7 @@ import { videoAssemblyCodeReason, videoAssemblyMessages, type NarrationView, typ
 export async function requestVideoAssembly(locationId: string, recordId: string, options: VideoAssemblyOptions): Promise<{ ok: true; jobId: string; reused: boolean; narrating?: boolean } | { ok: false; message: string }> {
   const access = await getStudioAccess(locationId);
   if (!access) throw new StudioCommandError("Studio access denied.", 403);
+  if (options.researchScope === "internal_and_web" && !await videoWebResearchAvailable(access)) return { ok: false, message: WEB_RESEARCH_UNAVAILABLE };
   try {
     const row = await studioDb.one<{ payload: Record<string, unknown> }>(Prisma.sql`
       select payload from studio.studio_records where location_id = ${access.locationId} and id = ${recordId}::uuid and kind = 'content'`);
@@ -68,7 +71,10 @@ export async function requestVideoAssembly(locationId: string, recordId: string,
     const picked = { music: sources.music === "hosted" ? pickHostedSound(choices.music, keys) : null, sfx: sources.effects === "hosted" ? pickHostedSound(choices.effects, keys) : null };
     const sound = picked.music || picked.sfx ? picked : null;
     if (hostedVoice || sound) {
-      const active = await studioDb.rows<{ id: string }>(Prisma.sql`select id from studio.studio_jobs where location_id = ${access.locationId} and kind = 'studio.video_assemble' and payload->>'recordId' = ${recordId} and status in ('queued','running') limit 1`);
+      const active = await studioDb.rows<{ id: string; scope: string | null }>(Prisma.sql`select id,payload->>'researchScope' AS scope from studio.studio_jobs where location_id = ${access.locationId} and kind = 'studio.video_assemble' and payload->>'recordId' = ${recordId} and status in ('queued','running') limit 1`);
+      if (active[0] && options.researchScope === "internal_and_web" && active[0].scope !== options.researchScope) {
+        return { ok: false, message: videoAssemblyMessages.active_internal_request };
+      }
       if (active[0]) return { ok: true, jobId: active[0].id, reused: true };   // never render (and pay for) narration or sound twice
       if (!script.trim()) return { ok: false, message: videoAssemblyMessages.no_script };
       // Rendering takes minutes: record the run, answer the click at once, and finish in the background (progress is on the page).
@@ -83,6 +89,7 @@ export async function requestVideoAssembly(locationId: string, recordId: string,
       p_location_id: access.locationId, p_actor_app: access.app, p_clerk_user_id: access.userId, p_record_id: recordId, p_options: sqlOptions });
     return { ok: true, jobId: r.jobId, reused: r.reused };
   } catch (error) {
+    if (error instanceof StudioDbError && error.code === "KW006") return { ok: false, message: WEB_RESEARCH_UNAVAILABLE };
     const reason = error instanceof StudioDbError && error.code ? videoAssemblyCodeReason[error.code] : undefined;
     if (reason) return { ok: false, message: videoAssemblyMessages[reason] };
     throw error;
@@ -104,7 +111,7 @@ async function narrateThenAssemble(actor: Actor, recordId: string, voice: Parame
     if (narration && voice) await rememberRenderedBlockAudio(actor, recordId, voice.id, new Map(parseScript(script).map(b => [b.index, b.narration])), narration.rendered);
   } catch (error) {
     const reason = error instanceof StudioDbError && error.code ? videoAssemblyCodeReason[error.code] : undefined;
-    const message = error instanceof VoiceSettingsError ? error.message : reason ? videoAssemblyMessages[reason] : videoAssemblyMessages.narration_not_ready;
+    const message = error instanceof VoiceSettingsError ? error.message : error instanceof StudioDbError && error.code === "KW006" ? WEB_RESEARCH_UNAVAILABLE : reason ? videoAssemblyMessages[reason] : videoAssemblyMessages.narration_not_ready;
     await finish(false, message, null).catch(() => {});
   }
 }
@@ -114,7 +121,7 @@ export async function getVideoAssemblyStatus(locationId: string, recordId: strin
   if (!access || !/^[0-9a-f-]{36}$/i.test(recordId)) return { view: null, macOnline: null, narration: null };
   await studioDb.call("studio_timeout_stuck_video_jobs", { p_location_id: access.locationId, p_actor_app: access.app, p_clerk_user_id: access.userId, p_record_id: recordId }).catch(() => 0);
   const narration = await studioDb.call<NarrationView | null>("studio_narration_state", { p_location_id: access.locationId, p_actor_app: access.app, p_clerk_user_id: access.userId, p_record_id: recordId }).catch(() => null);
-  const job = (await studioDb.rows<{ id: string; status: VideoAssemblyJobStatus; last_error_message: string | null; result: { assembly?: { summary?: string } } | null; created_at: string; device_id: string | null }>(Prisma.sql`
+  const job = (await studioDb.rows<{ id: string; status: VideoAssemblyJobStatus; last_error_message: string | null; result: { assembly?: { summary?: string }; webSources?: WebResearchSource[] } | null; created_at: string; device_id: string | null }>(Prisma.sql`
     select id, status, last_error_message, result, created_at, device_id from studio.studio_jobs
     where location_id = ${access.locationId} and kind = 'studio.video_assemble' and payload->>'recordId' = ${recordId} order by created_at desc limit 1`))[0];
   if (!job) return { view: null, macOnline: null, narration };
@@ -123,7 +130,7 @@ export async function getVideoAssemblyStatus(locationId: string, recordId: strin
     const d = await studioDb.one<{ seen_at: string | null; report: Record<string, unknown> }>(Prisma.sql`select seen_at, report from studio.studio_devices where location_id = ${access.locationId} and id = ${job.device_id}::uuid`);
     macOnline = d ? deviceOnline(d.seen_at, d.report) : null;
   }
-  return { view: { jobId: job.id, status: job.status, message: job.last_error_message, summary: job.result?.assembly?.summary ?? null, createdAt: job.created_at }, macOnline, narration };
+  return { view: { jobId: job.id, status: job.status, message: job.last_error_message, summary: job.result?.assembly?.summary ?? null, webSources: job.result?.webSources, createdAt: job.created_at }, macOnline, narration };
 }
 
 /** What the requester's own Mac reports about video tools, in the shape the status chip needs. Never reads another account's device. */

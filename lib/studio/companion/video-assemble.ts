@@ -1,3 +1,4 @@
+import type { WebResearchSource } from "../knowledge-consumer-policy";
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { request as httpsRequest } from "node:https";
@@ -85,6 +86,7 @@ export function createExportApi(credentials: DeviceCredentials, options: DeviceC
 
 export interface VideoAssembleDeps {
   enabled: () => boolean;
+  research?: (input: unknown, signal: AbortSignal) => Promise<WebResearchSource[]>;
   /** substo + ffprobe present, and the subscription CLI that drives the editor is signed in. */
   tools: (signal: AbortSignal) => Promise<{ ready: boolean; missing: string[] }>;
   /** On-device Qwen3-TTS is installed (only needed for a local voice). */
@@ -188,6 +190,17 @@ export function createVideoAssembleHandler(deps: VideoAssembleDeps): StudioJobHa
     if (p.options.voiceover && p.voice?.engine === "hosted" && p.voiceDownloads.length !== p.voice.uploadIds.length) throw new StudioJobError("narration_unavailable", "Studio could not provide the narration. Make the video again.", false);
     if (!p.downloads.length && p.media.length) throw new StudioJobError("footage_unavailable", "Studio could not provide the footage links. Make the video again.", false);
 
+    let webSources: WebResearchSource[] | undefined;
+    if (p.researchScope === "internal_and_web") {
+      if (p.briefVersion !== 2 || !deps.research) throw new StudioJobError("invalid_job_payload", "This Mac cannot run the requested internet research.", false);
+      try {
+        webSources = await deps.research({ title: p.title, script: p.script.slice(0, 6000), profile: p.profile, ourBusiness: p.ourBusiness, topics: p.researchTopics }, context.signal);
+      } catch {
+        context.signal.throwIfAborted();
+        throw new StudioJobError("video_web_research_failed", "The Mac could not finish internet research. Start a new Make video request to try again.", false);
+      }
+    }
+    const businessContext = p.briefVersion === 2 ? { profile: p.profile, ourBusiness: p.ourBusiness, webSources } : undefined;
     const work = join(deps.workRoot, job.id), clipsDir = join(work, "footage");
     const title = typeof (job.payload as { title?: unknown }).title === "string" ? String((job.payload as { title: string }).title) : "video";
     const projectDir = join(deps.projectsRoot, projectFolderName(title, p.recordId));
@@ -280,7 +293,7 @@ export function createVideoAssembleHandler(deps: VideoAssembleDeps): StudioJobHa
       const prefs = readModelPrefs(p.modelPrefs);
       const editModel = agentModel(prefs.jobs.edit) ?? deps.model, motionModel = agentModel(prefs.jobs.motion) ?? deps.model;
       try {
-        result = await measureCompanionStage("assemble", () => deps.assemble({ transcribeFootage: deps.transcribeFootage, script: p.script, clipsDir, footageNames, projectDir, projectFile, editorDocs: deps.editorDocs, orientation, sounds, motion: readMotionChoice(p.motionStyle), ...(avatar ? { avatar } : {}), ...(frames.some(Boolean) ? { frames } : {}),
+        result = await measureCompanionStage("assemble", () => deps.assemble({ businessContext, transcribeFootage: deps.transcribeFootage, script: p.script, clipsDir, footageNames, projectDir, projectFile, editorDocs: deps.editorDocs, orientation, sounds, motion: readMotionChoice(p.motionStyle), ...(avatar ? { avatar } : {}), ...(frames.some(Boolean) ? { frames } : {}),
           voiceover: p.options.voiceover, music: p.options.music, model: editModel, motionModel, signal: context.signal,
           voice: !p.options.voiceover ? undefined : p.voice?.engine === "local" ? { engine: "local", speaker: p.voice.speaker, model: p.voice.model, ...(reference ? { reference } : {}) } : p.voice?.engine === "hosted" ? { engine: "prerendered", files: narration } : undefined }));
       } catch (error) {
@@ -303,7 +316,7 @@ export function createVideoAssembleHandler(deps: VideoAssembleDeps): StudioJobHa
       const uploadId = await measureCompanionStage("upload", () => saveExport(deps.api, lease, exported, context.signal));
       const timeline = await snapshotTimeline(result.projectFile, projectDir, deps.run, context.signal);
       const mb = (exported.size / 1_000_000).toFixed(1);
-      return { assembly: { exportName: exported.name.slice(0, 200), bytes: exported.size, beats: result.beats, clips: result.clips.length, voiced: result.voiceFiles.length, uploadId, exportSaved: true, ...timelineField(timeline), ...(SERVER_HAS_PROJECT_FIELDS ? { projectKept: true, projectName: projectFolderName(title, p.recordId) } : {}),
+      return { ...(webSources ? { webSources } : {}), assembly: { exportName: exported.name.slice(0, 200), bytes: exported.size, beats: result.beats, clips: result.clips.length, voiced: result.voiceFiles.length, uploadId, exportSaved: true, ...timelineField(timeline), ...(SERVER_HAS_PROJECT_FIELDS ? { projectKept: true, projectName: projectFolderName(title, p.recordId) } : {}),
         summary: `${result.beats} beats, ${result.clips.length} clip${result.clips.length === 1 ? "" : "s"}${result.voiceFiles.length ? ", generated voiceover" : ""}, ${mb} MB. Kept on your Mac; ask the agent below to change it or open it in the editor. ${ranModelsLine({ edit: result.ran?.edit, motion: result.ran?.motion })}` } };
     } finally { await rm(work, { recursive: true, force: true }).catch(() => {}); }
   };

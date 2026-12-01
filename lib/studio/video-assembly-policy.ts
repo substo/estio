@@ -1,10 +1,11 @@
-export interface VideoAssemblyOptions { voiceover: boolean; music: boolean; portrait: boolean; /** Library voice for the voiceover (required when voiceover is on). */ voiceId?: string }
+import type { ResearchScope, WebResearchSource } from "./knowledge-consumer-policy";
+export interface VideoAssemblyOptions { voiceover: boolean; music: boolean; portrait: boolean; researchScope?: ResearchScope; /** Library voice for the voiceover (required when voiceover is on). */ voiceId?: string }
 /** Checkbox form fields to options. Anything else in the form is ignored. */
 export function readVideoAssemblyOptions(form: FormData): VideoAssemblyOptions {
   const voiceover = form.get("voiceover") === "on", voiceId = String(form.get("voiceId") ?? "");
-  return { voiceover, music: form.get("music") === "on", portrait: form.get("portrait") === "on", ...(voiceover && /^[0-9a-f-]{36}$/i.test(voiceId) ? { voiceId } : {}) };
+  return { voiceover, ...(form.get("internetResearch") === "on" ? { researchScope: "internal_and_web" as const } : {}), music: form.get("music") === "on", portrait: form.get("portrait") === "on", ...(voiceover && /^[0-9a-f-]{36}$/i.test(voiceId) ? { voiceId } : {}) };
 }
-export type VideoAssemblyReason = "no_content" | "no_script" | "script_too_long" | "no_footage" | "footage_too_large" | "no_mac" | "processing_off" | "mac_not_ready" | "companion_outdated" | "no_authority" | "no_voice" | "narration_not_ready";
+export type VideoAssemblyReason = "no_content" | "no_script" | "script_too_long" | "no_footage" | "footage_too_large" | "no_mac" | "processing_off" | "mac_not_ready" | "companion_outdated" | "no_authority" | "no_voice" | "narration_not_ready" | "active_internal_request";
 export const videoAssemblyMessages: Record<VideoAssemblyReason, string> = {
   no_content: "This content piece was not found.",
   no_script: "Save a script on this piece first.",
@@ -17,14 +18,15 @@ export const videoAssemblyMessages: Record<VideoAssemblyReason, string> = {
   companion_outdated: "Update the Studio companion on your Mac (it does not make videos yet).",
   no_authority: "Only a Business admin with a paired Mac can make videos.",
   no_voice: "Choose a voice for the voiceover in Voices, or turn voiceover off.",
+  active_internal_request: "An internal video request is already in progress.",
   narration_not_ready: "The narration could not be prepared. Nothing was sent to your Mac. Try again.",
 };
 export const videoAssemblyCodeReason: Record<string, VideoAssemblyReason> = {
   VA001: "no_content", VA002: "no_script", VA003: "script_too_long", VA004: "no_footage", VA005: "footage_too_large",
-  VA011: "no_mac", VA012: "processing_off", VA013: "mac_not_ready", VA014: "companion_outdated", VA006: "no_voice", VA007: "narration_not_ready", "42501": "no_authority",
+  VA011: "no_mac", VA012: "processing_off", VA013: "mac_not_ready", VA014: "companion_outdated", VA015: "active_internal_request", VA006: "no_voice", VA007: "narration_not_ready", "42501": "no_authority",
 };
 export type VideoAssemblyJobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
-export interface VideoAssemblyView { jobId: string; status: VideoAssemblyJobStatus; message: string | null; summary: string | null; createdAt: string }
+export interface VideoAssemblyView { jobId: string; status: VideoAssemblyJobStatus; message: string | null; summary: string | null; webSources?: WebResearchSource[]; createdAt: string }
 /** One calm line for the record page; the Mac's own failure text is already user-safe and bounded. */
 export interface NarrationView { status: "running" | "done" | "failed"; done: number; total: number; message: string | null; jobId: string | null; createdAt: string }
 export function videoAssemblyStatusLine(view: VideoAssemblyView | null, macOnline: boolean | null, narration: NarrationView | null = null): string | null {

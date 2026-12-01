@@ -24,12 +24,12 @@ const render = (turns: AgentTurnView[], plan: string[] = [], extra: Partial<Reac
     <DraftPanel />
   </AgentDraftProvider></StudioTenantProvider>);
 
-test("opening is a conversation with one composer and no form fields", () => {
+test("opening is a conversation with one composer and no setup form", () => {
   const html = render([]);
   assert.match(html, /MrBeast on openings/);
   assert.match(html, /Start for me/);
   assert.equal((html.match(/data-assistant-field/g) ?? []).length, 1);                 // one composer (the optional audience note lives in the Draft panel)
-  assert.ok(!/<form|<input|role="tab"/.test(html));
+  assert.ok(!/<form|<input type="text"|role="tab"/.test(html));
 });
 
 test("a reloaded turn shows the real reads, cited proposal, claims to verify, quick replies, plan and the draft", () => {
@@ -115,4 +115,11 @@ test("a citation on the saved script can become a supporting clip", () => {
   const html = render([turn], [], {}, saved);
   assert.match(html, /href="\/studio\/content\/r1\?mode=script&amp;clipTurn=t1&amp;clipProposal=0&amp;clipSource=s1&amp;clipItem=f%3A1"[^>]*>Plan supporting clip/);
   assert.doesNotMatch(render([turn]), /Plan supporting clip/);
+});
+
+test("the composer discloses a disabled internet research toggle until the Mac is ready", () => {
+  const html = render([]);
+  assert.match(html, /Use internet research/);
+  assert.match(html, /Connect a ready Mac with Studio companion 24/);
+  assert.match(html, /<input type="checkbox" disabled="" aria-describedby=/);
 });

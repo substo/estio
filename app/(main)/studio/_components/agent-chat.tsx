@@ -1,4 +1,6 @@
 "use client";
+import { WebResearchSources } from "./web-research-sources";
+import { InternetResearchToggle, useInternetResearch } from "./internet-research-toggle";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { Search, AlertTriangle, ExternalLink, Loader2, Mic, MicOff, Send } from "lucide-react";
@@ -61,6 +63,8 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
   const created = useRef(initialTurns.length > 0 || Boolean(record));
   const pendingKey = useRef<{ input: string; turnId: string } | null>(null);
   const [evidenceMode, setEvidenceMode] = useState<EvidenceMode>("automatic");
+  const webReady = useInternetResearch(locationId, "text");
+  const [internetResearch, setInternetResearch] = useState(false);
   const [evidenceIds, setEvidenceIds] = useState<string[]>([]);
   const [evidenceFocus, setEvidenceFocus] = useState<EvidenceSourceFocus | null>(null);
   const [researchPhrase, setResearchPhrase] = useState("");
@@ -83,7 +87,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
     if (kept === "openai") setRouteNote("Paid route kept from your last message in this draft. Change it below before sending if you prefer.");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const chooseRoute = (value: StudioTextProvider) => { onProvider(value); setRouteNote(""); try { if (value !== "openai") localStorage.setItem(ROUTE_KEY(scope), JSON.stringify(value)); } catch { /* optional */ } };
+  const chooseRoute = (value: StudioTextProvider) => { onProvider(value); setInternetResearch(false); setRouteNote(""); try { if (value !== "openai") localStorage.setItem(ROUTE_KEY(scope), JSON.stringify(value)); } catch { /* optional */ } };
   const headers = { "X-Studio-Tenant": tenant, "Content-Type": "application/json" };
   const upsert = useCallback((turn: AgentTurnView) => setTurns(previous => previous.some(item => item.id === turn.id) ? previous.map(item => item.id === turn.id ? turn : item) : [...previous, turn]), []);
 
@@ -139,15 +143,16 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
     if (evidenceMode === "selected" && !evidenceIds.length) { setError("Choose at least one passage or change the source evidence mode."); return; }
     const chosen = evidenceMode === "automatic" ? null : evidenceMode === "none" ? [] : evidenceIds;
     // A retry keeps its id only when the message, route, span and evidence choice are identical.
-    const input = JSON.stringify([message, provider, selection ?? null, chosen]);
+    const researchScope = internetResearch && webReady && provider !== "openai" ? "internal_and_web" : "internal";
+    const input = JSON.stringify([message, provider, selection ?? null, chosen, researchScope]);
     if (pendingKey.current?.input !== input) pendingKey.current = { input, turnId: crypto.randomUUID() };
     setSending(true); setError(""); dictation.stop();
     try {
       const response = await fetch(API, { method: "POST", headers, signal: AbortSignal.timeout(30_000), body: JSON.stringify({ action: "send", recordId, turnId: pendingKey.current.turnId,
-        version: created.current ? 1 : 0, sourceId: created.current ? null : source?.id ?? null, sourceVersion: created.current ? null : source?.version ?? null, message, ...(chosen === null ? {} : { evidenceIds: chosen }), ...(selection ? { selection } : {}), ...studioTextConsent(provider, true) }) });
+        version: created.current ? 1 : 0, sourceId: created.current ? null : source?.id ?? null, sourceVersion: created.current ? null : source?.version ?? null, message, researchScope, ...(chosen === null ? {} : { evidenceIds: chosen }), ...(selection ? { selection } : {}), ...studioTextConsent(provider, true) }) });
       const data = await response.json();
       if (!response.ok) { if (response.status < 500) pendingKey.current = null; setError(data.error || "The message could not be sent."); return; }
-      created.current = true; pendingKey.current = null; setText(""); setEvidenceMode("automatic"); setEvidenceIds([]); setEvidenceFocus(null); { const asked = parseDurationRequest(message); if (asked) setTarget(asked.kind === "set" ? asked.seconds : null); } try { if (provider !== "openai") localStorage.setItem(ROUTE_KEY(scope), JSON.stringify(provider)); } catch { /* optional */ }
+      created.current = true; pendingKey.current = null; setText(""); setInternetResearch(false); setEvidenceMode("automatic"); setEvidenceIds([]); setEvidenceFocus(null); { const asked = parseDurationRequest(message); if (asked) setTarget(asked.kind === "set" ? asked.seconds : null); } try { if (provider !== "openai") localStorage.setItem(ROUTE_KEY(scope), JSON.stringify(provider)); } catch { /* optional */ }
       if (scriptEditor) { scriptEditor.clearFocus(); scriptEditor.onSent(); }
       else { const url = new URL(window.location.href); url.searchParams.set("draft", recordId); url.searchParams.delete("new"); window.history.replaceState(null, "", url); }
       upsert({ id: data.turnId, seq: turns.length + 1, message, provider, selection: selection ?? null, target: (() => { const asked = parseDurationRequest(message); return asked?.kind === "set" ? asked.seconds : asked?.kind === "clear" ? null : target; })(), status: "running", error: null, activity: [], waiting: "queued", route: null, result: null, inputs: { reads: [], checks: [], context: [] } });
@@ -292,6 +297,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
         </div> : null}
         {turn.result ? <div className="mr-6 space-y-3 rounded-lg bg-muted p-3">
           {(() => { const ui = parseA2ui(turn.result.reply); return <><p className="whitespace-pre-wrap break-words">{ui.text}</p>{turn.id === last?.id && ui.components.length ? <A2uiView components={ui.components} disabled={sending || Boolean(running)} onSend={message => void send(message)} /> : null}</>; })()}
+          <WebResearchSources sources={turn.webSources} />
           {turn.result.proposals.map((proposal, index) => {
             const savedText = record ? stageDraft(record.state, proposal.stage).text : "";
             const inDraft = savedText === proposal.text && Boolean(savedText);
@@ -423,6 +429,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
       <AgentEvidenceChoice key={record?.id ?? source?.id ?? "fresh"} recordId={record?.id ?? (initialTurns.length ? recordId : null)} sourceId={source?.id ?? null}
         tenant={tenant} mode={evidenceMode} selected={evidenceIds} onMode={setEvidenceMode} onSelected={setEvidenceIds}
         focusedSource={evidenceFocus} onClearFocus={() => setEvidenceFocus(null)} disabled={sending || Boolean(running)} />
+      <InternetResearchToggle ready={webReady} paid={provider === "openai"} disabled={sending || Boolean(running)} checked={internetResearch && webReady && provider !== "openai"} onChange={setInternetResearch} />
       <label htmlFor={`${fieldId}-msg`} className="sr-only">Message</label>
       <textarea ref={field} id={`${fieldId}-msg`} data-assistant-field value={text} rows={2} maxLength={AGENT_MESSAGE_LIMIT} disabled={Boolean(running)}
         placeholder={running ? "Working on your last message…" : focus ? "What should change in this block?" : scriptEditor ? "What would you like to change in this script?" : "What do you want to make? Or give feedback."}

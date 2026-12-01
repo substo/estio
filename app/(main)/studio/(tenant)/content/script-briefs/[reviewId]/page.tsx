@@ -1,3 +1,4 @@
+import { WebResearchSources } from "../../../../_components/web-research-sources";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -25,6 +26,7 @@ export default async function ScriptBriefPage({ params }: { params: Promise<{ re
       <section className="space-y-3"><h2 className="text-xl font-medium">First script draft</h2><pre className="whitespace-pre-wrap break-words rounded-xl border p-5 font-sans text-sm">{brief.script}</pre></section>
       {!stale&&!application?<ScriptBriefApplyForm locationId={locationId} reviewId={reviewId} expectedVersion={Number(idea.version)}/>:null}
     </>:null}
+    <WebResearchSources sources={job?.web_sources} />
     <TextRunProvenance locationId={locationId} snapshot={review.snapshot}/>
   </main>;
 }

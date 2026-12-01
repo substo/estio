@@ -1,4 +1,5 @@
 "use client";
+import { WebResearchSources } from "../web-research-sources";
 import Link from "next/link";
 import { startTransition, useActionState, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MessageSquare, Video } from "lucide-react";
@@ -144,6 +145,7 @@ export function ContentWorkspace(props: {
             <MakeVideoDialog locationId={locationId} recordId={recordId} voices={props.voices} availability={props.availability} soundSources={props.soundSources} motion={props.motion} modelPrefs={props.modelPrefs} disabledReason={makeBlock} busy={busy} />
           </div>
         </div>
+        <WebResearchSources sources={props.assembly?.webSources} />
         <div role="tablist" aria-label="Workspace mode" className="inline-flex rounded-lg border p-1">
           {workspaceModes.map(m => <button key={m} role="tab" type="button" aria-selected={mode === m} onClick={() => choose(m)}
             onKeyDown={e => { const i = workspaceModes.indexOf(mode); if (e.key === "ArrowRight") choose(workspaceModes[(i + 1) % workspaceModes.length]); if (e.key === "ArrowLeft") choose(workspaceModes[(i + workspaceModes.length - 1) % workspaceModes.length]); }}

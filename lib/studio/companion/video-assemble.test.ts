@@ -42,6 +42,31 @@ test("handler downloads footage, assembles, uploads through the lease-fenced exp
   assert.equal(kept.get(record)?.file, "Video.substo"); assert.ok(kept.get(record)?.dir.startsWith(join(root, "Projects") + "/"));
   assert.ok((await readdir(join(kept.get(record)!.dir, "exports"))).includes("Video r2.mp4"), "export kept with the project");
 });
+test("Make video reads pinned business context and calls web research only with explicit scope", async () => {
+  const sources = [{ url: "https://example.test/guide", title: "Guide", quote: "A public quote." }];
+  const ourBusiness = { summary: "Internal timeline context." };
+  let webCalls = 0;
+  let received: AssembleOptions["businessContext"];
+  const { value } = await deps({ research: async input => {
+    webCalls++;
+    assert.match(JSON.stringify(input), /Internal timeline context/);
+    return sources;
+  } });
+  const assemble = value.assemble;
+  value.assemble = async options => { received = options.businessContext; return assemble(options); };
+  const run = createVideoAssembleHandler(value);
+  await run(job({ briefVersion: 2, ourBusiness, researchScope: "internal" }) as never, ctx());
+  assert.equal(webCalls, 0);
+  assert.deepEqual(received?.ourBusiness, ourBusiness);
+
+  const result = await run(job({ briefVersion: 2, ourBusiness, researchScope: "internal_and_web" }) as never, ctx());
+  assert.equal(webCalls, 1);
+  assert.deepEqual(received?.webSources, sources);
+  assert.deepEqual(result.webSources, sources);
+  const parsed = readDeviceCommand("complete", { workerId: "mac", jobId, leaseToken: job().lease_token, result });
+  assert.deepEqual(parsed.result, result);
+});
+
 test("portrait footage makes a portrait storyboard and export unless the request already forces vertical", async () => {
   let seen: AssembleOptions | undefined;
   const d = await deps({

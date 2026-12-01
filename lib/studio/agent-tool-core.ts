@@ -1,5 +1,5 @@
 import { AGENT_SKILL_REGISTRY } from "./agent-skills";
-import { AGENT_TOOLS, type AgentItem, type AgentObservation, type AgentToolCall } from "./agent-policy";
+import { AGENT_PROMPT, AGENT_PROMPT_V5, agentToolsFor, type AgentItem, type AgentObservation, type AgentToolCall } from "./agent-policy";
 
 /** Data the tools may read. The server binds every method to the caller's Location and the draft's linked sources. */
 export type AgentToolData = {
@@ -7,8 +7,16 @@ export type AgentToolData = {
   stageText(stage: string): string;
   findings(sourceId: string | null, limit: number): Promise<Array<{ evidenceId: string; statement: string; quote: string; start: number | null; sourceId: string; title: string }>>;
   library(limit: number): Promise<Array<{ id: string; title: string; description: string }>>;
+  layers?(query: string, subjectId: string | null, lens: string | null): Promise<LayeredKnowledge>;
+  topicBrief?(topicId: string): Promise<{ brief: string; stale: boolean } | null>;
   /** Approved, current Knowledge across every live saved source in the Location whose statement, quote or source title contains any pattern. */
   knowledge(patterns: string[], limit: number): Promise<Array<{ evidenceId: string; statement: string; quote: string; start: number | null; sourceId: string; title: string }>>;
+};
+export type LayeredKnowledge = {
+  layers: Array<{ id: string; subject: string; name: string; headline: string; summary: string; stale: boolean }>;
+  takeaways: Array<{ id: string; source_id: string; subject_id: string | null; evidence_id: string; title: string; statement: string;
+    quote: string; at: number | null; lens: string | null; authority: string | null; unverified: boolean;
+    entities: Array<{ name: string; role: string }> }>;
 };
 const OBSERVATION_BYTES = 4400;
 const WINDOW = 420;
@@ -67,9 +75,8 @@ function fit(observation: AgentObservation): AgentObservation {
 const fail = (error: string): AgentObservation => ({ items: [], error, untrusted: true });
 
 /** Dispatch one model-chosen call. Unknown tools, unlinked sources and bad arguments become an explicit error observation, never an action. */
-export async function runAgentToolOn(data: AgentToolData, call: AgentToolCall): Promise<AgentObservation> {
-  if (!AGENT_TOOLS.includes(call.name)) return fail("That tool is not available.");
-  // search_knowledge is v4-only; the server never executes it for a round stamped under an older contract (see agent.ts).
+export async function runAgentToolOn(data: AgentToolData, call: AgentToolCall, version = AGENT_PROMPT): Promise<AgentObservation> {
+  if (!agentToolsFor(version).includes(call.name)) return fail("That tool is not available.");
   const pick = (id: string | null) => {
     if (id) return data.sources.find(source => source.id === id) ?? null;
     return data.sources.length === 1 ? data.sources[0] : null;
@@ -114,7 +121,41 @@ export async function runAgentToolOn(data: AgentToolData, call: AgentToolCall): 
       return fit({ items: [{ id: `stage:${call.stage}:${from}`, label: `Current ${call.stage} · characters ${from}–${from + window.length} of ${text.length}`, text: window, cite: false }], untrusted: true,
         ...(from + window.length < text.length ? { note: `More text follows: read_stage again with offset ${from + window.length}.` } : {}) });
     }
+    case "read_topic_brief": {
+      const row = call.topicId ? await data.topicBrief?.(call.topicId) : null;
+      if (!row?.brief) return fail("No saved brief for this topic.");
+      const offset = Math.min(call.offset ?? 0, row.brief.length);
+      const excerpt = row.brief.slice(offset, offset + 2500);
+      let text = excerpt;
+      const item = { id: `topic:${call.topicId}`, label: row.stale ? "L2 brief · stale" : "L2 brief", text, cite: false };
+      while (bytes({ items: [{ ...item, text }], untrusted: true }) > OBSERVATION_BYTES - 160) text = text.slice(0, -100);
+      text = text.replace(/\[t:[0-9a-f-]*$/i, "");
+      const next = offset + text.length;
+      return fit({ items: [{ ...item, text }], untrusted: true,
+        ...(next < row.brief.length ? { note: `More text follows. Call read_topic_brief with offset ${next}.` } : {}) });
+    }
     case "search_knowledge": {
+      if (version === AGENT_PROMPT_V5) {
+        if (!call.query?.trim() || !data.layers) return fail("Give a short phrase to search saved Knowledge.");
+        const { layers, takeaways } = await data.layers(call.query, call.subjectId ?? null, call.lens ?? null);
+        const summaries: AgentItem[] = layers.map(row => ({ id: `topic:${row.id}`, label: `${row.name} · L4 and L3${row.stale ? " · stale" : ""}`,
+          text: [row.headline, row.summary].filter(Boolean).join("\n"), subjectId: row.subject, cite: false }));
+        const evidence: AgentItem[] = takeaways.map(row => ({
+          id: `k:${row.evidence_id}`, label: `${row.title.slice(0, 100)} — ${row.statement.slice(0, 100)}`, sourceId: row.source_id, subjectId: row.subject_id ?? undefined,
+          at: row.at, cite: true,
+          takeaway: { id: row.id, lens: row.lens, authority: row.authority, unverified: row.unverified,
+            entities: row.entities.map(entity => ({ name: entity.name.slice(0, 40), role: entity.role })) },
+          text: `Approved takeaway: ${row.statement.slice(0, 200)}\nExact saved quote: “${row.quote.slice(0, 350)}”`,
+        }));
+        // Keep room for the first citation even when layered summaries contain multibyte text.
+        while (summaries.length && evidence.length && bytes({ items: [...summaries, evidence[0]], untrusted: true }) > OBSERVATION_BYTES) {
+          const last = summaries[summaries.length - 1];
+          if (last.text.length > 150) last.text = last.text.slice(0, last.text.length - 100);
+          else summaries.pop();
+        }
+        const items = [...summaries, ...evidence];
+        return fit({ items, untrusted: true, ...(items.length ? {} : { note: "No approved Knowledge matched." }) });
+      }
       const wanted = terms(call.query);
       if (!wanted.length) return fail("Give a short phrase to search saved Knowledge.");
       const rows = await data.knowledge(wanted.map(term => `%${term}%`), 60);
