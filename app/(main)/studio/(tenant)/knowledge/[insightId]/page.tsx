@@ -23,11 +23,12 @@ export default async function StudioKnowledgeInsightPage({ params, searchParams 
   const pages = { evidence: knowledgePage(query.evidencePage), reviews: knowledgePage(query.reviewsPage), units: knowledgePage(query.unitsPage) };
   const result = await getStudioKnowledgeInsight(locationId, insightId, pages);
   if (!result) notFound();
-  const canReview = maySubmitKnowledgeReview({
+  const { insight, source, topic, record } = result;
+  const { status } = insight;
+  const canReview = status !== "superseded" && maySubmitKnowledgeReview({
     hasLocationAccess: true,
     isImpersonating: Boolean((await auth()).actor),
   });
-  const { insight, source, topic, record } = result;
   const reviewTopics = canReview ? await findStudioKnowledgeTopics(locationId, "") : { topics: [], hasMore: false };
   const root = `/studio`;
   const detail = `${root}/knowledge/${insightId}`;
@@ -46,7 +47,7 @@ export default async function StudioKnowledgeInsightPage({ params, searchParams 
         <h1 className="whitespace-pre-wrap text-3xl font-semibold tracking-tight">{insight.statement}</h1>
         <p className="text-sm text-muted-foreground">Statement edits, topic assignments and review decisions are recorded in the history below. Source wording and provenance stay available for inspection.</p>
       </header>
-      {canReview ? <ReviewDecisionForm key={`${insight.id}:${insight.version}`} locationId={locationId} insightId={insight.id} version={insight.version} status={insight.status} statement={insight.statement} suggestedTopic={text(insight.payload.suggested_topic) ?? ""} currentTopic={topic ? { id: topic.id, name: text(topic.payload.name) ?? topic.id } : null} initialTopics={reviewTopics} />
+      {status === "superseded" ? null : canReview ? <ReviewDecisionForm key={`${insight.id}:${insight.version}`} locationId={locationId} insightId={insight.id} version={insight.version} status={status} statement={insight.statement} suggestedTopic={text(insight.payload.suggested_topic) ?? ""} currentTopic={topic ? { id: topic.id, name: text(topic.payload.name) ?? topic.id } : null} initialTopics={reviewTopics} />
         : <p className="rounded-xl border bg-muted/30 p-4 text-sm text-muted-foreground">Review decisions are unavailable while impersonating another account. Return to your own account to review this finding.</p>}
       <section className="space-y-3 rounded-xl border bg-card p-5" aria-label="Knowledge source">
         <h2 className="text-lg font-medium">Source</h2>
@@ -69,7 +70,7 @@ export default async function StudioKnowledgeInsightPage({ params, searchParams 
             {quote ? <blockquote className="whitespace-pre-wrap border-l-2 pl-4">{quote}</blockquote> : <p className="text-sm text-muted-foreground">No quote text saved.</p>}
             <p className="text-sm text-muted-foreground">{evidenceType === "ocr" ? "On-screen text · " : evidenceType === "speech" ? "Speech · " : evidenceType === "text" ? "Saved text · " : ""}{start !== null ? `Start ${start}s` : "No start time"}{end !== null ? ` · End ${end}s` : ""}{text(entry.payload.observed_at) ? ` · Observed ${text(entry.payload.observed_at)}` : ""}</p>
             {entry.payload.origin === "hosted_extraction" ? <p className="text-sm text-muted-foreground">Saved source version {numberText(entry.payload.source_version)} · unit {text(entry.payload.unit_id)}{numberText(entry.payload.char_start)!==null ? ` · characters ${numberText(entry.payload.char_start)}–${numberText(entry.payload.char_end)} (end exclusive)` : " · time range refers to the whole cited unit"}{extractionId ? <Link href={`${root}/knowledge/extractions/${extractionId}`} className="ml-2 text-primary hover:underline">Extraction provenance</Link> : null}</p> : null}
-            {quote && record?.kind === "reference" ? <Link href={knowledgeCitationHref(record.id, entry.id)}
+            {quote && entry.record_kind === "reference" ? <Link href={knowledgeCitationHref(entry.source_id, entry.id)}
               className="mr-3 text-sm text-primary hover:underline">Open cited passage</Link> : null}
             {citationUrl ? <a href={citationUrl} target="_blank" rel="noopener noreferrer" className="text-sm text-primary hover:underline">Open citation URL</a> : null}
             {frame && result.verifiedFrames.evidence.has(entry.id)

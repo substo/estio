@@ -8,11 +8,13 @@ import { studioDb } from "./studio-db";
 
 type KnowledgePayload = Record<string, unknown>;
 
+export type KnowledgeInsightStatus = "pending" | "approved" | "rejected" | "superseded";
+
 export interface KnowledgeInsightSummary {
   id: string;
   source_id: string;
   topic_id: string | null;
-  status: "pending" | "approved" | "rejected";
+  status: KnowledgeInsightStatus;
   statement: string;
   kind: string | null;
   suggested_topic: string | null;
@@ -41,7 +43,7 @@ export interface KnowledgeSource {
 }
 
 export interface KnowledgeTopic { id: string; payload: KnowledgePayload; }
-export interface KnowledgeEvidence { id: string; source_id: string; payload: KnowledgePayload; }
+export interface KnowledgeEvidence { id: string; source_id: string; payload: KnowledgePayload; record_kind: string | null; }
 export interface KnowledgeReview { id: string; payload: KnowledgePayload; }
 export interface KnowledgeSourceUnit { id: string; transcription_id: string; unit_index: number; payload: KnowledgePayload; }
 export interface KnowledgeLibraryRecord { id: string; kind: string; title: string; }
@@ -89,8 +91,10 @@ export async function getStudioKnowledgeInsight(locationId: string, insightId: s
     studioDb.one<KnowledgeLibraryRecord>(Prisma.sql`
       select id, kind, title from studio.studio_records where location_id = ${location} and id = ${insight.source_id}::uuid`),
     studioDb.rows<KnowledgeEvidence>(Prisma.sql`
-      select id, source_id, payload from studio.studio_knowledge_evidence where location_id = ${location} and insight_id = ${insight.id}::uuid
-      order by id asc limit 51 offset ${pages.evidence * 50}`),
+      select e.id, e.source_id, e.payload, r.kind as record_kind from studio.studio_knowledge_evidence e
+      left join studio.studio_records r on r.location_id=e.location_id and r.id=e.source_id
+      where e.location_id = ${location} and e.insight_id = ${insight.id}::uuid
+      order by e.id asc limit 51 offset ${pages.evidence * 50}`),
     // Imported review IDs are random UUIDs; event time orders the history.
     studioDb.rows<KnowledgeReview>(Prisma.sql`
       select id, payload from studio.studio_knowledge_reviews where location_id = ${location} and insight_id = ${insight.id}::uuid

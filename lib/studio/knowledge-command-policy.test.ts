@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readKnowledgeCommand } from "./knowledge-command-policy";
 import { studioCommandResponse } from "./command-http";
-import { StudioRestError } from "./rest-client";
+import { StudioDbError } from "./db";
 const id = "D1500000-0000-4000-8000-000000000001";
 const command = { requestId: id, action: "edit", version: 1, statement: "  Café example.\nExact wording 🌿  ", reason: "  Preserve this note.\n", topic: { mode: "keep" } };
 test("knowledge commands preserve exact statements/notes and canonical request IDs", () => {
@@ -30,6 +30,6 @@ test("knowledge HTTP commands enforce own origin and bounded JSON; conflicts rem
  assert.equal((await studioCommandResponse(req({ ...command, statement: "x".repeat(20000) }), deps)).status, 413);
  assert.equal(writes, 0);
  assert.equal((await studioCommandResponse(req(command), deps)).status, 200); assert.equal(writes, 1);
- assert.equal((await studioCommandResponse(req(command), { ...deps, execute: async () => { throw new StudioRestError(409, "40001"); } })).status, 409);
+ assert.equal((await studioCommandResponse(req(command), { ...deps, execute: async () => { throw new StudioDbError(409, "40001"); } })).status, 409);
  assert.equal((await studioCommandResponse(req(command), { ...deps, profile: async () => null })).status, 401);
 });
