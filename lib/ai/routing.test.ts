@@ -146,3 +146,14 @@ test("Curator uses the research model on the authorizing Mac before opt-in paid 
   assert.deepEqual(resolveAiRoute({ ...input, requester: null }).candidates.map(c => c.kind), ["openai_key"]);
   assert.deepEqual(resolveAiRoute({ ...input, settings: DEFAULT_AI_ROUTING }).candidates.map(c => c.kind), ["device_codex", "device_claude"]);
 });
+
+test("recorded Knowledge authorization prefers its own Mac before Location connections", () => {
+  const settings = chain("openai_key", "device_codex");
+  const list = connections([mac("teammate", "user_other", { codex: true }), mac("own", "user_me", { codex: true })]);
+  for (const operation of ["knowledge_extract", "knowledge_synthesis"] as const) {
+    const route = resolveAiRoute({ operation, settings, connections: list, requester: me, budget, preferPersonal: true });
+    assert.deepEqual(route.candidates.map(c => [c.kind, c.deviceId]), [["device_codex", "own"], ["openai_key", undefined]]);
+    const fallback = resolveAiRoute({ operation, settings, connections: list, requester: null, budget });
+    assert.deepEqual(fallback.candidates.map(c => c.kind), ["openai_key"]);
+  }
+});

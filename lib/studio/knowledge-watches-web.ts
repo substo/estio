@@ -39,15 +39,28 @@ export function watchRobots(text: string) {
   const exact = groups.filter(g => g.agents.includes(ROBOTS_AGENT));
   const selected = exact.length ? exact : groups.filter(g => g.agents.includes("*"));
   const rules = selected.flatMap(g => g.rules).map(rule => {
-    const end = rule.path.endsWith("$");
-    const pattern = (end ? rule.path.slice(0, -1) : rule.path)
-      .split("*").map(piece => piece.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*");
-    return { ...rule, pattern: new RegExp(`^${pattern}${end ? "$" : ""}`) };
+    const anchored = rule.path.endsWith("$");
+    const pattern = anchored ? rule.path.slice(0, -1) : rule.path;
+    const [prefix, ...parts] = pattern.split("*");
+    const suffix = anchored && parts.length ? parts.pop()! : "";
+    const matches = (path: string) => {
+      if (!parts.length && !pattern.includes("*")) return anchored ? path === prefix : path.startsWith(prefix);
+      if (!path.startsWith(prefix) || !path.endsWith(suffix)) return false;
+      const limit = path.length - suffix.length;
+      let offset = prefix.length;
+      for (const part of parts) {
+        const index = path.indexOf(part, offset);
+        if (index < 0 || index + part.length > limit) return false;
+        offset = index + part.length;
+      }
+      return offset <= limit;
+    };
+    return { ...rule, matches };
   }).sort((a, b) => b.path.length - a.path.length || Number(b.allowed) - Number(a.allowed));
   return {
     sitemaps: sitemaps.slice(0, 5),
     delayMs: Math.max(1000, ...selected.map(g => g.delay * 1000)),
-    allowed: (url: URL) => rules.find(rule => rule.pattern.test(url.pathname + url.search))?.allowed ?? true,
+    allowed: (url: URL) => rules.find(rule => rule.matches(url.pathname + url.search))?.allowed ?? true,
   };
 }
 

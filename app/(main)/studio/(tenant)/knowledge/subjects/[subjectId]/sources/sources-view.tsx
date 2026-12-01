@@ -22,6 +22,10 @@ export function SourcesView({ locationId, subjectId, subjectName, watches, label
       <h1 className="text-2xl font-semibold tracking-tight">Sources</h1>
       {canEdit && <SourceDialog locationId={locationId} subjectId={subjectId} labels={labels} />}
     </header>
+    <section aria-labelledby="suggested-sources" className="rounded-lg border border-dashed px-4 py-3">
+      <h2 id="suggested-sources" className="text-sm font-medium">Suggested sources</h2>
+      <p className="text-sm text-muted-foreground">No suggestions yet.</p>
+    </section>
     {watches.length === 0
       ? <p className="rounded-lg border border-dashed px-4 py-6 text-sm text-muted-foreground">This subject has no monitored sources yet.</p>
       : <ul className="space-y-2">
@@ -35,6 +39,7 @@ export function SourcesView({ locationId, subjectId, subjectName, watches, label
               {watch.cadence_hours === 168 ? "Every 7 days" : `Every ${watch.cadence_hours} hours`}
               {!canEdit && <span>{watch.enabled ? " · Enabled" : " · Paused"}</span>}
             </p>
+            {!canEdit && <p className="text-sm">{watch.trust_auto_apply ? "Apply automatically" : "Ask me first"}</p>}
             <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
               <div className="flex gap-1.5"><dt>Last checked</dt><dd>{time(watch.last_checked_at)}</dd></div>
               <div className="flex gap-1.5"><dt>Next check</dt><dd>{watch.enabled ? time(watch.next_run_at) : "Paused"}</dd></div>

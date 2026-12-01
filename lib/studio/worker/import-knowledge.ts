@@ -1,14 +1,30 @@
+import { Prisma } from "@prisma/client";
+import { resolveLocationAiRoute, toStudioTextRoute } from "../../ai/location-ai-route";
 import { StudioDbError, type StudioDb } from "../db";
+import { authorizeEstioSchedule } from "../schedule-authority";
 import { StudioJobError, type StudioJobHandler } from "./handlers";
 
 export function createImportKnowledgeHandler(db: StudioDb): StudioJobHandler {
   return async (job, context) => {
-    // Retry admission only. Generation belongs to the existing paired-Mac outline batches.
+    // Retry admission only. Generation belongs to the existing outline batches.
     const delay = job.attempts <= 5 ? 60 : 900;
     let result: { state: string; outlineId?: string };
     try {
+      let route;
+      if (typeof job.payload.watchId === "string") {
+        const authorization = await db.one<{ actor: string; app: "estio" | "substo" }>(Prisma.sql`
+          SELECT created_by_clerk_user_id AS actor,payload->>'app' AS app FROM studio.studio_jobs
+          WHERE id=${job.id}::uuid AND location_id=${job.location_id} AND lease_token=${job.lease_token}::uuid`);
+        if (!authorization) throw new StudioDbError(403, "42501");
+        const { actor, app } = authorization;
+        if (app === "estio" && !await authorizeEstioSchedule(db, job.location_id, actor)) throw new StudioDbError(403, "42501");
+        const decision = await resolveLocationAiRoute(job.location_id, "knowledge_extract", {
+          background: true, actorId: actor, authorizedBackgroundMac: true,
+        });
+        route = decision.candidates.length ? toStudioTextRoute(decision) : { candidates: [] };
+      }
       result = await db.call("studio_start_import_knowledge", {
-        p_job_id: job.id, p_worker_id: context.workerId, p_lease_token: job.lease_token,
+        p_job_id: job.id, p_worker_id: context.workerId, p_lease_token: job.lease_token, p_route: route,
       });
     } catch (error) {
       const code = error instanceof StudioDbError ? error.code : undefined;
@@ -16,6 +32,9 @@ export function createImportKnowledgeHandler(db: StudioDb): StudioJobHandler {
       if (code === "P0002") throw new StudioJobError("knowledge_scope_unavailable", "This source or subject is unavailable for Knowledge intake.", false);
       if (code === "42501") throw new StudioJobError("knowledge_access_changed", "The importing account no longer has access to this source.", false);
       if (code === "22023") throw new StudioJobError("knowledge_invalid_input", "Studio couldn’t use the saved source evidence.", false);
+      if (code === "P2020") {
+        throw new StudioJobError("knowledge_route_wait", "Waiting for an extraction connection in the Location order.", true, delay);
+      }
       if (code === "P2011") {
         throw new StudioJobError("knowledge_mac_wait", "Waiting for the importing account’s paired Mac subscription to be ready.", true, delay);
       }

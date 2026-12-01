@@ -22,7 +22,7 @@ export interface WatchConfiguration {
   target: KnowledgeWatch["target"];
   cadenceHours: WatchCadence;
   authority?: KnowledgeAuthority;
-  trustAutoApply?: boolean | null;
+  trustAutoApply?: boolean;
 }
 
 export function normalizeWatchUrl(input: unknown): string {
@@ -66,7 +66,7 @@ export function readRepositoryTarget(target: WatchConfiguration["target"]) {
 }
 
 export function readWatchConfiguration(input: WatchConfiguration) {
-  const { sourceType, trustAutoApply = null } = input;
+  const { sourceType, trustAutoApply = false } = input;
   if (!Object.hasOwn(WATCH_SOURCE_LABELS, sourceType)) throw new Error("Choose a source type.");
   const fallback = defaultWatchAuthority(sourceType);
   const authority = input.authority ?? fallback;
@@ -74,7 +74,7 @@ export function readWatchConfiguration(input: WatchConfiguration) {
       (["youtube_comments", "repository_docs"].includes(sourceType) && authority !== fallback)) {
     throw new Error("Choose a valid authority for this source.");
   }
-  if (trustAutoApply !== null && typeof trustAutoApply !== "boolean") throw new Error("Choose a valid trust setting.");
+  if (typeof trustAutoApply !== "boolean") throw new Error("Choose a valid approval mode.");
   const cadenceHours = readWatchCadence(input.cadenceHours);
   const target = readWatchTarget(sourceType, input.target);
   return { sourceType, authority, cadenceHours, trustAutoApply, target };

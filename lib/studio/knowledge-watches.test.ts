@@ -30,6 +30,7 @@ test("normalizes URLs, enforces public targets, preserves authority and validate
   for (const cadence of [0, "24", 24.5, 48, 169]) assert.throws(() => readWatchCadence(cadence));
   const web = { sourceType: "web_page", target: { url: base }, cadenceHours: 24 } as const;
   assert.equal(readWatchConfiguration(web).authority, "expert");
+  assert.equal(readWatchConfiguration({ ...web, authority: "official" }).trustAutoApply, false);
   assert.equal(readWatchConfiguration({ ...web, authority: "official", trustAutoApply: false }).trustAutoApply, false);
   assert.deepEqual(readWatchConfiguration({ ...web, sourceType: "youtube_comments", target: { url: "https://youtu.be/AbC123abc_8?si=x" } }).target,
     { url: "https://www.youtube.com/watch?v=AbC123abc_8", videoId: "AbC123abc_8" });
@@ -119,6 +120,11 @@ test("an unchanged page bypasses both Library save and intake", async () => {
           assert.deepEqual((args?.p_patch as { importEvidence: { diff: unknown } }).importEvidence.diff,
             watchDiffHint("First edition", "Second edition"));
           return { id: recordId, version: 2 } as T;
+        case "studio_queue_knowledge_intake":
+          assert.deepEqual(args, { p_location: "fixture", p_source: recordId, p_watch: watchId, p_subject: subjectId,
+            p_authority: "official", p_app: "substo", p_actor: "watch-owner" });
+          intake.push(recordId);
+          return randomUUID() as T;
         case "studio_checkpoint_knowledge_watch": return true as T;
         case "studio_record_knowledge_watch_check": return { accepted: true } as T;
         default: throw new Error(name);
@@ -126,10 +132,6 @@ test("an unchanged page bypasses both Library save and intake", async () => {
     },
   };
   const handler = createKnowledgeWatchHandler(db, {
-    intake: async input => {
-      assert.deepEqual(input, { locationId: "fixture", recordId, watchId, subjectId, authority: "official" });
-      intake.push(input.recordId);
-    },
     web: () => ({ robots: async () => watchRobots(""), read: async url => page(url, `<main><p>${current}</p></main>`) }),
   });
   const job = fixtureJob("studio.knowledge_watch", { watchId, token: randomUUID() });
@@ -141,7 +143,7 @@ test("an unchanged page bypasses both Library save and intake", async () => {
   current = "Second edition";
   await handler(job, context);
   assert.deepEqual(calls, ["studio_begin_knowledge_watch", "studio_save_knowledge_watch_evidence", "studio_begin_knowledge_watch",
-    "studio_checkpoint_knowledge_watch", "studio_record_knowledge_watch_check"]);
+    "studio_queue_knowledge_intake", "studio_checkpoint_knowledge_watch", "studio_record_knowledge_watch_check"]);
   assert.deepEqual(intake, [recordId]);
 });
 

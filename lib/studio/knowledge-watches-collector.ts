@@ -2,15 +2,13 @@ import { Prisma } from "@prisma/client";
 import { readProfileYoutubeConnection } from "../google/profile-youtube-credentials";
 import { StudioDbError, type StudioDb } from "./db";
 import type { KnowledgeWatch } from "./knowledge-base";
-import { enqueueKnowledgeWatchIntake } from "./knowledge-watch-intake";
+import { enqueueKnowledgeIntake } from "./knowledge-curator";
 import { MAX_WATCH_ITEMS, readRepositoryTarget, watchDiffHint, watchFingerprint } from "./knowledge-watches-policy";
 import { repositoryWatchPathMatches } from "./knowledge-watches-repository";
 import { repositoryWatchResult } from "./knowledge-watches-repository-result";
 import { collectWatchFeed, collectWatchPage, collectWatchSection, createWatchWebClient, type WatchWebEvidence } from "./knowledge-watches-web";
 import { fetchLibraryImportMetadata, libraryImportTarget } from "./library-import-metadata";
 import { authorizeEstioSchedule, currentEstioScheduleAuthority } from "./schedule-authority";
-import { buildRelevanceContext } from "./video-discovery";
-import { DEFAULT_RELEVANCE_THRESHOLDS } from "./video-transcription-policy";
 import { StudioJobError, type StudioJobHandler } from "./worker/handlers";
 import { discoverScheduledYoutube } from "./worker/youtube-discovery";
 
@@ -31,7 +29,6 @@ const unavailable = (message: string) => new StudioJobError("knowledge_watch_col
 const YOUTUBE_VIDEO = (id: string) => `https://www.youtube.com/watch?v=${id}`;
 
 export function createKnowledgeWatchHandler(db: StudioDb, deps = {
-  intake: enqueueKnowledgeWatchIntake,
   web: createWatchWebClient,
 }) : StudioJobHandler {
   return async (job, context) => {
@@ -67,7 +64,8 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
       };
       const intake = async (key: string, id: string, fingerprint: string) => {
         if (!await check()) throw unavailable("The source changed while it was being checked.");
-        await deps.intake({ locationId: job.location_id, recordId: id, subjectId: watch.subject_id, watchId: watch.id, authority: watch.authority });
+        await enqueueKnowledgeIntake({ locationId: job.location_id, recordId: id, subjectId: watch.subject_id, watchId: watch.id, authority: watch.authority },
+          { db, app: state.app, actorId: state.actor });
         await checkpoint(key, fingerprint);
       };
       const checkpoint = async (key: string, fingerprint: string) => {
@@ -133,20 +131,15 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
       let cursor: string | undefined;
       let frontier: string[] | undefined;
       if (watch.source_type === "youtube_channel") {
-        const videos = (await channelVideos()).filter(id => !known[id]);
-        const relevance = videos.length ? { thresholds: DEFAULT_RELEVANCE_THRESHOLDS, context: await buildRelevanceContext(db, job.location_id) } : null;
-        for (const id of videos) {
-          const record = await saveVideo(id);
-          const transcription = await call<{ status: string } | null>("studio_knowledge_watch_video", { p_record: record.id, p_context: relevance });
-          if (!transcription) throw unavailable("The source changed while it was being checked.");
-          if (["queued", "running"].includes(transcription.status)) { pending = true; continue; }
-          if (["skipped", "failed", "cancelled"].includes(transcription.status)) {
-            partialError = "Video transcription is unavailable. Check your paired Mac and try again.";
-            continue;
-          }
-          if (["ready", "partial"].includes(transcription.status)) await intake(id, record.id, watchFingerprint(id));
-          else if (transcription.status !== "suggested") await checkpoint(id, watchFingerprint(id));
-          // A suggestion remains eligible if the owner subsequently transcribes this video.
+        const discovery = await call<CompanionJob | null>("studio_knowledge_watch_discovery");
+        if (!discovery) return { obsolete: true };
+        pending = discovery.status === "queued" || discovery.status === "running";
+        if (!pending) {
+          if (discovery.status !== "succeeded") throw unavailable("YouTube discovery couldn’t finish. Check the authorizing account’s YouTube connection.");
+          const links = await db.one<{ ids: string[] }>(Prisma.sql`
+            SELECT ARRAY(SELECT x->>'videoId' FROM jsonb_array_elements(result->'links') x ORDER BY x->>'videoId') AS ids
+            FROM studio.studio_youtube_schedule_runs WHERE location_id=${job.location_id} AND job_id=${discovery.id}::uuid`);
+          return await finish(watchFingerprint(JSON.stringify(links?.ids ?? [])), null) as Record<string, unknown>;
         }
       } else if (watch.source_type === "youtube_comments") {
         const ids = channelId ? (await channelVideos()).slice(0, 3) : [String(watch.target.videoId)];
@@ -182,8 +175,8 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
       } else {
         const web = deps.web(context.signal);
         const original = new URL(url!);
-        // Official evidence must come from the host the owner designated as official.
-        const scope = watch.authority === "official" || watch.trust_auto_apply === true ? (link: URL) =>
+        // Cross-host feed entries can be collected, but cross-host redirects cannot change the watched page.
+        const scope = watch.source_type === "web_page" ? (link: URL) =>
           link.hostname === original.hostname && (original.protocol === "http:" || link.protocol === "https:") : undefined;
         if (watch.source_type === "web_page") await collectWatchPage(web, url!, saveText, scope);
         if (watch.source_type === "rss" && await collectWatchFeed(web, url!, known, saveText, scope)) {
@@ -196,8 +189,8 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
           if (section.failed) partialError = "Some pages in this section couldn’t be read.";
         }
       }
-      if (pending && job.attempts < job.max_attempts) throw new StudioJobError("knowledge_watch_mac_wait", "Waiting for the paired Mac.", true, 90);
-      if (pending) partialError = "The paired Mac did not finish in time. The next check will retry.";
+      if (pending && job.attempts < job.max_attempts) throw new StudioJobError("knowledge_watch_wait", "Waiting for source collection.", true, 90);
+      if (pending) partialError = "Collection did not finish in time. The next check will retry.";
       const fingerprint = watchFingerprint(JSON.stringify(Object.entries(known).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)));
       return await finish(fingerprint, partialError, cursor, frontier) as Record<string, unknown>;
     } catch (error) {
@@ -205,6 +198,7 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
       const code = error instanceof StudioDbError ? error.code : "";
       const message = error instanceof StudioJobError ? error.message
         : code === "42501" ? "The account that configured this source no longer has access."
+        : code === "KW005" ? "Connect YouTube in the configuring account’s profile."
         : code === "KW001" ? "This channel is no longer approved in the Location."
         : code === "KW003" ? "A Library record for this source is archived."
         : code === "KW004" || code === "SD001" ? "A ready paired Mac is required to collect this source."

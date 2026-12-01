@@ -28,7 +28,7 @@ export async function saveSourceAction(
     const input = {
       subjectId, requestId, sourceType, target, cadenceHours,
       authority: (form.get("authority") || undefined) as KnowledgeAuthority | undefined,
-      trustAutoApply: trust === "raise" ? true : trust === "review" ? false : null,
+      trustAutoApply: trust === "auto",
     };
     if (watchId) await updateKnowledgeWatch(locationId, { ...input, watchId });
     else await createKnowledgeWatch(locationId, input);
@@ -41,13 +41,14 @@ export async function saveSourceAction(
 }
 
 export async function changeSourceAction(
-  locationId: string, subjectId: string, watchId: string, action: "enable" | "pause" | "run" | "delete",
+  locationId: string, subjectId: string, watchId: string, action: "enable" | "pause" | "run" | "delete" | "auto" | "ask",
   _state: SourceActionState, form: FormData,
 ): Promise<SourceActionState> {
   const requestId = String(form.get("requestId") || "");
   const input = { subjectId, watchId, requestId };
   try {
     if (action === "enable" || action === "pause") await setKnowledgeWatchEnabled(locationId, { ...input, enabled: action === "enable" });
+    if (action === "auto" || action === "ask") await updateKnowledgeWatch(locationId, { ...input, trustAutoApply: action === "auto" });
     if (action === "run") await runKnowledgeWatchNow(locationId, input);
     if (action === "delete") await deleteKnowledgeWatch(locationId, input);
     revalidatePath(`/studio/knowledge/subjects/${subjectId}`);

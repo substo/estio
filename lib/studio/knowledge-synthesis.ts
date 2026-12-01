@@ -8,6 +8,7 @@ import type { StudioDb } from "./db";
 import { isKnowledgeId } from "./knowledge-policy";
 import type { SynthesisSnapshot } from "./knowledge-synthesis-policy";
 import { requireOwnStudioCommandLocation } from "./paid-workspace";
+import { authorizeEstioSchedule } from "./schedule-authority";
 import { studioDb } from "./studio-db";
 
 export interface TopicLayers {
@@ -79,11 +80,30 @@ export async function dispatchKnowledgeSynthesis(db: StudioDb) {
   for (const { location_id } of locations) {
     if (Date.now() >= deadline) break;
     try {
-      const decision = await resolveLocationAiRoute(location_id, "knowledge_synthesis", { background: true });
-      const outcomes = await db.call<SynthesisRequestResult[]>("studio_claim_knowledge_synthesis", {
-        p_location: location_id, p_limit: 5, p_route: routeForSynthesis(decision),
-      });
-      result.queued += outcomes.filter(outcome => outcome.outcome === "queued").length;
+      const topics = await db.rows<{ topic_id: string; app: "estio" | "substo" | null; actor: string | null }>(Prisma.sql`
+        SELECT * FROM studio.studio_due_knowledge_synthesis(${location_id})`);
+      const routes = new Map<string | null, Promise<AiRouteDecision>>();
+      const authority = new Map<string, Promise<boolean>>();
+      for (const topic of topics) {
+        if (Date.now() >= deadline) break;
+        try {
+          let actorId = topic.actor;
+          if (actorId && topic.app === "estio") {
+            if (!authority.has(actorId)) authority.set(actorId, authorizeEstioSchedule(db, location_id, actorId));
+            if (!await authority.get(actorId)) actorId = null;
+          }
+          if (!routes.has(actorId)) routes.set(actorId, resolveLocationAiRoute(location_id, "knowledge_synthesis",
+            actorId ? { background: true, actorId, authorizedBackgroundMac: true } : { background: true }));
+          const decision = await routes.get(actorId)!;
+          const outcome = await db.call<SynthesisRequestResult | null>("studio_claim_topic_knowledge_synthesis", {
+            p_location: location_id, p_topic: topic.topic_id, p_app: actorId ? topic.app : null,
+            p_actor: actorId, p_route: routeForSynthesis(decision),
+          });
+          if (outcome?.outcome === "queued") result.queued++;
+        } catch {
+          result.unconfirmed++;
+        }
+      }
     } catch {
       result.unconfirmed++;
     }

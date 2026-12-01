@@ -1,5 +1,8 @@
 import { MAX_REPOSITORY_FILE_BYTES, repositoryWatchPathPattern, repositoryWatchResult } from "./knowledge-watches-repository-result";
 import { execFile } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { defaultConfigDir } from "./companion/config";
 import { realpath } from "node:fs/promises";
 import { promisify } from "node:util";
 import { StudioJobError, type StudioJobHandler } from "./worker/handlers";
@@ -22,7 +25,7 @@ export function repositoryWatchPathMatches(path: string, globs: string[]) {
 
 export function configuredKnowledgeRepositories(value = process.env.STUDIO_KNOWLEDGE_REPOSITORIES) {
   try {
-    const paths: unknown = JSON.parse(value ?? "[]");
+    const paths: unknown = JSON.parse(value ?? readFileSync(join(defaultConfigDir(), "repositories.json"), "utf8"));
     return Array.isArray(paths) ? paths.filter((path): path is string => typeof path === "string" && path.startsWith("/")).slice(0, 20) : [];
   } catch { return []; }
 }
@@ -40,7 +43,7 @@ export function createKnowledgeRepositoryHandler(deps: { enabled: () => boolean;
       "--no-pager", "--no-replace-objects", "--literal-pathspecs", "-c", "core.hooksPath=/dev/null", ...args,
     ], {
       cwd: root, signal, maxBuffer, timeout: 8000, encoding: "utf8",
-      env: { PATH: "/usr/bin:/bin", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0" },
+      env: { NODE_ENV: process.env.NODE_ENV ?? "production", PATH: "/usr/bin:/bin", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0" },
     })).stdout;
     if ((await git(["rev-parse", "--show-toplevel"], 4096)).trim() !== root) throw invalid("Use the checkout’s root path.");
     const head = (await git(["rev-parse", "--verify", "HEAD"], 128)).trim();

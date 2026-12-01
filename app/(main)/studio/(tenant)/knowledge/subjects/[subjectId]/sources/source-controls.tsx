@@ -99,12 +99,11 @@ export function SourceDialog({ locationId, subjectId, labels, watch }: Identity 
           </div>
         </div>
         <div className="grid gap-1.5">
-          <Label htmlFor={`${id}-trust`}>Review policy</Label>
+          <Label htmlFor={`${id}-trust`}>Approval mode</Label>
           <select id={`${id}-trust`} name="trust" className={fieldClass}
-            defaultValue={watch?.trust_auto_apply === true ? "raise" : watch?.trust_auto_apply === false ? "review" : "inherit"}>
-            <option value="inherit">Use authority defaults</option>
-            <option value="review">Always ask for review</option>
-            <option value="raise">Trust eligible factual changes</option>
+            defaultValue={watch?.trust_auto_apply === true ? "auto" : "ask"}>
+            <option value="ask">Ask me first</option>
+            <option value="auto">Apply automatically</option>
           </select>
         </div>
         {state.requestId === requestId && state.error && <p role="alert" className="text-sm text-destructive">{state.error}</p>}
@@ -116,6 +115,10 @@ export function SourceDialog({ locationId, subjectId, labels, watch }: Identity 
 
 export function SourceButtons({ locationId, subjectId, watch, labels }: Identity & { watch: KnowledgeWatch; labels: Labels }) {
   const [state, action, pending] = useActionState(changeSourceAction.bind(null, locationId, subjectId, watch.id, watch.enabled ? "pause" : "enable"), {});
+  const [approvalState, changeApproval, changingApproval] = useActionState(
+    changeSourceAction.bind(null, locationId, subjectId, watch.id, watch.trust_auto_apply ? "ask" : "auto"), {},
+  );
+  const target = watch.target.url ?? watch.target.repoPath;
   const [runState, run, running] = useActionState(changeSourceAction.bind(null, locationId, subjectId, watch.id, "run"), {});
   const [deleteState, remove, deleting] = useActionState(changeSourceAction.bind(null, locationId, subjectId, watch.id, "delete"), {});
   // Refresh request IDs for separate user actions. React reuses them if an identical submission is in flight.
@@ -125,6 +128,13 @@ export function SourceButtons({ locationId, subjectId, watch, labels }: Identity
   }
   return <div className="space-y-2">
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <form action={changeApproval} onSubmit={event => request(event.currentTarget)} className="basis-full">
+        <input type="hidden" name="requestId" />
+        <label className="inline-flex min-h-9 items-center gap-2 text-sm">
+          <Switch type="submit" checked={watch.trust_auto_apply === true} disabled={changingApproval} aria-label={`Apply automatically for ${target}`} />
+          {watch.trust_auto_apply ? "Apply automatically" : "Ask me first"}
+        </label>
+      </form>
       <form action={action} onSubmit={event => request(event.currentTarget)} className="mr-2">
         <input type="hidden" name="requestId" />
         <label className="inline-flex min-h-9 items-center gap-2 text-sm">
@@ -152,7 +162,7 @@ export function SourceButtons({ locationId, subjectId, watch, labels }: Identity
         </AlertDialogContent>
       </AlertDialog>
     </div>
-    {(state.error || runState.error) && <p role="alert" className="text-sm text-destructive">{state.error || runState.error}</p>}
+    {(approvalState.error || state.error || runState.error) && <p role="alert" className="text-sm text-destructive">{approvalState.error || state.error || runState.error}</p>}
     {runState.success && <p role="status" className="text-sm text-muted-foreground">{runState.success}</p>}
   </div>;
 }

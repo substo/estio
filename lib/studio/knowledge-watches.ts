@@ -45,8 +45,9 @@ export function createKnowledgeWatch(locationId: string, input: WatchRequest & W
   return watchCommand(locationId, input, "create", validated(input));
 }
 
-export function updateKnowledgeWatch(locationId: string, input: ExistingWatchRequest & WatchConfiguration) {
-  return watchCommand(locationId, input, "update", validated(input));
+export function updateKnowledgeWatch(locationId: string, input: ExistingWatchRequest & (WatchConfiguration | { trustAutoApply: boolean })) {
+  if ("sourceType" in input) return watchCommand(locationId, input, "update", validated(input));
+  return watchCommand(locationId, input, "approval", { trustAutoApply: input.trustAutoApply });
 }
 
 export function setKnowledgeWatchEnabled(locationId: string, input: ExistingWatchRequest & { enabled: boolean }) {

@@ -232,3 +232,10 @@ The creation agent (content page and Library source page share `agent-chat.tsx`)
 The hosted `studio.knowledge_curate` job uses the authorizing Account recorded on the outline intake, approved-channel discovery, or manual request. Only that Account’s paired Mac is eligible, and SQL rechecks current Location and AI-manager authority. Background work without an authorizing Account continues to skip personal connections. The Curator resolves the Location’s `research` task family through the shared routing service. Paid fallback uses the same fixed, metered OpenAI adapter as extraction and requires a saved Location chain step and a budget reservation for each batch.
 
 The existing text-run transports carry prompt `studio.knowledge-curate.v1` inside the extraction envelope, using the existing lease, capacity fallback, usage and uncertain-outcome fences. A Mac needs `studio-companion-21` with `knowledgeCuratorVersion: 1`. The output is a decision over supplied candidate IDs. The server retains exact extraction citations and applies the Knowledge policy described in [Living Knowledge Base](knowledge-base.md#phase-2-status). The Curator cannot browse or use tools.
+
+
+## Unattended Knowledge extraction and synthesis
+
+Changed watch evidence enters the existing outline batches and Curator with the watch’s recorded authorizing Account. The extraction and research routes try that Account’s ready Codex or Claude on its paired Mac before an eligible Location OpenAI step. A paid step still requires a saved Location order and budget. Collection and fingerprint comparison are deterministic.
+
+The synthesis sweep reads the Account recorded by the subject creation command and tries its ready Mac first, then eligible Location-owned connections in the summaries order. A subject without a current authorizer uses the Location connections. The Mac runs synthesis through the existing text lease with `knowledgeSynthesisVersion: 1`. Repository collection is a separate deterministic Mac job in `studio-companion-23` with `knowledgeRepositoryVersion: 1`. [Living Knowledge Base](knowledge-base.md#phase-4-status)
