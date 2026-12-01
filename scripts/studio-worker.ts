@@ -1,4 +1,5 @@
 #!/usr/bin/env tsx
+import { createKnowledgeSynthesisHandler } from "../lib/studio/worker/knowledge-synthesis";
 import { createBrandProfileHandler } from "../lib/studio/worker/brand-profile";
 import { createYoutubeDiscoveryHandler, productionYoutubeDiscoveryDeps } from "../lib/studio/worker/youtube-discovery";
 import os from "node:os";
@@ -15,6 +16,7 @@ import { createIdeaReviewHandler, productionIdeaReviewDeps } from "../lib/studio
 import { createScriptBriefHandler, productionScriptBriefDeps } from "../lib/studio/worker/script-brief";
 import { createKnowledgeExtractionHandler, productionKnowledgeExtractionDeps } from "../lib/studio/worker/knowledge-extract";
 import { createKnowledgeWatchHandler } from "../lib/studio/knowledge-watches-collector";
+import { createKnowledgeCuratorHandler } from "../lib/studio/worker/knowledge-curator";
 import { createImportKnowledgeHandler } from "../lib/studio/worker/import-knowledge";
 import { runStudioWorker } from "../lib/studio/worker/runner";
 
@@ -52,7 +54,9 @@ async function main() {
   handlers["studio.brand_profile"] = createBrandProfileHandler(db);
   handlers["studio.idea_review"] = createIdeaReviewHandler(productionIdeaReviewDeps(db));
   handlers["studio.script_brief"] = createScriptBriefHandler(productionScriptBriefDeps(db));
+  handlers["studio.knowledge_synthesize"] = createKnowledgeSynthesisHandler(db);
   handlers["studio.knowledge_watch"] = createKnowledgeWatchHandler(db);
+  handlers["studio.knowledge_curate"] = createKnowledgeCuratorHandler(db);
   handlers["studio.import_knowledge"] = createImportKnowledgeHandler(db);
   handlers["studio.knowledge_extract"] = createKnowledgeExtractionHandler(productionKnowledgeExtractionDeps(db));
   handlers["studio.youtube_discovery"] = createYoutubeDiscoveryHandler(productionYoutubeDiscoveryDeps(db));

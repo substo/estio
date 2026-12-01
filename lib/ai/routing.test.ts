@@ -134,3 +134,15 @@ test("the UI sentence names the route and why Codex was skipped, and a Mac-only 
   const ok = resolveAiRoute({ operation: "script_brief", settings: chain("device_codex"), connections: connections([mac("d1", "user_me", { codex: true })]), requester: me, budget });
   assert.equal(describeTextRoute(ok), "Using Codex on your Mac.");
 });
+
+test("Curator uses the research model on the authorizing Mac before opt-in paid fallback", () => {
+  const list = connections([mac("d1", "user_me", { codex: true, claude: true }), mac("d2", "teammate", { codex: true })]);
+  const settings = { ...chain("openai_key", "device_claude", "device_codex"), taskDefaults: { research: { device_claude: "sonnet" } } };
+  const input = { operation: "knowledge_curate" as const, settings, connections: list, requester: me, budget };
+  assert.deepEqual(resolveAiRoute(input).candidates.map(c => [c.kind, c.deviceId, c.model]),
+    [["device_claude", "d1", "sonnet"], ["device_codex", "d1", null], ["openai_key", undefined, "gpt-5.4"]]);
+  assert.deepEqual(resolveAiRoute({ ...input, budget: { ...budget, usedMicros: budget.capMicros } }).candidates.map(c => c.kind),
+    ["device_claude", "device_codex"]);
+  assert.deepEqual(resolveAiRoute({ ...input, requester: null }).candidates.map(c => c.kind), ["openai_key"]);
+  assert.deepEqual(resolveAiRoute({ ...input, settings: DEFAULT_AI_ROUTING }).candidates.map(c => c.kind), ["device_codex", "device_claude"]);
+});

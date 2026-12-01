@@ -1,14 +1,15 @@
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
+import { listSubjects } from "@/lib/studio/knowledge-base";
 import { buildKnowledgeOutline, type KnowledgeOutline } from "@/lib/studio/knowledge-outline";
 import { safeStudioSourceUrl } from "@/lib/studio/library-policy";
 import { RetryBatchForm } from "./extraction-forms";
-import { OutlineTopics, RefreshKnowledgeOutline, TranscriptPassage } from "./outline-review";
+import { AddToKnowledgeSubject, OutlineTopics, RefreshKnowledgeOutline, TranscriptPassage } from "./outline-review";
 
 const pageSize = 24;
 
-export function KnowledgeOutlineDetail({ outline, query, embedded = false, framesFailed = false }: {
-  outline: KnowledgeOutline; query: { passage?: string; transcript?: string }; embedded?: boolean; framesFailed?: boolean;
+export async function KnowledgeOutlineDetail({ outline, query, locationId, embedded = false, framesFailed = false }: {
+  outline: KnowledgeOutline; locationId: string; query: { passage?: string; transcript?: string }; embedded?: boolean; framesFailed?: boolean;
 }) {
   const { batches, annotations } = outline;
   const { topics, units, covered, duplicates, allTakeaways, featured } = buildKnowledgeOutline(batches);
@@ -22,6 +23,7 @@ export function KnowledgeOutlineDetail({ outline, query, embedded = false, frame
   const failures = batches.filter(batch => !batch.result && !["queued", "running"].includes(batch.status));
   const complete = batches.length > 0 && batches.every(batch => !!batch.result);
   const stale = outline.stale || batches.some(batch => batch.stale);
+  const subjects = complete && !stale && allTakeaways.length ? await listSubjects(locationId) : null;
   const passage = /^\d{1,4}$/.test(query.passage ?? "") ? Number(query.passage) : null;
   const finalPage = Math.max(0, Math.ceil(units.length / pageSize) - 1);
   const requestedPage = passage !== null ? Math.floor(passage / pageSize) : Number(query.transcript);
@@ -67,6 +69,7 @@ export function KnowledgeOutlineDetail({ outline, query, embedded = false, frame
       </div> : null}
       {stale ? <p role="status" className="rounded-md border p-3">The source changed. Start a new extraction for the current evidence. This review keeps its original evidence and notes.</p> : null}
     </section>
+    {subjects?.length ? <AddToKnowledgeSubject outlineId={outline.id} subjects={subjects.map(({ id, name }) => ({ id, name }))} /> : null}
     {covered ? <OutlineTopics key={outline.id} outlineId={outline.id} sourceId={outline.sourceId} topics={topics}
       allTakeaways={allTakeaways} featured={featured} curated={batches.some(batch => batch.snapshot.curationVersion === 1)}
       annotations={annotations} initialTriage={outline.triage ?? {}} canApprove={complete && !stale} compact={embedded} /> : null}

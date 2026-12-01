@@ -24,10 +24,14 @@ export function readKnowledgeOutlineCommand(body: Record<string, unknown>) {
       || !hasStudioTextConsent(provider, body)) {
       return invalid("Choose saved evidence and authorize its processing.");
     }
+    const subjectId = body.subjectId === undefined ? undefined : readId(body.subjectId);
     return { action: "enqueueOutline" as const, requestId, sourceId, expectedVersion: Number(body.expectedVersion),
-      mode, inputId, curationVersion: 1, provider, confirmPaid: provider === "openai", confirmSubscription: provider === "subscription" };
+      mode, inputId, curationVersion: 1, ...(subjectId ? { subjectId, authority: "community" } : {}), provider, confirmPaid: provider === "openai", confirmSubscription: provider === "subscription" };
   }
   const outlineId = readId(body.outlineId);
+  if (body.action === "curate") {
+    return { action: "curate" as const, requestId, outlineId, subjectId: readId(body.subjectId), applyNow: body.applyNow === true };
+  }
   if (body.action === "retryBatch") {
     const reviewId = readId(body.reviewId);
     const provider = readStudioTextProvider(body.provider);

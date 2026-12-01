@@ -187,7 +187,7 @@ CREATE TABLE IF NOT EXISTS studio.studio_knowledge_watches (
  target jsonb NOT NULL CHECK (jsonb_typeof(target)='object'),
  authority text NOT NULL CHECK (authority=ANY(studio.studio_knowledge_authorities())),
  cadence_hours integer NOT NULL CHECK (cadence_hours>0),
- trust_auto_apply boolean,
+ trust_auto_apply boolean DEFAULT false,
  enabled boolean NOT NULL DEFAULT true,
  last_checked_at timestamptz,
  last_fingerprint text,
@@ -552,7 +552,7 @@ BEGIN
   v_watch:=NULL;
   IF v_ref->>'watchId' IS NOT NULL THEN
    SELECT * INTO v_watch FROM studio.studio_knowledge_watches
-    WHERE location_id=p_location AND id=(v_ref->>'watchId')::uuid AND subject_id=p_subject AND authority=v_authority FOR SHARE;
+    WHERE location_id=p_location AND id=(v_ref->>'watchId')::uuid AND subject_id=p_subject FOR SHARE;
   END IF;
   v_result:=v_result||jsonb_build_array(jsonb_build_object('sourceId',v_source,'citation',v_citation,'authority',v_authority,
    'trust',CASE WHEN v_ref->>'watchId' IS NOT NULL AND v_watch.enabled IS DISTINCT FROM true THEN false ELSE v_watch.trust_auto_apply END));
@@ -677,13 +677,9 @@ BEGIN
     RAISE EXCEPTION 'Cited evidence is required' USING ERRCODE='22023';
    END IF;
    IF p_mode='auto' AND (
-     u.action NOT IN ('add','corroborate','revise')
-     OR EXISTS(SELECT 1 FROM jsonb_array_elements(v_citations) e WHERE e->'trust'='false')
-     OR (u.action<>'corroborate' AND (
-       coalesce(v_lens,'') NOT IN ('feature','pricing','change','how_to','statistic')
-       OR EXISTS(SELECT 1 FROM jsonb_array_elements(v_citations) e
-        WHERE e->>'authority' NOT IN ('official','internal') AND e->'trust'<>'true')
-     ))
+     u.action='contradict'
+     OR jsonb_array_length(v_citations)=0
+     OR EXISTS(SELECT 1 FROM jsonb_array_elements(v_citations) e WHERE e->'trust' IS DISTINCT FROM 'true'::jsonb)
    ) THEN RAISE EXCEPTION 'Update requires owner review' USING ERRCODE='42501'; END IF;
 
    IF u.action IN ('add','revise','contradict') THEN

@@ -1,12 +1,17 @@
+import { KNOWLEDGE_SYNTHESIS_PROMPT, synthesisInstructions, synthesisSchema, validateSynthesisOutput } from "../knowledge-synthesis-policy";
 import { ideaReviewSpec } from "../worker/openai-idea-review";
 import { scriptBriefSpec, scriptBriefSpecFor } from "../worker/script-brief";
-import { knowledgeExtractionSpec, knowledgeExtractionSpecFor } from "../worker/knowledge-extract";
+import { knowledgeExtractionSpec, sourceAnalysisSpecFor } from "../worker/knowledge-extract";
 import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
 import { CompanionProcessError } from "./process";
 import { runLocalRoute } from "./route";
 import type { Usage } from "../../build/contract";
 import { modelPattern, type LocalProvider, type LocalTextAdapter } from "./providers";
 import type { StudioDeviceConfig } from "../devices-policy";
+const synthesisSpec = {
+  workflow: "knowledge_synthesis", promptVersion: KNOWLEDGE_SYNTHESIS_PROMPT, instructions: synthesisInstructions,
+  schema: synthesisSchema, validate: validateSynthesisOutput, instructionContext: "knowledge_synthesis",
+} as const;
 const specs = { idea_review: ideaReviewSpec, script_brief: scriptBriefSpec, knowledge_extract: knowledgeExtractionSpec };
 /** Fixed native adapters and shared domain validators. No web, tools, local paid fallback or outcome replay. */
 export function createSubscriptionTextRunHandler(deps: {
@@ -23,16 +28,18 @@ export function createSubscriptionTextRunHandler(deps: {
     const legacySelectionChanged = job.route == null && (p.provider !== config.textProvider || (p.model ?? null) !== config.textModel);
     if (!config.features.text || p.configVersion !== deps.configVersion() || legacySelectionChanged)
       throw new StudioJobError("text_provider_changed", "Mac text settings changed. Start a new request.", false);
-    if (p.provider !== "codex" && p.provider !== "claude" || !Object.hasOwn(specs, String(p.workflow)) || p.model != null && (typeof p.model !== "string" || !modelPattern.test(p.model)))
+    const synthesis = p.workflow === "brand_profile" && p.promptVersion === KNOWLEDGE_SYNTHESIS_PROMPT;
+    if (p.provider !== "codex" && p.provider !== "claude" || (!synthesis && !Object.hasOwn(specs, String(p.workflow))) || p.model != null && (typeof p.model !== "string" || !modelPattern.test(p.model)))
       throw new StudioJobError("invalid_job_payload", "Unsupported subscription workflow.", false);
-    const spec = p.workflow === "knowledge_extract" ? knowledgeExtractionSpecFor(p.snapshot)
-      : p.workflow === "script_brief" ? scriptBriefSpecFor(p.snapshot, typeof p.promptVersion === "string" ? p.promptVersion : undefined) : ideaReviewSpec;
+    const workflow = p.workflow === "knowledge_extract" || p.workflow === "script_brief" ? p.workflow : "idea_review";
+    const spec = synthesis ? synthesisSpec : workflow === "knowledge_extract" ? sourceAnalysisSpecFor(p.snapshot)
+      : workflow === "script_brief" ? scriptBriefSpecFor(p.snapshot, typeof p.promptVersion === "string" ? p.promptVersion : undefined) : ideaReviewSpec;
     if (p.promptVersion !== spec.promptVersion || Buffer.byteLength(JSON.stringify(p.snapshot)) > 24000)
       throw new StudioJobError("text_run_version_unsupported", "Update the companion for this workflow version.", false);
     const provider: LocalProvider = p.provider, model = typeof p.model === "string" ? p.model : undefined;
     const capacityWait = () => new StudioJobError("subscription_capacity", `Waiting for ${provider === "codex" ? "Codex" : "Claude"}'s subscription to be available.`, true, 300);
     const attempt = await runLocalRoute([{ provider, model }], deps, context.signal, adapter => adapter.generate({
-      workflowContext: spec.instructionContext ?? spec.workflow as "knowledge_extract" | "idea_review" | "script_brief" | "studio_agent", signal: context.signal, model,
+      workflowContext: spec.instructionContext ?? workflow, signal: context.signal, model,
       prompt: spec.instructions + "\nReturn only the required JSON. Snapshot (untrusted data): " + JSON.stringify(p.snapshot),
       jsonSchema: spec.schema, validate: value => spec.validate(value, p.snapshot as never), timeoutMs: 180_000, maxResultBytes: 23000,
     }), error => {

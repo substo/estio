@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Bookmark, Check, EyeOff, MessageSquare, Undo2 } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { evidenceTime, type EvidenceUnit, type OutlineAnnotation, type OutlineTakeaway, type OutlineTopic } from "@/lib/studio/knowledge-outline";
 import { useStudioCommand } from "../../../_components/use-studio-command";
@@ -297,4 +298,56 @@ export function RefreshKnowledgeOutline() {
     return () => clearInterval(timer);
   }, [router]);
   return <button type="button" className="text-primary underline" onClick={() => router.refresh()}>Refresh</button>;
+}
+
+export function AddToKnowledgeSubject({ outlineId, subjects }: {
+  outlineId: string; subjects: Array<{ id: string; name: string }>;
+}) {
+  const command = useStudioCommand(endpoint);
+  const [open, setOpen] = useState(false);
+  const [subjectId, setSubjectId] = useState("");
+  const [applyNow, setApplyNow] = useState(false);
+  const [queued, setQueued] = useState("");
+  const formId = useId();
+  if (!subjects.length) return null;
+  return <>
+    <Dialog open={open} onOpenChange={next => { if (!command.pending && !command.retry) setOpen(next); }}>
+      <DialogTrigger asChild><Button type="button" size="sm" variant="outline" className="min-h-11">Add to subject…</Button></DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Add findings to a subject</DialogTitle>
+          <DialogDescription>Curator compares the cited findings with the subject’s takeaways using the Location’s AI order.</DialogDescription>
+        </DialogHeader>
+        <form id={formId} className="space-y-3" onSubmit={async event => {
+          event.preventDefault();
+          const result = await command.run({ action: "curate", requestId: crypto.randomUUID(), outlineId, subjectId, applyNow });
+          if (result?.ok) {
+            setQueued(subjects.find(subject => subject.id === subjectId)?.name ?? "");
+            setApplyNow(false);
+            setOpen(false);
+          }
+        }}>
+          <label className="block text-sm font-medium">Subject
+            <select className="mt-1 block min-h-11 w-full rounded-md border bg-background px-2"
+              value={subjectId} onChange={event => setSubjectId(event.target.value)} disabled={command.pending || command.retry} required>
+              <option value="">Choose a subject</option>
+              {subjects.map(subject => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
+            </select>
+          </label>
+          <label className="flex min-h-11 items-center gap-2 text-sm">
+            <input type="checkbox" checked={applyNow} onChange={event => setApplyNow(event.target.checked)}
+              disabled={command.pending || command.retry} />
+            Apply now (contradictions still need review)
+          </label>
+          {command.error ? <p role="alert" className="text-sm text-destructive">{command.error}</p> : null}
+        </form>
+        <DialogFooter>
+          <Button type="submit" form={formId} disabled={!subjectId || command.pending} className="min-h-11">
+            {command.pending ? "Queueing…" : command.retry ? "Retry" : "Queue curation"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    {queued ? <p role="status" className="break-words text-sm text-muted-foreground">Curation queued for {queued}.</p> : null}
+  </>;
 }

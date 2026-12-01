@@ -2,6 +2,7 @@ import { verifyCronAuthorization } from "@/lib/cron/auth";
 import { hasStudioDatabaseConfig } from "@/lib/studio/config";
 import { studioDb } from "@/lib/studio/studio-db";
 import { dispatchDueStudioSchedules } from "@/lib/studio/schedule-dispatcher";
+import { dispatchKnowledgeSynthesis } from "@/lib/studio/knowledge-synthesis";
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 export async function GET(request: Request) {
@@ -10,7 +11,7 @@ export async function GET(request: Request) {
   if (!hasStudioDatabaseConfig()) return Response.json({ skipped: true, reason: "Studio is not configured." }, { headers: { "Cache-Control": "no-store" } });
   try {
     await studioDb.call("studio_prune_youtube_schedule_authorizations");
-    const result = await dispatchDueStudioSchedules({ db: studioDb });
+    const result = await dispatchDueStudioSchedules({ db: studioDb, dispatchKnowledge: () => dispatchKnowledgeSynthesis(studioDb) });
     await studioDb.call("studio_claim_due_knowledge_watches", { p_limit: 25 });
     return Response.json(result, { status: result.outcomes.unconfirmed ? 503 : 200, headers: { "Cache-Control": "no-store" } });
   } catch {

@@ -80,7 +80,10 @@ export function resolveAiRoute(input: {
   const skipped: AiRouteSkip[] = [];
   const skip = (kind: AiConnectionKind, reason: string) => { skipped.push({ kind, reason }); };
   let requested: AiRouteDecision["requested"] = null;
-  for (const step of input.settings.chain) {
+  const chain = input.operation === "knowledge_curate"
+    ? [...input.settings.chain].sort((a, b) => Number(PERSONAL_CONNECTION_KINDS.includes(b.kind)) - Number(PERSONAL_CONNECTION_KINDS.includes(a.kind)))
+    : input.settings.chain;
+  for (const step of chain) {
     const label = AI_KIND_LABELS[step.kind];
     if (!(spec.kinds as readonly AiConnectionKind[]).includes(step.kind)) { skip(step.kind, capabilityReason(step.kind, spec.modality, input.operation)); continue; }
     const personal = PERSONAL_CONNECTION_KINDS.includes(step.kind);

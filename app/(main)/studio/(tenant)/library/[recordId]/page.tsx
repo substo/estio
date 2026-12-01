@@ -191,7 +191,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     <h2 className="font-semibold">Knowledge</h2>
     <SourceKnowledgeActions evidence={knowledgeInputs} auto={outline ? null : knowledgeAuto} outlinePending={outlinePending}
       allowExtract={!outline || outline.stale} setupFailed={query.knowledgeSetup === "unavailable"} />
-    {outline ? <KnowledgeOutlineDetail outline={outline} query={{}} embedded framesFailed={videoStatus?.latest?.visual_status === "failed"} /> : null}
+    {outline ? <KnowledgeOutlineDetail outline={outline} locationId={locationId} query={{}} embedded framesFailed={videoStatus?.latest?.visual_status === "failed"} /> : null}
     {findings.length ? <details open={!outline} className="space-y-2"><summary className="cursor-pointer font-medium">Saved knowledge ({findings.length}{hasMoreFindings ? "+" : ""})</summary>
       <ul className="space-y-2 break-words text-sm">{findings.map(finding => <li key={finding.id}><Link href={`/studio/knowledge/${finding.id}`} className="text-primary hover:underline">{finding.statement}</Link> <span className="text-muted-foreground">({finding.status})</span></li>)}</ul>
       {hasMoreFindings ? <Link href="/studio/knowledge?status=all" className="text-sm text-primary hover:underline">Browse more</Link> : null}
