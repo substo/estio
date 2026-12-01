@@ -78,6 +78,19 @@ BEGIN
  ASSERT (studio.studio_create_knowledge_topic(loc,app,actor,gen_random_uuid(),s,b,'Gym snapshot')->>'topicId')::uuid<>leaf;
  ASSERT studio.studio_resolve_knowledge_topic(loc,'Gym snapshot',app,actor) NOT IN
    (SELECT id FROM studio.studio_knowledge_topics WHERE parent_id IS NOT NULL);
+ request_id:=gen_random_uuid();
+ res:=studio.studio_rename_knowledge_topic(loc,app,actor,request_id,leaf,'Fitness snapshot');
+ ASSERT res=studio.studio_rename_knowledge_topic(loc,app,actor,request_id,leaf,'Fitness snapshot');
+ ASSERT (SELECT payload->>'name'='Fitness snapshot' AND parent_id=a FROM studio.studio_knowledge_topics WHERE id=leaf);
+ BEGIN
+  PERFORM studio.studio_rename_knowledge_topic(loc,app,actor,gen_random_uuid(),a,' templates ');
+  RAISE EXCEPTION 'Duplicate sibling topic name accepted';
+ EXCEPTION WHEN unique_violation THEN NULL; END;
+ BEGIN
+  PERFORM studio.studio_rename_knowledge_topic(other,app,'different-owner',gen_random_uuid(),leaf,'Foreign rename');
+  RAISE EXCEPTION 'Cross-Location rename accepted';
+ EXCEPTION WHEN no_data_found THEN NULL; END;
+ PERFORM studio.studio_rename_knowledge_topic(loc,app,actor,gen_random_uuid(),leaf,'Gym snapshot');
  BEGIN
   PERFORM studio.studio_move_knowledge_topic(loc,app,actor,gen_random_uuid(),a,leaf);
   RAISE EXCEPTION 'Cycle accepted';

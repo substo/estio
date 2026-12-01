@@ -1,0 +1,90 @@
+import type { KnowledgeTopicNode, KnowledgeUpdate } from "./knowledge-base";
+import type { KnowledgeLens, KnowledgeUpdateAction } from "./knowledge-base-policy";
+import type { KnowledgeEntity, KnowledgeTakeaway, KnowledgeUpdateCard } from "./knowledge-screens-data";
+import { isKnowledgeId } from "./knowledge-policy";
+
+export const lensLabels: Record<KnowledgeLens, string> = {
+  offer: "Offers", feature: "Features", pricing: "Pricing", how_to: "How-to",
+  problem: "Problems", change: "Changes", result: "Results", tactic: "Tactics",
+  tool: "Tools", audience: "Audiences", positioning: "Positioning", statistic: "Statistics",
+};
+
+export const updateLabels: Record<KnowledgeUpdateAction, string> = {
+  add: "New takeaway", corroborate: "Supporting evidence", revise: "Revision",
+  contradict: "Contradiction", retire: "Retirement",
+};
+
+export function subjectHref(subjectId: string, topicId?: string, lens?: KnowledgeLens, page = 0) {
+  const params = new URLSearchParams();
+  if (topicId && topicId !== subjectId) params.set("topic", topicId);
+  if (lens) params.set("lens", lens);
+  if (page) params.set("page", String(page));
+  return `/studio/knowledge/subjects/${subjectId}${params.size ? `?${params}` : ""}`;
+}
+
+export function updatesHref(subjectId?: string, timeline = false, page = 0) {
+  const params = new URLSearchParams();
+  if (subjectId) params.set("subject", subjectId);
+  if (timeline) params.set("view", "timeline");
+  if (page) params.set("page", String(page));
+  return `/studio/knowledge/updates${params.size ? `?${params}` : ""}`;
+}
+
+export function topicOptions(tree: KnowledgeTopicNode, path: string[] = []): Array<{ node: KnowledgeTopicNode; path: string[] }> {
+  return [{ node: tree, path }, ...tree.children.flatMap(child => topicOptions(child, [...path, child.name]))];
+}
+
+export function groupTakeaways(takeaways: readonly KnowledgeTakeaway[], lens?: KnowledgeLens) {
+  const groups = new Map<string, { entity: KnowledgeEntity | null; takeaways: KnowledgeTakeaway[] }>();
+  for (const takeaway of takeaways) {
+    if (lens && takeaway.lens !== lens) continue;
+    const authors = takeaway.entities.filter(entity => entity.role === "by");
+    const subjects = takeaway.entities.filter(entity => entity.role === "about");
+    const creators = authors.filter(entity => entity.kind === "creator");
+    const attributed = creators.length ? creators : authors.length ? authors : subjects;
+    const entities = attributed.length ? attributed : [null];
+    for (const entity of new Map(entities.map(item => [item?.id ?? "", item])).values()) {
+      const key = entity?.id ?? "";
+      const group = groups.get(key) ?? { entity, takeaways: [] };
+      group.takeaways.push(takeaway);
+      groups.set(key, group);
+    }
+  }
+  return [...groups.values()].sort((a, b) => a.entity && b.entity
+    ? a.entity.name.localeCompare(b.entity.name) : Number(!a.entity) - Number(!b.entity));
+}
+
+export function parseBriefCitations(text: string): Array<{ text: string } | { id: string }> {
+  const parts: Array<{ text: string } | { id: string }> = [];
+  let from = 0;
+  for (const match of text.matchAll(/\[t:([^\]\s]+)\]/g)) {
+    if (!isKnowledgeId(match[1])) continue;
+    const at = match.index ?? 0;
+    if (at > from) parts.push({ text: text.slice(from, at) });
+    parts.push({ id: match[1].toLowerCase() });
+    from = at + match[0].length;
+  }
+  if (from < text.length) parts.push({ text: text.slice(from) });
+  return parts;
+}
+
+export function updateGroup(action: KnowledgeUpdateAction) {
+  if (action === "contradict") return "Conflicts";
+  return action === "add" ? "New" : "Changed";
+}
+
+export function canEditUpdate(update: KnowledgeUpdate) {
+  return update.action === "add" || update.action === "revise" || update.action === "contradict";
+}
+
+export function undoDisabledReason({ update, target, added }: KnowledgeUpdateCard, canDecide: boolean) {
+  if (update.undone_at) return "Already undone";
+  if (update.status !== "auto_applied") return "Only automatic updates can be undone";
+  if (!canDecide) return "Requires owner or admin access";
+  const { decision } = update;
+  if (!decision || (decision.newInsightId && (added?.status !== "approved" || added.version !== decision.newVersion))
+    || (update.target_insight_id && (!target || target.version !== decision.targetVersion))) {
+    return "A takeaway has changed since this update";
+  }
+  return null;
+}

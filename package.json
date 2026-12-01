@@ -130,6 +130,7 @@
         "react-hook-form": "^7.51.3",
         "react-icons": "^4.11.0",
         "react-leaflet": "^5.0.0",
+        "react-markdown": "^10.1.0",
         "react-remove-scroll-bar": "^2.3.8",
         "react-resizable-panels": "^4.3.3",
         "recharts": "^2.12.7",

@@ -24,6 +24,7 @@ export interface KnowledgeSubjectSummary extends KnowledgeSubject {
   headline: string | null;
   stale: boolean | null;
   pending_updates: number;
+  lensCounts: KnowledgeSubjectDetail["lensCounts"];
 }
 
 export interface KnowledgeTopicNode {
@@ -145,7 +146,12 @@ export async function listSubjects(locationId: string): Promise<KnowledgeSubject
   return studioDb.rows(Prisma.sql`
     SELECT t.id,t.payload->>'name' AS name,t.payload->'subject' AS subject,b.headline,b.stale,
       (SELECT count(*) FROM studio.studio_knowledge_updates u
-       WHERE u.location_id=t.location_id AND u.subject_id=t.id AND u.status='proposed') AS pending_updates
+       WHERE u.location_id=t.location_id AND u.subject_id=t.id AND u.status='proposed') AS pending_updates,
+      (SELECT coalesce(jsonb_object_agg(lens,total),'{}') FROM (
+        SELECT lens,count(*) AS total FROM studio.studio_knowledge_insights
+        WHERE location_id=t.location_id AND subject_id=t.id AND status='approved'
+          AND superseded_by IS NULL AND lens IS NOT NULL GROUP BY lens
+      ) counts) AS "lensCounts" 
     FROM studio.studio_knowledge_topics t
     LEFT JOIN studio.studio_knowledge_briefs b ON b.location_id=t.location_id AND b.topic_id=t.id
     WHERE t.location_id=${access.locationId} AND t.subject_id=t.id
@@ -192,6 +198,7 @@ export async function getSubject(locationId: string, subjectId: string): Promise
 export interface KnowledgeUpdateFilters {
   subjectId?: string;
   status?: KnowledgeUpdateStatus;
+  timeline?: boolean;
   limit?: number;
   offset?: number;
 }
@@ -199,7 +206,7 @@ export interface KnowledgeUpdateFilters {
 export async function listUpdates(locationId: string, filters: KnowledgeUpdateFilters = {}): Promise<KnowledgeUpdate[] | null> {
   const access = await getStudioAccess(locationId);
   if (!access) return null;
-  const { subjectId, status, limit = 50, offset = 0 } = filters;
+  const { subjectId, status, timeline, limit = 50, offset = 0 } = filters;
   if (subjectId !== undefined) requireId(subjectId);
   if (!Number.isInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0) {
     throw new StudioCommandError("Invalid Knowledge update page.");
@@ -211,7 +218,8 @@ export async function listUpdates(locationId: string, filters: KnowledgeUpdateFi
     FROM studio.studio_knowledge_updates WHERE location_id=${access.locationId}
       ${subjectId ? Prisma.sql`AND subject_id=${subjectId}::uuid` : Prisma.empty}
       ${status ? Prisma.sql`AND status=${status}` : Prisma.empty}
-    ORDER BY created_at DESC,id DESC LIMIT ${limit} OFFSET ${offset}`);
+      ${timeline ? Prisma.sql`AND status IN ('applied','auto_applied')` : Prisma.empty}
+    ORDER BY ${timeline ? Prisma.sql`decided_at` : Prisma.sql`created_at`} DESC,id DESC LIMIT ${limit} OFFSET ${offset}`);
 }
 
 export async function listWatches(locationId: string, subjectId?: string): Promise<KnowledgeWatch[] | null> {
@@ -293,6 +301,11 @@ export function setOurBusiness(locationId: string, requestId: string, subjectId:
 export function createTopic(locationId: string, requestId: string, subjectId: string, parentId: string | null, name: string) {
   return command<KnowledgeTopicResult>("studio_create_knowledge_topic", locationId, requestId,
     { p_subject: requireId(subjectId), p_parent: parentId === null ? null : requireId(parentId), p_name: name });
+}
+
+export function renameTopic(locationId: string, requestId: string, topicId: string, name: string) {
+  return command<KnowledgeTopicResult>("studio_rename_knowledge_topic", locationId, requestId,
+    { p_topic: requireId(topicId), p_name: name });
 }
 
 export function moveTopic(locationId: string, requestId: string, topicId: string, parentId: string) {

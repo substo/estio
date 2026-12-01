@@ -60,3 +60,10 @@ export function agentCitationClipHref(recordId: string, sourceId: string, focus:
   const query = new URLSearchParams({ mode: "script", clipTurn: focus.turnId, clipProposal: String(focus.index), clipSource: sourceId, clipItem: itemId });
   return `/studio/content/${recordId}?${query}`;
 }
+
+/** Deep-link a proposed or imported YouTube citation using its saved start time. */
+export function youtubeCitationHref(videoUrl: string, seconds: number) {
+  const url = new URL(videoUrl);
+  url.searchParams.set("t", String(Math.floor(seconds)));
+  return url.href;
+}

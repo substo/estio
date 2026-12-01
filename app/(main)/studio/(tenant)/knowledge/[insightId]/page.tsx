@@ -56,7 +56,7 @@ export default async function StudioKnowledgeInsightPage({ params, searchParams 
         <div className="flex flex-wrap gap-4 text-sm">{record ? <Link href={`${root}/${sourceRoute}/${record.id}`} className="text-primary hover:underline">Open saved source</Link> : null}{sourceUrl ? <a href={sourceUrl} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">Open original URL</a> : null}</div>
         <details className="text-sm"><summary className="cursor-pointer">{source?.payload.origin === "hosted_extraction" ? "Hosted source metadata" : "Imported source metadata"}</summary><pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words rounded-md bg-muted p-3">{JSON.stringify(source?.payload ?? {}, null, 2)}</pre></details>
       </section>
-      <section className="space-y-4" aria-label="Citations">
+      <section id="citations" className="scroll-mt-20 space-y-4" aria-label="Citations">
         <h2 className="text-xl font-medium">Citations</h2>
         {result.evidence.map((entry) => {
           const quote = text(entry.payload.quote);

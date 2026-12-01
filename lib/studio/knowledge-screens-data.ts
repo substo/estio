@@ -1,0 +1,166 @@
+import "server-only";
+import { Prisma } from "@prisma/client";
+import { getStudioAccess } from "./access";
+import { listUpdates, type KnowledgeEntityKind, type KnowledgeEntityRole, type KnowledgeUpdate, type KnowledgeUpdateFilters } from "./knowledge-base";
+import type { KnowledgeAuthority, KnowledgeLens } from "./knowledge-base-policy";
+import type { KnowledgeInsightStatus } from "./knowledge";
+import { studioDb } from "./studio-db";
+
+export interface KnowledgeEntity {
+  id: string;
+  name: string;
+  kind: KnowledgeEntityKind;
+  role: KnowledgeEntityRole;
+}
+
+export interface KnowledgeScreenEvidence {
+  id: string | null;
+  sourceId: string;
+  title: string;
+  savedSource: boolean;
+  authority: KnowledgeAuthority | null;
+  citation: Record<string, unknown>;
+  sourceUrl: string | null;
+}
+
+export interface KnowledgeTakeaway {
+  id: string;
+  topicId: string;
+  statement: string;
+  kind: string | null;
+  lens: KnowledgeLens | null;
+  authority: KnowledgeAuthority | null;
+  entities: KnowledgeEntity[];
+  evidence: KnowledgeScreenEvidence[];
+  evidenceCount: number;
+  independentlySupported: boolean;
+}
+
+export const takeawaysPageSize = 30;
+
+const sourcePresentation = Prisma.sql`
+  coalesce(nullif(r.title,''),nullif(s.payload->>'title',''),'Saved source') AS title,
+  coalesce(r.kind='reference' AND r.deleted_at IS NULL,false) AS "savedSource",
+  coalesce(r.source_url,r.payload->>'url',s.payload->>'source_url',s.payload->>'url') AS "sourceUrl"`;
+
+export async function listSubjectTakeaways(locationId: string, subjectId: string, topicId: string, lens: KnowledgeLens | undefined, page: number) {
+  const access = await getStudioAccess(locationId);
+  if (!access) return null;
+  const rows = await studioDb.rows<KnowledgeTakeaway>(Prisma.sql`
+    WITH RECURSIVE branch AS (
+      SELECT id FROM studio.studio_knowledge_topics
+        WHERE location_id=${access.locationId} AND subject_id=${subjectId}::uuid AND id=${topicId}::uuid
+      UNION ALL
+      SELECT t.id FROM studio.studio_knowledge_topics t JOIN branch b ON b.id=t.parent_id
+        WHERE t.location_id=${access.locationId} AND t.subject_id=${subjectId}::uuid
+    ), page AS (
+      SELECT i.id,i.location_id,i.source_id,i.topic_id,i.statement,i.payload->>'kind' AS kind,i.lens,i.authority,i.valid_from
+      FROM studio.studio_knowledge_insights i JOIN branch b ON b.id=i.topic_id
+      WHERE i.location_id=${access.locationId} AND i.subject_id=${subjectId}::uuid
+        AND i.status='approved' AND i.superseded_by IS NULL
+        ${lens ? Prisma.sql`AND i.lens=${lens}` : Prisma.empty}
+      ORDER BY i.valid_from DESC NULLS LAST,i.id LIMIT ${takeawaysPageSize + 1} OFFSET ${page * takeawaysPageSize}
+    )
+    SELECT i.id,i.topic_id AS "topicId",i.statement,i.kind,i.lens,i.authority,
+      coalesce(entities.items,'[]') AS entities,coalesce(evidence.items,'[]') AS evidence,
+      evidence.total AS "evidenceCount",coalesce(evidence.supported,false) AS "independentlySupported"
+    FROM page i
+    LEFT JOIN LATERAL (
+      SELECT jsonb_agg(jsonb_build_object('id',e.id,'name',e.name,'kind',e.kind,'role',link.role) ORDER BY lower(e.name),e.id,link.role) AS items
+      FROM studio.studio_knowledge_insight_entities link
+      JOIN studio.studio_knowledge_entities e ON e.location_id=link.location_id AND e.id=link.entity_id
+      WHERE link.location_id=i.location_id AND link.insight_id=i.id
+    ) entities ON true
+    LEFT JOIN LATERAL (
+      WITH ranked AS (
+        SELECT e.id,e.source_id AS "sourceId",e.payload AS citation,e.authority,${sourcePresentation},
+          row_number() OVER (ORDER BY e.id) AS position
+        FROM studio.studio_knowledge_evidence e
+        JOIN studio.studio_knowledge_sources s ON s.location_id=e.location_id AND s.id=e.source_id
+        LEFT JOIN studio.studio_records r ON r.location_id=e.location_id AND r.id=e.source_id
+        WHERE e.location_id=i.location_id AND e.insight_id=i.id
+      )
+      SELECT count(*) AS total,
+        bool_or(authority IN ('official','internal') OR (authority='expert' AND "sourceId"<>i.source_id)) AS supported,
+        jsonb_agg(to_jsonb(ranked)-'position' ORDER BY position) FILTER (WHERE position<=20) AS items
+      FROM ranked
+    ) evidence ON true
+    ORDER BY i.valid_from DESC NULLS LAST,i.id`);
+  return { takeaways: rows.slice(0, takeawaysPageSize), hasNext: rows.length > takeawaysPageSize };
+}
+
+interface InsightVersion {
+  id: string;
+  statement: string;
+  status: KnowledgeInsightStatus;
+  version: number;
+}
+
+export interface KnowledgeUpdateCard {
+  update: KnowledgeUpdate;
+  evidence: KnowledgeScreenEvidence[];
+  target: InsightVersion | null;
+  added: InsightVersion | null;
+  before: string | null;
+  after: string | null;
+}
+
+export const updatesPageSize = 25;
+
+export async function listKnowledgeUpdateCards(locationId: string, filters: KnowledgeUpdateFilters) {
+  const updates = await listUpdates(locationId, { ...filters, limit: updatesPageSize + 1 });
+  if (!updates) return null;
+  return {
+    items: await readUpdateCards(locationId, updates.slice(0, updatesPageSize)),
+    hasNext: updates.length > updatesPageSize,
+  };
+}
+
+async function readUpdateCards(locationId: string, updates: readonly KnowledgeUpdate[]): Promise<KnowledgeUpdateCard[]> {
+  if (!updates.length) return [];
+  const insightIds = [...new Set(updates.flatMap(update => [update.target_insight_id, update.decision?.newInsightId].filter(id => id != null)))];
+  const evidenceIds = [...new Set(updates.flatMap(update => update.evidence_refs.flatMap(ref => "evidenceId" in ref ? [ref.evidenceId] : [])))];
+  const sourceIds = [...new Set(updates.flatMap(update => update.evidence_refs.flatMap(ref => "sourceId" in ref ? [ref.sourceId] : [])))];
+  const updateIds = updates.map(({ id }) => id);
+  const [insights, saved, sources, snapshots] = await Promise.all([
+    insightIds.length ? studioDb.rows<InsightVersion>(Prisma.sql`
+      SELECT id,statement,status,version FROM studio.studio_knowledge_insights
+      WHERE location_id=${locationId} AND id=ANY(${insightIds}::uuid[])`) : [],
+    evidenceIds.length ? studioDb.rows<KnowledgeScreenEvidence>(Prisma.sql`
+      SELECT e.id,e.source_id AS "sourceId",e.payload AS citation,e.authority,${sourcePresentation}
+      FROM studio.studio_knowledge_evidence e
+      JOIN studio.studio_knowledge_sources s ON s.location_id=e.location_id AND s.id=e.source_id
+      LEFT JOIN studio.studio_records r ON r.location_id=e.location_id AND r.id=e.source_id
+      WHERE e.location_id=${locationId} AND e.id=ANY(${evidenceIds}::uuid[])`) : [],
+    sourceIds.length ? studioDb.rows<Pick<KnowledgeScreenEvidence, "sourceId" | "title" | "savedSource" | "sourceUrl">>(Prisma.sql`
+      SELECT s.id AS "sourceId",${sourcePresentation} FROM studio.studio_knowledge_sources s
+      LEFT JOIN studio.studio_records r ON r.location_id=s.location_id AND r.id=s.id
+      WHERE s.location_id=${locationId} AND s.id=ANY(${sourceIds}::uuid[])`) : [],
+    updates.some(update => update.decision) && insightIds.length ? studioDb.rows<{ updateId: string; insightId: string; statement: string }>(Prisma.sql`
+      SELECT payload->>'update_id' AS "updateId",insight_id AS "insightId",payload->>'new_statement' AS statement
+      FROM studio.studio_knowledge_reviews
+      WHERE location_id=${locationId} AND insight_id=ANY(${insightIds}::uuid[])
+        AND payload->>'update_id'=ANY(${updateIds}::text[]) AND payload->>'action'<>'undo'`) : [],
+  ]);
+  const insightById = new Map(insights.map(item => [item.id, item]));
+  const savedById = new Map(saved.map(item => [item.id, item]));
+  const sourceById = new Map(sources.map(item => [item.sourceId, item]));
+  const snapshot = new Map(snapshots.map(item => [`${item.updateId}:${item.insightId}`, item.statement]));
+  return updates.map(update => {
+    const target = insightById.get(update.target_insight_id ?? "") ?? null;
+    const added = insightById.get(update.decision?.newInsightId ?? "") ?? null;
+    const before = snapshot.get(`${update.id}:${update.target_insight_id}`) ?? target?.statement ?? null;
+    const after = snapshot.get(`${update.id}:${update.decision?.newInsightId}`)
+      ?? update.decision?.edits.statement ?? update.proposed_statement ?? added?.statement ?? null;
+    const evidence = update.evidence_refs.flatMap(ref => {
+      if ("evidenceId" in ref) {
+        const entry = savedById.get(ref.evidenceId);
+        return entry ? [{ ...entry, authority: ref.authority }] : [];
+      }
+      const source = sourceById.get(ref.sourceId);
+      return source ? [{ ...source, id: null, authority: ref.authority, citation: ref.citation }] : [];
+    });
+    return { update, evidence, target, added, before, after };
+  });
+}
+
