@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<rss version="2.0">
+  <channel><title>Release notes</title>
+    <item><link>/docs/new?utm_source=feed</link></item>
+    <item><link>https://vendor.example/docs/new#changes</link></item>
+    <item><link>/docs/older?release=1&amp;language=en</link></item>
+    <item><link>file:///etc/passwd</link></item>
+  </channel>
+</rss>

@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <link rel="self" href="/atom.xml"/>
+  <entry><link rel="self" href="/api/1"/><link rel="alternate" href="/docs/new"/></entry>
+  <entry><link href="/docs/old"/></entry>
+</feed>

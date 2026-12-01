@@ -11,6 +11,7 @@ export async function GET(request: Request) {
   try {
     await studioDb.call("studio_prune_youtube_schedule_authorizations");
     const result = await dispatchDueStudioSchedules({ db: studioDb });
+    await studioDb.call("studio_claim_due_knowledge_watches", { p_limit: 25 });
     return Response.json(result, { status: result.outcomes.unconfirmed ? 503 : 200, headers: { "Cache-Control": "no-store" } });
   } catch {
     return Response.json({ error: "Studio schedule dispatch could not be confirmed." }, { status: 503, headers: { "Cache-Control": "no-store" } });
