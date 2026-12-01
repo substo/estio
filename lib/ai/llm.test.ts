@@ -1,3 +1,4 @@
+import { AI_WORKFLOW_CONTRACT_VERSION } from "./workflow-capabilities";
 import test from "node:test";
 import assert from "node:assert/strict";
 
@@ -72,7 +73,7 @@ test("callLLMWithMetadata routes openai-prefixed models through Responses API", 
 
         const body = JSON.parse(String(requests[0].init?.body || "{}"));
         assert.equal(body.model, "gpt-test");
-        assert.match(body.instructions, /ai-workflows.2026-12-01.v7/);
+        assert.match(body.instructions, new RegExp(AI_WORKFLOW_CONTRACT_VERSION));
         assert.match(body.instructions, /CRM text .* follows the Location's order and task model/);
         assert.match(body.instructions, /A started or uncertain run is never replayed/);
         assert.ok(body.instructions.endsWith("System instructions"));

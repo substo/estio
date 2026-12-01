@@ -6,6 +6,7 @@ import { readDeviceCommand, defaultDeviceConfig } from "../devices-policy";
 import { readIdeaReviewRequest } from "../idea-review-policy";
 import { readKnowledgeExtractionCommand } from "../knowledge-extraction-policy";
 import { createLibrarySummaryHandler } from "./library-summary";
+import { KNOWLEDGE_CURATOR_PROMPT } from "../knowledge-curator-policy";
 import { AI_WORKFLOW_CONTRACT_VERSION } from "../../ai/workflow-capabilities";
 const id = "ac000000-0000-4000-8000-000000000001";
 const config = { ...defaultDeviceConfig, features: { text: true, transcription: false }, textProvider: "codex" as const, textModel: "test-model" };
@@ -221,4 +222,26 @@ test("knowledge synthesis sends its dedicated prompt and preserves validated cit
   return request.validate(output);
  }));
  assert.deepEqual(await run(synthesis, context), { output, provider: "codex", model: "test-model" });
+});
+
+test("the Curator prompt and exact evidence reach the existing native text-run transport", async () => {
+ const quote = "Use fifth-grade reading level.";
+ const curatorSnapshot = { mode: "knowledge_curate", findings: [{ id: "p1", citation: { quote }, candidates: [] }] };
+ const output = { decisions: [{
+  finding_id: "p1", action: "add", candidate_id: null, topic_path: ["AI ads"], lens: "tactic", entities: [], reasoning: "Specific copywriting advice.",
+ }] };
+ let input = "";
+ const native = createLocalTextAdapter("codex", async request => {
+  if (request.args[0] === "--version") return { stdout: "1.2.3", stderr: "" };
+  if (request.args.includes("--help")) return { stdout: "--ignore-user-config --ignore-rules --ephemeral --output-schema --json", stderr: "" };
+  if (request.args[0] === "login") return { stdout: "Logged in using ChatGPT", stderr: "" };
+  input = request.input!;
+  return { stdout: JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: JSON.stringify(output) } }) + '\n' +
+    JSON.stringify({ type: "turn.completed" }), stderr: "" };
+ });
+ const current = { ...job, payload: { ...job.payload, snapshot: curatorSnapshot, promptVersion: KNOWLEDGE_CURATOR_PROMPT } };
+ assert.deepEqual((await handler(() => native, { usage: async () => ({}) })(current, context)).output, output);
+ assert.match(input, /capability contract for knowledge_curate/);
+ assert.match(input, /one decision for each finding_id/);
+ assert.ok(input.includes(quote));
 });

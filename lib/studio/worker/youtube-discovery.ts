@@ -25,7 +25,16 @@ export function createYoutubeDiscoveryHandler(deps: YoutubeDiscoveryDeps): Studi
     if (!run) throw new StudioJobError("discovery_missing", "This discovery run is unavailable.", false);
     const afterSaved = async () => {
       // Approved channels: gated Mac transcription. Others: suggestions only. Never fails the saved discovery result.
-      try { await (deps.videos ?? enqueueDiscoveredVideos)(deps.db, { location: job.location_id, run: id, job: job.id, worker: context.workerId, lease: job.lease_token }); }
+      try {
+        const fence = { location: job.location_id, run: id, job: job.id, worker: context.workerId, lease: job.lease_token };
+        if (deps.videos) await deps.videos(deps.db, fence);
+        else {
+          const { videos } = await enqueueDiscoveredVideos(deps.db, fence);
+          await deps.db.call("studio_attach_youtube_knowledge_intake", {
+            p_location: fence.location, p_run: fence.run, p_job: fence.job, p_worker: fence.worker, p_lease: fence.lease, p_videos: videos,
+          });
+        }
+      }
       catch (error) { if (error instanceof StudioDbError && error.code === "42501") return; throw new StudioJobError("video_enqueue_unavailable", "Saved discovery; Mac transcription queueing will retry.", true, 300); }
     };
     if (run.result) { await afterSaved(); return { discoveryRunId: id, alreadySaved: true }; }

@@ -1,6 +1,6 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
-import { resolveLocationAiRoute } from "../ai/routing-service";
+import { resolveLocationAiRoute } from "../ai/location-ai-route";
 import type { AiRouteDecision } from "../ai/routing";
 import { getStudioAccess } from "./access";
 import { StudioCommandError } from "./command-error";
@@ -53,7 +53,7 @@ export async function getTopicLayers(locationId: string, topicId: string): Promi
 export async function requestSynthesis(locationId: string, requestId: string, topicId: string): Promise<SynthesisRequestResult> {
   requireKnowledgeIds(requestId, topicId);
   const access = await requireOwnStudioCommandLocation(locationId);
-  const decision = await resolveLocationAiRoute(locationId, "knowledge_synthesis", { access });
+  const decision = await resolveLocationAiRoute(locationId, "knowledge_synthesis", { actorId: access.userId });
   return studioDb.call("studio_enqueue_routed_text_run", {
     p_location_id: access.locationId, p_actor_app: access.app, p_clerk_user_id: access.userId,
     p_workflow: "knowledge_synthesis", p_command: { requestId, topicId, route: routeForSynthesis(decision) },

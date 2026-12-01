@@ -1,3 +1,4 @@
+import { AI_WORKFLOW_CONTRACT_VERSION } from "./workflow-capabilities";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
@@ -100,7 +101,7 @@ test("buildCodexCliCommand passes a strict output schema to Codex", () => {
 test("buildCodexTextPrompt forbids filesystem/tool behavior", () => {
     const prompt = buildCodexTextPrompt("Be concise.", "Write a reply.");
     assert.match(prompt, /Do not inspect files, run commands, edit code/);
-    assert.match(prompt, /ai-workflows.2026-12-01.v7/);
+    assert.match(prompt, new RegExp(AI_WORKFLOW_CONTRACT_VERSION));
     assert.match(prompt, /background work skips them/);
     assert.match(prompt, /Be concise\./);
     assert.match(prompt, /User input:\nWrite a reply\./);
