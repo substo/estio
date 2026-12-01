@@ -14,7 +14,7 @@ import { videoNotQueuedMessages, type VideoNotQueuedReason, type VideoWaiting } 
 import { readSourceMeta, type SourceMeta } from "./youtube-source-meta";
 
 export type VideoOrigin = "paste" | "search" | "suggestion";
-const codeReason: Record<string, VideoNotQueuedReason> = { VT001: "no_mac", VT002: "transcription_off", VT003: "tools_missing", VT004: "companion_outdated", "42501": "no_authority" };
+const codeReason: Record<string, VideoNotQueuedReason> = { VT001: "no_mac", VT002: "transcription_off", VT003: "tools_missing", VT004: "companion_outdated", VT005: "nothing_to_redo", "42501": "no_authority" };
 export type VideoQueueResult =
   | { status: "queued" | "reused" | "skipped" | "skipped_existing"; transcriptionId?: string; jobId?: string }
   | { status: "not_queued"; reason: VideoNotQueuedReason; message: string };
@@ -29,6 +29,20 @@ export async function enqueueVideoTranscription(locationId: string, command: { r
       p_location_id: access.locationId, p_actor_app: access.app, p_clerk_user_id: access.userId, p_command: command });
     const status = r.reused && r.status === "queued" ? "reused" : r.status;
     return { status: status as "queued", ...(r.transcriptionId ? { transcriptionId: r.transcriptionId } : {}), ...(r.jobId ? { jobId: r.jobId } : {}) };
+  } catch (error) {
+    const reason = error instanceof StudioDbError && error.code ? codeReason[error.code] : undefined;
+    if (reason) return { status: "not_queued", reason, message: videoNotQueuedMessages[reason] };
+    throw error;
+  }
+}
+/** Redo only the slide/frame stage: a new run borrows the saved transcript and never replaces it. Same Mac-only authority as a transcription. */
+export async function enqueueVideoSlidesRedo(locationId: string, command: { recordId: string; requestKey: string }): Promise<VideoQueueResult> {
+  const access = await getStudioAccess(locationId);
+  if (!access) throw new StudioCommandError("Studio access denied.", 403);
+  try {
+    const r = await studioDb.call<{ status: string; transcriptionId?: string; jobId?: string }>("studio_enqueue_video_pass", {
+      p_location_id: access.locationId, p_actor_app: access.app, p_clerk_user_id: access.userId, p_command: { ...command, pass: "slides" } });
+    return { status: r.status as "queued", ...(r.transcriptionId ? { transcriptionId: r.transcriptionId } : {}), ...(r.jobId ? { jobId: r.jobId } : {}) };
   } catch (error) {
     const reason = error instanceof StudioDbError && error.code ? codeReason[error.code] : undefined;
     if (reason) return { status: "not_queued", reason, message: videoNotQueuedMessages[reason] };
@@ -65,7 +79,7 @@ export async function ensureCitationTranscription(locationId: string, recordId: 
 
 export interface VideoTranscriptionView {
   id: string; status: "suggested" | "queued" | "running" | "ready" | "partial" | "failed" | "cancelled" | "skipped";
-  origin: string; gated: boolean; relevance: { relevant: boolean; score: number; reason: string; matches: string[]; band: string } | null;
+  origin: string; pass?: "full" | "slides"; gated: boolean; relevance: { relevant: boolean; score: number; reason: string; matches: string[]; band: string } | null;
   method: string | null; language: string | null; duration_seconds: number | null; segment_count: number; transcript_chars: number; transcript_applied: boolean;
   visual_status: "pending" | "ready" | "failed" | "skipped"; visual_error: string | null; frame_count: number; error_code: string | null; error_message: string | null;
   created_at: string; updated_at: string; completed_at: string | null; device_id: string | null;
@@ -93,7 +107,7 @@ export async function getVideoStatus(locationId: string, recordId: string): Prom
   const access = await getStudioAccess(locationId);
   if (!access || !/^[0-9a-f-]{36}$/i.test(recordId)) return null;
   const history = await studioDb.rows<VideoTranscriptionView>(Prisma.sql`
-    select id,status,origin,gated,relevance,method,language,duration_seconds,segment_count,transcript_chars,transcript_applied,visual_status,visual_error,frame_count,error_code,error_message,created_at,updated_at,completed_at,device_id,progress
+    select id,status,origin,pass,gated,relevance,method,language,duration_seconds,segment_count,transcript_chars,transcript_applied,visual_status,visual_error,frame_count,error_code,error_message,created_at,updated_at,completed_at,device_id,progress
     from studio.studio_video_transcriptions where location_id=${access.locationId} and record_id=${recordId}::uuid order by created_at desc limit 15`);
   const { latest, lastAttempt, framesFrom } = pickVideoRuns(history);
   if (!latest) return { latest: null, history: [], frames: [], framesFrom: null, lastAttempt: null, waiting: null, busyWith: null, mac: null, meta: null };

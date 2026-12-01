@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { isAllowedRequestOrigin } from "@/lib/auth/request-origin-policy";
 import { studioRouteParams, withStudioRoute } from "@/lib/studio/route-context";
-import { enqueueVideoTranscription, ensureCitationTranscription } from "@/lib/studio/video-transcription";
+import { enqueueVideoSlidesRedo, enqueueVideoTranscription, ensureCitationTranscription } from "@/lib/studio/video-transcription";
 import { StudioCommandError } from "@/lib/studio/command-error";
-const schema = z.object({ recordId: z.string().uuid(), requestKey: z.string().uuid(), purpose: z.enum(["citation_timing", "retry_citation_timing"]).optional() }).strict();
+const schema = z.object({ recordId: z.string().uuid(), requestKey: z.string().uuid(), purpose: z.enum(["citation_timing", "retry_citation_timing"]).optional(), pass: z.literal("slides").optional() }).strict();
 export const dynamic = "force-dynamic";
 /** Explicit owner action: transcribe (or re-run, or confirm a suggestion) on the Account's own paired Mac. */
 export const POST = withStudioRoute(async (request, { params }) => {
@@ -20,8 +20,9 @@ export const POST = withStudioRoute(async (request, { params }) => {
   const parsed = schema.safeParse(body);
   if (!parsed.success) return Response.json({ error: "Invalid request." }, { status: 400, headers: { "Cache-Control": "no-store" } });
   try {
-    const { recordId, requestKey, purpose } = parsed.data;
-    const result = purpose
+    const { recordId, requestKey, purpose, pass } = parsed.data;
+    const result = pass === "slides" ? await enqueueVideoSlidesRedo(locationId, { recordId, requestKey: `ui-slides:${requestKey}` })
+      : purpose
       ? await ensureCitationTranscription(locationId, recordId, purpose === "retry_citation_timing")
       : await enqueueVideoTranscription(locationId, { recordId, origin: "suggestion", requestKey: `ui:${requestKey}` });
     return Response.json(result, { headers: { "Cache-Control": "no-store" } });
