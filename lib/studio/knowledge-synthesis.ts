@@ -22,7 +22,7 @@ export interface TopicLayers {
   coverage: SynthesisSnapshot["coverage"] | null;
 }
 
-type SynthesisRequestResult =
+export type SynthesisRequestResult =
   | { outcome: "queued" | "already_queued"; jobId: string }
   | { outcome: "pinned" | "empty" | "waiting_for_children" | "route_unavailable" };
 

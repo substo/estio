@@ -48,7 +48,7 @@ Levels are **not** separate agents. One synthesis job regenerates a topic's L2�
 4. **Policy** (deterministic, owner decision 2026-12-01): **the user decides per source.** Updates whose evidence all comes from `auto` sources apply automatically (add/corroborate/revise/retire); updates touching any `ask` source are proposed for approval. Contradictions always ask. Manual "Add to subject" from a review asks unless the user chooses Apply now. The authority label only orders and colours evidence; it never approves on its own.
 5. **Synthesise** (`studio.knowledge_synthesize`): stale briefs regenerate L2–L4 bottom-up, cheapest first, bounded per run.
 
-Unattended jobs use `resolveLocationAiRoute({ background: true })`; Mac subscription first per the core principle, paid steps only if in the Location chain and under its cap. No new provider paths.
+Unattended jobs use the shared Location route with `background: true`. The Curator can use the authorizing Account’s paired Mac under recorded consent. The synthesis sweep has no requesting Account and uses Location-owned connections. Paid steps require a saved position in the Location order and available budget.
 
 ## Screens (Studio › Knowledge)
 
@@ -84,7 +84,7 @@ Paid embeddings/pgvector, Facebook/Discord scraping (needs signed-in Mac browser
 | --- | --- | --- | --- |
 | 1 Foundation: schema, SQL functions, lib, tests | `feature/knowledge-base` | `20261217100000_studio_knowledge_base` | — |
 | 2 Curator loop + policy + discovery→Knowledge | `feature/kb-curator` | `20261217110000_studio_knowledge_curator` | 1 |
-| 3 Synthesis layers | `feature/kb-synthesis` | `20261217120000_studio_knowledge_synthesis` | 1 |
+| 3 Synthesis layers | `feature/kb-synthesis` | `20261217120000_studio_knowledge_synthesis` | 1, 2 |
 | 4 Watches (web/docs/repo/comments) | `feature/kb-watches` | `20261217130000_studio_knowledge_watches` | 1 |
 | 5 Screens | `feature/kb-screens` | none | 1 (reads 2–4 contracts) |
 | 6 Consumers: agent, our-business subject, research scope | `feature/kb-consumers` | `20261217140000_studio_knowledge_consumers` | 2, 3 |
@@ -116,9 +116,9 @@ The Location `research` route uses the authorizing Account’s own ready Codex o
 The `studio-schedules` cron checks up to 25 Locations and queues up to five eligible topics per Location. It starts with the deepest topics and waits for stale children before synthesizing their parent. A topic or subject root gets a Brief on first use when it has takeaways or citable child layers.
 
 - `studio.knowledge_synthesize` uses `studio.knowledge-synthesize.v1` for one structured generation. It writes one headline of up to 120 characters, one summary of up to 600 characters, and a lens-organized Markdown brief. Each brief sentence cites the IDs of its input takeaways. A parent can also cite current takeaway IDs supplied with its child layers. Sparse evidence can produce a shorter brief.
-- The snapshot ranks official and internal takeaways first, then independent source count, total evidence count and recency. Bounds include 48 direct takeaways, 1,000 characters per statement, six entity names per takeaway, 16 children and 16 cited IDs per child. Independent byte limits can reduce those counts. The saved generation metadata records included and omitted coverage. Speaker claims retain their unverified flag when no official or internal evidence confirms them.
+- The snapshot prefers takeaways with evidence from auto-applied updates, then ranks by independent source count, total evidence count and recency. Bounds include 48 direct takeaways, 1,000 characters per statement, six entity names per takeaway, 16 children and 16 cited IDs per child. Independent byte limits can reduce those counts. The saved generation metadata records included and omitted coverage. Speaker claims retain their unverified flag when no official or internal evidence confirms them.
 - Queue deduplication uses the Location, topic, brief version and exact `updated_at`. Completion saves the brief atomically with the job lease. An intervening invalidation or pin marks the job `staleAtCompletion` and preserves the current brief. A completed child invalidates its ancestors when its headline, summary or citation set changes. A topic that loses its last citable input clears its generated layers without calling a model. An uncertain or failed generation can be retried through an explicit refresh or a new input revision.
-- The operation uses the Location's `summaries` task family. Background uses Location-hosted ChatGPT or an ordered Location OpenAI key with budget. A refresh can use the requesting Account's ready paired Mac. That companion reports `knowledgeSynthesisVersion: 1` and uses the existing `studio.text_run` lease. Cloud starts can fall back across eligible hosted routes, and a Mac capacity wait can advance to an eligible hosted route before generation.
+- The operation uses the Location's `summaries` task family. Background uses Location-hosted ChatGPT or an ordered Location OpenAI key with budget. A refresh can use the requesting Account's ready paired Mac. Companion `studio-companion-22` reports `knowledgeSynthesisVersion: 1` and uses the existing `studio.text_run` lease. Cloud starts can fall back across eligible hosted routes, and a Mac capacity wait can advance to an eligible hosted route before generation.
 
 Server APIs in `lib/studio/knowledge-synthesis.ts`
 

@@ -14,11 +14,13 @@ import { loadAiConnections, type AiDeviceRow } from "./connections-store";
 const studioDb = createStudioDb(db);
 
 export async function getAiConnections(locationId: string, operation?: AiRoutedOperation): Promise<AiConnections> {
+  const requiredCapability = operation === "knowledge_curate" ? "knowledgeCuratorVersion"
+    : operation === "knowledge_synthesis" ? "knowledgeSynthesisVersion" : null;
   return loadAiConnections(locationId, {
     listDevices: () => studioDb.rows<AiDeviceRow>(Prisma.sql`
       select id, name, created_by, revoked_at, paused, processing_enabled, seen_at, report from studio.studio_devices t
       where location_id = ${locationId} and revoked_at is null
-      ${operation === "knowledge_curate" ? Prisma.sql`and report->>'knowledgeCuratorVersion'='1'` : Prisma.empty} order by seen_at desc nulls last limit 20`),
+      ${requiredCapability ? Prisma.sql`and report->>${requiredCapability}='1'` : Prisma.empty} order by seen_at desc nulls last limit 20`),
     safeCapabilities: safeDeviceCapabilities,
   });
 }

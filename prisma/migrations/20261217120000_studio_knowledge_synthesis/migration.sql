@@ -69,17 +69,28 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path TO '' AS $$
    UNION ALL
    SELECT t.id,t.parent_id,coalesce(d.child_id,t.id) FROM studio.studio_knowledge_topics t JOIN descendants d ON t.parent_id=d.id
     WHERE t.location_id=p_location
+ ), auto_approved AS (
+   SELECT DISTINCT CASE WHEN u.action='corroborate' THEN u.target_insight_id
+     ELSE (u.decision->>'newInsightId')::uuid END AS insight_id
+   FROM studio.studio_knowledge_updates u
+   JOIN studio.studio_knowledge_topics t ON t.location_id=u.location_id AND t.id=p_topic
+     AND u.subject_id=coalesce(t.subject_id,t.id)
+   WHERE u.location_id=p_location AND u.status='auto_applied' AND u.undone_at IS NULL
+     AND u.action IN ('add','corroborate','revise')
+     AND jsonb_array_length(u.decision->'evidenceIds')>0
  ), ranked AS (
    SELECT i.id,i.statement,i.lens,coalesce(i.payload->>'kind','claim') AS kind,i.authority,
      e.evidence_count,e.source_count,
      (coalesce(i.authority,'') NOT IN ('official','internal') AND NOT e.confirmed
-       AND (i.payload->>'unverified'='true' OR i.payload#>>'{curation,basis}'='speaker_claim' OR i.payload->>'kind'='claim')) IS TRUE AS unverified,
-     row_number() OVER (ORDER BY coalesce(i.authority IN ('official','internal'),false) DESC,e.source_count DESC,
+       AND (i.payload->>'unverified'='true' OR i.payload#>>'{curation,basis}'='speaker_claim' OR e.speaker_claim OR i.payload->>'kind'='claim')) IS TRUE AS unverified,
+     row_number() OVER (ORDER BY (a.insight_id IS NOT NULL) DESC,e.source_count DESC,
        e.evidence_count DESC,i.valid_from DESC NULLS LAST,i.payload->>'created_at' DESC NULLS LAST,i.id) AS rank
    FROM studio.studio_knowledge_insights i
+   LEFT JOIN auto_approved a ON a.insight_id=i.id
    CROSS JOIN LATERAL (
      SELECT count(*) AS evidence_count,count(DISTINCT e.source_id) AS source_count,
-       coalesce(bool_or(e.authority IN ('official','internal')),false) AS confirmed
+       coalesce(bool_or(e.authority IN ('official','internal')),false) AS confirmed,
+       coalesce(bool_or(e.payload->>'basis'='speaker_claim'),false) AS speaker_claim
      FROM studio.studio_knowledge_evidence e WHERE e.location_id=p_location AND e.insight_id=i.id
    ) e
    WHERE i.location_id=p_location AND i.topic_id=p_topic AND i.status='approved' AND i.superseded_by IS NULL

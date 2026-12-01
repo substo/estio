@@ -20,7 +20,7 @@ DECLARE
  subject uuid; branch uuid; leaf uuid; sibling uuid; far_topic uuid; source uuid:=gen_random_uuid(); far_source uuid:=gen_random_uuid();
  leaf_insight uuid:=gen_random_uuid(); sibling_insight uuid:=gen_random_uuid(); far_insight uuid:=gen_random_uuid();
  job_id uuid; r jsonb; out jsonb; snap jsonb; refresh uuid:=gen_random_uuid(); fresh timestamptz;
- device uuid; lease uuid; body jsonb; rep jsonb; reservation uuid; cap_topic uuid; top_insight uuid:=gen_random_uuid();
+ device uuid; lease uuid; body jsonb; rep jsonb; reservation uuid; cap_topic uuid; top_insight uuid; auto_watch uuid; auto_update uuid;
  route jsonb:='{"requested":{"kind":"chatgpt_subscription","model":"test-summary-model"},"candidates":[{"kind":"chatgpt_subscription","model":"test-summary-model"}]}';
  empty_route jsonb:='{"candidates":[]}';
 BEGIN
@@ -165,16 +165,29 @@ BEGIN
  PERFORM studio.studio_settle_crm_ai_spend(loc,reservation,1200,'fake-summary-model',100,200,'{}');
  ASSERT (SELECT status='settled' AND operation='crm.knowledge_synthesis' FROM studio.studio_ai_usage WHERE id=reservation);
 
- -- Large topics rank authority first, preserve the bounded snapshot, and retain coverage.
+ -- Large topics prefer auto-approved evidence over an official source that needed review.
  cap_topic:=(studio.studio_create_knowledge_topic(loc,'substo',actor,gen_random_uuid(),subject,subject,'Large topic')->>'topicId')::uuid;
  INSERT INTO studio.studio_knowledge_insights(location_id,id,source_id,topic_id,status,statement,payload,lens,authority,valid_from)
  SELECT loc,gen_random_uuid(),source,cap_topic,'approved',repeat('Community text ',70),'{"kind":"claim"}','feature','community',now()
  FROM generate_series(1,60);
  INSERT INTO studio.studio_knowledge_insights(location_id,id,source_id,topic_id,status,statement,payload,lens,authority,valid_from)
- VALUES(loc,top_insight,source,cap_topic,'approved',repeat('Official text ',100),'{"kind":"claim"}','feature','official',now()-interval '1 year');
+ VALUES(loc,gen_random_uuid(),source,cap_topic,'approved','An official statement','{"kind":"claim"}','feature','official',now());
+ INSERT INTO studio.studio_knowledge_watches(location_id,subject_id,source_type,target,authority,cadence_hours,trust_auto_apply)
+ VALUES(loc,subject,'web_page','{"url":"https://example.test/approved"}','expert',24,true) RETURNING id INTO auto_watch;
+ INSERT INTO studio.studio_knowledge_updates(location_id,subject_id,topic_id,action,proposed_statement,proposed_kind,proposed_lens,
+   evidence_refs,reasoning,authority,idempotency_key)
+ VALUES(loc,subject,cap_topic,'add',repeat('Creator example ',80),'example','feature',
+   jsonb_build_array(jsonb_build_object('sourceId',source,'authority','expert','watchId',auto_watch,'citation',
+     jsonb_build_object('quote','Creator example','basis','speaker_claim'))),'Fixture','expert','synthesis-auto')
+ RETURNING id INTO auto_update;
+ r:=studio.studio_apply_knowledge_update(loc,'substo',actor,gen_random_uuid(),auto_update,'auto');
+ ASSERT r->>'status'='auto_applied';
+ top_insight:=(r->>'newInsightId')::uuid;
+ UPDATE studio.studio_knowledge_insights SET valid_from=now()-interval '1 year' WHERE location_id=loc AND id=top_insight;
  snap:=studio.studio_knowledge_synthesis_snapshot(loc,cap_topic);
  ASSERT snap#>>'{takeaways,0,id}'=top_insight::text;
- ASSERT (snap#>>'{coverage,totalTakeaways}')::int=61 AND (snap#>>'{coverage,includedTakeaways}')::int<48
+ ASSERT snap#>>'{takeaways,0,unverifiedSpeakerClaim}'='true';
+ ASSERT (snap#>>'{coverage,totalTakeaways}')::int=62 AND (snap#>>'{coverage,includedTakeaways}')::int<48
    AND (snap#>>'{coverage,clippedStatements}')::int>0 AND octet_length(snap::text)<24000;
  RAISE NOTICE 'Knowledge synthesis SQL assertions passed';
 END $$;
