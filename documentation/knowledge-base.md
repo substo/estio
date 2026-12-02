@@ -91,6 +91,7 @@ Paid embeddings/pgvector, Facebook/Discord scraping (needs signed-in Mac browser
 | 7 Subject setup agent + source Discovery + per-source approval mode | `feature/kb-discovery` | `20261218150000_studio_knowledge_discovery` (adds `studio_knowledge_source_suggestions`) | 4, 5 |
 | 8 Library intake and cited takeaways | `feature/kb-content-knowledge` | `20261218160000_studio_content_knowledge` | 2, 5, 7 |
 | 9 In-page subject and record chat | `feature/kb-side-chat` | `20261218170000_studio_knowledge_chat` | 5–8 |
+| 11 Review flow: project allowlist, backfill, quick actions, agent triage | `feature/kb-review-flow` | `20261218190000_studio_knowledge_review_flow` | 5–10 |
 
 Phase 1 creates the shared Knowledge Base schema. Later phases add functions and indexes against that foundation. Phase 7 adds the source suggestions table. Phase branches merge into `feature/knowledge-base`, then into `release/studio-go-live` per `release-workflow.md`.
 
@@ -199,6 +200,21 @@ Local verification covers the PostgreSQL 17 Knowledge Base and AI routing suites
 - **Curation.** Batches use `studio.knowledge-conversations.v1` with five lenses: Decisions, How it works, Progress and changes, Open items and Owner voice (verbatim quotes). Later decisions supersede earlier ones through the existing revise path. Evidence names the conversation and timestamp, never file contents. The default approval mode is **ask**.
 - **Public page draft.** A subject action **Draft public page** builds a headline, problem, three to five how-it-works steps, benefits in the owner's voice and an FAQ from approved takeaways only. It saves a draft variant for the owner to edit and is never published automatically.
 - **Setup.** The subject Sources screen has a **Coding conversations** source: checkout, agents, backfill window and schedule. Knowledge chat can add it when asked.
-- **Versions.** Companion `studio-companion-28` reports `knowledgeConversationsVersion: 1`. Migration `20261218180000_studio_knowledge_conversations` is migrate-only safe.
+- **Versions.** Companion `studio-companion-28` (now 29, see Phase 11) reports `knowledgeConversationsVersion: 1`. Migration `20261218180000_studio_knowledge_conversations` is migrate-only safe.
 
 Local run on this project's real transcripts (read-only, last 30 days, nothing uploaded): 482 turns, about 0.5 MB and 556 redactions over 40 capped batches. Stats and a redacted sample batch are in `coverage/kb-agent-conversations/`.
+
+### Phase 11 status
+
+Branch `feature/kb-review-flow`. Migration `20261218190000_studio_knowledge_review_flow` (time-stamped after the 185000 hotfix; the command function is rebuilt from the 185000 version). Companion `studio-companion-29` reports `knowledgeRepositoryManageVersion`, `knowledgeConversationBackfillVersion` and `knowledgeProjectCandidates`.
+
+- **A. Project allowlist.** The companion discovers Git main-worktree roots in `~/Projects`, `~/Developer`, `~/code`, `~/src`, home, and the working directories seen in Claude Code and Codex transcripts. It reports path, name and last activity (bounded scan, at most 30 candidates). The Add source dialog lists allowed checkouts and candidates under **Allow another project on this Mac**. Allow and Remove send a `save_config` device command restricted to the paired Mac's owner/authorizer; the companion writes `repositories.json` atomically (mode 600, at most 20). The dialog has empty, offline and updating states. The Mac applies the change on its next heartbeat, so feedback can lag up to about a minute.
+- **B. Backfill.** Default **Everything (from the first conversation)**, plus 7, 30 and 90 days. Large backfills run oldest first in bounded batches with progress such as "142 of 480 turns read". **Quick test** (source card, and in the dialog after saving) reads the newest conversation (about 20 turns) and never moves the backfill cursor or positions; it is refused while a run holds the lease (KW007).
+- **C. Quick actions.** Every takeaway row on the Library Knowledge tab shows Keep, Skip and Discuss icons beside the comment icon, with tooltips, aria-labels, keyboard focus, 44px mobile targets, a pressed state and undo. Discuss opens the docked chat.
+- **D. Agent triage.** Preferences (rules in plain words) are stored per subject or per Location and can be viewed, edited and removed. The agent keeps or skips with a one-line reason, labelled "by agent" and reversible. Filters: Kept by agent, Skipped by agent, Needs you, Kept by me. **Confirm agent decisions** converts the filtered view into the owner's own decisions. Agent decisions only sort: they never approve into a subject, in any approval mode. Prompt `studio.knowledge-triage.v1` (preferences interpreter `studio.knowledge-triage-rules.v1`).
+- **E. Toggle audit.** Set-state controls across Knowledge and Studio were checked for showing the next action. Fixed: **Mark as our business** now becomes **Unmark as our business**; source Pause/Resume and switch labels name the action; weekly discovery is state-aware; Keep/Skip rows show the pressed state with undo. No migration was needed for this.
+- **F. Analysis route.** The Add/Edit source dialog, source card, Knowledge chat panel and Quick test show the resolved route in plain words (for example "Analysed by: Codex on your paired Mac (Research in AI settings)") with a **Change** link to AI settings and a warning when no route is ready.
+
+Not done: the triage run uses hosted routes only (no Mac text-run handler); preferences are edited in a panel rather than authored in chat; triage is not auto-run on new extractions or the Updates inbox; F is not shown on the Library record chat; the `#research` anchor on the AI settings page is not verified; `more` batches keep the 5-minute spacing; Quick test skips T3 Code.
+
+Fixture screenshots are in `coverage/kb-review-flow/` (desktop and mobile).

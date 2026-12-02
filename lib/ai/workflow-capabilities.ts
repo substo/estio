@@ -1,13 +1,14 @@
 /** Bundled server-owned capability guidance. No filesystem/documentation reads, credentials or tenant facts.
  * This describes implemented transports; operation admission remains in the workflow's authority/readiness gates.
  * Keep documentation/ai-workflows.md aligned when adapters change. */
-export const AI_WORKFLOW_CONTRACT_VERSION = "ai-workflows.2026-12-17.v11";
+export const AI_WORKFLOW_CONTRACT_VERSION = "ai-workflows.2026-12-18.v12";
 export const AI_WORKFLOW_CAPABILITIES = {
   studio_text: { operations: ["knowledge_extract", "idea_review", "script_brief", "video_template", "source_assist"], routes: ["account_paired_mac_codex_or_claude", "location_openai_api"], modalities: ["saved_text"], tools: false, approval: "human_review_before_apply" },
   knowledge_discovery: { routes: ["account_paired_mac_codex_or_claude"], tools: "web_search_and_fetch", consent: "subject_discovery_authorizer", capability: "knowledgeDiscoveryVersion:1", approval: "per_source_owner_decision", paidApi: false },
   knowledge_web_research: { routes: ["account_paired_mac_codex_or_claude"], tools: "web_search_and_fetch", consent: "per_job_internal_and_web", capability: "knowledgeWebResearchVersion:1", approval: "curator_proposals_only", paidApi: false },
   knowledge_synthesis: { routes: ["account_paired_mac_codex_or_claude", "location_hosted_chatgpt", "location_openai_api"], modalities: ["approved_takeaways", "child_topic_layers"], tools: false, approval: "version_fenced_brief_publication" },
   knowledge_curate: { routes: ["account_paired_mac_codex_or_claude", "location_openai_api"], modalities: ["cited_findings", "subject_candidates"], tools: false, approval: "deterministic_policy_or_owner_review" },
+  knowledge_triage: { routes: ["interactive_personal_chatgpt", "location_hosted_chatgpt", "location_openai_api", "location_gemini_api"], pairedMac: false, modalities: ["takeaway_text", "owner_preferences"], tools: false, approval: "recommendation_only_never_approves" },
   related_video_search: { routes: ["account_paired_mac_codex_or_claude"], modalities: ["saved_source_text", "video_titles_channels_descriptions"], tools: false, paidApi: false },
   library_summary: { routes: ["account_paired_mac_codex_or_claude"], modalities: ["description", "saved_transcript"], tools: false, paidApi: false },
   video_transcription: { routes: ["account_paired_mac_local_parakeet_then_youtube_captions"], relevanceRoute: "account_paired_mac_codex_or_claude", modalities: ["youtube_audio", "youtube_captions", "scene_frames_ocr"], speakerLabels: false, comments: false, paidApi: false, approval: "approved_channel_after_relevance_gate_else_user_action" },

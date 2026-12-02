@@ -132,11 +132,11 @@ function Takeaway({ item, controls, restore = false }: { item: OutlineTakeaway; 
       {evidence}
     </details> : null}
     {item.applied ? <p className="text-sm"><Link className="text-primary underline" href={`/studio/knowledge/${item.applied.insightId}`}>Open in Knowledge</Link>{" · "}{item.applied.status}</p> : null}
-    {agentDecision && !restore ? <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+    {agentDecision && !restore ? <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
       <Badge variant="outline" className="gap-1 font-medium"><Bot aria-hidden="true" className="h-3 w-3" />{agentDecision.decision === "keep" ? "Kept by agent" : "Skipped by agent"}</Badge>
       <span className="min-w-0 break-words">{agentDecision.reason}</span>
       <button type="button" className="min-h-8 text-primary underline disabled:opacity-50" disabled={busy} onClick={() => controls.clearAgent(item)}>Undo agent decision</button>
-    </p> : null}
+    </div> : null}
     <Comment outlineId={outlineId} compact={compact} adjacent nodeKey={item.key} value={annotations[item.key]} label={direct}>
       <div className="flex items-center gap-0.5" role="group" aria-label="Review this takeaway">
         {restore ? <Button type="button" variant="outline" size="icon" className={iconButton} disabled={busy} aria-label={`Restore: ${direct}`} title="Restore to review" onClick={() => change(item, "clear")}>
