@@ -117,7 +117,7 @@ export interface KnowledgeUpdate {
   } | null;
 }
 
-export type KnowledgeWatchSource = "youtube_channel" | "web_page" | "web_section" | "rss" | "youtube_comments" | "repository_docs" | "agent_conversations";
+export type KnowledgeWatchSource = "youtube_channel" | "web_page" | "web_section" | "rss" | "youtube_comments" | "repository_docs" | "agent_conversations" | "code_changes";
 export interface KnowledgeWatch {
   id: string;
   subject_id: string;
@@ -131,8 +131,9 @@ export interface KnowledgeWatch {
   last_fingerprint: string | null;
   next_run_at: string;
   last_error: string | null;
-  /** Coding conversations: turns read so far in the backfill. */
-  progress?: { read: number; total: number; estimated?: boolean; complete?: boolean; startedAt?: string } | null;
+  /** Backfill units collected so far. Coding conversations count turns and code sources count features and commits. */
+  progress?: { read: number; total: number; estimated?: boolean; complete?: boolean; startedAt?: string; commitsRead?: number; totalCommits?: number } | null;
+  verified?: { sha: string; date: string } | null;
   check_status?: "queued" | "running" | null;
   quick_test_pending?: boolean;
   proposal_count?: number;

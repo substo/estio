@@ -42,6 +42,11 @@ export async function agentToolData(access: StudioAccess, recordId: string, stag
         p_location: access.locationId, p_query: query, p_subject: subject ?? subjectId, p_lens: lens,
       });
     },
+    async pageKnowledge(route) {
+      const { getPageKnowledge, codeContextPack } = await import("./knowledge-code-context");
+      const page = await getPageKnowledge(studioDb, access.locationId, route, subject);
+      return page && codeContextPack(page);
+    },
     async topicBrief(topicId) {
       if (subject && !(await studioDb.one(Prisma.sql`
         SELECT id FROM studio.studio_knowledge_topics WHERE location_id=${access.locationId}

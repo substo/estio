@@ -12,13 +12,14 @@ export function createImportKnowledgeHandler(db: StudioDb): StudioJobHandler {
     try {
       let route;
       if (typeof job.payload.watchId === "string") {
-        const authorization = await db.one<{ actor: string; app: "estio" | "substo" }>(Prisma.sql`
-          SELECT created_by_clerk_user_id AS actor,payload->>'app' AS app FROM studio.studio_jobs
-          WHERE id=${job.id}::uuid AND location_id=${job.location_id} AND lease_token=${job.lease_token}::uuid`);
+        const authorization = await db.one<{ actor: string; app: "estio" | "substo"; sourceType: string | null }>(Prisma.sql`
+          SELECT j.created_by_clerk_user_id AS actor,j.payload->>'app' AS app,w.source_type AS "sourceType" FROM studio.studio_jobs j
+          LEFT JOIN studio.studio_knowledge_watches w ON w.location_id=j.location_id AND w.id::text=j.payload->>'watchId'
+          WHERE j.id=${job.id}::uuid AND j.location_id=${job.location_id} AND j.lease_token=${job.lease_token}::uuid`);
         if (!authorization) throw new StudioDbError(403, "42501");
         const { actor, app } = authorization;
         if (app === "estio" && !await authorizeEstioSchedule(db, job.location_id, actor)) throw new StudioDbError(403, "42501");
-        const decision = await resolveLocationAiRoute(job.location_id, "knowledge_extract", {
+        const decision = await resolveLocationAiRoute(job.location_id, authorization.sourceType === "code_changes" ? "knowledge_code" : "knowledge_extract", {
           background: true, actorId: actor, authorizedBackgroundMac: true,
         });
         route = decision.candidates.length ? toStudioTextRoute(decision) : { candidates: [] };

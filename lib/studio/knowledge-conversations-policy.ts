@@ -46,6 +46,7 @@ export const conversationPositions = z.record(z.string().regex(positionKey), pos
 export const conversationResult = z.object({
   turns: z.array(z.object({
     agent: z.enum(CONVERSATION_AGENTS), conversation: z.string().regex(positionKey),
+    branch: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/).optional(),
     timestamp: time, role: z.enum(["user", "assistant", "tool"]), text: z.string().min(1).max(4000),
   }).strict()).max(40),
   positions: conversationPositions.refine(value => Object.keys(value).length <= 120),

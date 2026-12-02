@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { CODE_BACKFILLS, CODE_DEFAULT_REF, DEFAULT_CODE_BACKFILL, codeBackfillLabel } from "@/lib/studio/knowledge-code-policy";
 import { CONVERSATION_AGENTS, CONVERSATION_AGENT_LABELS, CONVERSATION_WINDOWS, DEFAULT_CONVERSATION_WINDOW, conversationWindowLabel, type ConversationSourceProposal } from "@/lib/studio/knowledge-conversations-policy";
 import type { KnowledgeCheckoutState } from "@/lib/studio/knowledge-watches";
 import type { AnalysisRouteSummary } from "@/lib/studio/knowledge-analysis-route-policy";
@@ -88,7 +89,7 @@ function CheckoutPicker({ locationId, state, onAllowed }: { locationId: string; 
   </div>;
 }
 
-const icons = { youtube_channel: Youtube, web_page: Globe2, web_section: ListTree, rss: Rss, youtube_comments: MessageSquare, repository_docs: Github, agent_conversations: MessagesSquare };
+const icons = { youtube_channel: Youtube, web_page: Globe2, web_section: ListTree, rss: Rss, youtube_comments: MessageSquare, repository_docs: Github, agent_conversations: MessagesSquare, code_changes: Github };
 export function SourceTypeIcon({ type }: { type: KnowledgeWatchSource }) {
   const Icon = icons[type];
   return <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />;
@@ -106,14 +107,19 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
   const [type, setType] = useState<KnowledgeWatchSource>(initialType);
   const [checkout, setCheckout] = useState("");
   const [targetValue, setTargetValue] = useState("");
+  const savedBackfill = watch?.target.backfill ?? DEFAULT_CODE_BACKFILL;
+  const initialBackfill = CODE_BACKFILLS.some(value => value === savedBackfill) ? String(savedBackfill) : "custom";
+  const [backfillMode, setBackfillMode] = useState(initialBackfill);
   const conversation = type === "agent_conversations";
+  const code = type === "code_changes";
+  const requiresCheckout = conversation || code;
   const availableCheckout = checkouts.find(item => item.path === checkout);
   const [state, action, pending] = useActionState(saveSourceAction.bind(null, locationId, subjectId, watch?.id ?? null), {});
   const id = useId();
   const savedWatch = state.requestId === requestId && state.success ? state.watchId : undefined;
   const repo = type === "repository_docs";
-  const fixedAuthority = repo || conversation ? "Internal" : type === "youtube_comments" ? "Community" : undefined;
-  const targetLabel = repo || conversation ? "Checkout on your Mac"
+  const fixedAuthority = repo ? "Expert · unverified by code" : requiresCheckout ? "Internal" : type === "youtube_comments" ? "Community" : undefined;
+  const targetLabel = repo || requiresCheckout ? "Checkout on your Mac"
     : type === "youtube_channel" ? "Approved YouTube channel ID or URL"
     : type === "youtube_comments" ? "YouTube video or approved channel URL"
     : type === "rss" ? "Feed URL" : type === "web_section" ? "Start URL or sitemap URL" : "Page URL";
@@ -133,6 +139,7 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
     if (next) {
       setRequestId(crypto.randomUUID());
       selectType(initialType);
+      setBackfillMode(initialBackfill);
       setCheckout(watch?.target.repoPath ?? (checkouts.some(item => item.path === suggestion?.repoPath)
         ? suggestion?.repoPath ?? "" : checkouts.length === 1 ? checkouts[0].path : ""));
     }
@@ -170,7 +177,7 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
           </div>
           <div className="grid min-w-0 grid-cols-1 gap-1.5">
             <Label htmlFor={`${id}-target`}>{targetLabel}</Label>
-            {conversation ? <>
+            {requiresCheckout ? <>
               <select id={`${id}-target`} name="target" className={fieldClass} required title={checkout || undefined}
                 aria-describedby={checkout ? `${id}-path` : undefined} value={checkout} onChange={event => setCheckout(event.target.value)}>
                 <option value="">{checkouts.length ? "Choose an allowed project" : "No allowed projects yet"}</option>
@@ -185,13 +192,33 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
             {repo && checkouts.length > 0 && <datalist id={`${id}-projects`}>
               {checkouts.map(item => <option key={item.path} value={item.path} />)}
             </datalist>}
-            {(conversation || repo) && (checkoutState
+            {(requiresCheckout || repo) && (checkoutState
               ? <details className="min-w-0">
                 <summary className="min-h-10 cursor-pointer py-2 text-sm font-medium text-primary">Allow another project</summary>
-                <CheckoutPicker locationId={locationId} state={checkoutState} onAllowed={conversation ? setCheckout : setTargetValue} />
+                <CheckoutPicker locationId={locationId} state={checkoutState} onAllowed={requiresCheckout ? setCheckout : setTargetValue} />
               </details>
-              : conversation && !checkouts.length && <p className="text-sm text-muted-foreground">Allow a checkout in the Studio repository configuration on your paired Mac.</p>)}
+              : requiresCheckout && !checkouts.length && <p className="text-sm text-muted-foreground">Allow a checkout in the Studio repository configuration on your paired Mac.</p>)}
           </div>
+          {code && <>
+            <div className="grid min-w-0 grid-cols-1 gap-1.5">
+              <Label htmlFor={`${id}-ref`}>Branch ref</Label>
+              <Input id={`${id}-ref`} name="ref" required maxLength={100} defaultValue={String(watch?.target.ref ?? CODE_DEFAULT_REF)} />
+              <p className="text-xs text-muted-foreground">Your Mac reads the branch’s committed code.</p>
+            </div>
+            <div className="grid min-w-0 grid-cols-1 gap-1.5">
+              <Label htmlFor={`${id}-code-backfill`}>Backfill</Label>
+              <select id={`${id}-code-backfill`} name="backfill" className={fieldClass}
+                value={backfillMode} onChange={event => setBackfillMode(event.target.value)}>
+                {CODE_BACKFILLS.map(value => <option key={value} value={value}>{codeBackfillLabel(value)}</option>)}
+                <option value="custom">Custom commit count</option>
+              </select>
+              {backfillMode === "custom" && <>
+                <Label htmlFor={`${id}-code-commit-limit`}>Number of recent commits</Label>
+                <Input id={`${id}-code-commit-limit`} name="commitLimit" type="number" min={1} max={5000} required
+                  defaultValue={initialBackfill === "custom" ? Number(savedBackfill) : DEFAULT_CODE_BACKFILL} />
+              </>}
+            </div>
+          </>}
           {conversation && <>
             <fieldset className="min-w-0">
               <legend className="text-sm font-medium">Coding agents</legend>
@@ -255,7 +282,7 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
         </div>
         <DialogFooter className="shrink-0 gap-2 border-t bg-background px-4 py-3 sm:items-center sm:px-6">
           {error && <p role="alert" className="min-w-0 flex-1 text-sm text-destructive [overflow-wrap:anywhere]">{error}</p>}
-          <Button type="submit" className="min-h-11 shrink-0" disabled={pending || Boolean(savedWatch) || (conversation && !availableCheckout)}>
+          <Button type="submit" className="min-h-11 shrink-0" disabled={pending || Boolean(savedWatch) || (requiresCheckout && !availableCheckout)}>
             {pending ? "Saving…" : "Save source"}
           </Button>
         </DialogFooter>
@@ -269,12 +296,14 @@ export function SourceButtons({ locationId, subjectId, watch, labels, checkouts,
 }) {
   const [state, action, pending] = useActionState(changeSourceAction.bind(null, locationId, subjectId, watch.id, watch.enabled ? "pause" : "enable"), {});
   const [approvalState, changeApproval, changingApproval] = useActionState(
-    changeSourceAction.bind(null, locationId, subjectId, watch.id, watch.trust_auto_apply ? "ask" : "auto"), {},
+    changeSourceAction.bind(null, locationId, subjectId, watch.id, "approval"), {},
   );
   const [runState, run, running] = useActionState(changeSourceAction.bind(null, locationId, subjectId, watch.id, "run"), {});
   const [quickState, quickRun, quickRunning] = useActionState(changeSourceAction.bind(null, locationId, subjectId, watch.id, "quick_test"), {});
   const [deleteState, remove, deleting] = useActionState(changeSourceAction.bind(null, locationId, subjectId, watch.id, "delete"), {});
   const conversation = watch.source_type === "agent_conversations";
+  const code = watch.source_type === "code_changes";
+  const quickTest = conversation || code;
   const canReview = (watch.proposal_count ?? 0) > 0;
   const checkActive = Boolean(watch.check_status);
   useEffect(() => {
@@ -290,23 +319,33 @@ export function SourceButtons({ locationId, subjectId, watch, labels, checkouts,
     if (input) input.value = crypto.randomUUID();
   }
   return <div className="min-w-0 space-y-3">
-    {conversation && !canReview && !watch.quick_test_pending && <form action={quickRun} onSubmit={event => request(event.currentTarget)}>
+    {quickTest && !watch.quick_test_pending && <form action={quickRun} onSubmit={event => request(event.currentTarget)}>
       <input type="hidden" name="requestId" />
       <Button type="submit" size="sm" className="min-h-10" disabled={!watch.enabled || quickRunning || checkActive}
         aria-describedby={`quick-test-${watch.id}`}>
         <FlaskConical aria-hidden className="size-4" />{quickRunning ? "Queueing quick test…" : "Run quick test"}
       </Button>
       <p id={`quick-test-${watch.id}`} className="mt-1 text-xs text-muted-foreground">
-        {checkActive ? "Available when the current check finishes." : "Read the newest conversation without moving the backfill."}
+        {checkActive ? "Available when the current check finishes." : code ? "Analyse the latest 20 commits." : "Read the newest conversation without moving the backfill."}
       </p>
     </form>}
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <form action={changeApproval} onSubmit={event => request(event.currentTarget)} className="basis-full">
+      <form action={changeApproval} className="grid min-w-0 basis-full gap-1">
         <input type="hidden" name="requestId" />
-        <label className="inline-flex min-h-9 items-center gap-2 text-sm">
-          <Switch type="submit" checked={watch.trust_auto_apply === true} disabled={changingApproval} aria-label="Automatic approval" />
-          {watch.trust_auto_apply ? "Apply automatically" : "Ask me first"}
-        </label>
+        <Label htmlFor={`approval-${watch.id}`}>Approval</Label>
+        <select id={`approval-${watch.id}`} name="approval" className={fieldClass}
+          value={watch.trust_auto_apply ? "auto" : "ask"} disabled={changingApproval}
+          onChange={event => {
+            const form = event.currentTarget.form;
+            if (!form) return;
+            request(form);
+            const values = new FormData(form);
+            values.set("approval", event.currentTarget.value);
+            startTransition(() => changeApproval(values));
+          }}>
+          <option value="ask">Ask me first</option>
+          <option value="auto">Apply automatically</option>
+        </select>
       </form>
       <form action={action} onSubmit={event => request(event.currentTarget)} className="mr-2">
         <input type="hidden" name="requestId" />
@@ -317,7 +356,7 @@ export function SourceButtons({ locationId, subjectId, watch, labels, checkouts,
       </form>
       <form action={run} onSubmit={event => request(event.currentTarget)}>
         <input type="hidden" name="requestId" />
-        <Button type="submit" size="sm" disabled={!watch.enabled || running || quickRunning || checkActive} variant={conversation || canReview ? "outline" : "default"}>{running ? "Queueing…" : "Run now"}</Button>
+        <Button type="submit" size="sm" disabled={!watch.enabled || running || quickRunning || checkActive} variant={quickTest || canReview ? "outline" : "default"}>{running ? "Queueing…" : "Run now"}</Button>
       </form>
       <SourceDialog locationId={locationId} subjectId={subjectId} labels={labels} watch={watch} checkouts={checkouts} checkoutState={checkoutState} route={route} />
       <AlertDialog>
@@ -336,6 +375,6 @@ export function SourceButtons({ locationId, subjectId, watch, labels, checkouts,
       </AlertDialog>
     </div>
     {(approvalState.error || state.error || runState.error || quickState.error) && <p role="alert" className="text-sm text-destructive [overflow-wrap:anywhere]">{approvalState.error || state.error || runState.error || quickState.error}</p>}
-    {watch.source_type === "agent_conversations" && <AnalysisRouteNote route={route} />}
+    {quickTest && <AnalysisRouteNote route={route} />}
   </div>;
 }

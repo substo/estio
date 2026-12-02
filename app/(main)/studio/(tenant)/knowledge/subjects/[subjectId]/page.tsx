@@ -1,3 +1,6 @@
+import { PageKnowledgeView } from "./page-knowledge";
+import { getPageKnowledge, listCodePages } from "@/lib/studio/knowledge-code-context";
+import { studioDb } from "@/lib/studio/studio-db";
 import { KnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel";
 import { agentRouteScope, getAgentConversation } from "@/lib/studio/agent";
 import { getKnowledgeDiscovery } from "@/lib/studio/knowledge-discovery";
@@ -40,7 +43,7 @@ export const dynamic = "force-dynamic";
 
 export default async function KnowledgeSubjectPage({ params, searchParams }: {
   params: Promise<{ subjectId: string }>;
-  searchParams: Promise<{ topic?: string; lens?: string; page?: string; chat?: string }>;
+  searchParams: Promise<{ topic?: string; lens?: string; page?: string; chat?: string; code?: string }>;
 }) {
   const { locationId, subjectId } = await studioRouteParams(params);
   const [subject, access, session, query] = await Promise.all([getSubject(locationId, subjectId), getStudioAccess(locationId), auth(), searchParams]);
@@ -67,6 +70,10 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     canChat ? getKnowledgePublicDraft(locationId, subjectId) : null,
   ]);
   if (!result) notFound();
+  const codePages = await listCodePages(studioDb, locationId, subjectId);
+  const defaultCode = codePages.find(entry => entry.route === "/studio/knowledge") ?? codePages.find(entry => entry.kind === "page") ?? codePages[0];
+  const code = query.code ?? defaultCode?.key;
+  const pageKnowledge = code ? await getPageKnowledge(studioDb, locationId, code, subjectId) : null;
   const triagePrefs = canChat ? await getTriagePreferences(locationId, subject.id) : null;
   const preferenceScopes = triagePrefs?.subject ? [{ id: subject.id, label: `This subject: ${subject.name}`, prefs: triagePrefs.subject }, { id: null, label: "Whole Location", prefs: triagePrefs.location }] : undefined;
 
@@ -89,6 +96,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
         {canChat && <DiscoveryMenu locationId={locationId} subjectId={subject.id} enabled={subject.discoveryEnabled} />}
       </div>
     </header>
+    <PageKnowledgeView pages={codePages} page={pageKnowledge} subjectId={subjectId} />
     <KnowledgeBriefPanel brief={brief} controls={editable ? <div className="flex flex-wrap gap-2" key={activeTopic}>
       {!brief?.pinned ? <SubjectControl locationId={locationId} topicId={activeTopic} /> : null}
       {access.role === "ADMIN" ? <BriefEditor locationId={locationId} topicId={activeTopic} brief={brief} /> : null}

@@ -1,3 +1,4 @@
+import { codeResult } from "./knowledge-code-policy";
 import { conversationResult } from "./knowledge-conversations-policy";
 import { readWebResearchSources } from "./knowledge-consumer-policy";
 import { repositoryWatchResult } from "./knowledge-watches-repository-result";
@@ -195,6 +196,7 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
       && typeof c.name === "string" && /^[^\x00-\x1f\x7f/]{1,100}$/.test(c.name) && typeof c.lastActiveAt === "string" && Number.isFinite(Date.parse(c.lastActiveAt))
       ? [{ path: c.path, name: c.name, lastActiveAt: new Date(c.lastActiveAt).toISOString() }] : [];
   }).slice(0, 30);
+  if (v.knowledgeCodeVersion === 1) result.knowledgeCodeVersion = 1;
   if (v.knowledgeRepositoryVersion === 1) result.knowledgeRepositoryVersion = 1;
   if (typeof v.knowledgeRepositoryReady === "boolean") result.knowledgeRepositoryReady = v.knowledgeRepositoryReady;
   if (typeof v.sourceDetailsReady === "boolean") result.sourceDetailsReady = v.sourceDetailsReady;
@@ -417,6 +419,11 @@ export function readDeviceCommand(operation: DeviceOperation, value: unknown): R
   if (operation === "video_frames_verify") return { ...out, ...readFramesVerify(v) };
   if (operation === "video_export_reserve") return { ...out, ...readExportReserve(v) };
   if (operation === "video_export_verify") return out;
+  if (operation === "complete" && v.result && typeof v.result === "object" && "codeChanges" in v.result) {
+    const parsed = codeResult.safeParse(v.result);
+    valid(parsed.success && new TextEncoder().encode(JSON.stringify(parsed.data)).length <= 100_000);
+    return { ...out, result: parsed.data };
+  }
   if (operation === "complete" && v.result && typeof v.result === "object" && "turns" in v.result && "positions" in v.result) {
     const parsed = conversationResult.safeParse(v.result);
     valid(parsed.success && new TextEncoder().encode(JSON.stringify(parsed.data)).length <= 28_000);

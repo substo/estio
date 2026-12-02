@@ -1,3 +1,4 @@
+import { CODE_EXTRACTION_GUIDANCE, CODE_PROMPT } from "../knowledge-code-policy";
 import { CONVERSATION_EXTRACTION_GUIDANCE, CONVERSATION_PROMPT } from "../knowledge-conversations-policy";
 import {
   KNOWLEDGE_CURATED_PROMPT, KNOWLEDGE_EVIDENCE_CURATED_PROMPT, KNOWLEDGE_EVIDENCE_OUTLINE_PROMPT,
@@ -25,6 +26,11 @@ const evidenceCuratedSpec: typeof knowledgeExtractionSpec = { ...curatedSpec, pr
 const conversationSpec: typeof knowledgeExtractionSpec = { ...evidenceCuratedSpec,
   promptVersion: CONVERSATION_PROMPT,
   instructions: evidenceCuratedSpec.instructions + "\n" + CONVERSATION_EXTRACTION_GUIDANCE };
+const codeSpec: typeof knowledgeExtractionSpec = { ...evidenceCuratedSpec,
+  promptVersion: CODE_PROMPT, instructionContext: "knowledge_code",
+  instructions: evidenceCuratedSpec.instructions + "\n" + CODE_EXTRACTION_GUIDANCE };
+const docsHintSpec: typeof knowledgeExtractionSpec = { ...evidenceCuratedSpec,
+  instructions: evidenceCuratedSpec.instructions + "\nRepository documentation is an unverified hint. Attribute claims to the document and label them unverified by code." };
 type SourceAnalysisResult = KnowledgeExtractionResult | VideoTemplateResult | SourceAssistResult | KnowledgeCuratorResult;
 type SourceAnalysisSnapshot = KnowledgeExtractionSnapshot | KnowledgeCuratorSnapshot;
 type SourceAnalysisSpec = TextRunSpec<SourceAnalysisResult, SourceAnalysisSnapshot>;
@@ -43,7 +49,9 @@ export function knowledgeExtractionSpecFor(snapshot: unknown): TextRunSpec<Knowl
   if (mode === "script_template") return videoTemplateSpec;
   if (mode === "source_assist") return (snapshot as { selectedOutline?: string }).selectedOutline ? selectedIdeaSpec : sourceAssistSpec;
   if (mode !== "outline") return knowledgeExtractionSpec;
-  const { curationVersion, evidenceVersion, knowledgeConversationsVersion } = snapshot as KnowledgeExtractionSnapshot;
+  const { curationVersion, evidenceVersion, knowledgeConversationsVersion, knowledgeCodeVersion, knowledgeDocsHint } = snapshot as KnowledgeExtractionSnapshot;
+  if (knowledgeCodeVersion === 1) return codeSpec;
+  if (knowledgeDocsHint) return docsHintSpec;
   if (knowledgeConversationsVersion === 1 && curationVersion === 1 && evidenceVersion === 2) return conversationSpec;
   if (evidenceVersion === 2) return curationVersion === 1 ? evidenceCuratedSpec : evidenceOutlineSpec;
   return curationVersion === 1 ? curatedSpec : outlineSpec;

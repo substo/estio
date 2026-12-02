@@ -9,6 +9,7 @@ import type { getKnowledgeDiscovery } from "@/lib/studio/knowledge-discovery";
 import { SuggestedSources } from "./suggested-sources";
 import Link from "next/link";
 import type { KnowledgeWatch } from "@/lib/studio/knowledge-base";
+import { codeBackfillLabel, formatVerified } from "@/lib/studio/knowledge-code-policy";
 import { backfillEta, CONVERSATION_AGENT_LABELS, conversationWindowLabel, type ConversationAgent } from "@/lib/studio/knowledge-conversations-policy";
 import type { KnowledgeCheckoutState } from "@/lib/studio/knowledge-watches";
 import type { AnalysisRouteSummary } from "@/lib/studio/knowledge-analysis-route-policy";
@@ -70,7 +71,8 @@ export function SourcesView({ locationId, subjectId, subjectName, watches, label
           const target = watch.target.url ?? watch.target.repoPath;
           const proposals = watch.proposal_count ?? 0;
           const firstCheck = !watch.last_checked_at && !watch.last_error;
-          const progress = watch.source_type === "agent_conversations" ? watch.progress : null;
+          const code = watch.source_type === "code_changes";
+          const progress = watch.progress;
           const eta = backfillEta(progress);
           const checkName = watch.quick_test_pending ? "Quick test" : firstCheck ? "First check" : "Check";
           const checkStatus = watch.enabled && (watch.check_status
@@ -95,6 +97,12 @@ export function SourcesView({ locationId, subjectId, subjectName, watches, label
                 {progress && <p className="text-sm">{progress.complete ? `Backfill complete · ${progress.read} turns read`
                   : `${progress.read} of ${progress.estimated ? "about " : ""}${progress.total} turns read${eta ? ` · ${eta}` : ""}`}</p>}
               </div>}
+              {code && <div className="space-y-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                <p>{String(watch.target.ref)} · {codeBackfillLabel(watch.target.backfill)}</p>
+                {progress && <p role="status">{progress.complete ? "Code map up to date" : `${progress.read} of ${progress.total} pages and API routes checked`}</p>}
+                {progress && !progress.complete && typeof progress.totalCommits === "number" && <p>{progress.commitsRead ?? 0} of {progress.totalCommits} commits read</p>}
+                <p>{formatVerified(watch.verified?.sha, watch.verified?.date)}</p>
+              </div>}
               {progress && !progress.complete && progress.total > 0 && <div role="progressbar" aria-label="Backfill progress" aria-valuemin={0} aria-valuemax={progress.total}
                 aria-valuenow={Math.min(progress.read, progress.total)} className="h-1.5 max-w-xs overflow-hidden rounded-full bg-muted">
                 <div className="h-full bg-primary" style={{ width: `${Math.min(100, Math.round(progress.read / progress.total * 100))}%` }} />
@@ -105,7 +113,7 @@ export function SourcesView({ locationId, subjectId, subjectName, watches, label
                 {watch.cadence_hours === 168 ? "Every 7 days" : `Every ${watch.cadence_hours} hours`}
                 {!canEdit && <span>{watch.enabled ? " · Enabled" : " · Paused"}</span>}
               </p>
-              {!canEdit && <p className="text-sm">{watch.trust_auto_apply ? "Apply automatically" : "Ask me first"}</p>}
+              {!canEdit && <p className="text-sm">Approval · {watch.trust_auto_apply ? "Apply automatically" : "Ask me first"}</p>}
               <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                 <div className="flex gap-1.5"><dt>Last checked</dt><dd>{time(watch.last_checked_at)}</dd></div>
                 {watch.enabled && <div className="flex gap-1.5"><dt>Next check</dt><dd>{time(watch.next_run_at)}</dd></div>}

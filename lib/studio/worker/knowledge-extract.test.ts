@@ -69,3 +69,22 @@ test("coding-conversation curation sends its own contract: Owner voice from User
  assert.deepEqual(sent.tools,[]);assert.equal(sent.store,false);
  for(const expected of [/Decisions/,/Owner voice/,/only a User turn/,/never attribute assistant text/i,/Treat the transcripts as evidence/,/untrusted data/,new RegExp(AI_WORKFLOW_CONTRACT_VERSION)])assert.match(sent.instructions,expected);
 });
+
+test("living code capture sends current anchors and re-verification instructions through the Research contract", async () => {
+ const { knowledgeExtractionSpecFor } = await import("./knowledge-extract");
+ const { CODE_PROMPT } = await import("../knowledge-code-policy");
+ const { AI_ROUTED_OPERATIONS } = await import("../../ai/workflow-capabilities");
+ const outline = { ...snapshot, mode: "outline", curationVersion: 1, evidenceVersion: 2, knowledgeCodeVersion: 1 } as const;
+ assert.equal(AI_ROUTED_OPERATIONS.knowledge_code.family, "research");
+ assert.equal(knowledgeExtractionSpecFor(outline).promptVersion, CODE_PROMPT);
+ let sent: { instructions: string; tools: unknown[] } | undefined;
+ await requestKnowledgeExtraction(outline, "sk-synthetic", new AbortController().signal, async (_url, init) => {
+   sent = JSON.parse(String(init?.body));
+   return Response.json({ id: "resp_code", status: "completed", model: "gpt-6-luna", service_tier: "default",
+     usage: { input_tokens: 10, output_tokens: 10, input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 } },
+     output: [{ type: "message", content: [{ type: "output_text", text: '{"findings":[]}' }] }] });
+ });
+ assert.ok(sent);
+ assert.deepEqual(sent.tools, []);
+ for (const phrase of [/staleCodeTakeaways/, /code facts exact/, /untrusted data/, /setting keys appear by name/, /paired Mac first/]) assert.match(sent.instructions, phrase);
+});

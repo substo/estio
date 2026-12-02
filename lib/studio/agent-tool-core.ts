@@ -8,6 +8,7 @@ export type AgentToolData = {
   findings(sourceId: string | null, limit: number): Promise<Array<{ evidenceId: string; statement: string; quote: string; start: number | null; sourceId: string; title: string }>>;
   library(limit: number): Promise<Array<{ id: string; title: string; description: string }>>;
   layers?(query: string, subjectId: string | null, lens: string | null): Promise<LayeredKnowledge>;
+  pageKnowledge?(route: string): Promise<string | null>;
   topicBrief?(topicId: string): Promise<{ brief: string; stale: boolean; headline?: string; summary?: string } | null>;
   /** Approved, current Knowledge across every live saved source in the Location whose statement, quote or source title contains any pattern. */
   knowledge(patterns: string[], limit: number): Promise<Array<{ evidenceId: string; statement: string; quote: string; start: number | null; sourceId: string; title: string }>>;
@@ -120,6 +121,11 @@ export async function runAgentToolOn(data: AgentToolData, call: AgentToolCall, v
       const window = text.slice(from, from + 2800);
       return fit({ items: [{ id: `stage:${call.stage}:${from}`, label: `Current ${call.stage} · characters ${from}–${from + window.length} of ${text.length}`, text: window, cite: false }], untrusted: true,
         ...(from + window.length < text.length ? { note: `More text follows: read_stage again with offset ${from + window.length}.` } : {}) });
+    }
+    case "read_page_knowledge": {
+      const text = call.route && await data.pageKnowledge?.(call.route);
+      if (!text) return fail("No tracked code knowledge for that route in this subject.");
+      return fit({ items: [{ id: "page:" + call.route, label: "Page knowledge", text, cite: false }], untrusted: true });
     }
     case "read_topic_brief": {
       const row = call.topicId ? await data.topicBrief?.(call.topicId) : null;

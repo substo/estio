@@ -1,3 +1,4 @@
+import { codeRef } from "../knowledge-code-policy";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
@@ -49,21 +50,22 @@ function claudeSummary(content: unknown, cwd: string) {
   }).filter(Boolean).join("\n");
 }
 
-type RawTurn = Pick<ConversationTurn, "timestamp" | "role" | "text">;
+type RawTurn = Pick<ConversationTurn, "timestamp" | "role" | "text" | "branch">;
 function readTurn(agent: "claude_code" | "codex", row: Json, matches: (cwd: unknown) => boolean): RawTurn | null {
   const timestamp = iso(row.timestamp);
   if (!timestamp) return null;
   if (agent === "claude_code") {
+    const branch = codeRef.safeParse(row.gitBranch).data;
     if (!matches(row.cwd) || row.isSidechain || row.isMeta || row.isSynthetic || row.isCompactSummary) return null;
     const message = object(row.message);
     if (row.type === "user" && message.role === "user") {
       const blocks = message.content;
       if (Array.isArray(blocks) && blocks.some(block => object(block).type === "tool_result")) return null;
-      return { timestamp, role: "user", text: transcriptText(blocks, ["text"]) };
+      return { timestamp, ...(branch ? { branch } : {}), role: "user", text: transcriptText(blocks, ["text"]) };
     }
     if (row.type !== "assistant" || message.role !== "assistant") return null;
-    if (message.stop_reason === "end_turn") return { timestamp, role: "assistant", text: transcriptText(message.content, ["text"]) };
-    return { timestamp, role: "tool", text: claudeSummary(message.content, String(row.cwd)) };
+    if (message.stop_reason === "end_turn") return { timestamp, ...(branch ? { branch } : {}), role: "assistant", text: transcriptText(message.content, ["text"]) };
+    return { timestamp, ...(branch ? { branch } : {}), role: "tool", text: claudeSummary(message.content, String(row.cwd)) };
   }
   if (row.type !== "response_item") return null;
   const item = object(row.payload);
@@ -171,15 +173,15 @@ export const T3_LABELS = {
   agentBrief: "[Task brief from the orchestrating agent] ",
 } as const;
 
-interface T3Thread { id: string; root: string | null; worktree: string | null; parent: string | null }
+interface T3Thread { id: string; root: string | null; worktree: string | null; branch: string | null; parent: string | null }
 const text = (value: unknown) => typeof value === "string" && value ? value : null;
 
 async function t3Threads(path: string, since: string, signal?: AbortSignal): Promise<T3Thread[]> {
-  const rows = await t3Query(path, `SELECT t.thread_id AS id,p.workspace_root AS root,json_extract(t.payload_json,'$.worktreePath') AS worktree,
+  const rows = await t3Query(path, `SELECT t.thread_id AS id,p.workspace_root AS root,json_extract(t.payload_json,'$.worktreePath') AS worktree,json_extract(t.payload_json,'$.branch') AS branch,
       json_extract(t.payload_json,'$.lineage.parentThreadId') AS parent
     FROM orchestration_v2_projection_threads t JOIN projection_projects p USING(project_id)
     WHERE t.deleted_at IS NULL AND p.deleted_at IS NULL AND t.updated_at>=${sqlString(since)} ORDER BY t.updated_at,t.thread_id`, signal);
-  return rows.flatMap(row => text(row.id) ? [{ id: String(row.id), root: text(row.root), worktree: text(row.worktree), parent: text(row.parent) }] : []);
+  return rows.flatMap(row => text(row.id) ? [{ id: String(row.id), root: text(row.root), worktree: text(row.worktree), branch: codeRef.safeParse(row.branch).data ?? null, parent: text(row.parent) }] : []);
 }
 
 /** A thread belongs to the project through its working tree, its Git-registered worktree, its T3 project root, or a T3 worktree folder named for the project. */
@@ -221,7 +223,7 @@ async function t3Rows(path: string, thread: T3Thread, since: string, cursor: str
     const isBrief = row.brief === 1;
     const label = isBrief ? (thread.parent ? T3_LABELS.childBrief : T3_LABELS.agentBrief)
       : row.role === "assistant" && thread.parent ? T3_LABELS.childResult : "";
-    result.push({ position: row.position, turn: { timestamp, role: row.role === "user" && !isBrief ? "user" : "assistant", text: label + row.text } });
+    result.push({ position: row.position, turn: { timestamp, ...(thread.branch ? { branch: thread.branch } : {}), role: row.role === "user" && !isBrief ? "user" : "assistant", text: label + row.text } });
   }
   return result;
 }
@@ -274,16 +276,18 @@ async function readFileTurns(path: string, agent: "claude_code" | "codex", match
   if (!file) return null;
   try {
     const info = await file.stat();
+    let branch: string | undefined;
     if (agent === "codex") {
       const first = await lines(file, 0, Math.min(info.size, MAX_LINE)).next();
       const header = parse(first.value?.line ?? null);
       if (header.type !== "session_meta" || !matches(object(header.payload).cwd)) return null;
+      branch = codeRef.safeParse(object(object(header.payload).git).branch).data;
     }
     const turns: RawTurn[] = [];
     for await (const { line } of lines(file, 0, Math.min(info.size, MAX_SCAN_BYTES))) {
       signal?.throwIfAborted();
       const turn = readTurn(agent, parse(line), matches);
-      if (turn && turn.timestamp >= since) turns.push(turn);
+      if (turn && turn.timestamp >= since) turns.push(branch ? { ...turn, branch } : turn);
     }
     return turns;
   } finally { await file.close(); }
@@ -402,17 +406,19 @@ export async function collectKnowledgeConversations(input: {
     try {
       const info = await file.stat();
       const id = digest(`${agent}:${basename(path)}:${info.birthtimeMs}`);
+      let branch: string | undefined;
       if (agent === "codex") {
         const first = await lines(file, 0, Math.min(info.size, MAX_LINE)).next();
         const header = parse(first.value?.line ?? null);
         if (header.type !== "session_meta" || !matches(object(header.payload).cwd)) continue;
+        branch = codeRef.safeParse(object(object(header.payload).git).branch).data;
       }
       const saved = batch.positions[id] ?? positions[id];
       let offset = typeof saved === "number" && saved <= info.size ? saved : 0;
       for await (const { line, next } of lines(file, offset, info.size)) {
         signal?.throwIfAborted();
         const turn = readTurn(agent, parse(line), matches);
-        if (turn && !accept(agent, id, turn)) break;
+        if (turn && !accept(agent, id, branch ? { ...turn, branch } : turn)) break;
         scanned += next - offset;
         offset = next;
         batch.positions[id] = next;

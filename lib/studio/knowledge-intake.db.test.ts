@@ -52,3 +52,19 @@ test("the Library and subject agree on intake stages and applied evidence", asyn
   assert.partialDeepStrictEqual((await listKnowledgeIntakeSources(access, { subjectId }))[0],
     { recordId, status: "complete", proposed: 0, applied: true });
 });
+
+test("page knowledge is current, bound to its Location and usable as agent context", async () => {
+  const { getPageKnowledge, listCodePages, codeContextPack } = await import("./knowledge-code-context");
+  const locationId = "living-code";
+  const subject = await db.one<{ id: string }>(Prisma.sql`
+    SELECT subject_id AS id FROM studio.studio_knowledge_watches WHERE location_id=${locationId} AND source_type='code_changes'`);
+  assert.ok(subject);
+  assert.deepEqual(await listCodePages(db, locationId, subject.id), [{ key: "page:/studio/knowledge", kind: "page", route: "/studio/knowledge" }]);
+  assert.equal(await getPageKnowledge(db, "another-location", "/studio/knowledge"), null);
+  assert.equal(await getPageKnowledge(db, locationId, "/studio/knowledge", crypto.randomUUID()), null);
+  const page = await getPageKnowledge(db, locationId, "page:/studio/knowledge", subject.id);
+  assert.ok(page);
+  assert.equal(page.takeaways[0].state, "verified");
+  assert.match(codeContextPack(page), /The Knowledge page uses Studio actions/);
+  assert.match(codeContextPack(page), /Verified at dddddddd, 2026-12-01/);
+});

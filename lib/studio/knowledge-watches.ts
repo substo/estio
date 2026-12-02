@@ -88,7 +88,8 @@ export async function listKnowledgeWatches(locationId: string, subjectId: string
     )
     SELECT w.id,w.subject_id,w.source_type,w.target-'_watch' AS target,w.authority,w.cadence_hours,
       w.trust_auto_apply,w.enabled,w.last_checked_at,w.last_fingerprint,w.next_run_at,w.last_error,
-      CASE WHEN w.source_type='agent_conversations' THEN w.target#>'{_watch,frontier,1}' END AS progress,
+      CASE WHEN w.source_type IN ('agent_conversations','code_changes') THEN w.target#>'{_watch,frontier,1}' END AS progress,
+      CASE WHEN w.source_type='code_changes' THEN w.target#>'{_watch,frontier,4}' END AS verified,
       CASE WHEN (j.status='running' AND j.lease_expires_at>now())
              OR (j.status='queued' AND (
                 d.status='succeeded' OR (d.status='running' AND d.lease_expires_at>now())

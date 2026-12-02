@@ -5,11 +5,12 @@ import { type KnowledgeAuthority } from "./knowledge-base-policy";
 import { parsePublicUrl } from "../web/fetch-public-page";
 import { libraryImportTarget } from "./library-import-metadata";
 
+import { readCodeTarget } from "./knowledge-code-policy";
 import { CONVERSATION_AGENTS, CONVERSATION_WINDOWS, type ConversationAgent, type ConversationWindow } from "./knowledge-conversations-policy";
 
 export const WATCH_SOURCE_LABELS: Record<KnowledgeWatchSource, string> = {
   youtube_channel: "YouTube channel", web_page: "Web page", web_section: "Website section",
-  rss: "RSS or Atom feed", youtube_comments: "YouTube comments", repository_docs: "Repository docs", agent_conversations: "Coding conversations",
+  rss: "RSS or Atom feed", youtube_comments: "YouTube comments", repository_docs: "Repository docs", agent_conversations: "Coding conversations", code_changes: "Code and commits",
 };
 export const WATCH_CADENCES = [6, 24, 168] as const;
 export type WatchCadence = typeof WATCH_CADENCES[number];
@@ -42,7 +43,7 @@ export function normalizeWatchUrl(input: unknown): string {
 
 const channelPattern = /^UC[\w-]{22}$/;
 export function defaultWatchAuthority(type: KnowledgeWatchSource): KnowledgeAuthority {
-  if (type === "repository_docs" || type === "agent_conversations") return "internal";
+  if (type === "code_changes" || type === "agent_conversations") return "internal";
   if (type === "youtube_comments") return "community";
   return "expert";
 }
@@ -87,7 +88,7 @@ export function readWatchConfiguration(input: WatchConfiguration) {
   const fallback = defaultWatchAuthority(sourceType);
   const authority = input.authority ?? fallback;
   if (!(WATCH_AUTHORITIES as readonly string[]).includes(authority) ||
-      (["youtube_comments", "repository_docs", "agent_conversations"].includes(sourceType) && authority !== fallback)) {
+      (["youtube_comments", "repository_docs", "agent_conversations", "code_changes"].includes(sourceType) && authority !== fallback)) {
     throw new Error("Choose a valid authority for this source.");
   }
   if (typeof trustAutoApply !== "boolean") throw new Error("Choose a valid approval mode.");
@@ -97,6 +98,7 @@ export function readWatchConfiguration(input: WatchConfiguration) {
 }
 
 function readWatchTarget(sourceType: KnowledgeWatchSource, target: WatchConfiguration["target"]) {
+  if (sourceType === "code_changes") return readCodeTarget(target);
   if (sourceType === "repository_docs") return readRepositoryTarget(target);
   if (sourceType === "agent_conversations") return readConversationTarget(target);
   if (sourceType === "youtube_channel" || sourceType === "youtube_comments") {

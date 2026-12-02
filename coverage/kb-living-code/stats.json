@@ -1,0 +1,431 @@
+{
+  "checkout": "Estio-release",
+  "ref": "release/studio-go-live",
+  "commit": "5a5f18bc",
+  "generatedAt": "2026-12-02",
+  "pagesFound": 158,
+  "apiRoutes": 215,
+  "features": 371,
+  "sourceFiles": 2579,
+  "functions": 3521,
+  "sqlDefinitions": 286,
+  "commitsRead": 2102,
+  "featuresDocumented": 371,
+  "batches": 148,
+  "evidenceBytes": 8188680,
+  "redactions": 599,
+  "seconds": 103,
+  "sample": {
+    "route": "/studio/knowledge",
+    "files": [
+      "app/(main)/studio/(tenant)/knowledge/actions.ts",
+      "app/(main)/studio/(tenant)/knowledge/error.tsx",
+      "app/(main)/studio/(tenant)/knowledge/knowledge-intake-sources.tsx",
+      "app/(main)/studio/(tenant)/knowledge/layout.tsx",
+      "app/(main)/studio/(tenant)/knowledge/loading.tsx",
+      "app/(main)/studio/(tenant)/knowledge/page.tsx",
+      "app/(main)/studio/(tenant)/knowledge/review-preferences.tsx",
+      "app/(main)/studio/(tenant)/knowledge/screen-ui.tsx",
+      "app/(main)/studio/(tenant)/knowledge/subjects/actions.ts",
+      "app/(main)/studio/(tenant)/knowledge/subjects/discovery-actions.ts",
+      "app/(main)/studio/(tenant)/knowledge/subjects/new-subject.tsx",
+      "app/(main)/studio/(tenant)/knowledge/subjects/subject-cards.tsx",
+      "app/(main)/studio/(tenant)/knowledge/triage-actions.ts",
+      "app/(main)/studio/(tenant)/knowledge/use-knowledge-request.ts",
+      "app/(main)/studio/_components/studio-tenant-context.tsx",
+      "app/(main)/studio/_components/use-studio-command.ts",
+      "lib/ai/llm.ts",
+      "lib/ai/location-ai-route.ts",
+      "lib/ai/routing-service.ts",
+      "lib/auth/active-location-policy.ts",
+      "lib/auth/active-location.ts",
+      "lib/auth/host-brand.ts",
+      "lib/auth/impersonation.ts",
+      "lib/auth/tenant-context.ts",
+      "lib/db.ts",
+      "lib/platform/profile-lifecycle.ts",
+      "lib/studio/access-policy.ts",
+      "lib/studio/access.ts",
+      "lib/studio/ai-settings-policy.ts",
+      "lib/studio/citation-navigation.ts",
+      "lib/studio/command-error.ts",
+      "lib/studio/companion/http-queue.ts",
+      "lib/studio/companion/metrics.ts",
+      "lib/studio/db.ts",
+      "lib/studio/knowledge-base-policy.ts",
+      "lib/studio/knowledge-base.ts",
+      "lib/studio/knowledge-discovery-policy.ts",
+      "lib/studio/knowledge-discovery.ts",
+      "lib/studio/knowledge-intake-data.ts",
+      "lib/studio/knowledge-outline.ts",
+      "lib/studio/knowledge-policy.ts",
+      "lib/studio/knowledge-public-draft-policy.ts",
+      "lib/studio/knowledge-public-draft.ts",
+      "lib/studio/knowledge-screen-commands.ts",
+      "lib/studio/knowledge-screen-mutations.ts",
+      "lib/studio/knowledge-screens-data.ts",
+      "lib/studio/knowledge-screens-presenter.ts",
+      "lib/studio/knowledge-subject-templates.ts",
+      "lib/studio/knowledge-synthesis.ts",
+      "lib/studio/knowledge-triage-policy.ts",
+      "lib/studio/knowledge-triage.ts",
+      "lib/studio/knowledge.ts",
+      "lib/studio/library-policy.ts",
+      "lib/studio/paid-workspace.ts",
+      "lib/studio/record-link-policy.ts",
+      "lib/studio/rest-client.ts",
+      "lib/studio/rest.ts",
+      "lib/studio/route-context.ts",
+      "lib/studio/schedule-authority.ts",
+      "lib/studio/studio-db.ts",
+      "lib/studio/video-transcription-policy.ts",
+      "lib/studio/worker/handlers.ts",
+      "lib/utils.ts",
+      "prisma/migrations/20261121120000_studio_agent_conversation/migration.sql",
+      "prisma/migrations/20261218100000_studio_knowledge_base/migration.sql",
+      "prisma/migrations/20261218120000_studio_knowledge_synthesis/migration.sql",
+      "prisma/migrations/20261218130000_studio_knowledge_watches/migration.sql",
+      "prisma/migrations/20261218140000_studio_knowledge_consumers/migration.sql",
+      "prisma/migrations/20261218150000_studio_knowledge_discovery/migration.sql",
+      "prisma/migrations/20261218180000_studio_knowledge_conversations/migration.sql",
+      "prisma/migrations/20261218190000_studio_knowledge_review_flow/migration.sql",
+      "prisma/migrations/20261218191000_studio_knowledge_triage_mac/migration.sql",
+      "prisma/migrations/20261218200000_studio_knowledge_background_triage/migration.sql"
+    ],
+    "functions": [
+      {
+        "name": "submitKnowledgeReviewAction",
+        "path": "app/(main)/studio/(tenant)/knowledge/actions.ts"
+      },
+      {
+        "name": "KnowledgeError",
+        "path": "app/(main)/studio/(tenant)/knowledge/error.tsx"
+      },
+      {
+        "name": "KnowledgeIntakeSources",
+        "path": "app/(main)/studio/(tenant)/knowledge/knowledge-intake-sources.tsx"
+      },
+      {
+        "name": "KnowledgeLayout",
+        "path": "app/(main)/studio/(tenant)/knowledge/layout.tsx"
+      },
+      {
+        "name": "KnowledgeLoading",
+        "path": "app/(main)/studio/(tenant)/knowledge/loading.tsx"
+      },
+      {
+        "name": "dynamic",
+        "path": "app/(main)/studio/(tenant)/knowledge/page.tsx"
+      },
+      {
+        "name": "StudioKnowledgePage",
+        "path": "app/(main)/studio/(tenant)/knowledge/page.tsx"
+      },
+      {
+        "name": "AutoTriage",
+        "path": "app/(main)/studio/(tenant)/knowledge/review-preferences.tsx"
+      },
+      {
+        "name": "SortUpdatesButton",
+        "path": "app/(main)/studio/(tenant)/knowledge/review-preferences.tsx"
+      },
+      {
+        "name": "ReviewPreferences",
+        "path": "app/(main)/studio/(tenant)/knowledge/review-preferences.tsx"
+      },
+      {
+        "name": "PreferenceProposalCard",
+        "path": "app/(main)/studio/(tenant)/knowledge/review-preferences.tsx"
+      },
+      {
+        "name": "screenClass",
+        "path": "app/(main)/studio/(tenant)/knowledge/screen-ui.tsx"
+      },
+      {
+        "name": "cardClass",
+        "path": "app/(main)/studio/(tenant)/knowledge/screen-ui.tsx"
+      },
+      {
+        "name": "linkClass",
+        "path": "app/(main)/studio/(tenant)/knowledge/screen-ui.tsx"
+      },
+      {
+        "name": "disclosureClass",
+        "path": "app/(main)/studio/(tenant)/knowledge/screen-ui.tsx"
+      },
+      {
+        "name": "disclosureIcon",
+        "path": "app/(main)/studio/(tenant)/knowledge/screen-ui.tsx"
+      },
+      {
+        "name": "KnowledgeNav",
+        "path": "app/(main)/studio/(tenant)/knowledge/screen-ui.tsx"
+      },
+      {
+        "name": "SectionLink",
+        "path": "app/(main)/studio/(tenant)/knowledge/screen-ui.tsx"
+      },
+      {
+        "name": "EmptyKnowledge",
+        "path": "app/(main)/studio/(tenant)/knowledge/screen-ui.tsx"
+      },
+      {
+        "name": "KnowledgePagination",
+        "path": "app/(main)/studio/(tenant)/knowledge/screen-ui.tsx"
+      },
+      {
+        "name": "AuthorityBadge",
+        "path": "app/(main)/studio/(tenant)/knowledge/screen-ui.tsx"
+      },
+      {
+        "name": "EvidenceQuote",
+        "path": "app/(main)/studio/(tenant)/knowledge/screen-ui.tsx"
+      },
+      {
+        "name": "KnowledgeDate",
+        "path": "app/(main)/studio/(tenant)/knowledge/screen-ui.tsx"
+      },
+      {
+        "name": "submitSubjectCommand",
+        "path": "app/(main)/studio/(tenant)/knowledge/subjects/actions.ts"
+      },
+      {
+        "name": "publicPageDraftAction",
+        "path": "app/(main)/studio/(tenant)/knowledge/subjects/actions.ts"
+      },
+      {
+        "name": "submitDiscoveryCommand",
+        "path": "app/(main)/studio/(tenant)/knowledge/subjects/discovery-actions.ts"
+      },
+      {
+        "name": "NewSubject",
+        "path": "app/(main)/studio/(tenant)/knowledge/subjects/new-subject.tsx"
+      },
+      {
+        "name": "SubjectCards",
+        "path": "app/(main)/studio/(tenant)/knowledge/subjects/subject-cards.tsx"
+      },
+      {
+        "name": "savePreferencesAction",
+        "path": "app/(main)/studio/(tenant)/knowledge/triage-actions.ts"
+      },
+      {
+        "name": "describePreferencesAction",
+        "path": "app/(main)/studio/(tenant)/knowledge/triage-actions.ts"
+      },
+      {
+        "name": "autoTriageAction",
+        "path": "app/(main)/studio/(tenant)/knowledge/triage-actions.ts"
+      },
+      {
+        "name": "triageStatusAction",
+        "path": "app/(main)/studio/(tenant)/knowledge/triage-actions.ts"
+      },
+      {
+        "name": "sortUpdatesAction",
+        "path": "app/(main)/studio/(tenant)/knowledge/triage-actions.ts"
+      },
+      {
+        "name": "clearUpdateTriageAction",
+        "path": "app/(main)/studio/(tenant)/knowledge/triage-actions.ts"
+      },
+      {
+        "name": "useKnowledgeRequestIds",
+        "path": "app/(main)/studio/(tenant)/knowledge/use-knowledge-request.ts"
+      },
+      {
+        "name": "getStudioAccess",
+        "path": "lib/studio/access.ts"
+      },
+      {
+        "name": "reviewStudioKnowledgeInsight",
+        "path": "lib/studio/knowledge.ts"
+      },
+      {
+        "name": "maySubmitKnowledgeReview",
+        "path": "lib/studio/knowledge-policy.ts"
+      },
+      {
+        "name": "readKnowledgeReviewDraft",
+        "path": "lib/studio/knowledge-policy.ts"
+      },
+      {
+        "name": "isKnowledgeId",
+        "path": "lib/studio/knowledge-policy.ts"
+      },
+      {
+        "name": "subjectHref",
+        "path": "lib/studio/knowledge-screens-presenter.ts"
+      },
+      {
+        "name": "updatesHref",
+        "path": "lib/studio/knowledge-screens-presenter.ts"
+      },
+      {
+        "name": "presentKnowledgeStatement",
+        "path": "lib/studio/knowledge-screens-presenter.ts"
+      },
+      {
+        "name": "canManageStudioAi",
+        "path": "lib/studio/ai-settings-policy.ts"
+      },
+      {
+        "name": "studioRouteParams",
+        "path": "lib/studio/route-context.ts"
+      },
+      {
+        "name": "listSubjects",
+        "path": "lib/studio/knowledge-base.ts"
+      },
+      {
+        "name": "listStudioKnowledge",
+        "path": "lib/studio/knowledge.ts"
+      },
+      {
+        "name": "knowledgePage",
+        "path": "lib/studio/knowledge-policy.ts"
+      }
+    ],
+    "actions": [
+      "app/(main)/studio/(tenant)/knowledge/actions.ts#submitKnowledgeReviewAction",
+      "app/(main)/studio/(tenant)/knowledge/subjects/actions.ts#publicPageDraftAction",
+      "app/(main)/studio/(tenant)/knowledge/subjects/actions.ts#submitSubjectCommand",
+      "app/(main)/studio/(tenant)/knowledge/subjects/discovery-actions.ts#submitDiscoveryCommand",
+      "app/(main)/studio/(tenant)/knowledge/triage-actions.ts#autoTriageAction",
+      "app/(main)/studio/(tenant)/knowledge/triage-actions.ts#clearUpdateTriageAction",
+      "app/(main)/studio/(tenant)/knowledge/triage-actions.ts#describePreferencesAction",
+      "app/(main)/studio/(tenant)/knowledge/triage-actions.ts#savePreferencesAction",
+      "app/(main)/studio/(tenant)/knowledge/triage-actions.ts#sortUpdatesAction",
+      "app/(main)/studio/(tenant)/knowledge/triage-actions.ts#triageStatusAction"
+    ],
+    "apis": [],
+    "tables": [
+      "studio_agent_turns",
+      "studio_knowledge_briefs",
+      "studio_knowledge_public_drafts",
+      "studio_knowledge_source_suggestions",
+      "studio_knowledge_triage_preferences",
+      "studio_knowledge_update_triage",
+      "studio_knowledge_updates",
+      "studio_knowledge_watches"
+    ],
+    "sqlFunctions": [
+      "studio_claim_topic_knowledge_synthesis",
+      "studio_clear_knowledge_agent_triage",
+      "studio_clear_knowledge_update_triage",
+      "studio_confirm_knowledge_agent_triage",
+      "studio_due_knowledge_discovery",
+      "studio_due_knowledge_synthesis",
+      "studio_due_knowledge_triage",
+      "studio_edit_knowledge_brief",
+      "studio_enqueue_routed_text_run",
+      "studio_get_knowledge_outline",
+      "studio_get_knowledge_triage_preferences",
+      "studio_knowledge_synthesis_locations",
+      "studio_mark_knowledge_triage_sweep",
+      "studio_record_knowledge_agent_triage",
+      "studio_record_knowledge_update_triage",
+      "studio_request_knowledge_discovery",
+      "studio_request_knowledge_triage",
+      "studio_review_knowledge_insight",
+      "studio_save_knowledge_public_draft",
+      "studio_save_knowledge_triage_preferences",
+      "studio_set_ai_budget"
+    ],
+    "jobs": [
+      "studio.knowledge_discover",
+      "studio.video_transcribe"
+    ],
+    "handlers": [
+      "studio.knowledge_discover -> lib/studio/companion/http-queue.ts",
+      "studio.knowledge_discover -> lib/studio/worker/handlers.ts",
+      "studio.video_transcribe -> lib/studio/companion/http-queue.ts",
+      "studio.video_transcribe -> lib/studio/companion/metrics.ts"
+    ],
+    "workflows": [
+      "crm_extraction",
+      "idea_review",
+      "knowledge_extract",
+      "knowledge_synthesis",
+      "knowledge_triage",
+      "script_brief",
+      "source_assist",
+      "studio.knowledge-discover.v1",
+      "studio.knowledge-triage-rules.v1",
+      "studio.knowledge-triage.v1",
+      "studio.video-relevance.v1",
+      "video_template"
+    ],
+    "environmentKeys": [
+      "DATABASE_URL",
+      "NODE_ENV"
+    ],
+    "settingKeys": [],
+    "calls": [
+      {
+        "name": "getStudioAccess",
+        "path": "app/(main)/studio/(tenant)/knowledge/actions.ts"
+      },
+      {
+        "name": "readKnowledgeReviewDraft",
+        "path": "app/(main)/studio/(tenant)/knowledge/actions.ts"
+      },
+      {
+        "name": "revalidatePath",
+        "path": "app/(main)/studio/(tenant)/knowledge/actions.ts"
+      },
+      {
+        "name": "listSubjects",
+        "path": "app/(main)/studio/(tenant)/knowledge/page.tsx"
+      },
+      {
+        "name": "getStudioAccess",
+        "path": "app/(main)/studio/(tenant)/knowledge/page.tsx"
+      },
+      {
+        "name": "listStudioKnowledge",
+        "path": "app/(main)/studio/(tenant)/knowledge/page.tsx"
+      },
+      {
+        "name": "useRouter",
+        "path": "app/(main)/studio/(tenant)/knowledge/review-preferences.tsx"
+      },
+      {
+        "name": "useRef",
+        "path": "app/(main)/studio/(tenant)/knowledge/review-preferences.tsx"
+      },
+      {
+        "name": "useState",
+        "path": "app/(main)/studio/(tenant)/knowledge/review-preferences.tsx"
+      },
+      {
+        "name": "useEffect",
+        "path": "app/(main)/studio/(tenant)/knowledge/review-preferences.tsx"
+      },
+      {
+        "name": "useStudioCommand",
+        "path": "app/(main)/studio/(tenant)/knowledge/review-preferences.tsx"
+      },
+      {
+        "name": "savePreferencesAction",
+        "path": "app/(main)/studio/(tenant)/knowledge/review-preferences.tsx"
+      },
+      {
+        "name": "saveKnowledgePublicDraft",
+        "path": "app/(main)/studio/(tenant)/knowledge/subjects/actions.ts"
+      },
+      {
+        "name": "requestKnowledgeDiscovery",
+        "path": "app/(main)/studio/(tenant)/knowledge/subjects/discovery-actions.ts"
+      },
+      {
+        "name": "revalidatePath",
+        "path": "app/(main)/studio/(tenant)/knowledge/subjects/discovery-actions.ts"
+      },
+      {
+        "name": "useRouter",
+        "path": "app/(main)/studio/(tenant)/knowledge/subjects/new-subject.tsx"
+      }
+    ]
+  }
+}

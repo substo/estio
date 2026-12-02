@@ -71,6 +71,7 @@ export function EvidenceQuote({ evidence, sourceDetails }: { evidence: Knowledge
         : url ? <a href={url} target="_blank" rel="noreferrer" className={cn(linkClass, "min-w-0 max-w-full break-words font-medium")}>{title}</a>
         : <span className="min-w-0 max-w-full break-words font-medium">{title}</span>}
       <AuthorityBadge authority={authority} />
+      {citation.unverified_by_code === true && <Badge variant="outline">Unverified by code</Badge>}
       {citation.evidence_role === "proof" || citation.evidence_role === "explanation"
         ? <Badge variant="secondary" className="capitalize">{citation.evidence_role}</Badge> : null}
       {sourceDetails}

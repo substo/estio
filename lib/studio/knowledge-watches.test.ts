@@ -36,7 +36,7 @@ test("normalizes URLs, enforces public targets, preserves authority and validate
     { url: "https://www.youtube.com/watch?v=AbC123abc_8", videoId: "AbC123abc_8" });
   assert.throws(() => readWatchConfiguration({ ...web, sourceType: "youtube_comments", authority: "official" }));
   const repo = readWatchConfiguration({ ...web, sourceType: "repository_docs", target: { repoPath: "/Users/owner/work/" } });
-  assert.equal(repo.authority, "internal");
+  assert.equal(repo.authority, "expert");
   assert.deepEqual(repo.target, { repoPath: "/Users/owner/work", includeGlobs: DEFAULT_REPOSITORY_GLOBS });
 });
 

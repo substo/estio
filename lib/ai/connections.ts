@@ -14,7 +14,8 @@ import { loadAiConnections, type AiDeviceRow } from "./connections-store";
 const studioDb = createStudioDb(db);
 
 export async function getAiConnections(locationId: string, operation?: AiRoutedOperation): Promise<AiConnections> {
-  const requiredCapability = operation === "knowledge_curate" ? "knowledgeCuratorVersion"
+  const requiredCapability = operation === "knowledge_code" ? "knowledgeCodeVersion"
+    : operation === "knowledge_curate" ? "knowledgeCuratorVersion"
     : operation === "knowledge_synthesis" ? "knowledgeSynthesisVersion"
     : operation === "knowledge_web_research" ? "knowledgeWebResearchVersion"
     : operation === "knowledge_triage" ? "knowledgeTriageVersion" : null;

@@ -1,3 +1,4 @@
+import { freshnessLabel } from "@/lib/studio/knowledge-code-policy";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import type { KnowledgeLens } from "@/lib/studio/knowledge-base-policy";
@@ -16,6 +17,8 @@ function Takeaway({ takeaway }: { takeaway: KnowledgeTakeaway }) {
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
           <span>{takeaway.evidenceCount} {takeaway.evidenceCount === 1 ? "quote" : "quotes"}</span>
           {takeaway.authority ? <span className="rounded-full border px-2.5 py-0.5 font-semibold capitalize text-foreground">{takeaway.authority}</span> : null}
+          {takeaway.codeVerification && <span>{freshnessLabel(takeaway.codeVerification.state, takeaway.codeVerification.sha, takeaway.codeVerification.date)}</span>}
+          {!takeaway.codeVerification && takeaway.evidence.some(item => item.citation.unverified_by_code === true) && <span>Unverified by code</span>}
           {speakerClaim ? <span>Unverified speaker claim</span> : null}
         </span>
       </span>

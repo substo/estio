@@ -1,3 +1,4 @@
+import { validCodeLookup } from "./knowledge-code-policy";
 import { readConversationSourceProposal } from "./knowledge-conversations-policy";
 import { readReviewPreferenceProposal } from "./knowledge-triage-policy";
 import { readKnowledgeSetupProposal } from "./knowledge-setup-policy";
@@ -27,17 +28,18 @@ export const AGENT_PROMPT_V5 = "studio.agent.v5";
 export const AGENT_PROMPT_V6 = "studio.agent.v6";
 /** v7: v6 plus review-preference proposals (Phase 11). Earlier v6 turns keep their version and instructions. */
 export const AGENT_PROMPT_V7 = "studio.agent.v7";
+export const AGENT_PROMPT_V8 = "studio.agent.v8";
 /** Subject Knowledge chat prompts. */
-export const isSubjectChatAgent = (version: string) => version === AGENT_PROMPT_V6 || version === AGENT_PROMPT_V7;
+export const isSubjectChatAgent = (version: string) => version === AGENT_PROMPT_V6 || version === AGENT_PROMPT_V7 || version === AGENT_PROMPT_V8;
 export const isLayeredAgent = (version: string) => version === AGENT_PROMPT_V5 || isSubjectChatAgent(version);
 /** Companion capability (`studioAgentVersion`) a job of each prompt needs. A v2 job is never sent to a companion that only reports 1. */
 export const AGENT_CAPABILITY = 4;
 export const AGENT_MAX_ROUNDS = 4;
 export const AGENT_MESSAGE_LIMIT = 2000;
-export const AGENT_TOOLS = ["search_source", "read_source", "list_findings", "read_stage", "search_library", "load_skill", "search_knowledge", "read_topic_brief"] as const;
+export const AGENT_TOOLS = ["search_source", "read_source", "list_findings", "read_stage", "search_library", "load_skill", "search_knowledge", "read_topic_brief", "read_page_knowledge"] as const;
 /** Tools a round may call under each contract; v1-v3 never knew search_knowledge. */
 const SUBJECT_TOOLS = ["search_knowledge", "read_topic_brief"] as const;
-export const agentToolsFor = (version: string): readonly AgentToolName[] => isSubjectChatAgent(version) ? SUBJECT_TOOLS : AGENT_TOOLS.filter(name => name === "read_topic_brief" ? isLayeredAgent(version)
+export const agentToolsFor = (version: string): readonly AgentToolName[] => version === AGENT_PROMPT_V8 ? [...SUBJECT_TOOLS, "read_page_knowledge"] : isSubjectChatAgent(version) ? SUBJECT_TOOLS : AGENT_TOOLS.filter(name => name !== "read_page_knowledge").filter(name => name === "read_topic_brief" ? isLayeredAgent(version)
   : name !== "search_knowledge" || version === AGENT_PROMPT || isLayeredAgent(version));
 export type AgentToolName = typeof AGENT_TOOLS[number];
 export const AGENT_DECISION_KEYS = ["publisher", "viewer", "goal", "angle", "style", "avoid", "format", "length"] as const;
@@ -49,7 +51,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Procedural skills the model loads on demand (name + one line is all the base prompt carries). */
 export const AGENT_SKILLS = ["check_claims", "develop_hook_script", "plan_shoot"] as const;
 export type AgentSkillName = typeof AGENT_SKILLS[number];
-export type AgentToolCall = { name: AgentToolName; query: string | null; sourceId: string | null; offset: number | null; stage: CreationStage | null; skill: AgentSkillName | null; subjectId?: string | null; lens?: string | null; topicId?: string | null };
+export type AgentToolCall = { name: AgentToolName; query: string | null; sourceId: string | null; offset: number | null; stage: CreationStage | null; skill: AgentSkillName | null; subjectId?: string | null; lens?: string | null; topicId?: string | null; route?: string | null };
 export type AgentItem = { id: string; label: string; text: string; sourceId?: string; subjectId?: string; at?: number | null; cite: boolean;
   takeaway?: { id: string; lens: string | null; authority: string | null; unverified: boolean; entities: Array<{ name: string; role: string }> };
 };
@@ -75,6 +77,7 @@ export type AgentSnapshot = {
   knowledgeConsumerVersion?: 1;
   knowledgeSetup?: { subjectId: string; name: string; savedPlan: unknown; pendingUpdates?: unknown };
   knowledgeChatVersion?: 1;
+  pageKnowledgeVersion?: 1;
   researchScope?: ResearchScope;
   /** v4: the owner's own audience observations (never evidence) and the text selection this turn is about. */
   audience?: Array<{ kind: string; text: string; origin: string }>;
@@ -163,10 +166,14 @@ export function readAgentResult(value: unknown, snapshot: AgentSnapshot, version
   if (r.step === "tool") {
     if (snapshot.knowledgeSetup && !subjectChat) return fail();
     if (snapshot.operation.mustReply || r.reply !== null || r.choices.length || r.proposals.length || r.decisions.length || r.plan.length) return fail();
-    const tool = object(r.tool, ["name", "query", "sourceId", "offset", "stage", "skill", ...(v5 ? ["subjectId", "lens", "topicId"] : [])]);
+    const v8 = version === AGENT_PROMPT_V8;
+    const tool = object(r.tool, ["name", "query", "sourceId", "offset", "stage", "skill", ...(v5 ? ["subjectId", "lens", "topicId"] : []), ...(v8 ? ["route"] : [])]);
     const filters = v5 ? readKnowledgeToolFilters(tool, fail) : {};
+    if (v8 && (tool.name === "read_page_knowledge"
+      ? typeof tool.route !== "string" || !validCodeLookup(tool.route) || ["query", "sourceId", "offset", "stage", "skill"].some(key => tool[key] !== null)
+      : tool.route !== null)) return fail();
     if (subjectChat && !(tool.name === "search_knowledge" && (tool.subjectId === null || tool.subjectId === subjectChat.subjectId)
-      || tool.name === "read_topic_brief")) return fail();
+      || tool.name === "read_topic_brief" || v8 && tool.name === "read_page_knowledge")) return fail();
     if (tool.skill !== null && !AGENT_SKILLS.includes(tool.skill as AgentSkillName)) return fail();
     if (!agentToolsFor(version).includes(tool.name as AgentToolName)) return fail();
     if (tool.query !== null) text(tool.query, 120);
@@ -175,7 +182,7 @@ export function readAgentResult(value: unknown, snapshot: AgentSnapshot, version
     if (tool.stage !== null && !CREATION_STAGES.includes(tool.stage as CreationStage)) return fail();
     return { step: "tool", reply: null, choices: [], proposals: [], decisions: [], plan: [], ...(v4 ? { research: null } : {}), tool: { name: tool.name as AgentToolName,
       query: tool.query === null ? null : (tool.query as string).trim(), sourceId: tool.sourceId === null ? null : (tool.sourceId as string).toLowerCase(),
-      offset: tool.offset as number | null, stage: tool.stage as CreationStage | null, skill: tool.skill as AgentSkillName | null, ...filters } };
+      offset: tool.offset as number | null, stage: tool.stage as CreationStage | null, skill: tool.skill as AgentSkillName | null, ...filters, ...(v8 ? { route: tool.route as string | null } : {}) } };
   }
   if (r.step !== "reply" || r.tool !== null || r.choices.length > 3 || r.proposals.length > 3 || r.decisions.length > 4 || r.plan.length > 4) return fail();
   if (version !== AGENT_PROMPT_V1 && r.proposals.filter(p => (p as { stage?: unknown })?.stage === "Script").length > 1) return fail();
@@ -217,7 +224,7 @@ export function readAgentResult(value: unknown, snapshot: AgentSnapshot, version
       if (proposal.stage === "Concept") {
         if (proposal.evidenceIds.length) return fail();
         const source = subjectChat && readConversationSourceProposal(proposal.text);
-        const preference = subjectChat && version === AGENT_PROMPT_V7 && !source && readReviewPreferenceProposal(proposal.text);
+        const preference = subjectChat && (version === AGENT_PROMPT_V7 || version === AGENT_PROMPT_V8) && !source && readReviewPreferenceProposal(proposal.text);
         if (preference) { /* Saved only by the owner's explicit card action. */ }
         else if (!source) readKnowledgeSetupProposal(proposal.text);
         else if (source.repoPath && !snapshot.message.includes(source.repoPath)) return fail();
@@ -324,6 +331,13 @@ export const agentSchemaV6 = objectSchema({
     ...agentSchemaV5.properties.tool.properties, name: { type: "string", enum: SUBJECT_TOOLS },
   } },
 });
+
+const v8Tool = agentSchemaV6.properties.tool;
+export const agentSchemaV8 = objectSchema({ ...agentSchemaV6.properties, tool: {
+  ...v8Tool,
+  required: [...v8Tool.required, "route"],
+  properties: { ...v8Tool.properties, name: { type: "string", enum: agentToolsFor(AGENT_PROMPT_V8) }, route: nullable(string) },
+} });
 
 function readKnowledgeToolFilters(tool: Record<string, unknown>, fail: () => never) {
   const readId = (id: unknown) => id === null ? null : typeof id === "string" && UUID.test(id) ? id.toLowerCase() : fail();

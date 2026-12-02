@@ -7,7 +7,7 @@ import { defaultDeviceConfig, safeDeviceCapabilities } from "../devices-policy";
 import { agentInstructionsV1 } from "../agent-policy-v1";
 import { agentInstructionsV2 } from "../agent-policy-v2";
 import { agentInstructionsV3 } from "../agent-policy-v3";
-import { AGENT_PROMPT, AGENT_PROMPT_V1, AGENT_PROMPT_V2, AGENT_PROMPT_V3, AGENT_PROMPT_V5, AGENT_PROMPT_V6, AGENT_PROMPT_V7, agentInstructions, readAgentResult } from "../agent-policy";
+import { AGENT_PROMPT, AGENT_PROMPT_V1, AGENT_PROMPT_V2, AGENT_PROMPT_V3, AGENT_PROMPT_V5, AGENT_PROMPT_V6, AGENT_PROMPT_V7, AGENT_PROMPT_V8, agentInstructions, readAgentResult } from "../agent-policy";
 import { scriptBriefSpecFor } from "../worker/script-brief";
 
 // Old vs new companion contract for the conversational agent, through the real native adapter with a fake CLI process.
@@ -169,4 +169,20 @@ test("subject chat v7 captures the review-preference contract and v6 replays kee
   assert.doesNotThrow(() => readAgentResult({ ...base, reply: "ok", proposals: [proposal] }, snapshot as never, AGENT_PROMPT_V7));
   assert.throws(() => readAgentResult({ ...base, reply: "ok", proposals: [proposal] }, snapshot as never, AGENT_PROMPT_V6));
   await assert.rejects(companion({ ...base, reply: "x", proposals: [{ ...proposal, text: JSON.stringify({ reviewPreferences: ["ok"], extra: 1 }) }] })(jobFor(AGENT_PROMPT_V7, snapshot), context), /Automatic replay stopped/);
+});
+
+test("subject chat v8 captures the read-only page tool with its route and pins older turns", async () => {
+  const snapshot = { ...v4Snapshot, length: null, knowledgeConsumerVersion: 1, knowledgeChatVersion: 1, pageKnowledgeVersion: 1,
+    knowledgeSetup: { subjectId: id, name: "Substo", savedPlan: null } };
+  const prompts: { prompt?: string } = {};
+  const tool = { name: "read_page_knowledge", route: "/studio/knowledge", query: null, subjectId: null, lens: null, topicId: null,
+    sourceId: null, offset: null, stage: null, skill: null };
+  const step = { choices: [], proposals: [], decisions: [], plan: [], research: null, step: "tool", reply: null, tool };
+  const result = await companion(step, prompts)(jobFor(AGENT_PROMPT_V8, snapshot), context);
+  assert.deepEqual((result.output as { tool: unknown }).tool, tool);
+  assert.match(prompts.prompt!, /read_page_knowledge/);
+  assert.match(prompts.prompt!, /stale or removed/);
+  assert.equal(scriptBriefSpecFor(snapshot).promptVersion, AGENT_PROMPT_V8);
+  assert.doesNotMatch(scriptBriefSpecFor(snapshot, AGENT_PROMPT_V7).instructions, /read_page_knowledge/);
+  await assert.rejects(companion({ ...step, tool: { ...tool, route: "https://example.test/secret" } })(jobFor(AGENT_PROMPT_V8, snapshot), context), /Automatic replay stopped/);
 });

@@ -34,6 +34,7 @@ export interface KnowledgeTakeaway {
   evidence: KnowledgeScreenEvidence[];
   evidenceCount: number;
   independentlySupported: boolean;
+  codeVerification?: { state: "verified" | "stale" | "removed"; sha: string; date: string };
 }
 
 export const takeawaysPageSize = 30;
@@ -63,7 +64,10 @@ export async function listSubjectTakeaways(locationId: string, subjectId: string
     )
     SELECT i.id,i.topic_id AS "topicId",i.statement,i.kind,i.lens,i.authority,
       coalesce(entities.items,'[]') AS entities,coalesce(evidence.items,'[]') AS evidence,
-      evidence.total AS "evidenceCount",coalesce(evidence.supported,false) AS "independentlySupported"
+      evidence.total AS "evidenceCount",coalesce(evidence.supported,false) AS "independentlySupported",
+      (SELECT jsonb_build_object('state',c.state,'sha',c.commit_sha,'date',c.committed_at)
+        FROM studio.studio_knowledge_code_freshness c WHERE c.location_id=i.location_id AND c.insight_id=i.id
+        ORDER BY (c.state='verified') DESC,c.committed_at DESC LIMIT 1) AS "codeVerification"
     FROM page i
     LEFT JOIN LATERAL (
       SELECT jsonb_agg(jsonb_build_object('id',e.id,'name',e.name,'kind',e.kind,'role',link.role) ORDER BY lower(e.name),e.id,link.role) AS items
@@ -73,7 +77,11 @@ export async function listSubjectTakeaways(locationId: string, subjectId: string
     ) entities ON true
     LEFT JOIN LATERAL (
       WITH ranked AS (
-        SELECT e.id,e.source_id AS "sourceId",e.payload AS citation,e.authority,${sourcePresentation},
+        SELECT e.id,e.source_id AS "sourceId",
+          e.payload || CASE WHEN r.payload#>>'{importEvidence,sourceType}'='repository_docs' OR EXISTS (
+            SELECT 1 FROM studio.studio_knowledge_watches w WHERE w.location_id=e.location_id
+              AND w.source_type='repository_docs' AND w.id::text=r.payload#>>'{knowledgeWatch,id}'
+          ) THEN '{"unverified_by_code":true}'::jsonb ELSE '{}'::jsonb END AS citation,e.authority,${sourcePresentation},
           row_number() OVER (ORDER BY e.id) AS position
         FROM studio.studio_knowledge_evidence e
         JOIN studio.studio_knowledge_sources s ON s.location_id=e.location_id AND s.id=e.source_id

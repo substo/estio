@@ -1,3 +1,5 @@
+import { codeConversationEvidence } from "./knowledge-code-conversations";
+import { codeResult, readCodeTarget } from "./knowledge-code-policy";
 import { CONVERSATION_AGENT_LABELS, conversationPositions, conversationProgress, conversationResult, type ConversationTurn } from "./knowledge-conversations-policy";
 import { Prisma } from "@prisma/client";
 import { readProfileYoutubeConnection } from "../google/profile-youtube-credentials";
@@ -162,6 +164,38 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
           if (!text && device.result?.outcome !== "reached_end") partialError = "The Mac could not read comments for one or more videos.";
           if (text) await saveText({ key: id, title: `Top YouTube comments · ${id}`, url: YOUTUBE_VIDEO(id), text }, { videoId: id, commentIds: rows.map(row => row.data.id) });
         }
+      } else if (watch.source_type === "code_changes") {
+        const device = await companion(null, null);
+        if (!device) pending = true;
+        else {
+          const result = codeResult.parse(device.result);
+          const target = readCodeTarget(watch.target);
+          if (result.ref !== target.ref || !await call<boolean>("studio_record_knowledge_code_batch", { p_device_job: device.id })) {
+            throw unavailable("The tracked branch or source changed while it was being checked.");
+          }
+          for (const feature of result.features) {
+            const context = await codeConversationEvidence(db, job.location_id, watch.subject_id, target, feature.history);
+            const digest = context ? `${feature.digest.slice(0, 7500)}\n\n${context.text}` : feature.digest;
+            const key = `code:${feature.key}:${result.commit}`;
+            const record = await save({ key, title: feature.title, url: "", text: digest }, feature.fingerprint, {
+              platform: "other", format: "post", description: digest,
+              importEvidence: { method: "knowledge_watch", sourceType: "code_changes",
+                code: { key: feature.key, commit: result.commit, committedAt: result.committedAt, anchors: feature.files, conversationLinks: context?.links } },
+            });
+            await enqueueKnowledgeIntake({ locationId: job.location_id, recordId: record.id, subjectId: watch.subject_id, watchId: watch.id, authority: watch.authority },
+              { db, app: state.app, actorId: state.actor });
+          }
+          if (!state.quickTest) {
+            const positions = { ...(state.frontier?.[0] as Record<string, string> | undefined), ...result.positions };
+            for (const key of result.removed) delete positions[key];
+            const progress = result.progress && { ...result.progress, startedAt: result.progress.startedAt ?? new Date().toISOString() };
+            cursor = result.more ? "more" : result.commit;
+            frontier = [positions, progress ?? null, result.more ? state.frontier?.[2] ?? null : result.commit, result.more ? result.commit : null,
+              result.more ? state.frontier?.[4] ?? null : { sha: result.commit, date: result.committedAt },
+              result.more ? [...(state.frontier?.[3] === result.commit && Array.isArray(state.frontier?.[5]) ? state.frontier[5] : []),
+                ...Object.keys(result.positions)] : [], result.more ? result.changeOffset : 0];
+          }
+        }
       } else if (watch.source_type === "agent_conversations") {
         const device = await companion(null, null);
         if (!device) pending = true;
@@ -184,7 +218,7 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
               const header = `[${source} · ${conversation.slice(0, 8)} · ${turn.timestamp} · ${turn.role === "user" ? "User" : turn.role === "assistant" ? "Assistant final" : "Tool summary"}]`;
               const entry = `${header}\n${turn.text}`;
               const end = offset + [...entry].length;
-              const span = { timestamp: turn.timestamp, role: turn.role, start: offset, end };
+              const span = { timestamp: turn.timestamp, role: turn.role, start: offset, end, ...(turn.branch ? { branch: turn.branch } : {}) };
               offset = end + 2;
               return { entry, span };
             });
@@ -221,7 +255,7 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
           const target = readRepositoryTarget(watch.target);
           for (const file of result.repositoryFiles) {
             if (!repositoryWatchPathMatches(file.path, target.includeGlobs)) throw unavailable("The Mac returned a file outside the watch’s include globs.");
-            await saveText({ key: file.path, title: file.path, url: "", text: file.text }, { path: file.path, gitLog: result.history });
+            await saveText({ key: file.path, title: file.path, url: "", text: file.text }, { sourceType: "repository_docs", unverifiedByCode: true, path: file.path, gitLog: result.history });
           }
           cursor = result.cursor ?? "";
         }
@@ -244,7 +278,7 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
       }
       if (pending && job.attempts < job.max_attempts) throw new StudioJobError("knowledge_watch_wait", "Waiting for source collection.", true, 90);
       if (pending) partialError = "Collection did not finish in time. The next check will retry.";
-      const fingerprint = watchFingerprint(JSON.stringify(Object.entries(known).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)));
+      const fingerprint = watchFingerprint(JSON.stringify(watch.source_type === "code_changes" ? frontier ?? state.frontier ?? [] : Object.entries(known).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)));
       return await finish(fingerprint, partialError, cursor, frontier) as Record<string, unknown>;
     } catch (error) {
       if (context.signal.aborted || error instanceof StudioJobError && error.retryable) throw error;
