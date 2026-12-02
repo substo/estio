@@ -1,5 +1,5 @@
 import { codeConversationEvidence } from "./knowledge-code-conversations";
-import { queueStaleAutomaticFeatureCards } from "./knowledge-feature-cards";
+import { queueStaleAutomaticFeatureCards } from "./knowledge-feature-card-queue";
 import { codeResult, readCodeTarget } from "./knowledge-code-policy";
 import { CONVERSATION_AGENT_LABELS, conversationPositions, conversationProgress, conversationResult, type ConversationTurn } from "./knowledge-conversations-policy";
 import { Prisma } from "@prisma/client";

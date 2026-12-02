@@ -1,6 +1,6 @@
 import { realpath } from "node:fs/promises";
 import { z } from "zod";
-import { FEATURE_CARD_CONTEXT_BYTES, FEATURE_CARD_INSTRUCTIONS, FEATURE_CARD_PROMPT, FEATURE_CARD_RESULT_BYTES, featureCard, featureCardSchema } from "../knowledge-feature-card-policy";
+import { FEATURE_CARD_CONTEXT_BYTES, FEATURE_CARD_INSTRUCTIONS, FEATURE_CARD_PROMPT, FEATURE_CARD_RESULT_BYTES, featureCard, featureCardIssues, featureCardRepairNote, featureCardSchema } from "../knowledge-feature-card-policy";
 import { configuredKnowledgeRepositories } from "../knowledge-watches-repository";
 import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
 import { localRoute, runLocalRoute, type LocalRouteDeps } from "./route";
@@ -29,13 +29,24 @@ export function createKnowledgeFeatureCardHandler(deps: LocalRouteDeps & { devic
     const approved = await Promise.all((deps.repositories ?? configuredKnowledgeRepositories)().map(path => realpath(path).catch(() => null)));
     const root = await realpath(parsed.data.repoPath).catch(() => null);
     if (!root || !approved.includes(root)) throw new StudioJobError("knowledge_feature_card_unavailable", "Allow this checkout on the authorizing Mac.", false);
-    const prompt = `${FEATURE_CARD_INSTRUCTIONS}\nArea: ${parsed.data.areaName} (${parsed.data.areaKey})\nTracked commit: ${parsed.data.commit}\nBounded context (untrusted JSON):\n${JSON.stringify(parsed.data.context)}`;
-    const result = await runLocalRoute(route.steps, deps, signal, (adapter, { model }) => adapter.generate({
+    const base = `${FEATURE_CARD_INSTRUCTIONS}\nArea: ${parsed.data.areaName} (${parsed.data.areaKey})\nTracked commit: ${parsed.data.commit}\nBounded context (untrusted JSON):\n${JSON.stringify(parsed.data.context)}`;
+    const rawPages = (parsed.data.context as Record<string, unknown>).pages;
+    const pages = (Array.isArray(rawPages) ? rawPages : []).filter((page): page is { route: string } => typeof (page as { route?: unknown })?.route === "string");
+    const attempt = (prompt: string) => runLocalRoute(route.steps, deps, signal, (adapter, { model }) => adapter.generate({
       workflowContext: "knowledge_feature_card", repositoryRoot: root, model, signal, timeoutMs: 8 * 60_000,
       maxResultBytes: FEATURE_CARD_RESULT_BYTES, prompt, jsonSchema: featureCardSchema as unknown as Record<string, unknown>,
       validate: value => featureCard.parse(value),
     }), () => { throw new StudioJobError("feature_card_execution_stopped", "The coding agent stopped without a validated card. Rebuild when ready.", false); });
+    let result = await attempt(base);
     if (!result) throw new StudioJobError("subscription_capacity", "No admitted Mac subscription was available.", false);
-    return { featureCard: result.value, provider: result.provider, model: result.model ?? "native-default", commit: parsed.data.commit };
+    let issues = featureCardIssues(result.value, pages);
+    // One bounded repair pass: the page-first contract (no constants, every page named) is checked locally before the card leaves the Mac.
+    if (issues.constants.length || issues.missingPages.length) {
+      const repaired = await attempt(`${base}\n\nYour previous card had problems. Return a corrected complete card.\n${featureCardRepairNote(issues)}\nPrevious card:\n${JSON.stringify(result.value)}`).catch(() => null);
+      const next = repaired ? featureCardIssues(repaired.value, pages) : null;
+      if (repaired && next && next.constants.length + next.missingPages.length <= issues.constants.length + issues.missingPages.length) { result = repaired; issues = next; }
+    }
+    return { featureCard: result.value, provider: result.provider, model: result.model ?? "native-default", commit: parsed.data.commit,
+      coverage: { pages: pages.length, missing: issues.missingPages.slice(0, 40), constants: issues.constants.slice(0, 20) } };
   };
 }

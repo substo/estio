@@ -15,6 +15,8 @@ import { conversationFilePath } from "./knowledge-conversation-redaction";
 import { ExchangeBuilder, MAX_BATCH_BYTES, MAX_BATCH_TURNS, MAX_RECORD_TURNS, RECORD_BUDGET_BYTES, TURN_OVERHEAD_BYTES, type Exchange, type RawTurn } from "./knowledge-conversation-exchanges";
 import { redactConversation } from "./knowledge-conversation-redaction";
 import { ExchangeShaper } from "./knowledge-conversation-shaping";
+import { threadBranchFiles } from "./knowledge-conversation-branches";
+import { createCodeGit } from "./knowledge-code";
 
 const run = promisify(execFile);
 const digest = (value: string) => createHash("sha256").update(value).digest("hex").slice(0, 32);
@@ -206,10 +208,10 @@ async function t3OwnedSessions(home: string, repoPath: string, since: string, ma
     const belonging = new Set((await t3Threads(path, since, signal)).filter(thread => t3Belongs(thread, matches, repoPath, home)).map(thread => thread.id));
     const rows = await t3Query(path, `SELECT p.thread_id AS id,json_extract(p.payload_json,'$.nativeThreadRef.nativeId') AS native
       FROM orchestration_v2_projection_provider_threads p JOIN orchestration_v2_projection_threads t USING(thread_id) WHERE t.deleted_at IS NULL`, signal);
-    const owned = new Set<string>();
+    const owned = new Map<string, string>();
     for (const row of rows) {
       const id = typeof row.native === "string" ? row.native.match(/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/i)?.[0].toLowerCase() : null;
-      if (id && belonging.has(String(row.id))) owned.add(id);
+      if (id && belonging.has(String(row.id))) owned.set(id, String(row.id));
     }
     return owned;
   } catch { signal?.throwIfAborted(); return null; }
@@ -254,9 +256,10 @@ async function t3Rows(path: string, thread: T3Thread, since: string, cursor: str
 
 /** The Mac stops reading a conversation at the end of an exchange. An unanswered owner message waits for its answer. */
 async function t3Exchanges(path: string, thread: T3Thread, id: string, since: string, saved: string | null, signal: AbortSignal | undefined,
-  place: (exchange: Exchange<string>) => boolean) {
+  place: (exchange: Exchange<string>) => boolean, touched: string[] = []) {
   const builder = new ExchangeBuilder<string>("t3_code", id, since);
   let cursor = saved ?? `${since}|`;
+  let starting = true;
   for (;;) {
     const rows = await t3Rows(path, thread, since, cursor, 60, signal);
     if (!rows) return "unavailable" as const;
@@ -264,6 +267,9 @@ async function t3Exchanges(path: string, thread: T3Thread, id: string, since: st
       const closed = builder.push(turn, cursor, position);
       cursor = position;
       if (closed && !place(closed)) return "full" as const;
+      // Every exchange of a branch's thread carries the files the branch changed, so it can be linked to product areas without a model.
+      if ((closed || starting) && touched.length) builder.push({ timestamp: turn.timestamp, role: "tool", text: `Touched files: ${touched.join(",")}` }, cursor, cursor);
+      starting = false;
     }
     if (rows.length < 60) break;
   }
@@ -271,20 +277,42 @@ async function t3Exchanges(path: string, thread: T3Thread, id: string, since: st
   return rest && !place(rest) ? "full" as const : "done" as const;
 }
 
+/** Edits recorded by the Claude Code or Codex session that T3 Code owns, carried onto the T3 thread before the duplicate session is skipped. */
+async function carriedSessionEdits(home: string, repoPath: string, roots: string[], since: string, matches: (cwd: unknown) => boolean, signal?: AbortSignal) {
+  const result = new Map<string, Set<string>>();
+  const owned = await t3OwnedSessions(home, repoPath, since, matches, signal);
+  if (!owned?.size) return result;
+  const files = await projectSessionFiles({ repoPath, agents: ["claude_code", "codex", "t3_code"], since }, home, roots, matches, signal, true);
+  for (const { path, agent, duplicate } of files.values()) {
+    const thread = duplicate ? owned.get(sessionId(path) ?? "") : null;
+    if (!thread) continue;
+    const turns = await readFileTurns(path, agent, matches, since, signal);
+    for (const turn of turns ?? []) if (turn.role === "tool") {
+      const set = result.get(thread) ?? new Set<string>();
+      for (const match of turn.text.matchAll(/^Requested file edit: (.+)$/gm)) set.add(match[1]);
+      result.set(thread, set);
+    }
+  }
+  return result;
+}
+
 async function collectT3(home: string, repoPath: string, since: string, matches: (cwd: unknown) => boolean,
   positions: ConversationBatch["positions"], batch: ConversationBatch, place: (agent: ConversationAgent, id: string, exchange: Exchange<string | number>) => boolean,
-  signal?: AbortSignal) {
+  signal?: AbortSignal, roots: string[] = []) {
   const path = join(home, T3_DB);
   try {
     if (await realpath(path) !== path) throw new Error("Unrecognized T3 database path");
     const threads = await t3Threads(path, since, signal);
     batch.t3 = "readable";
+    const git = createCodeGit(repoPath, signal);
+    const carried = await carriedSessionEdits(home, repoPath, roots, since, matches, signal).catch(() => new Map<string, Set<string>>());
     for (const thread of threads) {
       signal?.throwIfAborted();
       if (!t3Belongs(thread, matches, repoPath, home)) continue;
       const id = digest(`t3:${thread.id}`);
       const saved = typeof positions[id] === "string" ? positions[id] : null;
-      const outcome = await t3Exchanges(path, thread, id, since, saved, signal, exchange => place("t3_code", id, exchange));
+      const touched = [...new Set([...carried.get(thread.id) ?? [], ...await threadBranchFiles(git, thread.branch).catch(() => [])])].slice(0, 60);
+      const outcome = await t3Exchanges(path, thread, id, since, saved, signal, exchange => place("t3_code", id, exchange), touched);
       if (outcome === "unavailable") { batch.t3 = "unavailable"; return; }
       if (outcome === "full") return;
     }
@@ -510,7 +538,7 @@ export async function collectKnowledgeConversations(input: {
       if (full || batch.more) break;
     } finally { await file.close(); }
   }
-  if (input.agents.includes("t3_code") && !batch.more) await collectT3(home, input.repoPath, since, matches, positions, batch, place, signal);
+  if (input.agents.includes("t3_code") && !batch.more) await collectT3(home, input.repoPath, since, matches, positions, batch, place, signal, roots);
   else if (input.agents.includes("t3_code")) batch.t3 = await knowledgeT3ConversationCapability(home);
   // Progress counts turns read, oldest first. The total is counted once when the backfill starts and refined if reading passes it.
   if (!input.progress?.complete && (input.progress || countedTotal)) {

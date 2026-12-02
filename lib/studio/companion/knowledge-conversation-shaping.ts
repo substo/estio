@@ -39,8 +39,11 @@ const commonDirectory = (paths: string[]) => {
 export class ToolRollup {
   private files = new Set<string>();
   private commits: string[] = [];
+  private touched = new Set<string>();
   add(text: string) {
     for (const line of text.split("\n")) {
+      const branch = line.match(/^Touched files: (.+)$/);
+      if (branch) { for (const path of branch[1].split(",")) if (path) this.touched.add(path); continue; }
       const file = line.match(/^Requested file edit: (.+)$/);
       const commit = line.match(/^Requested commit: (.+)$/);
       if (file) this.files.add(file[1]);
@@ -54,7 +57,8 @@ export class ToolRollup {
     const edited = files.length === 0 ? "" : files.length === 1 ? `Edited ${files[0]}`
       : `Edited ${files.length} files${dir ? ` under ${dir}/` : ""}`;
     const commit = this.commits.length ? `commit: ${this.commits.slice(-2).join(" | ")}` : "";
-    return [edited, commit].filter(Boolean).join("; ");
+    const touched = this.touched.size ? `Touched files: ${[...this.touched].join(",")}` : "";
+    return [edited, commit, touched].filter(Boolean).join("; ");
   }
 }
 

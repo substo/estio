@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AI_ROUTED_OPERATIONS } from "../../ai/workflow-capabilities";
-import { FEATURE_CARD_PROMPT, featureCard } from "../knowledge-feature-card-policy";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { threadBranchFiles } from "./knowledge-conversation-branches";
+import { FEATURE_CARD_PROMPT, areaLinkPaths, featureCard, featureCardIssues, selectLinkedExchanges, toolSummaryTouchesPaths } from "../knowledge-feature-card-policy";
 import { codeFeatureArea } from "../knowledge-code-policy";
 import { createKnowledgeFeatureCardHandler } from "./knowledge-feature-card";
 import { createLocalTextAdapter } from "./providers";
@@ -14,10 +19,57 @@ const card = { headline: { text: "A grounded area", citations: [{ type: "code", 
   decisions: [{ text: "Keep it local.", citations: [{ type: "conversation", recordId, timestamp: "2026-12-02T10:00:00.000Z", role: "user" }] }],
   ownerQuotes: [{ quote: "Keep it local.", citations: [{ type: "conversation", recordId, timestamp: "2026-12-02T10:00:00.000Z", role: "user" }] }], history: [], openItems: [] } as const;
 
-test("feature areas group Knowledge routes and shared prefixes deterministically", () => {
-  assert.deepEqual(codeFeatureArea({ route: "/api/studio/knowledge/context", files: [{ path: "app/api/studio/knowledge/context/route.ts" }] }), { key: "studio/knowledge", name: "Knowledge Base" });
-  assert.deepEqual(codeFeatureArea({ route: "/studio/content", files: [] }), { key: "studio/content", name: "Studio · Content" });
-  assert.deepEqual(codeFeatureArea({ route: "/api/other", files: [{ path: "lib/studio/knowledge-card.ts" }] }), { key: "studio/knowledge", name: "Knowledge Base" });
+test("Knowledge Base splits by route segment into a parent and sub-areas", () => {
+  const area = (route: string) => codeFeatureArea({ route, files: [] }).key;
+  assert.equal(area("/studio/knowledge"), "studio/knowledge");
+  assert.equal(area("/api/studio/knowledge/context"), "studio/knowledge");
+  assert.equal(area("/studio/knowledge/subjects/[subjectId]"), "studio/knowledge/subjects");
+  assert.equal(area("/studio/knowledge/subjects/[subjectId]/sources"), "studio/knowledge/sources");
+  assert.equal(area("/studio/knowledge/updates"), "studio/knowledge/updates");
+  assert.equal(area("/studio/knowledge/extractions/[reviewId]"), "studio/knowledge/library");
+  assert.equal(area("/studio/records/[recordId]/extract"), "studio/knowledge/library");
+  assert.deepEqual(codeFeatureArea({ route: "/studio/content", files: [{ path: "lib/studio/knowledge-card.ts" }] }), { key: "studio/content", name: "Studio · Content" });
+});
+
+test("chats link to areas through touched files, edited paths and directories, never shared roots", () => {
+  const paths = new Set(["app/(main)/studio/(tenant)/knowledge/updates/page.tsx", "lib/studio/knowledge-base.ts"]);
+  assert.equal(toolSummaryTouchesPaths("Touched files: README.md,lib/studio/knowledge-base.ts", paths), true);
+  assert.equal(toolSummaryTouchesPaths("Edited lib/studio/knowledge-base.ts; Touched files: a.ts", paths), true);
+  assert.equal(toolSummaryTouchesPaths("Edited 3 files under lib/studio/", paths), false);
+  assert.equal(toolSummaryTouchesPaths("Edited 3 files under app/(main)/studio/(tenant)/knowledge/", paths), true);
+  assert.deepEqual([...areaLinkPaths("studio/knowledge/updates", ["lib/studio/knowledge-base.ts", "lib/db.ts", "app/x/knowledge/page.tsx"])].sort(), ["app/x/knowledge/page.tsx", "lib/studio/knowledge-base.ts"]);
+});
+
+test("linked exchanges keep whole owner-heavy threads first and drop exchanges without an owner message", () => {
+  const m = (recordId: string, role: string, text: string) => ({ recordId, role, text });
+  const list = [{ messages: [m("a", "user", "x".repeat(300)), m("a", "assistant", "ok")] }, { messages: [m("b", "assistant", "brief")] },
+    { messages: [m("c", "user", "one"), m("c", "assistant", "r")] }, { messages: [m("c", "user", "two"), m("c", "assistant", "r")] }];
+  const kept = selectLinkedExchanges(list, 400);
+  assert.deepEqual(kept.map(item => item.messages[0].recordId), ["c", "c"]);
+  assert.equal(selectLinkedExchanges(list, 10_000).length, 3);
+});
+
+test("page-first checks reject constants and unmentioned pages", () => {
+  const withText = (text: string) => ({ ...card, howItWorks: [{ ...card.howItWorks[0], text }] }) as unknown as Parameters<typeof featureCardIssues>[0];
+  const pages = [{ route: "/studio/knowledge/updates" }, { route: "/studio/knowledge" }];
+  assert.deepEqual(featureCardIssues(withText("On the Updates page (/studio/knowledge/updates) you review. Minor pages: /studio/knowledge"), pages), { constants: [], missingPages: [] });
+  const bad = featureCardIssues(withText("Takeaways are listed 50 per page in batches of 20."), pages);
+  assert.equal(bad.constants.length, 1); assert.equal(bad.missingPages.length, 2);
+});
+
+test("a branch's files come from Git alone, including after it was merged", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "branch-files-"));
+  const run = (...args: string[]) => execFileSync("git", ["-C", dir, "-c", "user.email=t@example.com", "-c", "user.name=t", ...args], { encoding: "utf8" });
+  try {
+    run("init", "-q", "-b", "main"); await writeFile(join(dir, "a.txt"), "a"); run("add", "."); run("commit", "-qm", "base");
+    run("checkout", "-qb", "feature/kb-demo"); await mkdir(join(dir, "lib"), { recursive: true }); await writeFile(join(dir, "lib/knowledge-x.ts"), "x"); run("add", "."); run("commit", "-qm", "work");
+    const git = (args: string[]) => Promise.resolve(run(...args));
+    assert.deepEqual(await threadBranchFiles(git, "feature/kb-demo", ["main"]), ["lib/knowledge-x.ts"]);
+    run("checkout", "-q", "main"); run("merge", "-q", "--no-ff", "-m", "Merge feature/kb-demo", "feature/kb-demo");
+    assert.deepEqual(await threadBranchFiles(git, "feature/kb-demo", ["main"]), ["lib/knowledge-x.ts"]);
+    assert.deepEqual(await threadBranchFiles(git, "main", ["main"]), []);
+    assert.deepEqual(await threadBranchFiles(git, "feature/none", ["main"]), []);
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
 test("feature-card schema requires citations and owner quotes from user messages", () => {

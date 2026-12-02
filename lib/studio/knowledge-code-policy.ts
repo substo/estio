@@ -80,13 +80,21 @@ export interface CodeAreaInput {
 const titlePart = (value: string) => value === "knowledge" ? "Knowledge Base" : value
   .split(/[-_]/).filter(Boolean).map(part => part[0]?.toUpperCase() + part.slice(1)).join(" ");
 
-/** Deterministic product-area backbone. Route ownership is primary; shared Knowledge prefixes pull APIs and support pages together. */
+const KNOWLEDGE_SUBAREAS: Array<[RegExp, { key: string; name: string }]> = [
+  [/\/sources(?:\/|$)/, { key: "studio/knowledge/sources", name: "Knowledge Base › Sources" }],
+  [/\/updates(?:\/|$)/, { key: "studio/knowledge/updates", name: "Knowledge Base › Updates" }],
+  [/\/extractions(?:\/|$)|^\/studio\/records\/[^/]+\/extract(?:\/|$)/, { key: "studio/knowledge/library", name: "Knowledge Base › Library knowledge" }],
+  [/\/subjects(?:\/|$)/, { key: "studio/knowledge/subjects", name: "Knowledge Base › Subjects" }],
+];
+
+/**
+ * Deterministic product-area backbone. Route ownership is primary. Knowledge Base is a large area, so it is split by route segment into
+ * Subjects, Sources, Updates and Library knowledge; the parent keeps the remaining Knowledge pages and gets a short overview card.
+ */
 export function codeFeatureArea(feature: CodeAreaInput): { key: string; name: string } {
-  const paths = feature.files.map(file => file.path);
-  if (/(?:^|\/)studio\/knowledge(?:\/|$)/.test(feature.route)
-    || paths.some(path => /^lib\/studio\/knowledge(?:-|\/)|^app\/.*\/studio\/.*\/knowledge\//.test(path))
-    || feature.tables?.some(table => table.startsWith("studio_knowledge_"))
-    || feature.jobs?.some(job => job.startsWith("studio.knowledge_"))) return { key: "studio/knowledge", name: "Knowledge Base" };
+  const knowledgeRoute = /^\/(?:api\/)?studio\/knowledge(?:\/|$)/.test(feature.route) || /^\/studio\/records\/[^/]+\/extract(?:\/|$)/.test(feature.route)
+    || /^\/studio\/knowledge\//.test(feature.route);
+  if (knowledgeRoute) return KNOWLEDGE_SUBAREAS.find(([pattern]) => pattern.test(feature.route))?.[1] ?? { key: "studio/knowledge", name: "Knowledge Base" };
   const parts = feature.route.split("/").filter(Boolean);
   if (parts[0] === "api") parts.shift();
   const top = parts[0] ?? "home";
