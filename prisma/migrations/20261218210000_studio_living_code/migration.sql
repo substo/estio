@@ -666,13 +666,14 @@ $$;
 REVOKE ALL ON FUNCTION studio.studio_knowledge_code_current(text,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION studio.studio_knowledge_code_current(text,uuid) TO service_role;
 
+-- Supabase denies the migration role SET pg_trgm.similarity_threshold here, so compare similarity explicitly.
 DO $migration$
 DECLARE ext text;
 BEGIN
  SELECT n.nspname INTO STRICT ext FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace WHERE e.extname='pg_trgm';
  EXECUTE format($definition$
  CREATE OR REPLACE FUNCTION studio.studio_search_knowledge(p_location text,p_query text,p_subject uuid,p_lens text)
- RETURNS jsonb LANGUAGE sql STABLE SET search_path='' SET pg_trgm.similarity_threshold='0.25' AS $fn$
+ RETURNS jsonb LANGUAGE sql STABLE SET search_path='' AS $fn$
  WITH query AS (SELECT plainto_tsquery('pg_catalog.english',left(p_query,120)) AS q, left(p_query,120) AS phrase),
  matches AS MATERIALIZED (
    SELECT i.*, ts_rank(i.statement_search,q,32)+%1$I.similarity(i.statement,phrase) AS rank
@@ -680,7 +681,7 @@ BEGIN
    WHERE i.location_id=p_location AND i.status='approved' AND i.superseded_by IS NULL
      AND studio.studio_knowledge_code_current(p_location,i.id)
      AND (p_subject IS NULL OR i.subject_id=p_subject) AND (p_lens IS NULL OR i.lens=p_lens)
-     AND (i.statement_search @@ q OR i.statement OPERATOR(%1$I.%%) phrase)
+     AND (i.statement_search @@ q OR %1$I.similarity(i.statement,phrase)>=0.25)
    ORDER BY rank DESC,i.id LIMIT 40
  ), layers AS (
    SELECT t.id,coalesce(t.subject_id,t.id) AS subject, left(t.payload->>'name',120) AS name,
@@ -692,7 +693,7 @@ BEGIN
        SELECT 1 FROM studio.studio_knowledge_topics root WHERE root.location_id=p_location AND root.id=p_subject AND root.payload ? 'subject')))
      AND NOT EXISTS (SELECT 1 FROM unnest(b.cited_insight_ids) cid WHERE NOT studio.studio_knowledge_code_current(p_location,cid))
      AND (b.headline<>'' OR b.summary<>'')
-     AND (t.id=p_subject OR to_tsvector('pg_catalog.english',t.payload->>'name') @@ q OR (t.payload->>'name') OPERATOR(%1$I.%%) phrase
+     AND (t.id=p_subject OR to_tsvector('pg_catalog.english',t.payload->>'name') @@ q OR %1$I.similarity(t.payload->>'name',phrase)>=0.25
        OR EXISTS (SELECT 1 FROM matches m WHERE m.topic_id=t.id OR m.subject_id=t.id))
    ORDER BY rank DESC,t.id LIMIT 2
  ), cited AS (
