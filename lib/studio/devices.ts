@@ -79,6 +79,7 @@ export async function getStudioDevices(locationId: string) {
       latest.push({ ...command, display: safeDisplay(command.display) });
     const capabilities = safeDeviceCapabilities(row.report);
     delete capabilities.knowledgeConversationCheckouts;
+    delete capabilities.knowledgeProjectCandidates;
     return {
       id: row.id, name: row.name, platform: row.platform ?? (typeof capabilities.platform === "string" ? capabilities.platform : null),
       created_at: row.created_at, revoked_at: row.revoked_at, last_seen_at: row.seen_at, release: row.release, started_at: row.started_at,

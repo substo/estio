@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { basename, isAbsolute, join, normalize, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { conversationPositions, conversationResult, type ConversationAgent, type ConversationBatch, type ConversationTurn } from "../knowledge-conversations-policy";
+import { conversationPositions, conversationProgress, conversationResult, conversationSince, QUICK_TEST_TURNS, type ConversationAgent, type ConversationBatch, type ConversationProgress, type ConversationTurn } from "../knowledge-conversations-policy";
 import { configuredKnowledgeRepositories } from "../knowledge-watches-repository";
 import { readConversationTarget } from "../knowledge-watches-policy";
 import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
@@ -17,6 +17,8 @@ const digest = (value: string) => createHash("sha256").update(value).digest("hex
 const MAX_LINE = 512 * 1024;
 const MAX_TURN_BYTES = 13_000;
 const MAX_SCAN_BYTES = 48 * 1024 * 1024;
+const MAX_COUNT_BYTES = 256 * 1024 * 1024;
+const MAX_COUNT_MS = 10_000;
 const sessionFile = /^(?:rollout-[\dT:-]+-)?[a-f0-9-]{36}\.jsonl$/i;
 const iso = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null;
 
@@ -201,8 +203,47 @@ async function collectT3(home: string, since: string, matches: (cwd: unknown) =>
   }
 }
 
+/** Turns of one transcript file in order, or null when it is not a readable transcript for this project. */
+async function readFileTurns(path: string, agent: "claude_code" | "codex", matches: (cwd: unknown) => boolean, since: string, signal?: AbortSignal) {
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => null);
+  if (!file) return null;
+  try {
+    const info = await file.stat();
+    if (agent === "codex") {
+      const first = await lines(file, 0, Math.min(info.size, MAX_LINE)).next();
+      const header = parse(first.value?.line ?? null);
+      if (header.type !== "session_meta" || !matches(object(header.payload).cwd)) return null;
+    }
+    const turns: RawTurn[] = [];
+    for await (const { line } of lines(file, 0, Math.min(info.size, MAX_SCAN_BYTES))) {
+      signal?.throwIfAborted();
+      const turn = readTurn(agent, parse(line), matches);
+      if (turn && turn.timestamp >= since) turns.push(turn);
+    }
+    return turns;
+  } finally { await file.close(); }
+}
+
+/** Count readable turns once at backfill start. Bounded in bytes and time, so a very large history reports an estimate. */
+async function countTurns(files: Array<{ path: string; agent: "claude_code" | "codex" }>, matches: (cwd: unknown) => boolean, since: string, signal?: AbortSignal) {
+  const until = Date.now() + MAX_COUNT_MS;
+  let total = 0, scanned = 0, estimated = false;
+  for (const { path, agent } of files) {
+    signal?.throwIfAborted();
+    const size = (await stat(path).catch(() => null))?.size ?? 0;
+    if (scanned + size > MAX_COUNT_BYTES || Date.now() > until) { estimated = true; break; }
+    scanned += size;
+    total += (await readFileTurns(path, agent, matches, since, signal))?.filter(turn => turn.text).length ?? 0;
+  }
+  return { total, estimated };
+}
+
 export async function collectKnowledgeConversations(input: {
   repoPath: string; agents: ConversationAgent[]; since: string; positions?: ConversationBatch["positions"];
+  /** Read the newest conversation's last turns only. Positions are neither used nor returned. */
+  quickTest?: boolean;
+  /** Cumulative backfill progress from earlier runs. Absent when the backfill starts. */
+  progress?: ConversationProgress | null;
 }, options: { home?: string; signal?: AbortSignal } = {}): Promise<ConversationBatch> {
   const home = await realpath(options.home ?? homedir());
   const { signal } = options;
@@ -216,12 +257,14 @@ export async function collectKnowledgeConversations(input: {
   const batch: ConversationBatch = { turns: [], positions: {}, more: false, redactions: 0 };
   let bytes = 0;
   let scanned = 0;
+  let consumed = 0;
   const accept = (agent: ConversationAgent, id: string, turn: RawTurn) => {
     if (turn.timestamp < since || !turn.text) return true;
     const clean = redactConversation(turn.text);
     const text = [...clean.text].slice(0, 2000).join("").slice(0, 4000);
     if (!text || !text.replaceAll("[redacted]", "").trim()) {
       batch.redactions += clean.redactions;
+      consumed++;
       return true;
     }
     const entry = { ...turn, text, agent, conversation: id };
@@ -230,6 +273,7 @@ export async function collectKnowledgeConversations(input: {
     batch.redactions += clean.redactions;
     batch.turns.push(entry);
     bytes += size;
+    consumed++;
     return true;
   };
 
@@ -257,6 +301,25 @@ export async function collectKnowledgeConversations(input: {
     }
     await add(await sessionFiles(join(home, ".codex/archived_sessions")), "codex");
   }
+
+  if (input.quickTest) {
+    for (const { path, agent } of [...files.values()].sort((a, b) => b.updated - a.updated || a.path.localeCompare(b.path))) {
+      signal?.throwIfAborted();
+      const turns = await readFileTurns(path, agent, matches, since, signal);
+      if (!turns) continue;
+      const recent = turns.filter(turn => turn.text).slice(-QUICK_TEST_TURNS);
+      if (!recent.length) continue;
+      const id = digest(`${agent}:${basename(path)}:quick`);
+      // Newest first, so the byte cap drops the oldest turns of the conversation, not the latest.
+      for (const turn of recent.reverse()) if (!accept(agent, id, turn)) break;
+      batch.turns.reverse();
+      batch.more = false;
+      break;
+    }
+    return conversationResult.parse({ ...batch, positions: {}, more: false });
+  }
+  const startProgress = !input.progress?.complete && !Object.keys(positions).length && !input.progress;
+  const countedTotal = startProgress ? await countTurns([...files.values()], matches, since, signal) : null;
 
   for (const { path, agent } of [...files.values()].sort((a, b) => a.updated - b.updated || a.path.localeCompare(b.path))) {
     signal?.throwIfAborted();
@@ -287,6 +350,13 @@ export async function collectKnowledgeConversations(input: {
   }
   if (input.agents.includes("t3_code") && !batch.more) await collectT3(home, since, matches, positions, batch, accept, signal);
   else if (input.agents.includes("t3_code")) batch.t3 = await knowledgeT3ConversationCapability(home);
+  // Progress counts turns read, oldest first. The total is counted once when the backfill starts and refined if reading passes it.
+  if (!input.progress?.complete && (input.progress || countedTotal)) {
+    const previous = input.progress ?? { read: 0, total: countedTotal!.total, estimated: countedTotal!.estimated };
+    const read = previous.read + consumed;
+    batch.progress = conversationProgress.parse({ read, total: Math.max(previous.total, read), ...(previous.estimated || input.agents.includes("t3_code") ? { estimated: true } : {}),
+      ...(batch.more ? {} : { complete: true }) });
+  }
   return conversationResult.parse(batch);
 }
 
@@ -300,6 +370,8 @@ export function createKnowledgeConversationsHandler(deps: { enabled: () => boole
     if (!root || !approved.includes(root)) throw unavailable();
     const since = iso(job.payload.since);
     if (!since) throw unavailable();
-    return collectKnowledgeConversations({ ...target, repoPath: root, since, positions: conversationPositions.parse(job.payload.positions ?? {}) }, { signal });
+    const progress = conversationProgress.safeParse(job.payload.progress);
+    return collectKnowledgeConversations({ ...target, repoPath: root, since, positions: conversationPositions.parse(job.payload.positions ?? {}),
+      quickTest: job.payload.quickTest === true, progress: progress.success ? progress.data : null }, { signal });
   };
 }

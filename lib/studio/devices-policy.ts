@@ -185,6 +185,14 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
   if (Array.isArray(v.knowledgeConversationCheckouts)) result.knowledgeConversationCheckouts = v.knowledgeConversationCheckouts
     .filter((path): path is string => typeof path === "string" && path.startsWith("/") && path.length <= 1024 &&
       !/[\x00-\x1f\x7f]/.test(path) && !path.split("/").includes("..")).slice(0, 20);
+  if (v.knowledgeRepositoryManageVersion === 1) result.knowledgeRepositoryManageVersion = 1;
+  if (v.knowledgeConversationBackfillVersion === 1) result.knowledgeConversationBackfillVersion = 1;
+  if (Array.isArray(v.knowledgeProjectCandidates)) result.knowledgeProjectCandidates = v.knowledgeProjectCandidates.flatMap(item => {
+    const c = item && typeof item === "object" ? item as Record<string, unknown> : {};
+    return typeof c.path === "string" && c.path.startsWith("/") && c.path.length <= CONFIG_REPOSITORY_PATH_MAX && !/[\x00-\x1f\x7f]/.test(c.path) && !c.path.split("/").includes("..")
+      && typeof c.name === "string" && /^[^\x00-\x1f\x7f/]{1,100}$/.test(c.name) && typeof c.lastActiveAt === "string" && Number.isFinite(Date.parse(c.lastActiveAt))
+      ? [{ path: c.path, name: c.name, lastActiveAt: new Date(c.lastActiveAt).toISOString() }] : [];
+  }).slice(0, 30);
   if (v.knowledgeRepositoryVersion === 1) result.knowledgeRepositoryVersion = 1;
   if (typeof v.knowledgeRepositoryReady === "boolean") result.knowledgeRepositoryReady = v.knowledgeRepositoryReady;
   if (typeof v.sourceDetailsReady === "boolean") result.sourceDetailsReady = v.sourceDetailsReady;
@@ -236,7 +244,7 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
     result[provider] = out;
   }
   // Keep within the stored report bound by trimming the longest optional lists first.
-  const lists = [result.localModels, (result.codex as { models?: unknown[] } | undefined)?.models, (result.claude as { models?: unknown[] } | undefined)?.models]
+  const lists = [result.knowledgeProjectCandidates, result.localModels, (result.codex as { models?: unknown[] } | undefined)?.models, (result.claude as { models?: unknown[] } | undefined)?.models]
     .filter((list): list is unknown[] => Array.isArray(list));
   while (JSON.stringify(result).length > REPORT_LIMIT) {
     const longest = lists.reduce((a, b) => (b.length > a.length ? b : a), [] as unknown[]);
@@ -466,6 +474,8 @@ export interface StudioDeviceConfig {
   textProvider: "codex" | "claude" | null; textModel: string | null;
   /** Catalog ids (lib/studio/local-models.ts) this Mac should have installed. Absent until the owner first chooses. */
   models?: string[];
+  /** Absolute checkout roots allowed for Knowledge repository and coding-conversation sources. Absent until the owner first allows one. */
+  knowledgeRepositories?: string[];
   resources: {
     modelBudgetGb: number; minFreeDiskGb: number; allowOnBattery: boolean; maxConcurrentJobs: 1; launchAtLogin: boolean;
     workingHours: null | { start: string; end: string; timeZone: string };
@@ -499,12 +509,24 @@ function numberIn(value: unknown, min: number, max: number): number {
   return value as number;
 }
 /** Throws StudioCommandError on any unknown key or out-of-range value; returns a normalized copy. */
+/** At most 20 absolute paths of 120 characters, so the saved setup stays inside its 4 KB bound. */
+export const CONFIG_REPOSITORY_PATH_MAX = 120;
+function readConfigRepositories(value: unknown): string[] {
+  valid(Array.isArray(value) && value.length <= 20);
+  const out: string[] = [];
+  for (const item of value as unknown[]) {
+    valid(typeof item === "string" && item.startsWith("/") && item.length <= CONFIG_REPOSITORY_PATH_MAX && !/[\x00-\x1f\x7f]/.test(item) && !item.split("/").includes(".."));
+    if (!out.includes(item)) out.push(item);
+  }
+  return out;
+}
 export function readDeviceConfig(value: unknown): StudioDeviceConfig {
   const v = object(value);
-  valid(Object.keys(v).every(key => ["features", "languages", "translationTargets", "preference", "textProvider", "textModel", "resources", "models"].includes(key))
+  valid(Object.keys(v).every(key => ["features", "languages", "translationTargets", "preference", "textProvider", "textModel", "resources", "models", "knowledgeRepositories"].includes(key))
     && ["features", "languages", "translationTargets", "preference", "textProvider", "textModel", "resources"].every(key => key in v));
   const models = v.models === undefined ? undefined : readDesiredModels(v.models);
   valid(v.models === undefined || models !== null);
+  const repositories = v.knowledgeRepositories === undefined ? undefined : readConfigRepositories(v.knowledgeRepositories);
   const features = object(v.features); exactKeys(features, ["transcription", "text"]);
   valid(typeof features.transcription === "boolean" && typeof features.text === "boolean");
   valid(["quality", "balanced", "speed"].includes(String(v.preference)));
@@ -525,6 +547,7 @@ export function readDeviceConfig(value: unknown): StudioDeviceConfig {
     preference: v.preference as StudioDeviceConfig["preference"],
     textProvider: v.textProvider as StudioDeviceConfig["textProvider"], textModel: v.textModel as string | null,
     ...(models ? { models } : {}),
+    ...(repositories ? { knowledgeRepositories: repositories } : {}),
     resources: { modelBudgetGb: numberIn(r.modelBudgetGb, 1, 500), minFreeDiskGb: numberIn(r.minFreeDiskGb, 5, 500),
       allowOnBattery: r.allowOnBattery as boolean, maxConcurrentJobs: 1, launchAtLogin: r.launchAtLogin as boolean, workingHours },
   };

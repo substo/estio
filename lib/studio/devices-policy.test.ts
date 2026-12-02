@@ -236,3 +236,16 @@ test("storyboard telemetry is limited to one leased shot and bounded phase and t
     assert.throws(() => readDeviceCommand("storyboard_progress", { ...shot, ...invalid }), /Invalid command/);
   }
 });
+
+test("device config carries a bounded repository allowlist and reports sanitized project candidates", async () => {
+  const { readDeviceConfig, defaultDeviceConfig, safeDeviceCapabilities } = await import("./devices-policy");
+  const config = readDeviceConfig({ ...defaultDeviceConfig, knowledgeRepositories: ["/Users/a/Projects/x", "/Users/a/Projects/x"] });
+  assert.deepEqual(config.knowledgeRepositories, ["/Users/a/Projects/x"]);
+  for (const bad of [["relative"], ["/a/../b"], Array.from({ length: 21 }, (_, i) => `/p${i}`), ["/" + "a".repeat(130)]]) {
+    assert.throws(() => readDeviceConfig({ ...defaultDeviceConfig, knowledgeRepositories: bad }));
+  }
+  const caps = safeDeviceCapabilities({ knowledgeRepositoryManageVersion: 1, knowledgeProjectCandidates: [
+    { path: "/Users/a/Projects/x", name: "x", lastActiveAt: "2026-12-01T00:00:00Z", extra: "dropped" }, { path: "rel", name: "y", lastActiveAt: "2026-12-01T00:00:00Z" }] });
+  assert.deepEqual(caps.knowledgeProjectCandidates, [{ path: "/Users/a/Projects/x", name: "x", lastActiveAt: "2026-12-01T00:00:00.000Z" }]);
+  assert.equal(caps.knowledgeRepositoryManageVersion, 1);
+});

@@ -6,7 +6,22 @@ export const CONVERSATION_AGENT_LABELS: Record<ConversationAgent, string> = {
   claude_code: "Claude Code", codex: "Codex", t3_code: "T3 Code",
 };
 
-export const CONVERSATION_WINDOWS = [7, 30, 90] as const;
+/** `"all"` reads from the first conversation, oldest first, in bounded batches across successive runs. */
+export const CONVERSATION_WINDOWS = ["all", 7, 30, 90] as const;
+export type ConversationWindow = typeof CONVERSATION_WINDOWS[number];
+export const DEFAULT_CONVERSATION_WINDOW: ConversationWindow = "all";
+export const conversationWindowLabel = (window: unknown) => window === "all" ? "Everything (from the first conversation)" : `Last ${Number(window)} days`;
+/** Start of the readable range. The Unix epoch stands in for "from the first conversation". */
+export const conversationSince = (window: unknown, now = Date.now()) =>
+  new Date(window === "all" ? 0 : now - Number(window) * 86_400_000).toISOString();
+export const QUICK_TEST_TURNS = 20;
+
+/** Cumulative backfill progress kept with the watch. `total` is counted once when the backfill starts. */
+export const conversationProgress = z.object({
+  read: z.number().int().nonnegative().safe(), total: z.number().int().nonnegative().safe(),
+  estimated: z.boolean().optional(), complete: z.boolean().optional(),
+}).strict();
+export type ConversationProgress = z.infer<typeof conversationProgress>;
 const positionKey = /^[a-f0-9]{32}$/;
 const time = z.string().datetime();
 const position = z.union([z.number().int().nonnegative().safe(), z.string().max(120)
@@ -20,6 +35,7 @@ export const conversationResult = z.object({
   }).strict()).max(40),
   positions: conversationPositions.refine(value => Object.keys(value).length <= 120),
   t3: z.enum(["unavailable", "immutable_snapshot"]).optional(),
+  progress: conversationProgress.optional(),
   more: z.boolean(),
   redactions: z.number().int().nonnegative(),
 }).strict();
@@ -45,7 +61,7 @@ const sourceProposal = z.object({
   sourceType: z.literal("agent_conversations"),
   repoPath: z.string().startsWith("/").max(1000).optional(),
   agents: z.array(z.enum(CONVERSATION_AGENTS)).min(1).max(3).optional(),
-  backfillDays: z.union([z.literal(7), z.literal(30), z.literal(90)]).optional(),
+  backfillDays: z.union([z.literal("all"), z.literal(7), z.literal(30), z.literal(90)]).optional(),
   cadenceHours: z.union([z.literal(6), z.literal(24), z.literal(168)]).optional(),
 }).strict();
 export type ConversationSourceProposal = z.infer<typeof sourceProposal>;

@@ -5,7 +5,7 @@ import { type KnowledgeAuthority } from "./knowledge-base-policy";
 import { parsePublicUrl } from "../web/fetch-public-page";
 import { libraryImportTarget } from "./library-import-metadata";
 
-import { CONVERSATION_AGENTS, CONVERSATION_WINDOWS, type ConversationAgent } from "./knowledge-conversations-policy";
+import { CONVERSATION_AGENTS, CONVERSATION_WINDOWS, type ConversationAgent, type ConversationWindow } from "./knowledge-conversations-policy";
 
 export const WATCH_SOURCE_LABELS: Record<KnowledgeWatchSource, string> = {
   youtube_channel: "YouTube channel", web_page: "Web page", web_section: "Website section",
@@ -78,7 +78,7 @@ export function readConversationTarget(target: WatchConfiguration["target"]) {
   if (!Array.isArray(agents) || agents.length < 1 || agents.length > CONVERSATION_AGENTS.length ||
       agents.some(agent => !CONVERSATION_AGENTS.includes(agent))) throw new Error("Choose at least one coding agent.");
   if (!CONVERSATION_WINDOWS.some(days => days === backfillDays)) throw new Error("Choose a backfill window.");
-  return { repoPath, agents: CONVERSATION_AGENTS.filter(agent => (agents as ConversationAgent[]).includes(agent)), backfillDays: Number(backfillDays) };
+  return { repoPath, agents: CONVERSATION_AGENTS.filter(agent => (agents as ConversationAgent[]).includes(agent)), backfillDays: backfillDays as ConversationWindow };
 }
 
 export function readWatchConfiguration(input: WatchConfiguration) {

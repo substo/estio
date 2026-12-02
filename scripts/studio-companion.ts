@@ -1,4 +1,6 @@
 #!/usr/bin/env tsx
+import { discoverProjectCandidates, type ProjectCandidate } from "../lib/studio/companion/project-discovery";
+import { writeKnowledgeRepositories } from "../lib/studio/companion/repositories-file";
 import { createKnowledgeConversationsHandler, knowledgeT3ConversationCapability } from "../lib/studio/companion/knowledge-conversations";
 import { researchKnowledgeOnMac } from "../lib/studio/companion/knowledge-web-research";
 import { createCodexFrameDrawer } from "../lib/studio/companion/codex-image";
@@ -50,7 +52,7 @@ import { detectModel, hubDirectory, ModelManager, modelVenv } from "../lib/studi
 import { createPlaywrightYoutubeBrowser, createYoutubeSearchHandler, findChrome, openYoutubeLogin, youtubeBrowserProfile } from "../lib/studio/companion/youtube-search";
 import { CompanionMetrics, featureForStudioJob } from "../lib/studio/companion/metrics";
 
-const version = "studio-companion-28";
+const version = "studio-companion-29";
 const rediscoverMs = 10 * 60_000;
 const usage = "Usage: npm run start:studio-companion -- pair --origin <https origin> [--name 'My Mac'] | start [--once] | readiness | youtube-login\nRun in the background: bash scripts/studio-companion-launchagent.sh install";
 const messages: Record<string, string> = {
@@ -132,7 +134,8 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     await models.refresh().catch(() => {});
     const knowledgeRepositoryReady = () => gate().processing && configuredKnowledgeRepositories().length > 0;
     const knowledgeT3Conversations = await knowledgeT3ConversationCapability();
-    const capabilities = () => ({ instanceId, modelStates: models.states(), platform: os.platform(), arch: os.arch(), version, metrics: metrics.summary(), knowledgeOutlineVersion: 2, knowledgeEvidenceVersion: 2, knowledgeRepositoryVersion: 1, knowledgeConversationsVersion: 1, knowledgeT3Conversations, knowledgeConversationCheckouts: configuredKnowledgeRepositories().map(path => path.replace(/\/+$/, "") || "/"), knowledgeRepositoryReady: knowledgeRepositoryReady(), knowledgeCurationVersion: 1, knowledgeCuratorVersion: 1, knowledgeSynthesisVersion: 1, knowledgeWebResearchVersion: 1, knowledgeDiscoveryVersion: 1, knowledgeChatVersion: 1, stagedCreationVersion: 1, studioAgentVersion: 4, videoTemplateVersion: 1, sourceAssistVersion: 1, textRouteVersion: TEXT_ROUTE_VERSION, deviceAiRouteVersion: 1, handlers: ["studio.diagnostic", "studio.library_summary", "studio.onboarding_research", "studio.text_run", "studio.video_transcribe", "studio.youtube_search", "studio.video_assemble", "studio.character_sheet", "studio.source_details", "studio.knowledge_repository", "studio.knowledge_discover"], sourceDetailsReady: sourceDetailsTools(), videoAssembly: { ready: assemblyReady(), missing: assembly.missing, sourceClips: 1 }, voicePreview: { ready: previewReady() }, characterSheet: { ready: sheetReady() }, transcribeUpload: { ready: Boolean(videoTools.paths.python && videoTools.paths.ffmpeg && videoTools.report.tools.model === "downloaded") }, youtubeSearch: { ready: youtubeReady(), signedIn: youtubeSignedIn, rank: researchReady() }, ...providers, ...discovery, video: videoTools.report,
+    let projectCandidates: ProjectCandidate[] = await discoverProjectCandidates().catch(() => []);
+    const capabilities = () => ({ instanceId, modelStates: models.states(), platform: os.platform(), arch: os.arch(), version, metrics: metrics.summary(), knowledgeOutlineVersion: 2, knowledgeEvidenceVersion: 2, knowledgeRepositoryVersion: 1, knowledgeConversationsVersion: 1, knowledgeConversationBackfillVersion: 1, knowledgeRepositoryManageVersion: 1, knowledgeProjectCandidates: projectCandidates, knowledgeT3Conversations, knowledgeConversationCheckouts: configuredKnowledgeRepositories().map(path => path.replace(/\/+$/, "") || "/"), knowledgeRepositoryReady: knowledgeRepositoryReady(), knowledgeCurationVersion: 1, knowledgeCuratorVersion: 1, knowledgeSynthesisVersion: 1, knowledgeWebResearchVersion: 1, knowledgeDiscoveryVersion: 1, knowledgeChatVersion: 1, stagedCreationVersion: 1, studioAgentVersion: 4, videoTemplateVersion: 1, sourceAssistVersion: 1, textRouteVersion: TEXT_ROUTE_VERSION, deviceAiRouteVersion: 1, handlers: ["studio.diagnostic", "studio.library_summary", "studio.onboarding_research", "studio.text_run", "studio.video_transcribe", "studio.youtube_search", "studio.video_assemble", "studio.character_sheet", "studio.source_details", "studio.knowledge_repository", "studio.knowledge_discover"], sourceDetailsReady: sourceDetailsTools(), videoAssembly: { ready: assemblyReady(), missing: assembly.missing, sourceClips: 1 }, voicePreview: { ready: previewReady() }, characterSheet: { ready: sheetReady() }, transcribeUpload: { ready: Boolean(videoTools.paths.python && videoTools.paths.ffmpeg && videoTools.report.tools.model === "downloaded") }, youtubeSearch: { ready: youtubeReady(), signedIn: youtubeSignedIn, rank: researchReady() }, ...providers, ...discovery, video: videoTools.report,
       nativeSubscriptionVersion: 1, nativeRetryAt: nativeRetryAt(), capacity: capacity(), usage: tracker.snapshot(), processingBlocked: gate().reasons.filter(reason => reason in DEVICE_BLOCK_REASONS) });
     const researchReady = () => gate().processing && Object.values(capacity()).some(Boolean);
     /** Character sheets are drawn with the Codex CLI on this Mac's ChatGPT login: installed, signed in, and the gate allows processing. */
@@ -167,7 +170,13 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     };
     const inner = createDeviceStudioQueue(credentials, { capabilities, textReady: () => settings.config.features.text && gate().processing, summaryReady: () => settings.config.features.text && gate().processing, researchReady: () => gate().processing, videoReady, youtubeReady, assembleReady: assemblyReady, previewReady, sheetReady, knowledgeRepositoryReady, knowledgeDiscoveryReady: researchReady, sourceDetailsReady: () => sourceDetailsTools() && gate().processing, configAck: () => settings.pendingAck,
       onHeartbeat: (state, sentAck) => {
-        if (settings.update(state, sentAck)) { log({ event: "config_applied", version: settings.appliedVersion, status: settings.pendingAck?.status }); pulse(); void reconcileModels(); }
+        if (settings.update(state, sentAck)) {
+          log({ event: "config_applied", version: settings.appliedVersion, status: settings.pendingAck?.status });
+          // The owner's allowlist choices arrive in the saved setup. The Mac owns the file and writes it atomically with mode 600.
+          const allowed = settings.config.knowledgeRepositories;
+          if (allowed) void writeKnowledgeRepositories(allowed).then(() => { log({ event: "knowledge_repositories_written", count: allowed.length }); pulse(); }).catch(() => log({ event: "knowledge_repositories_failed" }));
+          pulse(); void reconcileModels();
+        }
         if (state && !once) for (const cmd of state.commands) runCommand(cmd);
       } });
     const sendHeartbeat: StudioQueue["heartbeat"] = async (...args) => {
@@ -240,7 +249,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     // Rediscover hardware/runtimes/models/CLI login every 10 minutes; power and disk every minute for local gating.
     let refreshing = false;
     const refresh = setInterval(() => { if (!refreshing && !controller.signal.aborted) {
-      refreshing = true; void Promise.all([readiness(), discover(), discoverVideoTools(), findChrome()]).then(([p, d, v, c]) => { providers = p; discovery = d; videoTools = v; chromePath = c; }).catch(() => {}).finally(() => { refreshing = false; });
+      refreshing = true; void Promise.all([readiness(), discover(), discoverVideoTools(), findChrome(), discoverProjectCandidates().catch(() => projectCandidates)]).then(([p, d, v, c, projects]) => { providers = p; discovery = d; videoTools = v; chromePath = c; projectCandidates = projects; }).catch(() => {}).finally(() => { refreshing = false; });
     } }, rediscoverMs);
     const modelTick = setInterval(() => { void reconcileModels(); }, 60_000);
     const quick = setInterval(() => { if (!refreshing) void Promise.all([discoverPowerAndDisk().then(v => { discovery = { ...discovery, hardware: { ...discovery.hardware, ...v } }; }), tracker.usage(), metrics.refreshMemory()]).then(() => pulse()).catch(() => {}); }, 60_000);

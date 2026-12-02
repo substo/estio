@@ -146,3 +146,40 @@ test("conversation watches default to internal Ask and bound their target", () =
   assert.throws(() => readWatchConfiguration({ ...request, target: { ...request.target, agents: [] } }));
   assert.throws(() => readWatchConfiguration({ ...request, target: { ...request.target, backfillDays: 999 } }));
 });
+
+test("backfills from the first conversation with progress, and Quick test reads only the newest conversation", async () => {
+  const home = await realpath(await mkdtemp(join(tmpdir(), "studio-conversations-all-")));
+  const repo = join(home, "Proj");
+  try {
+    await mkdir(repo);
+    execFileSync("/usr/bin/git", ["-C", repo, "init"], { stdio: "ignore" });
+    const dir = join(home, ".claude/projects", repo.replace(/[/.]/g, "-"));
+    await mkdir(dir, { recursive: true });
+    const turns = (count: number, day: string) => Array.from({ length: count }, (_, i) => ({
+      ...claude("user", repo, `Owner decision ${day} number ${i}`), timestamp: `2026-${day}T10:${String(i).padStart(2, "0")}:00.000Z`,
+    }));
+    const oldFile = join(dir, "00000000-0000-4000-8000-0000000000a1.jsonl");
+    const newFile = join(dir, "00000000-0000-4000-8000-0000000000a2.jsonl");
+    await writeFile(oldFile, encoded(turns(30, "01-05")));
+    await writeFile(newFile, encoded(turns(30, "11-20")));
+    const { utimes } = await import("node:fs/promises");
+    await utimes(oldFile, new Date("2026-01-06"), new Date("2026-01-06"));
+    await utimes(newFile, new Date("2026-11-21"), new Date("2026-11-21"));
+    const epoch = "1970-01-01T00:00:00.000Z";
+    const first = await collectKnowledgeConversations({ repoPath: repo, agents: ["claude_code"], since: epoch }, { home });
+    assert.equal(first.turns.length, 40);
+    assert.match(first.turns[0].text, /01-05 number 0/);
+    assert.deepEqual(first.progress, { read: 40, total: 60 });
+    assert.equal(first.more, true);
+    const second = await collectKnowledgeConversations({ repoPath: repo, agents: ["claude_code"], since: epoch, positions: first.positions, progress: first.progress }, { home });
+    assert.equal(second.turns.length, 20);
+    assert.equal(second.progress?.read, 60);
+    assert.equal(second.progress?.complete, true);
+    const quick = await collectKnowledgeConversations({ repoPath: repo, agents: ["claude_code"], since: epoch, quickTest: true }, { home });
+    assert.ok(quick.turns.length <= 20 && quick.turns.length > 0);
+    assert.match(quick.turns.at(-1)!.text, /11-20 number 29/);
+    assert.deepEqual(quick.positions, {});
+    assert.equal(quick.more, false);
+    assert.equal(quick.progress, undefined);
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
