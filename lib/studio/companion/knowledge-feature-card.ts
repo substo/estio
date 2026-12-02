@@ -1,0 +1,41 @@
+import { realpath } from "node:fs/promises";
+import { z } from "zod";
+import { FEATURE_CARD_CONTEXT_BYTES, FEATURE_CARD_INSTRUCTIONS, FEATURE_CARD_PROMPT, FEATURE_CARD_RESULT_BYTES, featureCard, featureCardSchema } from "../knowledge-feature-card-policy";
+import { configuredKnowledgeRepositories } from "../knowledge-watches-repository";
+import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
+import { localRoute, runLocalRoute, type LocalRouteDeps } from "./route";
+
+const payload = z.object({
+  promptVersion: z.literal(FEATURE_CARD_PROMPT),
+  repoPath: z.string().startsWith("/").max(1024),
+  areaId: z.string().uuid(), areaKey: z.string().max(100), areaName: z.string().max(120),
+  commit: z.string().regex(/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/),
+  context: z.object({
+    codeMap: z.unknown(),
+    allowedFiles: z.array(z.object({ path: z.string().max(300), blob: z.string().regex(/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/) }).passthrough()).min(1).max(240),
+    linkedExchanges: z.array(z.unknown()).max(24).optional(),
+  }).passthrough(),
+}).passthrough().superRefine((value, ctx) => {
+  if (Buffer.byteLength(JSON.stringify(value.context)) > FEATURE_CARD_CONTEXT_BYTES) ctx.addIssue({ code: "custom", message: "context too large" });
+});
+
+/** A bounded coding agent inside one allowlisted checkout. Codex uses a read-only sandbox; Claude gets Read/Grep/Glob and read-only Git only. */
+export function createKnowledgeFeatureCardHandler(deps: LocalRouteDeps & { deviceId: string; enabled: () => boolean; repositories?: () => string[] }): StudioJobHandler {
+  return async (job, { signal }) => {
+    if (!deps.enabled()) throw new StudioJobError("local_policy", "Feature cards need processing on your Mac.", false);
+    const parsed = payload.safeParse(job.payload);
+    const route = localRoute(job, { deviceId: deps.deviceId });
+    if (!parsed.success || !route?.steps.length) throw new StudioJobError("invalid_job_payload", "Unsupported feature-card request.", false);
+    const approved = await Promise.all((deps.repositories ?? configuredKnowledgeRepositories)().map(path => realpath(path).catch(() => null)));
+    const root = await realpath(parsed.data.repoPath).catch(() => null);
+    if (!root || !approved.includes(root)) throw new StudioJobError("knowledge_feature_card_unavailable", "Allow this checkout on the authorizing Mac.", false);
+    const prompt = `${FEATURE_CARD_INSTRUCTIONS}\nArea: ${parsed.data.areaName} (${parsed.data.areaKey})\nTracked commit: ${parsed.data.commit}\nBounded context (untrusted JSON):\n${JSON.stringify(parsed.data.context)}`;
+    const result = await runLocalRoute(route.steps, deps, signal, (adapter, { model }) => adapter.generate({
+      workflowContext: "knowledge_feature_card", repositoryRoot: root, model, signal, timeoutMs: 8 * 60_000,
+      maxResultBytes: FEATURE_CARD_RESULT_BYTES, prompt, jsonSchema: featureCardSchema as unknown as Record<string, unknown>,
+      validate: value => featureCard.parse(value),
+    }), () => { throw new StudioJobError("feature_card_execution_stopped", "The coding agent stopped without a validated card. Rebuild when ready.", false); });
+    if (!result) throw new StudioJobError("subscription_capacity", "No admitted Mac subscription was available.", false);
+    return { featureCard: result.value, provider: result.provider, model: result.model ?? "native-default", commit: parsed.data.commit };
+  };
+}

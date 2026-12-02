@@ -11,6 +11,9 @@ import { studioRouteParams } from "@/lib/studio/route-context";
 import { KnowledgeNav, KnowledgePagination, linkClass, screenClass, SectionLink } from "../screen-ui";
 import { AutoTriage, SortUpdatesButton } from "../review-preferences";
 import { UpdateInbox } from "./update-inbox";
+import { FeatureCardUpdates } from "./feature-card-updates";
+import { listKnowledgeFeatureAreas } from "@/lib/studio/knowledge-feature-cards";
+import { studioDb } from "@/lib/studio/studio-db";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +33,9 @@ export default async function KnowledgeUpdatesPage({ params, searchParams }: {
     listKnowledgeUpdateCards(locationId, { subjectId, timeline, status: timeline ? undefined : "proposed", offset: page * updatesPageSize }),
   ]);
   if (!subjects || !access || !result) notFound();
+  const featureCardItems = timeline ? [] : (await Promise.all(subjects.filter(subject => !subjectId || subject.id === subjectId).map(async subject =>
+    (await listKnowledgeFeatureAreas(studioDb, locationId, subject.id)).filter(area => area.status === "ready_for_review")
+      .map(area => ({ subjectId: subject.id, subjectName: subject.name, area }))))).flat();
   const [agent, hasPreferences] = timeline ? [{}, false] as const : await Promise.all([listUpdateAgentTriage(locationId, result.items.map(({ update }) => update.id)), hasTriagePreferences(locationId)]);
   const selected = subjects.find(subject => subject.id === subjectId);
   if (subjectId && !selected) notFound();
@@ -55,8 +61,9 @@ export default async function KnowledgeUpdatesPage({ params, searchParams }: {
     </div> : null}
     {canDecide && !timeline && hasPreferences && result.items.length ? <AutoTriage locationId={locationId} outlineId={null} /> : null}
     {canDecide && !timeline && hasPreferences && result.items.length ? <SortUpdatesButton locationId={locationId} /> : null}
+    <FeatureCardUpdates locationId={locationId} items={featureCardItems} canEdit={canDecide} />
     <UpdateInbox key={`${timeline}:${subjectId ?? ""}:${page}`} cards={result.items} locationId={locationId} timeline={timeline}
-      subjects={Object.fromEntries(subjects.map(subject => [subject.id, subject.name]))} topics={topics} canDecide={canDecide} agent={agent} />
+      subjects={Object.fromEntries(subjects.map(subject => [subject.id, subject.name]))} topics={topics} canDecide={canDecide} agent={agent} hasFeatureCards={featureCardItems.length > 0} />
     <KnowledgePagination page={page} hasNext={result.hasNext} href={next => updatesHref(subjectId, timeline, next)} />
   </main>;
 }

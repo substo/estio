@@ -38,6 +38,8 @@ import { ReviewPreferences } from "../../review-preferences";
 import { BriefEditor, SubjectControl } from "./subject-controls";
 import { SubjectTakeaways } from "./takeaways";
 import { TopicTree } from "./topic-tree";
+import { KnowledgeMap } from "./knowledge-map";
+import { hasKnowledgeCodeSource, listKnowledgeFeatureAreas } from "@/lib/studio/knowledge-feature-cards";
 
 export const dynamic = "force-dynamic";
 
@@ -71,6 +73,9 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   ]);
   if (!result) notFound();
   const codePages = await listCodePages(studioDb, locationId, subjectId);
+  const [featureAreas, hasLocalProject] = await Promise.all([
+    listKnowledgeFeatureAreas(studioDb, locationId, subjectId), hasKnowledgeCodeSource(studioDb, locationId, subjectId),
+  ]);
   const defaultCode = codePages.find(entry => entry.route === "/studio/knowledge") ?? codePages.find(entry => entry.kind === "page") ?? codePages[0];
   const code = query.code ?? defaultCode?.key;
   const pageKnowledge = code ? await getPageKnowledge(studioDb, locationId, code, subjectId) : null;
@@ -96,6 +101,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
         {canChat && <DiscoveryMenu locationId={locationId} subjectId={subject.id} enabled={subject.discoveryEnabled} />}
       </div>
     </header>
+    <KnowledgeMap locationId={locationId} subjectId={subjectId} areas={featureAreas} hasLocalProject={hasLocalProject} canEdit={canChat} />
     <PageKnowledgeView pages={codePages} page={pageKnowledge} subjectId={subjectId} />
     <KnowledgeBriefPanel brief={brief} controls={editable ? <div className="flex flex-wrap gap-2" key={activeTopic}>
       {!brief?.pinned ? <SubjectControl locationId={locationId} topicId={activeTopic} /> : null}

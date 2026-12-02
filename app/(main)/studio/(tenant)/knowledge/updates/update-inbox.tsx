@@ -22,9 +22,9 @@ type Action = Exclude<UpdateCommand["action"], "bulkApply">;
 
 const UPDATE_FILTERS: TriageFilter[] = ["agentKept", "agentSkipped", "needsYou"];
 
-export function UpdateInbox({ locationId, cards, subjects, topics, canDecide, timeline, agent = {} }: {
+export function UpdateInbox({ locationId, cards, subjects, topics, canDecide, timeline, agent = {}, hasFeatureCards = false }: {
   agent?: AgentTriageMap; locationId: string; cards: KnowledgeUpdateCard[]; subjects: Record<string, string>;
-  topics: Record<string, UpdateTopicOption[]>; canDecide: boolean; timeline: boolean;
+  topics: Record<string, UpdateTopicOption[]>; canDecide: boolean; timeline: boolean; hasFeatureCards?: boolean;
 }) {
   const router = useRouter();
   const ids = useKnowledgeRequestIds();
@@ -147,7 +147,7 @@ export function UpdateInbox({ locationId, cards, subjects, topics, canDecide, ti
       {UPDATE_FILTERS.map(name => <Button key={name} type="button" variant={filter === name ? "secondary" : "outline"} size="sm" className="min-h-11" aria-pressed={filter === name}
         onClick={() => setFilter(name)}>{TRIAGE_FILTER_LABELS[name]} ({counts[name]})</Button>)}
     </div> : null}
-    {!allCards.length && !busy ? <EmptyKnowledge title={timeline ? "No changes yet" : "No updates waiting"}>
+    {!allCards.length && !busy && !hasFeatureCards ? <EmptyKnowledge title={timeline ? "No changes yet" : "No updates waiting"}>
       {timeline ? "Applied updates will appear here." : "Proposed changes will appear here for review."}
     </EmptyKnowledge> : null}
     {timeline ? <div className="space-y-3">{allCards.map(renderCard)}</div> : groups.map(group => {

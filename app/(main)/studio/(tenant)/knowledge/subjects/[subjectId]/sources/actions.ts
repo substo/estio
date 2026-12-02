@@ -6,9 +6,10 @@ import { StudioCommandError } from "@/lib/studio/command-error";
 import type { KnowledgeWatchSource } from "@/lib/studio/knowledge-base";
 import type { KnowledgeAuthority } from "@/lib/studio/knowledge-base-policy";
 import { LOCAL_PROJECT } from "@/lib/studio/knowledge-conversations-policy";
+import { quickTestKnowledgeFeatureCard } from "@/lib/studio/knowledge-feature-cards";
 import { readWatchCadence } from "@/lib/studio/knowledge-watches-policy";
 import {
-  changeKnowledgeCheckout, createKnowledgeWatch, deleteKnowledgeWatch, quickTestKnowledgeWatch, runKnowledgeWatchNow, setKnowledgeWatchEnabled, updateKnowledgeWatch,
+  changeKnowledgeCheckout, createKnowledgeWatch, deleteKnowledgeWatch, runKnowledgeWatchNow, setKnowledgeWatchEnabled, updateKnowledgeWatch,
 } from "@/lib/studio/knowledge-watches";
 
 export type SourceActionState = { error?: string; success?: string; requestId?: string; watchId?: string };
@@ -105,11 +106,11 @@ export async function changeSourceAction(
       await updateKnowledgeWatch(locationId, { ...input, trustAutoApply: mode === "auto" });
     }
     if (action === "run") await runKnowledgeWatchNow(locationId, input);
-    if (action === "quick_test") await quickTestKnowledgeWatch(locationId, input);
+    if (action === "quick_test") await quickTestKnowledgeFeatureCard(locationId, subjectId, watchId, requestId);
     if (action === "delete") await deleteKnowledgeWatch(locationId, input);
     revalidatePath(`/studio/knowledge/subjects/${subjectId}`);
     revalidatePath(`/studio/knowledge/subjects/${subjectId}/sources`);
-    return { success: action === "quick_test" ? "Quick test queued. Studio will analyse the latest evidence." : action === "run" ? "Check queued." : action === "pause" ? "Source paused." : "Source updated.", requestId };
+    return { success: action === "quick_test" ? "Quick test queued for the most recently changed product area." : action === "run" ? "Check queued." : action === "pause" ? "Source paused." : "Source updated.", requestId };
   } catch (error) {
     return { error: error instanceof StudioCommandError ? error.message : "The source couldn’t be updated. Try again.", requestId };
   }

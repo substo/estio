@@ -105,25 +105,25 @@ export function BriefEditor({ locationId, topicId, brief, proposal }: {
   }
 
   return <Dialog open={open} onOpenChange={next => { if (!pending) { setOpen(next); setError(""); } }}>
-    <DialogTrigger asChild><Button variant="outline" className="min-h-11">{proposal ? "Review rewrite" : "Edit brief"}</Button></DialogTrigger>
+    <DialogTrigger asChild><Button variant="outline" className="min-h-11">{proposal ? "Review rewrite" : "Edit knowledge card"}</Button></DialogTrigger>
     <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-lg">
       <DialogHeader>
-        <DialogTitle>Edit brief</DialogTitle>
-        <DialogDescription>Saving pins these layers. Unpin to let future refreshes replace them.</DialogDescription>
+        <DialogTitle>Edit knowledge card</DialogTitle>
+        <DialogDescription>These layers are reused by lists, agents and public drafts. Saving pins your version; unpinning lets a future refresh replace it.</DialogDescription>
       </DialogHeader>
       {open ? <form onSubmit={submit} className="space-y-4">
         <label className="grid gap-1.5 text-sm font-medium">
-          Headline <Input name="headline" defaultValue={proposal?.field === "headline" ? proposal.text : brief?.headline} maxLength={120} required disabled={pending} />
+          Headline <span className="text-xs font-normal text-muted-foreground">Used in lists and public page titles.</span><Input name="headline" defaultValue={proposal?.field === "headline" ? proposal.text : brief?.headline} maxLength={120} required disabled={pending} />
         </label>
         <label className="grid gap-1.5 text-sm font-medium">
-          Summary <Input name="summary" defaultValue={proposal?.field === "summary" ? proposal.text : brief?.summary} maxLength={600} required disabled={pending} />
+          Summary <span className="text-xs font-normal text-muted-foreground">The short explanation readers and agents see first.</span><Textarea name="summary" defaultValue={proposal?.field === "summary" ? proposal.text : brief?.summary} maxLength={600} rows={3} required disabled={pending} />
         </label>
         <label className="grid gap-1.5 text-sm font-medium">
-          Brief (Markdown) <Textarea name="brief" defaultValue={proposal?.field === "brief" ? proposal.text : brief?.brief} maxLength={12500} rows={8} required disabled={pending} />
+          Working detail (Markdown) <span className="text-xs font-normal text-muted-foreground">How it works, implementation and open items used as deeper agent context.</span><Textarea name="brief" defaultValue={proposal?.field === "brief" ? proposal.text : brief?.brief} maxLength={12500} rows={10} required disabled={pending} />
         </label>
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         <DialogFooter>
-          {brief?.pinned && !proposal ? <Button type="button" className="min-h-11" variant="outline" disabled={pending} onClick={() => void save(null)}>Unpin brief</Button> : null}
+          {brief?.pinned && !proposal ? <Button type="button" className="min-h-11" variant="outline" disabled={pending} onClick={() => void save(null)}>Use automatic updates</Button> : null}
           <Button type="submit" className="min-h-11" disabled={pending}>{pending ? "Saving…" : "Save and pin"}</Button>
         </DialogFooter>
       </form> : null}

@@ -1,4 +1,5 @@
 import { codeConversationEvidence } from "./knowledge-code-conversations";
+import { queueStaleAutomaticFeatureCards } from "./knowledge-feature-cards";
 import { codeResult, readCodeTarget } from "./knowledge-code-policy";
 import { CONVERSATION_AGENT_LABELS, conversationPositions, conversationProgress, conversationResult, type ConversationTurn } from "./knowledge-conversations-policy";
 import { Prisma } from "@prisma/client";
@@ -194,6 +195,7 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
               result.more ? state.frontier?.[4] ?? null : { sha: result.commit, date: result.committedAt },
               result.more ? [...(state.frontier?.[3] === result.commit && Array.isArray(state.frontier?.[5]) ? state.frontier[5] : []),
                 ...Object.keys(result.positions)] : [], result.more ? result.changeOffset : 0];
+            if (!result.more && watch.trust_auto_apply) await queueStaleAutomaticFeatureCards(db, { locationId: job.location_id, app: state.app, userId: state.actor }, watch.subject_id);
           }
         }
       } else if (watch.source_type === "agent_conversations") {

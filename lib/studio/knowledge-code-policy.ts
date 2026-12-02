@@ -55,6 +55,7 @@ export type CodeChange = z.infer<typeof codeChange>;
 
 export const codeFeature = z.object({
   key: z.string().regex(/^(?:page|api):\/[\w\-./\[\]]{0,200}$/), kind: z.enum(["page", "api"]), route: z.string().max(200),
+  area: z.object({ key: z.string().regex(/^[a-z0-9][a-z0-9_/-]{0,99}$/), name: z.string().min(1).max(120) }).strict(),
   title: z.string().min(1).max(160), fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
   files: z.array(codeAnchor).max(80), functions: z.array(codeFunction).max(48),
   operations: z.array(codeAnchor.extend({ name })).max(16).optional(),
@@ -68,6 +69,32 @@ export const codeFeature = z.object({
   digest: z.string().min(1).max(9000),
 }).strict();
 export type CodeFeature = z.infer<typeof codeFeature>;
+
+export interface CodeAreaInput {
+  route: string;
+  files: Array<{ path: string }>;
+  tables?: string[];
+  jobs?: string[];
+}
+
+const titlePart = (value: string) => value === "knowledge" ? "Knowledge Base" : value
+  .split(/[-_]/).filter(Boolean).map(part => part[0]?.toUpperCase() + part.slice(1)).join(" ");
+
+/** Deterministic product-area backbone. Route ownership is primary; shared Knowledge prefixes pull APIs and support pages together. */
+export function codeFeatureArea(feature: CodeAreaInput): { key: string; name: string } {
+  const paths = feature.files.map(file => file.path);
+  if (/(?:^|\/)studio\/knowledge(?:\/|$)/.test(feature.route)
+    || paths.some(path => /^lib\/studio\/knowledge(?:-|\/)|^app\/.*\/studio\/.*\/knowledge\//.test(path))
+    || feature.tables?.some(table => table.startsWith("studio_knowledge_"))
+    || feature.jobs?.some(job => job.startsWith("studio.knowledge_"))) return { key: "studio/knowledge", name: "Knowledge Base" };
+  const parts = feature.route.split("/").filter(Boolean);
+  if (parts[0] === "api") parts.shift();
+  const top = parts[0] ?? "home";
+  const second = parts[1];
+  if (top === "studio" && second) return { key: `studio/${second}`, name: `Studio · ${titlePart(second)}` };
+  if (top === "settings" && second) return { key: `settings/${second}`, name: `Settings · ${titlePart(second)}` };
+  return { key: top.replace(/[^a-z0-9_-]/gi, "-").toLowerCase(), name: titlePart(top) || "Home" };
+}
 
 export const codeStats = z.object({
   pages: z.number().int().nonnegative(), apiRoutes: z.number().int().nonnegative(), features: z.number().int().nonnegative(),

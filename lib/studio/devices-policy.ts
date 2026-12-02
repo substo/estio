@@ -22,12 +22,12 @@ export type DeviceProvider = "codex" | "claude";
 /** A device counts as running while its last heartbeat is this recent (same window as hosted workers). */
 export const DEVICE_ONLINE_SECONDS = 90;
 /** Work a paired computer may run. Mac checks are always allowed; the others are granted while processing is On. */
-export const DEVICE_WORK_KINDS = ["studio.diagnostic", "studio.library_summary", "studio.onboarding_research", "studio.text_run", "studio.video_transcribe", "studio.youtube_search", "studio.video_assemble", "studio.video_edit", "studio.open_editor", "studio.voice_preview", "studio.character_sheet", "studio.source_details", "studio.knowledge_repository", "studio.knowledge_discover", "studio.knowledge_triage"] as const;
+export const DEVICE_WORK_KINDS = ["studio.diagnostic", "studio.library_summary", "studio.onboarding_research", "studio.text_run", "studio.video_transcribe", "studio.youtube_search", "studio.video_assemble", "studio.video_edit", "studio.open_editor", "studio.voice_preview", "studio.character_sheet", "studio.source_details", "studio.knowledge_repository", "studio.knowledge_discover", "studio.knowledge_triage", "studio.knowledge_feature_card"] as const;
 export type DeviceWorkKind = typeof DEVICE_WORK_KINDS[number];
 export const ONBOARDING_RESEARCH_KIND: DeviceWorkKind = "studio.onboarding_research";
 export const deviceWorkLabels: Record<DeviceWorkKind, string> = {
   "studio.text_run": "Knowledge, idea reviews and script briefs", "studio.diagnostic": "Mac checks", "studio.library_summary": "Library summaries", "studio.onboarding_research": "Business research", "studio.video_transcribe": "Video transcription (YouTube audio, captions, slides)", "studio.youtube_search": "Related YouTube search in your Mac's browser", "studio.video_assemble": "Script to edited video",
-  "studio.video_edit": "Agent edits to a made video", "studio.open_editor": "Open the edit in Substo Video", "studio.voice_preview": "Voice previews", "studio.character_sheet": "Character sheets", "studio.source_details": "YouTube details and comments", "studio.knowledge_repository": "Read repository docs", "studio.knowledge_discover": "Find Knowledge sources", "studio.knowledge_triage": "Sort takeaways by your review preferences",
+  "studio.video_edit": "Agent edits to a made video", "studio.open_editor": "Open the edit in Substo Video", "studio.voice_preview": "Voice previews", "studio.character_sheet": "Character sheets", "studio.source_details": "YouTube details and comments", "studio.knowledge_repository": "Read repository docs", "studio.knowledge_discover": "Find Knowledge sources", "studio.knowledge_triage": "Sort takeaways by your review preferences", "studio.knowledge_feature_card": "Build grounded Knowledge feature cards",
 };
 /** Local reasons a running companion is holding processing back (reported in its heartbeat). */
 export const DEVICE_BLOCK_REASONS = {
@@ -155,6 +155,7 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
   if (v.knowledgeChatVersion === 1) result.knowledgeChatVersion = 1;
   if (v.knowledgeDiscoveryVersion === 1) result.knowledgeDiscoveryVersion = 1;
   if (v.knowledgeTriageVersion === 1) result.knowledgeTriageVersion = 1;
+  if (v.knowledgeFeatureCardVersion === 1) result.knowledgeFeatureCardVersion = 1;
   if (v.knowledgeWebResearchVersion === 1) result.knowledgeWebResearchVersion = 1;
   if (v.knowledgeSynthesisVersion === 1) result.knowledgeSynthesisVersion = 1;
   if (v.textRouteVersion === 1) result.textRouteVersion = 1;

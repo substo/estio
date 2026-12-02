@@ -24,12 +24,14 @@ export function claudeLoginMethod(status: Record<string, unknown>): LoginMethod 
   return method === "claude.ai" ? "claudeai" : method === "console" ? "console" : /api.?key/i.test(method) ? "api_key" : "unknown";
 }
 export interface TextRequest<T> {
-  workflowContext?: "knowledge_chat" | "knowledge_setup" | "knowledge_discovery" | "knowledge_web_research" | "knowledge_synthesis" | "knowledge_curate" | "knowledge_triage" | "knowledge_extract" | "idea_review" | "script_brief" | "library_summary" | "onboarding_research" | "video_relevance" | "video_template" | "source_assist" | "studio_agent" | "related_video_search";
+  workflowContext?: "knowledge_chat" | "knowledge_setup" | "knowledge_discovery" | "knowledge_web_research" | "knowledge_synthesis" | "knowledge_curate" | "knowledge_triage" | "knowledge_feature_card" | "knowledge_extract" | "idea_review" | "script_brief" | "library_summary" | "onboarding_research" | "video_relevance" | "video_template" | "source_assist" | "studio_agent" | "related_video_search";
   model?: string; prompt: string; jsonSchema: Record<string, unknown>; validate: (value: unknown) => T; signal: AbortSignal;
   /** Live web search (Codex `web_search="live"`, Claude WebSearch/WebFetch). Used by onboarding and explicit Knowledge research. */
   webSearch?: boolean;
   /** Bounds for longer structured replies (research). Defaults: 90 s and 4 KiB. */
   timeoutMs?: number; maxResultBytes?: number;
+  /** One allowlisted repository root. Enables only read-only coding tools for the feature-card workflow. */
+  repositoryRoot?: string;
 }
 /** Read-only web tools Claude may use for research; nothing that runs code, edits files or reaches MCP servers. */
 export const claudeResearchTools = "WebSearch,WebFetch";
@@ -106,23 +108,26 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
     async generate<T>(request: TextRequest<T>): Promise<T> {
       if (request.model !== undefined && !modelPattern.test(request.model) || !request.prompt || Buffer.byteLength(request.prompt) > 64 * 1024) throw new Error("invalid_text_request");
       const webSearch = request.webSearch === true;
-      const maxResultBytes = Math.min(Math.max(request.maxResultBytes ?? 4096, 1), 32 * 1024);
+      const maxResultBytes = Math.min(Math.max(request.maxResultBytes ?? 4096, 1), 64 * 1024);
       const timeoutMs = Math.min(Math.max(request.timeoutMs ?? 90_000, 1000), 15 * 60_000);
       if (!(await readiness(request.signal)).ready) throw new Error("provider_not_ready");
-      return isolated(async cwd => {
+      return isolated(async temp => {
+        const cwd = request.repositoryRoot ?? temp;
         let args: string[];
         if (provider === "codex") {
-          const schemaPath = join(cwd, "response.schema.json");
+          const schemaPath = join(temp, "response.schema.json");
           await writeFile(schemaPath, JSON.stringify(request.jsonSchema), { mode: 0o600 });
           args = ["exec", "--ignore-user-config", "--ignore-rules", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only",
             ...(request.model ? ["--model", request.model] : []), "--json", "--output-schema", schemaPath,
             "-c", 'model_provider="openai"', "-c", 'forced_login_method="chatgpt"', "-c", 'approval_policy="never"',
-            "-c", webSearch ? 'web_search="live"' : 'web_search="disabled"', "-c", "features.shell_tool=false", "-c", "features.unified_exec=false",
+            "-c", webSearch ? 'web_search="live"' : 'web_search="disabled"',
+            ...(request.repositoryRoot ? [] : ["-c", "features.shell_tool=false", "-c", "features.unified_exec=false"]),
             "-c", "features.apps=false", "-c", "features.plugins=false", "-c", "features.hooks=false", "-c", "features.multi_agent=false",
             "-c", "features.code_mode=false", "-c", "features.skill_search=false", "-c", "features.skip_host_skill_discovery=true", "-"];
         } else {
+          const repositoryTools = "Read,Grep,Glob,Bash(git log:*),Bash(git show:*)";
           args = ["-p", "--output-format", "stream-json", "--verbose", ...(request.model ? ["--model", request.model] : []),
-            "--safe-mode", "--restricted", "--tools", webSearch ? claudeResearchTools : "", ...(webSearch ? ["--allowedTools", claudeResearchTools] : []), "--permission-mode", "dontAsk", "--permission-prompts", "none",
+            "--safe-mode", "--restricted", "--tools", request.repositoryRoot ? repositoryTools : webSearch ? claudeResearchTools : "", ...((request.repositoryRoot || webSearch) ? ["--allowedTools", request.repositoryRoot ? repositoryTools : claudeResearchTools] : []), "--permission-mode", "dontAsk", "--permission-prompts", "none",
             "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "", "--no-session-persistence",
             "--disable-slash-commands", "--no-chrome", "--json-schema", JSON.stringify(request.jsonSchema)];
         }

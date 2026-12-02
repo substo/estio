@@ -34,6 +34,7 @@ import { nativeSubscriptionBlocked, nativeSubscriptionReady } from "../lib/studi
 import { createLibrarySummaryHandler } from "../lib/studio/companion/library-summary";
 import { createKnowledgeDiscoveryHandler } from "../lib/studio/companion/knowledge-discovery";
 import { createKnowledgeTriageHandler } from "../lib/studio/companion/knowledge-triage";
+import { createKnowledgeFeatureCardHandler } from "../lib/studio/companion/knowledge-feature-card";
 import { createOnboardingResearchHandler } from "../lib/studio/companion/onboarding-research";
 import { DEVICE_BLOCK_REASONS } from "../lib/studio/devices-policy";
 import { discoverVideoTools, type VideoTools } from "../lib/studio/companion/video-tools";
@@ -54,7 +55,7 @@ import { detectModel, hubDirectory, ModelManager, modelVenv } from "../lib/studi
 import { createPlaywrightYoutubeBrowser, createYoutubeSearchHandler, findChrome, openYoutubeLogin, youtubeBrowserProfile } from "../lib/studio/companion/youtube-search";
 import { CompanionMetrics, featureForStudioJob } from "../lib/studio/companion/metrics";
 
-const version = "studio-companion-33";
+const version = "studio-companion-34";
 const rediscoverMs = 10 * 60_000;
 const usage = "Usage: npm run start:studio-companion -- pair --origin <https origin> [--name 'My Mac'] | start [--once] | readiness | youtube-login\nRun in the background: bash scripts/studio-companion-launchagent.sh install";
 const messages: Record<string, string> = {
@@ -238,10 +239,12 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     const knowledgeRepository: StudioJobHandler = (job, context) =>
       (job.payload.sourceType === "code_changes" ? livingCode : job.payload.sourceType === "agent_conversations" ? codingConversations : repositoryDocs)(job, context);
     const knowledgeTriage = createKnowledgeTriageHandler({ adapter: p => adapters[p], usage: usageNow, deviceId: config.deviceId, enabled: () => gate().processing });
+    const knowledgeFeatureCard = createKnowledgeFeatureCardHandler({ adapter: p => adapters[p], usage: usageNow, deviceId: config.deviceId, enabled: () => gate().processing });
     const knowledgeDiscovery = createKnowledgeDiscoveryHandler({ adapter: p => adapters[p], usage: usageNow, deviceId: config.deviceId, enabled: () => gate().processing });
     const rawHandlers: Record<string, StudioJobHandler> = { "studio.knowledge_discover": withShutdown(knowledgeDiscovery), "studio.knowledge_triage": withShutdown(knowledgeTriage), "studio.knowledge_repository": withShutdown(knowledgeRepository), "studio.source_details": withShutdown(sourceDetails), "studio.character_sheet": withShutdown(characterSheet), "studio.voice_preview": withShutdown(voicePreview), "studio.video_assemble": withShutdown(videoAssemble), "studio.video_edit": withShutdown(videoEdit), "studio.open_editor": withShutdown(openEditor), "studio.video_transcribe": withShutdown(video), "studio.youtube_search": withShutdown(youtubeSearch), "studio.text_run": withShutdown(textRun), "studio.library_summary": summary, "studio.onboarding_research": withShutdown(research), "studio.diagnostic": withShutdown(diagnostic) };
+    rawHandlers["studio.knowledge_feature_card"] = withShutdown(knowledgeFeatureCard);
     const handlers = Object.fromEntries(Object.entries(rawHandlers).map(([kind, handler]) => [kind, metrics.wrap(featureForStudioJob, handler)]));
-    const report = { instanceId, handlers: Object.keys(handlers) };
+    const report = { instanceId, handlers: Object.keys(handlers), knowledgeFeatureCardVersion: 1 };
     if (once) {
       const startedAt = new Date();
       await queue.heartbeat(workerId, version, startedAt, { ...report, healthy: true, draining: false });

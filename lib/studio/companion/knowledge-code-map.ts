@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import ts from "typescript";
-import { anchorTag, featureKey, nextRoute, type CodeFeature } from "../knowledge-code-policy";
+import { anchorTag, codeFeatureArea, featureKey, nextRoute, type CodeFeature } from "../knowledge-code-policy";
 import { redactConversation } from "./knowledge-conversation-redaction";
 
 /** Pure code-map builder: file contents in, features out. No Git, no model, no network. */
@@ -252,12 +252,13 @@ export function buildCodeMap(sources: SourceFile[], options: { workflows?: strin
     functionCount += functions.length;
     const anchorList = [...anchors.values()].sort((a, b) => a.path < b.path ? -1 : 1).slice(0, 80);
     const title = route.route === "/" ? "Home" : route.route;
-    const feature: MapFeature = {
+    const featureBase = {
       key, kind: route.kind, route: route.route, title, fingerprint: sha256(JSON.stringify(anchorList.map(a => [a.path, a.blob]))),
       files: anchorList, functions, settings: [...settings].sort().slice(0, 20), operations, actions: [...actions].sort().slice(0, 24), apis: [...apiTargets].sort().slice(0, 24),
       tables: [...tables].sort().slice(0, 30), sqlFunctions: [...sqlFunctions].sort().slice(0, 30), jobs: [...jobs].sort().slice(0, 16),
       handlers: [...handlers].sort().slice(0, 16), ai: [...ai].sort().slice(0, 16), env: [...env].sort().slice(0, 30), open,
     };
+    const feature: MapFeature = { ...featureBase, area: codeFeatureArea(featureBase) };
     features.set(key, feature);
     for (const anchor of anchorList) fileFeatures.set(anchor.path, [...(fileFeatures.get(anchor.path) ?? []), key]);
   }
