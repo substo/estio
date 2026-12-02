@@ -1,3 +1,4 @@
+import { describeRecordChatRoute } from "@/lib/studio/knowledge-analysis-route";
 import { KnowledgeChatPanel } from "../../../_components/knowledge-chat-panel";
 import { SourceChatActions } from "../../../_components/source-chat-actions";
 import { FocusedSourceEvidence } from "../../knowledge/extractions/outline-review";
@@ -240,12 +241,13 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     { id: "more", label: "Files", panel: moreLinks },
   ];
 
+  const chatRoute = await describeRecordChatRoute(locationId);
   return <SourceWorkspaceProvider startInCreation={Boolean(creation) && query.mode === "create"} draftId={creation?.record?.id}><AgentDraftProvider sourceId={isSource ? recordId : null} recordId={creation?.record?.id ?? null} sessionKey={sessionKey} initialRecord={creation?.record ?? null} initialPlan={creation?.conversation.plan ?? []} initialTarget={creation?.conversation.target ?? null}><main className="mx-auto w-full min-w-0 max-w-7xl space-y-3 p-4 pb-24 md:p-6 md:pb-24 lg:pb-6">
     <KnowledgeChatPanel key={`${access.app}:${locationId}:${access.userId}:${recordId}`}
       contextKey={`${access.app}:${locationId}:${access.userId}:record:${recordId}`}
       title="Knowledge chat" description={record.title} initiallyOpen={query.mode === "create" || query.chat === "knowledge"}
       openOnDesktop toolbar={breadcrumb}
-      chat={<SourceAssistant canCreate={Boolean(creation)} locationId={locationId} sourceId={recordId} sourceTitle={record.title}
+      chat={<SourceAssistant route={chatRoute} canCreate={Boolean(creation)} locationId={locationId} sourceId={recordId} sourceTitle={record.title}
         version={record.version} hasEvidence={hasEvidence} canRelated={active} archived={record.archived} canTemplate={Boolean(youtube) && hasTranscript}
         initialRuns={sourceRuns}
         knowledgeActions={active && !session.actor ? <SourceChatActions key={outline?.id}

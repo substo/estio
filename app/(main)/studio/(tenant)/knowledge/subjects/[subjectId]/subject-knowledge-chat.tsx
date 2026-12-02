@@ -21,8 +21,10 @@ import type { KnowledgeUpdateCard } from "@/lib/studio/knowledge-screens-data";
 import type { TopicLayers } from "@/lib/studio/knowledge-synthesis";
 import { updatesHref } from "@/lib/studio/knowledge-screens-presenter";
 import { BriefEditor } from "./subject-controls";
+import { PreferenceProposalCard, type PreferenceScope } from "../../review-preferences";
 
-export function SubjectKnowledgeChat({ locationId, subjectId, name, appliedTurnId, turns, scope, discovery, updates, hasMoreUpdates, topics, brief, canDecide, checkoutState, route, sourceLabels }: {
+export function SubjectKnowledgeChat({ locationId, subjectId, name, appliedTurnId, turns, scope, discovery, updates, hasMoreUpdates, topics, brief, canDecide, checkoutState, route, sourceLabels, preferenceScopes }: {
+  preferenceScopes?: PreferenceScope[];
   locationId: string; subjectId: string; name: string; appliedTurnId: string | null; turns: AgentTurnView[]; scope: string;
   discovery: NonNullable<Awaited<ReturnType<typeof getKnowledgeDiscovery>>>;
   updates: KnowledgeUpdateCard[]; hasMoreUpdates: boolean; topics: UpdateTopicOption[];
@@ -56,6 +58,7 @@ export function SubjectKnowledgeChat({ locationId, subjectId, name, appliedTurnI
         refreshSources: () => router.refresh(),
         reviewConversationSource: suggestion => <SourceDialog locationId={locationId} subjectId={subjectId}
           labels={sourceLabels} checkoutState={checkoutState} route={route} suggestion={suggestion} />,
+        reviewPreference: preferenceScopes?.length ? rules => <PreferenceProposalCard locationId={locationId} rules={rules} scopes={preferenceScopes} /> : undefined,
         reviewBrief: brief && canDecide ? (field, text) => <BriefEditor locationId={locationId} topicId={subjectId} brief={brief} proposal={{ field, text }} /> : undefined,
         sources: <>
           <AnalysisRouteNote route={route} />

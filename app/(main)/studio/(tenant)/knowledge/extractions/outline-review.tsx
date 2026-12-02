@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Bot, Bookmark, Check, EyeOff, MessageCircle, MessageSquare, Undo2 } from "lucide-react";
+import { Bot, Bookmark, Check, EyeOff, Sparkles, StickyNote, Undo2 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { presentKnowledgeStatement } from "@/lib/studio/knowledge-screens-presenter";
@@ -57,11 +57,12 @@ function Comment({ outlineId, nodeKey, value, editable, label, compact = false, 
   return <div className="min-w-0 space-y-2">
     <div className="flex items-center gap-2">
       {children ? <div className={adjacent ? "min-w-0" : "min-w-0 flex-1"}>{children}</div> : null}
-      <Button ref={trigger} type="button" variant="ghost" size="icon" className={`${adjacent ? "" : "ml-auto "}shrink-0 ${adjacent ? "h-11 w-11 sm:h-8 sm:w-8" : compact ? "h-8 w-8" : "h-11 w-11"}`}
+      <Button ref={trigger} type="button" variant="ghost" size="icon" className={`${adjacent ? "" : "ml-auto "}shrink-0 ${adjacent ? "h-11 w-11 gap-1.5 sm:!h-9 sm:!w-auto sm:!px-2.5" : compact ? "h-8 w-8" : "h-11 w-11"}`}
         aria-label={`${saved?.note ? "Edit comment" : "Comment"} on ${label}`}
         aria-expanded={mode !== null} aria-controls={mode ? editorId : undefined}
         title={saved?.note ? "Edit comment" : "Comment"} onClick={() => mode ? close() : start()} disabled={command.pending || command.retry}>
-        <MessageSquare aria-hidden="true" className={`h-4 w-4 ${saved?.note ? "fill-primary/20 text-primary" : "text-muted-foreground"}`} />
+        <StickyNote aria-hidden="true" className={`h-4 w-4 ${saved?.note ? "fill-primary/20 text-primary" : "text-muted-foreground"}`} />
+        {adjacent ? <span className="hidden text-xs text-muted-foreground sm:inline">{saved?.note ? "Edit comment" : "Comment"}</span> : null}
       </Button>
     </div>
     {saved?.note ? <p className="whitespace-pre-wrap break-words border-l-2 border-primary/40 pl-3 text-sm"><span className="sr-only">Comment: </span>{saved.note}</p> : null}
@@ -99,7 +100,7 @@ type ReviewControls = {
   clearAgent: (item: OutlineTakeaway) => void;
 };
 
-const iconButton = "h-11 w-11 shrink-0 sm:h-8 sm:w-8";
+const iconButton = "h-11 w-11 shrink-0 gap-1.5 sm:!h-9 sm:!w-auto sm:!px-2.5";
 
 function Takeaway({ item, controls, restore = false }: { item: OutlineTakeaway; controls: ReviewControls; restore?: boolean }) {
   const { outlineId, annotations, triage, busy, compact, discuss, change } = controls;
@@ -138,22 +139,22 @@ function Takeaway({ item, controls, restore = false }: { item: OutlineTakeaway; 
       <button type="button" className="min-h-8 text-primary underline disabled:opacity-50" disabled={busy} onClick={() => controls.clearAgent(item)}>Undo agent decision</button>
     </div> : null}
     <Comment outlineId={outlineId} compact={compact} adjacent nodeKey={item.key} value={annotations[item.key]} label={direct}>
-      <div className="flex items-center gap-0.5" role="group" aria-label="Review this takeaway">
+      <div className="flex items-center gap-0.5 sm:gap-1.5" role="group" aria-label="Review this takeaway">
         {restore ? <Button type="button" variant="outline" size="icon" className={iconButton} disabled={busy} aria-label={`Restore: ${direct}`} title="Restore to review" onClick={() => change(item, "clear")}>
           <Undo2 aria-hidden="true" className="h-4 w-4" /></Button> : <>
           <Button type="button" variant="ghost" size="icon" aria-pressed={kept} disabled={busy} onClick={() => change(item, kept ? "clear" : "kept")}
             aria-label={`${kept ? "Kept, undo keep" : "Keep"}: ${direct}`} title={kept ? "Kept · click to undo" : agentKeep ? "Agent suggests keeping · click to keep" : "Keep"}
             className={`${iconButton} ${kept ? "bg-primary/15 text-primary" : agentKeep ? "text-primary ring-1 ring-primary/40" : "text-muted-foreground"}`}>
-            {kept ? <Check aria-hidden="true" className="h-4 w-4" /> : <Bookmark aria-hidden="true" className="h-4 w-4" />}</Button>
+            {kept ? <Check aria-hidden="true" className="h-4 w-4" /> : <Bookmark aria-hidden="true" className="h-4 w-4" />}<span className="hidden text-xs sm:inline">{kept ? "Kept" : "Keep"}</span></Button>
           <Button type="button" variant="ghost" size="icon" disabled={busy} onClick={() => change(item, "hidden")}
             aria-label={`Skip: ${direct}`} title={agentSkip ? "Agent suggests skipping · click to skip" : "Skip"}
-            className={`${iconButton} ${agentSkip ? "text-primary ring-1 ring-primary/40" : "text-muted-foreground"}`}><EyeOff aria-hidden="true" className="h-4 w-4" /></Button>
+            className={`${iconButton} ${agentSkip ? "text-primary ring-1 ring-primary/40" : "text-muted-foreground"}`}><EyeOff aria-hidden="true" className="h-4 w-4" /><span className="hidden text-xs sm:inline">Skip</span></Button>
         </>}
         {discuss ? <Button type="button" variant="ghost" size="icon" className={`${iconButton} text-muted-foreground`} aria-label={`Discuss: ${direct}`} title="Discuss in the Knowledge chat" onClick={event => {
           window.dispatchEvent(new CustomEvent(DISCUSS_KNOWLEDGE_EVENT, { detail: {
             statement: direct, quote: item.citations[0]?.quote ?? "", origin: event.currentTarget,
           } }));
-        }}><MessageCircle aria-hidden="true" className="h-4 w-4" /></Button> : null}
+        }}><Sparkles aria-hidden="true" className="h-4 w-4" /><span className="hidden text-xs sm:inline">Discuss</span></Button> : null}
       </div>
     </Comment>
   </article>;

@@ -68,6 +68,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   ]);
   if (!result) notFound();
   const triagePrefs = canChat ? await getTriagePreferences(locationId, subject.id) : null;
+  const preferenceScopes = triagePrefs?.subject ? [{ id: subject.id, label: `This subject: ${subject.name}`, prefs: triagePrefs.subject }, { id: null, label: "Whole Location", prefs: triagePrefs.location }] : undefined;
 
   const lenses = KNOWLEDGE_LENSES.filter(item => item === lens || subject.subject.lenses.includes(item) || subject.lensCounts[item]);
   const back = <Link href="/studio/knowledge" className={`${linkClass} inline-flex min-h-10 items-center gap-1.5 text-sm`}>
@@ -98,7 +99,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
         <KnowledgeIntakeSources items={records} bySubject />
         <RefreshKnowledgeIntake active={records.some(item => item.status === "queued" || item.status === "running")} />
         <SourcesSummary locationId={locationId} subjectId={subject.id} />
-        {triagePrefs?.subject ? <ReviewPreferences locationId={locationId} scopes={[{ id: subject.id, label: `This subject: ${subject.name}`, prefs: triagePrefs.subject }, { id: null, label: "Whole Location", prefs: triagePrefs.location }]} /> : null}
+        {preferenceScopes ? <ReviewPreferences locationId={locationId} scopes={preferenceScopes} /> : null}
         {editable && access.role === "ADMIN" ? <SubjectControl locationId={locationId} topicId={subject.id} business={subject.subject.is_our_business} /> : null}
       </div>
       <div className="min-w-0 space-y-4 [@container_(min-width:52rem)]:col-start-1 [@container_(min-width:52rem)]:row-start-1">
@@ -122,7 +123,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
       chat={<SubjectKnowledgeChat locationId={locationId} subjectId={subjectId} name={subject.name} appliedTurnId={subject.setupTurnId}
         turns={conversation.turns} scope={scope} discovery={discovery} updates={updates?.items ?? []} hasMoreUpdates={updates?.hasNext ?? false}
         topics={topicOptions(subject.tree).map(({ node, path }) => ({ id: node.id, label: path.join(" › ") || subject.name, path }))}
-        checkoutState={checkoutState ?? undefined} route={analysisRoute} sourceLabels={WATCH_SOURCE_LABELS} brief={activeTopic === subjectId ? brief : rootBrief} canDecide={access.role === "ADMIN"} />}>
+        checkoutState={checkoutState ?? undefined} route={analysisRoute} sourceLabels={WATCH_SOURCE_LABELS} preferenceScopes={preferenceScopes} brief={activeTopic === subjectId ? brief : rootBrief} canDecide={access.role === "ADMIN"} />}>
       {content}
     </KnowledgeChatPanel> : <>{back}{content}</>}
   </main>;

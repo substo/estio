@@ -1,4 +1,6 @@
 "use client";
+import { AnalysisRouteNote } from "../(tenant)/knowledge/subjects/[subjectId]/sources/source-controls";
+import type { AnalysisRouteSummary } from "@/lib/studio/knowledge-analysis-route-policy";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Lightbulb, Loader2, Mic, MicOff, NotebookPen, Search, Sparkles } from "lucide-react";
@@ -30,7 +32,7 @@ const INTENTS: Array<{ value: Mode; label: string; hint: string }> = [
 ];
 const clock = (seconds: number) => new Date(seconds * 1000).toISOString().slice(seconds >= 3600 ? 11 : 14, 19);
 
-export function SourceAssistant({ locationId, sourceId, sourceTitle, version, canRelated, archived, hasEvidence, canTemplate, canCreate, agent, initialRuns, knowledgeActions }: { initialRuns: SourceAssistRun[]; knowledgeActions?: React.ReactNode; agent?: { source: AgentSource; turns: AgentTurnView[]; focusProposal?: ProposalFocus | null; newDraftHref: string; resume: AgentResume | null; scope: string; sessionKey: string }; canTemplate: boolean; canCreate?: boolean; locationId: string; sourceId: string; sourceTitle: string; version: number; canRelated: boolean; archived: boolean; hasEvidence: boolean }) {
+export function SourceAssistant({ locationId, sourceId, sourceTitle, version, canRelated, archived, hasEvidence, canTemplate, canCreate, agent, initialRuns, knowledgeActions, route }: { route?: AnalysisRouteSummary | null; initialRuns: SourceAssistRun[]; knowledgeActions?: React.ReactNode; agent?: { source: AgentSource; turns: AgentTurnView[]; focusProposal?: ProposalFocus | null; newDraftHref: string; resume: AgentResume | null; scope: string; sessionKey: string }; canTemplate: boolean; canCreate?: boolean; locationId: string; sourceId: string; sourceTitle: string; version: number; canRelated: boolean; archived: boolean; hasEvidence: boolean }) {
   const router = useRouter();
   const tenant = useStudioTenantHeaders()["X-Studio-Tenant"];
   const { open, show, reveal } = useKnowledgeChatPanel();
@@ -259,6 +261,7 @@ Source quote: “${quote}”` : ""}`;
         ? <div key={entry.id} className="ml-6 space-y-1 rounded-lg bg-primary/10 p-3"><p className="whitespace-pre-wrap break-words">{entry.text}</p>{entry.saved ? <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">Saved to My notes</p> : <button type="button" disabled={saving || archived} onClick={() => void saveNote(entry.text, entry.id)} className="inline-flex min-h-9 items-center text-xs font-medium text-primary hover:underline disabled:opacity-50">Save to My notes as written</button>}</div>
         : entry.role === "ai" ? <div key={entry.id}>{renderAnswer(entry)}</div>
         : <p key={entry.id} role={entry.tone === "error" ? "alert" : undefined} className={`mr-6 whitespace-pre-wrap break-words rounded-lg bg-muted p-3 ${entry.tone === "error" ? "text-destructive" : ""}`}>{entry.text}{entry.link ? <> <a href={entry.link.href} className="font-medium text-primary underline">{entry.link.label}</a></> : null}</p>)}
+      <AnalysisRouteNote route={route} />
       {knowledgeActions}
     </div>
     <div className="shrink-0 space-y-2 border-t p-3">

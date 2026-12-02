@@ -213,7 +213,7 @@ function ModelsSection({ chain, taskDefaults, kinds, canManage, onChange }: {
         const eligible = kindsForFamily(family);
         const steps = chain.filter(s => eligible.includes(s.kind));
         const info = TASK_FAMILY_LABELS[family];
-        return <li key={family} className="space-y-2 border-b pb-4 last:border-b-0 last:pb-0">
+        return <li key={family} id={`ai-task-${family}`} className="scroll-mt-20 space-y-2 border-b pb-4 last:border-b-0 last:pb-0">
           <div><h3 className="text-sm font-medium">{info.label}</h3><p className="text-xs text-muted-foreground">{info.description}</p></div>
           {steps.length ? <div className="space-y-2">
             {steps.map(step => {

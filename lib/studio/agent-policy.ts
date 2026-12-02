@@ -1,4 +1,5 @@
 import { readConversationSourceProposal } from "./knowledge-conversations-policy";
+import { readReviewPreferenceProposal } from "./knowledge-triage-policy";
 import { readKnowledgeSetupProposal } from "./knowledge-setup-policy";
 import { isKnowledgeLens, KNOWLEDGE_LENSES } from "./knowledge-base-policy";
 import { readResearchScope, type ResearchScope } from "./knowledge-consumer-policy";
@@ -212,7 +213,9 @@ export function readAgentResult(value: unknown, snapshot: AgentSnapshot, version
       if (proposal.stage === "Concept") {
         if (proposal.evidenceIds.length) return fail();
         const source = subjectChat && readConversationSourceProposal(proposal.text);
-        if (!source) readKnowledgeSetupProposal(proposal.text);
+        const preference = subjectChat && !source && readReviewPreferenceProposal(proposal.text);
+        if (preference) { /* Saved only by the owner's explicit card action. */ }
+        else if (!source) readKnowledgeSetupProposal(proposal.text);
         else if (source.repoPath && !snapshot.message.includes(source.repoPath)) return fail();
       } else {
         if (!subjectChat) return fail();
