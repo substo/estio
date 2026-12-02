@@ -10,6 +10,9 @@ import { AgentChat } from "../../../../_components/agent-chat";
 import { AgentDraftProvider } from "../../../../_components/agent-workspace";
 import { useKnowledgeRequestIds } from "../../use-knowledge-request";
 import { submitDiscoveryCommand } from "../discovery-actions";
+import { SourceDialog } from "./sources/source-controls";
+import type { listConversationCheckouts } from "@/lib/studio/knowledge-watches";
+import type { WATCH_SOURCE_LABELS } from "@/lib/studio/knowledge-watches-policy";
 import { SuggestedSources } from "./sources/suggested-sources";
 import { UpdateInbox } from "../../updates/update-inbox";
 import type { UpdateTopicOption } from "../../updates/update-edit";
@@ -18,11 +21,12 @@ import type { TopicLayers } from "@/lib/studio/knowledge-synthesis";
 import { updatesHref } from "@/lib/studio/knowledge-screens-presenter";
 import { BriefEditor } from "./subject-controls";
 
-export function SubjectKnowledgeChat({ locationId, subjectId, name, appliedTurnId, turns, scope, discovery, updates, hasMoreUpdates, topics, brief, canDecide }: {
+export function SubjectKnowledgeChat({ locationId, subjectId, name, appliedTurnId, turns, scope, discovery, updates, hasMoreUpdates, topics, brief, canDecide, checkouts, sourceLabels }: {
   locationId: string; subjectId: string; name: string; appliedTurnId: string | null; turns: AgentTurnView[]; scope: string;
   discovery: NonNullable<Awaited<ReturnType<typeof getKnowledgeDiscovery>>>;
   updates: KnowledgeUpdateCard[]; hasMoreUpdates: boolean; topics: UpdateTopicOption[];
   brief: TopicLayers | null; canDecide: boolean;
+  checkouts: Awaited<ReturnType<typeof listConversationCheckouts>>; sourceLabels: typeof WATCH_SOURCE_LABELS;
 }) {
   const router = useRouter();
   const ids = useKnowledgeRequestIds();
@@ -49,6 +53,8 @@ export function SubjectKnowledgeChat({ locationId, subjectId, name, appliedTurnI
         appliedTurnId,
         onProposal,
         refreshSources: () => router.refresh(),
+        reviewConversationSource: suggestion => <SourceDialog locationId={locationId} subjectId={subjectId}
+          labels={sourceLabels} checkouts={checkouts} suggestion={suggestion} />,
         reviewBrief: brief && canDecide ? (field, text) => <BriefEditor locationId={locationId} topicId={subjectId} brief={brief} proposal={{ field, text }} /> : undefined,
         sources: <>
           {notice && <p role="status" className="rounded-md border p-3 text-sm text-muted-foreground">{notice}</p>}

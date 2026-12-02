@@ -20,6 +20,10 @@ export async function saveSourceAction(
     const target = sourceType === "repository_docs" ? {
       repoPath: String(form.get("target") || ""),
       includeGlobs: String(form.get("globs") || "").split(/\r?\n/).map(line => line.trim()).filter(Boolean),
+    } : sourceType === "agent_conversations" ? {
+      repoPath: String(form.get("target") || ""),
+      agents: form.getAll("agents"),
+      backfillDays: Number(form.get("backfillDays")),
     } : { url: String(form.get("target") || ""), includePathPrefix: String(form.get("pathPrefix") || "") };
     let cadenceHours;
     try { cadenceHours = readWatchCadence(Number(form.get("cadence"))); }

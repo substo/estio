@@ -1,3 +1,4 @@
+import { readConversationSourceProposal } from "./knowledge-conversations-policy";
 import { readKnowledgeSetupProposal } from "./knowledge-setup-policy";
 import { isKnowledgeLens, KNOWLEDGE_LENSES } from "./knowledge-base-policy";
 import { readResearchScope, type ResearchScope } from "./knowledge-consumer-policy";
@@ -210,7 +211,9 @@ export function readAgentResult(value: unknown, snapshot: AgentSnapshot, version
       if (proposal.replaces || proposal.verify.length) return fail();
       if (proposal.stage === "Concept") {
         if (proposal.evidenceIds.length) return fail();
-        readKnowledgeSetupProposal(proposal.text);
+        const source = subjectChat && readConversationSourceProposal(proposal.text);
+        if (!source) readKnowledgeSetupProposal(proposal.text);
+        else if (source.repoPath && !snapshot.message.includes(source.repoPath)) return fail();
       } else {
         if (!subjectChat) return fail();
         const limit = subjectBriefStages[proposal.stage];

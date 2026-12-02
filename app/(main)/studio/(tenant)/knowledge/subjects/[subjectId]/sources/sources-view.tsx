@@ -11,8 +11,9 @@ const dateFormat = new Intl.DateTimeFormat("en", {
 });
 const time = (value: string | null) => value ? <time dateTime={value}>{dateFormat.format(new Date(value))}</time> : "Never";
 
-export function SourcesView({ locationId, subjectId, subjectName, watches, labels, canEdit, discovery }: {
+export function SourcesView({ locationId, subjectId, subjectName, watches, labels, canEdit, discovery, checkouts }: {
   locationId: string; subjectId: string; subjectName: string; watches: KnowledgeWatch[]; labels: Labels; canEdit: boolean;
+  checkouts?: Array<{ path: string; t3: boolean }>;
   discovery?: NonNullable<Awaited<ReturnType<typeof getKnowledgeDiscovery>>>;
 }) {
   return <main className="mx-auto max-w-5xl space-y-4 p-4 sm:p-6 md:p-8">
@@ -23,7 +24,7 @@ export function SourcesView({ locationId, subjectId, subjectName, watches, label
     </nav>
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h1 className="text-2xl font-semibold tracking-tight">Sources</h1>
-      {canEdit && <SourceDialog locationId={locationId} subjectId={subjectId} labels={labels} />}
+      {canEdit && <SourceDialog locationId={locationId} subjectId={subjectId} labels={labels} checkouts={checkouts} />}
     </header>
     <SuggestedSources locationId={locationId} subjectId={subjectId} canEdit={canEdit}
       suggestions={discovery?.suggestions ?? []} references={discovery?.references} job={discovery?.job} />
@@ -47,7 +48,7 @@ export function SourcesView({ locationId, subjectId, subjectName, watches, label
             </dl>
             {watch.last_error && <p className="text-sm text-destructive">{watch.last_error}</p>}
           </article>
-          {canEdit && <SourceButtons locationId={locationId} subjectId={subjectId} watch={watch} labels={labels} />}
+          {canEdit && <SourceButtons locationId={locationId} subjectId={subjectId} watch={watch} labels={labels} checkouts={checkouts} />}
         </li>)}
       </ul>}
   </main>;

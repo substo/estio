@@ -29,6 +29,7 @@ async function watchCommand(locationId: string, request: WatchRequest & { watchI
     if (code === "42501") throw new StudioCommandError("A Location owner or admin is required.", 403);
     if (code === "P0002") throw new StudioCommandError("This source or subject is unavailable.", 404);
     if (code === "KW001") throw new StudioCommandError("Approve this channel in the current Location before adding it.", 400);
+    if (code === "KW006") throw new StudioCommandError("Choose a checkout allowlisted on your paired Mac.");
     if (code === "KW002") throw new StudioCommandError("Enable this source before checking it.", 409);
     if (code === "23505") throw new StudioCommandError("This request was already used. Reload Sources and try again.", 409);
     if (code === "22023") throw new StudioCommandError("This source configuration is invalid or the Location has reached its source limit.");
@@ -69,4 +70,16 @@ export async function listKnowledgeWatches(locationId: string, subjectId: string
       trust_auto_apply,enabled,last_checked_at,last_fingerprint,next_run_at,last_error
     FROM studio.studio_knowledge_watches
     WHERE location_id=${access.locationId} AND subject_id=${subjectId}::uuid ORDER BY enabled DESC,source_type,id`);
+}
+
+export async function listConversationCheckouts(locationId: string): Promise<Array<{ path: string; t3: boolean }>> {
+  const access = await getStudioAccess(locationId);
+  if (!access) return [];
+  return studioDb.rows(Prisma.sql`
+    SELECT checkout.path, bool_or(coalesce(d.report->>'knowledgeT3Conversations'='immutable_snapshot',false)) AS t3
+    FROM studio.studio_devices d CROSS JOIN LATERAL
+      jsonb_array_elements_text(coalesce(d.report->'knowledgeConversationCheckouts','[]'::jsonb)) checkout(path)
+    WHERE d.location_id=${access.locationId} AND d.app=${access.app} AND d.created_by=${access.userId}
+      AND d.revoked_at IS NULL AND d.report->>'knowledgeConversationsVersion'='1'
+    GROUP BY checkout.path ORDER BY checkout.path LIMIT 40`);
 }

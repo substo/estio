@@ -12,3 +12,13 @@ export async function submitSubjectCommand(expectedLocationId: string, input: Su
     return executeSubjectCommand(locationId, parseScreenCommand(subjectCommand, input));
   });
 }
+
+export async function publicPageDraftAction(locationId: string, subjectId: string, input: { version: number; content: string } | null) {
+  try {
+    const { saveKnowledgePublicDraft } = await import("@/lib/studio/knowledge-public-draft");
+    const draft = await saveKnowledgePublicDraft(locationId, subjectId, input);
+    return { draft };
+  } catch (error) {
+    return { error: error instanceof StudioCommandError ? error.message : "The public page draft could not be saved." };
+  }
+}

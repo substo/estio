@@ -1,0 +1,40 @@
+const patterns = [
+  /-----BEGIN [^-\r\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-\r\n]*PRIVATE KEY-----|$)/gi,
+  /(?:\b[a-z][a-z0-9+.-]*:\/\/[^\s/"'<>]+@[^\s"'<>]+|\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqps?|mssql):\/\/[^\s"'<>]+)/gi,
+  /\b(?:password|passwd|pwd|passphrase|api[ _-]?key|client[ _-]?secret|secret(?:[ _-]?key)?|access[ _-]?token|refresh[ _-]?token|auth[ _-]?token|token|authorization|cookie|credentials?|connection[ _-]?string|database[ _-]?url)\b["']?\s*(?::|=|\bis\b)\s*(?:Bearer\s+|Basic\s+)?(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}\])`]+)/gi,
+  /\b(?:bearer|basic)\s+[A-Za-z0-9._~+\/=:-]{8,}/gi,
+  /\b(?:eyJ[\w-]+\.[\w-]+\.[\w-]*|(?:sk[-_]|pk_(?:live|test)_|gh[pousr]_|github_pat_|xox[baprs]-|AIza|AKIA|ASIA|npm_|hf_|pplx-|glpat-|dop_v1_|lin_api_|rk_live_)[A-Za-z0-9_-]{10,})\b/g,
+  /[\w.!#$%&'*+/=?^\x60{|}~-]+@[\w-]+(?:\.[\w-]+)+/gi,
+  /(?<![\p{L}\p{N}])(?:\+?\d[\d(). -]{5,}\d)(?:\s*(?:x|ext\.?)\s*\d{1,6})?(?![\p{L}\p{N}])/giu,
+  // Long opaque values can be unlabelled credentials. Keep ordinary revision IDs and UUIDs.
+  /\b(?![a-f0-9]{40}\b|[a-f0-9]{64}\b)(?=[\w+\/=-]{28,}\b)(?=[\w+\/=-]*\d)(?=[\w+\/=-]*[a-z])(?=[\w+\/=-]*[A-Z])[\w+\/=-]+/g,
+];
+
+export function redactConversation(text: string) {
+  let redactions = 0;
+  const replace = () => { redactions++; return "[redacted]"; };
+  text = text.replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "");
+  // Drop pasted blocks, agent wrapper payloads and environment assignments before retaining prose.
+  text = text.replace(/(?:```|~~~)[\s\S]*?(?:(?:```|~~~)|$)|<(?:environment_context|INSTRUCTIONS|system-reminder|local-command-stdout|tool_result|tool_output|file|file_content|file_contents|user-prompt-submit-hook|subagent_notification)\b[^>]*>[\s\S]*?(?:<\/(?:environment_context|INSTRUCTIONS|system-reminder|local-command-stdout|tool_result|tool_output|file|file_content|file_contents|user-prompt-submit-hook|subagent_notification)>|$)/gi, replace)
+    .replace(/!\[[^\]\n]*\]\([^\n]*\)|data:image\/[^\s]+/gi, replace)
+    .replace(/\b(?:export[ \t]+)?[A-Z_][A-Z_0-9]*[ \t]*=[ \t]*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\r\n\s]+)(?=\s|$)/g, replace);
+  text = text.replace(/^(?:[ \t]*(?:password|passwd|passphrase|authorization|set-cookie|cookie|connection string)[ \t]*[:=][^\r\n]*)/gim, replace)
+    .replace(/(?:\.env(?:\.[\w-]+)?|\bcredentials?\.(?:json|ya?ml)|\bid_(?:rsa|ed25519)|\b[\w.-]+\.(?:pem|p12|pfx))\b[^\r\n]*(?:\r?\n(?:[ \t]+[^\r\n]*|[\w.-]+[ \t]*[=:][^\r\n]*))+/gi, replace);
+  for (const [index, pattern] of patterns.entries()) {
+    text = text.replace(pattern, match => {
+      if (index === 6) {
+        const digits = match.replace(/\D/g, "");
+        if (digits.length < 7 || digits.length > 15 || /^\d{4}-\d{2}-\d{2}$/.test(match)) return match;
+      }
+      return replace();
+    });
+  }
+  return { text: text.trim(), redactions };
+}
+
+export function conversationFilePath(path: unknown) {
+  if (typeof path !== "string" || path.length > 200 || !/^[\w./-]+$/.test(path) ||
+      path.split("/").some(part => !part || part.startsWith(".")) ||
+      /(?:credential|secret|password|token|\.env|\.pem|\.key|\.p12|\.pfx|\.sqlite|\.kdbx|id_rsa)/i.test(path)) return null;
+  return path;
+}

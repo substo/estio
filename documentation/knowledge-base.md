@@ -188,3 +188,17 @@ The migration adds a version marker to the existing outline table. Earlier outli
 - Subject chat uses `studio.agent.v6` on the existing Studio agent route. The server scopes `search_knowledge` and `read_topic_brief` to the subject. Discovery, extraction, approval and brief edits use their existing commands and routing. Earlier turns keep their prompt versions. Mac subject chat requires `studio-companion-27` with `knowledgeChatVersion: 1`. Record chat uses the existing Source Assistant prompt and fixed source scope. [AI workflows](ai-workflows.md#knowledge-chat-on-subjects-and-library-records)
 
 Local verification covers the PostgreSQL 17 Knowledge Base and AI routing suites, prompt capture with a stub CLI, and Chromium fixtures of the open and collapsed desktop dock, the mobile sheet and the cited clip. The fixtures use saved sample data and a stub embedded player.
+
+### Phase 10 status
+
+**Coding conversations** is a seventh watch type, `agent_conversations`, on the existing watch, Curator and Updates pipeline. It runs only on the authorizer's paired Mac and reads an allowlisted project checkout (the `repository_docs` allowlist) plus its worktrees. A transcript belongs to the project when its working directory is the checkout or lives under it.
+
+- **Sources read.** Claude Code (`~/.claude/projects/*/*.jsonl`), Codex (`~/.codex/sessions` and archived sessions, matched on the `session_meta` cwd) and T3 Code (`~/.t3/userdata/statev2.sqlite`, opened read-only from an immutable snapshot). T3 is **best-effort**: the companion reports `knowledgeT3Conversations` so Studio shows whether the local schema was readable; Claude Code and Codex do not depend on it.
+- **What is kept.** User messages, assistant final text and short summaries of requested commits and changed file paths. Tool output, file contents and images are dropped. Each run is size-capped and resumes from per-file and per-thread positions, so only new turns are read.
+- **Privacy before upload.** The companion redacts API keys, tokens, JWTs, private keys, connection strings, `.env` values, passwords, emails and phone numbers, drops code blocks and pasted agent wrappers, and never reads credential files. Tests plant secrets in all three formats.
+- **Curation.** Batches use `studio.knowledge-conversations.v1` with five lenses: Decisions, How it works, Progress and changes, Open items and Owner voice (verbatim quotes). Later decisions supersede earlier ones through the existing revise path. Evidence names the conversation and timestamp, never file contents. The default approval mode is **ask**.
+- **Public page draft.** A subject action **Draft public page** builds a headline, problem, three to five how-it-works steps, benefits in the owner's voice and an FAQ from approved takeaways only. It saves a draft variant for the owner to edit and is never published automatically.
+- **Setup.** The subject Sources screen has a **Coding conversations** source: checkout, agents, backfill window and schedule. Knowledge chat can add it when asked.
+- **Versions.** Companion `studio-companion-28` reports `knowledgeConversationsVersion: 1`. Migration `20261218180000_studio_knowledge_conversations` is migrate-only safe.
+
+Local run on this project's real transcripts (read-only, last 30 days, nothing uploaded): 482 turns, about 0.5 MB and 556 redactions over 40 capped batches. Stats and a redacted sample batch are in `coverage/kb-agent-conversations/`.

@@ -1,9 +1,10 @@
+import { CONVERSATION_AGENT_LABELS, conversationPositions, conversationResult, type ConversationTurn } from "./knowledge-conversations-policy";
 import { Prisma } from "@prisma/client";
 import { readProfileYoutubeConnection } from "../google/profile-youtube-credentials";
 import { StudioDbError, type StudioDb } from "./db";
 import type { KnowledgeWatch } from "./knowledge-base";
 import { enqueueKnowledgeIntake } from "./knowledge-curator";
-import { MAX_WATCH_ITEMS, readRepositoryTarget, watchDiffHint, watchFingerprint } from "./knowledge-watches-policy";
+import { MAX_WATCH_ITEMS, readConversationTarget, readRepositoryTarget, watchDiffHint, watchFingerprint } from "./knowledge-watches-policy";
 import { repositoryWatchPathMatches } from "./knowledge-watches-repository";
 import { repositoryWatchResult } from "./knowledge-watches-repository-result";
 import { collectWatchFeed, collectWatchPage, collectWatchSection, createWatchWebClient, type WatchWebEvidence } from "./knowledge-watches-web";
@@ -17,7 +18,7 @@ interface WatchState {
   actor: string;
   items?: Record<string, string>;
   cursor?: string;
-  frontier?: string[];
+  frontier?: unknown[];
   videos?: string[];
   order?: string[];
 }
@@ -41,7 +42,7 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
       context.signal.throwIfAborted();
       return call<ActiveWatch | null>("studio_begin_knowledge_watch");
     };
-    const finish = (fingerprint: string | null, error: string | null, cursor?: string, frontier?: string[]) =>
+    const finish = (fingerprint: string | null, error: string | null, cursor?: string, frontier?: unknown[]) =>
       call("studio_record_knowledge_watch_check", { p_fingerprint: fingerprint, p_error: error, p_cursor: cursor, p_frontier: frontier });
     try {
       const watch = await check();
@@ -129,7 +130,7 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
       let pending = false;
       let partialError: string | null = null;
       let cursor: string | undefined;
-      let frontier: string[] | undefined;
+      let frontier: unknown[] | undefined;
       if (watch.source_type === "youtube_channel") {
         const discovery = await call<CompanionJob | null>("studio_knowledge_watch_discovery");
         if (!discovery) return { obsolete: true };
@@ -160,6 +161,51 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
           if (!text && device.result?.outcome !== "reached_end") partialError = "The Mac could not read comments for one or more videos.";
           if (text) await saveText({ key: id, title: `Top YouTube comments · ${id}`, url: YOUTUBE_VIDEO(id), text }, { videoId: id, commentIds: rows.map(row => row.data.id) });
         }
+      } else if (watch.source_type === "agent_conversations") {
+        const device = await companion(null, null);
+        if (!device) pending = true;
+        else {
+          const result = conversationResult.parse(device.result);
+          const target = readConversationTarget(watch.target);
+          const groups = new Map<string, ConversationTurn[]>();
+          for (const turn of result.turns) {
+            if (!target.agents.includes(turn.agent)) throw unavailable("The Mac returned a conversation from an agent outside this source.");
+            const group = groups.get(turn.conversation) ?? [];
+            group.push(turn);
+            groups.set(turn.conversation, group);
+          }
+          for (const [conversation, turns] of groups) {
+            const agent = turns[0].agent;
+            const source = CONVERSATION_AGENT_LABELS[agent];
+            const title = `${source} conversation · ${conversation.slice(0, 8)} · ${turns[0].timestamp.slice(0, 10)}`;
+            let offset = 0;
+            const passages = turns.map(turn => {
+              const header = `[${source} · ${conversation.slice(0, 8)} · ${turn.timestamp} · ${turn.role === "user" ? "User" : turn.role === "assistant" ? "Assistant final" : "Tool summary"}]`;
+              const entry = `${header}\n${turn.text}`;
+              const end = offset + [...entry].length;
+              const span = { timestamp: turn.timestamp, role: turn.role, start: offset, end };
+              offset = end + 2;
+              return { entry, span };
+            });
+            const text = passages.map(({ entry }) => entry).join("\n\n");
+            await saveText({
+              key: `conversation:${conversation}:${watchFingerprint(text)}`,
+              title, url: "", text,
+            }, { sourceType: "agent_conversations", agent, conversation,
+              conversationTurns: passages.map(({ span }) => span) });
+          }
+          const previous = conversationPositions.parse(state.frontier?.[0] ?? {});
+          const updated = { ...previous };
+          for (const [id, position] of Object.entries(result.positions)) {
+            delete updated[id];
+            updated[id] = position;
+          }
+          frontier = [Object.fromEntries(Object.entries(updated).slice(-2000))];
+          cursor = result.more ? "more" : "";
+          if (target.agents.includes("t3_code") && result.t3 === "unavailable") {
+            partialError = "T3 Code’s local conversation snapshot is unavailable on the authorizing Mac.";
+          }
+        }
       } else if (watch.source_type === "repository_docs") {
         const device = await companion(null, null);
         if (!device) pending = true;
@@ -183,7 +229,7 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
           partialError = "Some feed items couldn’t be read.";
         }
         if (watch.source_type === "web_section") {
-          const section = await collectWatchSection(web, url!, String(watch.target.includePathPrefix), known, state.cursor, state.frontier ?? [], saveText);
+          const section = await collectWatchSection(web, url!, String(watch.target.includePathPrefix), known, state.cursor, (state.frontier ?? []) as string[], saveText);
           cursor = section.cursor;
           frontier = section.frontier;
           if (section.failed) partialError = "Some pages in this section couldn’t be read.";

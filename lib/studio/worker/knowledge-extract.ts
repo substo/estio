@@ -1,3 +1,4 @@
+import { CONVERSATION_EXTRACTION_GUIDANCE, CONVERSATION_PROMPT } from "../knowledge-conversations-policy";
 import {
   KNOWLEDGE_CURATED_PROMPT, KNOWLEDGE_EVIDENCE_CURATED_PROMPT, KNOWLEDGE_EVIDENCE_OUTLINE_PROMPT,
   knowledgeCuratedBatchInstructions, knowledgeCuratedBatchSchema, knowledgeOutlineBatchInstructions, knowledgeOutlineBatchSchema,
@@ -21,6 +22,9 @@ const evidenceOutlineSpec: typeof knowledgeExtractionSpec = { ...outlineSpec, pr
   instructions: knowledgeOutlineBatchInstructions, schema: knowledgeOutlineBatchSchema };
 const evidenceCuratedSpec: typeof knowledgeExtractionSpec = { ...curatedSpec, promptVersion: KNOWLEDGE_EVIDENCE_CURATED_PROMPT,
   instructions: knowledgeCuratedBatchInstructions, schema: knowledgeCuratedBatchSchema };
+const conversationSpec: typeof knowledgeExtractionSpec = { ...evidenceCuratedSpec,
+  promptVersion: CONVERSATION_PROMPT,
+  instructions: evidenceCuratedSpec.instructions + "\n" + CONVERSATION_EXTRACTION_GUIDANCE };
 type SourceAnalysisResult = KnowledgeExtractionResult | VideoTemplateResult | SourceAssistResult | KnowledgeCuratorResult;
 type SourceAnalysisSnapshot = KnowledgeExtractionSnapshot | KnowledgeCuratorSnapshot;
 type SourceAnalysisSpec = TextRunSpec<SourceAnalysisResult, SourceAnalysisSnapshot>;
@@ -39,7 +43,8 @@ export function knowledgeExtractionSpecFor(snapshot: unknown): TextRunSpec<Knowl
   if (mode === "script_template") return videoTemplateSpec;
   if (mode === "source_assist") return (snapshot as { selectedOutline?: string }).selectedOutline ? selectedIdeaSpec : sourceAssistSpec;
   if (mode !== "outline") return knowledgeExtractionSpec;
-  const { curationVersion, evidenceVersion } = snapshot as KnowledgeExtractionSnapshot;
+  const { curationVersion, evidenceVersion, knowledgeConversationsVersion } = snapshot as KnowledgeExtractionSnapshot;
+  if (knowledgeConversationsVersion === 1 && curationVersion === 1 && evidenceVersion === 2) return conversationSpec;
   if (evidenceVersion === 2) return curationVersion === 1 ? evidenceCuratedSpec : evidenceOutlineSpec;
   return curationVersion === 1 ? curatedSpec : outlineSpec;
 }

@@ -117,7 +117,7 @@ export interface KnowledgeUpdate {
   } | null;
 }
 
-export type KnowledgeWatchSource = "youtube_channel" | "web_page" | "web_section" | "rss" | "youtube_comments" | "repository_docs";
+export type KnowledgeWatchSource = "youtube_channel" | "web_page" | "web_section" | "rss" | "youtube_comments" | "repository_docs" | "agent_conversations";
 export interface KnowledgeWatch {
   id: string;
   subject_id: string;

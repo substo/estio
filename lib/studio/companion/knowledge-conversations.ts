@@ -1,0 +1,305 @@
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { constants } from "node:fs";
+import { open, readdir, realpath, stat } from "node:fs/promises";
+import { homedir } from "node:os";
+import { basename, isAbsolute, join, normalize, relative } from "node:path";
+import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
+import { conversationPositions, conversationResult, type ConversationAgent, type ConversationBatch, type ConversationTurn } from "../knowledge-conversations-policy";
+import { configuredKnowledgeRepositories } from "../knowledge-watches-repository";
+import { readConversationTarget } from "../knowledge-watches-policy";
+import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
+import { conversationFilePath, redactConversation } from "./knowledge-conversation-redaction";
+
+const run = promisify(execFile);
+const digest = (value: string) => createHash("sha256").update(value).digest("hex").slice(0, 32);
+const MAX_LINE = 512 * 1024;
+const MAX_TURN_BYTES = 13_000;
+const MAX_SCAN_BYTES = 48 * 1024 * 1024;
+const sessionFile = /^(?:rollout-[\dT:-]+-)?[a-f0-9-]{36}\.jsonl$/i;
+const iso = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null;
+
+type Json = Record<string, unknown>;
+const object = (value: unknown): Json => value && typeof value === "object" && !Array.isArray(value) ? value as Json : {};
+function parse(line: string | null): Json {
+  try { return object(line && JSON.parse(line)); } catch { return {}; }
+}
+
+const transcriptText = (content: unknown, types: string[]) => typeof content === "string" ? content
+  : Array.isArray(content) ? content.map(object).filter(part => types.includes(String(part.type)) && typeof part.text === "string")
+    .map(part => part.text).join("\n") : "";
+
+function commitSummary(command: unknown) {
+  if (typeof command !== "string") return "";
+  const match = command.match(/^git commit -m (?:'([^'\r\n]{1,250})'|"([^"\r\n`$]{1,250})")$/);
+  return match ? `Requested commit: ${match[1] ?? match[2]}` : "";
+}
+
+function claudeSummary(content: unknown, cwd: string) {
+  if (!Array.isArray(content)) return "";
+  return content.map(object).filter(part => part.type === "tool_use").slice(0, 8).map(part => {
+    const input = object(part.input);
+    if (part.name === "Bash") return commitSummary(input.command);
+    if (!["Edit", "Write", "MultiEdit"].includes(String(part.name)) || typeof input.file_path !== "string") return "";
+    const path = conversationFilePath(isAbsolute(input.file_path) ? relative(cwd, input.file_path) : input.file_path);
+    return path ? `Requested file edit: ${path}` : "";
+  }).filter(Boolean).join("\n");
+}
+
+type RawTurn = Pick<ConversationTurn, "timestamp" | "role" | "text">;
+function readTurn(agent: "claude_code" | "codex", row: Json, matches: (cwd: unknown) => boolean): RawTurn | null {
+  const timestamp = iso(row.timestamp);
+  if (!timestamp) return null;
+  if (agent === "claude_code") {
+    if (!matches(row.cwd) || row.isSidechain || row.isMeta || row.isSynthetic || row.isCompactSummary) return null;
+    const message = object(row.message);
+    if (row.type === "user" && message.role === "user") {
+      const blocks = message.content;
+      if (Array.isArray(blocks) && blocks.some(block => object(block).type === "tool_result")) return null;
+      return { timestamp, role: "user", text: transcriptText(blocks, ["text"]) };
+    }
+    if (row.type !== "assistant" || message.role !== "assistant") return null;
+    if (message.stop_reason === "end_turn") return { timestamp, role: "assistant", text: transcriptText(message.content, ["text"]) };
+    return { timestamp, role: "tool", text: claudeSummary(message.content, String(row.cwd)) };
+  }
+  if (row.type !== "response_item") return null;
+  const item = object(row.payload);
+  if (item.type === "custom_tool_call" && item.name === "apply_patch" && typeof item.input === "string") {
+    const paths = [...item.input.matchAll(/^\*\*\* (?:Add|Update|Delete|Move to)(?: File)?: (.+)$/gm)]
+      .slice(0, 8).map(match => conversationFilePath(match[1])).filter(Boolean);
+    return { timestamp, role: "tool", text: paths.map(path => `Requested file edit: ${path}`).join("\n") };
+  }
+  if (item.type === "function_call" && item.name === "exec_command") {
+    return { timestamp, role: "tool", text: commitSummary(parse(typeof item.arguments === "string" ? item.arguments : null).cmd) };
+  }
+  if (item.type !== "message") return null;
+  if (item.role === "user") {
+    const text = transcriptText(item.content, ["input_text"]);
+    if (/^\s*(?:# AGENTS\.md instructions|<environment_context>|<subagent_notification>)/i.test(text)) {
+      // Codex can combine the repository context and a real request in the first user item.
+      const request = text.match(/<user_request>\s*([\s\S]*?)\s*<\/user_request>/i);
+      return request ? { timestamp, role: "user", text: request[1] } : null;
+    }
+    return { timestamp, role: "user", text };
+  }
+  return item.role === "assistant" && item.phase === "final_answer"
+    ? { timestamp, role: "assistant", text: transcriptText(item.content, ["output_text"]) } : null;
+}
+
+async function dirs(root: string) {
+  return readdir(root, { withFileTypes: true }).catch(() => []);
+}
+
+async function sessionFiles(root: string) {
+  if (await realpath(root).catch(() => null) !== root) return [];
+  return (await dirs(root)).filter(entry => entry.isFile() && sessionFile.test(entry.name)).map(entry => join(root, entry.name));
+}
+
+// Only Git-registered worktrees are eligible. A name match under ~/.t3 is insufficient.
+async function checkoutPaths(root: string, signal?: AbortSignal) {
+  const git = (args: string[]) => run("/usr/bin/git", ["--no-pager", ...args], {
+    cwd: root, signal, encoding: "utf8", timeout: 5000, maxBuffer: 256_000,
+    env: { PATH: "/usr/bin:/bin", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_TERMINAL_PROMPT: "0" },
+  });
+  const top = (await git(["rev-parse", "--show-toplevel"])).stdout.trim();
+  if (top !== root) throw new StudioJobError("knowledge_conversations_unavailable", "Use the allowlisted Git checkout root.", false);
+  return [...new Set([root, ...(await git(["worktree", "list", "--porcelain", "-z"])).stdout.split("\0")
+    .filter(field => field.startsWith("worktree ")).map(field => field.slice(9))])];
+}
+
+async function* lines(file: Awaited<ReturnType<typeof open>>, from: number, size: number) {
+  let offset = from;
+  let pieces: Buffer[] = [];
+  let length = 0;
+  while (offset < size) {
+    const buffer = Buffer.allocUnsafe(Math.min(64 * 1024, size - offset));
+    const { bytesRead } = await file.read(buffer, 0, buffer.length, offset);
+    if (!bytesRead) break;
+    let start = 0;
+    while (start < bytesRead) {
+      const newline = buffer.subarray(0, bytesRead).indexOf(10, start);
+      const end = newline < 0 ? bytesRead : newline;
+      length += end - start;
+      if (length <= MAX_LINE) pieces.push(buffer.subarray(start, end));
+      if (newline < 0) break;
+      yield { next: offset + end + 1, line: length <= MAX_LINE ? Buffer.concat(pieces, length).toString("utf8") : null };
+      pieces = [];
+      length = 0;
+      start = end + 1;
+    }
+    offset += bytesRead;
+  }
+}
+
+function t3Query(path: string, sql: string, signal?: AbortSignal) {
+  const uri = pathToFileURL(path);
+  uri.search = "mode=ro&immutable=1";
+  return run("/usr/bin/sqlite3", ["-readonly", "-json", uri.href, sql], {
+    signal, timeout: 5000, maxBuffer: 2_000_000, encoding: "utf8",
+  }).then(({ stdout }) => (stdout ? JSON.parse(stdout) : []) as Json[]);
+}
+const sqlString = (value: string) => "'" + value.replaceAll("'", "''") + "'";
+
+export async function knowledgeT3ConversationCapability(home = homedir()): Promise<ConversationBatch["t3"]> {
+  try {
+    await t3Query(join(home, ".t3/userdata/statev2.sqlite"), `SELECT t.thread_id,t.payload_json,p.workspace_root,
+      m.updated_at,m.payload_json,m.streaming,r.completed_at FROM orchestration_v2_projection_threads t
+      JOIN projection_projects p USING(project_id) JOIN orchestration_v2_projection_messages m USING(thread_id)
+      LEFT JOIN orchestration_v2_projection_runs r ON r.run_id=m.run_id LIMIT 0`);
+    return "immutable_snapshot";
+  } catch { return "unavailable"; }
+}
+
+async function collectT3(home: string, since: string, matches: (cwd: unknown) => boolean,
+  positions: ConversationBatch["positions"], batch: ConversationBatch, accept: (agent: ConversationAgent, id: string, turn: RawTurn) => boolean,
+  signal?: AbortSignal) {
+  const path = join(home, ".t3/userdata/statev2.sqlite");
+  try {
+    if (await realpath(path) !== path) throw new Error("Unrecognized T3 snapshot path");
+    const threads = await t3Query(path, `SELECT t.thread_id AS id,coalesce(json_extract(t.payload_json,'$.worktreePath'),p.workspace_root) AS cwd
+      FROM orchestration_v2_projection_threads t JOIN projection_projects p USING(project_id)
+      WHERE t.deleted_at IS NULL AND p.deleted_at IS NULL AND t.updated_at>=${sqlString(since)} ORDER BY t.updated_at,t.thread_id`, signal);
+    batch.t3 = "immutable_snapshot";
+    for (const thread of threads) {
+      signal?.throwIfAborted();
+      if (!matches(thread.cwd) || typeof thread.id !== "string") continue;
+      const id = digest(`t3:${thread.id}`);
+      const cursor = typeof positions[id] === "string" ? positions[id] : `${since}|`;
+      const rows = await t3Query(path, `
+        SELECT m.message_id AS id,m.role,m.created_at AS timestamp,
+          max(m.updated_at,coalesce(r.completed_at,m.updated_at))||'|'||m.message_id AS position,
+          substr(json_extract(m.payload_json,'$.text'),1,65536) AS text
+        FROM orchestration_v2_projection_messages m
+        LEFT JOIN orchestration_v2_projection_runs r ON r.run_id=m.run_id
+        WHERE m.thread_id=${sqlString(thread.id)} AND m.streaming=0 AND m.created_at>=${sqlString(since)}
+          AND (m.role='user' AND json_extract(m.payload_json,'$.createdBy')='user' AND json_type(m.payload_json,'$.notification') IS NULL
+            AND json_type(m.payload_json,'$.delegatedCompletion') IS NULL
+            AND json_type(m.payload_json,'$.senderThreadId') IS NULL
+            AND json_type(m.payload_json,'$.scheduledTaskId') IS NULL
+          OR m.role='assistant' AND r.status='completed' AND r.completed_at IS NOT NULL AND m.message_id=(
+            SELECT f.message_id FROM orchestration_v2_projection_messages f
+            WHERE f.run_id=m.run_id AND f.role='assistant' AND f.streaming=0
+            ORDER BY f.created_at DESC,f.rowid DESC LIMIT 1))
+          AND position>${sqlString(cursor)}
+        ORDER BY position LIMIT 41`, signal);
+      for (const row of rows) {
+        const timestamp = iso(row.timestamp);
+        if (!timestamp || typeof row.position !== "string" || typeof row.text !== "string") continue;
+        if (!conversationPositions.safeParse({ [id]: row.position }).success) {
+          batch.t3 = "unavailable";
+          return;
+        }
+        if (!accept("t3_code", id, { timestamp, role: row.role === "user" ? "user" : "assistant", text: row.text })) return;
+        batch.positions[id] = row.position;
+        if (Object.keys(batch.positions).length >= 100) { batch.more = true; return; }
+      }
+    }
+  } catch {
+    signal?.throwIfAborted();
+    batch.t3 = "unavailable";
+  }
+}
+
+export async function collectKnowledgeConversations(input: {
+  repoPath: string; agents: ConversationAgent[]; since: string; positions?: ConversationBatch["positions"];
+}, options: { home?: string; signal?: AbortSignal } = {}): Promise<ConversationBatch> {
+  const home = await realpath(options.home ?? homedir());
+  const { signal } = options;
+  const since = new Date(input.since).toISOString();
+  const positions = conversationPositions.parse(input.positions ?? {});
+  const roots = await checkoutPaths(input.repoPath, signal);
+  const matches = (cwd: unknown) => typeof cwd === "string" && isAbsolute(cwd) && (() => {
+    const path = normalize(cwd);
+    return roots.some(root => path === root || path.startsWith(root + "/"));
+  })();
+  const batch: ConversationBatch = { turns: [], positions: {}, more: false, redactions: 0 };
+  let bytes = 0;
+  let scanned = 0;
+  const accept = (agent: ConversationAgent, id: string, turn: RawTurn) => {
+    if (turn.timestamp < since || !turn.text) return true;
+    const clean = redactConversation(turn.text);
+    const text = [...clean.text].slice(0, 2000).join("").slice(0, 4000);
+    if (!text || !text.replaceAll("[redacted]", "").trim()) {
+      batch.redactions += clean.redactions;
+      return true;
+    }
+    const entry = { ...turn, text, agent, conversation: id };
+    const size = Buffer.byteLength(JSON.stringify(entry));
+    if (batch.turns.length >= 40 || bytes + size > MAX_TURN_BYTES) { batch.more = true; return false; }
+    batch.redactions += clean.redactions;
+    batch.turns.push(entry);
+    bytes += size;
+    return true;
+  };
+
+  const files = new Map<string, { path: string; agent: "claude_code" | "codex"; updated: number }>();
+  async function add(paths: string[], agent: "claude_code" | "codex") {
+    for (const path of paths) {
+      signal?.throwIfAborted();
+      const info = await stat(path).catch(() => null);
+      if (info?.isFile() && info.mtimeMs >= Date.parse(since)) files.set(path, { path, agent, updated: info.mtimeMs });
+    }
+  }
+  if (input.agents.includes("claude_code")) {
+    for (const root of roots) await add(await sessionFiles(join(home, ".claude/projects", root.replace(/[/.]/g, "-"))), "claude_code");
+  }
+  if (input.agents.includes("codex")) {
+    const active = join(home, ".codex/sessions");
+      for (const year of (await dirs(active)).filter(entry => entry.isDirectory() && /^\d{4}$/.test(entry.name))) {
+      for (const month of (await dirs(join(active, year.name))).filter(entry => entry.isDirectory() && /^\d{2}$/.test(entry.name))) {
+        const parent = join(active, year.name, month.name);
+        for (const day of (await dirs(parent)).filter(entry => entry.isDirectory() && /^\d{2}$/.test(entry.name))) {
+          // Older active sessions may still receive new turns.
+          await add(await sessionFiles(join(parent, day.name)), "codex");
+        }
+      }
+    }
+    await add(await sessionFiles(join(home, ".codex/archived_sessions")), "codex");
+  }
+
+  for (const { path, agent } of [...files.values()].sort((a, b) => a.updated - b.updated || a.path.localeCompare(b.path))) {
+    signal?.throwIfAborted();
+    if (Object.keys(batch.positions).length >= 100 || scanned >= MAX_SCAN_BYTES) { batch.more = true; break; }
+    const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => null);
+    if (!file) continue;
+    try {
+      const info = await file.stat();
+      const id = digest(`${agent}:${basename(path)}:${info.birthtimeMs}`);
+      if (agent === "codex") {
+        const first = await lines(file, 0, Math.min(info.size, MAX_LINE)).next();
+        const header = parse(first.value?.line ?? null);
+        if (header.type !== "session_meta" || !matches(object(header.payload).cwd)) continue;
+      }
+      const saved = batch.positions[id] ?? positions[id];
+      let offset = typeof saved === "number" && saved <= info.size ? saved : 0;
+      for await (const { line, next } of lines(file, offset, info.size)) {
+        signal?.throwIfAborted();
+        const turn = readTurn(agent, parse(line), matches);
+        if (turn && !accept(agent, id, turn)) break;
+        scanned += next - offset;
+        offset = next;
+        batch.positions[id] = next;
+        if (scanned >= MAX_SCAN_BYTES && next < info.size) { batch.more = true; break; }
+      }
+      if (batch.more) break;
+    } finally { await file.close(); }
+  }
+  if (input.agents.includes("t3_code") && !batch.more) await collectT3(home, since, matches, positions, batch, accept, signal);
+  else if (input.agents.includes("t3_code")) batch.t3 = await knowledgeT3ConversationCapability(home);
+  return conversationResult.parse(batch);
+}
+
+export function createKnowledgeConversationsHandler(deps: { enabled: () => boolean; repositories?: () => string[] }): StudioJobHandler {
+  return async (job, { signal }) => {
+    const target = readConversationTarget(job.payload);
+    const unavailable = () => new StudioJobError("knowledge_conversations_unavailable", "Allow this checkout in the authorizing Mac’s Studio repository configuration.", false);
+    if (!deps.enabled()) throw unavailable();
+    const approved = await Promise.all((deps.repositories ?? configuredKnowledgeRepositories)().map(path => realpath(path).catch(() => null)));
+    const root = await realpath(target.repoPath).catch(() => null);
+    if (!root || !approved.includes(root)) throw unavailable();
+    const since = iso(job.payload.since);
+    if (!since) throw unavailable();
+    return collectKnowledgeConversations({ ...target, repoPath: root, since, positions: conversationPositions.parse(job.payload.positions ?? {}) }, { signal });
+  };
+}

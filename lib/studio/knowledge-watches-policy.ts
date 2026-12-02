@@ -5,9 +5,11 @@ import { type KnowledgeAuthority } from "./knowledge-base-policy";
 import { parsePublicUrl } from "../web/fetch-public-page";
 import { libraryImportTarget } from "./library-import-metadata";
 
+import { CONVERSATION_AGENTS, CONVERSATION_WINDOWS, type ConversationAgent } from "./knowledge-conversations-policy";
+
 export const WATCH_SOURCE_LABELS: Record<KnowledgeWatchSource, string> = {
   youtube_channel: "YouTube channel", web_page: "Web page", web_section: "Website section",
-  rss: "RSS or Atom feed", youtube_comments: "YouTube comments", repository_docs: "Repository docs",
+  rss: "RSS or Atom feed", youtube_comments: "YouTube comments", repository_docs: "Repository docs", agent_conversations: "Coding conversations",
 };
 export const WATCH_CADENCES = [6, 24, 168] as const;
 export type WatchCadence = typeof WATCH_CADENCES[number];
@@ -40,7 +42,7 @@ export function normalizeWatchUrl(input: unknown): string {
 
 const channelPattern = /^UC[\w-]{22}$/;
 export function defaultWatchAuthority(type: KnowledgeWatchSource): KnowledgeAuthority {
-  if (type === "repository_docs") return "internal";
+  if (type === "repository_docs" || type === "agent_conversations") return "internal";
   if (type === "youtube_comments") return "community";
   return "expert";
 }
@@ -50,19 +52,33 @@ export function readWatchCadence(input: unknown): WatchCadence {
   throw new Error("Choose a cadence of 6 hours, 24 hours or 7 days.");
 }
 
-export function readRepositoryTarget(target: WatchConfiguration["target"]) {
+function readCheckoutPath(target: WatchConfiguration["target"]) {
   const { repoPath } = target;
   if (typeof repoPath !== "string" || !repoPath.startsWith("/") || repoPath.length > 1024 ||
       /[\x00-\x1f\x7f]/.test(repoPath) || repoPath.split("/").includes("..")) {
     throw new Error("Enter the repository’s absolute path on your Mac.");
   }
+  return repoPath.replace(/\/+$/, "") || "/";
+}
+
+export function readRepositoryTarget(target: WatchConfiguration["target"]) {
+  const repoPath = readCheckoutPath(target);
   const includeGlobs = target.includeGlobs?.length ? target.includeGlobs : DEFAULT_REPOSITORY_GLOBS;
   if (!Array.isArray(includeGlobs) || includeGlobs.length > 12 || includeGlobs.some(glob =>
     typeof glob !== "string" || glob.length > 160 || !glob.endsWith(".md") ||
     glob.split("/").some(part => !/^[\w*?-][\w.*?-]*$/.test(part)))) {
     throw new Error("Use up to 12 relative Markdown globs, such as documentation/**/*.md.");
   }
-  return { repoPath: repoPath.replace(/\/+$/, "") || "/", includeGlobs: [...new Set(includeGlobs)] };
+  return { repoPath, includeGlobs: [...new Set(includeGlobs)] };
+}
+
+export function readConversationTarget(target: WatchConfiguration["target"]) {
+  const repoPath = readCheckoutPath(target);
+  const { agents, backfillDays } = target;
+  if (!Array.isArray(agents) || agents.length < 1 || agents.length > CONVERSATION_AGENTS.length ||
+      agents.some(agent => !CONVERSATION_AGENTS.includes(agent))) throw new Error("Choose at least one coding agent.");
+  if (!CONVERSATION_WINDOWS.some(days => days === backfillDays)) throw new Error("Choose a backfill window.");
+  return { repoPath, agents: CONVERSATION_AGENTS.filter(agent => (agents as ConversationAgent[]).includes(agent)), backfillDays: Number(backfillDays) };
 }
 
 export function readWatchConfiguration(input: WatchConfiguration) {
@@ -71,7 +87,7 @@ export function readWatchConfiguration(input: WatchConfiguration) {
   const fallback = defaultWatchAuthority(sourceType);
   const authority = input.authority ?? fallback;
   if (!(WATCH_AUTHORITIES as readonly string[]).includes(authority) ||
-      (["youtube_comments", "repository_docs"].includes(sourceType) && authority !== fallback)) {
+      (["youtube_comments", "repository_docs", "agent_conversations"].includes(sourceType) && authority !== fallback)) {
     throw new Error("Choose a valid authority for this source.");
   }
   if (typeof trustAutoApply !== "boolean") throw new Error("Choose a valid approval mode.");
@@ -82,6 +98,7 @@ export function readWatchConfiguration(input: WatchConfiguration) {
 
 function readWatchTarget(sourceType: KnowledgeWatchSource, target: WatchConfiguration["target"]) {
   if (sourceType === "repository_docs") return readRepositoryTarget(target);
+  if (sourceType === "agent_conversations") return readConversationTarget(target);
   if (sourceType === "youtube_channel" || sourceType === "youtube_comments") {
     const value = typeof target.url === "string" ? target.url.trim() : "";
     const channelId = target.channelId ?? (channelPattern.test(value) ? value : undefined);

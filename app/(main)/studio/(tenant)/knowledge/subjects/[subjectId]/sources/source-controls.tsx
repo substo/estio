@@ -1,7 +1,7 @@
 "use client";
 
 import { startTransition, useActionState, useEffect, useId, useState } from "react";
-import { Github, Globe2, ListTree, MessageSquare, Plus, Rss, Youtube } from "lucide-react";
+import { Github, Globe2, ListTree, MessageSquare, MessagesSquare, Plus, Rss, Youtube } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import {
@@ -12,28 +12,36 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { CONVERSATION_AGENTS, CONVERSATION_AGENT_LABELS, CONVERSATION_WINDOWS, type ConversationSourceProposal } from "@/lib/studio/knowledge-conversations-policy";
 import type { KnowledgeWatch, KnowledgeWatchSource } from "@/lib/studio/knowledge-base";
 import { changeSourceAction, saveSourceAction } from "./actions";
 
 type Labels = Record<KnowledgeWatchSource, string>;
+type Checkout = { path: string; t3: boolean };
 type Identity = { locationId: string; subjectId: string };
 const fieldClass = "h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
-const icons = { youtube_channel: Youtube, web_page: Globe2, web_section: ListTree, rss: Rss, youtube_comments: MessageSquare, repository_docs: Github };
+const icons = { youtube_channel: Youtube, web_page: Globe2, web_section: ListTree, rss: Rss, youtube_comments: MessageSquare, repository_docs: Github, agent_conversations: MessagesSquare };
 export function SourceTypeIcon({ type }: { type: KnowledgeWatchSource }) {
   const Icon = icons[type];
   return <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />;
 }
 
-export function SourceDialog({ locationId, subjectId, labels, watch }: Identity & { labels: Labels; watch?: KnowledgeWatch }) {
+export function SourceDialog({ locationId, subjectId, labels, watch, checkouts = [], suggestion }: Identity & {
+  labels: Labels; watch?: KnowledgeWatch; checkouts?: Checkout[]; suggestion?: ConversationSourceProposal;
+}) {
   const [open, setOpen] = useState(false);
   const [requestId, setRequestId] = useState("");
-  const [type, setType] = useState<KnowledgeWatchSource>(watch?.source_type ?? "web_page");
+  const initialType = watch?.source_type ?? (suggestion ? "agent_conversations" : "web_page");
+  const [type, setType] = useState<KnowledgeWatchSource>(initialType);
+  const [checkout, setCheckout] = useState("");
+  const conversation = type === "agent_conversations";
+  const availableCheckout = checkouts.find(item => item.path === checkout);
   const [state, action, pending] = useActionState(saveSourceAction.bind(null, locationId, subjectId, watch?.id ?? null), {});
   const id = useId();
   const repo = type === "repository_docs";
-  const fixedAuthority = repo ? "internal" : type === "youtube_comments" ? "community" : undefined;
-  const targetLabel = repo ? "Checkout path on your Mac"
+  const fixedAuthority = repo || conversation ? "internal" : type === "youtube_comments" ? "community" : undefined;
+  const targetLabel = repo || conversation ? "Checkout path on your Mac"
     : type === "youtube_channel" ? "Approved YouTube channel ID or URL"
     : type === "youtube_comments" ? "YouTube video or approved channel URL"
     : type === "rss" ? "Feed URL" : type === "web_section" ? "Start URL or sitemap URL" : "Page URL";
@@ -41,13 +49,18 @@ export function SourceDialog({ locationId, subjectId, labels, watch }: Identity 
     if (state.success && state.requestId === requestId) setOpen(false);
   }, [state, requestId]);
   return <Dialog open={open} onOpenChange={next => {
-    if (next) { setRequestId(crypto.randomUUID()); setType(watch?.source_type ?? "web_page"); }
+    if (next) {
+      setRequestId(crypto.randomUUID());
+      setType(initialType);
+      setCheckout(watch?.target.repoPath ?? (checkouts.some(item => item.path === suggestion?.repoPath)
+        ? suggestion?.repoPath ?? "" : checkouts.length === 1 ? checkouts[0].path : ""));
+    }
     setOpen(next);
   }}>
     <DialogTrigger asChild>
       {watch
         ? <Button type="button" size="sm" variant="ghost" aria-label={`Edit ${watch.target.url ?? watch.target.repoPath}`}>Edit</Button>
-        : <Button type="button" size="sm"><Plus aria-hidden className="size-4" /> Add source</Button>}
+        : <Button type="button" size="sm"><Plus aria-hidden className="size-4" /> {suggestion ? "Set up coding conversations" : "Add source"}</Button>}
     </DialogTrigger>
     <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
       <DialogHeader>
@@ -68,9 +81,35 @@ export function SourceDialog({ locationId, subjectId, labels, watch }: Identity 
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor={`${id}-target`}>{targetLabel}</Label>
-          <Input id={`${id}-target`} name="target" key={type} required maxLength={repo ? 1024 : 2048}
-            defaultValue={watch?.source_type === type ? watch.target.repoPath ?? watch.target.url : ""} />
+          {conversation ? <select id={`${id}-target`} name="target" className={fieldClass} required
+            value={checkout} onChange={event => setCheckout(event.target.value)}>
+            <option value="">Choose an allowlisted checkout</option>
+            {checkouts.map(item => <option key={item.path} value={item.path}>{item.path}</option>)}
+          </select> : <Input id={`${id}-target`} name="target" key={type} required maxLength={repo ? 1024 : 2048}
+            defaultValue={watch?.source_type === type ? watch.target.repoPath ?? watch.target.url : ""} /> }
+          {conversation && !checkouts.length && <p className="text-sm text-muted-foreground">Allow a checkout in the Studio repository configuration on your paired Mac.</p>}
         </div>
+        {conversation && <>
+          <fieldset className="grid gap-1">
+            <legend className="mb-1 text-sm font-medium">Coding agents</legend>
+            {CONVERSATION_AGENTS.map(agent => <label key={agent} className="flex min-h-9 items-center gap-2 text-sm">
+              <input type="checkbox" className="size-4 accent-primary" name="agents" value={agent}
+                defaultChecked={Array.isArray(watch?.target.agents) ? watch.target.agents.includes(agent)
+                  : suggestion?.agents?.includes(agent) ?? agent !== "t3_code"} />
+              {CONVERSATION_AGENT_LABELS[agent]}
+              {agent === "t3_code" && <span className="text-xs text-muted-foreground">{availableCheckout
+                ? availableCheckout.t3 ? "Local snapshot" : "Snapshot unavailable on this Mac" : "Local snapshot"}</span>}
+            </label>)}
+          </fieldset>
+          <div className="grid gap-1.5">
+            <Label htmlFor={`${id}-backfill`}>Backfill</Label>
+            <select id={`${id}-backfill`} name="backfillDays" className={fieldClass}
+              defaultValue={Number(watch?.target.backfillDays ?? suggestion?.backfillDays ?? 30)}>
+              {CONVERSATION_WINDOWS.map(days => <option key={days} value={days}>Last {days} days</option>)}
+            </select>
+          </div>
+          <p className="text-sm text-muted-foreground">Your Mac redacts conversation excerpts before sending them to Studio.</p>
+        </>}
         {type === "web_section" && <div className="grid gap-1.5">
           <Label htmlFor={`${id}-prefix`}>Include path prefix (optional)</Label>
           <Input id={`${id}-prefix`} name="pathPrefix" placeholder="/docs" maxLength={500}
@@ -85,7 +124,7 @@ export function SourceDialog({ locationId, subjectId, labels, watch }: Identity 
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="grid gap-1.5">
             <Label htmlFor={`${id}-cadence`}>Check every</Label>
-            <select id={`${id}-cadence`} name="cadence" className={fieldClass} defaultValue={watch?.cadence_hours ?? 24}>
+            <select id={`${id}-cadence`} name="cadence" className={fieldClass} defaultValue={watch?.cadence_hours ?? suggestion?.cadenceHours ?? 24}>
               <option value="6">6 hours</option><option value="24">24 hours</option><option value="168">7 days</option>
             </select>
           </div>
@@ -100,20 +139,20 @@ export function SourceDialog({ locationId, subjectId, labels, watch }: Identity 
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor={`${id}-trust`}>Approval mode</Label>
-          <select id={`${id}-trust`} name="trust" className={fieldClass}
-            defaultValue={watch?.trust_auto_apply === true ? "auto" : "ask"}>
+          <select key={type} id={`${id}-trust`} name="trust" className={fieldClass}
+            defaultValue={watch?.source_type === type && watch.trust_auto_apply === true ? "auto" : "ask"}>
             <option value="ask">Ask me first</option>
             <option value="auto">Apply automatically</option>
           </select>
         </div>
         {state.requestId === requestId && state.error && <p role="alert" className="text-sm text-destructive">{state.error}</p>}
-        <DialogFooter><Button type="submit" disabled={pending}>{pending ? "Saving…" : "Save source"}</Button></DialogFooter>
+        <DialogFooter><Button type="submit" disabled={pending || conversation && !availableCheckout}>{pending ? "Saving…" : "Save source"}</Button></DialogFooter>
       </form>
     </DialogContent>
   </Dialog>;
 }
 
-export function SourceButtons({ locationId, subjectId, watch, labels }: Identity & { watch: KnowledgeWatch; labels: Labels }) {
+export function SourceButtons({ locationId, subjectId, watch, labels, checkouts }: Identity & { watch: KnowledgeWatch; labels: Labels; checkouts?: Checkout[] }) {
   const [state, action, pending] = useActionState(changeSourceAction.bind(null, locationId, subjectId, watch.id, watch.enabled ? "pause" : "enable"), {});
   const [approvalState, changeApproval, changingApproval] = useActionState(
     changeSourceAction.bind(null, locationId, subjectId, watch.id, watch.trust_auto_apply ? "ask" : "auto"), {},
@@ -146,7 +185,7 @@ export function SourceButtons({ locationId, subjectId, watch, labels }: Identity
         <input type="hidden" name="requestId" />
         <Button type="submit" size="sm" variant="outline" disabled={!watch.enabled || running}>{running ? "Queueing…" : "Run now"}</Button>
       </form>
-      <SourceDialog locationId={locationId} subjectId={subjectId} labels={labels} watch={watch} />
+      <SourceDialog locationId={locationId} subjectId={subjectId} labels={labels} watch={watch} checkouts={checkouts} />
       <AlertDialog>
         <AlertDialogTrigger asChild><Button type="button" size="sm" variant="ghost">Remove</Button></AlertDialogTrigger>
         <AlertDialogContent>

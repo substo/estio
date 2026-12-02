@@ -10,6 +10,7 @@ import { A2uiView } from "./a2ui-view";
 import type { AgentTurnView } from "@/lib/studio/agent";
 import { agentCitationClipHref, agentCitationHref, citedQuote, proposalAnchor, type ProposalFocus } from "@/lib/studio/citation-navigation";
 import { subjectBriefStages, subjectCitationPattern } from "@/lib/studio/agent-policy";
+import { readConversationSourceProposal, type ConversationSourceProposal } from "@/lib/studio/knowledge-conversations-policy";
 import { readKnowledgeSetupProposal } from "@/lib/studio/knowledge-setup-policy";
 import { lensLabels } from "@/lib/studio/knowledge-screens-presenter";
 import { AGENT_MESSAGE_LIMIT, type AgentSelection } from "@/lib/studio/agent-policy";
@@ -48,7 +49,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
   resume?: AgentResume | null; scope: string;
   focusProposal?: ProposalFocus | null;
   setup?: { subjectName: string; appliedTurnId: string | null; onProposal: (turnId: string, undo: boolean) => Promise<void>;
-    refreshSources: () => void; sources: ReactNode; reviewBrief?: (field: "headline" | "summary" | "brief", text: string) => ReactNode };
+    refreshSources: () => void; sources: ReactNode; reviewConversationSource?: (source: ConversationSourceProposal) => ReactNode; reviewBrief?: (field: "headline" | "summary" | "brief", text: string) => ReactNode };
   draftPrompt?: { message: string; nonce: number } | null;
   focus?: { selection: AgentSelection; label: string } | null;
   scriptEditor?: { startApply: () => boolean; endApply: () => void; onApplied: (record: CreationRecord, stage: CreationStage) => void; clearFocus: () => void; onSent: () => void; onPlanClip?: () => void };
@@ -327,6 +328,12 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
                 <p className="whitespace-pre-wrap">{proposal.text}</p>
                 <p className="text-xs text-muted-foreground">{proposal.rationale}</p>
                 {setup.reviewBrief?.(rewrite.field, proposal.text)}
+              </div>;
+              const conversationSource = readConversationSourceProposal(proposal.text);
+              if (conversationSource) return <div key={index} className="space-y-2 rounded-md border bg-background p-3 break-words">
+                <h3 className="font-semibold">Proposed coding conversations source</h3>
+                <p className="text-xs text-muted-foreground">{proposal.rationale}</p>
+                {setup.reviewConversationSource?.(conversationSource)}
               </div>;
               let plan;
               try { plan = readKnowledgeSetupProposal(proposal.text); } catch { return null; }
