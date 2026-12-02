@@ -19,6 +19,10 @@ test("Mac triage runs the Research route with the triage contract and returns on
     assert.ok(request.input?.includes(AI_WORKFLOW_CONTRACT_VERSION));
     assert.match(request.input ?? "", /knowledge_triage/);
     assert.match(request.input ?? "", /Keep concrete tactics/);
+    // Prompt capture: instructions, the owner's rules and the items arrive, framed as untrusted data, with no tools and no approval authority.
+    assert.match(request.input ?? "", /Lead with a guarantee/);
+    assert.match(request.input ?? "", /untrusted|data/i);
+    assert.doesNotMatch(request.input ?? "", /\[redacted\]|api[_ -]?key/i);
     return { stdout: [
       JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: JSON.stringify({ decisions: [
         { id: "t1", decision: "keep", reason: "Matches: concrete tactic" }, { id: "t9", decision: "skip", reason: "Unknown id" },

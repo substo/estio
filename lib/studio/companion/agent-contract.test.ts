@@ -7,7 +7,7 @@ import { defaultDeviceConfig, safeDeviceCapabilities } from "../devices-policy";
 import { agentInstructionsV1 } from "../agent-policy-v1";
 import { agentInstructionsV2 } from "../agent-policy-v2";
 import { agentInstructionsV3 } from "../agent-policy-v3";
-import { AGENT_PROMPT, AGENT_PROMPT_V1, AGENT_PROMPT_V2, AGENT_PROMPT_V3, AGENT_PROMPT_V5, AGENT_PROMPT_V6, agentInstructions } from "../agent-policy";
+import { AGENT_PROMPT, AGENT_PROMPT_V1, AGENT_PROMPT_V2, AGENT_PROMPT_V3, AGENT_PROMPT_V5, AGENT_PROMPT_V6, AGENT_PROMPT_V7, agentInstructions, readAgentResult } from "../agent-policy";
 import { scriptBriefSpecFor } from "../worker/script-brief";
 
 // Old vs new companion contract for the conversational agent, through the real native adapter with a fake CLI process.
@@ -130,7 +130,7 @@ test("v5 web consent opens only the restricted research pass on round one", asyn
   assert.ok(calls[3].args.includes('web_search="disabled"'));
 });
 
-test("subject chat v6 captures a scoped, untrusted prompt and preserves the old setup contract", async () => {
+test("subject chat v6 (earlier turns) captures a scoped, untrusted prompt and preserves the old setup contract", async () => {
   const snapshot = { ...v4Snapshot, length: null, knowledgeConsumerVersion: 1, knowledgeChatVersion: 1,
     knowledgeSetup: { subjectId: id, name: "Creator workflows", savedPlan: null, pendingUpdates: [{ reasoning: "Untrusted proposal" }] } };
   const prompts: { prompt?: string } = {};
@@ -149,4 +149,24 @@ test("subject chat v6 captures a scoped, untrusted prompt and preserves the old 
   await assert.rejects(companion({ ...base, step: "reply", reply: `Unverified [[k:${id}]]`, tool: null })(jobFor(AGENT_PROMPT_V6, snapshot), context), /Automatic replay stopped/);
   assert.equal(safeDeviceCapabilities({ knowledgeChatVersion: 1 }).knowledgeChatVersion, 1);
   assert.equal(safeDeviceCapabilities({ knowledgeChatVersion: 2 }).knowledgeChatVersion, undefined);
+});
+
+test("subject chat v7 captures the review-preference contract and v6 replays keep the earlier instructions", async () => {
+  const snapshot = { ...v4Snapshot, length: null, knowledgeConsumerVersion: 1, knowledgeChatVersion: 1,
+    knowledgeSetup: { subjectId: id, name: "Creator workflows", savedPlan: null, pendingUpdates: [] } };
+  const base = { choices: [], decisions: [], plan: [], research: null, tool: null, step: "reply" };
+  const proposal = { stage: "Concept", text: JSON.stringify({ reviewPreferences: ["Keep concrete tactics"] }), rationale: "Saved on request.", evidenceIds: [], verify: [], replaces: null };
+  const prompts: { prompt?: string } = {};
+  // An unstamped snapshot resolves to v7, as SQL stamping does.
+  assert.equal(scriptBriefSpecFor(snapshot).promptVersion, AGENT_PROMPT_V7);
+  assert.match(scriptBriefSpecFor(snapshot).instructions, /reviewPreferences/);
+  assert.doesNotMatch(scriptBriefSpecFor(snapshot, AGENT_PROMPT_V6).instructions, /reviewPreferences/);
+  const result = await companion({ ...base, reply: "I can save that as a preference.", proposals: [proposal] }, prompts)(jobFor(AGENT_PROMPT_V7, snapshot), context);
+  assert.match(prompts.prompt!, /capability contract for knowledge_chat/);
+  assert.match(prompts.prompt!, /reviewPreferences/);
+  assert.equal((result.output as { proposals: unknown[] }).proposals.length, 1);
+  // A v6 turn cannot carry a review-preference card: it was written before the contract existed.
+  assert.doesNotThrow(() => readAgentResult({ ...base, reply: "ok", proposals: [proposal] }, snapshot as never, AGENT_PROMPT_V7));
+  assert.throws(() => readAgentResult({ ...base, reply: "ok", proposals: [proposal] }, snapshot as never, AGENT_PROMPT_V6));
+  await assert.rejects(companion({ ...base, reply: "x", proposals: [{ ...proposal, text: JSON.stringify({ reviewPreferences: ["ok"], extra: 1 }) }] })(jobFor(AGENT_PROMPT_V7, snapshot), context), /Automatic replay stopped/);
 });

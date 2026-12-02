@@ -203,12 +203,14 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
               delete updated[id];
               updated[id] = position;
             }
-            const progress = result.progress ?? conversationProgress.safeParse(state.frontier?.[1]).data;
+            const saved = conversationProgress.safeParse(state.frontier?.[1]).data;
+            const reported = result.progress ?? saved;
+            const progress = reported ? { ...reported, startedAt: saved?.startedAt ?? reported.startedAt ?? new Date().toISOString() } : undefined;
             frontier = [Object.fromEntries(Object.entries(updated).slice(-2000)), ...(progress ? [progress] : [])];
             cursor = result.more ? "more" : "";
           }
           if (target.agents.includes("t3_code") && result.t3 === "unavailable") {
-            partialError = "T3 Code’s local conversation snapshot is unavailable on the authorizing Mac.";
+            partialError = "T3 Code’s conversation database could not be read on the authorizing Mac (its schema may have changed). Claude Code and Codex were still collected.";
           }
         }
       } else if (watch.source_type === "repository_docs") {

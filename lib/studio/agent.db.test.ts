@@ -886,7 +886,7 @@ test("subject setup uses the existing chat, persists pasted sources, and only sa
   assert.equal((await sql(`select id from studio.studio_knowledge_topics where location_id=$1 and parent_id=$2::uuid`, loc, subject)).length, 0);
 });
 
-test("subject chat v6 stores a setup plan, scopes reads, and restores cited replies from the conversation", async () => {
+test("subject chat v7 stores a setup plan, scopes reads, and restores cited replies from the conversation", async () => {
   const subject = (await sql(`select studio.studio_create_knowledge_subject($1,'substo',$2,gen_random_uuid(),'Opening design','platform',ARRAY['offer'])->>'topicId' as id`, loc, user))[0].id;
   const other = (await sql(`select studio.studio_create_knowledge_subject($1,'substo',$2,gen_random_uuid(),'Other opening design','platform',ARRAY['offer'])->>'topicId' as id`, loc, user))[0].id;
   const takeaway = crypto.randomUUID(), evidence = crypto.randomUUID();
@@ -904,7 +904,7 @@ test("subject chat v6 stores a setup plan, scopes reads, and restores cited repl
   await sql(`update studio.studio_devices set report=report||'{"knowledgeChatVersion":1}' where location_id=$1 and created_by=$2`, loc, user);
   const setup = crypto.randomUUID();
   await sendSubject(setup, "Track useful openings", 1);
-  assert.equal((await sql(`select prompt_version from studio.studio_idea_reviews where snapshot#>>'{operation,turnId}'=$1`, setup))[0].prompt_version, "studio.agent.v6");
+  assert.equal((await sql(`select prompt_version from studio.studio_idea_reviews where snapshot#>>'{operation,turnId}'=$1`, setup))[0].prompt_version, "studio.agent.v7");
   const plan = { goal: "Track opening promises", lenses: ["feature"], topics: ["Examples"] };
   await drive(setup, () => step({ proposals: [{ stage: "Concept", text: JSON.stringify(plan), rationale: "Good starting point.", evidenceIds: [], verify: [] }] }), 1);
   const { applyKnowledgeSetup } = await import("./knowledge-discovery");

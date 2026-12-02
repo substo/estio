@@ -1,0 +1,45 @@
+{
+  "generatedAt": "2026-12-02T09:37:31.730Z",
+  "checkout": "Estio",
+  "t3Capability": "readable",
+  "claude_code": {
+    "turns": 2221,
+    "bytes": 1368711,
+    "redactions": 1646,
+    "batches": 138,
+    "roles": {
+      "user": 733,
+      "assistant": 1448,
+      "tool": 40
+    },
+    "subAgentTurns": 0,
+    "conversations": 39
+  },
+  "codex": {
+    "turns": 197,
+    "bytes": 227728,
+    "redactions": 250,
+    "batches": 21,
+    "roles": {
+      "user": 116,
+      "assistant": 81,
+      "tool": 0
+    },
+    "subAgentTurns": 0,
+    "conversations": 34
+  },
+  "t3_code": {
+    "turns": 1851,
+    "bytes": 1481328,
+    "redactions": 719,
+    "batches": 143,
+    "roles": {
+      "user": 515,
+      "assistant": 1336,
+      "tool": 0
+    },
+    "subAgentTurns": 405,
+    "t3": "readable",
+    "conversations": 137
+  }
+}

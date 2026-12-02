@@ -132,7 +132,7 @@ export interface KnowledgeWatch {
   next_run_at: string;
   last_error: string | null;
   /** Coding conversations: turns read so far in the backfill. */
-  progress?: { read: number; total: number; estimated?: boolean; complete?: boolean } | null;
+  progress?: { read: number; total: number; estimated?: boolean; complete?: boolean; startedAt?: string } | null;
   quick_test_pending?: boolean;
 }
 

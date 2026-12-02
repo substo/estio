@@ -25,7 +25,11 @@ export const AGENT_PROMPT_V3 = "studio.agent.v3";
 export const AGENT_PROMPT = "studio.agent.v4";
 export const AGENT_PROMPT_V5 = "studio.agent.v5";
 export const AGENT_PROMPT_V6 = "studio.agent.v6";
-export const isLayeredAgent = (version: string) => version === AGENT_PROMPT_V5 || version === AGENT_PROMPT_V6;
+/** v7: v6 plus review-preference proposals (Phase 11). Earlier v6 turns keep their version and instructions. */
+export const AGENT_PROMPT_V7 = "studio.agent.v7";
+/** Subject Knowledge chat prompts. */
+export const isSubjectChatAgent = (version: string) => version === AGENT_PROMPT_V6 || version === AGENT_PROMPT_V7;
+export const isLayeredAgent = (version: string) => version === AGENT_PROMPT_V5 || isSubjectChatAgent(version);
 /** Companion capability (`studioAgentVersion`) a job of each prompt needs. A v2 job is never sent to a companion that only reports 1. */
 export const AGENT_CAPABILITY = 4;
 export const AGENT_MAX_ROUNDS = 4;
@@ -33,7 +37,7 @@ export const AGENT_MESSAGE_LIMIT = 2000;
 export const AGENT_TOOLS = ["search_source", "read_source", "list_findings", "read_stage", "search_library", "load_skill", "search_knowledge", "read_topic_brief"] as const;
 /** Tools a round may call under each contract; v1-v3 never knew search_knowledge. */
 const SUBJECT_TOOLS = ["search_knowledge", "read_topic_brief"] as const;
-export const agentToolsFor = (version: string): readonly AgentToolName[] => version === AGENT_PROMPT_V6 ? SUBJECT_TOOLS : AGENT_TOOLS.filter(name => name === "read_topic_brief" ? isLayeredAgent(version)
+export const agentToolsFor = (version: string): readonly AgentToolName[] => isSubjectChatAgent(version) ? SUBJECT_TOOLS : AGENT_TOOLS.filter(name => name === "read_topic_brief" ? isLayeredAgent(version)
   : name !== "search_knowledge" || version === AGENT_PROMPT || isLayeredAgent(version));
 export type AgentToolName = typeof AGENT_TOOLS[number];
 export const AGENT_DECISION_KEYS = ["publisher", "viewer", "goal", "angle", "style", "avoid", "format", "length"] as const;
@@ -151,8 +155,8 @@ export function readAgentResult(value: unknown, snapshot: AgentSnapshot, version
   }
   const text = (item: unknown, max: number) => typeof item === "string" && item.trim() && item.length <= max && !item.includes("\0") ? item.trim() : fail();
   const v5 = isLayeredAgent(version);
-  const subjectChat = version === AGENT_PROMPT_V6 && snapshot.knowledgeSetup;
-  if (version === AGENT_PROMPT_V6 && !subjectChat) return fail();
+  const subjectChat = isSubjectChatAgent(version) && snapshot.knowledgeSetup;
+  if (isSubjectChatAgent(version) && !subjectChat) return fail();
   const v4 = v5 || version === AGENT_PROMPT;
   const r = object(value, v4 ? ["step", "tool", "reply", "choices", "proposals", "decisions", "plan", "research"] : ["step", "tool", "reply", "choices", "proposals", "decisions", "plan"]);
   if (!Array.isArray(r.choices) || !Array.isArray(r.proposals) || !Array.isArray(r.decisions) || !Array.isArray(r.plan)) return fail();
@@ -213,7 +217,7 @@ export function readAgentResult(value: unknown, snapshot: AgentSnapshot, version
       if (proposal.stage === "Concept") {
         if (proposal.evidenceIds.length) return fail();
         const source = subjectChat && readConversationSourceProposal(proposal.text);
-        const preference = subjectChat && !source && readReviewPreferenceProposal(proposal.text);
+        const preference = subjectChat && version === AGENT_PROMPT_V7 && !source && readReviewPreferenceProposal(proposal.text);
         if (preference) { /* Saved only by the owner's explicit card action. */ }
         else if (!source) readKnowledgeSetupProposal(proposal.text);
         else if (source.repoPath && !snapshot.message.includes(source.repoPath)) return fail();
@@ -313,6 +317,7 @@ const v5Tool = toolSchema(agentToolsFor(AGENT_PROMPT_V5));
 export const agentSchemaV5 = objectSchema({ ...agentSchema.properties,
   tool: { ...v5Tool, properties: { ...v5Tool.properties, ...knowledgeFields }, required: [...v5Tool.required, ...Object.keys(knowledgeFields)] },
 });
+/** v6 and v7 share one schema; only the instructions and the allowed Concept proposals differ. */
 export const agentSchemaV6 = objectSchema({
   ...agentSchemaV5.properties,
   tool: { ...agentSchemaV5.properties.tool, properties: {

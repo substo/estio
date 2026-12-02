@@ -182,12 +182,13 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
     result.capacity = compact({ codex: typeof c.codex === "boolean" ? c.codex : undefined, claude: typeof c.claude === "boolean" ? c.claude : undefined });
   }
   if (v.knowledgeConversationsVersion === 1) result.knowledgeConversationsVersion = 1;
-  if (v.knowledgeT3Conversations === "immutable_snapshot" || v.knowledgeT3Conversations === "unavailable") result.knowledgeT3Conversations = v.knowledgeT3Conversations;
+  if (v.knowledgeT3Conversations === "readable" || v.knowledgeT3Conversations === "immutable_snapshot" || v.knowledgeT3Conversations === "unavailable") result.knowledgeT3Conversations = v.knowledgeT3Conversations;
   if (Array.isArray(v.knowledgeConversationCheckouts)) result.knowledgeConversationCheckouts = v.knowledgeConversationCheckouts
     .filter((path): path is string => typeof path === "string" && path.startsWith("/") && path.length <= 1024 &&
       !/[\x00-\x1f\x7f]/.test(path) && !path.split("/").includes("..")).slice(0, 20);
   if (v.knowledgeRepositoryManageVersion === 1) result.knowledgeRepositoryManageVersion = 1;
   if (v.knowledgeConversationBackfillVersion === 1) result.knowledgeConversationBackfillVersion = 1;
+  if (v.knowledgeT3Version === 1) result.knowledgeT3Version = 1;
   if (Array.isArray(v.knowledgeProjectCandidates)) result.knowledgeProjectCandidates = v.knowledgeProjectCandidates.flatMap(item => {
     const c = item && typeof item === "object" ? item as Record<string, unknown> : {};
     return typeof c.path === "string" && c.path.startsWith("/") && c.path.length <= CONFIG_REPOSITORY_PATH_MAX && !/[\x00-\x1f\x7f]/.test(c.path) && !c.path.split("/").includes("..")

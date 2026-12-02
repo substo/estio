@@ -1,5 +1,5 @@
 import { AGENT_SKILL_REGISTRY } from "./agent-skills";
-import { AGENT_PROMPT, AGENT_PROMPT_V6, isLayeredAgent, agentToolsFor, type AgentItem, type AgentObservation, type AgentToolCall } from "./agent-policy";
+import { AGENT_PROMPT, isSubjectChatAgent, isLayeredAgent, agentToolsFor, type AgentItem, type AgentObservation, type AgentToolCall } from "./agent-policy";
 
 /** Data the tools may read. The server binds every method to the caller's Location and the draft's linked sources. */
 export type AgentToolData = {
@@ -131,7 +131,7 @@ export async function runAgentToolOn(data: AgentToolData, call: AgentToolCall, v
       while (bytes({ items: [{ ...item, text }], untrusted: true }) > OBSERVATION_BYTES - 160) text = text.slice(0, -100);
       text = text.replace(/\[t:[0-9a-f-]*$/i, "");
       const next = offset + text.length;
-      const layers = version === AGENT_PROMPT_V6 && !offset ? [
+      const layers = isSubjectChatAgent(version) && !offset ? [
         { id: `headline:${call.topicId}`, label: "L4 headline", text: row.headline ?? "", cite: false },
         { id: `summary:${call.topicId}`, label: "L3 summary", text: row.summary ?? "", cite: false },
       ].filter(layer => layer.text) : [];

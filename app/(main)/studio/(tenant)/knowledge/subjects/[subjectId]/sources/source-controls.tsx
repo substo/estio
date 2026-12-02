@@ -169,10 +169,9 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
             {CONVERSATION_AGENTS.map(agent => <label key={agent} className="flex min-h-9 items-center gap-2 text-sm">
               <input type="checkbox" className="size-4 accent-primary" name="agents" value={agent}
                 defaultChecked={Array.isArray(watch?.target.agents) ? watch.target.agents.includes(agent)
-                  : suggestion?.agents?.includes(agent) ?? agent !== "t3_code"} />
+                  : suggestion?.agents?.includes(agent) ?? true} />
               {CONVERSATION_AGENT_LABELS[agent]}
-              {agent === "t3_code" && <span className="text-xs text-muted-foreground">{availableCheckout
-                ? availableCheckout.t3 ? "Local snapshot" : "Snapshot unavailable on this Mac" : "Local snapshot"}</span>}
+              {agent === "t3_code" && availableCheckout && !availableCheckout.t3 && <span className="text-xs text-destructive">Database unreadable on this Mac</span>}
             </label>)}
           </fieldset>
           <div className="grid gap-1.5">

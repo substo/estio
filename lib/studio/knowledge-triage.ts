@@ -3,7 +3,10 @@ import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { callLLMWithMetadata } from "@/lib/ai/llm";
 import { resolveLocationAiRoute } from "@/lib/ai/routing-service";
+import { resolveLocationAiRoute as resolveBackgroundAiRoute } from "@/lib/ai/location-ai-route";
 import { getStudioAccess } from "./access";
+import { authorizeEstioSchedule } from "./schedule-authority";
+import type { StudioDb } from "./db";
 import { StudioCommandError } from "./command-error";
 import { StudioDbError } from "./db";
 import { isKnowledgeId } from "./knowledge-policy";
@@ -16,12 +19,19 @@ import {
 } from "./knowledge-triage-policy";
 import type { KnowledgeOutline } from "./knowledge-outline";
 
-export async function getTriagePreferences(locationId: string, subjectId: string | null) {
-  const access = await getStudioAccess(locationId);
-  if (!access || (subjectId !== null && !isKnowledgeId(subjectId))) return null;
+/** The signed-in person, or the recorded actor of a scheduled sweep. */
+type TriageActor = { locationId: string; app: string; userId: string };
+
+function preferencesFor(access: TriageActor, subjectId: string | null) {
+  if (subjectId !== null && !isKnowledgeId(subjectId)) return null;
   return studioDb.call<{ location: TriagePreferences; subject: TriagePreferences | null }>("studio_get_knowledge_triage_preferences", {
     p_location: access.locationId, p_app: access.app, p_actor: access.userId, p_subject: subjectId,
   });
+}
+
+export async function getTriagePreferences(locationId: string, subjectId: string | null) {
+  const access = await getStudioAccess(locationId);
+  return access ? preferencesFor(access, subjectId) : null;
 }
 
 export async function saveTriagePreferences(locationId: string, requestId: string, subjectId: string | null, rules: TriageRule[]) {
@@ -61,26 +71,30 @@ export interface TriageRunResult {
 }
 type TriageTarget = { target: "outline"; outlineId: string } | { target: "updates" };
 interface TriageItem { key: string; statement: string }
-type Access = Awaited<ReturnType<typeof requireOwnStudioCommandLocation>>;
+type Access = TriageActor;
 
 const HOSTED_AUTO_KINDS = new Set(["chatgpt_subscription"]);
 
 /** Location rules plus each subject's own rules. Scope "location" when the items span subjects. */
-async function collectRules(locationId: string, subjectId: string | null, extraSubjects: string[] = []) {
-  const prefs = await getTriagePreferences(locationId, subjectId);
+async function collectRules(access: Access, subjectId: string | null, extraSubjects: string[] = []) {
+  const prefs = await preferencesFor(access, subjectId);
   if (!prefs) return null;
   const rules = [...prefs.location.rules, ...(prefs.subject?.rules ?? [])];
   let version = prefs.location.version + (prefs.subject?.version ?? 0);
   for (const id of extraSubjects) {
-    const more = await getTriagePreferences(locationId, id);
+    const more = await preferencesFor(access, id);
     if (more?.subject) { rules.push(...more.subject.rules); version += more.subject.version; }
   }
   const seen = new Set<string>();
   return { rules: rules.filter(rule => !seen.has(rule.text) && !!seen.add(rule.text)).slice(0, 40), version, scope: subjectId ?? "location" };
 }
 
-async function resolveTriageRoute(access: Access | NonNullable<Awaited<ReturnType<typeof getStudioAccess>>>) {
-  try { return await resolveLocationAiRoute(access.locationId, "knowledge_triage", { access: access as never }); } catch { return null; }
+async function resolveTriageRoute(access: Access, background: boolean) {
+  try {
+    // The sweep authorized the recorded actor already, as the synthesis sweep does.
+    if (background) return await resolveBackgroundAiRoute(access.locationId, "knowledge_triage", { background: true, actorId: access.userId, authorizedBackgroundMac: true });
+    return await resolveLocationAiRoute(access.locationId, "knowledge_triage", { access: access as never });
+  } catch { return null; }
 }
 
 async function requestMacTriage(access: Access, target: TriageTarget, scope: string, items: TriageItem[], rules: TriageRule[], version: number, nonce: string) {
@@ -93,7 +107,7 @@ async function requestMacTriage(access: Access, target: TriageTarget, scope: str
   return outcome.outcome;
 }
 
-async function hostedDecisions(access: Access, items: TriageItem[], rules: TriageRule[]) {
+async function hostedDecisions(access: Access, items: TriageItem[], rules: TriageRule[], background: boolean) {
   const out: Array<{ key: string; decision: "keep" | "skip"; reason: string }> = [];
   let model = "";
   for (let start = 0; start < items.length; start += TRIAGE_BATCH) {
@@ -102,7 +116,7 @@ async function hostedDecisions(access: Access, items: TriageItem[], rules: Triag
     const prompt = buildTriagePrompt(rules.map(rule => rule.text), batch.map((item, index) => ({ id: ids[index], statement: item.statement.slice(0, 400), topic: "" })));
     try {
       const result = await callLLMWithMetadata(null, `${triageInstructions}\n[${KNOWLEDGE_TRIAGE_PROMPT}]`, prompt, {
-        locationId: access.locationId, operation: "crm_extraction", executionMode: "interactive", jsonMode: true, jsonSchema: triageSchema,
+        locationId: access.locationId, operation: "crm_extraction", executionMode: background ? "background" : "interactive", jsonMode: true, jsonSchema: triageSchema,
         jsonSchemaName: "studio_knowledge_triage", store: false, maxOutputTokens: 2400,
       });
       model = result.route?.actual?.model ?? model;
@@ -122,7 +136,10 @@ async function hostedDecisions(access: Access, items: TriageItem[], rules: Triag
  * it already made.
  */
 async function runTriage(locationId: string, target: TriageTarget, subjectId: string | null, auto: boolean): Promise<TriageRunResult> {
-  const access = await requireOwnStudioCommandLocation(locationId);
+  return runTriageFor(await requireOwnStudioCommandLocation(locationId), target, subjectId, auto, false);
+}
+
+async function runTriageFor(access: Access, target: TriageTarget, subjectId: string | null, auto: boolean, background: boolean): Promise<TriageRunResult> {
   let items: TriageItem[] = [];
   let remaining = 0;
   let subjectIds: string[] = [];
@@ -147,13 +164,13 @@ async function runTriage(locationId: string, target: TriageTarget, subjectId: st
     subjectIds = [...new Set(rows.map(row => row.subject_id))].slice(0, 12);
     items = rows.map(row => ({ key: row.id, statement: `${row.action}: ${(row.statement ?? row.target_statement ?? "").slice(0, 380)}` }));
   }
-  const prefs = await collectRules(locationId, target.target === "outline" ? subjectId : null, subjectIds);
+  const prefs = await collectRules(access, target.target === "outline" ? subjectId : null, subjectIds);
   if (!prefs?.rules.length) {
     if (auto) return { saved: 0, remaining, skipped: "no_preferences" };
     throw new StudioCommandError("Add a review preference first.");
   }
   if (!items.length) return { saved: 0, remaining: 0, skipped: "nothing_to_sort" };
-  const decision = await resolveTriageRoute(access);
+  const decision = await resolveTriageRoute(access, background);
   const kinds = decision?.candidates.map(candidate => candidate.kind) ?? [];
   if (kinds.some(kind => kind === "device_codex" || kind === "device_claude")) {
     const outcome = await requestMacTriage(access, target, prefs.scope, items, prefs.rules, prefs.version, auto ? "" : randomUUID());
@@ -165,7 +182,7 @@ async function runTriage(locationId: string, target: TriageTarget, subjectId: st
     if (auto) return { saved: 0, remaining, skipped: "no_route" };
     throw new StudioCommandError(decision?.stopReason ?? "No AI in this Location’s order is ready to sort these. Check AI settings, then try again.", 409);
   }
-  const { decisions, model } = await hostedDecisions(access, items, prefs.rules);
+  const { decisions, model } = await hostedDecisions(access, items, prefs.rules, background);
   if (decisions.length) {
     if (target.target === "outline") {
       await studioDb.call("studio_record_knowledge_agent_triage", {
@@ -242,3 +259,48 @@ export async function clearAgentTriage(locationId: string, outlineId: string, ke
 
 export const newRule = (text: string): TriageRule => ({ id: randomUUID(), text: text.trim().slice(0, 300) });
 export { MAX_TRIAGE_RULES };
+
+interface DueTriage { location_id: string; target: "updates" | "outline"; outline_id: string | null; app: "estio" | "substo" | null; actor: string | null; subject_id: string | null }
+const MAX_BACKGROUND_ROUNDS = 8;
+
+/**
+ * Called by the authenticated schedule sweep. Every scope with saved preferences and undecided items is processed in bounded
+ * batches until it is done or the time budget ends; the next sweep continues. Never uses a paid API key, never approves anything,
+ * and never repeats a request it already made. An actor that is no longer authorized is skipped for an hour.
+ */
+export async function dispatchKnowledgeTriage(db: StudioDb, budgetMs = 15_000) {
+  const due = await db.call<DueTriage[]>("studio_due_knowledge_triage", { p_limit: 10 });
+  const result = { sorted: 0, queued: 0, unconfirmed: 0 };
+  const deadline = Date.now() + budgetMs;
+  const authority = new Map<string, Promise<boolean>>();
+  const mark = (location: string, scope: string, state: "done" | "retry", seconds = 3600) =>
+    db.call("studio_mark_knowledge_triage_sweep", { p_location: location, p_scope: scope, p_state: state, p_retry_seconds: seconds });
+  for (const scope of due) {
+    if (Date.now() >= deadline) break;
+    const scopeId = scope.target === "updates" ? "updates" : scope.outline_id ?? "";
+    try {
+      if (!scope.actor || !scope.app) { await mark(scope.location_id, scopeId, "retry"); continue; }
+      if (scope.app === "estio") {
+        const key = JSON.stringify([scope.location_id, scope.actor]);
+        if (!authority.has(key)) authority.set(key, authorizeEstioSchedule(db, scope.location_id, scope.actor));
+        if (!await authority.get(key)) { await mark(scope.location_id, scopeId, "retry"); continue; }
+      }
+      const access: Access = { locationId: scope.location_id, app: scope.app, userId: scope.actor };
+      const target: TriageTarget = scope.target === "updates" ? { target: "updates" } : { target: "outline", outlineId: scope.outline_id! };
+      let finished = false;
+      for (let round = 0; round < MAX_BACKGROUND_ROUNDS && Date.now() < deadline; round++) {
+        const run = await runTriageFor(access, target, scope.subject_id, true, true);
+        result.sorted += run.saved;
+        if (run.queued) { result.queued++; break; }
+        if (run.skipped === "nothing_to_sort") { finished = true; break; }
+        if (run.skipped || !run.saved) { await mark(scope.location_id, scopeId, "retry", run.skipped === "no_route" ? 900 : 3600); break; }
+        // `remaining` is capped by the batch query, so only an empty round proves the scope is done.
+      }
+      if (finished) await mark(scope.location_id, scopeId, "done");
+    } catch {
+      result.unconfirmed++;
+      await mark(scope.location_id, scopeId, "retry", 900).catch(() => undefined);
+    }
+  }
+  return result;
+}

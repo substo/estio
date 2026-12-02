@@ -89,7 +89,7 @@ export async function listConversationCheckouts(locationId: string): Promise<Arr
   const access = await getStudioAccess(locationId);
   if (!access) return [];
   return studioDb.rows(Prisma.sql`
-    SELECT checkout.path, bool_or(coalesce(d.report->>'knowledgeT3Conversations'='immutable_snapshot',false)) AS t3
+    SELECT checkout.path, bool_or(coalesce(d.report->>'knowledgeT3Conversations' IN ('readable','immutable_snapshot'),false)) AS t3
     FROM studio.studio_devices d CROSS JOIN LATERAL
       jsonb_array_elements_text(coalesce(d.report->'knowledgeConversationCheckouts','[]'::jsonb)) checkout(path)
     WHERE d.location_id=${access.locationId} AND d.app=${access.app} AND d.created_by=${access.userId}
@@ -124,7 +124,7 @@ export async function getKnowledgeCheckoutState(locationId: string): Promise<Kno
   const online = deviceOnline(device.seen_at, device.report);
   const reported = Array.isArray(caps.knowledgeConversationCheckouts) ? caps.knowledgeConversationCheckouts as string[] : [];
   const allowed = new Set(reported);
-  const t3 = caps.knowledgeT3Conversations === "immutable_snapshot";
+  const t3 = caps.knowledgeT3Conversations === "readable" || caps.knowledgeT3Conversations === "immutable_snapshot";
   const candidates = (Array.isArray(caps.knowledgeProjectCandidates) ? caps.knowledgeProjectCandidates as ProjectCandidateView[] : []).filter(item => !allowed.has(item.path));
   return {
     availability: checkoutAvailability({ online, manageVersion: caps.knowledgeRepositoryManageVersion === 1 }),

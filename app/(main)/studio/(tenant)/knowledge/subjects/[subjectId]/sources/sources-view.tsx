@@ -2,7 +2,7 @@ import type { getKnowledgeDiscovery } from "@/lib/studio/knowledge-discovery";
 import { SuggestedSources } from "./suggested-sources";
 import Link from "next/link";
 import type { KnowledgeWatch } from "@/lib/studio/knowledge-base";
-import { CONVERSATION_AGENT_LABELS, conversationWindowLabel, type ConversationAgent } from "@/lib/studio/knowledge-conversations-policy";
+import { backfillEta, CONVERSATION_AGENT_LABELS, conversationWindowLabel, type ConversationAgent } from "@/lib/studio/knowledge-conversations-policy";
 import type { KnowledgeCheckoutState } from "@/lib/studio/knowledge-watches";
 import type { AnalysisRouteSummary } from "@/lib/studio/knowledge-analysis-route-policy";
 import { SourceButtons, SourceDialog, SourceTypeIcon } from "./source-controls";
@@ -44,7 +44,7 @@ export function SourcesView({ locationId, subjectId, subjectName, watches, label
             </p>}
             {watch.source_type === "agent_conversations" && watch.progress && <div className="space-y-1">
               <p className="text-sm" role="status">{watch.progress.complete ? `Backfill complete · ${watch.progress.read} turns read`
-                : `${watch.progress.read} of ${watch.progress.estimated ? "about " : ""}${watch.progress.total} turns read`}</p>
+                : `${watch.progress.read} of ${watch.progress.estimated ? "about " : ""}${watch.progress.total} turns read${backfillEta(watch.progress) ? ` · ${backfillEta(watch.progress)}` : ""}`}</p>
               {!watch.progress.complete && <div role="progressbar" aria-label="Backfill progress" aria-valuemin={0} aria-valuemax={watch.progress.total}
                 aria-valuenow={Math.min(watch.progress.read, watch.progress.total)} className="h-1.5 max-w-xs overflow-hidden rounded-full bg-muted">
                 <div className="h-full bg-primary" style={{ width: `${watch.progress.total ? Math.min(100, Math.round(watch.progress.read / watch.progress.total * 100)) : 0}%` }} />

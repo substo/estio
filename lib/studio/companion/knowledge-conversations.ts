@@ -102,7 +102,7 @@ async function sessionFiles(root: string) {
 async function checkoutPaths(root: string, signal?: AbortSignal) {
   const git = (args: string[]) => run("/usr/bin/git", ["--no-pager", ...args], {
     cwd: root, signal, encoding: "utf8", timeout: 5000, maxBuffer: 256_000,
-    env: { PATH: "/usr/bin:/bin", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_TERMINAL_PROMPT: "0" },
+    env: { PATH: "/usr/bin:/bin", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_TERMINAL_PROMPT: "0" } as unknown as NodeJS.ProcessEnv,
   });
   const top = (await git(["rev-parse", "--show-toplevel"])).stdout.trim();
   if (top !== root) throw new StudioJobError("knowledge_conversations_unavailable", "Use the allowlisted Git checkout root.", false);
@@ -134,66 +134,116 @@ async function* lines(file: Awaited<ReturnType<typeof open>>, from: number, size
   }
 }
 
-function t3Query(path: string, sql: string, signal?: AbortSignal) {
-  const uri = pathToFileURL(path);
-  uri.search = "mode=ro&immutable=1";
-  return run("/usr/bin/sqlite3", ["-readonly", "-json", uri.href, sql], {
-    signal, timeout: 5000, maxBuffer: 2_000_000, encoding: "utf8",
-  }).then(({ stdout }) => (stdout ? JSON.parse(stdout) : []) as Json[]);
+const T3_DB = ".t3/userdata/statev2.sqlite";
+/** Reads T3 Code's live database read-only, including its write-ahead log. An immutable open is only the fallback when the live open fails. */
+async function t3Query(path: string, sql: string, signal?: AbortSignal) {
+  const attempt = (search: string) => {
+    const uri = pathToFileURL(path);
+    uri.search = search;
+    return run("/usr/bin/sqlite3", ["-readonly", "-json", uri.href, sql], {
+      signal, timeout: 8000, maxBuffer: 4_000_000, encoding: "utf8",
+    }).then(({ stdout }) => (stdout ? JSON.parse(stdout) : []) as Json[]);
+  };
+  try { return await attempt("mode=ro"); } catch (error) {
+    signal?.throwIfAborted();
+    if (/no such (?:table|column)|syntax error/i.test(String((error as { stderr?: string }).stderr ?? error))) throw error;
+    return attempt("mode=ro&immutable=1");
+  }
 }
 const sqlString = (value: string) => "'" + value.replaceAll("'", "''") + "'";
 
+// Message IDs can be long and contain punctuation, so the cursor orders ties by the message's rowid instead.
+/** The tables and columns the collector needs. A zero-row query proves the schema without reading content. */
+const T3_SCHEMA_PROBE = `SELECT t.thread_id,t.payload_json,t.deleted_at,p.workspace_root,m.updated_at,m.payload_json,m.streaming,m.role,m.run_id,
+  r.completed_at,r.status FROM orchestration_v2_projection_threads t JOIN projection_projects p USING(project_id)
+  JOIN orchestration_v2_projection_messages m USING(thread_id) LEFT JOIN orchestration_v2_projection_runs r ON r.run_id=m.run_id LIMIT 0`;
+
 export async function knowledgeT3ConversationCapability(home = homedir()): Promise<ConversationBatch["t3"]> {
   try {
-    await t3Query(join(home, ".t3/userdata/statev2.sqlite"), `SELECT t.thread_id,t.payload_json,p.workspace_root,
-      m.updated_at,m.payload_json,m.streaming,r.completed_at FROM orchestration_v2_projection_threads t
-      JOIN projection_projects p USING(project_id) JOIN orchestration_v2_projection_messages m USING(thread_id)
-      LEFT JOIN orchestration_v2_projection_runs r ON r.run_id=m.run_id LIMIT 0`);
-    return "immutable_snapshot";
+    await t3Query(join(home, T3_DB), T3_SCHEMA_PROBE);
+    return "readable";
   } catch { return "unavailable"; }
 }
 
-async function collectT3(home: string, since: string, matches: (cwd: unknown) => boolean,
-  positions: ConversationBatch["positions"], batch: ConversationBatch, accept: (agent: ConversationAgent, id: string, turn: RawTurn) => boolean,
-  signal?: AbortSignal) {
-  const path = join(home, ".t3/userdata/statev2.sqlite");
-  try {
-    if (await realpath(path) !== path) throw new Error("Unrecognized T3 snapshot path");
-    const threads = await t3Query(path, `SELECT t.thread_id AS id,coalesce(json_extract(t.payload_json,'$.worktreePath'),p.workspace_root) AS cwd
-      FROM orchestration_v2_projection_threads t JOIN projection_projects p USING(project_id)
-      WHERE t.deleted_at IS NULL AND p.deleted_at IS NULL AND t.updated_at>=${sqlString(since)} ORDER BY t.updated_at,t.thread_id`, signal);
-    batch.t3 = "immutable_snapshot";
-    for (const thread of threads) {
-      signal?.throwIfAborted();
-      if (!matches(thread.cwd) || typeof thread.id !== "string") continue;
-      const id = digest(`t3:${thread.id}`);
-      const cursor = typeof positions[id] === "string" ? positions[id] : `${since}|`;
-      const rows = await t3Query(path, `
-        SELECT m.message_id AS id,m.role,m.created_at AS timestamp,
-          max(m.updated_at,coalesce(r.completed_at,m.updated_at))||'|'||m.message_id AS position,
-          substr(json_extract(m.payload_json,'$.text'),1,65536) AS text
-        FROM orchestration_v2_projection_messages m
-        LEFT JOIN orchestration_v2_projection_runs r ON r.run_id=m.run_id
-        WHERE m.thread_id=${sqlString(thread.id)} AND m.streaming=0 AND m.created_at>=${sqlString(since)}
-          AND (m.role='user' AND json_extract(m.payload_json,'$.createdBy')='user' AND json_type(m.payload_json,'$.notification') IS NULL
-            AND json_type(m.payload_json,'$.delegatedCompletion') IS NULL
-            AND json_type(m.payload_json,'$.senderThreadId') IS NULL
-            AND json_type(m.payload_json,'$.scheduledTaskId') IS NULL
+export const T3_LABELS = {
+  childBrief: "[Sub-agent task brief from the orchestrating agent] ",
+  childResult: "[Sub-agent result] ",
+  agentBrief: "[Task brief from the orchestrating agent] ",
+} as const;
+
+interface T3Thread { id: string; root: string | null; worktree: string | null; parent: string | null }
+const text = (value: unknown) => typeof value === "string" && value ? value : null;
+
+async function t3Threads(path: string, since: string, signal?: AbortSignal): Promise<T3Thread[]> {
+  const rows = await t3Query(path, `SELECT t.thread_id AS id,p.workspace_root AS root,json_extract(t.payload_json,'$.worktreePath') AS worktree,
+      json_extract(t.payload_json,'$.lineage.parentThreadId') AS parent
+    FROM orchestration_v2_projection_threads t JOIN projection_projects p USING(project_id)
+    WHERE t.deleted_at IS NULL AND p.deleted_at IS NULL AND t.updated_at>=${sqlString(since)} ORDER BY t.updated_at,t.thread_id`, signal);
+  return rows.flatMap(row => text(row.id) ? [{ id: String(row.id), root: text(row.root), worktree: text(row.worktree), parent: text(row.parent) }] : []);
+}
+
+/** A thread belongs to the project through its working tree, its Git-registered worktree, its T3 project root, or a T3 worktree folder named for the project. */
+function t3Belongs(thread: T3Thread, matches: (cwd: unknown) => boolean, repoPath: string, home: string) {
+  if (matches(thread.worktree) || matches(thread.root)) return true;
+  const base = join(home, ".t3/worktrees", basename(repoPath)) + "/";
+  return !!thread.worktree && isAbsolute(thread.worktree) && normalize(thread.worktree).startsWith(base);
+}
+
+interface T3Row { turn: RawTurn; position: string }
+async function t3Rows(path: string, thread: T3Thread, since: string, cursor: string | null, limit: number, signal?: AbortSignal): Promise<T3Row[] | null> {
+  const owner = `m.role='user' AND json_extract(m.payload_json,'$.createdBy')='user' AND json_type(m.payload_json,'$.notification') IS NULL
+      AND json_type(m.payload_json,'$.delegatedCompletion') IS NULL AND json_type(m.payload_json,'$.senderThreadId') IS NULL
+      AND json_type(m.payload_json,'$.scheduledTaskId') IS NULL`;
+  // The first message of an agent-launched or delegated thread is the brief another agent wrote. It is context, never the owner's voice.
+  const brief = `m.role='user' AND json_extract(m.payload_json,'$.createdBy')<>'user' AND json_type(m.payload_json,'$.notification') IS NULL
+      AND json_type(m.payload_json,'$.delegatedCompletion') IS NULL AND json_type(m.payload_json,'$.scheduledTaskId') IS NULL
+      AND json_type(m.payload_json,'$.workflowScript') IS NULL AND m.message_id=(SELECT f.message_id FROM orchestration_v2_projection_messages f
+        WHERE f.thread_id=m.thread_id AND f.role='user' ORDER BY f.created_at,f.rowid LIMIT 1)`;
+  const rows = await t3Query(path, `
+    SELECT * FROM (SELECT m.message_id AS id,m.role,m.created_at AS timestamp,
+        CASE WHEN ${brief} THEN 1 ELSE 0 END AS brief,
+        max(m.updated_at,coalesce(r.completed_at,m.updated_at))||'|'||printf('%012d',m.rowid) AS position,
+        substr(json_extract(m.payload_json,'$.text'),1,65536) AS text
+      FROM orchestration_v2_projection_messages m
+      LEFT JOIN orchestration_v2_projection_runs r ON r.run_id=m.run_id
+      WHERE m.thread_id=${sqlString(thread.id)} AND m.streaming=0 AND m.created_at>=${sqlString(since)}
+        AND (${owner} OR ${brief}
           OR m.role='assistant' AND r.status='completed' AND r.completed_at IS NOT NULL AND m.message_id=(
             SELECT f.message_id FROM orchestration_v2_projection_messages f
             WHERE f.run_id=m.run_id AND f.role='assistant' AND f.streaming=0
-            ORDER BY f.created_at DESC,f.rowid DESC LIMIT 1))
-          AND position>${sqlString(cursor)}
-        ORDER BY position LIMIT 41`, signal);
-      for (const row of rows) {
-        const timestamp = iso(row.timestamp);
-        if (!timestamp || typeof row.position !== "string" || typeof row.text !== "string") continue;
-        if (!conversationPositions.safeParse({ [id]: row.position }).success) {
-          batch.t3 = "unavailable";
-          return;
-        }
-        if (!accept("t3_code", id, { timestamp, role: row.role === "user" ? "user" : "assistant", text: row.text })) return;
-        batch.positions[id] = row.position;
+            ORDER BY f.created_at DESC,f.rowid DESC LIMIT 1)))
+    ${cursor ? `WHERE position>${sqlString(cursor)} ORDER BY position LIMIT ${limit}` : `ORDER BY position DESC LIMIT ${limit}`}`, signal);
+  const result: T3Row[] = [];
+  for (const row of rows) {
+    const timestamp = iso(row.timestamp);
+    if (!timestamp || typeof row.position !== "string" || typeof row.text !== "string") continue;
+    if (!conversationPositions.safeParse({ [digest("probe")]: row.position }).success) return null;
+    const isBrief = row.brief === 1;
+    const label = isBrief ? (thread.parent ? T3_LABELS.childBrief : T3_LABELS.agentBrief)
+      : row.role === "assistant" && thread.parent ? T3_LABELS.childResult : "";
+    result.push({ position: row.position, turn: { timestamp, role: row.role === "user" && !isBrief ? "user" : "assistant", text: label + row.text } });
+  }
+  return result;
+}
+
+async function collectT3(home: string, repoPath: string, since: string, matches: (cwd: unknown) => boolean,
+  positions: ConversationBatch["positions"], batch: ConversationBatch, accept: (agent: ConversationAgent, id: string, turn: RawTurn) => boolean,
+  signal?: AbortSignal) {
+  const path = join(home, T3_DB);
+  try {
+    if (await realpath(path) !== path) throw new Error("Unrecognized T3 database path");
+    const threads = await t3Threads(path, since, signal);
+    batch.t3 = "readable";
+    for (const thread of threads) {
+      signal?.throwIfAborted();
+      if (!t3Belongs(thread, matches, repoPath, home)) continue;
+      const id = digest(`t3:${thread.id}`);
+      const cursor = typeof positions[id] === "string" ? positions[id] : `${since}|`;
+      const rows = await t3Rows(path, thread, since, cursor, 41, signal);
+      if (!rows) { batch.t3 = "unavailable"; return; }
+      for (const { turn, position } of rows) {
+        if (!accept("t3_code", id, turn)) return;
+        batch.positions[id] = position;
         if (Object.keys(batch.positions).length >= 100) { batch.more = true; return; }
       }
     }
@@ -201,6 +251,21 @@ async function collectT3(home: string, since: string, matches: (cwd: unknown) =>
     signal?.throwIfAborted();
     batch.t3 = "unavailable";
   }
+}
+
+/** The newest matching T3 thread's last turns for Quick test. */
+async function newestT3Turns(home: string, repoPath: string, since: string, matches: (cwd: unknown) => boolean, signal?: AbortSignal) {
+  const path = join(home, T3_DB);
+  if (await realpath(path).catch(() => null) !== path) return { status: "unavailable" as const, turns: null };
+  try {
+    const threads = (await t3Threads(path, since, signal)).reverse().filter(thread => t3Belongs(thread, matches, repoPath, home));
+    for (const thread of threads.slice(0, 25)) {
+      const rows = await t3Rows(path, thread, since, null, QUICK_TEST_TURNS, signal);
+      if (!rows) return { status: "unavailable" as const, turns: null };
+      if (rows.length) return { status: "readable" as const, turns: { id: digest(`t3:${thread.id}:quick`), turns: rows.map(row => row.turn).reverse() } };
+    }
+    return { status: "readable" as const, turns: null };
+  } catch { signal?.throwIfAborted(); return { status: "unavailable" as const, turns: null }; }
 }
 
 /** Turns of one transcript file in order, or null when it is not a readable transcript for this project. */
@@ -303,18 +368,26 @@ export async function collectKnowledgeConversations(input: {
   }
 
   if (input.quickTest) {
+    let chosen: { id: string; agent: ConversationAgent; turns: RawTurn[] } | null = null;
     for (const { path, agent } of [...files.values()].sort((a, b) => b.updated - a.updated || a.path.localeCompare(b.path))) {
       signal?.throwIfAborted();
       const turns = await readFileTurns(path, agent, matches, since, signal);
       if (!turns) continue;
       const recent = turns.filter(turn => turn.text).slice(-QUICK_TEST_TURNS);
       if (!recent.length) continue;
-      const id = digest(`${agent}:${basename(path)}:quick`);
-      // Newest first, so the byte cap drops the oldest turns of the conversation, not the latest.
-      for (const turn of recent.reverse()) if (!accept(agent, id, turn)) break;
-      batch.turns.reverse();
-      batch.more = false;
+      chosen = { id: digest(`${agent}:${basename(path)}:quick`), agent, turns: recent };
       break;
+    }
+    if (input.agents.includes("t3_code")) {
+      const t3 = await newestT3Turns(home, input.repoPath, since, matches, signal);
+      batch.t3 = t3.status;
+      const latest = (turns: RawTurn[]) => turns.reduce((max, turn) => turn.timestamp > max ? turn.timestamp : max, "");
+      if (t3.turns && (!chosen || latest(t3.turns.turns) > latest(chosen.turns))) chosen = { id: t3.turns.id, agent: "t3_code", turns: t3.turns.turns };
+    }
+    if (chosen) {
+      // Newest first, so the byte cap drops the oldest turns of the conversation, not the latest.
+      for (const turn of [...chosen.turns].reverse()) if (!accept(chosen.agent, chosen.id, turn)) break;
+      batch.turns.reverse();
     }
     return conversationResult.parse({ ...batch, positions: {}, more: false });
   }
@@ -348,7 +421,7 @@ export async function collectKnowledgeConversations(input: {
       if (batch.more) break;
     } finally { await file.close(); }
   }
-  if (input.agents.includes("t3_code") && !batch.more) await collectT3(home, since, matches, positions, batch, accept, signal);
+  if (input.agents.includes("t3_code") && !batch.more) await collectT3(home, input.repoPath, since, matches, positions, batch, accept, signal);
   else if (input.agents.includes("t3_code")) batch.t3 = await knowledgeT3ConversationCapability(home);
   // Progress counts turns read, oldest first. The total is counted once when the backfill starts and refined if reading passes it.
   if (!input.progress?.complete && (input.progress || countedTotal)) {

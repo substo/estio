@@ -20,8 +20,23 @@ export const QUICK_TEST_TURNS = 20;
 export const conversationProgress = z.object({
   read: z.number().int().nonnegative().safe(), total: z.number().int().nonnegative().safe(),
   estimated: z.boolean().optional(), complete: z.boolean().optional(),
+  /** When the backfill began. The server records it so the source card can estimate the time left. */
+  startedAt: z.string().datetime().optional(),
 }).strict();
 export type ConversationProgress = z.infer<typeof conversationProgress>;
+
+/** Plain-words time left, from the rate so far. Null until at least one batch is read or when the rate is unknown. */
+export function backfillEta(progress: ConversationProgress | null | undefined, now = Date.now()): string | null {
+  if (!progress || progress.complete || !progress.startedAt || progress.read < 1) return null;
+  const elapsed = now - Date.parse(progress.startedAt);
+  const remaining = progress.total - progress.read;
+  if (!Number.isFinite(elapsed) || elapsed <= 0 || remaining <= 0) return null;
+  const minutes = Math.max(1, Math.round(elapsed / progress.read * remaining / 60_000));
+  const prefix = progress.estimated ? "roughly " : "about ";
+  if (minutes < 60) return `${prefix}${minutes} min left`;
+  const hours = Math.round(minutes / 6) / 10;
+  return `${prefix}${hours} h left`;
+}
 const positionKey = /^[a-f0-9]{32}$/;
 const time = z.string().datetime();
 const position = z.union([z.number().int().nonnegative().safe(), z.string().max(120)
@@ -34,7 +49,7 @@ export const conversationResult = z.object({
     timestamp: time, role: z.enum(["user", "assistant", "tool"]), text: z.string().min(1).max(4000),
   }).strict()).max(40),
   positions: conversationPositions.refine(value => Object.keys(value).length <= 120),
-  t3: z.enum(["unavailable", "immutable_snapshot"]).optional(),
+  t3: z.enum(["unavailable", "immutable_snapshot", "readable"]).optional(),
   progress: conversationProgress.optional(),
   more: z.boolean(),
   redactions: z.number().int().nonnegative(),

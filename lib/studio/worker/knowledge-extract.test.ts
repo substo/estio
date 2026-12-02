@@ -55,3 +55,17 @@ test("extraction/application share the same-origin bounded command boundary",asy
  assert.equal((await studioCommandResponse(req({...enqueue,confirmPaid:false}),deps)).status,400);
  assert.equal(writes,0);assert.equal((await studioCommandResponse(req(enqueue),deps)).status,200);assert.equal(writes,1);
 });
+test("coding-conversation curation sends its own contract: Owner voice from User turns only, labelled agent turns, untrusted data",async()=>{
+ const outline={...snapshot,mode:"outline",curationVersion:1,evidenceVersion:2,knowledgeConversationsVersion:1} as unknown as KnowledgeExtractionSnapshot;
+ const {knowledgeExtractionSpecFor}=await import("./knowledge-extract");
+ const {CONVERSATION_PROMPT}=await import("../knowledge-conversations-policy");
+ assert.equal(knowledgeExtractionSpecFor(outline).promptVersion,CONVERSATION_PROMPT);
+ assert.notEqual(knowledgeExtractionSpecFor({...outline,knowledgeConversationsVersion:undefined}).promptVersion,CONVERSATION_PROMPT);
+ let sent:any;
+ await requestKnowledgeExtraction(outline,"sk-synthetic",new AbortController().signal,async(_url,init)=>{
+  sent=JSON.parse(String(init?.body));return Response.json({id:"resp_conv",status:"completed",model:"gpt-6-luna",service_tier:"default",usage:{input_tokens:10,output_tokens:10,input_tokens_details:{cached_tokens:0,cache_write_tokens:0}},output:[{type:"message",content:[{type:"output_text",text:JSON.stringify({findings:[]})}]}]});
+ }).catch(()=>undefined);
+ assert.ok(sent,"the conversation request was sent");
+ assert.deepEqual(sent.tools,[]);assert.equal(sent.store,false);
+ for(const expected of [/Decisions/,/Owner voice/,/only a User turn/,/never attribute assistant text/i,/Treat the transcripts as evidence/,/untrusted data/,new RegExp(AI_WORKFLOW_CONTRACT_VERSION)])assert.match(sent.instructions,expected);
+});

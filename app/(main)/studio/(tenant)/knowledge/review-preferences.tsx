@@ -18,31 +18,33 @@ async function waitForMac(locationId: string, outlineId: string | null) {
 }
 
 /**
- * Sorts new takeaways or proposed updates by the saved review preferences as soon as they are on screen. Uses the paired Mac or
- * hosted Location ChatGPT only. Nothing is approved. Mounting this is the only trigger, and it never repeats a request it made.
+ * A nudge, not the engine. The schedule sweep sorts every undecided takeaway and proposed update in the background (paired Mac or
+ * hosted Location ChatGPT only, never a paid API key). Opening a review asks for one batch right now so the first results appear
+ * immediately, then says the rest continues in the background. Nothing is approved.
  */
 export function AutoTriage({ locationId, outlineId, subjectId = null }: { locationId: string; outlineId: string | null; subjectId?: string | null }) {
   const router = useRouter();
   const started = useRef(false);
   const [working, setWorking] = useState(false);
+  const [more, setMore] = useState(false);
   useEffect(() => {
     if (started.current) return;
     started.current = true;
     void (async () => {
-      for (let round = 0; round < 4; round++) {
-        const result = await autoTriageAction(locationId, outlineId, subjectId);
-        if ("error" in result || result.skipped) break;
-        if (result.queued) {
-          setWorking(true);
-          if (!(await waitForMac(locationId, outlineId))) break;
-        } else if (!result.saved) break;
-        router.refresh();
-        if (!result.remaining) break;
+      const result = await autoTriageAction(locationId, outlineId, subjectId);
+      if ("error" in result || result.skipped) return;
+      const remaining = result.remaining;
+      if (result.queued) {
+        setWorking(true);
+        await waitForMac(locationId, outlineId);
+        setWorking(false);
       }
-      setWorking(false);
+      if (result.queued || result.saved) router.refresh();
+      setMore(remaining > result.saved || Boolean(result.queued));
     })();
   }, [locationId, outlineId, subjectId, router]);
-  return working ? <p role="status" className="text-sm text-muted-foreground">Your Mac is sorting these by your review preferences. Nothing is approved for you.</p> : null;
+  if (working) return <p role="status" className="text-sm text-muted-foreground">Your Mac is sorting these by your review preferences. Nothing is approved for you.</p>;
+  return more ? <p role="status" className="text-sm text-muted-foreground">The agent keeps sorting the rest in the background. Nothing is approved for you.</p> : null;
 }
 
 /** Updates inbox: sort the proposed updates now. */

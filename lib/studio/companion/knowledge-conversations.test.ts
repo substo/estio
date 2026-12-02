@@ -4,10 +4,10 @@ import { appendFile, mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { collectKnowledgeConversations, createKnowledgeConversationsHandler, knowledgeT3ConversationCapability } from "./knowledge-conversations";
+import { collectKnowledgeConversations, createKnowledgeConversationsHandler, knowledgeT3ConversationCapability, T3_LABELS } from "./knowledge-conversations";
 import { redactConversation } from "./knowledge-conversation-redaction";
 import { readWatchConfiguration } from "../knowledge-watches-policy";
-import type { StudioJob } from "../queue";
+import type { StudioJob } from "../worker/queue";
 import type { StudioJobContext } from "../worker/handlers";
 
 const now = "2026-12-01T10:00:00.000Z";
@@ -45,7 +45,7 @@ test("redacts planted credentials, personal contacts, code blocks and pasted age
   assert.ok(clean.redactions >= values.length);
 });
 
-test("collects scoped Claude, Codex and immutable T3 turns and resumes after saved positions", async () => {
+test("collects scoped Claude, Codex and read-only T3 turns and resumes after saved positions", async () => {
   const home = await realpath(await mkdtemp(join(tmpdir(), "studio-conversations-")));
   const repo = join(home, "Project.Mark");
   const worktree = join(home, ".t3/worktrees/Project.Mark/feature");
@@ -87,10 +87,10 @@ test("collects scoped Claude, Codex and immutable T3 turns and resumes after sav
       CREATE TABLE orchestration_v2_projection_threads(thread_id TEXT,project_id TEXT,payload_json TEXT,deleted_at TEXT,updated_at TEXT);
       CREATE TABLE orchestration_v2_projection_messages(message_id TEXT,thread_id TEXT,run_id TEXT,role TEXT,streaming INT,created_at TEXT,updated_at TEXT,payload_json TEXT);
       CREATE TABLE orchestration_v2_projection_runs(run_id TEXT,status TEXT,completed_at TEXT);
-      INSERT INTO projection_projects VALUES('project','${repo}',NULL);
+      INSERT INTO projection_projects VALUES('project','${repo}',NULL),('other','${repo}-other',NULL);
       INSERT INTO orchestration_v2_projection_threads VALUES
         ('thread','project',json_object('worktreePath','${worktree}'),NULL,'${later}'),
-        ('unrelated','project',json_object('worktreePath','${repo}-other'),NULL,'${later}');
+        ('unrelated','other',json_object('worktreePath','${repo}-other'),NULL,'${later}');
       INSERT INTO orchestration_v2_projection_runs VALUES ('run','completed','${later}');
       INSERT INTO orchestration_v2_projection_messages VALUES
         ('a','thread','run','user',0,'${now}','${now}',json_object('text','T3 owner: keep the original words.','createdBy','user')),
@@ -102,8 +102,8 @@ test("collects scoped Claude, Codex and immutable T3 turns and resumes after sav
     `);
     const args = { repoPath: repo, agents: ["claude_code", "codex", "t3_code"] as const, since };
     const batch = await collectKnowledgeConversations({ ...args, agents: [...args.agents] }, { home });
-    assert.equal(await knowledgeT3ConversationCapability(home), "immutable_snapshot");
-    assert.equal(batch.t3, "immutable_snapshot");
+    assert.equal(await knowledgeT3ConversationCapability(home), "readable");
+    assert.equal(batch.t3, "readable");
     assert.equal(batch.turns.length, 9);
     assert.deepEqual(new Set(batch.turns.map(turn => turn.agent)), new Set(args.agents));
     assert.match(JSON.stringify(batch.turns), /Requested commit: Save subject settings/);
@@ -131,7 +131,7 @@ test("collects scoped Claude, Codex and immutable T3 turns and resumes after sav
     assert.ok(continued.turns.length > 0);
 
     const handler = createKnowledgeConversationsHandler({ enabled: () => true, repositories: () => [repo] });
-    await assert.rejects(() => handler({ payload: { repoPath: worktree, agents: ["codex"], backfillDays: 30, since } } as StudioJob,
+    await assert.rejects(() => handler({ payload: { repoPath: worktree, agents: ["codex"], backfillDays: 30, since } } as unknown as StudioJob,
       { signal: new AbortController().signal } as StudioJobContext), /Allow this checkout/);
   } finally { await rm(home, { recursive: true, force: true }); }
 });
@@ -181,5 +181,90 @@ test("backfills from the first conversation with progress, and Quick test reads 
     assert.deepEqual(quick.positions, {});
     assert.equal(quick.more, false);
     assert.equal(quick.progress, undefined);
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
+/** The real T3 Code schema shape (columns copied from statev2.sqlite, no content). */
+const T3_SCHEMA = `
+  CREATE TABLE projection_projects(project_id TEXT PRIMARY KEY,title TEXT NOT NULL,workspace_root TEXT NOT NULL,scripts_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,updated_at TEXT NOT NULL,deleted_at TEXT,default_model_selection_json TEXT,default_thread_env_mode TEXT,favicon_path TEXT,auto_pull INTEGER NOT NULL DEFAULT 0,project_icon_json TEXT);
+  CREATE TABLE orchestration_v2_projection_threads(thread_id TEXT PRIMARY KEY,project_id TEXT NOT NULL,title TEXT NOT NULL,default_provider TEXT NOT NULL,
+    runtime_mode TEXT NOT NULL,interaction_mode TEXT NOT NULL,active_provider_thread_id TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,archived_at TEXT,deleted_at TEXT,payload_json TEXT NOT NULL,provider_instance_id TEXT);
+  CREATE TABLE orchestration_v2_projection_messages(message_id TEXT PRIMARY KEY,thread_id TEXT NOT NULL,run_id TEXT,node_id TEXT,role TEXT NOT NULL,
+    streaming INTEGER NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,payload_json TEXT NOT NULL);
+  CREATE TABLE orchestration_v2_projection_runs(run_id TEXT PRIMARY KEY,thread_id TEXT NOT NULL,ordinal INTEGER NOT NULL,provider TEXT NOT NULL,provider_thread_id TEXT,
+    status TEXT NOT NULL,requested_at TEXT NOT NULL,completed_at TEXT,payload_json TEXT NOT NULL,provider_instance_id TEXT);`;
+
+test("T3 Code: maps threads by worktree, project root and T3 worktree folder, labels sub-agent threads, resumes by cursor and reports an unreadable schema", async () => {
+  const home = await realpath(await mkdtemp(join(tmpdir(), "studio-t3-")));
+  const repo = join(home, "Proj");
+  const t3File = join(home, ".t3/userdata/statev2.sqlite");
+  const t = (n: number) => `2026-12-01T10:${String(n).padStart(2, "0")}:00.000Z`;
+  const thread = (id: string, project: string, updated: string, payload: object) => `INSERT INTO orchestration_v2_projection_threads VALUES
+    ('${id}','${project}','Title ${id}','codex','full-access','default',NULL,'${t(0)}','${updated}',NULL,NULL,json('${JSON.stringify(payload)}'),NULL);`;
+  const message = (id: string, threadId: string, run: string | null, role: string, minute: number, payload: object, streaming = 0) =>
+    `INSERT INTO orchestration_v2_projection_messages VALUES('${id}','${threadId}',${run ? `'${run}'` : "NULL"},NULL,'${role}',${streaming},'${t(minute)}','${t(minute)}',json('${JSON.stringify(payload).replaceAll("'", "''")}'));`;
+  const run = (id: string, threadId: string, minute: number, status = "completed") =>
+    `INSERT INTO orchestration_v2_projection_runs VALUES('${id}','${threadId}',1,'codex',NULL,'${status}','${t(minute)}',${status === "completed" ? `'${t(minute)}'` : "NULL"},'{}',NULL);`;
+  try {
+    await mkdir(repo);
+    execFileSync("/usr/bin/git", ["-C", repo, "init"], { stdio: "ignore" });
+    await mkdir(dirname(t3File), { recursive: true });
+    const stale = join(home, ".t3/worktrees/Proj/old-branch"); // deleted worktree: no longer Git-registered
+    sql(t3File, `${T3_SCHEMA}
+      INSERT INTO projection_projects(project_id,title,workspace_root,created_at,updated_at) VALUES('p','P','${repo}','${t(0)}','${t(0)}'),('o','Other','${home}/Other','${t(0)}','${t(0)}');
+      ${thread("root", "p", t(9), { lineage: { parentThreadId: null } })}
+      ${thread("gone", "o", t(9), { worktreePath: stale, lineage: { parentThreadId: null } })}
+      ${thread("child", "p", t(9), { lineage: { parentThreadId: "root", relationshipToParent: "subagent" } })}
+      ${thread("launched", "p", t(9), { lineage: { parentThreadId: null } })}
+      ${thread("elsewhere", "o", t(9), { lineage: { parentThreadId: null } })}
+      ${run("r1", "root", 2)}${run("r2", "root", 4, "running")}${run("rc", "child", 6)}${run("rg", "gone", 3)}${run("rl", "launched", 5)}
+      ${message("m1", "root", null, "user", 1, { text: "Owner: decide one thing.", createdBy: "user" })}
+      ${message("m2", "root", "r1", "assistant", 2, { text: "Final answer one.", createdBy: "agent" })}
+      ${message("m3", "root", null, "user", 3, { text: "NOT_OWNER_CHATTER", createdBy: "agent", senderThreadId: "x" })}
+      ${message("m4", "root", null, "user", 3, { text: "NOT_NOTIFICATION", createdBy: "agent", delegatedCompletion: { id: "c" } })}
+      ${message("m5", "root", "r2", "assistant", 4, { text: "NOT_RUNNING_FINAL" })}
+      ${message("m6", "root", "r1", "assistant", 2, { text: "NOT_STREAMING" }, 1)}
+      ${message("c1", "child", null, "user", 5, { text: "Please research the cache. password=planted-sub", createdBy: "agent", senderThreadId: "root" })}
+      ${message("c2", "child", "rc", "assistant", 6, { text: "Cache is safe to remove.", createdBy: "agent" })}
+      ${message("g1", "gone", null, "user", 2, { text: "Owner in a deleted worktree.", createdBy: "user" })}
+      ${message("l1", "launched", null, "user", 4, { text: "Build the thing.", createdBy: "agent" })}
+      ${message("l2", "launched", "rl", "assistant", 5, { text: "Built.", createdBy: "agent" })}
+      ${message("x1", "elsewhere", null, "user", 2, { text: "NOT_THIS_PROJECT", createdBy: "user" })}
+    `);
+    assert.equal(await knowledgeT3ConversationCapability(home), "readable");
+    const args = { repoPath: repo, agents: ["t3_code" as const], since };
+    const first = await collectKnowledgeConversations(args, { home });
+    const text = first.turns.map(turn => turn.text);
+    assert.equal(first.t3, "readable");
+    assert.ok(text.includes("Owner: decide one thing.") && text.includes("Final answer one."));
+    assert.ok(text.includes("Owner in a deleted worktree."));
+    assert.ok(text.some(entry => entry.startsWith(T3_LABELS.childBrief + "Please research the cache.")));
+    assert.ok(text.includes(T3_LABELS.childResult + "Cache is safe to remove."));
+    assert.ok(text.includes(T3_LABELS.agentBrief + "Build the thing."));
+    assert.doesNotMatch(JSON.stringify(first.turns), /NOT_|planted-sub/);
+    assert.equal(first.turns.filter(turn => turn.role === "user").every(turn => !turn.text.startsWith("[")), true);
+    assert.equal(first.turns.find(turn => turn.text.startsWith(T3_LABELS.childBrief))?.role, "assistant");
+    assert.ok(first.redactions >= 1);
+
+    // Incremental: nothing new until a message arrives, then only the new turn.
+    const positions = first.positions;
+    assert.equal((await collectKnowledgeConversations({ ...args, positions }, { home })).turns.length, 0);
+    sql(t3File, message("m7", "root", null, "user", 8, { text: "Owner: a later decision.", createdBy: "user" }));
+    const next = await collectKnowledgeConversations({ ...args, positions }, { home });
+    assert.deepEqual(next.turns.map(turn => turn.text), ["Owner: a later decision."]);
+
+    // Quick test includes T3 and returns the thread with the newest turn, without positions.
+    const quick = await collectKnowledgeConversations({ ...args, quickTest: true }, { home });
+    assert.ok(quick.turns.length > 0 && quick.turns.every(turn => turn.agent === "t3_code"));
+    assert.equal(quick.turns.at(-1)!.text, "Owner: a later decision.");
+    assert.deepEqual(quick.positions, {});
+
+    // An unreadable schema is a clear state and never breaks the other agents.
+    sql(t3File, "ALTER TABLE orchestration_v2_projection_messages RENAME COLUMN payload_json TO payload_v3;");
+    assert.equal(await knowledgeT3ConversationCapability(home), "unavailable");
+    const broken = await collectKnowledgeConversations({ ...args, agents: ["claude_code", "t3_code"] }, { home });
+    assert.equal(broken.t3, "unavailable");
+    assert.equal((await collectKnowledgeConversations({ ...args, quickTest: true }, { home })).t3, "unavailable");
   } finally { await rm(home, { recursive: true, force: true }); }
 });

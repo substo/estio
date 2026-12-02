@@ -1,6 +1,6 @@
-import { knowledgeChatInstructions, knowledgeSetupInstructions } from "../knowledge-setup-policy";
+import { knowledgeChatInstructions, knowledgeChatInstructionsV6, knowledgeSetupInstructions } from "../knowledge-setup-policy";
 import { CREATION_PROMPT, creationInstructions, creationTextSchema, isCreationSnapshot, readCreationTextResult, type CreationSnapshot, type CreationTextResult } from "../creation-text-policy";
-import { AGENT_PROMPT, AGENT_PROMPT_V1, AGENT_PROMPT_V2, AGENT_PROMPT_V3, AGENT_PROMPT_V5, AGENT_PROMPT_V6, agentSchemaV6, agentSchemaV5, agentSchemaLegacy, agentInstructions, agentInstructionsFor, agentSchema, isAgentSnapshot, readAgentResult, type AgentResult, type AgentSnapshot } from "../agent-policy";
+import { AGENT_PROMPT, AGENT_PROMPT_V1, AGENT_PROMPT_V2, AGENT_PROMPT_V3, AGENT_PROMPT_V5, AGENT_PROMPT_V6, AGENT_PROMPT_V7, isSubjectChatAgent, agentSchemaV6, agentSchemaV5, agentSchemaLegacy, agentInstructions, agentInstructionsFor, agentSchema, isAgentSnapshot, readAgentResult, type AgentResult, type AgentSnapshot } from "../agent-policy";
 import { consumerTextSpec, CREATION_CONSUMER_PROMPT, SCRIPT_CONSUMER_PROMPT } from "../knowledge-consumer-policy";
 import { IDEA_REVIEW_MODEL, type IdeaSnapshot } from "../idea-review-policy";
 import { SCRIPT_BRIEF_MAX_OUTPUT, SCRIPT_BRIEF_PROMPT, scriptBriefInstructions, scriptBriefSchema, readScriptBriefResult, type ScriptBriefResult } from "../script-brief-policy";
@@ -17,11 +17,11 @@ export const creationTextSpec: TextRunSpec<CreationTextResult, CreationSnapshot>
 export const agentSpec: TextRunSpec<AgentResult, AgentSnapshot> = { workflow: "script_brief", model: IDEA_REVIEW_MODEL, promptVersion: AGENT_PROMPT, instructionContext: "studio_agent",
   instructions: agentInstructions, schema: agentSchema, maxOutputTokens: SCRIPT_BRIEF_MAX_OUTPUT, validate: readAgentResult };
 type CombinedSpec = TextRunSpec<ScriptBriefResult | CreationTextResult | AgentResult, IdeaSnapshot>;
-const agentCombined = (version: string): CombinedSpec => ({ ...agentSpec, promptVersion: version, instructions: agentInstructionsFor(version), schema: version === AGENT_PROMPT_V6 ? agentSchemaV6 : version === AGENT_PROMPT_V5 ? agentSchemaV5 : version === AGENT_PROMPT ? agentSchema : agentSchemaLegacy, validate(value, snapshot) {
+const agentCombined = (version: string): CombinedSpec => ({ ...agentSpec, promptVersion: version, instructions: agentInstructionsFor(version), schema: isSubjectChatAgent(version) ? agentSchemaV6 : version === AGENT_PROMPT_V5 ? agentSchemaV5 : version === AGENT_PROMPT ? agentSchema : agentSchemaLegacy, validate(value, snapshot) {
   if (!isAgentSnapshot(snapshot)) throw new Error("Invalid Studio agent snapshot");
   return readAgentResult(value, snapshot, version);
 } }) as CombinedSpec;
-const agentV1 = agentCombined(AGENT_PROMPT_V1), agentV2 = agentCombined(AGENT_PROMPT_V2), agentV3 = agentCombined(AGENT_PROMPT_V3), agentV4 = agentCombined(AGENT_PROMPT), agentV5 = agentCombined(AGENT_PROMPT_V5), agentV6 = agentCombined(AGENT_PROMPT_V6);
+const agentV1 = agentCombined(AGENT_PROMPT_V1), agentV2 = agentCombined(AGENT_PROMPT_V2), agentV3 = agentCombined(AGENT_PROMPT_V3), agentV4 = agentCombined(AGENT_PROMPT), agentV5 = agentCombined(AGENT_PROMPT_V5), agentV6 = agentCombined(AGENT_PROMPT_V6), agentV7 = agentCombined(AGENT_PROMPT_V7);
 const stagedSpec: CombinedSpec = { ...creationTextSpec, validate(value, snapshot) {
   if (!isCreationSnapshot(snapshot)) throw new Error("Invalid Studio creation snapshot");
   return readCreationTextResult(value, snapshot);
@@ -30,7 +30,7 @@ const stagedSpec: CombinedSpec = { ...creationTextSpec, validate(value, snapshot
 /** Without a stamped version the snapshot decides, as SQL stamping does: contract 3 is v3, scriptLimits alone is v2, neither is v1. */
 const agentVersion = (snapshot: unknown, promptVersion?: string) => {
   const s = snapshot as { contract?: unknown; scriptLimits?: unknown; knowledgeConsumerVersion?: unknown; knowledgeChatVersion?: unknown };
-  return promptVersion ?? (s.knowledgeChatVersion === 1 ? AGENT_PROMPT_V6 : s.knowledgeConsumerVersion === 1 ? AGENT_PROMPT_V5 : s.contract === 4 ? AGENT_PROMPT : s.contract === 3 ? AGENT_PROMPT_V3 : s.scriptLimits ? AGENT_PROMPT_V2 : AGENT_PROMPT_V1);
+  return promptVersion ?? (s.knowledgeChatVersion === 1 ? AGENT_PROMPT_V7 : s.knowledgeConsumerVersion === 1 ? AGENT_PROMPT_V5 : s.contract === 4 ? AGENT_PROMPT : s.contract === 3 ? AGENT_PROMPT_V3 : s.scriptLimits ? AGENT_PROMPT_V2 : AGENT_PROMPT_V1);
 };
 export const scriptBriefSpecFor = (snapshot: unknown, promptVersion?: string): CombinedSpec => {
   if (!isAgentSnapshot(snapshot)) {
@@ -38,8 +38,11 @@ export const scriptBriefSpecFor = (snapshot: unknown, promptVersion?: string): C
     return consumerTextSpec(staged ? stagedSpec : scriptBriefSpec, staged ? CREATION_CONSUMER_PROMPT : SCRIPT_CONSUMER_PROMPT, snapshot, promptVersion);
   }
   const version = agentVersion(snapshot, promptVersion);
+  if (snapshot.knowledgeSetup && version === AGENT_PROMPT_V7) {
+    return { ...agentV7, instructionContext: "knowledge_chat", instructions: knowledgeChatInstructions };
+  }
   if (snapshot.knowledgeSetup && version === AGENT_PROMPT_V6) {
-    return { ...agentV6, instructionContext: "knowledge_chat", instructions: knowledgeChatInstructions };
+    return { ...agentV6, instructionContext: "knowledge_chat", instructions: knowledgeChatInstructionsV6 };
   }
   if (snapshot.knowledgeSetup && version === AGENT_PROMPT_V5) {
     return { ...agentV5, instructionContext: "knowledge_setup", instructions: knowledgeSetupInstructions };

@@ -4,6 +4,7 @@ import { studioDb } from "@/lib/studio/studio-db";
 import { dispatchDueStudioSchedules } from "@/lib/studio/schedule-dispatcher";
 import { dispatchKnowledgeSynthesis } from "@/lib/studio/knowledge-synthesis";
 import { dispatchKnowledgeDiscovery } from "@/lib/studio/knowledge-discovery";
+import { dispatchKnowledgeTriage } from "@/lib/studio/knowledge-triage";
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 export async function GET(request: Request) {
@@ -15,7 +16,9 @@ export async function GET(request: Request) {
     const result = await dispatchDueStudioSchedules({ db: studioDb, dispatchKnowledge: () => dispatchKnowledgeSynthesis(studioDb) });
     await studioDb.call("studio_claim_due_knowledge_watches", { p_limit: 25 });
     const discovery = await dispatchKnowledgeDiscovery(studioDb);
-    return Response.json({ ...result, discovery }, { status: result.outcomes.unconfirmed || discovery.unconfirmed ? 503 : 200, headers: { "Cache-Control": "no-store" } });
+    // Triage is recommendation-only housekeeping. A failure there must not mark the whole sweep unconfirmed.
+    const triage = await dispatchKnowledgeTriage(studioDb).catch(() => ({ sorted: 0, queued: 0, unconfirmed: 1 }));
+    return Response.json({ ...result, discovery, triage }, { status: result.outcomes.unconfirmed || discovery.unconfirmed ? 503 : 200, headers: { "Cache-Control": "no-store" } });
   } catch {
     return Response.json({ error: "Studio schedule dispatch could not be confirmed." }, { status: 503, headers: { "Cache-Control": "no-store" } });
   }
