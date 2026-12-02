@@ -17,13 +17,14 @@ export async function saveSourceAction(
   const requestId = String(form.get("requestId") || "");
   try {
     const sourceType = String(form.get("sourceType")) as KnowledgeWatchSource;
+    const backfillDays = form.get("backfillDays");
     const target = sourceType === "repository_docs" ? {
       repoPath: String(form.get("target") || ""),
       includeGlobs: String(form.get("globs") || "").split(/\r?\n/).map(line => line.trim()).filter(Boolean),
     } : sourceType === "agent_conversations" ? {
       repoPath: String(form.get("target") || ""),
       agents: form.getAll("agents"),
-      backfillDays: Number(form.get("backfillDays")),
+      backfillDays: backfillDays === "all" ? backfillDays : Number(backfillDays),
     } : { url: String(form.get("target") || ""), includePathPrefix: String(form.get("pathPrefix") || "") };
     let cadenceHours;
     try { cadenceHours = readWatchCadence(Number(form.get("cadence"))); }
@@ -59,7 +60,7 @@ export async function changeSourceAction(
     if (action === "delete") await deleteKnowledgeWatch(locationId, input);
     revalidatePath(`/studio/knowledge/subjects/${subjectId}`);
     revalidatePath(`/studio/knowledge/subjects/${subjectId}/sources`);
-    return { success: action === "quick_test" ? "Quick test started. Proposals appear in Updates in a few minutes." : action === "run" ? "Check queued." : action === "pause" ? "Source paused." : "Source updated.", requestId };
+    return { success: action === "quick_test" ? "Quick test queued. Studio will analyse the newest conversation." : action === "run" ? "Check queued." : action === "pause" ? "Source paused." : "Source updated.", requestId };
   } catch (error) {
     return { error: error instanceof StudioCommandError ? error.message : "The source couldn’t be updated. Try again.", requestId };
   }
@@ -80,9 +81,4 @@ export async function changeCheckoutAction(locationId: string, change: { allow: 
 export async function describeCurationRouteAction(locationId: string) {
   const { describeKnowledgeAnalysisRoute } = await import("@/lib/studio/knowledge-analysis-route");
   return describeKnowledgeAnalysisRoute(locationId);
-}
-
-/** Quick test for a source identified in the form, used right after saving when the ID is not known to the client at render time. */
-export async function quickTestSourceAction(locationId: string, subjectId: string, _state: SourceActionState, form: FormData): Promise<SourceActionState> {
-  return changeSourceAction(locationId, subjectId, String(form.get("watchId") || ""), "quick_test", _state, form);
 }

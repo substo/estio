@@ -232,3 +232,9 @@ Branch `feature/kb-finish`. Migration `20261218200000_studio_knowledge_backgroun
 Local run on this Mac's real data (read-only, full history, nothing uploaded; stats only, in `coverage/kb-finish/stats.json`): Claude Code 2,221 turns, 1.37 MB, 1,646 redactions; Codex 197 turns, 0.23 MB, 250 redactions; T3 Code 1,851 turns from 137 conversations (405 sub-agent turns), 1.48 MB, 719 redactions. Screenshots are in `coverage/kb-finish/`.
 
 Not done: Mac triage still sorts one 20-item batch per scope per sweep; the owner's live Mac and a real T3 install were verified read-only but no upload or live extraction was run here.
+
+### Sources UX
+
+The Sources page puts monitored sources first and keeps long checkouts and URLs within their cards. The Add/Edit dialog scrolls its fields and keeps **Save source** visible. Suggested sources show the chosen approval mode before adding the source.
+
+Saving a new source closes the dialog and focuses the highlighted card. Coding conversations offers **Run quick test**. The card refreshes during checks and shows queued or running status, backfill progress, and a proposal count linking to the subject’s Updates inbox. Local fixture screenshots are in `coverage/kb-sources-ux/`.

@@ -77,12 +77,34 @@ export function runKnowledgeWatchNow(locationId: string, input: ExistingWatchReq
 export async function listKnowledgeWatches(locationId: string, subjectId: string): Promise<KnowledgeWatch[] | null> {
   const access = await getStudioAccess(locationId);
   if (!access || !isKnowledgeId(subjectId)) return null;
-  return studioDb.rows(Prisma.sql`SELECT id,subject_id,source_type,target-'_watch' AS target,authority,cadence_hours,
-      trust_auto_apply,enabled,last_checked_at,last_fingerprint,next_run_at,last_error,
-      CASE WHEN source_type='agent_conversations' THEN target#>'{_watch,frontier,1}' END AS progress,
-      coalesce(target#>>'{_watch,quickTest}'='true',false) AS quick_test_pending
-    FROM studio.studio_knowledge_watches
-    WHERE location_id=${access.locationId} AND subject_id=${subjectId}::uuid ORDER BY enabled DESC,source_type,id`);
+  return studioDb.rows(Prisma.sql`
+    WITH proposals AS (
+      SELECT ref->>'watchId' AS watch_id, count(DISTINCT u.id)::integer AS total
+      FROM studio.studio_knowledge_updates u
+      CROSS JOIN LATERAL jsonb_array_elements(u.evidence_refs) ref
+      WHERE u.location_id=${access.locationId} AND u.subject_id=${subjectId}::uuid AND u.status='proposed'
+        AND ref ? 'watchId'
+      GROUP BY ref->>'watchId'
+    )
+    SELECT w.id,w.subject_id,w.source_type,w.target-'_watch' AS target,w.authority,w.cadence_hours,
+      w.trust_auto_apply,w.enabled,w.last_checked_at,w.last_fingerprint,w.next_run_at,w.last_error,
+      CASE WHEN w.source_type='agent_conversations' THEN w.target#>'{_watch,frontier,1}' END AS progress,
+      CASE WHEN (j.status='running' AND j.lease_expires_at>now())
+             OR (j.status='queued' AND (
+                d.status='succeeded' OR (d.status='running' AND d.lease_expires_at>now())
+             )) THEN 'running'
+           WHEN j.status IN ('queued','running') THEN 'queued' END AS check_status,
+      coalesce(j.status IN ('queued','running') AND w.target#>>'{_watch,quickTest}'='true',false) AS quick_test_pending,
+      coalesce(p.total,0) AS proposal_count
+    FROM studio.studio_knowledge_watches w
+    LEFT JOIN studio.studio_jobs j ON j.location_id=w.location_id AND j.kind='studio.knowledge_watch'
+      AND j.idempotency_key='knowledge-watch:'||(w.target#>>'{_watch,token}')
+      AND (w.target#>>'{_watch,leaseUntil}')::timestamptz>now()
+    LEFT JOIN studio.studio_jobs d ON d.location_id=w.location_id AND d.kind='studio.knowledge_repository'
+      AND d.idempotency_key='knowledge-watch-device:'||(w.target#>>'{_watch,token}')||':repo'
+      AND j.status='queued'
+    LEFT JOIN proposals p ON p.watch_id=w.id::text
+    WHERE w.location_id=${access.locationId} AND w.subject_id=${subjectId}::uuid ORDER BY w.enabled DESC,w.source_type,w.id`);
 }
 
 export async function listConversationCheckouts(locationId: string): Promise<Array<{ path: string; t3: boolean }>> {

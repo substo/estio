@@ -12,15 +12,18 @@ import { SourcesView } from "./sources-view";
 
 export const dynamic = "force-dynamic";
 
-export default async function KnowledgeSourcesPage({ params }: { params: Promise<{ subjectId: string }> }) {
+export default async function KnowledgeSourcesPage({ params, searchParams }: {
+  params: Promise<{ subjectId: string }>; searchParams: Promise<{ added?: string }>;
+}) {
   const { locationId, subjectId } = await studioRouteParams(params);
   const [access, subject, watches, discovery, session] = await Promise.all([
     getStudioAccess(locationId), getSubject(locationId, subjectId), listKnowledgeWatches(locationId, subjectId),
     getKnowledgeDiscovery(locationId, subjectId), auth(),
   ]);
   if (!access || !subject || !watches || !discovery) notFound();
+  const { added } = await searchParams;
   const canEdit = canManageStudioAi(access) && !session.actor;
   const [checkoutState, route] = canEdit ? await Promise.all([getKnowledgeCheckoutState(locationId), describeKnowledgeAnalysisRoute(locationId)]) : [undefined, null];
   return <SourcesView locationId={locationId} subjectId={subjectId} subjectName={subject.name}
-    watches={watches} labels={WATCH_SOURCE_LABELS} canEdit={canEdit} checkoutState={checkoutState} route={route} discovery={discovery} />;
+    initialAddedId={watches.find(watch => watch.id === added)?.id} watches={watches} labels={WATCH_SOURCE_LABELS} canEdit={canEdit} checkoutState={checkoutState} route={route} discovery={discovery} />;
 }

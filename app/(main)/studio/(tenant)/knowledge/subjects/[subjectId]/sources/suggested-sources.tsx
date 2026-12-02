@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import type { DiscoveryAction } from "@/lib/studio/knowledge-discovery";
 import { discoveryPlatforms } from "@/lib/studio/knowledge-discovery-platforms";
@@ -19,6 +20,7 @@ export function SuggestedSources({ locationId, subjectId, suggestions, reference
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [requested, setRequested] = useState(false);
+  const [autoApply, setAutoApply] = useState<Record<string, boolean>>({});
   const running = job?.status === "queued" || job?.status === "running";
   const visible = setup ? suggestions.slice(0, 1) : suggestions;
   const failed = (requested || setup) && ["failed", "cancelled", "dead"].includes(job?.status ?? "");
@@ -68,21 +70,27 @@ export function SuggestedSources({ locationId, subjectId, suggestions, reference
         <h3 className="text-sm font-medium">{label}</h3>
         <ul className="space-y-2">{group.map(source => <li key={source.id} className="min-w-0 space-y-2 rounded-md border bg-card p-3 text-sm">
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-            <a className="min-w-0 break-words font-medium text-primary underline-offset-2 hover:underline" href={source.url} target="_blank" rel="noreferrer">{source.title}</a>
-            {source.handle && <span className="break-all text-xs text-muted-foreground">{source.handle}</span>}
+            <a className="line-clamp-2 min-w-0 max-w-full [overflow-wrap:anywhere] font-medium text-primary underline-offset-2 hover:underline" href={source.url} title={source.url} target="_blank" rel="noreferrer">{source.title}</a>
+            {source.handle && <span className="min-w-0 max-w-full [overflow-wrap:anywhere] text-xs text-muted-foreground">{source.handle}</span>}
             {!source.watchable && <span className="rounded border px-1.5 text-xs text-muted-foreground">Can’t watch yet</span>}
           </div>
-          <p className="break-words">{source.why_relevant}</p>
-          <p className="break-words text-xs text-muted-foreground">
+          <p className="[overflow-wrap:anywhere]">{source.why_relevant}</p>
+          <p className="[overflow-wrap:anywhere] text-xs text-muted-foreground">
             <span className="capitalize">{source.authority}</span>{source.activity_hint ? ` · ${source.activity_hint}` : ""}
           </p>
-          {source.sample_evidence.quote && <p className="break-words text-xs text-muted-foreground">“{source.sample_evidence.quote}”{" "}
+          {source.sample_evidence.quote && <p className="[overflow-wrap:anywhere] text-xs text-muted-foreground">“{source.sample_evidence.quote}”{" "}
             <a className="text-primary underline" href={source.sample_evidence.url} target="_blank" rel="noreferrer">Sample evidence</a></p>}
+          {canEdit && source.watchable && <label className="inline-flex min-h-11 items-center gap-2">
+            <Switch checked={Boolean(autoApply[source.id])} disabled={pending}
+              aria-label={`Automatic approval for ${source.title}`}
+              onCheckedChange={checked => setAutoApply(current => ({ ...current, [source.id]: checked }))} />
+            {autoApply[source.id] ? "Apply automatically" : "Ask me first"}
+          </label>}
           {canEdit && <div className="flex flex-wrap gap-2">
-            {source.watchable ? <>
-              <Button variant="outline" className="min-h-11" disabled={pending} onClick={() => void submit("auto", source.id)}>{setup ? "Apply automatically" : "Auto"}</Button>
-              <Button variant="outline" className="min-h-11" disabled={pending} onClick={() => void submit("ask", source.id)}>{setup ? "Ask me first" : "Ask me"}</Button>
-            </> : <Button variant="outline" className="min-h-11" disabled={pending} onClick={() => void submit("reference", source.id)}>Save as reference</Button>}
+            {source.watchable
+              ? <Button variant="outline" className="min-h-11" disabled={pending}
+                onClick={() => void submit(autoApply[source.id] ? "auto" : "ask", source.id)}>Add source</Button>
+              : <Button variant="outline" className="min-h-11" disabled={pending} onClick={() => void submit("reference", source.id)}>Save as reference</Button>}
             <Button variant="ghost" className="min-h-11" disabled={pending} onClick={() => void submit("dismiss", source.id)}>{setup ? "Skip" : "Dismiss"}</Button>
           </div>}
         </li>)}</ul>
@@ -90,8 +98,8 @@ export function SuggestedSources({ locationId, subjectId, suggestions, reference
     })}
     {references.length > 0 && <details className="text-sm">
       <summary className="cursor-pointer font-medium">Saved references ({references.length})</summary>
-      <ul className="mt-2 space-y-2">{references.map(source => <li key={source.id} className="break-words">
-        <a className="text-primary underline" href={source.url} target="_blank" rel="noreferrer">{source.title}</a> <span className="text-muted-foreground">· {discoveryPlatforms[source.platform]}</span>
+      <ul className="mt-2 space-y-2">{references.map(source => <li key={source.id} className="[overflow-wrap:anywhere]">
+        <a className="text-primary underline" href={source.url} title={source.url} target="_blank" rel="noreferrer">{source.title}</a> <span className="text-muted-foreground">· {discoveryPlatforms[source.platform]}</span>
       </li>)}</ul>
     </details>}
   </section>;
