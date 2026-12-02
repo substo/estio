@@ -2,6 +2,7 @@ import type { getKnowledgeDiscovery } from "@/lib/studio/knowledge-discovery";
 import { SuggestedSources } from "./suggested-sources";
 import Link from "next/link";
 import type { KnowledgeWatch } from "@/lib/studio/knowledge-base";
+import { CONVERSATION_AGENT_LABELS, type ConversationAgent } from "@/lib/studio/knowledge-conversations-policy";
 import { SourceButtons, SourceDialog, SourceTypeIcon } from "./source-controls";
 
 type Labels = Record<KnowledgeWatch["source_type"], string>;
@@ -35,6 +36,10 @@ export function SourcesView({ locationId, subjectId, subjectName, watches, label
           <article className="min-w-0 space-y-1.5">
             <h2 className="flex items-center gap-2 text-sm font-medium"><SourceTypeIcon type={watch.source_type} />{labels[watch.source_type]}</h2>
             <p className="break-all text-sm">{watch.target.url ?? watch.target.repoPath}</p>
+            {watch.source_type === "agent_conversations" && <p className="text-sm text-muted-foreground">
+              {Array.isArray(watch.target.agents) ? watch.target.agents.map(agent => CONVERSATION_AGENT_LABELS[agent as ConversationAgent] ?? agent).join(", ") : "No agents"}
+              <span aria-hidden> · </span>Last {Number(watch.target.backfillDays ?? 30)} days
+            </p>}
             <p className="text-sm text-muted-foreground">
               <span className="capitalize">{watch.authority}</span>
               <span aria-hidden> · </span>
