@@ -1,4 +1,4 @@
-import { CONVERSATION_AGENT_LABELS, conversationPositions, conversationResult, type ConversationTurn } from "./knowledge-conversations-policy";
+import { CONVERSATION_AGENT_LABELS, conversationPositions, conversationProgress, conversationResult, type ConversationTurn } from "./knowledge-conversations-policy";
 import { Prisma } from "@prisma/client";
 import { readProfileYoutubeConnection } from "../google/profile-youtube-credentials";
 import { StudioDbError, type StudioDb } from "./db";
@@ -21,6 +21,7 @@ interface WatchState {
   frontier?: unknown[];
   videos?: string[];
   order?: string[];
+  quickTest?: boolean;
 }
 interface ActiveWatch extends KnowledgeWatch { target: KnowledgeWatch["target"] & { _watch: WatchState } }
 interface SavedEvidence { id: string; version: number }
@@ -194,14 +195,18 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
             }, { sourceType: "agent_conversations", agent, conversation,
               conversationTurns: passages.map(({ span }) => span) });
           }
-          const previous = conversationPositions.parse(state.frontier?.[0] ?? {});
-          const updated = { ...previous };
-          for (const [id, position] of Object.entries(result.positions)) {
-            delete updated[id];
-            updated[id] = position;
+          // Quick test reads one recent conversation. It keeps the saved evidence but never moves the backfill cursor or positions.
+          if (!state.quickTest) {
+            const previous = conversationPositions.parse(state.frontier?.[0] ?? {});
+            const updated = { ...previous };
+            for (const [id, position] of Object.entries(result.positions)) {
+              delete updated[id];
+              updated[id] = position;
+            }
+            const progress = result.progress ?? conversationProgress.safeParse(state.frontier?.[1]).data;
+            frontier = [Object.fromEntries(Object.entries(updated).slice(-2000)), ...(progress ? [progress] : [])];
+            cursor = result.more ? "more" : "";
           }
-          frontier = [Object.fromEntries(Object.entries(updated).slice(-2000))];
-          cursor = result.more ? "more" : "";
           if (target.agents.includes("t3_code") && result.t3 === "unavailable") {
             partialError = "T3 Code’s local conversation snapshot is unavailable on the authorizing Mac.";
           }

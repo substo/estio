@@ -4,7 +4,8 @@ import { notFound } from "next/navigation";
 import { getStudioAccess } from "@/lib/studio/access";
 import { canManageStudioAi } from "@/lib/studio/ai-settings-policy";
 import { getSubject } from "@/lib/studio/knowledge-base";
-import { listConversationCheckouts, listKnowledgeWatches } from "@/lib/studio/knowledge-watches";
+import { describeKnowledgeAnalysisRoute } from "@/lib/studio/knowledge-analysis-route";
+import { getKnowledgeCheckoutState, listKnowledgeWatches } from "@/lib/studio/knowledge-watches";
 import { WATCH_SOURCE_LABELS } from "@/lib/studio/knowledge-watches-policy";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import { SourcesView } from "./sources-view";
@@ -19,7 +20,7 @@ export default async function KnowledgeSourcesPage({ params }: { params: Promise
   ]);
   if (!access || !subject || !watches || !discovery) notFound();
   const canEdit = canManageStudioAi(access) && !session.actor;
-  const checkouts = canEdit ? await listConversationCheckouts(locationId) : [];
+  const [checkoutState, route] = canEdit ? await Promise.all([getKnowledgeCheckoutState(locationId), describeKnowledgeAnalysisRoute(locationId)]) : [undefined, null];
   return <SourcesView locationId={locationId} subjectId={subjectId} subjectName={subject.name}
-    watches={watches} labels={WATCH_SOURCE_LABELS} canEdit={canEdit} checkouts={checkouts} discovery={discovery} />;
+    watches={watches} labels={WATCH_SOURCE_LABELS} canEdit={canEdit} checkoutState={checkoutState} route={route} discovery={discovery} />;
 }

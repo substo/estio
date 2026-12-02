@@ -25,7 +25,8 @@ export function SubjectControl({ locationId, topicId, business }: { locationId: 
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<{ text: string; error: boolean }>();
   const isToggle = business !== undefined;
-  const label = isToggle ? "Mark as our business" : "Refresh summary";
+  // Show the current state once (the header badge) and offer only the inverse action here.
+  const label = isToggle ? business ? "Unmark as our business" : "Mark as our business" : "Refresh summary";
 
   async function submit() {
     if (pending) return;
@@ -41,7 +42,7 @@ export function SubjectControl({ locationId, topicId, business }: { locationId: 
         ids.complete(key);
         const outcome = result.data.synthesis;
         setMessage({
-          text: outcome ? refreshMessages[outcome] : business ? "Business designation removed." : "Marked as our business.",
+          text: outcome ? refreshMessages[outcome] : business ? "No longer marked as our business." : "Marked as our business.",
           error: outcome === "route_unavailable",
         });
         router.refresh();
@@ -56,8 +57,8 @@ export function SubjectControl({ locationId, topicId, business }: { locationId: 
   }
 
   return <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-    <Button type="button" className="min-h-11" variant={business ? "secondary" : "outline"}
-      disabled={pending} aria-pressed={business} onClick={submit}>{pending ? "Saving…" : label}</Button>
+    <Button type="button" className="min-h-11" variant="outline"
+      disabled={pending} onClick={submit}>{pending ? "Saving…" : label}</Button>
     {message ? <p role={message.error ? "alert" : "status"} className={`text-sm ${message.error ? "text-destructive" : "text-muted-foreground"}`}>{message.text}</p> : null}
   </div>;
 }

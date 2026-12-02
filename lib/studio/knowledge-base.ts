@@ -131,6 +131,9 @@ export interface KnowledgeWatch {
   last_fingerprint: string | null;
   next_run_at: string;
   last_error: string | null;
+  /** Coding conversations: turns read so far in the backfill. */
+  progress?: { read: number; total: number; estimated?: boolean; complete?: boolean } | null;
+  quick_test_pending?: boolean;
 }
 
 export interface KnowledgeCandidate {

@@ -2,7 +2,9 @@ import type { getKnowledgeDiscovery } from "@/lib/studio/knowledge-discovery";
 import { SuggestedSources } from "./suggested-sources";
 import Link from "next/link";
 import type { KnowledgeWatch } from "@/lib/studio/knowledge-base";
-import { CONVERSATION_AGENT_LABELS, type ConversationAgent } from "@/lib/studio/knowledge-conversations-policy";
+import { CONVERSATION_AGENT_LABELS, conversationWindowLabel, type ConversationAgent } from "@/lib/studio/knowledge-conversations-policy";
+import type { KnowledgeCheckoutState } from "@/lib/studio/knowledge-watches";
+import type { AnalysisRouteSummary } from "@/lib/studio/knowledge-analysis-route-policy";
 import { SourceButtons, SourceDialog, SourceTypeIcon } from "./source-controls";
 
 type Labels = Record<KnowledgeWatch["source_type"], string>;
@@ -12,9 +14,9 @@ const dateFormat = new Intl.DateTimeFormat("en", {
 });
 const time = (value: string | null) => value ? <time dateTime={value}>{dateFormat.format(new Date(value))}</time> : "Never";
 
-export function SourcesView({ locationId, subjectId, subjectName, watches, labels, canEdit, discovery, checkouts }: {
+export function SourcesView({ locationId, subjectId, subjectName, watches, labels, canEdit, discovery, checkouts, checkoutState, route }: {
   locationId: string; subjectId: string; subjectName: string; watches: KnowledgeWatch[]; labels: Labels; canEdit: boolean;
-  checkouts?: Array<{ path: string; t3: boolean }>;
+  checkouts?: Array<{ path: string; t3: boolean }>; checkoutState?: KnowledgeCheckoutState; route?: AnalysisRouteSummary | null;
   discovery?: NonNullable<Awaited<ReturnType<typeof getKnowledgeDiscovery>>>;
 }) {
   return <main className="mx-auto max-w-5xl space-y-4 p-4 sm:p-6 md:p-8">
@@ -25,7 +27,7 @@ export function SourcesView({ locationId, subjectId, subjectName, watches, label
     </nav>
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h1 className="text-2xl font-semibold tracking-tight">Sources</h1>
-      {canEdit && <SourceDialog locationId={locationId} subjectId={subjectId} labels={labels} checkouts={checkouts} />}
+      {canEdit && <SourceDialog locationId={locationId} subjectId={subjectId} labels={labels} checkouts={checkouts} checkoutState={checkoutState} route={route} />}
     </header>
     <SuggestedSources locationId={locationId} subjectId={subjectId} canEdit={canEdit}
       suggestions={discovery?.suggestions ?? []} references={discovery?.references} job={discovery?.job} />
@@ -38,8 +40,16 @@ export function SourcesView({ locationId, subjectId, subjectName, watches, label
             <p className="break-all text-sm">{watch.target.url ?? watch.target.repoPath}</p>
             {watch.source_type === "agent_conversations" && <p className="text-sm text-muted-foreground">
               {Array.isArray(watch.target.agents) ? watch.target.agents.map(agent => CONVERSATION_AGENT_LABELS[agent as ConversationAgent] ?? agent).join(", ") : "No agents"}
-              <span aria-hidden> · </span>Last {Number(watch.target.backfillDays ?? 30)} days
+              <span aria-hidden> · </span>{conversationWindowLabel(watch.target.backfillDays ?? 30)}
             </p>}
+            {watch.source_type === "agent_conversations" && watch.progress && <div className="space-y-1">
+              <p className="text-sm" role="status">{watch.progress.complete ? `Backfill complete · ${watch.progress.read} turns read`
+                : `${watch.progress.read} of ${watch.progress.estimated ? "about " : ""}${watch.progress.total} turns read`}</p>
+              {!watch.progress.complete && <div role="progressbar" aria-label="Backfill progress" aria-valuemin={0} aria-valuemax={watch.progress.total}
+                aria-valuenow={Math.min(watch.progress.read, watch.progress.total)} className="h-1.5 max-w-xs overflow-hidden rounded-full bg-muted">
+                <div className="h-full bg-primary" style={{ width: `${watch.progress.total ? Math.min(100, Math.round(watch.progress.read / watch.progress.total * 100)) : 0}%` }} />
+              </div>}
+            </div>}
             <p className="text-sm text-muted-foreground">
               <span className="capitalize">{watch.authority}</span>
               <span aria-hidden> · </span>
@@ -53,7 +63,7 @@ export function SourcesView({ locationId, subjectId, subjectName, watches, label
             </dl>
             {watch.last_error && <p className="text-sm text-destructive">{watch.last_error}</p>}
           </article>
-          {canEdit && <SourceButtons locationId={locationId} subjectId={subjectId} watch={watch} labels={labels} checkouts={checkouts} />}
+          {canEdit && <SourceButtons locationId={locationId} subjectId={subjectId} watch={watch} labels={labels} checkouts={checkouts} checkoutState={checkoutState} route={route} />}
         </li>)}
       </ul>}
   </main>;

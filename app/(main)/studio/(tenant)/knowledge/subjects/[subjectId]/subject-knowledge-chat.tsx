@@ -10,8 +10,9 @@ import { AgentChat } from "../../../../_components/agent-chat";
 import { AgentDraftProvider } from "../../../../_components/agent-workspace";
 import { useKnowledgeRequestIds } from "../../use-knowledge-request";
 import { submitDiscoveryCommand } from "../discovery-actions";
-import { SourceDialog } from "./sources/source-controls";
-import type { listConversationCheckouts } from "@/lib/studio/knowledge-watches";
+import { AnalysisRouteNote, SourceDialog } from "./sources/source-controls";
+import type { KnowledgeCheckoutState } from "@/lib/studio/knowledge-watches";
+import type { AnalysisRouteSummary } from "@/lib/studio/knowledge-analysis-route-policy";
 import type { WATCH_SOURCE_LABELS } from "@/lib/studio/knowledge-watches-policy";
 import { SuggestedSources } from "./sources/suggested-sources";
 import { UpdateInbox } from "../../updates/update-inbox";
@@ -21,12 +22,12 @@ import type { TopicLayers } from "@/lib/studio/knowledge-synthesis";
 import { updatesHref } from "@/lib/studio/knowledge-screens-presenter";
 import { BriefEditor } from "./subject-controls";
 
-export function SubjectKnowledgeChat({ locationId, subjectId, name, appliedTurnId, turns, scope, discovery, updates, hasMoreUpdates, topics, brief, canDecide, checkouts, sourceLabels }: {
+export function SubjectKnowledgeChat({ locationId, subjectId, name, appliedTurnId, turns, scope, discovery, updates, hasMoreUpdates, topics, brief, canDecide, checkoutState, route, sourceLabels }: {
   locationId: string; subjectId: string; name: string; appliedTurnId: string | null; turns: AgentTurnView[]; scope: string;
   discovery: NonNullable<Awaited<ReturnType<typeof getKnowledgeDiscovery>>>;
   updates: KnowledgeUpdateCard[]; hasMoreUpdates: boolean; topics: UpdateTopicOption[];
   brief: TopicLayers | null; canDecide: boolean;
-  checkouts: Awaited<ReturnType<typeof listConversationCheckouts>>; sourceLabels: typeof WATCH_SOURCE_LABELS;
+  checkoutState?: KnowledgeCheckoutState; route?: AnalysisRouteSummary | null; sourceLabels: typeof WATCH_SOURCE_LABELS;
 }) {
   const router = useRouter();
   const ids = useKnowledgeRequestIds();
@@ -54,9 +55,10 @@ export function SubjectKnowledgeChat({ locationId, subjectId, name, appliedTurnI
         onProposal,
         refreshSources: () => router.refresh(),
         reviewConversationSource: suggestion => <SourceDialog locationId={locationId} subjectId={subjectId}
-          labels={sourceLabels} checkouts={checkouts} suggestion={suggestion} />,
+          labels={sourceLabels} checkoutState={checkoutState} route={route} suggestion={suggestion} />,
         reviewBrief: brief && canDecide ? (field, text) => <BriefEditor locationId={locationId} topicId={subjectId} brief={brief} proposal={{ field, text }} /> : undefined,
         sources: <>
+          <AnalysisRouteNote route={route} />
           {notice && <p role="status" className="rounded-md border p-3 text-sm text-muted-foreground">{notice}</p>}
           <details open={discovery.suggestions.length > 0 || discovery.job?.status === "queued" || discovery.job?.status === "running"} className="space-y-2 rounded-lg border px-3 open:pb-3">
             <summary className="min-h-11 cursor-pointer py-3 font-medium">Sources and Discovery{discovery.suggestions.length ? ` (${discovery.suggestions.length})` : ""}</summary>

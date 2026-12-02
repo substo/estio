@@ -15,7 +15,7 @@ import { getStudioAccess } from "@/lib/studio/access";
 import { getSubject } from "@/lib/studio/knowledge-base";
 import { isKnowledgeLens, KNOWLEDGE_LENSES } from "@/lib/studio/knowledge-base-policy";
 import { knowledgePage, knowledgeTopic } from "@/lib/studio/knowledge-policy";
-import { listConversationCheckouts } from "@/lib/studio/knowledge-watches";
+import { getKnowledgeCheckoutState } from "@/lib/studio/knowledge-watches";
 import { WATCH_SOURCE_LABELS } from "@/lib/studio/knowledge-watches-policy";
 import { getTopicLayers } from "@/lib/studio/knowledge-synthesis";
 import { listKnowledgeIntakeSources } from "@/lib/studio/knowledge-intake-data";
@@ -29,6 +29,7 @@ import { getKnowledgePublicDraft } from "@/lib/studio/knowledge-public-draft";
 import { PublicPageDraft } from "./public-page-draft";
 import { KnowledgeBriefPanel } from "./brief";
 import { SourcesSummary } from "./sources/sources-summary";
+import { describeKnowledgeAnalysisRoute } from "@/lib/studio/knowledge-analysis-route";
 import { BriefEditor, SubjectControl } from "./subject-controls";
 import { SubjectTakeaways } from "./takeaways";
 import { TopicTree } from "./topic-tree";
@@ -50,7 +51,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   const page = knowledgePage(query.page);
   const editable = !session.actor;
   const canChat = editable && canManageStudioAi(access);
-  const [result, brief, records, conversation, scope, discovery, updates, rootBrief, checkouts, publicDraft] = await Promise.all([
+  const [result, brief, records, conversation, scope, discovery, updates, rootBrief, checkoutState, analysisRoute, publicDraft] = await Promise.all([
     listSubjectTakeaways(locationId, subject.id, activeTopic, lens, page),
     getTopicLayers(locationId, activeTopic),
     listKnowledgeIntakeSources(access, { subjectId: subject.id }),
@@ -59,7 +60,8 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     canChat ? getKnowledgeDiscovery(locationId, subjectId) : null,
     canChat ? listKnowledgeUpdateCards(locationId, { subjectId, status: "proposed" }) : null,
     canChat && activeTopic !== subjectId ? getTopicLayers(locationId, subjectId) : null,
-    canChat ? listConversationCheckouts(locationId) : [],
+    canChat ? getKnowledgeCheckoutState(locationId) : null,
+    canChat ? describeKnowledgeAnalysisRoute(locationId) : null,
     canChat ? getKnowledgePublicDraft(locationId, subjectId) : null,
   ]);
   if (!result) notFound();
@@ -116,7 +118,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
       chat={<SubjectKnowledgeChat locationId={locationId} subjectId={subjectId} name={subject.name} appliedTurnId={subject.setupTurnId}
         turns={conversation.turns} scope={scope} discovery={discovery} updates={updates?.items ?? []} hasMoreUpdates={updates?.hasNext ?? false}
         topics={topicOptions(subject.tree).map(({ node, path }) => ({ id: node.id, label: path.join(" › ") || subject.name, path }))}
-        checkouts={checkouts} sourceLabels={WATCH_SOURCE_LABELS} brief={activeTopic === subjectId ? brief : rootBrief} canDecide={access.role === "ADMIN"} />}>
+        checkoutState={checkoutState ?? undefined} route={analysisRoute} sourceLabels={WATCH_SOURCE_LABELS} brief={activeTopic === subjectId ? brief : rootBrief} canDecide={access.role === "ADMIN"} />}>
       {content}
     </KnowledgeChatPanel> : <>{back}{content}</>}
   </main>;
