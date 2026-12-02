@@ -82,13 +82,13 @@ Paid embeddings/pgvector, Facebook/Discord scraping (needs signed-in Mac browser
 
 | Phase | Branch | Migration | Depends on |
 | --- | --- | --- | --- |
-| 1 Foundation: schema, SQL functions, lib, tests | `feature/knowledge-base` | `20261217100000_studio_knowledge_base` | — |
-| 2 Curator loop + policy + discovery→Knowledge | `feature/kb-curator` | `20261217110000_studio_knowledge_curator` | 1 |
-| 3 Synthesis layers | `feature/kb-synthesis` | `20261217120000_studio_knowledge_synthesis` | 1, 2 |
-| 4 Watches (web/docs/repo/comments) | `feature/kb-watches` | `20261217130000_studio_knowledge_watches` | 1 |
-| 5 Screens | `feature/kb-screens` | `20261217135000_studio_knowledge_topic_rename` | 1–4 |
-| 6 Consumers: agent, our-business subject, research scope | `feature/kb-consumers` | `20261217140000_studio_knowledge_consumers` | 2, 3 |
-| 7 Subject setup agent + source Discovery + per-source approval mode | `feature/kb-discovery` | `20261217150000_studio_knowledge_discovery` (adds `studio_knowledge_source_suggestions`) | 4, 5 |
+| 1 Foundation: schema, SQL functions, lib, tests | `feature/knowledge-base` | `20261218100000_studio_knowledge_base` | — |
+| 2 Curator loop + policy + discovery→Knowledge | `feature/kb-curator` | `20261218110000_studio_knowledge_curator` | 1 |
+| 3 Synthesis layers | `feature/kb-synthesis` | `20261218120000_studio_knowledge_synthesis` | 1, 2 |
+| 4 Watches (web/docs/repo/comments) | `feature/kb-watches` | `20261218130000_studio_knowledge_watches` | 1 |
+| 5 Screens | `feature/kb-screens` | `20261218135000_studio_knowledge_topic_rename` | 1–4 |
+| 6 Consumers: agent, our-business subject, research scope | `feature/kb-consumers` | `20261218140000_studio_knowledge_consumers` | 2, 3 |
+| 7 Subject setup agent + source Discovery + per-source approval mode | `feature/kb-discovery` | `20261218150000_studio_knowledge_discovery` (adds `studio_knowledge_source_suggestions`) | 4, 5 |
 
 Phase 1 creates the shared Knowledge Base schema. Later phases add functions and indexes against that foundation. Phase 7 adds the source suggestions table. Phase branches merge into `feature/knowledge-base`, then into `release/studio-go-live` per `release-workflow.md`.
 
@@ -103,7 +103,7 @@ The foundation extends the existing Knowledge tables and command ledger. The mig
 
 ### Phase 2 status
 
-Migration `20261217110000_studio_knowledge_curator` adds the Curator queue commands and completion hooks using existing tables. The hosted `studio.knowledge_curate` job reads the current, completed outline and searches that subject’s approved takeaways with `studio_knowledge_candidates`. It includes up to four candidates per finding, up to 24 existing topic paths, and at most four findings per call under the existing 24,000-byte snapshot limit. The `studio.knowledge-curate.v1` contract returns exactly one decision per finding. `ignore` creates no Update. Quotes and citation offsets come directly from validated extraction evidence. Saved proposals pin the candidate’s version and deduplicate by subject and source finding. Phase 1 applies eligible updates, marks briefs stale and keeps other proposals for owner review. Speaker claims retain their attribution.
+Migration `20261218110000_studio_knowledge_curator` adds the Curator queue commands and completion hooks using existing tables. The hosted `studio.knowledge_curate` job reads the current, completed outline and searches that subject’s approved takeaways with `studio_knowledge_candidates`. It includes up to four candidates per finding, up to 24 existing topic paths, and at most four findings per call under the existing 24,000-byte snapshot limit. The `studio.knowledge-curate.v1` contract returns exactly one decision per finding. `ignore` creates no Update. Quotes and citation offsets come directly from validated extraction evidence. Saved proposals pin the candidate’s version and deduplicate by subject and source finding. Phase 1 applies eligible updates, marks briefs stale and keeps other proposals for owner review. Speaker claims retain their attribution.
 
 `enqueueKnowledgeIntake({ locationId, recordId, subjectId, watchId?, authority }, actor?)` in `lib/studio/knowledge-curator.ts` returns the `studio.import_knowledge` job ID. Use a saved Library reference record with a transcript or description. A trusted watch collector supplies `actor: { db, app, actorId }` from its recorded authorization. SQL checks the current Location membership and verifies that the watch is enabled and matches the subject and authority. The signed-in form without an explicit actor uses conservative `community` authority. Intake is keyed by saved evidence, subject, watch and authority. Metadata-only edits leave existing outlines current.
 
@@ -162,4 +162,4 @@ Idea review, script briefs, staged creation, the creation assistant and Make vid
 
 **Find more sources** uses `studio.knowledge_discover` with `studio.knowledge-discover.v1` on a ready paired Mac. Weekly Discovery is on by default and can be changed in **Subject options**. The five-minute cron admits at most 25 due subjects per dispatch and advances each admitted subject by seven days. It uses the subject creator or the Account that last set the weekly preference. Sources without a collector remain eligible as references. YouTube suggestions use public web search and need a canonical channel ID to become watches.
 
-The Location-scoped commands in `lib/studio/knowledge-discovery.ts` are `requestKnowledgeDiscovery`, `decideKnowledgeSuggestion`, `setWeeklyKnowledgeDiscovery`, `recordPastedKnowledgeSources`, and `applyKnowledgeSetup`. Migration `20261217150000_studio_knowledge_discovery` adds the suggestion ledger and weekly subject preferences. See [AI workflows](ai-workflows.md#knowledge-subject-setup-and-source-discovery) for admission, transport and model output.
+The Location-scoped commands in `lib/studio/knowledge-discovery.ts` are `requestKnowledgeDiscovery`, `decideKnowledgeSuggestion`, `setWeeklyKnowledgeDiscovery`, `recordPastedKnowledgeSources`, and `applyKnowledgeSetup`. Migration `20261218150000_studio_knowledge_discovery` adds the suggestion ledger and weekly subject preferences. See [AI workflows](ai-workflows.md#knowledge-subject-setup-and-source-discovery) for admission, transport and model output.
