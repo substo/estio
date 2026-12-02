@@ -2,13 +2,17 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Bot } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { matchesTriageFilter, TRIAGE_FILTER_LABELS, type AgentTriageMap, type TriageFilter } from "@/lib/studio/knowledge-triage-policy";
 import type { KnowledgeUpdateEdits } from "@/lib/studio/knowledge-base";
 import type { UpdateCommand } from "@/lib/studio/knowledge-screen-commands";
 import type { KnowledgeUpdateCard } from "@/lib/studio/knowledge-screens-data";
 import { canEditUpdate, undoDisabledReason, updateGroup } from "@/lib/studio/knowledge-screens-presenter";
 import { EmptyKnowledge } from "../screen-ui";
 import { useKnowledgeRequestIds } from "../use-knowledge-request";
+import { clearUpdateTriageAction } from "../triage-actions";
 import { alwaysApplyFromSource, submitUpdateCommand } from "./actions";
 import { UpdateCard } from "./update-card";
 import { ConflictChoice, UpdateEdit, type UpdateTopicOption } from "./update-edit";
@@ -16,8 +20,10 @@ import { ConflictChoice, UpdateEdit, type UpdateTopicOption } from "./update-edi
 const groups = ["New", "Changed", "Conflicts"] as const;
 type Action = Exclude<UpdateCommand["action"], "bulkApply">;
 
-export function UpdateInbox({ locationId, cards, subjects, topics, canDecide, timeline }: {
-  locationId: string; cards: KnowledgeUpdateCard[]; subjects: Record<string, string>;
+const UPDATE_FILTERS: TriageFilter[] = ["agentKept", "agentSkipped", "needsYou"];
+
+export function UpdateInbox({ locationId, cards, subjects, topics, canDecide, timeline, agent = {} }: {
+  agent?: AgentTriageMap; locationId: string; cards: KnowledgeUpdateCard[]; subjects: Record<string, string>;
   topics: Record<string, UpdateTopicOption[]>; canDecide: boolean; timeline: boolean;
 }) {
   const router = useRouter();
@@ -31,7 +37,12 @@ export function UpdateInbox({ locationId, cards, subjects, topics, canDecide, ti
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [status, setStatus] = useState("");
   const busy = pending.length > 0;
-  const allCards = cards.filter(({ update }) => !confirmed.includes(update.id) || timeline);
+  const [filter, setFilter] = useState<TriageFilter | null>(null);
+  const [cleared, setCleared] = useState<string[]>([]);
+  const agentNow: AgentTriageMap = Object.fromEntries(Object.entries(agent).filter(([id]) => !cleared.includes(id)));
+  const hasAgent = !timeline && Object.keys(agentNow).length > 0;
+  const counts = Object.fromEntries(UPDATE_FILTERS.map(name => [name, cards.filter(({ update }) => !confirmed.includes(update.id) && matchesTriageFilter(name, update.id, {}, agentNow)).length])) as Record<TriageFilter, number>;
+  const allCards = cards.filter(({ update }) => (!confirmed.includes(update.id) || timeline) && (!filter || timeline || matchesTriageFilter(filter, update.id, {}, agentNow)));
 
   async function decide(action: Action, items: string[], edits?: KnowledgeUpdateEdits, editDialog = false) {
     if (locked.current || !items.length) return "Wait for the current update to finish.";
@@ -108,6 +119,12 @@ export function UpdateInbox({ locationId, cards, subjects, topics, canDecide, ti
       ? { ...card, update: { ...update, undone_at: new Date().toISOString() } } : card} subjectName={subjects[update.subject_id] ?? "Subject"} selection={select} timeline={timeline} headingId={headingId}
       sourceAction={canDecide ? ({ watch, title }) => watch
         ? <AlwaysApplySource locationId={locationId} subjectId={update.subject_id} watchId={watch.id} title={title} disabled={busy} /> : null : undefined}>
+      {!timeline && agentNow[id] ? <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+        <Badge variant="outline" className="gap-1 font-medium"><Bot aria-hidden="true" className="h-3 w-3" />{agentNow[id].decision === "keep" ? "Kept by agent" : "Skipped by agent"}</Badge>
+        <span className="min-w-0 break-words">{agentNow[id].reason}</span>
+        {canDecide ? <button type="button" className="min-h-8 text-primary underline disabled:opacity-50" disabled={busy}
+          onClick={() => void clearUpdateTriageAction(locationId, [id]).then(result => { if (result.ok) setCleared(current => [...current, id]); })}>Undo agent decision</button> : null}
+      </div> : null}
       {timeline ? <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <Button type="button" className="min-h-11" variant="outline" disabled={Boolean(reason) || busy}
           aria-describedby={reason ? `${headingId}-undo` : undefined} onClick={() => void decide("undo", [id])}>Undo</Button>
@@ -124,6 +141,11 @@ export function UpdateInbox({ locationId, cards, subjects, topics, canDecide, ti
     {!timeline && canDecide && (allCards.some(({ update }) => update.action !== "contradict") || selected.length > 0) ? <div className="flex flex-wrap items-center gap-3">
       <Button type="button" className="min-h-11" disabled={busy || !selected.length} onClick={() => void decide("apply", selected)}>Apply selected{selected.length ? ` (${selected.length})` : ""}</Button>
       {selected.length ? <Button type="button" className="min-h-11" variant="ghost" disabled={busy} onClick={() => setSelected([])}>Clear selection</Button> : null}
+    </div> : null}
+    {hasAgent ? <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by agent decision">
+      <Button type="button" variant={filter === null ? "secondary" : "outline"} size="sm" className="min-h-11" aria-pressed={filter === null} onClick={() => setFilter(null)}>All updates</Button>
+      {UPDATE_FILTERS.map(name => <Button key={name} type="button" variant={filter === name ? "secondary" : "outline"} size="sm" className="min-h-11" aria-pressed={filter === name}
+        onClick={() => setFilter(name)}>{TRIAGE_FILTER_LABELS[name]} ({counts[name]})</Button>)}
     </div> : null}
     {!allCards.length && !busy ? <EmptyKnowledge title={timeline ? "No changes yet" : "No updates waiting"}>
       {timeline ? "Applied updates will appear here." : "Proposed changes will appear here for review."}

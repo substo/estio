@@ -4,10 +4,12 @@ import { notFound } from "next/navigation";
 import { getStudioAccess } from "@/lib/studio/access";
 import { getSubject, listSubjects } from "@/lib/studio/knowledge-base";
 import { knowledgePage, knowledgeTopic } from "@/lib/studio/knowledge-policy";
+import { hasTriagePreferences, listUpdateAgentTriage } from "@/lib/studio/knowledge-triage";
 import { listKnowledgeUpdateCards, updatesPageSize } from "@/lib/studio/knowledge-screens-data";
 import { canEditUpdate, subjectHref, topicOptions, updatesHref } from "@/lib/studio/knowledge-screens-presenter";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import { KnowledgeNav, KnowledgePagination, linkClass, screenClass, SectionLink } from "../screen-ui";
+import { AutoTriage, SortUpdatesButton } from "../review-preferences";
 import { UpdateInbox } from "./update-inbox";
 
 export const dynamic = "force-dynamic";
@@ -28,6 +30,7 @@ export default async function KnowledgeUpdatesPage({ params, searchParams }: {
     listKnowledgeUpdateCards(locationId, { subjectId, timeline, status: timeline ? undefined : "proposed", offset: page * updatesPageSize }),
   ]);
   if (!subjects || !access || !result) notFound();
+  const [agent, hasPreferences] = timeline ? [{}, false] as const : await Promise.all([listUpdateAgentTriage(locationId, result.items.map(({ update }) => update.id)), hasTriagePreferences(locationId)]);
   const selected = subjects.find(subject => subject.id === subjectId);
   if (subjectId && !selected) notFound();
   const canDecide = !session.actor && access.role === "ADMIN";
@@ -50,8 +53,10 @@ export default async function KnowledgeUpdatesPage({ params, searchParams }: {
       {subjects.map(subject => <Link key={subject.id} href={updatesHref(subject.id, timeline)}
         aria-current={subject.id === subjectId ? "page" : undefined} className={filterClass(subject.id === subjectId)}>{subject.name}</Link>)}
     </div> : null}
+    {canDecide && !timeline && hasPreferences && result.items.length ? <AutoTriage locationId={locationId} outlineId={null} /> : null}
+    {canDecide && !timeline && hasPreferences && result.items.length ? <SortUpdatesButton locationId={locationId} /> : null}
     <UpdateInbox key={`${timeline}:${subjectId ?? ""}:${page}`} cards={result.items} locationId={locationId} timeline={timeline}
-      subjects={Object.fromEntries(subjects.map(subject => [subject.id, subject.name]))} topics={topics} canDecide={canDecide} />
+      subjects={Object.fromEntries(subjects.map(subject => [subject.id, subject.name]))} topics={topics} canDecide={canDecide} agent={agent} />
     <KnowledgePagination page={page} hasNext={result.hasNext} href={next => updatesHref(subjectId, timeline, next)} />
   </main>;
 }

@@ -1,12 +1,68 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bot, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { TriagePreferences, TriageRule } from "@/lib/studio/knowledge-triage-policy";
 import { useStudioCommand } from "../../_components/use-studio-command";
-import { describePreferencesAction, savePreferencesAction } from "./triage-actions";
+import { autoTriageAction, describePreferencesAction, savePreferencesAction, sortUpdatesAction, triageStatusAction } from "./triage-actions";
+
+/** Polls until the paired Mac has finished sorting (about three minutes at most). */
+async function waitForMac(locationId: string, outlineId: string | null) {
+  for (let attempt = 0; attempt < 45; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 4000));
+    if (!(await triageStatusAction(locationId, outlineId)).pending) return true;
+  }
+  return false;
+}
+
+/**
+ * Sorts new takeaways or proposed updates by the saved review preferences as soon as they are on screen. Uses the paired Mac or
+ * hosted Location ChatGPT only. Nothing is approved. Mounting this is the only trigger, and it never repeats a request it made.
+ */
+export function AutoTriage({ locationId, outlineId, subjectId = null }: { locationId: string; outlineId: string | null; subjectId?: string | null }) {
+  const router = useRouter();
+  const started = useRef(false);
+  const [working, setWorking] = useState(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    void (async () => {
+      for (let round = 0; round < 4; round++) {
+        const result = await autoTriageAction(locationId, outlineId, subjectId);
+        if ("error" in result || result.skipped) break;
+        if (result.queued) {
+          setWorking(true);
+          if (!(await waitForMac(locationId, outlineId))) break;
+        } else if (!result.saved) break;
+        router.refresh();
+        if (!result.remaining) break;
+      }
+      setWorking(false);
+    })();
+  }, [locationId, outlineId, subjectId, router]);
+  return working ? <p role="status" className="text-sm text-muted-foreground">Your Mac is sorting these by your review preferences. Nothing is approved for you.</p> : null;
+}
+
+/** Updates inbox: sort the proposed updates now. */
+export function SortUpdatesButton({ locationId }: { locationId: string }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  async function sort() {
+    setBusy(true); setMessage("");
+    const result = await sortUpdatesAction(locationId);
+    if ("error" in result) setMessage(result.error);
+    else if (result.queued) { setMessage("Your Mac is sorting the updates."); await waitForMac(locationId, null); setMessage("Sorted. Use the filters to review the agent's recommendations."); router.refresh(); }
+    else { setMessage(result.saved ? `The agent sorted ${result.saved} updates.` : "Nothing new to sort."); router.refresh(); }
+    setBusy(false);
+  }
+  return <div className="flex flex-wrap items-center gap-2">
+    <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => void sort()}>{busy ? "Sorting…" : "Sort updates with the agent"}</Button>
+    {message ? <p role="status" className="text-sm text-muted-foreground">{message}</p> : null}
+  </div>;
+}
 
 export interface PreferenceScope { id: string | null; label: string; prefs: TriagePreferences }
 const endpoint = "/studio/knowledge/extractions/api";
@@ -55,7 +111,16 @@ export function ReviewPreferences({ locationId, scopes, outlineId, defaultOpen =
     setMessage(null);
     const result = await run.run({ action: "agentTriage", requestId: crypto.randomUUID(), outlineId, subjectId: scope.id });
     if (result?.ok) {
-      const data = result.data as { saved: number; remaining: number };
+      const data = result.data as { saved: number; remaining: number; queued?: boolean };
+      if (data.queued) {
+        setMessage({ text: "Your Mac is sorting these. Recommendations appear here when it finishes.", error: false });
+        setBusy(true);
+        await waitForMac(locationId, outlineId ?? null);
+        setBusy(false);
+        setMessage({ text: "Sorted. Use the filters to review the agent's recommendations.", error: false });
+        router.refresh();
+        return;
+      }
       setMessage({ text: data.saved ? `The agent sorted ${data.saved} takeaways. Use the filters to review them.${data.remaining ? ` ${data.remaining} more can be sorted.` : ""}` : "Nothing new to sort.", error: false });
       router.refresh();
     }

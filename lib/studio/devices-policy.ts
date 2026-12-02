@@ -21,12 +21,12 @@ export type DeviceProvider = "codex" | "claude";
 /** A device counts as running while its last heartbeat is this recent (same window as hosted workers). */
 export const DEVICE_ONLINE_SECONDS = 90;
 /** Work a paired computer may run. Mac checks are always allowed; the others are granted while processing is On. */
-export const DEVICE_WORK_KINDS = ["studio.diagnostic", "studio.library_summary", "studio.onboarding_research", "studio.text_run", "studio.video_transcribe", "studio.youtube_search", "studio.video_assemble", "studio.video_edit", "studio.open_editor", "studio.voice_preview", "studio.character_sheet", "studio.source_details", "studio.knowledge_repository", "studio.knowledge_discover"] as const;
+export const DEVICE_WORK_KINDS = ["studio.diagnostic", "studio.library_summary", "studio.onboarding_research", "studio.text_run", "studio.video_transcribe", "studio.youtube_search", "studio.video_assemble", "studio.video_edit", "studio.open_editor", "studio.voice_preview", "studio.character_sheet", "studio.source_details", "studio.knowledge_repository", "studio.knowledge_discover", "studio.knowledge_triage"] as const;
 export type DeviceWorkKind = typeof DEVICE_WORK_KINDS[number];
 export const ONBOARDING_RESEARCH_KIND: DeviceWorkKind = "studio.onboarding_research";
 export const deviceWorkLabels: Record<DeviceWorkKind, string> = {
   "studio.text_run": "Knowledge, idea reviews and script briefs", "studio.diagnostic": "Mac checks", "studio.library_summary": "Library summaries", "studio.onboarding_research": "Business research", "studio.video_transcribe": "Video transcription (YouTube audio, captions, slides)", "studio.youtube_search": "Related YouTube search in your Mac's browser", "studio.video_assemble": "Script to edited video",
-  "studio.video_edit": "Agent edits to a made video", "studio.open_editor": "Open the edit in Substo Video", "studio.voice_preview": "Voice previews", "studio.character_sheet": "Character sheets", "studio.source_details": "YouTube details and comments", "studio.knowledge_repository": "Read repository docs", "studio.knowledge_discover": "Find Knowledge sources",
+  "studio.video_edit": "Agent edits to a made video", "studio.open_editor": "Open the edit in Substo Video", "studio.voice_preview": "Voice previews", "studio.character_sheet": "Character sheets", "studio.source_details": "YouTube details and comments", "studio.knowledge_repository": "Read repository docs", "studio.knowledge_discover": "Find Knowledge sources", "studio.knowledge_triage": "Sort takeaways by your review preferences",
 };
 /** Local reasons a running companion is holding processing back (reported in its heartbeat). */
 export const DEVICE_BLOCK_REASONS = {
@@ -153,6 +153,7 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
   // Route-aware companion: runs the provider/model each job carries instead of only Setup's (lib/ai/routing.ts).
   if (v.knowledgeChatVersion === 1) result.knowledgeChatVersion = 1;
   if (v.knowledgeDiscoveryVersion === 1) result.knowledgeDiscoveryVersion = 1;
+  if (v.knowledgeTriageVersion === 1) result.knowledgeTriageVersion = 1;
   if (v.knowledgeWebResearchVersion === 1) result.knowledgeWebResearchVersion = 1;
   if (v.knowledgeSynthesisVersion === 1) result.knowledgeSynthesisVersion = 1;
   if (v.textRouteVersion === 1) result.textRouteVersion = 1;
@@ -382,7 +383,7 @@ export function readDeviceCommand(operation: DeviceOperation, value: unknown): R
     valid(Number.isInteger(v.leaseSeconds) && Number(v.leaseSeconds) >= 10 && Number(v.leaseSeconds) <= 3600);
     out.leaseSeconds = v.leaseSeconds;
   }
-  if (operation === "claim") { valid(Number.isInteger(v.limit) && Number(v.limit) >= 1 && Number(v.limit) <= 50); return { ...out, limit: v.limit, textReady: v.textReady === true, summaryReady: v.summaryReady === true, researchReady: v.researchReady === true, videoReady: v.videoReady === true, youtubeReady: v.youtubeReady === true, assembleReady: v.assembleReady === true, previewReady: v.previewReady === true, sheetReady: v.sheetReady === true, sourceDetailsReady: v.sourceDetailsReady === true, ...(v.knowledgeDiscoveryReady === true ? { knowledgeDiscoveryReady: true } : {}), ...(v.knowledgeRepositoryReady === true ? { knowledgeRepositoryReady: true } : {}) }; }
+  if (operation === "claim") { valid(Number.isInteger(v.limit) && Number(v.limit) >= 1 && Number(v.limit) <= 50); return { ...out, limit: v.limit, textReady: v.textReady === true, summaryReady: v.summaryReady === true, researchReady: v.researchReady === true, videoReady: v.videoReady === true, youtubeReady: v.youtubeReady === true, assembleReady: v.assembleReady === true, previewReady: v.previewReady === true, sheetReady: v.sheetReady === true, sourceDetailsReady: v.sourceDetailsReady === true, ...(v.knowledgeDiscoveryReady === true ? { knowledgeDiscoveryReady: true } : {}), ...(v.knowledgeTriageReady === true ? { knowledgeTriageReady: true } : {}), ...(v.knowledgeRepositoryReady === true ? { knowledgeRepositoryReady: true } : {}) }; }
   valid(typeof v.jobId === "string" && uuid.test(v.jobId) && typeof v.leaseToken === "string" && uuid.test(v.leaseToken));
   Object.assign(out, { jobId: v.jobId, leaseToken: v.leaseToken });
   if (operation === "storyboard_progress") {
@@ -428,6 +429,11 @@ export function readDeviceCommand(operation: DeviceOperation, value: unknown): R
   if (operation === "complete" && v.result && typeof v.result === "object" && "sourceDetailsDone" in v.result) {
     valid(v.result.sourceDetailsDone === true);
     return { ...out, result: { sourceDetailsDone: true } };
+  }
+  if (operation === "complete" && v.result && typeof v.result === "object" && "triageDecisions" in v.result) {
+    const { triageDecisions, provider, model } = object(v.result);
+    valid(Array.isArray(triageDecisions) && triageDecisions.length <= 40 && isProvider(provider) && typeof model === "string" && modelPattern.test(model));
+    return { ...out, result: { triageDecisions, provider, model } };
   }
   if (operation === "complete" && v.result && typeof v.result === "object" && "discoverySources" in v.result) {
     const { discoverySources, provider, model } = object(v.result);

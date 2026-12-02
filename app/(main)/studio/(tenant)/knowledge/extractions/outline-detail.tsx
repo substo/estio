@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { listSubjects } from "@/lib/studio/knowledge-base";
 import { getTriagePreferences } from "@/lib/studio/knowledge-triage";
-import { ReviewPreferences, type PreferenceScope } from "../review-preferences";
+import { AutoTriage, ReviewPreferences, type PreferenceScope } from "../review-preferences";
 import { buildKnowledgeOutline, type KnowledgeOutline } from "@/lib/studio/knowledge-outline";
 import { canonicalYoutubeVideo } from "@/lib/studio/video-transcription-policy";
 import { safeStudioSourceUrl } from "@/lib/studio/library-policy";
@@ -37,6 +37,8 @@ export async function KnowledgeOutlineDetail({ outline, query, locationId, embed
       if (own?.subject) preferenceScopes.push({ id: subject.id, label: subject.name, prefs: own.subject });
     }
   }
+  const hasRules = preferenceScopes.some(scope => scope.prefs.rules.length > 0);
+  const withRules = preferenceScopes.filter(scope => scope.id && scope.prefs.rules.length);
   const passage = /^\d{1,4}$/.test(query.passage ?? "") ? Number(query.passage) : null;
   const finalPage = Math.max(0, Math.ceil(units.length / pageSize) - 1);
   const requestedPage = passage !== null ? Math.floor(passage / pageSize) : Number(query.transcript);
@@ -85,7 +87,9 @@ export async function KnowledgeOutlineDetail({ outline, query, locationId, embed
     {covered ? <OutlineTopics key={outline.id} outlineId={outline.id} sourceId={outline.sourceId} topics={topics}
       allTakeaways={allTakeaways} featured={featured} curated={batches.some(batch => batch.snapshot.curationVersion === 1)}
       annotations={annotations} initialTriage={outline.triage ?? {}} initialAgent={outline.agentTriage ?? {}}
-      preferences={preferenceScopes.length ? <ReviewPreferences locationId={locationId} scopes={preferenceScopes} outlineId={outline.id} /> : null} canApprove={complete && !stale} compact={embedded} videoId={canonicalYoutubeVideo(url)?.videoId} /> : null}
+      preferences={preferenceScopes.length ? <>
+        {hasRules && complete && !stale ? <AutoTriage locationId={locationId} outlineId={outline.id} subjectId={withRules.length === 1 ? withRules[0].id : null} /> : null}
+        <ReviewPreferences locationId={locationId} scopes={preferenceScopes} outlineId={outline.id} /></> : null} canApprove={complete && !stale} compact={embedded} videoId={canonicalYoutubeVideo(url)?.videoId} /> : null}
     {units.length ? <details id="transcript" open={query.passage !== undefined || query.transcript !== undefined}
       className={embedded ? "space-y-2 rounded-lg border p-3" : "space-y-3 rounded-xl border p-4 sm:p-5"}>
       <summary className="cursor-pointer font-semibold">{isSavedText ? "Read saved evidence" : "Read transcript and source evidence"}</summary>
