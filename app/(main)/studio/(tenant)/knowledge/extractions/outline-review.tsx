@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Bookmark, Check, EyeOff, MessageSquare, Undo2 } from "lucide-react";
+import { Bot, Bookmark, Check, EyeOff, MessageCircle, MessageSquare, Undo2 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { presentKnowledgeStatement } from "@/lib/studio/knowledge-screens-presenter";
 import { Button } from "@/components/ui/button";
 import { evidenceTime, type EvidenceUnit, type OutlineAnnotation, type OutlineTakeaway, type OutlineTopic, type OutlineCitation, type TriageMap, type TriageState } from "@/lib/studio/knowledge-outline";
+import { matchesTriageFilter, TRIAGE_FILTER_LABELS, TRIAGE_FILTERS, triageCounts, type AgentTriageMap, type TriageFilter } from "@/lib/studio/knowledge-triage-policy";
 import { useSourceTabActive } from "../../../_components/source-tabs";
 import { useStudioCommand } from "../../../_components/use-studio-command";
 import { DISCUSS_KNOWLEDGE_EVENT, DRAFT_FROM_FINDINGS_EVENT, OPEN_SOURCE_EVIDENCE_EVENT, useOptionalSourceWorkspace } from "../../../_components/source-workspace";
@@ -19,8 +20,8 @@ const endpoint = "/studio/knowledge/extractions/api";
 const citationLabel = (type: EvidenceUnit["evidenceType"]) =>
   type === "ocr" ? "On-screen text" : type === "text" ? "Saved text" : "Speech";
 
-function Comment({ outlineId, nodeKey, value, editable, label, compact = false, children }: {
-  outlineId: string; nodeKey: string; value?: OutlineAnnotation; editable?: boolean; label: string; compact?: boolean; children?: ReactNode;
+function Comment({ outlineId, nodeKey, value, editable, label, compact = false, adjacent = false, children }: {
+  outlineId: string; nodeKey: string; value?: OutlineAnnotation; editable?: boolean; label: string; compact?: boolean; adjacent?: boolean; children?: ReactNode;
 }) {
   const router = useRouter();
   const editorId = useId();
@@ -55,8 +56,8 @@ function Comment({ outlineId, nodeKey, value, editable, label, compact = false, 
 
   return <div className="min-w-0 space-y-2">
     <div className="flex items-center gap-2">
-      {children ? <div className="min-w-0 flex-1">{children}</div> : null}
-      <Button ref={trigger} type="button" variant="ghost" size="icon" className={`ml-auto shrink-0 ${compact ? "h-8 w-8" : "h-11 w-11"}`}
+      {children ? <div className={adjacent ? "min-w-0" : "min-w-0 flex-1"}>{children}</div> : null}
+      <Button ref={trigger} type="button" variant="ghost" size="icon" className={`${adjacent ? "" : "ml-auto "}shrink-0 ${adjacent ? "h-11 w-11 sm:h-8 sm:w-8" : compact ? "h-8 w-8" : "h-11 w-11"}`}
         aria-label={`${saved?.note ? "Edit comment" : "Comment"} on ${label}`}
         aria-expanded={mode !== null} aria-controls={mode ? editorId : undefined}
         title={saved?.note ? "Edit comment" : "Comment"} onClick={() => mode ? close() : start()} disabled={command.pending || command.retry}>
@@ -93,13 +94,19 @@ function Comment({ outlineId, nodeKey, value, editable, label, compact = false, 
 }
 
 type ReviewControls = {
-  outlineId: string; annotations: Record<string, OutlineAnnotation>; triage: TriageMap;
+  outlineId: string; annotations: Record<string, OutlineAnnotation>; triage: TriageMap; agent: AgentTriageMap;
   busy: boolean; compact: boolean; discuss: boolean; videoId?: string; change: (item: OutlineTakeaway, state: TriageState) => void;
+  clearAgent: (item: OutlineTakeaway) => void;
 };
+
+const iconButton = "h-11 w-11 shrink-0 sm:h-8 sm:w-8";
 
 function Takeaway({ item, controls, restore = false }: { item: OutlineTakeaway; controls: ReviewControls; restore?: boolean }) {
   const { outlineId, annotations, triage, busy, compact, discuss, change } = controls;
   const kept = triage[item.key] === "kept";
+  const agentDecision = !triage[item.key] ? controls.agent[item.key] : undefined;
+  const agentKeep = agentDecision?.decision === "keep" && !agentDecision.confirmed;
+  const agentSkip = agentDecision?.decision === "skip" && !agentDecision.confirmed;
   const [evidenceOpen, setEvidenceOpen] = useState(false);
   const hasEvidence = Boolean(item.citations.length || item.alternateStatements?.length);
   const direct = presentKnowledgeStatement(item.statement);
@@ -125,27 +132,30 @@ function Takeaway({ item, controls, restore = false }: { item: OutlineTakeaway; 
       {evidence}
     </details> : null}
     {item.applied ? <p className="text-sm"><Link className="text-primary underline" href={`/studio/knowledge/${item.applied.insightId}`}>Open in Knowledge</Link>{" · "}{item.applied.status}</p> : null}
-    <details className="space-y-1">
-      <summary className="cursor-pointer py-1 text-xs text-muted-foreground">{kept ? "Kept · Review actions" : "Review actions"}</summary>
-      <Comment outlineId={outlineId} compact={compact} nodeKey={item.key} value={annotations[item.key]} label={direct} />
-      <div className="flex flex-wrap gap-2">
-      {restore ? <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => change(item, "clear")}>
-        <Undo2 aria-hidden="true" className="mr-2 h-4 w-4" />Restore
-      </Button> : <>
-        <Button type="button" variant={kept ? "secondary" : "outline"} className="min-h-11" aria-pressed={kept} disabled={busy} onClick={() => change(item, kept ? "clear" : "kept")}>
-          {kept ? <Check aria-hidden="true" className="mr-2 h-4 w-4" /> : <Bookmark aria-hidden="true" className="mr-2 h-4 w-4" />}{kept ? "Kept" : "Keep"}
-        </Button>
-        <Button type="button" variant="ghost" className="min-h-11" disabled={busy} onClick={() => change(item, "hidden")}>
-          <EyeOff aria-hidden="true" className="mr-2 h-4 w-4" />Skip
-        </Button>
-      </>}
-      {discuss ? <Button type="button" variant="ghost" size="sm" className="min-h-11" onClick={event => {
-        window.dispatchEvent(new CustomEvent(DISCUSS_KNOWLEDGE_EVENT, { detail: {
-          statement: direct, quote: item.citations[0]?.quote ?? "", origin: event.currentTarget,
-        } }));
-      }}>Discuss</Button> : null}
+    {agentDecision && !restore ? <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+      <Badge variant="outline" className="gap-1 font-medium"><Bot aria-hidden="true" className="h-3 w-3" />{agentDecision.decision === "keep" ? "Kept by agent" : "Skipped by agent"}</Badge>
+      <span className="min-w-0 break-words">{agentDecision.reason}</span>
+      <button type="button" className="min-h-8 text-primary underline disabled:opacity-50" disabled={busy} onClick={() => controls.clearAgent(item)}>Undo agent decision</button>
+    </p> : null}
+    <Comment outlineId={outlineId} compact={compact} adjacent nodeKey={item.key} value={annotations[item.key]} label={direct}>
+      <div className="flex items-center gap-0.5" role="group" aria-label="Review this takeaway">
+        {restore ? <Button type="button" variant="outline" size="icon" className={iconButton} disabled={busy} aria-label={`Restore: ${direct}`} title="Restore to review" onClick={() => change(item, "clear")}>
+          <Undo2 aria-hidden="true" className="h-4 w-4" /></Button> : <>
+          <Button type="button" variant="ghost" size="icon" aria-pressed={kept} disabled={busy} onClick={() => change(item, kept ? "clear" : "kept")}
+            aria-label={`${kept ? "Kept, undo keep" : "Keep"}: ${direct}`} title={kept ? "Kept · click to undo" : agentKeep ? "Agent suggests keeping · click to keep" : "Keep"}
+            className={`${iconButton} ${kept ? "bg-primary/15 text-primary" : agentKeep ? "text-primary ring-1 ring-primary/40" : "text-muted-foreground"}`}>
+            {kept ? <Check aria-hidden="true" className="h-4 w-4" /> : <Bookmark aria-hidden="true" className="h-4 w-4" />}</Button>
+          <Button type="button" variant="ghost" size="icon" disabled={busy} onClick={() => change(item, "hidden")}
+            aria-label={`Skip: ${direct}`} title={agentSkip ? "Agent suggests skipping · click to skip" : "Skip"}
+            className={`${iconButton} ${agentSkip ? "text-primary ring-1 ring-primary/40" : "text-muted-foreground"}`}><EyeOff aria-hidden="true" className="h-4 w-4" /></Button>
+        </>}
+        {discuss ? <Button type="button" variant="ghost" size="icon" className={`${iconButton} text-muted-foreground`} aria-label={`Discuss: ${direct}`} title="Discuss in the Knowledge chat" onClick={event => {
+          window.dispatchEvent(new CustomEvent(DISCUSS_KNOWLEDGE_EVENT, { detail: {
+            statement: direct, quote: item.citations[0]?.quote ?? "", origin: event.currentTarget,
+          } }));
+        }}><MessageCircle aria-hidden="true" className="h-4 w-4" /></Button> : null}
       </div>
-    </details>
+    </Comment>
   </article>;
 }
 
@@ -241,10 +251,11 @@ function Topic({ topic, controls, section, depth = 0, parentPath = [] }: {
   </section>;
 }
 
-export function OutlineTopics({ outlineId, sourceId, topics, allTakeaways, featured, curated, annotations, initialTriage, canApprove, compact = false, videoId }: {
+export function OutlineTopics({ outlineId, sourceId, topics, allTakeaways, featured, curated, annotations, initialTriage, initialAgent = {}, preferences, canApprove, compact = false, videoId }: {
   outlineId: string; sourceId: string; topics: OutlineTopic[]; allTakeaways: OutlineTakeaway[];
   featured: Array<{ title: string; items: OutlineTakeaway[] }>; curated: boolean;
-  annotations: Record<string, OutlineAnnotation>; initialTriage: TriageMap; canApprove: boolean; compact?: boolean; videoId?: string;
+  annotations: Record<string, OutlineAnnotation>; initialTriage: TriageMap; initialAgent?: AgentTriageMap; preferences?: ReactNode;
+  canApprove: boolean; compact?: boolean; videoId?: string;
 }) {
   const router = useRouter();
   const workspace = useOptionalSourceWorkspace();
@@ -252,7 +263,9 @@ export function OutlineTopics({ outlineId, sourceId, topics, allTakeaways, featu
   const privateCommand = useStudioCommand(endpoint);
   const [triage, setTriage] = useState(initialTriage);
   useEffect(() => { setTriage(initialTriage); }, [initialTriage]);
-  const [filter, setFilter] = useState<"suggested" | "all" | "kept" | "hidden">(compact ? "all" : "suggested");
+  const [agent, setAgent] = useState(initialAgent);
+  useEffect(() => { setAgent(initialAgent); }, [initialAgent]);
+  const [filter, setFilter] = useState<"suggested" | "all" | "kept" | "hidden" | TriageFilter>(compact ? "all" : "suggested");
   const [undo, setUndo] = useState<{ item: OutlineTakeaway; state: TriageState } | null>(null);
   const [message, setMessage] = useState("");
   const [retryTriage, setRetryTriage] = useState<{ item: OutlineTakeaway; state: TriageState } | null>(null);
@@ -283,6 +296,32 @@ export function OutlineTopics({ outlineId, sourceId, topics, allTakeaways, featu
     if (state === "hidden") requestAnimationFrame(() => undoButton.current?.focus());
   }
 
+  const agentCounts = triageCounts(allTakeaways.map(item => item.key), triage, agent);
+  const agentFilter = (TRIAGE_FILTERS as readonly string[]).includes(filter) && filter !== "keptByMe" ? filter as TriageFilter : null;
+  const agentView = agentFilter ? allTakeaways.filter(item => matchesTriageFilter(agentFilter, item.key, triage, agent))
+    .sort((a, b) => Number(agent[b.key]?.decision === "keep") - Number(agent[a.key]?.decision === "keep")) : [];
+
+  async function confirmAgent(items: OutlineTakeaway[]) {
+    const keys = items.map(item => item.key).slice(0, 200);
+    const result = await privateCommand.run({ action: "confirmAgent", requestId: crypto.randomUUID(), outlineId, keys });
+    if (!result?.ok) return;
+    setTriage(current => {
+      const next = { ...current };
+      for (const key of keys) if (!next[key] && agent[key]) next[key] = agent[key].decision === "keep" ? "kept" : "hidden";
+      return next;
+    });
+    setAgent(current => Object.fromEntries(Object.entries(current).map(([key, value]) => [key, keys.includes(key) ? { ...value, confirmed: true } : value])));
+    setUndo(null);
+    setMessage(`${keys.length} agent ${keys.length === 1 ? "decision" : "decisions"} confirmed as yours.`);
+    router.refresh();
+  }
+  async function clearAgent(item: OutlineTakeaway) {
+    const result = await privateCommand.run({ action: "clearAgent", requestId: crypto.randomUUID(), outlineId, keys: [item.key] });
+    if (!result?.ok) return;
+    setAgent(current => { const next = { ...current }; delete next[item.key]; return next; });
+    setMessage("Agent decision removed.");
+  }
+
   async function approve() {
     const result = await approval.run({ action: "approve", requestId: crypto.randomUUID(), outlineId,
       selections: approvable.map(item => item.selection), confirmApproval: true });
@@ -295,7 +334,7 @@ export function OutlineTopics({ outlineId, sourceId, topics, allTakeaways, featu
     } else if (result?.status === 409) router.refresh();
   }
 
-  const controls = { outlineId, annotations, triage, busy, compact, discuss: Boolean(workspace), videoId, change };
+  const controls = { outlineId, annotations, triage, agent, busy, compact, discuss: Boolean(workspace), videoId, change, clearAgent: (item: OutlineTakeaway) => void clearAgent(item) };
   const readingTopics = topics.filter(topic => topicHasContent(topic, controls));
   const reviewNotes = <Comment outlineId={outlineId} nodeKey="overview" value={overview} editable label="review overview">
       <h2 className="font-semibold">{overview?.title || "Review notes"}</h2>
@@ -306,8 +345,17 @@ export function OutlineTopics({ outlineId, sourceId, topics, allTakeaways, featu
     {allTakeaways.length ? <div className="flex flex-wrap gap-2" role="group" aria-label="Filter takeaways">
       {featured.length ? <Button type="button" variant={view === "suggested" ? "secondary" : "ghost"} aria-pressed={view === "suggested"} className="min-h-11" onClick={() => setFilter("suggested")}>Suggested</Button> : null}
       <Button type="button" variant={view === "all" ? "secondary" : "ghost"} aria-pressed={view === "all"} className="min-h-11" onClick={() => setFilter("all")}>All takeaways</Button>
-      <Button type="button" variant={filter === "kept" ? "secondary" : "ghost"} aria-pressed={filter === "kept"} className="min-h-11" onClick={() => setFilter("kept")}>Kept ({kept.length})</Button>
+      <Button type="button" variant={filter === "kept" ? "secondary" : "ghost"} aria-pressed={filter === "kept"} className="min-h-11" onClick={() => setFilter("kept")}>Kept by me ({kept.length})</Button>
       <Button type="button" variant={filter === "hidden" ? "secondary" : "ghost"} aria-pressed={filter === "hidden"} className="min-h-11" onClick={() => setFilter("hidden")}>Skipped ({hidden.length})</Button>
+      {Object.keys(agent).length ? (["agentKept", "agentSkipped", "needsYou"] as const).map(key => <Button key={key} type="button" variant={filter === key ? "secondary" : "ghost"}
+        aria-pressed={filter === key} className="min-h-11" onClick={() => setFilter(key)}>{TRIAGE_FILTER_LABELS[key]} ({agentCounts[key]})</Button>) : null}
+    </div> : null}
+    {preferences}
+    {agentFilter ? <div className="flex flex-wrap items-center gap-2 text-sm">
+      {agentFilter !== "needsYou" && agentView.length ? <Button type="button" className="min-h-11" disabled={busy} onClick={() => void confirmAgent(agentView)}>
+        Confirm agent decisions ({agentView.length})</Button> : null}
+      <p className="text-muted-foreground">{agentFilter === "needsYou" ? "Agent-kept takeaways come first. Nothing is approved into a subject until you approve it."
+        : "Confirming makes these your own Keep or Skip. Agent decisions never approve anything."}</p>
     </div> : null}
     <div className="flex flex-wrap items-center gap-2 text-sm empty:hidden" role="status">
       {message ? <p>{message}</p> : null}
@@ -327,7 +375,9 @@ export function OutlineTopics({ outlineId, sourceId, topics, allTakeaways, featu
       </div>
       {references.length > 50 ? <p className="text-sm">Keep fewer citations to draft in one request.</p> : null}
     </section> : null}
-    {view === "suggested" ? <section aria-label="Suggested takeaways" className={compact ? "space-y-3" : "space-y-5"}>
+    {agentFilter ? (agentView.length ? <section aria-label={TRIAGE_FILTER_LABELS[agentFilter]} className="divide-y border-y">
+      {agentView.map(item => <Takeaway key={item.key} item={item} controls={controls} />)}</section>
+      : <p className="text-sm text-muted-foreground">Nothing in {TRIAGE_FILTER_LABELS[agentFilter].toLowerCase()}.</p>) : view === "suggested" ? <section aria-label="Suggested takeaways" className={compact ? "space-y-3" : "space-y-5"}>
       {groups.length ? groups.map(group => <section key={group.title}>
         <h3 className="break-words pb-2 text-sm font-semibold">{group.title}</h3>
         <div className="divide-y border-t">{group.items.map(item => <Takeaway key={item.key} item={item} controls={controls} />)}</div>

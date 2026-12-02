@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { listSubjects } from "@/lib/studio/knowledge-base";
+import { getTriagePreferences } from "@/lib/studio/knowledge-triage";
+import { ReviewPreferences, type PreferenceScope } from "../review-preferences";
 import { buildKnowledgeOutline, type KnowledgeOutline } from "@/lib/studio/knowledge-outline";
 import { canonicalYoutubeVideo } from "@/lib/studio/video-transcription-policy";
 import { safeStudioSourceUrl } from "@/lib/studio/library-policy";
@@ -25,6 +27,16 @@ export async function KnowledgeOutlineDetail({ outline, query, locationId, embed
   const complete = batches.length > 0 && batches.every(batch => !!batch.result);
   const stale = outline.stale || batches.some(batch => batch.stale);
   const subjects = !embedded && complete && !stale && allTakeaways.length ? await listSubjects(locationId) : null;
+  const preferenceSubjects = allTakeaways.length ? subjects ?? await listSubjects(locationId) : null;
+  const preferenceScopes: PreferenceScope[] = [];
+  if (preferenceSubjects) {
+    const location = await getTriagePreferences(locationId, null);
+    if (location) preferenceScopes.push({ id: null, label: "Whole Location", prefs: location.location });
+    for (const subject of preferenceSubjects.slice(0, 12)) {
+      const own = await getTriagePreferences(locationId, subject.id);
+      if (own?.subject) preferenceScopes.push({ id: subject.id, label: subject.name, prefs: own.subject });
+    }
+  }
   const passage = /^\d{1,4}$/.test(query.passage ?? "") ? Number(query.passage) : null;
   const finalPage = Math.max(0, Math.ceil(units.length / pageSize) - 1);
   const requestedPage = passage !== null ? Math.floor(passage / pageSize) : Number(query.transcript);
@@ -72,7 +84,8 @@ export async function KnowledgeOutlineDetail({ outline, query, locationId, embed
     {subjects?.length ? <AddToKnowledgeSubject outlineId={outline.id} subjects={subjects.map(({ id, name }) => ({ id, name }))} /> : null}
     {covered ? <OutlineTopics key={outline.id} outlineId={outline.id} sourceId={outline.sourceId} topics={topics}
       allTakeaways={allTakeaways} featured={featured} curated={batches.some(batch => batch.snapshot.curationVersion === 1)}
-      annotations={annotations} initialTriage={outline.triage ?? {}} canApprove={complete && !stale} compact={embedded} videoId={canonicalYoutubeVideo(url)?.videoId} /> : null}
+      annotations={annotations} initialTriage={outline.triage ?? {}} initialAgent={outline.agentTriage ?? {}}
+      preferences={preferenceScopes.length ? <ReviewPreferences locationId={locationId} scopes={preferenceScopes} outlineId={outline.id} /> : null} canApprove={complete && !stale} compact={embedded} videoId={canonicalYoutubeVideo(url)?.videoId} /> : null}
     {units.length ? <details id="transcript" open={query.passage !== undefined || query.transcript !== undefined}
       className={embedded ? "space-y-2 rounded-lg border p-3" : "space-y-3 rounded-xl border p-4 sm:p-5"}>
       <summary className="cursor-pointer font-semibold">{isSavedText ? "Read saved evidence" : "Read transcript and source evidence"}</summary>

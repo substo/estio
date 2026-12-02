@@ -47,6 +47,15 @@ export function readKnowledgeOutlineCommand(body: Record<string, unknown>) {
       (state !== "kept" && state !== "hidden" && state !== "clear")) return invalid("Choose a takeaway to review.");
     return { action: "triage" as const, requestId, outlineId, nodeKey, state };
   }
+  if (body.action === "confirmAgent" || body.action === "clearAgent") {
+    const keys = body.keys === undefined || body.keys === null ? null : body.keys;
+    if (keys !== null && (!Array.isArray(keys) || keys.length > 200 || keys.some(key => typeof key !== "string" || !/^finding:[a-f0-9-]{36}:[0-9]$/.test(key)))) return invalid("Choose takeaways from this review.");
+    if (body.action === "confirmAgent" && (!keys || !keys.length)) return invalid("Choose takeaways to confirm.");
+    return { action: body.action, requestId, outlineId, keys: keys as string[] | null };
+  }
+  if (body.action === "agentTriage") {
+    return { action: "agentTriage" as const, requestId, outlineId, subjectId: body.subjectId ? readId(body.subjectId) : null };
+  }
   if (body.action === "annotate") {
     const { nodeKey, note, title, summary, expectedVersion } = body;
     if (typeof nodeKey !== "string" || !nodeKey || new TextEncoder().encode(nodeKey).byteLength > 6000
@@ -112,6 +121,7 @@ export interface KnowledgeOutline {
   batches: OutlineBatch[];
   annotations: Record<string, OutlineAnnotation>;
   triage?: TriageMap;
+  agentTriage?: Record<string, { decision: "keep" | "skip"; reason: string; confirmed: boolean; model?: string | null }>;
 }
 
 export type TriageState = "kept" | "hidden" | "clear";

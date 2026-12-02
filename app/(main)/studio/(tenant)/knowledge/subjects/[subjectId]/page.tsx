@@ -30,6 +30,8 @@ import { PublicPageDraft } from "./public-page-draft";
 import { KnowledgeBriefPanel } from "./brief";
 import { SourcesSummary } from "./sources/sources-summary";
 import { describeKnowledgeAnalysisRoute } from "@/lib/studio/knowledge-analysis-route";
+import { getTriagePreferences } from "@/lib/studio/knowledge-triage";
+import { ReviewPreferences } from "../../review-preferences";
 import { BriefEditor, SubjectControl } from "./subject-controls";
 import { SubjectTakeaways } from "./takeaways";
 import { TopicTree } from "./topic-tree";
@@ -65,6 +67,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     canChat ? getKnowledgePublicDraft(locationId, subjectId) : null,
   ]);
   if (!result) notFound();
+  const triagePrefs = canChat ? await getTriagePreferences(locationId, subject.id) : null;
 
   const lenses = KNOWLEDGE_LENSES.filter(item => item === lens || subject.subject.lenses.includes(item) || subject.lensCounts[item]);
   const back = <Link href="/studio/knowledge" className={`${linkClass} inline-flex min-h-10 items-center gap-1.5 text-sm`}>
@@ -95,6 +98,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
         <KnowledgeIntakeSources items={records} bySubject />
         <RefreshKnowledgeIntake active={records.some(item => item.status === "queued" || item.status === "running")} />
         <SourcesSummary locationId={locationId} subjectId={subject.id} />
+        {triagePrefs?.subject ? <ReviewPreferences locationId={locationId} scopes={[{ id: subject.id, label: `This subject: ${subject.name}`, prefs: triagePrefs.subject }, { id: null, label: "Whole Location", prefs: triagePrefs.location }]} /> : null}
         {editable && access.role === "ADMIN" ? <SubjectControl locationId={locationId} topicId={subject.id} business={subject.subject.is_our_business} /> : null}
       </div>
       <div className="min-w-0 space-y-4 [@container_(min-width:52rem)]:col-start-1 [@container_(min-width:52rem)]:row-start-1">

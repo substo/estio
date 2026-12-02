@@ -1,3 +1,4 @@
+import { clearAgentTriage, confirmAgentTriage, runAgentTriage } from "./knowledge-triage";
 import "server-only";
 import { resolveStudioTextCommand } from "./text-route";
 import { auth } from "@clerk/nextjs/server";
@@ -24,7 +25,7 @@ export async function getKnowledgeExtractionInputs(locationId:string,sourceId:st
  } catch(error) { if(error instanceof StudioDbError && ["22023","42501"].includes(error.code??""))return null;throw error; }
 }
 export function readStudioKnowledgeCommand(value: unknown) {
-  if (value && typeof value === "object" && "action" in value && ["enqueueOutline", "retryBatch", "annotate", "approve", "triage", "curate", "intake"].includes(String(value.action))) {
+  if (value && typeof value === "object" && "action" in value && ["enqueueOutline", "retryBatch", "annotate", "approve", "triage", "curate", "intake", "confirmAgent", "clearAgent", "agentTriage"].includes(String(value.action))) {
     return readKnowledgeOutlineCommand(value as Record<string, unknown>);
   }
   return readKnowledgeExtractionCommand(value);
@@ -45,6 +46,9 @@ export async function executeKnowledgeExtraction(locationId:string,command:Retur
      throw error;
    }
  }
+ if (command.action === "confirmAgent") return confirmAgentTriage(access.locationId, command.requestId, command.outlineId, command.keys!);
+ if (command.action === "clearAgent") return clearAgentTriage(access.locationId, command.outlineId, command.keys);
+ if (command.action === "agentTriage") return runAgentTriage(access.locationId, command.outlineId, command.subjectId);
  if (command.action === "curate") {
    try {
      const jobId = await studioDb.call<string>("studio_queue_knowledge_curate", {
@@ -103,7 +107,7 @@ export async function getKnowledgeOutline(locationId: string, outlineId: string)
   const outline = await studioDb.call<KnowledgeOutline | null>("studio_get_knowledge_outline", {
     p_location: access.locationId, p_app: access.app, p_actor: access.userId, p_outline: outlineId,
   });
-  return outline && (await auth()).actor ? { ...outline, triage: {} } : outline;
+  return outline && (await auth()).actor ? { ...outline, triage: {}, agentTriage: {} } : outline;
 }
 
 export async function getLatestKnowledgeOutline(locationId: string, sourceId: string) {
