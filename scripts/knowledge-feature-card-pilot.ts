@@ -84,7 +84,7 @@ async function main() {
     for (const feature of features) for (const file of feature.files) if (allowed.size < 240) allowed.set(file.path, { path: file.path, blob: file.blob });
     const link = areaLinkPaths(key, allowed.keys());
     const threadsLinked = exchanges.filter(item => item.tools.some(text => toolSummaryTouchesPaths(text, link)));
-    const linked = selectLinkedExchanges(threadsLinked.map(item => ({ messages: item.messages })), 18_000);
+    const linked = selectLinkedExchanges(threadsLinked.map(item => ({ messages: item.messages })), 22_000);
     const codeMap = features.slice(0, 160).map(feature => ({ key: feature.key, route: feature.route, title: feature.title, kind: feature.kind,
       files: feature.files.map(file => file.path).slice(0, 40), functions: feature.functions.slice(0, 20), tables: feature.tables, sqlFunctions: feature.sqlFunctions,
       jobs: feature.jobs, handlers: feature.handlers, actions: feature.actions, open: feature.open }));

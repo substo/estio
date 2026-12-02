@@ -1,6 +1,6 @@
 import { realpath } from "node:fs/promises";
 import { z } from "zod";
-import { FEATURE_CARD_CONTEXT_BYTES, FEATURE_CARD_INSTRUCTIONS, FEATURE_CARD_PROMPT, FEATURE_CARD_RESULT_BYTES, featureCard, featureCardIssues, featureCardRepairNote, featureCardSchema } from "../knowledge-feature-card-policy";
+import { FEATURE_CARD_CONTEXT_BYTES, FEATURE_CARD_INSTRUCTIONS, FEATURE_CARD_PROMPT, FEATURE_CARD_RESULT_BYTES, featureCard, featureCardIssues, featureCardRepairNote, featureCardSchema, verbatimOwnerQuotes } from "../knowledge-feature-card-policy";
 import { configuredKnowledgeRepositories } from "../knowledge-watches-repository";
 import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
 import { localRoute, runLocalRoute, type LocalRouteDeps } from "./route";
@@ -46,7 +46,8 @@ export function createKnowledgeFeatureCardHandler(deps: LocalRouteDeps & { devic
       const next = repaired ? featureCardIssues(repaired.value, pages) : null;
       if (repaired && next && next.constants.length + next.missingPages.length <= issues.constants.length + issues.missingPages.length) { result = repaired; issues = next; }
     }
-    return { featureCard: result.value, provider: result.provider, model: result.model ?? "native-default", commit: parsed.data.commit,
+    const verified = verbatimOwnerQuotes(result.value, parsed.data.context.linkedExchanges);
+    return { featureCard: verified, droppedQuotes: result.value.ownerQuotes.length - verified.ownerQuotes.length, provider: result.provider, model: result.model ?? "native-default", commit: parsed.data.commit,
       coverage: { pages: pages.length, missing: issues.missingPages.slice(0, 40), constants: issues.constants.slice(0, 20) } };
   };
 }

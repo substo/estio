@@ -87,6 +87,14 @@ export function featureCardIssues(card: KnowledgeFeatureCard, pages: Array<{ rou
   return { constants, missingPages };
 }
 
+const flat = (text: string) => text.replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/\s+/g, " ").trim().toLowerCase();
+/** Owner wording must be verbatim in a supplied owner message. Quotes that are not are dropped before the card leaves the Mac. */
+export function verbatimOwnerQuotes(card: KnowledgeFeatureCard, exchanges: unknown): KnowledgeFeatureCard {
+  const owner = (Array.isArray(exchanges) ? exchanges : []).flatMap(exchange => ((exchange as { messages?: Array<{ role?: string; text?: string }> })?.messages ?? [])
+    .filter(message => message.role === "user" && typeof message.text === "string").map(message => flat(message.text!)));
+  return { ...card, ownerQuotes: card.ownerQuotes.filter(item => owner.some(text => text.includes(flat(item.quote)))) };
+}
+
 export function featureCardRepairNote(issues: FeatureCardIssues) {
   return [issues.constants.length ? `Remove constants and numbers from these user-facing sections and describe the behaviour in words: ${issues.constants.join("; ")}.` : "",
     issues.missingPages.length ? `howItWorks does not mention these pages by exact route. Add them to the journey, or list them in a final "Minor pages:" step: ${issues.missingPages.join(", ")}.` : ""].filter(Boolean).join("\n");
@@ -107,7 +115,9 @@ export function selectLinkedExchanges<T extends { messages: Array<{ recordId: st
 export function areaLinkPaths(areaKey: string, paths: Iterable<string>) {
   const token = (areaKey.split("/")[1] ?? areaKey).replace(/[^a-z0-9_-]/gi, "");
   const own = new RegExp(`(?:^|/)${token}(?:[-/._]|$)`);
-  return new Set([...paths].filter(path => own.test(path)));
+  const files = [...paths].filter(path => own.test(path));
+  const dirs = files.filter(path => path.startsWith("app/")).map(path => path.slice(0, path.lastIndexOf("/") + 1));
+  return new Set([...files, ...dirs]);
 }
 
 export function featureCardMarkdown(card: KnowledgeFeatureCard) {
@@ -123,7 +133,9 @@ export function featureCardMarkdown(card: KnowledgeFeatureCard) {
 
 /** Deterministic link from a rolled-up tool summary ("Edited a/b.ts" or "Edited 3 files under a/b/") to an area's files. */
 export function toolSummaryTouchesPaths(text: string, paths: Iterable<string>) {
-  const list = [...paths];
+  const entries = [...paths];
+  // Entries ending in "/" are directories: a new file next to an area's page still belongs to it.
+  const list = { includes: (path: string) => entries.some(entry => entry.endsWith("/") ? path.startsWith(entry) : entry === path), some: (test: (path: string) => boolean) => entries.some(test) };
   for (const line of text.split("\n")) {
     const raw = line.match(/^Requested file edit: (.+)$/)?.[1];
     if (raw && list.includes(raw)) return true;

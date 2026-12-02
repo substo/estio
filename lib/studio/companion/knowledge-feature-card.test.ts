@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { threadBranchFiles } from "./knowledge-conversation-branches";
-import { FEATURE_CARD_PROMPT, areaLinkPaths, featureCard, featureCardIssues, selectLinkedExchanges, toolSummaryTouchesPaths } from "../knowledge-feature-card-policy";
+import { FEATURE_CARD_PROMPT, areaLinkPaths, featureCard, featureCardIssues, selectLinkedExchanges, toolSummaryTouchesPaths, verbatimOwnerQuotes } from "../knowledge-feature-card-policy";
 import { codeFeatureArea } from "../knowledge-code-policy";
 import { createKnowledgeFeatureCardHandler } from "./knowledge-feature-card";
 import { createLocalTextAdapter } from "./providers";
@@ -37,7 +37,8 @@ test("chats link to areas through touched files, edited paths and directories, n
   assert.equal(toolSummaryTouchesPaths("Edited lib/studio/knowledge-base.ts; Touched files: a.ts", paths), true);
   assert.equal(toolSummaryTouchesPaths("Edited 3 files under lib/studio/", paths), false);
   assert.equal(toolSummaryTouchesPaths("Edited 3 files under app/(main)/studio/(tenant)/knowledge/", paths), true);
-  assert.deepEqual([...areaLinkPaths("studio/knowledge/updates", ["lib/studio/knowledge-base.ts", "lib/db.ts", "app/x/knowledge/page.tsx"])].sort(), ["app/x/knowledge/page.tsx", "lib/studio/knowledge-base.ts"]);
+  assert.deepEqual([...areaLinkPaths("studio/knowledge/updates", ["lib/studio/knowledge-base.ts", "lib/db.ts", "app/x/knowledge/page.tsx"])].sort(), ["app/x/knowledge/", "app/x/knowledge/page.tsx", "lib/studio/knowledge-base.ts"]);
+  assert.equal(toolSummaryTouchesPaths("Touched files: app/x/knowledge/new-file.tsx", areaLinkPaths("studio/knowledge", ["app/x/knowledge/page.tsx"])), true);
 });
 
 test("linked exchanges keep whole owner-heavy threads first and drop exchanges without an owner message", () => {
@@ -47,6 +48,12 @@ test("linked exchanges keep whole owner-heavy threads first and drop exchanges w
   const kept = selectLinkedExchanges(list, 400);
   assert.deepEqual(kept.map(item => item.messages[0].recordId), ["c", "c"]);
   assert.equal(selectLinkedExchanges(list, 10_000).length, 3);
+});
+
+test("owner quotes must be verbatim owner words", () => {
+  const exchanges = [{ messages: [{ role: "user", text: "Keep it  local, please." }, { role: "assistant", text: "Keep it local." }] }];
+  assert.equal(verbatimOwnerQuotes(card as never, exchanges).ownerQuotes.length, 0);
+  assert.equal(verbatimOwnerQuotes({ ...card, ownerQuotes: [{ ...card.ownerQuotes[0], quote: "keep it local" }] } as never, exchanges).ownerQuotes.length, 1);
 });
 
 test("page-first checks reject constants and unmentioned pages", () => {

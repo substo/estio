@@ -10,7 +10,7 @@ interface ConversationRow { id: string; description: string; turns: unknown }
 const header = /^\[(Claude Code|Codex|T3 Code) · [^·]+ · (\d{4}-\d\d-\d\dT[^ ]+) · (User|Assistant final|Tool summary)\]\n([\s\S]*?)(?=^\[(?:Claude Code|Codex|T3 Code) · |$)/gm;
 type Exchange = { recordId: string; messages: Array<{ recordId: string; timestamp: string; role: "user" | "assistant"; text: string }> };
 /** Whole exchanges only: an exchange is linked when its tool summary touches the area's files. The size bound falls between exchanges. */
-function linkedConversationExchanges(rows: ConversationRow[], paths: Set<string>, maxBytes = 18_000) {
+function linkedConversationExchanges(rows: ConversationRow[], paths: Set<string>, maxBytes = 22_000) {
   const exchanges: Exchange[] = [];
   for (const row of rows) {
     let active: Exchange | null = null; let touched = false;
@@ -56,7 +56,7 @@ export async function buildKnowledgeFeatureCardContext(db: StudioDb, locationId:
       functions: Array.isArray(value.functions) ? value.functions.slice(0, 20) : [], tables: value.tables, sqlFunctions: value.sqlFunctions,
       jobs: value.jobs, handlers: value.handlers, actions: value.actions, open: value.open };
     const size = Buffer.byteLength(JSON.stringify(summary)) + 1;
-    if (mapBytes + size > 35_000) break;
+    if (mapBytes + size > 30_000) break;
     codeMap.push(summary); mapBytes += size;
   }
   const paths = areaLinkPaths(topic.key, files.keys());

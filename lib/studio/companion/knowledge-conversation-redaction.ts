@@ -33,7 +33,7 @@ export function redactConversation(text: string) {
 }
 
 export function conversationFilePath(path: unknown) {
-  if (typeof path !== "string" || path.length > 200 || !/^[\w./-]+$/.test(path) ||
+  if (typeof path !== "string" || path.length > 200 || !/^[\w./()\[\]-]+$/.test(path) ||
       path.split("/").some(part => !part || part.startsWith(".")) ||
       /(?:credential|secret|password|token|\.env|\.pem|\.key|\.p12|\.pfx|\.sqlite|\.kdbx|id_rsa)/i.test(path)) return null;
   return path;

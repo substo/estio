@@ -34,6 +34,9 @@ export async function threadBranchFiles(git: BranchGit, branch: string | null, b
       const merges = names(await quiet(git, ["log", "--merges", "--ancestry-path", "--format=%H", `${tip}..${base}`]));
       const merge = merges.at(-1);
       if (merge) { changed = names(await quiet(git, ["diff", "--name-only", `${merge}^1`, merge])); break; }
+      // A fast-forwarded branch has no merge commit. Its reflog still starts at the commit it was created from.
+      const created = names(await quiet(git, ["reflog", "show", "--format=%H", `refs/heads/${branch}`])).at(-1);
+      if (created && created !== tip) { changed = names(await quiet(git, ["diff", "--name-only", created, tip])); if (changed.length) break; }
     }
     const named = (await quiet(git, ["log", "-n1", "--format=%H", "--fixed-strings", `--grep=${branch}`, base]));
     if (named) {
