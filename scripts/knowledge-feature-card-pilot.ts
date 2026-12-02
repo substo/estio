@@ -7,10 +7,12 @@ import { codeWorkflowNames, createCodeGit, readCodeSnapshot } from "../lib/studi
 import { createKnowledgeFeatureCardHandler } from "../lib/studio/companion/knowledge-feature-card";
 import { createLocalTextAdapter, type LocalProvider } from "../lib/studio/companion/providers";
 import { runNativeProcess } from "../lib/studio/companion/process";
+import { toolSummaryTouchesPaths } from "../lib/studio/knowledge-feature-card-policy";
 import { codeFeatureArea } from "../lib/studio/knowledge-code-policy";
 
 const args = new Map(process.argv.slice(2).flatMap((value, index, all) => value.startsWith("--") && all[index + 1] ? [[value, all[index + 1]]] : []));
 const repoPath = args.get("--repo") ?? "/Users/martingreen/Projects/Estio-release";
+const chatRepoPath = args.get("--chats") ?? repoPath;
 const ref = args.get("--ref") ?? "release/studio-go-live";
 const provider = (args.get("--provider") ?? "codex") as LocalProvider;
 const model = args.get("--model") ?? "gpt-6.1-terra";
@@ -29,7 +31,7 @@ function linkedExchanges(turns: Awaited<ReturnType<typeof collectKnowledgeConver
         if (active && touched && active.messages.some(message => message.role === "assistant")) output.push(active);
         active = { conversation, messages: [{ recordId, timestamp: turn.timestamp, role: "user", text: turn.text }] }; touched = false;
       } else if (turn.role === "tool") {
-        touched ||= [...turn.text.matchAll(/^Requested file edit: (.+)$/gm)].some(match => areaPaths.has(match[1]));
+        touched ||= toolSummaryTouchesPaths(turn.text, areaPaths);
       } else if (turn.role === "assistant" && active) active.messages.push({ recordId, timestamp: turn.timestamp, role: "assistant", text: turn.text });
     }
     if (active && touched && active.messages.some(message => message.role === "assistant")) output.push(active);
@@ -53,19 +55,21 @@ const codeMap = features.slice(0, 160).map(feature => ({ key: feature.key, route
 
 let positions = {}; let linked: ReturnType<typeof linkedExchanges> = [];
 for (let batch = 0; batch < 24 && linked.length < 24; batch++) {
-  const conversations = await collectKnowledgeConversations({ repoPath, agents: ["t3_code", "codex", "claude_code"], since: "2026-11-01T00:00:00.000Z", positions, quickTest: false });
+  const conversations = await collectKnowledgeConversations({ repoPath: chatRepoPath, agents: (args.get("--agents") ?? "t3_code,codex,claude_code").split(",") as Array<"t3_code" | "codex" | "claude_code">, since: "2026-11-01T00:00:00.000Z", positions, quickTest: false });
   linked = [...linked, ...linkedExchanges(conversations.turns, new Set(allowed.keys()))].slice(-24);
   positions = { ...positions, ...conversations.positions };
   if (!conversations.more) break;
 }
 // Whole exchanges only: discard oldest exchanges until the bounded request fits.
 while (Buffer.byteLength(JSON.stringify(linked)) > 18_000) linked.shift();
+if (process.env.PILOT_DEBUG) for (const e of linked) console.error("LINKED", e.messages.map(m => `${m.role}:${m.text.length}:${m.text.slice(0, 160).replace(/\n/g, " ")}`).join(" || "));
 const context = { areaKey: "studio/knowledge", codeMap, allowedFiles: [...allowed.values()], linkedExchanges: linked };
 while (Buffer.byteLength(JSON.stringify(context)) > 58_000 && context.codeMap.length > 1) context.codeMap.pop();
 
 let outputTokens = 0;
 const adapter = createLocalTextAdapter(provider, async request => {
-  const result = await runNativeProcess(request);
+  let result; try { result = await runNativeProcess(request); } catch (error) { if (process.env.PILOT_DEBUG) console.error("NATIVE", String((error as { stderr?: string }).stderr ?? error).slice(0, 1200)); throw error; }
+  if (process.env.PILOT_DEBUG) console.error("STDOUT_TAIL", result.stdout.slice(-600));
   for (const line of result.stdout.split("\n")) try {
     const event = JSON.parse(line) as { usage?: { output_tokens?: number }; message?: { usage?: { output_tokens?: number } } };
     outputTokens = Math.max(outputTokens, Number(event.usage?.output_tokens ?? event.message?.usage?.output_tokens ?? 0));

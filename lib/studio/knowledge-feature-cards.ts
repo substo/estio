@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { StudioCommandError } from "./command-error";
 import { StudioDbError, type StudioDb } from "./db";
-import { featureCard, featureCardMarkdown, type KnowledgeFeatureCard } from "./knowledge-feature-card-policy";
+import { featureCard, featureCardMarkdown, toolSummaryTouchesPaths, type KnowledgeFeatureCard } from "./knowledge-feature-card-policy";
 import { isKnowledgeId } from "./knowledge-policy";
 import { requireOwnStudioCommandLocation } from "./paid-workspace";
 import { studioDb } from "./studio-db";
@@ -54,29 +54,29 @@ interface FeatureRow { feature_key: string; feature: Record<string, unknown>; co
 interface ConversationRow { id: string; description: string; turns: unknown }
 
 const header = /^\[(Claude Code|Codex|T3 Code) · [^·]+ · (\d{4}-\d\d-\d\dT[^ ]+) · (User|Assistant final|Tool summary)\]\n([\s\S]*?)(?=^\[(?:Claude Code|Codex|T3 Code) · |$)/gm;
+type Exchange = { recordId: string; messages: Array<{ recordId: string; timestamp: string; role: "user" | "assistant"; text: string }> };
+/** Whole exchanges only: an exchange is linked when its tool summary touches the area's files. The size bound falls between exchanges. */
 function linkedConversationExchanges(rows: ConversationRow[], paths: Set<string>, maxBytes = 18_000) {
-  const exchanges: Array<{ recordId: string; messages: Array<{ recordId: string; timestamp: string; role: "user" | "assistant"; text: string }> }> = [];
+  const exchanges: Exchange[] = [];
   let bytes = 2;
   for (const row of rows) {
-    const edits = [...row.description.matchAll(/^Requested file edit: (.+)$/gm)].map(match => match[1]);
-    if (!edits.some(path => paths.has(path))) continue;
-    let active: { recordId: string; messages: Array<{ recordId: string; timestamp: string; role: "user" | "assistant"; text: string }> } | null = null;
+    let active: Exchange | null = null; let touched = false;
+    const flush = () => {
+      if (!active || !touched || !active.messages.some(message => message.role === "assistant")) return true;
+      const size = Buffer.byteLength(JSON.stringify(active)) + 1;
+      if (bytes + size > maxBytes) return false;
+      exchanges.push(active); bytes += size; return true;
+    };
     for (const match of row.description.matchAll(header)) {
       const kind = match[3];
       if (kind === "User") {
-        if (active?.messages.length) {
-          const size = Buffer.byteLength(JSON.stringify(active)) + 1; if (bytes + size > maxBytes) return exchanges;
-          exchanges.push(active); bytes += size;
-        }
-        active = { recordId: row.id, messages: [{ recordId: row.id, timestamp: match[2], role: "user", text: match[4].trim() }] };
+        if (!flush()) return exchanges;
+        active = { recordId: row.id, messages: [{ recordId: row.id, timestamp: match[2], role: "user", text: match[4].trim() }] }; touched = false;
       } else if (kind === "Assistant final" && active) {
         active.messages.push({ recordId: row.id, timestamp: match[2], role: "assistant", text: match[4].trim() });
-      }
+      } else if (kind === "Tool summary" && active) touched ||= toolSummaryTouchesPaths(match[4], paths);
     }
-    if (active?.messages.length) {
-      const size = Buffer.byteLength(JSON.stringify(active)) + 1; if (bytes + size > maxBytes) return exchanges;
-      exchanges.push(active); bytes += size;
-    }
+    if (!flush()) return exchanges;
   }
   return exchanges;
 }
@@ -113,18 +113,18 @@ export async function buildKnowledgeFeatureCardContext(db: StudioDb, locationId:
     SELECT r.id::text,r.payload->>'description' AS description,r.payload#>'{importEvidence,conversationTurns}' AS turns
     FROM studio.studio_records r JOIN studio.studio_knowledge_watches w ON w.location_id=r.location_id AND w.id::text=r.payload#>>'{knowledgeWatch,id}'
     WHERE r.location_id=${locationId} AND w.subject_id=${topic.subject_id}::uuid AND w.source_type='agent_conversations'
-      AND NOT r.archived AND r.deleted_at IS NULL AND r.payload->>'description' LIKE '%Requested file edit:%'
+      AND NOT r.archived AND r.deleted_at IS NULL AND r.payload->>'description' LIKE '%Tool summary]%'
     ORDER BY r.created_at DESC LIMIT 50`);
   return { areaKey: topic.key, codeMap, allowedFiles: [...files.values()], linkedExchanges: linkedConversationExchanges(conversations, paths) };
 }
 
-export async function requestKnowledgeFeatureCard(locationId: string, areaId: string, requestId = randomUUID()) {
+export async function requestKnowledgeFeatureCard(locationId: string, areaId: string, requestId: string = randomUUID()) {
   if (!isKnowledgeId(areaId) || !isKnowledgeId(requestId)) throw new StudioCommandError("Reload before building this card.");
   const access = await requireOwnStudioCommandLocation(locationId);
   return requestKnowledgeFeatureCardForActor(studioDb, access, areaId, requestId);
 }
 
-export async function requestKnowledgeFeatureCardForActor(db: StudioDb, access: { locationId: string; app: string; userId: string }, areaId: string, requestId = randomUUID()) {
+export async function requestKnowledgeFeatureCardForActor(db: StudioDb, access: { locationId: string; app: string; userId: string }, areaId: string, requestId: string = randomUUID()) {
   const context = await buildKnowledgeFeatureCardContext(db, access.locationId, areaId);
   try {
     return await db.call<{ outcome: "queued" | "already_queued" | "already_attempted" | "route_unavailable"; jobId?: string; model?: string; provider?: string }>("studio_request_knowledge_feature_card", {
@@ -170,7 +170,7 @@ export async function cancelKnowledgeFeatureCards(locationId: string, subjectId:
 }
 
 /** Quick test now builds the area most touched by recent collected commits. */
-export async function quickTestKnowledgeFeatureCard(locationId: string, subjectId: string, watchId: string, requestId = randomUUID()) {
+export async function quickTestKnowledgeFeatureCard(locationId: string, subjectId: string, watchId: string, requestId: string = randomUUID()) {
   const area = await studioDb.one<{ id: string }>(Prisma.sql`
     WITH selected AS (SELECT target->>'repoPath' AS path FROM studio.studio_knowledge_watches WHERE location_id=${locationId} AND id=${watchId}::uuid AND subject_id=${subjectId}::uuid),
     code_watch AS (SELECT w.id FROM studio.studio_knowledge_watches w,selected s WHERE w.location_id=${locationId} AND w.subject_id=${subjectId}::uuid

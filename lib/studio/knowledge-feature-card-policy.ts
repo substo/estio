@@ -66,7 +66,7 @@ You are documenting one current product area from its committed repository. Work
 
 Return one structured feature card about current user-visible behaviour, not a diary of a coding session. Read the files before writing. Every factual unit must include at least one citation. A code citation is {type:"code",path,line,blob}; copy the blob from the supplied allowedFiles list and cite the most precise current line you inspected. Do not cite a path absent from allowedFiles. A conversation citation is {type:"conversation",recordId,timestamp,role}; use only supplied exchanges.
 
-Headline is one user-facing line. Summary says what the area does for the user. howItWorks is an ordered flow. Implementation names the key files, data models and jobs. decisions records intent or rejected alternatives only when a linked exchange supports it. ownerQuotes must be verbatim from role=user messages; never quote an assistant or a sub-agent task brief as the owner. History contains dated events and is the only section that should lead with dates. openItems contains only current gaps proven by code or an unresolved linked exchange. If no evidence supports an optional section, return an empty array. Never write “On <date>…” in current-state sections.
+Headline is one user-facing line. Summary says what the area does for the user. howItWorks is an ordered flow. Implementation names the key files, data models and jobs. decisions records intent or rejected alternatives only when a linked exchange supports it; the supplied linkedExchanges were chosen because they edited this area's files, so read each one and, when it states why something works the way it does, what was rejected or what the owner asked for, record it as a decision (cite the exchange's message) rather than leaving the section empty. ownerQuotes must be verbatim from role=user messages; never quote an assistant or a sub-agent task brief as the owner. History contains dated events and is the only section that should lead with dates. openItems contains only current gaps proven by code (TODOs, unfinished paths, missing states) or an unresolved linked exchange; look for them deliberately. A sub-agent task brief (role=user but starting with a brief or task framing) is not the owner: quote only short owner sentences, verbatim, copied exactly. If no evidence supports an optional section, return an empty array. Never write “On <date>…” in current-state sections.
 `;
 
 export function featureCardMarkdown(card: KnowledgeFeatureCard) {
@@ -78,4 +78,20 @@ export function featureCardMarkdown(card: KnowledgeFeatureCard) {
   if (card.history.length) lines.push("", "## History", ...card.history.map(item => `- ${item.date}: ${item.text}`));
   if (card.openItems.length) lines.push("", "## Open items", ...card.openItems.map(item => `- ${item.text}`));
   return lines.join("\n").slice(0, 12_500);
+}
+
+/** Deterministic link from a rolled-up tool summary ("Edited a/b.ts" or "Edited 3 files under a/b/") to an area's files. */
+export function toolSummaryTouchesPaths(text: string, paths: Iterable<string>) {
+  const list = [...paths];
+  for (const line of text.split("\n")) {
+    const raw = line.match(/^Requested file edit: (.+)$/)?.[1];
+    if (raw && list.includes(raw)) return true;
+    for (const part of line.split("; ")) {
+      const many = part.match(/^Edited \d+ files under (.+)\/$/);
+      if (many) { if (many[1].split("/").length >= 3 && list.some(path => path.startsWith(`${many[1]}/`))) return true; continue; }
+      const one = part.match(/^Edited ([^\s;]+)$/)?.[1];
+      if (one && list.includes(one)) return true;
+    }
+  }
+  return false;
 }
