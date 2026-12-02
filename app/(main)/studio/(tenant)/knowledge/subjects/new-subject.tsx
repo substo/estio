@@ -40,7 +40,7 @@ export function NewSubject({ locationId, businessName, canSetUp }: { locationId:
         ids.complete(key);
         setName("");
         setOpen(false);
-        router.push(subjectHref(result.data.topicId) + (withAgent ? "/setup" : ""));
+        router.push(subjectHref(result.data.topicId) + (withAgent ? "?chat=setup" : ""));
       }
     } catch {
       setError("The subject could not be confirmed. Retry to check the same request.");

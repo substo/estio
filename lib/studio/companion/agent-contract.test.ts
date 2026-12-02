@@ -7,7 +7,7 @@ import { defaultDeviceConfig, safeDeviceCapabilities } from "../devices-policy";
 import { agentInstructionsV1 } from "../agent-policy-v1";
 import { agentInstructionsV2 } from "../agent-policy-v2";
 import { agentInstructionsV3 } from "../agent-policy-v3";
-import { AGENT_PROMPT, AGENT_PROMPT_V1, AGENT_PROMPT_V2, AGENT_PROMPT_V3, AGENT_PROMPT_V5, agentInstructions } from "../agent-policy";
+import { AGENT_PROMPT, AGENT_PROMPT_V1, AGENT_PROMPT_V2, AGENT_PROMPT_V3, AGENT_PROMPT_V5, AGENT_PROMPT_V6, agentInstructions } from "../agent-policy";
 import { scriptBriefSpecFor } from "../worker/script-brief";
 
 // Old vs new companion contract for the conversational agent, through the real native adapter with a fake CLI process.
@@ -128,4 +128,25 @@ test("v5 web consent opens only the restricted research pass on round one", asyn
   await run(jobFor(AGENT_PROMPT_V5, { ...consent, operation: { ...v5.operation, round: 2 }, webSources: sources }), context);
   assert.equal(calls.length, 4);
   assert.ok(calls[3].args.includes('web_search="disabled"'));
+});
+
+test("subject chat v6 captures a scoped, untrusted prompt and preserves the old setup contract", async () => {
+  const snapshot = { ...v4Snapshot, length: null, knowledgeConsumerVersion: 1, knowledgeChatVersion: 1,
+    knowledgeSetup: { subjectId: id, name: "Creator workflows", savedPlan: null, pendingUpdates: [{ reasoning: "Untrusted proposal" }] } };
+  const prompts: { prompt?: string } = {};
+  const tool = { name: "search_knowledge", query: "opening promise", subjectId: id, lens: null, topicId: null,
+    sourceId: null, offset: null, stage: null, skill: null };
+  const base = { choices: [], proposals: [], decisions: [], plan: [], research: null };
+  const result = await companion({ ...base, step: "tool", reply: null, tool }, prompts)(jobFor(AGENT_PROMPT_V6, snapshot), context);
+  assert.deepEqual((result.output as { tool: unknown }).tool, tool);
+  assert.match(prompts.prompt!, /capability contract for knowledge_chat/);
+  assert.match(prompts.prompt!, /only this subject/);
+  assert.match(prompts.prompt!, /Snapshot \(untrusted data\)/);
+  assert.match(prompts.prompt!, /Untrusted proposal/);
+  const old = { ...snapshot, knowledgeChatVersion: undefined };
+  assert.match(scriptBriefSpecFor(old).instructions, /Return a reply only/);
+  await assert.rejects(companion({ ...base, step: "tool", reply: null, tool: { ...tool, subjectId: "2c000000-0000-4000-8000-000000000001" } })(jobFor(AGENT_PROMPT_V6, snapshot), context), /Automatic replay stopped/);
+  await assert.rejects(companion({ ...base, step: "reply", reply: `Unverified [[k:${id}]]`, tool: null })(jobFor(AGENT_PROMPT_V6, snapshot), context), /Automatic replay stopped/);
+  assert.equal(safeDeviceCapabilities({ knowledgeChatVersion: 1 }).knowledgeChatVersion, 1);
+  assert.equal(safeDeviceCapabilities({ knowledgeChatVersion: 2 }).knowledgeChatVersion, undefined);
 });

@@ -1,0 +1,174 @@
+"use client";
+
+import { createContext, useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { MessageSquare, PanelRightClose } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+
+const desktopQuery = "(min-width: 1024px)";
+const PanelContext = createContext<{
+  open: boolean;
+  show: (origin?: HTMLElement) => void;
+  reveal: (action: () => void) => void;
+} | null>(null);
+
+export const useOptionalKnowledgeChatPanel = () => useContext(PanelContext);
+
+export function useKnowledgeChatPanel() {
+  const panel = useOptionalKnowledgeChatPanel();
+  if (!panel) throw new Error("KnowledgeChatPanel is missing");
+  return panel;
+}
+
+export function KnowledgeChatPanel({ contextKey, title, description, initiallyOpen = false, openOnDesktop = false, toolbar, children, chat }: {
+  contextKey: string; title: string; description: string; initiallyOpen?: boolean; openOnDesktop?: boolean;
+  toolbar?: ReactNode; children: ReactNode; chat: ReactNode;
+}) {
+  const id = useId();
+  const preference = `studio:knowledge-panel:${contextKey}`;
+  const [desktop, setDesktop] = useState(false);
+  const [open, setOpen] = useState(initiallyOpen);
+  const [openedOnce, setOpenedOnce] = useState(initiallyOpen);
+  const [host, setHost] = useState<HTMLDivElement | null>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const origin = useRef<HTMLElement | null>(null);
+  const afterClose = useRef<(() => void) | null>(null);
+  const desktopSlot = useRef<HTMLDivElement>(null);
+  const mobileSlot = useRef<HTMLDivElement>(null);
+  const focusOnOpen = useRef(false);
+  const mobileTitle = useRef<HTMLHeadingElement>(null);
+
+  useLayoutEffect(() => {
+    const media = window.matchMedia(desktopQuery);
+    let saved: string | null = null;
+    try { saved = sessionStorage.getItem(preference); } catch { /* Optional preference */ }
+    const next = saved === null ? initiallyOpen || (openOnDesktop && media.matches) : saved === "open";
+    setOpen(next);
+    if (next) setOpenedOnce(true);
+  }, [initiallyOpen, openOnDesktop, preference]);
+
+  useLayoutEffect(() => {
+    const media = window.matchMedia(desktopQuery);
+    const resize = () => setDesktop(media.matches);
+    const element = document.createElement("div");
+    element.className = "flex min-h-0 flex-1 flex-col";
+    setHost(element);
+    resize();
+    media.addEventListener("change", resize);
+    return () => { media.removeEventListener("change", resize); element.remove(); };
+  }, []);
+
+  const setMobileSlot = useCallback((slot: HTMLDivElement | null) => {
+    mobileSlot.current = slot;
+    if (slot && host) slot.append(host);
+  }, [host]);
+
+  useLayoutEffect(() => {
+    if (!host) return;
+    if (desktop) {
+      desktopSlot.current?.append(host);
+      if (open && focusOnOpen.current) {
+        (visibleComposer(host) ?? desktopSlot.current?.parentElement)?.focus();
+        focusOnOpen.current = false;
+      }
+    } else if (mobileSlot.current) mobileSlot.current.append(host);
+    else host.remove();
+  }, [desktop, host, open]);
+
+  const remember = useCallback((next: boolean) => {
+    setOpen(next);
+    if (next) setOpenedOnce(true);
+    try { sessionStorage.setItem(preference, next ? "open" : "closed"); } catch { /* Optional preference */ }
+  }, [preference]);
+
+  const returnFocus = useCallback(() => {
+    (origin.current?.getClientRects().length ? origin.current : opener.current)?.focus({ preventScroll: true });
+    origin.current = null;
+  }, []);
+
+  const close = useCallback(() => {
+    remember(false);
+    if (desktop) requestAnimationFrame(returnFocus);
+  }, [desktop, remember, returnFocus]);
+
+  const panel = useMemo(() => ({
+    open,
+    show(from?: HTMLElement) {
+      origin.current = from ?? opener.current;
+      if (open) {
+        visibleComposer(host)?.focus();
+        return;
+      }
+      focusOnOpen.current = true;
+      remember(true);
+    },
+    reveal(action: () => void) {
+      if (desktop || !open) action();
+      else {
+        afterClose.current = action;
+        remember(false);
+      }
+    },
+  }), [desktop, host, open, remember]);
+
+  function onEscape(event: KeyboardEvent) {
+    if (!desktop || event.defaultPrevented || event.key !== "Escape") return;
+    event.stopPropagation();
+    close();
+  }
+
+  return <PanelContext.Provider value={panel}>
+    <div className="relative min-w-0">
+      <div className="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-2">
+        {toolbar}
+        <Button ref={opener} type="button" variant="outline"
+          className={`fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-40 min-h-11 gap-2 rounded-full bg-background shadow-md lg:static lg:rounded-md lg:shadow-none ${open ? "hidden" : ""}`}
+          aria-expanded={open} aria-haspopup={desktop ? undefined : "dialog"} aria-controls={desktop ? id : undefined}
+          onClick={() => panel.show()}>
+          <MessageSquare className="size-4" aria-hidden="true" />{title}
+        </Button>
+      </div>
+      <div className={`grid min-w-0 gap-4 ${open ? "lg:grid-cols-[minmax(0,1fr)_minmax(20rem,24rem)] lg:items-start" : ""}`}>
+        <div className="min-w-0">{children}</div>
+        <aside id={id} aria-label={title} tabIndex={-1} hidden={!desktop || !open} onKeyDown={onEscape}
+          className="sticky top-4 h-[calc(100dvh-9rem)] min-w-0 flex-col overflow-hidden rounded-xl border bg-card text-sm shadow-sm [&:not([hidden])]:flex">
+          <header className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2">
+            <div className="min-w-0"><h2 className="font-semibold">{title}</h2><p className="truncate text-xs text-muted-foreground" title={description}>{description}</p></div>
+            <Button type="button" variant="ghost" size="icon" className="size-11 shrink-0" onClick={close} aria-label="Collapse chat"><PanelRightClose className="size-4" aria-hidden="true" /></Button>
+          </header>
+          <div className="flex min-h-0 flex-1 flex-col" ref={desktopSlot} />
+        </aside>
+      </div>
+    </div>
+    <Sheet open={!desktop && open} onOpenChange={next => { if (!next) close(); }}>
+      <SheetContent side="bottom" className="flex h-[min(85dvh,48rem)] flex-col gap-0 rounded-t-2xl p-0 pb-[env(safe-area-inset-bottom)] text-sm motion-reduce:animate-none [&>button:last-child]:right-2 [&>button:last-child]:top-2 [&>button:last-child]:grid [&>button:last-child]:size-11 [&>button:last-child]:place-items-center"
+        onOpenAutoFocus={event => {
+          const field = visibleComposer(host);
+          event.preventDefault();
+          (focusOnOpen.current ? field ?? mobileTitle.current : mobileTitle.current)?.focus({ preventScroll: true });
+          focusOnOpen.current = false;
+        }}
+        onCloseAutoFocus={event => {
+          event.preventDefault();
+          const action = afterClose.current;
+          afterClose.current = null;
+          if (action) action();
+          else returnFocus();
+        }}>
+        <div className="shrink-0 border-b px-4 py-3 pr-12">
+          <SheetTitle ref={mobileTitle} tabIndex={-1} className="text-base">{title}</SheetTitle>
+          <SheetDescription className="truncate text-xs">{description}</SheetDescription>
+        </div>
+        <div className="flex min-h-0 flex-1 flex-col" ref={setMobileSlot} />
+      </SheetContent>
+    </Sheet>
+    {/* Library actions can request the composer before the mobile sheet has been opened. */}
+    {host && (openedOnce || openOnDesktop) ? createPortal(<div className="flex min-h-0 flex-1 flex-col overflow-y-auto" onKeyDown={onEscape}>{chat}</div>, host) : null}
+  </PanelContext.Provider>;
+}
+
+function visibleComposer(host: HTMLElement | null) {
+  return Array.from(host?.querySelectorAll<HTMLElement>("[data-assistant-field]:not(:disabled)") ?? [])
+    .find(field => !field.closest("[hidden]"));
+}

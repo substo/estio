@@ -7,11 +7,12 @@ import { Button } from "@/components/ui/button";
 import { recordLinkId } from "@/lib/studio/record-link-policy";
 import { studioTextConsent } from "@/lib/studio/text-provider";
 import type { ExtractionInputs } from "@/lib/studio/knowledge-extraction";
+import { OPEN_TAB_EVENT } from "./source-tabs";
 import { useStudioCommand } from "./use-studio-command";
 
-export function SourceKnowledgeActions({ evidence, auto, outlinePending, allowExtract, setupFailed, rerun = false }: {
+export function SourceKnowledgeActions({ evidence, auto, outlinePending, allowExtract, setupFailed, rerun = false, openKnowledge = false }: {
   evidence: ExtractionInputs | null; auto: { status: string; error: string | null } | null;
-  outlinePending: boolean; allowExtract: boolean; setupFailed: boolean; rerun?: boolean;
+  outlinePending: boolean; allowExtract: boolean; setupFailed: boolean; rerun?: boolean; openKnowledge?: boolean;
 }) {
   const router = useRouter();
   const [choice, setChoice] = useState(0);
@@ -48,6 +49,7 @@ export function SourceKnowledgeActions({ evidence, auto, outlinePending, allowEx
       mode: input.mode, ...studioTextConsent("subscription", true) });
     if (result?.ok) {
       setWaitingForOutline(true);
+      if (openKnowledge) window.dispatchEvent(new CustomEvent(OPEN_TAB_EVENT, { detail: "knowledge" }));
       const url = new URL(window.location.href);
       const outlineId = result.data?.outlineId;
       if (url.searchParams.has("knowledgeReview") && typeof outlineId === "string" && recordLinkId(outlineId)) {

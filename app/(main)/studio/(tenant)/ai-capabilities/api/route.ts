@@ -23,6 +23,8 @@ export const GET = withStudioRoute(async (request, { params }) => {
   const devices = rows.map(d => {
     if (workflow === "studio_agent" && ![2, 3, 4].includes(Number(d.report?.studioAgentVersion)))
       return { ready: false, reason: "Update and restart the Studio companion for the creation assistant (length targets and long scripts)." };
+    if (workflow === "knowledge_chat" && (d.report?.knowledgeChatVersion !== 1 || d.report?.knowledgeDiscoveryVersion !== 1 || d.report?.knowledgeWebResearchVersion !== 1 || d.report?.studioAgentVersion !== 4))
+      return { ready: false, reason: "Update and restart Studio Companion to version 27 or newer for subject chat." };
     if (workflow === "staged_creation" && d.report?.stagedCreationVersion !== 1)
       return { ready: false, reason: "Update and restart the Studio companion for staged creation." };
     if (workflow === "video_template" && d.report?.videoTemplateVersion !== 1)
@@ -38,7 +40,7 @@ export const GET = withStudioRoute(async (request, { params }) => {
       configVersion: d.config_version, appliedVersion: d.applied_config_version, configStatus: d.config_status }); }
     catch { return { ready: false, reason: "Save Text work and a subscription provider in Connected computer → Setup." }; }
   });
-  const operation = workflow === "staged_creation" || workflow === "studio_agent" ? "script_brief"
+  const operation = workflow === "staged_creation" || workflow === "studio_agent" || workflow === "knowledge_chat" ? "script_brief"
     : workflow === "video_template" ? "video_template"
       : workflow === "selected_idea" || workflow === "source_assist" ? "source_assist"
         : workflow === "knowledge_outline" ? "knowledge_extract" : "idea_review";

@@ -1,5 +1,5 @@
 import { AGENT_SKILL_REGISTRY } from "./agent-skills";
-import { AGENT_PROMPT, AGENT_PROMPT_V5, agentToolsFor, type AgentItem, type AgentObservation, type AgentToolCall } from "./agent-policy";
+import { AGENT_PROMPT, AGENT_PROMPT_V6, isLayeredAgent, agentToolsFor, type AgentItem, type AgentObservation, type AgentToolCall } from "./agent-policy";
 
 /** Data the tools may read. The server binds every method to the caller's Location and the draft's linked sources. */
 export type AgentToolData = {
@@ -8,7 +8,7 @@ export type AgentToolData = {
   findings(sourceId: string | null, limit: number): Promise<Array<{ evidenceId: string; statement: string; quote: string; start: number | null; sourceId: string; title: string }>>;
   library(limit: number): Promise<Array<{ id: string; title: string; description: string }>>;
   layers?(query: string, subjectId: string | null, lens: string | null): Promise<LayeredKnowledge>;
-  topicBrief?(topicId: string): Promise<{ brief: string; stale: boolean } | null>;
+  topicBrief?(topicId: string): Promise<{ brief: string; stale: boolean; headline?: string; summary?: string } | null>;
   /** Approved, current Knowledge across every live saved source in the Location whose statement, quote or source title contains any pattern. */
   knowledge(patterns: string[], limit: number): Promise<Array<{ evidenceId: string; statement: string; quote: string; start: number | null; sourceId: string; title: string }>>;
 };
@@ -131,11 +131,15 @@ export async function runAgentToolOn(data: AgentToolData, call: AgentToolCall, v
       while (bytes({ items: [{ ...item, text }], untrusted: true }) > OBSERVATION_BYTES - 160) text = text.slice(0, -100);
       text = text.replace(/\[t:[0-9a-f-]*$/i, "");
       const next = offset + text.length;
-      return fit({ items: [{ ...item, text }], untrusted: true,
+      const layers = version === AGENT_PROMPT_V6 && !offset ? [
+        { id: `headline:${call.topicId}`, label: "L4 headline", text: row.headline ?? "", cite: false },
+        { id: `summary:${call.topicId}`, label: "L3 summary", text: row.summary ?? "", cite: false },
+      ].filter(layer => layer.text) : [];
+      return fit({ items: [{ ...item, text }, ...layers], untrusted: true,
         ...(next < row.brief.length ? { note: `More text follows. Call read_topic_brief with offset ${next}.` } : {}) });
     }
     case "search_knowledge": {
-      if (version === AGENT_PROMPT_V5) {
+      if (isLayeredAgent(version)) {
         if (!call.query?.trim() || !data.layers) return fail("Give a short phrase to search saved Knowledge.");
         const { layers, takeaways } = await data.layers(call.query, call.subjectId ?? null, call.lens ?? null);
         const summaries: AgentItem[] = layers.map(row => ({ id: `topic:${row.id}`, label: `${row.name} · L4 and L3${row.stale ? " · stale" : ""}`,

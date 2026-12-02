@@ -62,7 +62,10 @@ export function SubjectControl({ locationId, topicId, business }: { locationId: 
   </div>;
 }
 
-export function BriefEditor({ locationId, topicId, brief }: { locationId: string; topicId: string; brief: TopicLayers | null }) {
+export function BriefEditor({ locationId, topicId, brief, proposal }: {
+  locationId: string; topicId: string; brief: TopicLayers | null;
+  proposal?: { field: "headline" | "summary" | "brief"; text: string };
+}) {
   const router = useRouter();
   const ids = useKnowledgeRequestIds();
   const [open, setOpen] = useState(false);
@@ -101,7 +104,7 @@ export function BriefEditor({ locationId, topicId, brief }: { locationId: string
   }
 
   return <Dialog open={open} onOpenChange={next => { if (!pending) { setOpen(next); setError(""); } }}>
-    <DialogTrigger asChild><Button variant="outline" className="min-h-11">Edit brief</Button></DialogTrigger>
+    <DialogTrigger asChild><Button variant="outline" className="min-h-11">{proposal ? "Review rewrite" : "Edit brief"}</Button></DialogTrigger>
     <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-lg">
       <DialogHeader>
         <DialogTitle>Edit brief</DialogTitle>
@@ -109,17 +112,17 @@ export function BriefEditor({ locationId, topicId, brief }: { locationId: string
       </DialogHeader>
       {open ? <form onSubmit={submit} className="space-y-4">
         <label className="grid gap-1.5 text-sm font-medium">
-          Headline <Input name="headline" defaultValue={brief?.headline} maxLength={120} required disabled={pending} />
+          Headline <Input name="headline" defaultValue={proposal?.field === "headline" ? proposal.text : brief?.headline} maxLength={120} required disabled={pending} />
         </label>
         <label className="grid gap-1.5 text-sm font-medium">
-          Summary <Input name="summary" defaultValue={brief?.summary} maxLength={600} required disabled={pending} />
+          Summary <Input name="summary" defaultValue={proposal?.field === "summary" ? proposal.text : brief?.summary} maxLength={600} required disabled={pending} />
         </label>
         <label className="grid gap-1.5 text-sm font-medium">
-          Brief (Markdown) <Textarea name="brief" defaultValue={brief?.brief} maxLength={12500} rows={8} required disabled={pending} />
+          Brief (Markdown) <Textarea name="brief" defaultValue={proposal?.field === "brief" ? proposal.text : brief?.brief} maxLength={12500} rows={8} required disabled={pending} />
         </label>
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         <DialogFooter>
-          {brief?.pinned ? <Button type="button" className="min-h-11" variant="outline" disabled={pending} onClick={() => void save(null)}>Unpin brief</Button> : null}
+          {brief?.pinned && !proposal ? <Button type="button" className="min-h-11" variant="outline" disabled={pending} onClick={() => void save(null)}>Unpin brief</Button> : null}
           <Button type="submit" className="min-h-11" disabled={pending}>{pending ? "Saving…" : "Save and pin"}</Button>
         </DialogFooter>
       </form> : null}

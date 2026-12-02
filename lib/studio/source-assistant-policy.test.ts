@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendSourceNote, draftIdeaFromReactions, relatedSearchPhrase, SOURCE_NOTES_LIMIT } from "./source-assistant-policy";
+import { appendSourceNote, draftIdeaFromReactions, relatedSearchPhrase, resolveSourceChatEvidence, SOURCE_NOTES_LIMIT } from "./source-assistant-policy";
 import { summarizeComputerReadiness } from "./computer-readiness-policy";
 
 test("appends a dated note and keeps existing notes verbatim", () => {
@@ -101,4 +101,13 @@ test("an online and signed-in Mac cannot show ready while its disk gate blocks p
   const summary = summarizeComputerReadiness([{ name: "Mac", ...mac }]);
   assert.equal(summary.tone, "attention");
   assert.match(summary.detail, /Low disk space/);
+});
+
+test("a chat citation opens the matching explanation span and retains exact fallback evidence", () => {
+  const evidence = { sourceId: "record", unitIndex: 5, quote: "a promise", type: "speech" as const, start: 17, end: 22, stale: false };
+  const span = { index: 4, quote: "The opener makes\na promise for the viewer.", type: "speech" as const, start: 12, end: 26, startChar: null };
+  assert.equal(resolveSourceChatEvidence(evidence, [span]), span);
+  assert.deepEqual(resolveSourceChatEvidence({ ...evidence, start: 41, end: 45 }, [span]),
+    { index: 5, quote: "a promise", type: "speech", start: 41, end: 45, startChar: null });
+  assert.equal(resolveSourceChatEvidence({ ...evidence, stale: true }, [span]).start, null);
 });

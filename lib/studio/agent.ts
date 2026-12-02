@@ -10,7 +10,7 @@ import { resolveStudioTextCommand } from "./text-route";
 import { studioDb } from "./studio-db";
 import { applyStagePatch, expose, hasCreationState, loadRecord, loadSource, requireCreationWriter, save, saveInitialCreationState, type StoredRecord } from "./creation";
 import { stageDraft, stageTextLimit, type CreationStage, type CreationState } from "./creation-policy";
-import { AGENT_MAX_ROUNDS, AGENT_MESSAGE_LIMIT, AGENT_PROMPT_V5, isAgentSnapshot, readAgentResult, type AgentApplyCommand, type AgentFinal, type AgentSelection, type AgentResearch, type AgentItem, type AgentObservation, type AgentProposal, type AgentSnapshot, type AgentToolCall, type readAgentSendCommand } from "./agent-policy";
+import { AGENT_MAX_ROUNDS, AGENT_MESSAGE_LIMIT, isLayeredAgent, subjectReplyEvidenceIds, isAgentSnapshot, readAgentResult, type AgentApplyCommand, type AgentFinal, type AgentSelection, type AgentResearch, type AgentItem, type AgentObservation, type AgentProposal, type AgentSnapshot, type AgentToolCall, type readAgentSendCommand } from "./agent-policy";
 import { runAgentTool } from "./agent-tools";
 import { SPEAKING_WPM, formatClock, lengthFit, parseDurationRequest, scriptStats, aimWords, type LengthFit } from "./script-length";
 import { agentRoundRequestId } from "./agent-request";
@@ -38,6 +38,7 @@ export type AgentTurnView = {
   selection: AgentSelection | null;
   result: (Omit<AgentFinal, "proposals"> & { proposals: Array<AgentProposal & { length?: { spokenWords: number; cueWords: number; estimatedSeconds: number; targetSeconds: number | null; fit: LengthFit | null }; evidence: Array<{ id: string; label: string; quote: string; sourceId: string | null; at: number | null }> }> }) | null;
   webSources?: WebResearchSource[];
+  knowledgeCitations?: Array<{ id: string; takeawayId: string; label: string }>;
   inputs: { reads: Array<{ tool: string; items: string[] }>; checks: string[]; context: string[] };
 };
 
@@ -139,6 +140,10 @@ async function views(access: StudioAccess, turns: TurnRow[], pending: Map<string
       target: turn.target_seconds, selection: turn.selection ?? null,
       waiting: turn.status === "running" ? pending.get(turn.id)?.waiting ?? "queued" : null,
       route: run ? `${run.execution_provider === "subscription" ? "Your Mac subscription" : "Location OpenAI key (paid)"} · ${run.model.replace(/^mac_/, "")}${run.why ? ` · ${run.why}` : ""}` : null,
+      knowledgeCitations: turn.result ? subjectReplyEvidenceIds(turn.result.reply).flatMap(id => {
+        const item = items.get(id);
+        return item?.cite && item.takeaway ? [{ id, takeawayId: item.takeaway.id, label: item.label }] : [];
+      }) : undefined,
       webSources: turn.rounds.flatMap(round => model.get(round.reviewId)?.web_sources ?? []),
       result: turn.result && { ...turn.result, plan: turn.result.plan ?? [], proposals: turn.result.proposals.map(p => ({ ...p, ...(p.stage === "Script" && !p.replaces ? { length: measure(p.text, turn.target_seconds) } : {}),
         evidence: p.evidenceIds.flatMap(id => { const item = items.get(id); return item ? [{ id, label: item.label, quote: item.text, sourceId: item.sourceId ?? null, at: item.at ?? null }] : []; }) })) },
@@ -343,9 +348,9 @@ async function advanceStep(locationId: string, turnId: string): Promise<AgentTur
     const state = expose(record).state;
     const repeat = turn.rounds.some(r => r.tool && JSON.stringify(r.tool) === JSON.stringify(step.tool));
     observation = repeat ? { items: [], error: "Already read in this message.", untrusted: true }
-      : turn.evidence_choice != null && (["search_source", "read_source", "list_findings", "search_library"].includes(step.tool.name) || (review.prompt_version !== AGENT_PROMPT_V5 && step.tool.name === "search_knowledge"))
+      : turn.evidence_choice != null && (["search_source", "read_source", "list_findings", "search_library"].includes(step.tool.name) || (!isLayeredAgent(review.prompt_version) && step.tool.name === "search_knowledge"))
         ? { items: [], error: "The owner restricted source evidence for this message. Use the passages already supplied, if any.", untrusted: true }
-      : await runAgentTool(access, turn.record_id, step.tool, stage => stageDraft(state, stage as CreationStage).text, review.prompt_version).catch(() => ({ items: [], error: "That read failed. Continue without it.", untrusted: true as const }));
+      : await runAgentTool(access, turn.record_id, step.tool, stage => stageDraft(state, stage as CreationStage).text, review.prompt_version, review.snapshot.knowledgeSetup ? turn.record_id : undefined).catch(() => ({ items: [], error: "That read failed. Continue without it.", untrusted: true as const }));
   }
   const recorded = await studioDb.call<TurnRow>("studio_agent_record_step", { p_location: access.locationId, p_app: access.app, p_actor: access.userId,
     p_turn: turn.id, p_round: round, p_review: review.id, p_observation: observation });

@@ -32,3 +32,24 @@ export function relatedSearchPhrase(reactions: readonly string[], sourceTitle: s
   const base = (latest ?? "").replace(/\s+/g, " ").trim();
   return (base.length >= 8 ? base : sourceTitle).slice(0, 160);
 }
+
+
+export type SourceChatEvidence = {
+  sourceId: string; unitIndex: number; quote: string; type: import("./knowledge-outline").EvidenceUnit["evidenceType"];
+  start: number | null; end: number | null; stale: boolean;
+};
+
+export function resolveSourceChatEvidence(evidence: SourceChatEvidence, citations: import("./knowledge-outline").OutlineCitation[]) {
+  const clean = (text: string) => text.replace(/\s+/gu, " ").trim();
+  const quote = clean(evidence.quote);
+  // A timed observation can land inside a multi-unit explanation cited by the extraction.
+  const clip = !evidence.stale && quote ? citations.find(citation =>
+    citation.type === evidence.type && clean(citation.quote).includes(quote) &&
+    (evidence.start !== null && citation.start !== null && citation.end !== null
+      ? citation.start <= evidence.start && evidence.start < citation.end
+      : citation.index === evidence.unitIndex)) : undefined;
+  return clip ?? {
+    quote: evidence.quote, index: evidence.unitIndex, type: evidence.type, startChar: null,
+    start: evidence.stale ? null : evidence.start, end: evidence.stale ? null : evidence.end,
+  };
+}

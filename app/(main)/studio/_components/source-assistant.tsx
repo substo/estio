@@ -1,16 +1,16 @@
 "use client";
-import { useActionState, useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Lightbulb, Loader2, MessageSquare, Mic, MicOff, NotebookPen, Search, Send, Sparkles } from "lucide-react";
+import { Lightbulb, Loader2, Mic, MicOff, NotebookPen, Search, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { useKnowledgeChatPanel } from "./knowledge-chat-panel";
 import { saveSourceNoteAction } from "../(tenant)/library/note-actions";
-import { draftIdeaFromReactions, relatedSearchPhrase, REACTION_LIMIT } from "@/lib/studio/source-assistant-policy";
+import { draftIdeaFromReactions, relatedSearchPhrase, REACTION_LIMIT, type SourceChatEvidence } from "@/lib/studio/source-assistant-policy";
 import type { SourceAssistRun } from "@/lib/studio/source-assist";
 import { studioTextConsent } from "@/lib/studio/text-provider";
 import { StudioTextProviderChoice } from "./text-provider-choice";
 import { useStudioTenantHeaders } from "./studio-tenant-context";
-import { DISCUSS_KNOWLEDGE_EVENT, DRAFT_FROM_FINDINGS_EVENT, useSourceWorkspace } from "./source-workspace";
+import { DISCUSS_KNOWLEDGE_EVENT, DRAFT_FROM_FINDINGS_EVENT, OPEN_SOURCE_EVIDENCE_EVENT, useSourceWorkspace } from "./source-workspace";
 import { OPEN_TAB_EVENT } from "./source-tabs";
 import type { ProposalFocus } from "@/lib/studio/citation-navigation";
 import { AgentChat, type AgentResume, type AgentSource } from "./agent-chat";
@@ -30,21 +30,25 @@ const INTENTS: Array<{ value: Mode; label: string; hint: string }> = [
 ];
 const clock = (seconds: number) => new Date(seconds * 1000).toISOString().slice(seconds >= 3600 ? 11 : 14, 19);
 
-export function SourceAssistant({ locationId, sourceId, sourceTitle, version, canRelated, archived, hasEvidence, canTemplate, canCreate, agent }: { agent?: { source: AgentSource; turns: AgentTurnView[]; focusProposal?: ProposalFocus | null; newDraftHref: string; resume: AgentResume | null; scope: string; sessionKey: string }; canTemplate: boolean; canCreate?: boolean; locationId: string; sourceId: string; sourceTitle: string; version: number; canRelated: boolean; archived: boolean; hasEvidence: boolean }) {
+export function SourceAssistant({ locationId, sourceId, sourceTitle, version, canRelated, archived, hasEvidence, canTemplate, canCreate, agent, initialRuns, knowledgeActions }: { initialRuns: SourceAssistRun[]; knowledgeActions?: React.ReactNode; agent?: { source: AgentSource; turns: AgentTurnView[]; focusProposal?: ProposalFocus | null; newDraftHref: string; resume: AgentResume | null; scope: string; sessionKey: string }; canTemplate: boolean; canCreate?: boolean; locationId: string; sourceId: string; sourceTitle: string; version: number; canRelated: boolean; archived: boolean; hasEvidence: boolean }) {
   const router = useRouter();
   const tenant = useStudioTenantHeaders()["X-Studio-Tenant"];
-  const [open, setOpen] = useState(false);
-  const draftOrigin = useRef<HTMLElement | null>(null);
-  const [log, setLog] = useState<Entry[]>([]);
+  const { open, show, reveal } = useKnowledgeChatPanel();
+  const [log, setLog] = useState<Entry[]>(() => initialRuns.flatMap((run, index) => {
+    const intent = run.intent as Intent;
+    return [
+      { id: index * 2 + 1, role: "you", text: run.message || "Draft an idea from the selected takeaways." },
+      { id: index * 2 + 2, role: "ai", text: "", ai: { reviewId: run.id, run, error: null, waited: false, intent } },
+    ];
+  }));
   const [text, setText] = useState("");
   const [saving, setSaving] = useState(false);
   const { setNoteProposal, setIdeaProposal, findingSelection, setFindingSelection, provider, setProvider, creating, setCreating } = useSourceWorkspace();
   const showIn = (tab: string, line: string) => {
-    setOpen(false);
-    window.setTimeout(() => {
+    reveal(() => {
       window.dispatchEvent(new CustomEvent(OPEN_TAB_EVENT, { detail: tab }));
       if (tab === "script") requestAnimationFrame(() => document.querySelector<HTMLInputElement>("[data-idea-draft-title]")?.focus());
-    }, 50);
+    });
     push({ role: "assistant", text: line });
   };
   const [listening, setListening] = useState(false);
@@ -52,16 +56,14 @@ export function SourceAssistant({ locationId, sourceId, sourceTitle, version, ca
   const [canDictate, setCanDictate] = useState(false);
   const fieldId = useId();
   const [mode, setMode] = useState<Mode>("discuss");
+  const inCreation = creating && Boolean(agent);
+  const [hasOpenedCreation, setHasOpenedCreation] = useState(inCreation);
+  useEffect(() => { if (inCreation) setHasOpenedCreation(true); }, [inCreation]);
   useEffect(() => {
     function openComposer(mode: Intent, origin: unknown) {
       setCreating(false);
       setMode(mode);
-      if (window.matchMedia("(min-width: 1024px)").matches) {
-        requestAnimationFrame(() => document.getElementById(`${fieldId}-side`)?.focus());
-      } else {
-        draftOrigin.current = origin instanceof HTMLElement ? origin : null;
-        setOpen(true);
-      }
+      requestAnimationFrame(() => show(origin instanceof HTMLElement ? origin : undefined));
     }
     const openDraft = (event: Event) => openComposer("propose_idea", (event as CustomEvent<unknown>).detail);
     const discuss = (event: Event) => {
@@ -79,20 +81,34 @@ Source quote: “${quote}”` : ""}`;
       window.removeEventListener(DRAFT_FROM_FINDINGS_EVENT, openDraft);
       window.removeEventListener(DISCUSS_KNOWLEDGE_EVENT, discuss);
     };
-  }, [fieldId, setCreating]);
+  }, [setCreating, show]);
 
   const taskMode = mode === "template";
   const selectedIdea = mode === "propose_idea" && findingSelection;
   const intent: Intent = taskMode ? "discuss" : mode;
   const [asking, setAsking] = useState(false);
   const recognition = useRef<Recognition | null>(null);
-  const opener = useRef<HTMLButtonElement>(null);
-  const sheetRef = useRef<HTMLDivElement>(null);
-  const counter = useRef(0);
+  const counter = useRef(initialRuns.length * 2);
+  const logRef = useRef<HTMLDivElement>(null);
   const requestKey = useRef<string | null>(null);
-  const alive = useRef(true);
+  const lifetime = useRef<AbortController | null>(null);
   useEffect(() => { setCanDictate(typeof window !== "undefined" && Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition)); }, []);
-  useEffect(() => { alive.current = true; return () => { alive.current = false; recognition.current?.stop(); }; }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
+    initialRuns.forEach((run, index) => {
+      if (run.status === "running" || run.status === "queued") void poll(index * 2 + 2, run.id, controller.signal);
+    });
+    return () => { controller.abort(); recognition.current?.stop(); };
+    // A context key remounts this conversation when the account or source changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const lastEntryId = log.at(-1)?.id;
+  useEffect(() => {
+    if (!open || creating) return;
+    const node = logRef.current;
+    if (node) node.scrollTop = node.scrollHeight;
+  }, [open, creating, lastEntryId]);
   const push = useCallback((entry: Omit<Entry, "id">) => { const id = ++counter.current; setLog(previous => [...previous, { ...entry, id }]); return id; }, []);
   const patchAi = (id: number, patch: Partial<AiState>) => setLog(previous => previous.map(item => item.id === id && item.ai ? { ...item, ai: { ...item.ai, ...patch } } : item));
   const reactions = log.filter(entry => entry.role === "you").map(entry => entry.text);
@@ -122,21 +138,21 @@ Source quote: “${quote}”` : ""}`;
   function draftIdea() { const spoken = text.trim() ? [...reactions, text.trim()] : reactions; if (!spoken.length) { push({ role: "assistant", text: "Tell me your reaction first, or use Propose idea to ask the assistant.", tone: "error" }); return; } takeText(); setIdeaProposal(draftIdeaFromReactions(sourceTitle, spoken)); showIn("script", "Drafted an idea from your words. Review it in the Script tab before it is created."); }
   function findRelated(phrase?: string) {
     const query = phrase || relatedSearchPhrase(text.trim() ? [...reactions, text.trim()] : reactions, sourceTitle);
-    takeText(); setOpen(false);
-    window.setTimeout(() => {
-      document.getElementById("related")?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+    takeText();
+    reveal(() => {
       window.dispatchEvent(new CustomEvent(RELATED_SEARCH_EVENT, { detail: { phrase: query } }));
-    }, 50);
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus());
+    });
     push({ role: "assistant", text: `Searching related videos for “${query}”. Your Mac ranks them; results appear under Related videos.` });
   }
 
-  async function poll(entryId: number, reviewId: string) {
+  async function poll(entryId: number, reviewId: string, signal: AbortSignal) {
     const started = Date.now();
-    while (alive.current) {
+    while (!signal.aborted) {
       await new Promise(resolve => setTimeout(resolve, 2000));
-      if (!alive.current) return;
+      if (signal.aborted) return;
       try {
-        const response = await fetch(`/studio/assistant/api?reviewId=${encodeURIComponent(reviewId)}`, { headers: { "X-Studio-Tenant": tenant }, cache: "no-store" });
+        const response = await fetch(`/studio/assistant/api?reviewId=${encodeURIComponent(reviewId)}`, { headers: { "X-Studio-Tenant": tenant }, cache: "no-store", signal });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "Could not read the answer.");
         const run = data.run as SourceAssistRun;
@@ -144,7 +160,7 @@ Source quote: “${quote}”` : ""}`;
         if (run.status === "done" || run.status === "failed") return;
         if (Date.now() - started > 20_000) patchAi(entryId, { waited: true });
         if (Date.now() - started > 3 * 60_000) { patchAi(entryId, { error: "Your Mac did not answer yet. It keeps the request; check Connected computer, then ask again if needed." }); return; }
-      } catch (error) { patchAi(entryId, { error: error instanceof Error ? error.message : "Could not read the answer." }); return; }
+      } catch (error) { if (!signal.aborted) patchAi(entryId, { error: error instanceof Error ? error.message : "Could not read the answer." }); return; }
     }
   }
   async function runTask() {
@@ -158,17 +174,19 @@ Source quote: “${quote}”` : ""}`;
       if (!response.ok) { if (response.status < 500) requestKey.current = null; push({ role: "assistant", text: data.error || "The task could not start.", tone: "error" }); return; }
       requestKey.current = null;
       push({ role: "assistant", text: "Script template extraction started. Review the beats when it finishes:", link: { href: `/studio/content/templates/from-video/${data.reviewId}`, label: "Open template review" } });
-      setOpen(false);
-      // Update the hash before refreshing to keep the selected tab.
-      window.setTimeout(() => { window.dispatchEvent(new CustomEvent(OPEN_TAB_EVENT, { detail: "script" })); window.setTimeout(() => router.refresh(), 100); }, 50);
+      reveal(() => {
+        window.dispatchEvent(new CustomEvent(OPEN_TAB_EVENT, { detail: "script" }));
+        router.refresh();
+      });
     } catch { push({ role: "assistant", text: "The outcome is unconfirmed. Press Run again to check this same request.", tone: "error" }); }
     finally { setAsking(false); }
   }
   async function ask() {
-    if (taskMode) { await runTask(); return; }
+    if (archived || asking) return;
+    if (taskMode && hasEvidence) { await runTask(); return; }
     const message = text.trim();
     const selection = intent === "propose_idea" ? findingSelection : null;
-    if ((!message && !selection) || asking) return;
+    if ((!message || !hasEvidence) && !selection) return;
     requestKey.current ??= crypto.randomUUID();
     setAsking(true);
     try {
@@ -180,18 +198,36 @@ Source quote: “${quote}”` : ""}`;
       if (selection) setFindingSelection(null);
       push({ role: "you", text: message || "Draft an idea from the selected takeaways." });
       const entryId = push({ role: "ai", text: "", ai: { reviewId: data.reviewId, run: null, error: null, waited: false, intent } });
-      void poll(entryId, data.reviewId);
+      if (lifetime.current) void poll(entryId, data.reviewId, lifetime.current.signal);
     } catch { push({ role: "assistant", text: "The outcome is unconfirmed. Press Ask again to check this same request.", tone: "error" }); }
     finally { setAsking(false); }
   }
 
-  function AiAnswer({ entry }: { entry: Entry }) {
+  function openCitation(evidence: SourceChatEvidence) {
+    reveal(() => {
+      window.dispatchEvent(new CustomEvent(OPEN_TAB_EVENT, { detail: "knowledge" }));
+      window.dispatchEvent(new CustomEvent(OPEN_SOURCE_EVIDENCE_EVENT, { detail: evidence }));
+    });
+  }
+
+  function renderAnswer(entry: Entry) {
     const ai = entry.ai!; const run = ai.run; const result = run?.result;
     if (ai.error || run?.status === "failed") return <div role="alert" className="mr-6 space-y-1 rounded-lg bg-muted p-3 text-destructive"><p>{ai.error || run?.error}</p><p className="text-xs text-muted-foreground">Nothing was saved or created. You can ask again.</p></div>;
     if (!result) return <p role="status" className="mr-6 flex items-center gap-2 rounded-lg bg-muted p-3 text-muted-foreground"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />{run?.status === "running" ? "Your Mac is working on it…" : ai.waited ? "Waiting for your Mac… It must be on with the Studio companion running." : "Queued."}</p>;
     return <div className="mr-6 space-y-3 rounded-lg bg-muted p-3">
       <p className="whitespace-pre-wrap break-words">{result.reply}</p>
-      {result.citations.length ? <ul className="space-y-1 border-l-2 pl-3 text-xs text-muted-foreground">{result.citations.map((c, i) => <li key={i}>“{c.quote}”{run!.citedAt[c.unitId] != null ? <span className="ml-1 tabular-nums">· {clock(run!.citedAt[c.unitId]!)}</span> : null}</li>)}</ul> : null}
+      {result.citations.length ? <ul className="space-y-2 border-l-2 pl-3 text-xs text-muted-foreground">{result.citations.map((c, i) => {
+        const unit = run!.citationUnits[c.unitId];
+        const time = unit?.startSeconds ?? null;
+        return <li key={i}>
+          <p>“{c.quote}”</p>
+          {unit && !archived ? <Button type="button" variant="link" className="h-auto min-h-11 whitespace-normal px-0 text-left"
+            onClick={() => openCitation({ sourceId, unitIndex: unit.unitIndex, type: unit.evidenceType, start: unit.startSeconds,
+              end: unit.endSeconds, quote: c.quote, stale: run!.stale })}>
+            {time === null || run!.stale ? "Open cited evidence" : `Play evidence at ${clock(time)}`}
+          </Button> : time !== null ? <span className="tabular-nums">{clock(time)}</span> : null}
+        </li>;
+      })}</ul> : null}
       {result.limitations.length ? <ul className="list-disc pl-5 text-xs text-muted-foreground">{result.limitations.map((item, i) => <li key={i}>{item}</li>)}</ul> : null}
       {result.note ? <Button type="button" variant="secondary" disabled={archived} onClick={() => { setNoteProposal(result.note!); showIn("notes", "Showing the proposed note change in My notes. Nothing is saved until you apply it."); }}><NotebookPen aria-hidden="true" className="mr-2 h-4 w-4" />Review change in My notes</Button> : null}
       {result.ideaTitle && result.ideaConcept ? <Button type="button" variant="secondary" disabled={archived} onClick={() => { setIdeaProposal({ title: result.ideaTitle!, summary: result.ideaConcept!, ai: true, draftReviewId: run?.selectedOutline ? run.id : undefined, limitations: run?.selectedOutline ? result.limitations : undefined,
@@ -207,44 +243,45 @@ Source quote: “${quote}”` : ""}`;
 
   function changeWorkspace(next: boolean) {
     setCreating(next);
-    if (next) setOpen(false);
-    requestAnimationFrame(() => {
-      if (next) document.getElementById("source-assistant")?.focus();
-      else if (opener.current?.offsetParent) opener.current.focus();
-      else document.querySelector<HTMLButtonElement>("[data-create-entry]")?.focus();
-    });
+    requestAnimationFrame(() => show());
     const url = new URL(window.location.href);
     if (next) url.searchParams.set("mode", "create");
     else url.searchParams.delete("mode");
     window.history.replaceState(null, "", url);
   }
 
-  const createToggle = canCreate && <div className="shrink-0 border-t p-3">
-      <Button type="button" variant={creating ? "outline" : "default"} className="min-h-11 w-full"
-        data-create-entry onClick={() => changeWorkspace(!creating)}>{creating ? "Back to source research" : "Create with Studio"}</Button>
-    </div>;
-  const researchBody = (variant: string) => <>
-    <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3" role="log" aria-live="polite" aria-label="Conversation">
-      {!creating && log.length === 0 ? <p className="text-muted-foreground">Pick what to work on, then tell me your reaction. Everything is answered from this source only, and nothing is saved until you choose.</p> : null}
+  const createToggle = canCreate && <Button type="button" variant={creating ? "outline" : "secondary"} className="min-h-11"
+    data-create-entry onClick={() => changeWorkspace(!creating)}>{creating ? "Back to source research" : "Create with Studio"}</Button>;
+  const researchBody = <>
+    <div ref={logRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3" role="log" aria-live="polite" aria-label="Conversation">
+      {!creating && log.length === 0 ? <p className="text-muted-foreground">Ask about this source, inspect the cited evidence, or use its takeaways in a draft.</p> : null}
       {log.map(entry => entry.role === "you"
         ? <div key={entry.id} className="ml-6 space-y-1 rounded-lg bg-primary/10 p-3"><p className="whitespace-pre-wrap break-words">{entry.text}</p>{entry.saved ? <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">Saved to My notes</p> : <button type="button" disabled={saving || archived} onClick={() => void saveNote(entry.text, entry.id)} className="inline-flex min-h-9 items-center text-xs font-medium text-primary hover:underline disabled:opacity-50">Save to My notes as written</button>}</div>
-        : entry.role === "ai" ? <AiAnswer key={entry.id} entry={entry} />
+        : entry.role === "ai" ? <div key={entry.id}>{renderAnswer(entry)}</div>
         : <p key={entry.id} role={entry.tone === "error" ? "alert" : undefined} className={`mr-6 whitespace-pre-wrap break-words rounded-lg bg-muted p-3 ${entry.tone === "error" ? "text-destructive" : ""}`}>{entry.text}{entry.link ? <> <a href={entry.link.href} className="font-medium text-primary underline">{entry.link.label}</a></> : null}</p>)}
+      {knowledgeActions}
     </div>
-    <div className={creating ? "hidden" : "space-y-2 border-t p-3"}>
+    <div className="shrink-0 space-y-2 border-t p-3">
       {archived ? <p className="text-xs text-muted-foreground">This source is archived, so notes and ideas are read-only.</p> : null}
       {selectedIdea ? <div className="flex flex-wrap items-center gap-2 rounded-md border px-2 text-sm">
         <span>{selectedIdea.selections.length} selected finding references</span>
         <Button type="button" variant="ghost" onClick={() => setFindingSelection(null)} disabled={asking}>Clear selection</Button>
       </div> : null}
-      <label htmlFor={`${fieldId}-${variant}`} className="sr-only">Your reaction</label>
-      <textarea id={`${fieldId}-${variant}`} data-assistant-field value={text} maxLength={REACTION_LIMIT} rows={2} disabled={archived} placeholder={selectedIdea ? "Optional: add your reaction or filming angle" : taskMode ? "Optional: nothing to type for this task." : "What stood out? What would you do differently?"} onChange={event => setText(event.target.value)}
-        onKeyDown={event => { if (event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.nativeEvent.isComposing || event.keyCode === 229) return; if (selectedIdea) return; event.preventDefault(); if (!event.repeat && text.trim()) { takeText(); push({ role: "assistant", text: "Added. Choose Ask, or Save as written." }); } }}
-        className="block w-full resize-none rounded-md border bg-background p-2 text-sm" />
-      <fieldset disabled={archived || (!hasEvidence && !selectedIdea)}>
-        <legend className="sr-only">Assistant mode</legend>
-        <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Assistant mode">{INTENTS.filter(item => item.value !== "template" || canTemplate).map(item => <label key={item.value} title={item.hint} className={`inline-flex min-h-9 cursor-pointer items-center rounded-full border px-3 text-xs font-medium transition-colors duration-150 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary ${mode === item.value ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-muted"}`}><input type="radio" className="sr-only" name={`mode-${variant}`} checked={mode === item.value} onChange={() => setMode(item.value)} />{item.label}</label>)}</div>
-      </fieldset>
+      <label htmlFor={`${fieldId}-source`} className="sr-only">Message about this source</label>
+      <textarea id={`${fieldId}-source`} data-assistant-field value={text} maxLength={REACTION_LIMIT} rows={2} disabled={archived} placeholder={selectedIdea ? "Optional: add your reaction or filming angle" : taskMode ? "Optional: nothing to type for this task." : "Ask a question about this source…"} onChange={event => setText(event.target.value)}
+        onKeyDown={event => { if (event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.nativeEvent.isComposing || event.keyCode === 229) return; event.preventDefault(); if (!event.repeat) void ask(); }}
+        className="block w-full resize-none rounded-md border bg-background p-2 text-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring sm:text-sm" />
+      <details className="rounded-md border px-2">
+        <summary className="cursor-pointer py-2 text-xs font-medium">Assistant options{mode !== "discuss" ? ` · ${INTENTS.find(item => item.value === mode)?.label}` : ""}</summary>
+        <fieldset className="pb-2" disabled={asking || archived || (!hasEvidence && !selectedIdea)}>
+          <legend className="sr-only">Assistant mode</legend>
+          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Assistant mode">{INTENTS.filter(item => item.value !== "template" || canTemplate).map(item => <label key={item.value} title={item.hint} className={`inline-flex min-h-9 cursor-pointer items-center rounded-full border px-3 text-xs font-medium transition-colors duration-150 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary ${mode === item.value ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-muted"}`}><input type="radio" className="sr-only" name={`mode-${fieldId}`} checked={mode === item.value} onChange={() => setMode(item.value)} />{item.label}</label>)}</div>
+        </fieldset>
+        <div className="flex flex-wrap gap-1 pb-1">
+          <Button type="button" variant="ghost" onClick={draftIdea} disabled={archived} className="min-h-11 px-2 text-xs"><Lightbulb aria-hidden="true" className="size-4" />Draft idea from my words</Button>
+          {canRelated ? <Button type="button" variant="ghost" onClick={() => findRelated()} className="min-h-11 px-2 text-xs"><Search aria-hidden="true" className="size-4" />Find related videos</Button> : null}
+        </div>
+      </details>
       {hasEvidence || selectedIdea ? <StudioTextProviderChoice selectedIdea={Boolean(selectedIdea)} compact sourceAssist={!taskMode} videoTemplate={mode === "template"} provider={provider} onChange={setProvider} />
         : <p className="text-xs text-muted-foreground">The assistant needs a saved transcript or description. Add one in the Source tab.</p>}
       <div className="flex flex-wrap items-center gap-2">
@@ -252,34 +289,17 @@ Source quote: “${quote}”` : ""}`;
         {taskMode ? null : <Button type="button" variant="outline" onClick={() => void saveAsWritten()} disabled={saving || archived || !text.trim()} className="min-h-10"><NotebookPen aria-hidden="true" className="mr-2 h-4 w-4" />Save as written</Button>}
         {canDictate ? <Button type="button" variant="outline" size="icon" onClick={toggleDictation} aria-pressed={listening} aria-label={listening ? "Stop dictation" : "Dictate"} disabled={archived} className="h-10 w-10">{listening ? <MicOff aria-hidden="true" className="h-4 w-4" /> : <Mic aria-hidden="true" className="h-4 w-4" />}</Button> : null}
       </div>
-      <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="ghost" onClick={draftIdea} disabled={archived} className="min-h-9 px-2 text-xs"><Lightbulb aria-hidden="true" className="mr-1.5 h-4 w-4" />Draft idea from my words</Button>
-        {canRelated ? <Button type="button" variant="ghost" onClick={() => findRelated()} className="min-h-9 px-2 text-xs"><Search aria-hidden="true" className="mr-1.5 h-4 w-4" />Find related videos</Button> : null}
-      </div>
+      <div className="flex flex-wrap gap-2">{createToggle}</div>
       <p role="status" className="text-xs text-muted-foreground">{listening ? "Listening…" : dictationNote}</p>
     </div>
-    {createToggle}
   </>;
-  const body = (variant: string) => creating && agent
-    ? <><AgentChat key={agent.sessionKey} locationId={locationId} source={agent.source} initialTurns={agent.turns} focusProposal={agent.focusProposal} provider={provider} onProvider={setProvider} newDraftHref={agent.newDraftHref} resume={agent.resume} scope={agent.scope} />{createToggle}</>
-    : researchBody(variant);
-  const header = <div className="min-w-0"><h2 className="font-semibold">Assistant</h2><p className="truncate text-xs text-muted-foreground">{creating ? "Creating from: " : "Only this source: "}{sourceTitle}</p></div>;
+  const bodyClass = "min-h-0 flex-1 flex-col [&:not([hidden])]:flex";
   return <>
-    {!creating && <button ref={opener} type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" className="fixed bottom-4 right-4 z-30 inline-flex min-h-12 items-center gap-2 rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground shadow-lg lg:hidden"><MessageSquare aria-hidden="true" className="h-4 w-4" />Assistant</button>}
-    <aside id="source-assistant" tabIndex={-1} aria-label="Source assistant" className={`min-h-0 flex-col rounded-xl border bg-card text-sm lg:sticky lg:top-4 lg:flex lg:max-h-[calc(100dvh-2rem)] ${creating ? "order-first flex max-h-[85dvh] lg:order-none" : "hidden"}`}>
-      <header className="border-b px-4 py-3">{header}</header>
-      {body("side")}
-    </aside>
-    <Sheet open={open && !creating} onOpenChange={setOpen}>
-      <SheetContent side="bottom" className="flex max-h-[88dvh] flex-col gap-0 rounded-t-2xl p-0 text-sm lg:hidden" ref={sheetRef} onOpenAutoFocus={event => { event.preventDefault(); sheetRef.current?.querySelector<HTMLElement>("[data-assistant-field]")?.focus(); }}
-        onCloseAutoFocus={event => {
-          event.preventDefault();
-          (creating ? document.getElementById("source-assistant") : draftOrigin.current?.isConnected ? draftOrigin.current : opener.current)?.focus();
-          draftOrigin.current = null;
-        }}>
-        <div className="border-b px-4 py-3 pr-12"><SheetTitle className="text-base">Assistant</SheetTitle><SheetDescription className="truncate text-xs">{creating ? "Creating from: " : "Only this source: "}{sourceTitle}</SheetDescription></div>
-        {open && !creating ? body("sheet") : null}
-      </SheetContent>
-    </Sheet>
+    <div hidden={inCreation} className={bodyClass}>{researchBody}</div>
+    {agent && (inCreation || hasOpenedCreation) ? <div hidden={!inCreation} className={bodyClass}>
+      <AgentChat key={agent.sessionKey} locationId={locationId} source={agent.source} initialTurns={agent.turns} focusProposal={agent.focusProposal}
+        provider={provider} onProvider={setProvider} newDraftHref={agent.newDraftHref} resume={agent.resume} scope={agent.scope} />
+      <div className="shrink-0 border-t p-3">{createToggle}</div>
+    </div> : null}
   </>;
 }

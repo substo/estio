@@ -1,3 +1,8 @@
+import { KnowledgeChatPanel } from "../../../_components/knowledge-chat-panel";
+import { SourceChatActions } from "../../../_components/source-chat-actions";
+import { FocusedSourceEvidence } from "../../knowledge/extractions/outline-review";
+import { listSourceAssistRuns } from "@/lib/studio/source-assist";
+import { buildKnowledgeOutline } from "@/lib/studio/knowledge-outline";
 import { auth } from "@clerk/nextjs/server";
 import { AgentDraftProvider, DraftPanel } from "../../../_components/agent-workspace";
 import { agentSessionKey } from "@/lib/studio/agent-policy";
@@ -54,7 +59,7 @@ const card = "scroll-mt-16 space-y-3 rounded-xl border bg-card p-4 md:p-5";
 
 export default async function StudioLibraryRecordPage({ params, searchParams }: { params: Promise<{ recordId: string }>; searchParams: Promise<{ knowledgeReview?: string; draft?: string; mode?: string; stage?: string; new?: string;
   citationTurn?: string; citationProposal?: string; citationItem?: string; citationEvidence?: string;
-  proposalTurn?: string; proposalIndex?: string; transcriptionSetup?: string; knowledgeSetup?: string }> }) {
+  proposalTurn?: string; proposalIndex?: string; transcriptionSetup?: string; knowledgeSetup?: string; chat?: string }> }) {
   const { locationId, recordId } = await studioRouteParams(params);
   const result = await getStudioLibraryRecord(locationId, recordId);
   if (!result) notFound();
@@ -86,7 +91,8 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     return { ...data, conversation, resume, scope: await agentRouteScope(locationId) };
   };
   const summary = summaryView(record.payload, Boolean(value('transcript').trim()), Boolean(value('description').trim()));
-  const [pendingUploads, latestOutline, videoStatus, knowledgeInputs, knowledgeAuto, creation, fromAgent, fromKnowledge, highlights, summaryFailure, sourceDetails, intake, subjects, session] = await Promise.all([
+  const clerkSession = auth();
+  const [pendingUploads, latestOutline, videoStatus, knowledgeInputs, knowledgeAuto, creation, fromAgent, fromKnowledge, highlights, summaryFailure, sourceDetails, intake, subjects, session, sourceRuns] = await Promise.all([
     listPendingStudioUploads(locationId, recordId),
     active ? getLatestKnowledgeOutline(locationId, recordId) : null,
     active && youtube ? getVideoStatus(locationId, recordId).catch(() => null) : null,
@@ -100,7 +106,8 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     active && youtube && record.source_url ? readSourceDetails(access, recordId, record.source_url).catch(() => null) : null,
     active ? listKnowledgeIntakeSources(access, { recordId }) : [],
     active ? listSubjects(locationId) : [],
-    auth(),
+    clerkSession,
+    clerkSession.then(session => isSource && !session.actor ? listSourceAssistRuns(access, recordId) : []),
   ]);
   const requestedReview = query.knowledgeReview;
   const requestedOutline = active && typeof requestedReview === "string" && requestedReview !== latestOutline?.id
@@ -196,15 +203,19 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   </div>;
   const outlinePending = outline?.batches.some(batch => !batch.result && ["queued", "running"].includes(batch.status)) ?? false;
   const knowledgePending = outlinePending || knowledgeAuto?.status === "queued" || knowledgeAuto?.status === "running";
+  const hasEvidence = hasTranscript || Boolean(value("description").trim());
+  const outlineTakeaways = outline ? buildKnowledgeOutline(outline.batches).allTakeaways : [];
+  const addToSubject = active && !session.actor && hasEvidence
+    ? <SourceSubjectIntake locationId={locationId} recordId={recordId} subjects={(subjects ?? []).map(({ id, name }) => ({ id, name }))} /> : null;
   const knowledgePanel = <div className="space-y-3">
     <header className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
         <h2 className="text-lg font-semibold">Knowledge</h2>
         <p className="break-words text-sm text-muted-foreground">{record.title}{view.creator ? ` · ${view.creator}` : ""}</p>
       </div>
-      {active && !session.actor && (hasTranscript || value("description").trim()) ?
-        <SourceSubjectIntake locationId={locationId} recordId={recordId} subjects={(subjects ?? []).map(({ id, name }) => ({ id, name }))} /> : null}
+      {addToSubject}
     </header>
+    <FocusedSourceEvidence key={`${locationId}:${recordId}`} sourceId={recordId} outlineId={outline?.id} videoId={youtube?.videoId} takeaways={outline?.stale ? [] : outlineTakeaways} />
     <KnowledgeIntakeSources items={intake} />
     <RefreshKnowledgeIntake active={intake.some(item => item.status === "queued" || item.status === "running")} />
     {active && !session.actor ? <SourceKnowledgeActions evidence={knowledgeInputs} auto={outline ? null : knowledgeAuto} outlinePending={outlinePending}
@@ -229,14 +240,33 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     { id: "more", label: "Files", panel: moreLinks },
   ];
 
-  return <SourceWorkspaceProvider startInCreation={Boolean(creation) && query.mode === "create"} draftId={creation?.record?.id}><AgentDraftProvider sourceId={isSource ? recordId : null} recordId={creation?.record?.id ?? null} sessionKey={sessionKey} initialRecord={creation?.record ?? null} initialPlan={creation?.conversation.plan ?? []} initialTarget={creation?.conversation.target ?? null}><main className="mx-auto w-full min-w-0 max-w-7xl space-y-3 p-4 pb-24 md:p-6 lg:pb-6">
-    {breadcrumb}
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start">
+  return <SourceWorkspaceProvider startInCreation={Boolean(creation) && query.mode === "create"} draftId={creation?.record?.id}><AgentDraftProvider sourceId={isSource ? recordId : null} recordId={creation?.record?.id ?? null} sessionKey={sessionKey} initialRecord={creation?.record ?? null} initialPlan={creation?.conversation.plan ?? []} initialTarget={creation?.conversation.target ?? null}><main className="mx-auto w-full min-w-0 max-w-7xl space-y-3 p-4 pb-24 md:p-6 md:pb-24 lg:pb-6">
+    <KnowledgeChatPanel key={`${access.app}:${locationId}:${access.userId}:${recordId}`}
+      contextKey={`${access.app}:${locationId}:${access.userId}:record:${recordId}`}
+      title="Knowledge chat" description={record.title} initiallyOpen={query.mode === "create" || query.chat === "knowledge"}
+      openOnDesktop toolbar={breadcrumb}
+      chat={<SourceAssistant canCreate={Boolean(creation)} locationId={locationId} sourceId={recordId} sourceTitle={record.title}
+        version={record.version} hasEvidence={hasEvidence} canRelated={active} archived={record.archived} canTemplate={Boolean(youtube) && hasTranscript}
+        initialRuns={sourceRuns}
+        knowledgeActions={active && !session.actor ? <SourceChatActions key={outline?.id}
+          outline={outline && outlineTakeaways.length ? { id: outline.id, takeaways: outlineTakeaways.map(({ key, statement }) => ({ key, statement: presentKnowledgeStatement(statement) })), triage: outline.triage ?? {} } : undefined}>
+          {addToSubject}
+          <SourceKnowledgeActions evidence={knowledgeInputs} auto={outline ? null : knowledgeAuto} outlinePending={outlinePending}
+            allowExtract rerun={Boolean(outline)} setupFailed={false} openKnowledge />
+        </SourceChatActions> : undefined}
+        agent={creation ? {
+          source: { id: recordId, version: record.version, title: record.title, hasText: hasEvidence },
+          turns: creation.conversation.turns, focusProposal: focusedProposal,
+          newDraftHref: `/studio/library/${recordId}?mode=create&new=${randomUUID().slice(0, 8)}`,
+          sessionKey, scope: creation.scope, resume: creation.resume ? {
+            id: creation.resume.id, title: creation.resume.title, turns: creation.resume.turns, updatedAt: creation.resume.updatedAt,
+            href: `/studio/library/${recordId}?mode=create&draft=${creation.resume.id}`,
+          } : null,
+        } : undefined} />}>
       <SourceWorkArea creation={creation && <DraftPanel />}
         research={<HighlightsProvider locationId={locationId} recordId={recordId} initial={highlights}>
-          <SourceTabs tabs={tabs} />
+          <SourceTabs tabs={tabs} initial={query.chat === "knowledge" ? "knowledge" : undefined} />
         </HighlightsProvider>} />
-      <SourceAssistant canCreate={Boolean(creation)} locationId={locationId} sourceId={recordId} sourceTitle={record.title} version={record.version} hasEvidence={hasTranscript || Boolean(value('description').trim())} canRelated={active} archived={record.archived} canTemplate={Boolean(youtube) && hasTranscript} agent={creation ? { source: { id: recordId, version: record.version, title: record.title, hasText: hasTranscript || Boolean(value('description').trim()) }, turns: creation.conversation.turns, focusProposal: focusedProposal, newDraftHref: `/studio/library/${recordId}?mode=create&new=${randomUUID().slice(0, 8)}`, sessionKey, scope: creation.scope, resume: creation.resume ? { id: creation.resume.id, title: creation.resume.title, turns: creation.resume.turns, updatedAt: creation.resume.updatedAt, href: `/studio/library/${recordId}?mode=create&draft=${creation.resume.id}` } : null } : undefined} />
-    </div>
+    </KnowledgeChatPanel>
   </main></AgentDraftProvider></SourceWorkspaceProvider>;
 }

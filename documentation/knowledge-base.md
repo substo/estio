@@ -90,6 +90,7 @@ Paid embeddings/pgvector, Facebook/Discord scraping (needs signed-in Mac browser
 | 6 Consumers: agent, our-business subject, research scope | `feature/kb-consumers` | `20261218140000_studio_knowledge_consumers` | 2, 3 |
 | 7 Subject setup agent + source Discovery + per-source approval mode | `feature/kb-discovery` | `20261218150000_studio_knowledge_discovery` (adds `studio_knowledge_source_suggestions`) | 4, 5 |
 | 8 Library intake and cited takeaways | `feature/kb-content-knowledge` | `20261218160000_studio_content_knowledge` | 2, 5, 7 |
+| 9 In-page subject and record chat | `feature/kb-side-chat` | `20261218170000_studio_knowledge_chat` | 5–8 |
 
 Phase 1 creates the shared Knowledge Base schema. Later phases add functions and indexes against that foundation. Phase 7 adds the source suggestions table. Phase branches merge into `feature/knowledge-base`, then into `release/studio-go-live` per `release-workflow.md`.
 
@@ -176,3 +177,14 @@ Fresh curated extraction uses `studio.knowledge-extract.v4`. The uncurated outli
 A **proof** quotes up to 600 exact characters from one unit. An **explanation** can quote up to 2,000 characters, including an exact span across consecutive speech units within the batch. Interleaved OCR stays separate. Both endpoint anchors must match the saved text exactly and be unique within their respective units. Timed ranges are capped at 90 seconds and playback starts and ends at unit boundaries. The companion and database validate the citation, and applied evidence and Curator proposals retain the reconstructed passage and timing.
 
 The migration adds a version marker to the existing outline table. Earlier outlines, pending jobs and their batch retries use the original prompt contracts. **Re-extract knowledge** is available on the Library record for earlier outlines and changed evidence. New Mac extraction requires `studio-companion-26`, which advertises `knowledgeEvidenceVersion: 2`. [AI workflows](ai-workflows.md#knowledge-passage-extraction)
+
+
+### Phase 9 status
+
+**Knowledge chat** docks beside the subject or Library record on desktop and opens in a bottom sheet on mobile. Closing it preserves the composer and conversation. Subject turns and Library model runs reopen for the same Account, Location and page context. **Set up with the agent** creates the subject and opens its page with the chat shown. Setup lives on the subject page.
+
+- A subject plan shows its proposed goal, lenses and topics with **Use plan and find sources** and **Undo**. Pasted links and Discovery results enter the same source review with **Apply automatically**, **Ask me first**, **Save as reference** where supported, or **Skip**. The subject refreshes topics, sources and the update count after commands succeed. Subject chat answers from approved Knowledge and links cited takeaways. Pending update cards keep the existing evidence, approval and conflict decisions. An admin can review a proposed headline, summary or brief rewrite for the subject root and save it through **Save and pin**.
+- A Library chat answer can open a saved quote in the Knowledge tab. When the quote matches a Phase 8 cited span, Studio opens that span and plays its bounded YouTube clip. A current timed quote without a matching extraction span uses the saved passage timing. The record's extraction and review remain visible next to the dock. **Record actions** exposes subject intake, extraction and private Keep/Skip controls. Drafting still uses the source workspace's explicit review and creation actions.
+- Subject chat uses `studio.agent.v6` on the existing Studio agent route. The server scopes `search_knowledge` and `read_topic_brief` to the subject. Discovery, extraction, approval and brief edits use their existing commands and routing. Earlier turns keep their prompt versions. Mac subject chat requires `studio-companion-27` with `knowledgeChatVersion: 1`. Record chat uses the existing Source Assistant prompt and fixed source scope. [AI workflows](ai-workflows.md#knowledge-chat-on-subjects-and-library-records)
+
+Local verification covers the PostgreSQL 17 Knowledge Base and AI routing suites, prompt capture with a stub CLI, and Chromium fixtures of the open and collapsed desktop dock, the mobile sheet and the cited clip. The fixtures use saved sample data and a stub embedded player.

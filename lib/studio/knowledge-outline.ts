@@ -111,11 +111,13 @@ export interface KnowledgeOutline {
   provider: "location_order" | "openai" | "subscription";
   batches: OutlineBatch[];
   annotations: Record<string, OutlineAnnotation>;
-  triage?: Record<string, "kept" | "hidden">;
+  triage?: TriageMap;
 }
 
+export type TriageState = "kept" | "hidden" | "clear";
+export type TriageMap = Record<string, Exclude<TriageState, "clear">>;
 export type EvidenceUnit = KnowledgeExtractionSnapshot["units"][number];
-interface OutlineCitation {
+export interface OutlineCitation {
   quote: string;
   role?: EvidenceRole;
   index: number;

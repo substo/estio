@@ -8,15 +8,16 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Badge } from "@/components/ui/badge";
 import { presentKnowledgeStatement } from "@/lib/studio/knowledge-screens-presenter";
 import { Button } from "@/components/ui/button";
-import { evidenceTime, type EvidenceUnit, type OutlineAnnotation, type OutlineTakeaway, type OutlineTopic } from "@/lib/studio/knowledge-outline";
+import { evidenceTime, type EvidenceUnit, type OutlineAnnotation, type OutlineTakeaway, type OutlineTopic, type OutlineCitation, type TriageMap, type TriageState } from "@/lib/studio/knowledge-outline";
+import { useSourceTabActive } from "../../../_components/source-tabs";
 import { useStudioCommand } from "../../../_components/use-studio-command";
-import { DISCUSS_KNOWLEDGE_EVENT, DRAFT_FROM_FINDINGS_EVENT, useOptionalSourceWorkspace } from "../../../_components/source-workspace";
+import { DISCUSS_KNOWLEDGE_EVENT, DRAFT_FROM_FINDINGS_EVENT, OPEN_SOURCE_EVIDENCE_EVENT, useOptionalSourceWorkspace } from "../../../_components/source-workspace";
+
+import { resolveSourceChatEvidence, type SourceChatEvidence } from "@/lib/studio/source-assistant-policy";
 
 const endpoint = "/studio/knowledge/extractions/api";
 const citationLabel = (type: EvidenceUnit["evidenceType"]) =>
   type === "ocr" ? "On-screen text" : type === "text" ? "Saved text" : "Speech";
-type TriageMap = Record<string, "kept" | "hidden">;
-type TriageState = "kept" | "hidden" | "clear";
 
 function Comment({ outlineId, nodeKey, value, editable, label, compact = false, children }: {
   outlineId: string; nodeKey: string; value?: OutlineAnnotation; editable?: boolean; label: string; compact?: boolean; children?: ReactNode;
@@ -148,11 +149,12 @@ function Takeaway({ item, controls, restore = false }: { item: OutlineTakeaway; 
   </article>;
 }
 
-function Citation({ outlineId, citation, videoId, visible }: {
-  outlineId: string; citation: OutlineTakeaway["citations"][number]; videoId?: string; visible: boolean;
+function Citation({ outlineId, citation, videoId, visible, autoPlay = false }: {
+  outlineId?: string; citation: OutlineCitation; videoId?: string; visible: boolean; autoPlay?: boolean;
 }) {
-  const [playing, setPlaying] = useState(false);
-  useEffect(() => { if (!visible) setPlaying(false); }, [visible]);
+  const [playing, setPlaying] = useState(autoPlay);
+  const active = useSourceTabActive();
+  useEffect(() => { if (!visible || !active) setPlaying(false); }, [visible, active]);
   const start = citation.start === null ? null : Math.floor(citation.start);
   const end = citation.end === null ? null : Math.ceil(citation.end);
   const canPlay = videoId && start !== null;
@@ -166,14 +168,51 @@ function Citation({ outlineId, citation, videoId, visible }: {
       {canPlay ? <button type="button" className="min-h-10 text-primary underline" onClick={() => setPlaying(current => !current)}>
         {playing ? "Close clip" : "Play clip"}
       </button> : null}
-      <Link className="inline-flex min-h-10 items-center text-primary underline" href={`/studio/knowledge/extractions/${outlineId}?passage=${citation.index}#unit-${citation.index}`}>
+      {outlineId ? <Link className="inline-flex min-h-10 items-center text-primary underline" href={`/studio/knowledge/extractions/${outlineId}?passage=${citation.index}#unit-${citation.index}`}>
         Jump to passage
-      </Link>
+      </Link> : null}
     </div>
-    {canPlay && visible && playing ? <iframe className="aspect-video w-full max-w-lg rounded-lg" title={`Evidence clip at ${evidenceTime(citation.start, citation.end)}`}
+    {canPlay && visible && active && playing ? <iframe className="aspect-video w-full max-w-lg rounded-lg" title={`Evidence clip at ${evidenceTime(citation.start, citation.end)}`}
       src={`https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&rel=0&start=${start}${end !== null && end > start ? `&end=${end}` : ""}`}
       allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen /> : null}
   </blockquote>;
+}
+
+export function FocusedSourceEvidence({ sourceId, outlineId, videoId, takeaways = [] }: {
+  sourceId: string; outlineId?: string; videoId?: string; takeaways?: Array<Pick<OutlineTakeaway, "citations">>;
+}) {
+  const [chosen, setChosen] = useState<{ evidence: SourceChatEvidence; seq: number } | null>(null);
+  const target = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const open = (event: Event) => {
+      const evidence = (event as CustomEvent<SourceChatEvidence>).detail;
+      if (evidence.sourceId === sourceId) setChosen(previous => ({ evidence, seq: (previous?.seq ?? 0) + 1 }));
+    };
+    window.addEventListener(OPEN_SOURCE_EVIDENCE_EVENT, open);
+    return () => window.removeEventListener(OPEN_SOURCE_EVIDENCE_EVENT, open);
+  }, [sourceId]);
+
+  useEffect(() => {
+    if (!chosen) return;
+    target.current?.focus({ preventScroll: true });
+    target.current?.scrollIntoView({ block: "nearest" });
+  }, [chosen]);
+
+  if (!chosen) return null;
+  const citations = takeaways.flatMap(item => item.citations);
+  const citation = resolveSourceChatEvidence(chosen.evidence, citations);
+  return <section ref={target} tabIndex={-1} aria-label="Cited evidence" className="scroll-mt-14 space-y-3 rounded-lg border bg-card p-4">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="font-semibold">Cited evidence</h3>
+      <Button type="button" variant="ghost" className="min-h-11" onClick={() => {
+        setChosen(null);
+        requestAnimationFrame(() => document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus());
+      }}>Close evidence</Button>
+    </div>
+    {chosen.evidence.stale && <p className="text-sm text-muted-foreground">Saved quote from an earlier version of this record.</p>}
+    <Citation key={chosen.seq} outlineId={citations.includes(citation) ? outlineId : undefined} citation={citation} videoId={videoId} visible autoPlay />
+  </section>;
 }
 
 function topicHasContent(topic: OutlineTopic, controls: ReviewControls): boolean {
@@ -212,6 +251,7 @@ export function OutlineTopics({ outlineId, sourceId, topics, allTakeaways, featu
   const approval = useStudioCommand(endpoint);
   const privateCommand = useStudioCommand(endpoint);
   const [triage, setTriage] = useState(initialTriage);
+  useEffect(() => { setTriage(initialTriage); }, [initialTriage]);
   const [filter, setFilter] = useState<"suggested" | "all" | "kept" | "hidden">(compact ? "all" : "suggested");
   const [undo, setUndo] = useState<{ item: OutlineTakeaway; state: TriageState } | null>(null);
   const [message, setMessage] = useState("");

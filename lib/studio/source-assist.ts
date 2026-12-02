@@ -8,6 +8,8 @@ import { requireOwnStudioCommandLocation } from "./paid-workspace";
 import { studioDb } from "./studio-db";
 import { highlightsForAgent } from "./source-page";
 import { stripHighlights, withHighlights } from "./source-highlights";
+import { recordLinkId } from "./record-link-policy";
+import type { EvidenceUnit } from "./knowledge-outline";
 import { SOURCE_ASSIST_MESSAGE_LIMIT } from "./source-assist-policy";
 import type { readSourceAssistCommand, SourceAssistResult, SourceAssistSnapshot } from "./source-assist-policy";
 
@@ -32,24 +34,45 @@ export async function enqueueSourceAssist(locationId: string, command: ReturnTyp
 export interface SourceAssistRun {
   id: string; status: "queued" | "running" | "done" | "failed"; error: string | null; provider: string; model: string; intent: string; message: string;
   stale: boolean; result: SourceAssistResult | null; sourceId: string; selectedOutline?: string; citedPassage?: Record<string, number>;
+  citationUnits: Record<string, Pick<EvidenceUnit, "unitIndex" | "evidenceType" | "startSeconds" | "endSeconds">>;
   evidence: { selected: number; total: number; kind: "transcript" | "description" | "selection" }; citedAt: Record<string, number | null>;
 }
-/** Only the requesting account's own run in the active Location/app is readable. */
-export async function getSourceAssistRun(locationId: string, reviewId: string): Promise<SourceAssistRun | null> {
-  const access = await getStudioAccess(locationId);
-  if (!access || !/^[0-9a-f-]{36}$/i.test(reviewId)) return null;
-  const row = await studioDb.one<{ id: string; model: string; snapshot: SourceAssistSnapshot; result: SourceAssistResult | null; stale_at_completion: boolean | null;
-    status: string; last_error_message: string | null; execution_provider: string; current: boolean }>(Prisma.sql`
+type SourceAssistRow = { id: string; model: string; snapshot: SourceAssistSnapshot; result: SourceAssistResult | null;
+  stale_at_completion: boolean | null; status: string; last_error_message: string | null; execution_provider: string; current: boolean };
+
+function sourceAssistRows(access: NonNullable<Awaited<ReturnType<typeof getStudioAccess>>>, filter: Prisma.Sql, limit: number) {
+  return studioDb.rows<SourceAssistRow>(Prisma.sql`
     SELECT r.id,r.model,r.snapshot,r.result,r.stale_at_completion,j.status,j.last_error_message,r.execution_provider,
       studio.studio_knowledge_snapshot_current(r.location_id,r.snapshot) AS current
     FROM studio.studio_idea_reviews r JOIN studio.studio_jobs j ON j.location_id=r.location_id AND j.id=r.job_id
     WHERE r.location_id=${access.locationId} AND r.actor_app=${access.app} AND r.created_by_clerk_user_id=${access.userId}
-      AND r.id=${reviewId}::uuid AND r.workflow='knowledge_extract' AND r.snapshot->>'mode'='source_assist'`);
-  if (!row) return null;
+      AND r.workflow='knowledge_extract' AND r.snapshot->>'mode'='source_assist' AND ${filter}
+    ORDER BY r.created_at DESC,r.id DESC LIMIT ${limit}`);
+}
+
+/** Both reads are scoped to the requesting account's own runs in the active Location and app. */
+export async function getSourceAssistRun(locationId: string, reviewId: string): Promise<SourceAssistRun | null> {
+  const access = await getStudioAccess(locationId);
+  if (!access || !recordLinkId(reviewId)) return null;
+  const [row] = await sourceAssistRows(access, Prisma.sql`r.id=${reviewId}::uuid`, 1);
+  return row ? sourceAssistView(row) : null;
+}
+
+export async function listSourceAssistRuns(access: NonNullable<Awaited<ReturnType<typeof getStudioAccess>>>, sourceId: string) {
+  if (!recordLinkId(sourceId)) return [];
+  const rows = await sourceAssistRows(access, Prisma.sql`r.snapshot#>>'{source,id}'=${sourceId}`, 20);
+  return rows.reverse().map(sourceAssistView);
+}
+
+function sourceAssistView(row: SourceAssistRow): SourceAssistRun {
   const done = row.result !== null;
   const status = done ? "done" : row.status === "failed" || row.status === "cancelled" || row.status === "dead" ? "failed" : row.status === "running" ? "running" : "queued";
+  const citedUnits = new Set(row.result?.citations.map(c => c.unitId));
+  const cite = row.snapshot.units.filter(unit => citedUnits.has(unit.id));
   return { id: row.id, status, error: status === "failed" ? row.last_error_message ?? "The assistant could not complete. Start a new request." : null,
     provider: row.execution_provider, model: row.model, intent: row.snapshot.inputId, message: stripHighlights(row.snapshot.reaction ?? row.snapshot.focus), sourceId: row.snapshot.source.id,
+    citationUnits: Object.fromEntries(cite.map(({ id, unitIndex, evidenceType, startSeconds, endSeconds }) =>
+      [id, { unitIndex, evidenceType, startSeconds, endSeconds }])),
     selectedOutline: row.snapshot.selectedOutline,
     citedPassage: row.snapshot.selectedOutline ? Object.fromEntries(row.snapshot.units.map(unit => [unit.id, unit.unitIndex])) : undefined,
     stale: done ? row.stale_at_completion === true || !row.current : false, result: row.result,

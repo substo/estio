@@ -18,7 +18,7 @@ async function linkedSources(access: StudioAccess, recordId: string) {
 }
 
 /** Authority and data access for one turn: every query is bound to the caller's Location and the draft's own links. */
-export async function agentToolData(access: StudioAccess, recordId: string, stageText: (stage: string) => string): Promise<AgentToolData> {
+export async function agentToolData(access: StudioAccess, recordId: string, stageText: (stage: string) => string, subject?: string): Promise<AgentToolData> {
   const sources = await linkedSources(access, recordId);
   const ids = sources.map(s => s.id);
   return {
@@ -39,10 +39,13 @@ export async function agentToolData(access: StudioAccess, recordId: string, stag
     },
     async layers(query, subjectId, lens) {
       return studioDb.call<LayeredKnowledge>("studio_search_knowledge", {
-        p_location: access.locationId, p_query: query, p_subject: subjectId, p_lens: lens,
+        p_location: access.locationId, p_query: query, p_subject: subject ?? subjectId, p_lens: lens,
       });
     },
     async topicBrief(topicId) {
+      if (subject && !(await studioDb.one(Prisma.sql`
+        SELECT id FROM studio.studio_knowledge_topics WHERE location_id=${access.locationId}
+          AND id=${topicId}::uuid AND subject_id=${subject}::uuid`))) return null;
       const { getTopicLayers } = await import("./knowledge-synthesis");
       return getTopicLayers(access.locationId, topicId);
     },
@@ -68,6 +71,6 @@ export async function agentToolData(access: StudioAccess, recordId: string, stag
   };
 }
 
-export async function runAgentTool(access: StudioAccess, recordId: string, call: AgentToolCall, stageText: (stage: string) => string, version: string): Promise<AgentObservation> {
-  return runAgentToolOn(await agentToolData(access, recordId, stageText), call, version);
+export async function runAgentTool(access: StudioAccess, recordId: string, call: AgentToolCall, stageText: (stage: string) => string, version: string, subject?: string): Promise<AgentObservation> {
+  return runAgentToolOn(await agentToolData(access, recordId, stageText, subject), call, version);
 }

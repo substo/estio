@@ -26,7 +26,10 @@ nodeRequire.cache[clerkPath] = { id: clerkPath, filename: clerkPath, loaded: tru
 mock.module(here("./studio-db.ts"), { namedExports: { studioDb: db } });
 mock.module(here("./access.ts"), { namedExports: { getStudioAccess: async () => actingAs } });
 mock.module(here("./paid-workspace.ts"), { namedExports: { requireOwnStudioCommandLocation: async () => actingAs } });
-mock.module(here("./text-route.ts"), { namedExports: { resolveStudioTextCommand: async (_a: unknown, _o: unknown, command: unknown) => command } });
+const routeSubjectChat = new Set<string>();
+mock.module(here("./text-route.ts"), { namedExports: { resolveStudioTextCommand: async (_a: unknown, _o: unknown, command: { ideas?: Array<{ id: string }> }) =>
+  routeSubjectChat.has(command.ideas?.[0]?.id ?? "") ? { ...command, provider: "location_order", confirmRoute: true, confirmSubscription: true,
+    route: { requested: { kind: "device_codex", model: null }, candidates: [{ kind: "device_codex", model: null }] } } : command } });
 
 const source = "e1a90000-0000-4000-8000-0000000000a1", draft = "e1a90000-0000-4000-8000-0000000000b1";
 const sql = (text: string, ...values: unknown[]) => client.$queryRawUnsafe<Array<Record<string, any>>>(text, ...values);
@@ -848,7 +851,7 @@ test("subject setup uses the existing chat, persists pasted sources, and only sa
     p_template: "platform", p_lenses: ["offer"],
   })).topicId;
   await sql(`update studio.studio_devices set seen_at=clock_timestamp(),
-    report=report||'{"knowledgeWebResearchVersion":1,"knowledgeDiscoveryVersion":1}' where token_hash=$1`, token);
+    report=report||'{"knowledgeWebResearchVersion":1,"knowledgeDiscoveryVersion":1,"knowledgeChatVersion":1}' where token_hash=$1`, token);
   const turn = crypto.randomUUID();
   await agent.sendAgentMessage(loc, policy.readAgentSendCommand({
     recordId: subject, turnId: turn, version: 0, message: "I teach GoHighLevel in my membership. https://example.com/updates",
@@ -857,7 +860,7 @@ test("subject setup uses the existing chat, persists pasted sources, and only sa
   const plan = { goal: "Teach my membership about platform changes", lenses: ["change", "how_to"], topics: ["Release notes", "Membership examples"] };
   const proposal = { stage: "Concept", text: JSON.stringify(plan), rationale: "Track changes that members can use.", evidenceIds: [], verify: [] };
   const view = await drive(turn, snapshot => {
-    assert.deepEqual(snapshot.knowledgeSetup, { subjectId: subject, name: "GoHighLevel", savedPlan: null });
+    assert.deepEqual(snapshot.knowledgeSetup, { subjectId: subject, name: "GoHighLevel", savedPlan: null, pendingUpdates: [] });
     assert.equal(snapshot.profile, undefined);
     assert.equal(snapshot.knowledgeConsumerVersion, 1);
     const reply = step({ proposals: [proposal] });
@@ -881,4 +884,47 @@ test("subject setup uses the existing chat, persists pasted sources, and only sa
   assert.deepEqual((await readPlan()).lenses, ["offer"]);
   assert.equal((await readPlan()).goal, undefined);
   assert.equal((await sql(`select id from studio.studio_knowledge_topics where location_id=$1 and parent_id=$2::uuid`, loc, subject)).length, 0);
+});
+
+test("subject chat v6 stores a setup plan, scopes reads, and restores cited replies from the conversation", async () => {
+  const subject = (await sql(`select studio.studio_create_knowledge_subject($1,'substo',$2,gen_random_uuid(),'Opening design','platform',ARRAY['offer'])->>'topicId' as id`, loc, user))[0].id;
+  const other = (await sql(`select studio.studio_create_knowledge_subject($1,'substo',$2,gen_random_uuid(),'Other opening design','platform',ARRAY['offer'])->>'topicId' as id`, loc, user))[0].id;
+  const takeaway = crypto.randomUUID(), evidence = crypto.randomUUID();
+  await sql(`insert into studio.studio_knowledge_sources(location_id,id,payload,total_units,covered_units) values ($1,$2::uuid,'{}',1,1) on conflict do nothing`, loc, source);
+  await sql(`insert into studio.studio_knowledge_insights(location_id,id,source_id,topic_id,status,statement,payload,lens,authority) values
+    ($1,$2::uuid,$3::uuid,$4::uuid,'approved','The opening sets the promise.','{"kind":"claim"}','feature','community')`, loc, takeaway, source, subject);
+  await sql(`insert into studio.studio_knowledge_evidence(location_id,id,source_id,insight_id,payload) values
+    ($1,$2::uuid,$3::uuid,$4::uuid,'{"quote":"The opening sets the promise for the viewer.","source_version":1,"evidence_type":"text"}')`, loc, evidence, source, takeaway);
+  routeSubjectChat.add(subject);
+  const sendSubject = (turnId: string, message: string, version: number) => agent.sendAgentMessage(loc, policy.readAgentSendCommand({
+    recordId: subject, turnId, version, knowledgeSetup: true, message, provider: "subscription", confirmSubscription: true }));
+  await sql(`update studio.studio_devices set seen_at=clock_timestamp(),report=(report-'knowledgeChatVersion')||'{"knowledgeDiscoveryVersion":1,"knowledgeWebResearchVersion":1}' where location_id=$1 and created_by=$2`, loc, user);
+  const old = crypto.randomUUID();
+  await assert.rejects(sendSubject(old, "Track useful openings", 0));
+  await sql(`update studio.studio_devices set report=report||'{"knowledgeChatVersion":1}' where location_id=$1 and created_by=$2`, loc, user);
+  const setup = crypto.randomUUID();
+  await sendSubject(setup, "Track useful openings", 1);
+  assert.equal((await sql(`select prompt_version from studio.studio_idea_reviews where snapshot#>>'{operation,turnId}'=$1`, setup))[0].prompt_version, "studio.agent.v6");
+  const plan = { goal: "Track opening promises", lenses: ["feature"], topics: ["Examples"] };
+  await drive(setup, () => step({ proposals: [{ stage: "Concept", text: JSON.stringify(plan), rationale: "Good starting point.", evidenceIds: [], verify: [] }] }), 1);
+  const { applyKnowledgeSetup } = await import("./knowledge-discovery");
+  await applyKnowledgeSetup(loc, subject, crypto.randomUUID(), setup, false);
+  assert.equal((await sql(`select payload#>>'{subject,goal}' as goal from studio.studio_knowledge_topics where id=$1::uuid`, subject))[0].goal, plan.goal);
+
+  const question = crypto.randomUUID();
+  await sendSubject(question, "What should the opening do?", 1);
+  const reply = await drive(question, snapshot => {
+    const round = snapshot.operation.round;
+    if (round === 1) return step({ step: "tool", reply: null, tool: { name: "read_topic_brief", query: null, sourceId: null, offset: null, stage: null, skill: null, subjectId: null, lens: null, topicId: other } });
+    if (round === 2) {
+      assert.match(snapshot.observations[0].result.error, /No saved brief/);
+      return step({ step: "tool", reply: null, tool: { name: "search_knowledge", query: "opening promise", sourceId: null, offset: null, stage: null, skill: null, subjectId: null, lens: null, topicId: null } });
+    }
+    const items = snapshot.observations[1].result.items;
+    assert.equal(items.find((item: { cite: boolean }) => item.cite).subjectId, subject);
+    return step({ reply: `The speaker says to set the viewer’s promise [[k:${evidence}]].` });
+  }, 3);
+  assert.equal(reply.turn.status, "done");
+  assert.equal(reply.record, null, "subject turns never expose their backing record as a draft");
+  assert.equal((await agent.getAgentConversation(loc, subject)).turns.at(-1)?.knowledgeCitations?.[0]?.takeawayId, takeaway);
 });

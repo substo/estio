@@ -1,9 +1,11 @@
 "use client";
 import { Loader2 } from "lucide-react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { createContext, useContext, useCallback, useEffect, useId, useRef, useState } from "react";
 
 export type SourceTab = { id: string; label: string; badge?: string; pending?: boolean; panel: React.ReactNode };
 export const OPEN_TAB_EVENT = "studio:open-tab";
+const ActiveSourceTab = createContext(true);
+export const useSourceTabActive = () => useContext(ActiveSourceTab);
 const RELATED_SEARCH_EVENT = "studio:related-search";
 
 /** Horizontal tabs: one panel at a time so the page never needs scrolling between tasks. Panels stay mounted (state survives). */
@@ -41,6 +43,6 @@ export function SourceTabs({ tabs, initial }: { tabs: SourceTab[]; initial?: str
         {tab.label}{tab.pending ? <><Loader2 aria-hidden="true" className="size-3 motion-safe:animate-spin" /><span className="sr-only"> — processing</span></> : null}{tab.badge ? <span className="rounded-full bg-muted px-1.5 text-xs tabular-nums text-muted-foreground">{tab.badge}</span> : null}
       </button>)}
     </div></div>
-    {tabs.map(tab => <div key={tab.id} role="tabpanel" id={`${base}-p-${tab.id}`} aria-labelledby={`${base}-t-${tab.id}`} hidden={active !== tab.id} tabIndex={0} className={`min-w-0 pb-4 focus-visible:outline-none ${tab.id === tabs[0].id ? "" : "pt-4"}`}>{tab.panel}</div>)}
+    {tabs.map(tab => <div key={tab.id} role="tabpanel" id={`${base}-p-${tab.id}`} aria-labelledby={`${base}-t-${tab.id}`} hidden={active !== tab.id} tabIndex={0} className={`min-w-0 pb-4 focus-visible:outline-none ${tab.id === tabs[0].id ? "" : "pt-4"}`}><ActiveSourceTab.Provider value={active === tab.id}>{tab.panel}</ActiveSourceTab.Provider></div>)}
   </div>;
 }
