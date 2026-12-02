@@ -1,3 +1,5 @@
+import { auth } from "@clerk/nextjs/server";
+import { getKnowledgeDiscovery } from "@/lib/studio/knowledge-discovery";
 import { notFound } from "next/navigation";
 import { getStudioAccess } from "@/lib/studio/access";
 import { canManageStudioAi } from "@/lib/studio/ai-settings-policy";
@@ -11,10 +13,11 @@ export const dynamic = "force-dynamic";
 
 export default async function KnowledgeSourcesPage({ params }: { params: Promise<{ subjectId: string }> }) {
   const { locationId, subjectId } = await studioRouteParams(params);
-  const [access, subject, watches] = await Promise.all([
+  const [access, subject, watches, discovery, session] = await Promise.all([
     getStudioAccess(locationId), getSubject(locationId, subjectId), listKnowledgeWatches(locationId, subjectId),
+    getKnowledgeDiscovery(locationId, subjectId), auth(),
   ]);
-  if (!access || !subject || !watches) notFound();
+  if (!access || !subject || !watches || !discovery) notFound();
   return <SourcesView locationId={locationId} subjectId={subjectId} subjectName={subject.name}
-    watches={watches} labels={WATCH_SOURCE_LABELS} canEdit={canManageStudioAi(access)} />;
+    watches={watches} labels={WATCH_SOURCE_LABELS} canEdit={canManageStudioAi(access) && !session.actor} discovery={discovery} />;
 }

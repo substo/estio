@@ -1,3 +1,4 @@
+import { readDiscoveryResult } from "./knowledge-discovery-policy";
 import { withCharacterSheetFiles, withCharacterSheetReferences } from "./character-sheets";
 import { withStoryboardPreviews } from "./storyboard";
 import { auth } from "@clerk/nextjs/server";
@@ -121,8 +122,13 @@ export async function executeStudioDeviceCommand(token: string, brand: "estio" |
     if (!identity || !await authorizeEstio(identity.locationId, identity.approvedBy)) throw new StudioCommandError("Access denied.", 403);
     estioAuthorizedBy = identity.approvedBy;
   }
-  // Outermost device entry point: repository docs, then source details, then character sheets, then voice previews, script-to-video assembly, then YouTube search in the Mac's browser, video transcription, then Mac text runs, onboarding research, Library summaries and the base device protocol.
-  const call = (observed?: unknown) => studioDb.call<unknown>("studio_knowledge_repository_device_command", { p_token_hash: tokenHash, p_app: brand, p_operation: operation, p_body: body, p_estio_authorized_by: estioAuthorizedBy, p_observed: observed });
+  if (operation === "complete" && body.result && typeof body.result === "object" && "discoverySources" in body.result) {
+    const { discoverySources, ...attribution } = body.result;
+    try { body = { ...body, result: { ...readDiscoveryResult({ sources: discoverySources }), ...attribution } }; }
+    catch { throw new StudioCommandError("Invalid Knowledge Discovery result."); }
+  }
+  // Outermost device entry point: Discovery, then repository docs, then source details, then character sheets, then voice previews, script-to-video assembly, then YouTube search in the Mac's browser, video transcription, then Mac text runs, onboarding research, Library summaries and the base device protocol.
+  const call = (observed?: unknown) => studioDb.call<unknown>("studio_knowledge_discovery_device_command", { p_token_hash: tokenHash, p_app: brand, p_operation: operation, p_body: body, p_estio_authorized_by: estioAuthorizedBy, p_observed: observed });
   if (operation === "video_meta") return studioDb.call<unknown>("studio_video_save_meta", { p_token_hash: tokenHash, p_app: brand, p_body: body, p_estio_authorized_by: estioAuthorizedBy });
   if (operation === "storyboard_progress") return studioDb.call<unknown>("studio_report_storyboard_progress", { p_token_hash: tokenHash, p_app: brand, p_body: body, p_estio_authorized_by: estioAuthorizedBy });
   if (operation === "video_progress") return studioDb.call<unknown>("studio_video_report_progress", { p_token_hash: tokenHash, p_app: brand, p_body: body, p_estio_authorized_by: estioAuthorizedBy });

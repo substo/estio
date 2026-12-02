@@ -14,7 +14,7 @@ const db = createStudioDb(client);
 after(() => client.$disconnect());
 
 const loc = "e1a90000-0000-4000-8000-000000000001", user = "agent-int-owner", token = "e1".repeat(32);
-const access = { app: "substo" as const, userId: user, locationId: loc, locationName: "Agent integration", role: "ADMIN" };
+const access = { app: "substo" as const, userId: user, locationId: loc, locationName: "Agent integration", role: "ADMIN" as const };
 let actingAs: typeof access = access;
 const here = (file: string) => new URL(file, import.meta.url).href;
 mock.module("server-only", { namedExports: {} });
@@ -840,4 +840,45 @@ test("clip timing queues once, rejoins active work and reuses the resulting time
   assert.deepEqual(await getVerifiedQuoteTiming(access, retry.transcriptionId, "An existing transcript now with timestamps"), { start: 1599.25, end: 1602.5 });
   assert.deepEqual(await ensureCitationTranscription(loc, recordId, false), { status: "skipped_existing" });
   assert.deepEqual(await ensureCitationTranscription(loc, recordId, true), { status: "skipped_existing" });
+});
+
+test("subject setup uses the existing chat, persists pasted sources, and only saves a plan on Use", async () => {
+  const subject = (await db.call<{ topicId: string }>("studio_create_knowledge_subject", {
+    p_location: loc, p_app: "substo", p_user: user, p_request: crypto.randomUUID(), p_name: "GoHighLevel",
+    p_template: "platform", p_lenses: ["offer"],
+  })).topicId;
+  await sql(`update studio.studio_devices set seen_at=clock_timestamp(),
+    report=report||'{"knowledgeWebResearchVersion":1,"knowledgeDiscoveryVersion":1}' where token_hash=$1`, token);
+  const turn = crypto.randomUUID();
+  await agent.sendAgentMessage(loc, policy.readAgentSendCommand({
+    recordId: subject, turnId: turn, version: 0, message: "I teach GoHighLevel in my membership. https://example.com/updates",
+    knowledgeSetup: true, provider: "subscription", confirmSubscription: true,
+  }));
+  const plan = { goal: "Teach my membership about platform changes", lenses: ["change", "how_to"], topics: ["Release notes", "Membership examples"] };
+  const proposal = { stage: "Concept", text: JSON.stringify(plan), rationale: "Track changes that members can use.", evidenceIds: [], verify: [] };
+  const view = await drive(turn, snapshot => {
+    assert.deepEqual(snapshot.knowledgeSetup, { subjectId: subject, name: "GoHighLevel", savedPlan: null });
+    assert.equal(snapshot.profile, undefined);
+    assert.equal(snapshot.knowledgeConsumerVersion, 1);
+    const reply = step({ proposals: [proposal] });
+    assert.doesNotThrow(() => policy.readAgentResult(reply, snapshot, policy.AGENT_PROMPT_V5));
+    assert.throws(() => policy.readAgentResult(step({ proposals: [{ ...proposal, text: JSON.stringify({ ...plan, lenses: ["change", "change"] }) }] }), snapshot, policy.AGENT_PROMPT_V5));
+    assert.throws(() => policy.readAgentResult(step({ step: "tool", reply: null, tool: { name: "search_knowledge" } }), snapshot, policy.AGENT_PROMPT_V5));
+    return reply;
+  }, 1);
+  assert.equal(view.turn.status, "done", view.turn.error ?? undefined);
+  assert.equal(view.record, null);
+  const readPlan = async () => (await sql(`select payload->'subject' as settings from studio.studio_knowledge_topics where location_id=$1 and id=$2::uuid`, loc, subject))[0].settings;
+  assert.deepEqual((await readPlan()).lenses, ["offer"]);
+  assert.equal((await sql(`select url from studio.studio_knowledge_source_suggestions where location_id=$1 and subject_id=$2::uuid`, loc, subject))[0].url, "https://example.com/updates");
+  const { applyKnowledgeSetup } = await import("./knowledge-discovery");
+  assert.deepEqual(await applyKnowledgeSetup(loc, subject, crypto.randomUUID(), turn, false), { turnId: turn });
+  assert.equal((await readPlan()).goal, plan.goal);
+  assert.deepEqual((await readPlan()).lenses, plan.lenses);
+  assert.deepEqual((await sql(`select payload->>'name' as name from studio.studio_knowledge_topics where location_id=$1 and parent_id=$2::uuid order by name`, loc, subject)).map(row => row.name),
+    ["Membership examples", "Release notes"]);
+  assert.deepEqual(await applyKnowledgeSetup(loc, subject, crypto.randomUUID(), turn, true), { turnId: null });
+  assert.deepEqual((await readPlan()).lenses, ["offer"]);
+  assert.equal((await readPlan()).goal, undefined);
+  assert.equal((await sql(`select id from studio.studio_knowledge_topics where location_id=$1 and parent_id=$2::uuid`, loc, subject)).length, 0);
 });

@@ -1,3 +1,5 @@
+import { getStudioAccess } from "@/lib/studio/access";
+import { canManageStudioAi } from "@/lib/studio/ai-settings-policy";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import Link from "next/link";
 import { auth } from "@clerk/nextjs/server";
@@ -13,15 +15,16 @@ export const dynamic = "force-dynamic";
 
 export default async function StudioKnowledgePage({ params, searchParams }: {
   params: Promise<{  }>;
-  searchParams: Promise<{ view?: string | string[]; status?: string | string[]; topic?: string | string[]; page?: string | string[] }>;
+  searchParams: Promise<{ setup?: string; view?: string | string[]; status?: string | string[]; topic?: string | string[]; page?: string | string[] }>;
 }) {
   const { locationId } = await studioRouteParams(params);
   const query = await searchParams;
   const takeaways = query.view === "takeaways" || query.status !== undefined || query.topic !== undefined || query.page !== undefined;
   if (!takeaways) {
-    const [subjects, session] = await Promise.all([listSubjects(locationId), auth()]);
+    const [subjects, session, access] = await Promise.all([listSubjects(locationId), auth(), getStudioAccess(locationId)]);
     if (!subjects) notFound();
-    const create = session.actor ? null : <NewSubject locationId={locationId} />;
+    const create = session.actor ? null : <NewSubject locationId={locationId} canSetUp={Boolean(access && canManageStudioAi(access))}
+      businessName={query.setup === "business" && access && canManageStudioAi(access) && !subjects.some(s => s.subject.is_our_business) ? access.locationName : undefined} />;
     return <main className={screenClass}>
       <header className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">Knowledge</h1>

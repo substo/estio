@@ -1,3 +1,4 @@
+import { readKnowledgeSetupProposal } from "./knowledge-setup-policy";
 import { isKnowledgeLens, KNOWLEDGE_LENSES } from "./knowledge-base-policy";
 import { readResearchScope, type ResearchScope } from "./knowledge-consumer-policy";
 import { StudioCommandError } from "./command-error";
@@ -63,6 +64,7 @@ export type AgentSnapshot = {
   /** 3 for rounds stamped with the creative-priority contract; absent on v1 and v2 snapshots. */
   contract?: number;
   knowledgeConsumerVersion?: 1;
+  knowledgeSetup?: { subjectId: string; name: string; savedPlan: unknown };
   researchScope?: ResearchScope;
   /** v4: the owner's own audience observations (never evidence) and the text selection this turn is about. */
   audience?: Array<{ kind: string; text: string; origin: string }>;
@@ -114,7 +116,10 @@ export function readAgentSendCommand(value: unknown) {
     if (ids.some(value => value === null) || new Set(ids).size !== ids.length) throw new StudioCommandError("Choose each evidence passage once.");
     evidenceIds = ids as string[];
   }
-  return { recordId, turnId, version, evidenceIds, researchScope: readResearchScope(input.researchScope), sourceId, sourceVersion: sourceId ? sourceVersion as number : null, message: input.message.trim(), provider, selection,
+  const researchScope = readResearchScope(input.researchScope);
+  const knowledgeSetup = input.knowledgeSetup === true;
+  if (knowledgeSetup && (sourceId || selection || evidenceIds || researchScope !== "internal")) throw new StudioCommandError("Subject setup uses its own conversation context.");
+  return { recordId, turnId, version, evidenceIds, knowledgeSetup, researchScope, sourceId, sourceVersion: sourceId ? sourceVersion as number : null, message: input.message.trim(), provider, selection,
     confirmPaid: provider === "openai", confirmSubscription: provider === "subscription", confirmRoute: provider === "location_order" };
 }
 
@@ -144,6 +149,7 @@ export function readAgentResult(value: unknown, snapshot: AgentSnapshot, version
   const r = object(value, v4 ? ["step", "tool", "reply", "choices", "proposals", "decisions", "plan", "research"] : ["step", "tool", "reply", "choices", "proposals", "decisions", "plan"]);
   if (!Array.isArray(r.choices) || !Array.isArray(r.proposals) || !Array.isArray(r.decisions) || !Array.isArray(r.plan)) return fail();
   if (r.step === "tool") {
+    if (snapshot.knowledgeSetup) return fail();
     if (snapshot.operation.mustReply || r.reply !== null || r.choices.length || r.proposals.length || r.decisions.length || r.plan.length) return fail();
     const tool = object(r.tool, ["name", "query", "sourceId", "offset", "stage", "skill", ...(v5 ? ["subjectId", "lens", "topicId"] : [])]);
     const filters = v5 ? readKnowledgeToolFilters(tool, fail) : {};
@@ -189,6 +195,11 @@ export function readAgentResult(value: unknown, snapshot: AgentSnapshot, version
   if (v4) {
     if (r.research === null) research = null;
     else { const q = object(r.research, ["query", "reason"]); research = { query: text(q.query, 120), reason: text(q.reason, 200) }; if (research.query.length < 3) return fail(); }
+  }
+  if (snapshot.knowledgeSetup) {
+    if (version !== AGENT_PROMPT_V5 || research || decisions.length || plan.length || proposals.length > 1 || proposals.some(p =>
+      p.stage !== "Concept" || p.replaces || p.evidenceIds.length || p.verify.length)) return fail();
+    for (const proposal of proposals) readKnowledgeSetupProposal(proposal.text);
   }
   const result: AgentResult = { step: "reply", tool: null, reply: text(r.reply, 1800), choices, proposals, decisions, plan, ...(v4 ? { research } : {}) };
   if (new TextEncoder().encode(JSON.stringify(result)).byteLength > 21000) return fail();

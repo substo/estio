@@ -1,3 +1,4 @@
+import { knowledgeSetupInstructions } from "../knowledge-setup-policy";
 import { CREATION_PROMPT, creationInstructions, creationTextSchema, isCreationSnapshot, readCreationTextResult, type CreationSnapshot, type CreationTextResult } from "../creation-text-policy";
 import { AGENT_PROMPT, AGENT_PROMPT_V1, AGENT_PROMPT_V2, AGENT_PROMPT_V3, AGENT_PROMPT_V5, agentSchemaV5, agentSchemaLegacy, agentInstructions, agentInstructionsFor, agentSchema, isAgentSnapshot, readAgentResult, type AgentResult, type AgentSnapshot } from "../agent-policy";
 import { consumerTextSpec, CREATION_CONSUMER_PROMPT, SCRIPT_CONSUMER_PROMPT } from "../knowledge-consumer-policy";
@@ -37,6 +38,9 @@ export const scriptBriefSpecFor = (snapshot: unknown, promptVersion?: string): C
     return consumerTextSpec(staged ? stagedSpec : scriptBriefSpec, staged ? CREATION_CONSUMER_PROMPT : SCRIPT_CONSUMER_PROMPT, snapshot, promptVersion);
   }
   const version = agentVersion(snapshot, promptVersion);
+  if (snapshot.knowledgeSetup && version === AGENT_PROMPT_V5) {
+    return { ...agentV5, instructionContext: "knowledge_setup", instructions: knowledgeSetupInstructions };
+  }
   return version === AGENT_PROMPT_V1 ? agentV1 : version === AGENT_PROMPT_V2 ? agentV2 : version === AGENT_PROMPT_V3 ? agentV3 : version === AGENT_PROMPT_V5 ? agentV5 : agentV4;
 };
 export type ScriptBriefDeps = TextRunDeps<ScriptBriefResult | CreationTextResult | AgentResult>;

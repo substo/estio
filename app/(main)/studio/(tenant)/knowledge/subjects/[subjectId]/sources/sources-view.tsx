@@ -1,3 +1,5 @@
+import type { getKnowledgeDiscovery } from "@/lib/studio/knowledge-discovery";
+import { SuggestedSources } from "./suggested-sources";
 import Link from "next/link";
 import type { KnowledgeWatch } from "@/lib/studio/knowledge-base";
 import { SourceButtons, SourceDialog, SourceTypeIcon } from "./source-controls";
@@ -9,8 +11,9 @@ const dateFormat = new Intl.DateTimeFormat("en", {
 });
 const time = (value: string | null) => value ? <time dateTime={value}>{dateFormat.format(new Date(value))}</time> : "Never";
 
-export function SourcesView({ locationId, subjectId, subjectName, watches, labels, canEdit }: {
+export function SourcesView({ locationId, subjectId, subjectName, watches, labels, canEdit, discovery }: {
   locationId: string; subjectId: string; subjectName: string; watches: KnowledgeWatch[]; labels: Labels; canEdit: boolean;
+  discovery?: NonNullable<Awaited<ReturnType<typeof getKnowledgeDiscovery>>>;
 }) {
   return <main className="mx-auto max-w-5xl space-y-4 p-4 sm:p-6 md:p-8">
     <nav aria-label="Breadcrumb" className="flex flex-wrap gap-2 text-sm text-muted-foreground">
@@ -22,10 +25,8 @@ export function SourcesView({ locationId, subjectId, subjectName, watches, label
       <h1 className="text-2xl font-semibold tracking-tight">Sources</h1>
       {canEdit && <SourceDialog locationId={locationId} subjectId={subjectId} labels={labels} />}
     </header>
-    <section aria-labelledby="suggested-sources" className="rounded-lg border border-dashed px-4 py-3">
-      <h2 id="suggested-sources" className="text-sm font-medium">Suggested sources</h2>
-      <p className="text-sm text-muted-foreground">No suggestions yet.</p>
-    </section>
+    <SuggestedSources locationId={locationId} subjectId={subjectId} canEdit={canEdit}
+      suggestions={discovery?.suggestions ?? []} references={discovery?.references} job={discovery?.job} />
     {watches.length === 0
       ? <p className="rounded-lg border border-dashed px-4 py-6 text-sm text-muted-foreground">This subject has no monitored sources yet.</p>
       : <ul className="space-y-2">

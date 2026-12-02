@@ -193,6 +193,9 @@ function Summary({ view, busy, onFinish, onResearch }: { view: OnboardingView; b
       <dd className="text-muted-foreground">{t.fields.filter(f => f.value !== null && toText(f.kind, f.value)).map(f => `${f.label}: ${displayValue(f.kind, f.value, 80)}`).join(" · ") || "Nothing to add"}</dd></div>)}</dl>
     {missing.length > 0 && <p className="text-sm"><span className="font-medium">Still missing:</span> {missing.map(t => t.title).join(", ")}. You can add these any time.</p>}
     <div className="flex flex-wrap gap-2">
+      {view.status === "done" && view.canEdit && <Button asChild>
+        <Link href="/studio/knowledge?setup=business">Set up your first knowledge subject</Link>
+      </Button>}
       {view.status !== "done" && <Button disabled={busy} onClick={onFinish}><Check className="mr-1 h-4 w-4" aria-hidden />Finish</Button>}
       <Button variant="outline" disabled={busy} onClick={onResearch}><Sparkles className="mr-1 h-4 w-4" aria-hidden />Research again</Button>
     </div>

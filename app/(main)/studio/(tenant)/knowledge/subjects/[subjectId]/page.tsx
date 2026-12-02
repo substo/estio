@@ -1,3 +1,5 @@
+import { canManageStudioAi } from "@/lib/studio/ai-settings-policy";
+import { DiscoveryMenu } from "./discovery-menu";
 import { auth } from "@clerk/nextjs/server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -56,6 +58,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <Button asChild variant="outline" className="min-h-11"><Link href={updatesHref(subject.id)}><Inbox className="size-4" aria-hidden="true" /> Updates</Link></Button>
+        {editable && canManageStudioAi(access) && <DiscoveryMenu locationId={locationId} subjectId={subject.id} enabled={subject.discoveryEnabled} />}
       </div>
     </header>
     <KnowledgeBriefPanel brief={brief} controls={editable ? <div className="flex flex-wrap gap-2" key={activeTopic}>

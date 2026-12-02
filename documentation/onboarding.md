@@ -45,7 +45,7 @@ Order: a ready paired Mac first (owner decision: subscriptions first), then the 
 
 | Connection | Used for research | Web search |
 | --- | --- | --- |
-| Paired Mac (Codex on ChatGPT / Claude on claude.ai) | Yes, first choice while ready | Yes, for `studio.onboarding_research` only: Codex `web_search="live"`, Claude `--tools/--allowedTools WebSearch,WebFetch`. Every other companion command keeps web search and tools off. |
+| Paired Mac (Codex on ChatGPT / Claude on claude.ai) | Yes, first choice while ready | Yes, for `studio.onboarding_research`: Codex `web_search="live"`, Claude `--tools/--allowedTools WebSearch,WebFetch`. Other Studio research workflows have their own explicit controls. |
 | ChatGPT subscription (Location) | Yes | Yes: Codex `web_search="live"`, enabled only for these calls |
 | OpenAI API key | Yes | Yes: Responses API `web_search` tool |
 | Gemini API key | Yes, last | No: reads the fetched pages only; Google Search grounding is deliberately not used |

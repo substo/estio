@@ -12,6 +12,7 @@ export interface KnowledgeSubjectSettings {
   template: string;
   lenses: KnowledgeLens[];
   is_our_business: boolean;
+  goal?: string;
 }
 
 export interface KnowledgeSubject {
@@ -50,6 +51,8 @@ export interface KnowledgeBrief {
 }
 
 export interface KnowledgeSubjectDetail extends KnowledgeSubject {
+  discoveryEnabled: boolean;
+  setupTurnId: string | null;
   tree: KnowledgeTopicNode;
   lensCounts: Partial<Record<KnowledgeLens, number>>;
   briefs: KnowledgeBrief[];
@@ -161,12 +164,12 @@ export async function listSubjects(locationId: string): Promise<KnowledgeSubject
 export async function getSubject(locationId: string, subjectId: string): Promise<KnowledgeSubjectDetail | null> {
   const access = await getStudioAccess(locationId);
   if (!access || !isKnowledgeId(subjectId)) return null;
-  const detail = await studioDb.one<KnowledgeSubject & {
+  const detail = await studioDb.one<KnowledgeSubject & Pick<KnowledgeSubjectDetail, "discoveryEnabled" | "setupTurnId"> & {
     topics: Array<Omit<KnowledgeTopicNode, "children">>;
     lensCounts: KnowledgeSubjectDetail["lensCounts"];
     briefs: KnowledgeBrief[];
   }>(Prisma.sql`
-    SELECT root.id,root.payload->>'name' AS name,root.payload->'subject' AS subject,
+    SELECT root.id,root.payload->>'name' AS name,root.payload->'subject' AS subject,root.discovery_enabled AS "discoveryEnabled",root.setup_application->>'turnId' AS "setupTurnId",
       detail.topics,detail."lensCounts",detail.briefs
     FROM studio.studio_knowledge_topics root
     CROSS JOIN LATERAL (

@@ -1,3 +1,4 @@
+import { recordPastedKnowledgeSources } from "./knowledge-discovery";
 import { WEB_RESEARCH_UNAVAILABLE, type ResearchScope, type WebResearchSource } from "./knowledge-consumer-policy";
 import "server-only";
 import { createHash } from "node:crypto";
@@ -209,7 +210,12 @@ export async function sendAgentMessage(locationId: string, command: ReturnType<t
   if (command.researchScope === "internal_and_web") {
     await resolveStudioTextCommand(access, "script_brief", command);
   }
-  let row = command.version === 0 ? null : await loadRecord(access, command.recordId, true);
+  if (command.knowledgeSetup) {
+    await studioDb.call("studio_prepare_knowledge_setup", { p_location: access.locationId, p_app: access.app,
+      p_user: access.userId, p_subject: command.recordId });
+  }
+  let row = command.version === 0 && !command.knowledgeSetup ? null : await loadRecord(access, command.recordId, true);
+  if (Boolean(row?.payload.knowledgeSetup) !== Boolean(command.knowledgeSetup)) throw new StudioCommandError("Conversation unavailable.", 404);
   if (command.version > 0 && !row) throw new StudioCommandError("Creation draft unavailable.", 404);
   if (!row) {
     // A new draft needs no form: no brief, direction or goal. It starts empty and linked to the source, if any.
@@ -230,8 +236,8 @@ export async function sendAgentMessage(locationId: string, command: ReturnType<t
   }
   if (!hasCreationState(row)) row = await saveInitialCreationState(access, row, expose(row).state);
   // The duration comes from the owner's own words, read here; -1 keeps the previous target, 0 clears it.
-  const request = parseDurationRequest(command.message);
-  const target = request?.kind === "set" ? request.seconds : request?.kind === "clear" ? 0 : -1;
+  const request = command.knowledgeSetup ? null : parseDurationRequest(command.message);
+  const target = command.knowledgeSetup ? 0 : request?.kind === "set" ? request.seconds : request?.kind === "clear" ? 0 : -1;
   let begun: { turnId: string; seq: number };
   // What the owner highlighted on the source rides along as context for the model; it is not shown as something they typed.
   const highlighted = withHighlights(command.message, await highlightsForAgent(access.locationId, command.sourceId ?? expose(row).state.source?.id ?? null), AGENT_MESSAGE_LIMIT);
@@ -247,7 +253,10 @@ export async function sendAgentMessage(locationId: string, command: ReturnType<t
   const turn = await loadTurn(access, begun.turnId);
   if (!turn) throw new StudioCommandError("Message unavailable.", 404);
   if (turn.status === "running" && turn.rounds.length === 0) {
-    try { await enqueueRound(access, turn, 1); }
+    try {
+      if (command.knowledgeSetup) await recordPastedKnowledgeSources(locationId, command.recordId, command.turnId, command.message);
+      await enqueueRound(access, turn, 1);
+    }
     catch (error) {
       // Admission refused before any model call: close the turn so the owner can fix the route and resend.
       await failTurn(access, turn.id, error instanceof StudioCommandError ? error.message : "The assistant could not start. Nothing was sent to a model.");
@@ -354,7 +363,7 @@ async function advanceStep(locationId: string, turnId: string): Promise<AgentTur
 export async function applyAgentProposal(locationId: string, command: AgentApplyCommand) {
   const access = await requireCreationWriter(locationId);
   const row = await loadRecord(access, command.recordId);
-  if (!row) throw new StudioCommandError("Creation draft unavailable.", 404);
+  if (!row || row.payload.knowledgeSetup) throw new StudioCommandError("Creation draft unavailable.", 404);
   if (row.version !== command.version) throw new StudioCommandError("This draft changed in another view. Reload before using a proposal.", 409);
   const turn = await loadTurn(access, command.turnId);
   const proposal = turn?.record_id === row.id && turn.status === "done" ? turn.result?.proposals[command.index] : undefined;
@@ -405,7 +414,7 @@ export async function advanceAgentTurn(locationId: string, turnId: string) {
   const access = await requireCreationWriter(locationId);
   const stored = await loadTurn(access, turnId);
   const row = stored && await loadRecord(access, stored.record_id);
-  return { turn, record: row ? expose(row) : null };
+  return { turn, record: row && !row.payload.knowledgeSetup ? expose(row) : null };
 }
 
 /** The most recent draft this source started with the assistant, offered inline as Resume. Create itself always starts fresh. */

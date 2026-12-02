@@ -49,7 +49,7 @@ export async function getCreationPage(locationId: string, id?: string, sourceId?
   const [access, session] = await Promise.all([getStudioAccess(locationId), auth()]);
   if (!access || session.actor || session.userId !== access.userId) return null;
   const saved = id ? await loadRecord(access, id) : null;
-  const record = saved && expose(saved);
+  const record = saved && !saved.payload.knowledgeSetup ? expose(saved) : null;
   const original = record?.state.source;
   const linked = original && await studioDb.one<{ id: string }>(Prisma.sql`
     SELECT r.id FROM studio.studio_record_links l
