@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Bookmark, Check, EyeOff, MessageSquare, Undo2 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Badge } from "@/components/ui/badge";
+import { presentKnowledgeStatement } from "@/lib/studio/knowledge-screens-presenter";
 import { Button } from "@/components/ui/button";
 import { evidenceTime, type EvidenceUnit, type OutlineAnnotation, type OutlineTakeaway, type OutlineTopic } from "@/lib/studio/knowledge-outline";
 import { useStudioCommand } from "../../../_components/use-studio-command";
@@ -16,8 +18,8 @@ const citationLabel = (type: EvidenceUnit["evidenceType"]) =>
 type TriageMap = Record<string, "kept" | "hidden">;
 type TriageState = "kept" | "hidden" | "clear";
 
-function Comment({ outlineId, nodeKey, value, editable, label, children }: {
-  outlineId: string; nodeKey: string; value?: OutlineAnnotation; editable?: boolean; label: string; children?: ReactNode;
+function Comment({ outlineId, nodeKey, value, editable, label, compact = false, children }: {
+  outlineId: string; nodeKey: string; value?: OutlineAnnotation; editable?: boolean; label: string; compact?: boolean; children?: ReactNode;
 }) {
   const router = useRouter();
   const editorId = useId();
@@ -53,7 +55,7 @@ function Comment({ outlineId, nodeKey, value, editable, label, children }: {
   return <div className="min-w-0 space-y-2">
     <div className="flex items-center gap-2">
       {children ? <div className="min-w-0 flex-1">{children}</div> : null}
-      <Button ref={trigger} type="button" variant="ghost" size="icon" className="ml-auto h-11 w-11 shrink-0"
+      <Button ref={trigger} type="button" variant="ghost" size="icon" className={`ml-auto shrink-0 ${compact ? "h-8 w-8" : "h-11 w-11"}`}
         aria-label={`${saved?.note ? "Edit comment" : "Comment"} on ${label}`}
         aria-expanded={mode !== null} aria-controls={mode ? editorId : undefined}
         title={saved?.note ? "Edit comment" : "Comment"} onClick={() => mode ? close() : start()} disabled={command.pending || command.retry}>
@@ -91,35 +93,41 @@ function Comment({ outlineId, nodeKey, value, editable, label, children }: {
 
 type ReviewControls = {
   outlineId: string; annotations: Record<string, OutlineAnnotation>; triage: TriageMap;
-  busy: boolean; compact: boolean; discuss: boolean; change: (item: OutlineTakeaway, state: TriageState) => void;
+  busy: boolean; compact: boolean; discuss: boolean; videoId?: string; change: (item: OutlineTakeaway, state: TriageState) => void;
 };
 
 function Takeaway({ item, controls, restore = false }: { item: OutlineTakeaway; controls: ReviewControls; restore?: boolean }) {
   const { outlineId, annotations, triage, busy, compact, discuss, change } = controls;
   const kept = triage[item.key] === "kept";
+  const [evidenceOpen, setEvidenceOpen] = useState(false);
   const hasEvidence = Boolean(item.citations.length || item.alternateStatements?.length);
-  const evidence = <div className="space-y-2 text-sm">{item.citations.map(citation => <blockquote key={`${citation.index}:${citation.quote}`} className="space-y-1 border-l-2 pl-3">
-      <p className="whitespace-pre-wrap break-words">“{citation.quote}”</p>
-      <Link className="text-primary underline" href={`/studio/knowledge/extractions/${outlineId}?passage=${citation.index}#unit-${citation.index}`}>
-        {citationLabel(citation.type)} · {evidenceTime(citation.start, citation.end) ?? (citation.startChar === null ? "Source passage" : `Text offset ${citation.startChar}`)}
-      </Link>
-    </blockquote>)}
+  const direct = presentKnowledgeStatement(item.statement);
+  const basis = item.unverified ? "Speaker claim" : item.curation?.basis === "example" || item.kind === "example" ? "Example"
+    : item.curation?.basis === "advice" || item.kind === "method" ? "Advice" : item.kind?.replace("_", " ");
+  const evidence = <div className="space-y-3 text-sm">{item.citations.map(citation => <Citation key={`${citation.index}:${citation.quote}`}
+    outlineId={outlineId} citation={citation} videoId={controls.videoId} visible={evidenceOpen} />)}
       {item.alternateStatements?.length ? <div className="space-y-1 text-muted-foreground">
         <p>Related wording from the extraction</p>
-        <ul className="list-disc pl-5">{item.alternateStatements.map(variant => <li key={variant}>{variant}</li>)}</ul>
+        <ul className="list-disc pl-5">{item.alternateStatements.map(variant => <li key={variant}>{presentKnowledgeStatement(variant)}</li>)}</ul>
       </div> : null}
     </div>;
   return <article className={compact ? "min-w-0 space-y-1 py-2" : "min-w-0 space-y-2 py-3"}>
-    <Comment outlineId={outlineId} nodeKey={item.key} value={annotations[item.key]} label={item.statement}>
-      <p className="break-words font-medium">{item.statement}</p>
-      {item.unverified ? <p className="mt-1 text-xs font-medium text-muted-foreground">Speaker claim · unverified</p> : null}
-    </Comment>
-    {compact && hasEvidence ? <details className="space-y-2">
-      <summary className="cursor-pointer py-2 text-sm text-muted-foreground">Source evidence</summary>
+    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+      <p className="min-w-0 break-words font-semibold leading-snug">{direct}</p>
+      {basis ? <Badge variant="secondary" className="font-medium capitalize">{basis}{item.unverified ? " · unverified" : ""}</Badge> : null}
+    </div>
+    {hasEvidence ? <details className="space-y-2" onToggle={event => setEvidenceOpen(event.currentTarget.open)}>
+      <summary className="cursor-pointer py-2 text-sm text-muted-foreground">
+        Evidence{item.citations[0]?.start != null ? ` · ${evidenceTime(item.citations[0].start, item.citations[0].end)}` : ""}
+        {item.citations.length > 1 ? ` · ${item.citations.length} passages` : ""}
+      </summary>
       {evidence}
-    </details> : !compact ? evidence : null}
+    </details> : null}
     {item.applied ? <p className="text-sm"><Link className="text-primary underline" href={`/studio/knowledge/${item.applied.insightId}`}>Open in Knowledge</Link>{" · "}{item.applied.status}</p> : null}
-    <div className="flex flex-wrap gap-2">
+    <details className="space-y-1">
+      <summary className="cursor-pointer py-1 text-xs text-muted-foreground">{kept ? "Kept · Review actions" : "Review actions"}</summary>
+      <Comment outlineId={outlineId} compact={compact} nodeKey={item.key} value={annotations[item.key]} label={direct} />
+      <div className="flex flex-wrap gap-2">
       {restore ? <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => change(item, "clear")}>
         <Undo2 aria-hidden="true" className="mr-2 h-4 w-4" />Restore
       </Button> : <>
@@ -132,11 +140,40 @@ function Takeaway({ item, controls, restore = false }: { item: OutlineTakeaway; 
       </>}
       {discuss ? <Button type="button" variant="ghost" size="sm" className="min-h-11" onClick={event => {
         window.dispatchEvent(new CustomEvent(DISCUSS_KNOWLEDGE_EVENT, { detail: {
-          statement: item.statement, quote: item.citations[0]?.quote ?? "", origin: event.currentTarget,
+          statement: direct, quote: item.citations[0]?.quote ?? "", origin: event.currentTarget,
         } }));
       }}>Discuss</Button> : null}
-    </div>
+      </div>
+    </details>
   </article>;
+}
+
+function Citation({ outlineId, citation, videoId, visible }: {
+  outlineId: string; citation: OutlineTakeaway["citations"][number]; videoId?: string; visible: boolean;
+}) {
+  const [playing, setPlaying] = useState(false);
+  useEffect(() => { if (!visible) setPlaying(false); }, [visible]);
+  const start = citation.start === null ? null : Math.floor(citation.start);
+  const end = citation.end === null ? null : Math.ceil(citation.end);
+  const canPlay = videoId && start !== null;
+  return <blockquote className="space-y-1 border-l-2 pl-3">
+    <p className="whitespace-pre-wrap break-words">“{citation.quote}”</p>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+      <span className="text-muted-foreground">
+        {citation.role ? `${citation.role === "proof" ? "Proof" : "Explanation"} · ` : ""}{citationLabel(citation.type)}
+        {citation.start !== null ? ` · ${evidenceTime(citation.start, citation.end)}` : ""}
+      </span>
+      {canPlay ? <button type="button" className="min-h-10 text-primary underline" onClick={() => setPlaying(current => !current)}>
+        {playing ? "Close clip" : "Play clip"}
+      </button> : null}
+      <Link className="inline-flex min-h-10 items-center text-primary underline" href={`/studio/knowledge/extractions/${outlineId}?passage=${citation.index}#unit-${citation.index}`}>
+        Jump to passage
+      </Link>
+    </div>
+    {canPlay && visible && playing ? <iframe className="aspect-video w-full max-w-lg rounded-lg" title={`Evidence clip at ${evidenceTime(citation.start, citation.end)}`}
+      src={`https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&rel=0&start=${start}${end !== null && end > start ? `&end=${end}` : ""}`}
+      allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen /> : null}
+  </blockquote>;
 }
 
 function topicHasContent(topic: OutlineTopic, controls: ReviewControls): boolean {
@@ -146,35 +183,36 @@ function topicHasContent(topic: OutlineTopic, controls: ReviewControls): boolean
     || topic.branches.some(branch => topicHasContent(branch, controls));
 }
 
-function Topic({ topic, controls, section, depth = 0 }: {
-  topic: OutlineTopic; controls: ReviewControls; section?: string; depth?: number;
+function Topic({ topic, controls, section, depth = 0, parentPath = [] }: {
+  topic: OutlineTopic; controls: ReviewControls; section?: string; depth?: number; parentPath?: string[];
 }) {
   const value = controls.annotations[topic.key];
   const title = value?.title || topic.title;
+  const path = [...parentPath, title];
   const items = topic.takeaways.filter(item => controls.triage[item.key] !== "hidden");
   const branches = topic.branches.filter(branch => topicHasContent(branch, controls));
-  const showHeading = depth === 0 || Boolean(value?.title || value?.summary || value?.note);
+  const showHeading = depth === 0 || items.length > 0 || Boolean(value?.title || value?.summary || value?.note);
   return <section id={section} tabIndex={section ? -1 : undefined} className={section ? "scroll-mt-3 space-y-2" : "space-y-1"}>
-    {showHeading ? <Comment outlineId={controls.outlineId} nodeKey={topic.key} value={value} editable label={title}>
-      {depth === 0 ? <h3 className="break-words font-semibold">{title}</h3> : <h4 className="break-words text-sm font-medium">{title}</h4>}
+    {showHeading ? <Comment outlineId={controls.outlineId} nodeKey={topic.key} value={value} editable compact={controls.compact} label={title}>
+      {depth === 0 ? <h3 className="break-words font-semibold">{title}</h3> : <h4 className="break-words text-sm font-medium">{path.join(" › ")}</h4>}
       {value?.summary ? <p className="whitespace-pre-wrap break-words text-sm">{value.summary}</p> : null}
     </Comment> : null}
     {items.length ? <div className="divide-y border-t">{items.map(item => <Takeaway key={item.key} item={item} controls={controls} />)}</div> : null}
-    {branches.map(branch => <Topic key={branch.key} topic={branch} controls={controls} depth={depth + 1} />)}
+    {branches.map(branch => <Topic key={branch.key} topic={branch} controls={controls} depth={depth + 1} parentPath={path} />)}
   </section>;
 }
 
-export function OutlineTopics({ outlineId, sourceId, topics, allTakeaways, featured, curated, annotations, initialTriage, canApprove, compact = false }: {
+export function OutlineTopics({ outlineId, sourceId, topics, allTakeaways, featured, curated, annotations, initialTriage, canApprove, compact = false, videoId }: {
   outlineId: string; sourceId: string; topics: OutlineTopic[]; allTakeaways: OutlineTakeaway[];
   featured: Array<{ title: string; items: OutlineTakeaway[] }>; curated: boolean;
-  annotations: Record<string, OutlineAnnotation>; initialTriage: TriageMap; canApprove: boolean; compact?: boolean;
+  annotations: Record<string, OutlineAnnotation>; initialTriage: TriageMap; canApprove: boolean; compact?: boolean; videoId?: string;
 }) {
   const router = useRouter();
   const workspace = useOptionalSourceWorkspace();
   const approval = useStudioCommand(endpoint);
   const privateCommand = useStudioCommand(endpoint);
   const [triage, setTriage] = useState(initialTriage);
-  const [filter, setFilter] = useState<"suggested" | "all" | "kept" | "hidden">("suggested");
+  const [filter, setFilter] = useState<"suggested" | "all" | "kept" | "hidden">(compact ? "all" : "suggested");
   const [undo, setUndo] = useState<{ item: OutlineTakeaway; state: TriageState } | null>(null);
   const [message, setMessage] = useState("");
   const [retryTriage, setRetryTriage] = useState<{ item: OutlineTakeaway; state: TriageState } | null>(null);
@@ -217,17 +255,14 @@ export function OutlineTopics({ outlineId, sourceId, topics, allTakeaways, featu
     } else if (result?.status === 409) router.refresh();
   }
 
-  const controls = { outlineId, annotations, triage, busy, compact, discuss: Boolean(workspace), change };
+  const controls = { outlineId, annotations, triage, busy, compact, discuss: Boolean(workspace), videoId, change };
   const readingTopics = topics.filter(topic => topicHasContent(topic, controls));
   const reviewNotes = <Comment outlineId={outlineId} nodeKey="overview" value={overview} editable label="review overview">
       <h2 className="font-semibold">{overview?.title || "Review notes"}</h2>
       {overview?.summary ? <p className="whitespace-pre-wrap break-words text-sm">{overview.summary}</p> : null}
     </Comment>;
   return <div className={compact ? "space-y-2" : "space-y-4"}>
-    {compact ? <details>
-      <summary className="cursor-pointer py-2 text-sm text-muted-foreground">{overview?.title || "Review notes"}</summary>
-      {reviewNotes}
-    </details> : reviewNotes}
+    {!compact ? reviewNotes : null}
     {allTakeaways.length ? <div className="flex flex-wrap gap-2" role="group" aria-label="Filter takeaways">
       {featured.length ? <Button type="button" variant={view === "suggested" ? "secondary" : "ghost"} aria-pressed={view === "suggested"} className="min-h-11" onClick={() => setFilter("suggested")}>Suggested</Button> : null}
       <Button type="button" variant={view === "all" ? "secondary" : "ghost"} aria-pressed={view === "all"} className="min-h-11" onClick={() => setFilter("all")}>All takeaways</Button>
@@ -258,7 +293,7 @@ export function OutlineTopics({ outlineId, sourceId, topics, allTakeaways, featu
         <div className="divide-y border-t">{group.items.map(item => <Takeaway key={item.key} item={item} controls={controls} />)}</div>
       </section>) : <p className="text-sm text-muted-foreground">All suggested takeaways are skipped. Other findings are in All takeaways.</p>}
     </section> : view === "all" ? <section aria-label="All takeaways" className={compact ? "space-y-3" : "space-y-5"}>
-      {!curated && allTakeaways.length ? <p className="text-sm text-muted-foreground">Earlier extraction. Takeaways are grouped by topic.</p> : null}
+      {!compact && !curated && allTakeaways.length ? <p className="text-sm text-muted-foreground">Earlier extraction. Takeaways are grouped by topic.</p> : null}
       {readingTopics.length > 1 ? <label className="flex flex-wrap items-center gap-2 text-sm">
         Jump to topic
         <select className="min-h-11 min-w-0 max-w-full rounded-md border bg-background px-3" value="" onChange={event => {
@@ -275,6 +310,10 @@ export function OutlineTopics({ outlineId, sourceId, topics, allTakeaways, featu
       {(view === "kept" ? kept : hidden).map(item => <Takeaway key={item.key} item={item} controls={controls} restore={view === "hidden"} />)}
     </section> : <p className="text-sm text-muted-foreground">{view === "kept" ? "No kept takeaways yet." : "No skipped takeaways."}</p>}
 
+    {compact ? <details>
+      <summary className="cursor-pointer py-2 text-sm text-muted-foreground">{overview?.title || "Review notes"}</summary>
+      {reviewNotes}
+    </details> : null}
   </div>;
 }
 

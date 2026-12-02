@@ -1,7 +1,12 @@
-import { KNOWLEDGE_CURATED_PROMPT, knowledgeCuratedBatchInstructions, knowledgeCuratedBatchSchema, readKnowledgeCuratedBatchResult } from "../knowledge-extraction-policy";
+import {
+  KNOWLEDGE_CURATED_PROMPT, KNOWLEDGE_EVIDENCE_CURATED_PROMPT, KNOWLEDGE_EVIDENCE_OUTLINE_PROMPT,
+  knowledgeCuratedBatchInstructions, knowledgeCuratedBatchSchema, knowledgeOutlineBatchInstructions, knowledgeOutlineBatchSchema,
+  legacyKnowledgeCuratedBatchInstructions, legacyKnowledgeCuratedBatchSchema, legacyKnowledgeOutlineBatchInstructions,
+  legacyKnowledgeOutlineBatchSchema, readKnowledgeCuratedBatchResult,
+} from "../knowledge-extraction-policy";
 import { KNOWLEDGE_CURATOR_PROMPT, knowledgeCuratorInstructions, knowledgeCuratorSchema, validateKnowledgeCuratorResult, type KnowledgeCuratorResult, type KnowledgeCuratorSnapshot } from "../knowledge-curator-policy";
 import { IDEA_REVIEW_MODEL } from "../idea-review-policy";
-import { KNOWLEDGE_EXTRACTION_PROMPT,knowledgeExtractionInstructions,knowledgeExtractionSchema,readKnowledgeExtractionResult,KNOWLEDGE_OUTLINE_PROMPT,knowledgeOutlineBatchInstructions,knowledgeOutlineBatchSchema,readKnowledgeOutlineBatchResult,type KnowledgeExtractionResult,type KnowledgeExtractionSnapshot } from "../knowledge-extraction-policy";
+import { KNOWLEDGE_EXTRACTION_PROMPT,knowledgeExtractionInstructions,knowledgeExtractionSchema,readKnowledgeExtractionResult,KNOWLEDGE_OUTLINE_PROMPT,readKnowledgeOutlineBatchResult,type KnowledgeExtractionResult,type KnowledgeExtractionSnapshot } from "../knowledge-extraction-policy";
 import { VIDEO_TEMPLATE_PROMPT, videoTemplateInstructions, videoTemplateSchema, readVideoTemplateResult, type VideoTemplateResult } from "../video-template-policy";
 import { SOURCE_ASSIST_PROMPT, SELECTED_IDEA_PROMPT, selectedIdeaInstructions, sourceAssistInstructions, sourceAssistSchema, readSourceAssistResult, type SourceAssistResult } from "../source-assist-policy";
 import { requestStructuredText,type TextRunSpec } from "./openai-text";
@@ -9,9 +14,13 @@ import { createTextRunHandler,productionTextRunDeps,type TextRunDeps } from "./t
 export const knowledgeExtractionSpec:TextRunSpec<KnowledgeExtractionResult,KnowledgeExtractionSnapshot>={workflow:"knowledge_extract",model:IDEA_REVIEW_MODEL,promptVersion:KNOWLEDGE_EXTRACTION_PROMPT,
   instructions:knowledgeExtractionInstructions,schema:knowledgeExtractionSchema,maxOutputTokens:6000,validate:readKnowledgeExtractionResult};
 const outlineSpec: typeof knowledgeExtractionSpec = { ...knowledgeExtractionSpec, promptVersion: KNOWLEDGE_OUTLINE_PROMPT,
-  instructions: knowledgeOutlineBatchInstructions, schema: knowledgeOutlineBatchSchema, validate: readKnowledgeOutlineBatchResult };
+  instructions: legacyKnowledgeOutlineBatchInstructions, schema: legacyKnowledgeOutlineBatchSchema, validate: readKnowledgeOutlineBatchResult };
 const curatedSpec: typeof knowledgeExtractionSpec = { ...outlineSpec, promptVersion: KNOWLEDGE_CURATED_PROMPT,
-  instructions: knowledgeCuratedBatchInstructions, schema: knowledgeCuratedBatchSchema, validate: readKnowledgeCuratedBatchResult };
+  instructions: legacyKnowledgeCuratedBatchInstructions, schema: legacyKnowledgeCuratedBatchSchema, validate: readKnowledgeCuratedBatchResult };
+const evidenceOutlineSpec: typeof knowledgeExtractionSpec = { ...outlineSpec, promptVersion: KNOWLEDGE_EVIDENCE_OUTLINE_PROMPT,
+  instructions: knowledgeOutlineBatchInstructions, schema: knowledgeOutlineBatchSchema };
+const evidenceCuratedSpec: typeof knowledgeExtractionSpec = { ...curatedSpec, promptVersion: KNOWLEDGE_EVIDENCE_CURATED_PROMPT,
+  instructions: knowledgeCuratedBatchInstructions, schema: knowledgeCuratedBatchSchema };
 type SourceAnalysisResult = KnowledgeExtractionResult | VideoTemplateResult | SourceAssistResult | KnowledgeCuratorResult;
 type SourceAnalysisSnapshot = KnowledgeExtractionSnapshot | KnowledgeCuratorSnapshot;
 type SourceAnalysisSpec = TextRunSpec<SourceAnalysisResult, SourceAnalysisSnapshot>;
@@ -30,7 +39,9 @@ export function knowledgeExtractionSpecFor(snapshot: unknown): TextRunSpec<Knowl
   if (mode === "script_template") return videoTemplateSpec;
   if (mode === "source_assist") return (snapshot as { selectedOutline?: string }).selectedOutline ? selectedIdeaSpec : sourceAssistSpec;
   if (mode !== "outline") return knowledgeExtractionSpec;
-  return (snapshot as KnowledgeExtractionSnapshot).curationVersion === 1 ? curatedSpec : outlineSpec;
+  const { curationVersion, evidenceVersion } = snapshot as KnowledgeExtractionSnapshot;
+  if (evidenceVersion === 2) return curationVersion === 1 ? evidenceCuratedSpec : evidenceOutlineSpec;
+  return curationVersion === 1 ? curatedSpec : outlineSpec;
 }
 
 export function sourceAnalysisSpecFor(snapshot: unknown): SourceAnalysisSpec {

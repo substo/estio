@@ -1,3 +1,4 @@
+import { presentKnowledgeStatement } from "./knowledge-screens-presenter";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { KnowledgeEntity, KnowledgeTakeaway, KnowledgeUpdateCard } from "./knowledge-screens-data";
@@ -54,4 +55,11 @@ test("update command validation preserves conflict preference and the subject-ro
   assert.deepEqual(parseScreenCommand(updateCommand, command), { ...command, edits: { ...command.edits, statement: "Revised" } });
   assert.throws(() => parseScreenCommand(updateCommand, { ...command, edits: { winner: "both" } }));
   assert.throws(() => parseScreenCommand(updateCommand, { ...command, edits: { lens: "unknown" } }));
+});
+
+test("leading source attribution is removed from display while qualifications stay intact", () => {
+  assert.equal(presentKnowledgeStatement("The speaker says that the agency may earn $4,000."), "The agency may earn $4,000.");
+  assert.equal(presentKnowledgeStatement("The creator recommends plain language."), "Plain language.");
+  assert.equal(presentKnowledgeStatement("The video says: Measure customer outcomes."), "Measure customer outcomes.");
+  assert.equal(presentKnowledgeStatement("One creator says the agency may earn $4,000."), "One creator says the agency may earn $4,000.");
 });

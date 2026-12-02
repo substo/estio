@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { KnowledgeUpdateCard, KnowledgeUpdateEvidence } from "@/lib/studio/knowledge-screens-data";
-import { lensLabels, subjectHref, updateLabels } from "@/lib/studio/knowledge-screens-presenter";
+import { lensLabels, presentKnowledgeStatement, subjectHref, updateLabels } from "@/lib/studio/knowledge-screens-presenter";
 import { Badge } from "@/components/ui/badge";
 import { AuthorityBadge, cardClass, disclosureClass, disclosureIcon, EvidenceQuote, KnowledgeDate, linkClass } from "../screen-ui";
 
@@ -34,11 +34,11 @@ export function UpdateCard({ card, subjectName, children, selection, timeline, h
     <dl className={`grid gap-2 ${before && !retained ? "sm:grid-cols-2" : ""}`}>
       {before ? <div className="min-w-0 rounded-lg bg-muted/50 p-3">
         <dt className="mb-1 text-xs font-medium text-muted-foreground">{retained ? "Takeaway" : "Before"}</dt>
-        <dd className="whitespace-pre-wrap break-words text-sm leading-relaxed">{before}</dd>
+        <dd className="whitespace-pre-wrap break-words text-sm leading-relaxed">{presentKnowledgeStatement(before)}</dd>
       </div> : null}
       {!retained ? <div className="min-w-0 rounded-lg border p-3">
         <dt className="mb-1 text-xs font-medium text-muted-foreground">{timeline ? "After" : update.action === "add" ? "Proposed takeaway" : "Proposed change"}</dt>
-        <dd className="whitespace-pre-wrap break-words text-sm leading-relaxed">{update.action === "retire" ? "Retire this takeaway" : after ?? "Statement unavailable"}</dd>
+        <dd className="whitespace-pre-wrap break-words text-sm leading-relaxed">{update.action === "retire" ? "Retire this takeaway" : after ? presentKnowledgeStatement(after) : "Statement unavailable"}</dd>
       </div> : null}
     </dl>
     {winner ? <p className="text-sm text-muted-foreground">Preferred takeaway: {winner === "target" ? "Existing statement" : "Proposed statement"}</p> : null}

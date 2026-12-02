@@ -1,5 +1,5 @@
 import { StudioCommandError } from "./command-error";
-import type { KnowledgeExtractionResult, KnowledgeExtractionSnapshot } from "./knowledge-extraction-policy";
+import { resolveFindingEvidence, type EvidenceRole, type KnowledgeExtractionResult, type KnowledgeExtractionSnapshot } from "./knowledge-extraction-policy";
 import { hasStudioTextConsent, readStudioTextProvider } from "./text-provider";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -19,7 +19,7 @@ export function readKnowledgeOutlineCommand(body: Record<string, unknown>) {
     if (!Number.isSafeInteger(body.expectedVersion) || Number(body.expectedVersion) < 1
       || (mode !== "record_text" && mode !== "source_units" && mode !== "upload_transcript")
       || typeof inputId !== "string" || !inputId || inputId.length > 200
-      || (mode === "record_text" && !["transcript", "notes", "script"].includes(inputId))
+      || (mode === "record_text" && !["transcript", "description", "notes", "script"].includes(inputId))
       || (mode === "upload_transcript" && !uuid.test(inputId))
       || !hasStudioTextConsent(provider, body)) {
       return invalid("Choose saved evidence and authorize its processing.");
@@ -27,6 +27,9 @@ export function readKnowledgeOutlineCommand(body: Record<string, unknown>) {
     const subjectId = body.subjectId === undefined ? undefined : readId(body.subjectId);
     return { action: "enqueueOutline" as const, requestId, sourceId, expectedVersion: Number(body.expectedVersion),
       mode, inputId, curationVersion: 1, ...(subjectId ? { subjectId, authority: "community" } : {}), provider, confirmPaid: provider === "openai", confirmSubscription: provider === "subscription" };
+  }
+  if (body.action === "intake") {
+    return { action: "intake" as const, requestId, sourceId: readId(body.sourceId), subjectId: readId(body.subjectId) };
   }
   const outlineId = readId(body.outlineId);
   if (body.action === "curate") {
@@ -114,6 +117,7 @@ export interface KnowledgeOutline {
 export type EvidenceUnit = KnowledgeExtractionSnapshot["units"][number];
 interface OutlineCitation {
   quote: string;
+  role?: EvidenceRole;
   index: number;
   type: EvidenceUnit["evidenceType"];
   start: number | null;
@@ -126,6 +130,7 @@ export interface OutlineTakeaway {
   statement: string;
   curation?: import("./knowledge-extraction-policy").FindingCuration;
   unverified: boolean;
+  kind?: KnowledgeExtractionResult["findings"][number]["kind"];
   references: Array<{ reviewId: string; index: number }>;
   alternateStatements?: string[];
   citations: OutlineCitation[];
@@ -158,15 +163,14 @@ export function buildKnowledgeOutline(batches: OutlineBatch[]) {
   const exact = new Map<string, OutlineTakeaway>();
   let covered = 0;
   for (const batch of batches) {
-    const batchUnits = new Map(batch.snapshot.units.map(unit => [unit.id, unit]));
     units.push(...batch.snapshot.units);
     if (!batch.result) continue;
     covered += batch.snapshot.units.length;
     batch.result.findings.forEach((finding, index) => {
-      const unit = batchUnits.get(finding.unitId);
-      if (!unit || !finding.topicPath?.length || !finding.quote.trim() || !unit.text.includes(finding.quote)) return;
-      const citation = { quote: finding.quote, index: unit.unitIndex, type: unit.evidenceType,
-        start: unit.startSeconds, end: unit.endSeconds, startChar: unit.startChar };
+      const span = resolveFindingEvidence(finding, batch.snapshot.units);
+      if (!span || !finding.topicPath?.length) return;
+      const citation = { quote: span.quote, role: finding.evidenceRole, index: span.first.unitIndex, type: span.first.evidenceType,
+        start: span.first.startSeconds, end: span.last.endSeconds, startChar: span.first.startChar };
       const identity = pointIdentity(finding);
       const exactKey = JSON.stringify([finding.kind, finding.statement]);
       const reference = { reviewId: batch.reviewId, index };
@@ -197,7 +201,7 @@ export function buildKnowledgeOutline(batches: OutlineBatch[]) {
         branches = leaf.branches;
       }
       const takeaway: OutlineTakeaway = { key: findingKey(batch.reviewId, index), selection: { reviewId: batch.reviewId, index },
-        statement: finding.statement, curation: finding.curation, unverified: finding.kind === "claim" || finding.curation?.basis === "speaker_claim",
+        statement: finding.statement, kind: finding.kind, curation: finding.curation, unverified: finding.kind === "claim" || finding.curation?.basis === "speaker_claim",
         references: [reference], citations: [citation], applied };
       takeaways.set(identity, takeaway);
       exact.set(exactKey, takeaway);

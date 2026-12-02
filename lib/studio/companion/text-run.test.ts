@@ -245,3 +245,23 @@ test("the Curator prompt and exact evidence reach the existing native text-run t
  assert.match(input, /one decision for each finding_id/);
  assert.ok(input.includes(quote));
 });
+
+test("the paired Mac captures the direct-statement prompt and returns exact anchors for an outline span", async () => {
+ const snapshot = { mode: "outline", evidenceVersion: 2, units: [
+  { id: "first", unitIndex: 0, evidenceType: "speech", text: "Lead with the result.", startSeconds: 10, endSeconds: 20 },
+  { id: "last", unitIndex: 1, evidenceType: "speech", text: "Then explain the method.", startSeconds: 20, endSeconds: 45 },
+ ] };
+ const finding = { kind: "method", unitId: "first", endUnitId: "last", quote: "Lead with the result.",
+  endQuote: "Then explain the method.", evidenceRole: "explanation", statement: "Lead with the result.",
+  suggestedTopic: "Positioning", topicPath: ["Positioning"] };
+ const output = { findings: [finding] };
+ const run = handler(() => adapter(async request => {
+  assert.match(request.prompt, /Never start with "The speaker says"/);
+  assert.match(request.prompt, /unique exact end anchor/);
+  assert.match(request.prompt, /"text":"Then explain the method\."/);
+  assert.throws(() => request.validate({ findings: [{ ...finding, endQuote: "Fabricated" }] }), /range/);
+  return request.validate(output);
+ }));
+ const current = { ...job, payload: { ...job.payload, workflow: "knowledge_extract", snapshot, promptVersion: "studio.knowledge-extract.v5" } };
+ assert.deepEqual((await run(current, context)).output, output);
+});

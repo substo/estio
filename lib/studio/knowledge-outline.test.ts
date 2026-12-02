@@ -22,7 +22,8 @@ const screenFinding = { ...finding, unitId: ocr.id, statement: "The checklist is
 
 test("explicit funding, bound inputs and separate approval are enforced on the outline command", () => {
   assert.equal(readKnowledgeOutlineCommand(base).action, "enqueueOutline");
-  for (const patch of [{ mode: "outline" }, { inputId: "description" }, { sourceId: "foreign" }, { expectedVersion: 0 },
+  assert.equal(readKnowledgeOutlineCommand({ ...base, inputId: "description" }).action, "enqueueOutline");
+  for (const patch of [{ mode: "outline" }, { inputId: "unknown" }, { sourceId: "foreign" }, { expectedVersion: 0 },
     { provider: "openai", confirmPaid: false }, { confirmSubscription: false, confirmPaid: true }]) {
     assert.throws(() => readKnowledgeOutlineCommand({ ...base, ...patch }));
   }
@@ -91,4 +92,10 @@ test("batch retry needs its own matching funding authorization and bound identif
   assert.throws(() => readKnowledgeOutlineCommand({ ...base, provider: "subscription", confirmPaid: true }));
   assert.throws(() => readKnowledgeOutlineCommand({ ...base, provider: "openai", confirmSubscription: true }));
   assert.throws(() => readKnowledgeOutlineCommand({ ...base, provider: "subscription", confirmSubscription: true, reviewId: "nope" }));
+});
+
+test("manual intake binds a saved source and subject without accepting watch provenance", () => {
+  const request = { action: "intake", requestId: id, sourceId: id, subjectId: id };
+  assert.deepEqual(readKnowledgeOutlineCommand({ ...request, watchId: id, authority: "official" }), request);
+  assert.throws(() => readKnowledgeOutlineCommand({ ...request, subjectId: "unknown" }));
 });

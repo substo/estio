@@ -1,3 +1,4 @@
+import { presentKnowledgeStatement } from "@/lib/studio/knowledge-screens-presenter";
 import { getStudioAccess } from "@/lib/studio/access";
 import { canManageStudioAi } from "@/lib/studio/ai-settings-policy";
 import { studioRouteParams } from "@/lib/studio/route-context";
@@ -64,7 +65,7 @@ export default async function StudioKnowledgePage({ params, searchParams }: {
           const topicName = insight.topic_id ? result.topicNames.get(insight.topic_id) : null;
           return <article key={insight.id} className="space-y-3 rounded-xl border bg-card p-5">
             <div className="flex flex-wrap gap-3 text-xs text-muted-foreground"><span>{insight.status}</span><span>{insight.kind?.replaceAll("_", " ") || "Finding"}</span><span>Source: {result.sourceNames.get(insight.source_id) || insight.source_id}</span></div>
-            <h2 className="font-medium whitespace-pre-wrap break-words"><Link href={`${root}/knowledge/${insight.id}`} className="hover:underline">{insight.statement}</Link></h2>
+            <h2 className="font-medium whitespace-pre-wrap break-words"><Link href={`${root}/knowledge/${insight.id}`} className="hover:underline">{presentKnowledgeStatement(insight.statement)}</Link></h2>
             {insight.topic_id ? <Link href={href(status, 0, insight.topic_id)} className="text-sm text-primary hover:underline">Topic: {topicName || insight.suggested_topic || insight.topic_id}</Link> : insight.suggested_topic ? <p className="text-sm text-muted-foreground">Suggested topic: {insight.suggested_topic}</p> : null}
           </article>;
         })}

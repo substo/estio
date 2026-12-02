@@ -88,3 +88,8 @@ export function undoDisabledReason({ update, target, added }: KnowledgeUpdateCar
   }
   return null;
 }
+
+export function presentKnowledgeStatement(statement: string): string {
+  const direct = statement.replace(/^\s*(?:(?:the|this)\s+(?:speaker|creator|video|source|presenter|host|author)|(?:he|she|they))\s+(?:(?:also|then)\s+)?(?:says|said|states|claims|argues|suggests|recommends|explains|reports|notes|mentions|emphasizes|describes|asserts|adds|points out)\b(?:[,：:]\s*|\s+(?:that\s+)?)/iu, "").trim();
+  return direct && direct !== statement ? direct.replace(/^\p{Ll}/u, letter => letter.toLocaleUpperCase()) : statement;
+}

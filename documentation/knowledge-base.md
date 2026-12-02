@@ -36,14 +36,14 @@ Levels are **not** separate agents. One synthesis job regenerates a topic's L2�
 
 | Work | Task family | Typical model |
 | --- | --- | --- |
-| L1 extraction (existing outline v3) | `extraction` | fast |
+| L1 extraction (curated outline v4) | `extraction` | fast |
 | Curator (merge/compare/decide updates) | `research` | reasoning model |
 | Synthesis (L2–L4) | `summaries` | mid |
 
 ## Loops
 
 1. **Watch → collect** (deterministic, cron every 5 min via existing `studio-schedules` dispatcher): due watches enqueue their collector. YouTube channel → existing discovery, then queue `studio.import_knowledge` for new videos (closes today's gap: discovery never reached Knowledge). Web page/docs → `fetch-public-page`, content fingerprint; unchanged pages cost nothing. Repository docs → Mac reads `documentation/**/*.md` + recent git log of a configured checkout; fingerprint per file. Comments → existing Mac `youtube-comments`.
-2. **Extract** (existing): outline v3 batches over the new evidence → findings.
+2. **Extract** (existing): curated outline batches over the new evidence → findings.
 3. **Curate** (`studio.knowledge_curate`): for each new finding, retrieve candidate existing takeaways in the same subject (Postgres full-text `tsvector` + `pg_trgm`, no paid embeddings), ask the reasoning model for one decision per finding (`add` / `corroborate <id>` / `revise <id>` / `contradict <id>` / `ignore`) plus topic path, lens and entities. Each decision becomes an Update.
 4. **Policy** (deterministic, owner decision 2026-12-01): **the user decides per source.** Updates whose evidence all comes from `auto` sources apply automatically (add/corroborate/revise/retire); updates touching any `ask` source are proposed for approval. Contradictions always ask. Manual "Add to subject" from a review asks unless the user chooses Apply now. The authority label only orders and colours evidence; it never approves on its own.
 5. **Synthesise** (`studio.knowledge_synthesize`): stale briefs regenerate L2–L4 bottom-up, cheapest first, bounded per run.
@@ -89,6 +89,7 @@ Paid embeddings/pgvector, Facebook/Discord scraping (needs signed-in Mac browser
 | 5 Screens | `feature/kb-screens` | `20261218135000_studio_knowledge_topic_rename` | 1–4 |
 | 6 Consumers: agent, our-business subject, research scope | `feature/kb-consumers` | `20261218140000_studio_knowledge_consumers` | 2, 3 |
 | 7 Subject setup agent + source Discovery + per-source approval mode | `feature/kb-discovery` | `20261218150000_studio_knowledge_discovery` (adds `studio_knowledge_source_suggestions`) | 4, 5 |
+| 8 Library intake and cited takeaways | `feature/kb-content-knowledge` | `20261218160000_studio_content_knowledge` | 2, 5, 7 |
 
 Phase 1 creates the shared Knowledge Base schema. Later phases add functions and indexes against that foundation. Phase 7 adds the source suggestions table. Phase branches merge into `feature/knowledge-base`, then into `release/studio-go-live` per `release-workflow.md`.
 
@@ -163,3 +164,15 @@ Idea review, script briefs, staged creation, the creation assistant and Make vid
 **Find more sources** uses `studio.knowledge_discover` with `studio.knowledge-discover.v1` on a ready paired Mac. Weekly Discovery is on by default and can be changed in **Subject options**. The five-minute cron admits at most 25 due subjects per dispatch and advances each admitted subject by seven days. It uses the subject creator or the Account that last set the weekly preference. Sources without a collector remain eligible as references. YouTube suggestions use public web search and need a canonical channel ID to become watches.
 
 The Location-scoped commands in `lib/studio/knowledge-discovery.ts` are `requestKnowledgeDiscovery`, `decideKnowledgeSuggestion`, `setWeeklyKnowledgeDiscovery`, `recordPastedKnowledgeSources`, and `applyKnowledgeSetup`. Migration `20261218150000_studio_knowledge_discovery` adds the suggestion ledger and weekly subject preferences. See [AI workflows](ai-workflows.md#knowledge-subject-setup-and-source-discovery) for admission, transport and model output.
+
+### Phase 8 status
+
+A Library record with a saved transcript or description has **Add to subject…** in its Knowledge header. Choose a subject or create one with an existing template. Studio queues the record through `enqueueKnowledgeIntake` as manual community evidence. The Curator proposes changes for approval. **Feeds into** shows queued or running work, links to the subject’s proposed updates, and identifies records cited by current approved takeaways. The subject page shows the same relationship under **Contributing records**, with links back to each Library record.
+
+The Knowledge tab opens takeaways by topic path. Statements precede a small basis badge and collapsed evidence. A timed YouTube citation can play the cited units in place. **Jump to passage** opens the saved evidence. Earlier reviews are available under **Extraction history**. Legacy attribution prefixes are removed in the reading view. Saved statements and review history keep their original wording.
+
+Fresh curated extraction uses `studio.knowledge-extract.v4`. The uncurated outline uses `studio.knowledge-extract.v5`. Both ask for concise, standalone statements with provenance conveyed by the source and basis. The Curator remains on `studio.knowledge-curate.v1`, which returns classifications and preserves the supplied finding statement and citation.
+
+A **proof** quotes up to 600 exact characters from one unit. An **explanation** can quote up to 2,000 characters, including an exact span across consecutive speech units within the batch. Interleaved OCR stays separate. Both endpoint anchors must match the saved text exactly and be unique within their respective units. Timed ranges are capped at 90 seconds and playback starts and ends at unit boundaries. The companion and database validate the citation, and applied evidence and Curator proposals retain the reconstructed passage and timing.
+
+The migration adds a version marker to the existing outline table. Earlier outlines, pending jobs and their batch retries use the original prompt contracts. **Re-extract knowledge** is available on the Library record for earlier outlines and changed evidence. New Mac extraction requires `studio-companion-26`, which advertises `knowledgeEvidenceVersion: 2`. [AI workflows](ai-workflows.md#knowledge-passage-extraction)

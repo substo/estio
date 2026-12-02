@@ -31,8 +31,8 @@ export const GET = withStudioRoute(async (request, { params }) => {
       return { ready: false, reason: "Update and restart the Studio companion to draft from selected evidence." };
     if (workflow === "source_assist" && d.report?.sourceAssistVersion !== 1)
       return { ready: false, reason: "Update and restart the Studio companion for the source assistant." };
-    if (workflow === "knowledge_outline" && (d.report?.knowledgeOutlineVersion !== 2 || d.report?.knowledgeCurationVersion !== 1))
-      return { ready: false, reason: "Update and restart the Studio companion for full-source extraction." };
+    if (workflow === "knowledge_outline" && (d.report?.knowledgeOutlineVersion !== 2 || d.report?.knowledgeCurationVersion !== 1 || d.report?.knowledgeEvidenceVersion !== 2))
+      return { ready: false, reason: "Update and restart Studio Companion to version 26 or newer for full-source extraction." };
     try { return deviceTextReadiness({ revoked: false, paused: d.paused, processingEnabled: d.processing_enabled, allowedKinds: d.allowed_kinds,
       seenAt: d.seen_at, capabilities: safeDeviceCapabilities(d.report), config: readDeviceConfig(d.desired_config),
       configVersion: d.config_version, appliedVersion: d.applied_config_version, configStatus: d.config_status }); }

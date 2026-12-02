@@ -7,6 +7,7 @@ import { StudioDbError } from "./db";
 import { Prisma } from "@prisma/client";
 import { studioDb } from "./studio-db";
 import type { StudioTextRun } from "./idea-review";
+import { enqueueKnowledgeIntake } from "./knowledge-curator";
 import { StudioCommandError } from "./command-error";
 import { readKnowledgeExtractionCommand, type ExtractionMode, type KnowledgeExtractionResult,
   type KnowledgeExtractionSnapshot } from "./knowledge-extraction-policy";
@@ -23,7 +24,7 @@ export async function getKnowledgeExtractionInputs(locationId:string,sourceId:st
  } catch(error) { if(error instanceof StudioDbError && ["22023","42501"].includes(error.code??""))return null;throw error; }
 }
 export function readStudioKnowledgeCommand(value: unknown) {
-  if (value && typeof value === "object" && "action" in value && ["enqueueOutline", "retryBatch", "annotate", "approve", "triage", "curate"].includes(String(value.action))) {
+  if (value && typeof value === "object" && "action" in value && ["enqueueOutline", "retryBatch", "annotate", "approve", "triage", "curate", "intake"].includes(String(value.action))) {
     return readKnowledgeOutlineCommand(value as Record<string, unknown>);
   }
   return readKnowledgeExtractionCommand(value);
@@ -31,6 +32,19 @@ export function readStudioKnowledgeCommand(value: unknown) {
 
 export async function executeKnowledgeExtraction(locationId:string,command:ReturnType<typeof readStudioKnowledgeCommand>){
  const access=await requireOwnStudioCommandLocation(locationId);
+ if (command.action === "intake") {
+   try {
+     const jobId = await enqueueKnowledgeIntake({
+       locationId: access.locationId, recordId: command.sourceId, subjectId: command.subjectId, authority: "community",
+     }, { db: studioDb, app: access.app, actorId: access.userId });
+     return { jobId };
+   } catch (error) {
+     if (error instanceof StudioDbError && error.code === "P0002") {
+       throw new StudioCommandError("Choose an available subject and a saved source with evidence.", 409);
+     }
+     throw error;
+   }
+ }
  if (command.action === "curate") {
    try {
      const jobId = await studioDb.call<string>("studio_queue_knowledge_curate", {
@@ -55,6 +69,9 @@ export async function executeKnowledgeExtraction(locationId:string,command:Retur
    } catch (error) {
      if (error instanceof StudioDbError) {
        if (error.code === "P2010") throw new StudioCommandError("This evidence exceeds the full extraction limit. Save it as shorter sources and try again.");
+       if (error.code === "P2020" && command.action === "enqueueOutline" && command.provider === "subscription") {
+         throw new StudioCommandError("Use a ready paired Mac running Studio Companion 26 or newer to extract knowledge.", 409);
+       }
        if (error.code === "P2011") throw new StudioCommandError("Your updated paired Mac must be online with Text work, subscription sign-in and capacity.");
        if (error.code === "40001" && command.action === "retryBatch") throw new StudioCommandError("This batch already changed. Reload to see its current state.", 409);
        if (error.code === "P2012") throw new StudioCommandError("Extraction is already processing for this source, or the Location queue is full.", 409);

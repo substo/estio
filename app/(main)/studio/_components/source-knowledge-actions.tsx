@@ -9,9 +9,9 @@ import { studioTextConsent } from "@/lib/studio/text-provider";
 import type { ExtractionInputs } from "@/lib/studio/knowledge-extraction";
 import { useStudioCommand } from "./use-studio-command";
 
-export function SourceKnowledgeActions({ evidence, auto, outlinePending, allowExtract, setupFailed }: {
+export function SourceKnowledgeActions({ evidence, auto, outlinePending, allowExtract, setupFailed, rerun = false }: {
   evidence: ExtractionInputs | null; auto: { status: string; error: string | null } | null;
-  outlinePending: boolean; allowExtract: boolean; setupFailed: boolean;
+  outlinePending: boolean; allowExtract: boolean; setupFailed: boolean; rerun?: boolean;
 }) {
   const router = useRouter();
   const [choice, setChoice] = useState(0);
@@ -58,7 +58,7 @@ export function SourceKnowledgeActions({ evidence, auto, outlinePending, allowEx
   }
 
   const status = busy && !outlinePending ? autoPending ? auto.error || "Preparing knowledge extraction…" : "Starting knowledge extraction…" : null;
-  return <div className="space-y-2">
+  return <div className="space-y-2 empty:hidden">
     {status ? <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
       <Loader2 aria-hidden="true" className="size-4 shrink-0 motion-safe:animate-spin" />{status}
     </p> : null}
@@ -66,8 +66,8 @@ export function SourceKnowledgeActions({ evidence, auto, outlinePending, allowEx
       {command.error || failure || "Automatic extraction couldn’t start. You can start it here."}
     </p> : null}
     {allowExtract && !outlinePending && !waiting ? input ? <div className="flex flex-wrap items-center gap-2">
-      <Button type="button" size="sm" className="min-h-11" disabled={command.pending} onClick={() => void extract()}>
-        {command.pending ? "Queuing…" : command.retry ? "Retry request" : "Extract knowledge"}
+      <Button type="button" size="sm" variant={rerun ? "outline" : "default"} className="min-h-11" disabled={command.pending} onClick={() => void extract()}>
+        {command.pending ? "Queuing…" : command.retry ? "Retry request" : rerun ? "Re-extract knowledge" : "Extract knowledge"}
       </Button>
       {evidence && evidence.inputs.length > 1 ? <select aria-label="Evidence to extract" value={choice} disabled={command.pending || command.retry}
         onChange={event => setChoice(Number(event.target.value))} className="min-h-11 w-full min-w-0 rounded-md border bg-background px-2 text-sm sm:w-auto sm:max-w-full">

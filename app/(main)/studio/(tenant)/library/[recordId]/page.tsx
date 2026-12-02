@@ -1,3 +1,4 @@
+import { auth } from "@clerk/nextjs/server";
 import { AgentDraftProvider, DraftPanel } from "../../../_components/agent-workspace";
 import { agentSessionKey } from "@/lib/studio/agent-policy";
 import { agentRouteScope, getAgentConversation, getAgentSourceCitation, latestSourceDraft } from "@/lib/studio/agent";
@@ -14,6 +15,9 @@ import { validatedYoutubeCreator } from "@/lib/studio/library-import-metadata";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import { listPendingStudioUploads } from "@/lib/studio/uploads";
 import { getImportedKnowledgeState, getKnowledgeExtractionInputs, getKnowledgeOutline, getLatestKnowledgeOutline } from "@/lib/studio/knowledge-extraction";
+import { listSubjects } from "@/lib/studio/knowledge-base";
+import { listKnowledgeIntakeSources } from "@/lib/studio/knowledge-intake-data";
+import { presentKnowledgeStatement } from "@/lib/studio/knowledge-screens-presenter";
 import { getStudioLibraryRecord } from "@/lib/studio/library";
 import { readVideoNotQueuedReason } from "@/lib/studio/video-state-text";
 import { getVideoStatus } from "@/lib/studio/video-transcription";
@@ -34,6 +38,8 @@ import { HighlightsProvider, HighlightsSection, JumpBar, Section, SummarySection
 import { getSourceHighlights, getSummaryFailure } from "@/lib/studio/source-page";
 import { summaryView } from "@/lib/studio/source-highlights";
 import { SourceTabs, type SourceTab } from "../../../_components/source-tabs";
+import { KnowledgeIntakeSources } from "../../knowledge/knowledge-intake-sources";
+import { RefreshKnowledgeIntake, SourceSubjectIntake } from "../../knowledge/extractions/source-subject-intake";
 import { KnowledgeOutlineDetail } from "../../knowledge/extractions/outline-detail";
 import { SourceWorkArea, SourceWorkspaceProvider } from "../../../_components/source-workspace";
 import { NotesPanel } from "../../../_components/notes-panel";
@@ -80,7 +86,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     return { ...data, conversation, resume, scope: await agentRouteScope(locationId) };
   };
   const summary = summaryView(record.payload, Boolean(value('transcript').trim()), Boolean(value('description').trim()));
-  const [pendingUploads, latestOutline, videoStatus, knowledgeInputs, knowledgeAuto, creation, fromAgent, fromKnowledge, highlights, summaryFailure, sourceDetails] = await Promise.all([
+  const [pendingUploads, latestOutline, videoStatus, knowledgeInputs, knowledgeAuto, creation, fromAgent, fromKnowledge, highlights, summaryFailure, sourceDetails, intake, subjects, session] = await Promise.all([
     listPendingStudioUploads(locationId, recordId),
     active ? getLatestKnowledgeOutline(locationId, recordId) : null,
     active && youtube ? getVideoStatus(locationId, recordId).catch(() => null) : null,
@@ -92,6 +98,9 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     active ? getSourceHighlights(locationId, recordId).catch(() => []) : [],
     summary.state === "failed" ? getSummaryFailure(locationId, recordId).catch(() => null) : null,
     active && youtube && record.source_url ? readSourceDetails(access, recordId, record.source_url).catch(() => null) : null,
+    active ? listKnowledgeIntakeSources(access, { recordId }) : [],
+    active ? listSubjects(locationId) : [],
+    auth(),
   ]);
   const requestedReview = query.knowledgeReview;
   const requestedOutline = active && typeof requestedReview === "string" && requestedReview !== latestOutline?.id
@@ -180,7 +189,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     {videoStatus?.frames.length && videoStatus.framesFrom ? <VideoSlidesSection status={videoStatus} transcript={value('transcript')} /> : <Section id="slides" title="Slides" defaultOpen={false}><p className="text-sm text-muted-foreground">No slides saved.</p></Section>}
   </div>;
   const scriptPanel = <div className="space-y-4">
-    {panelHead("Script", null, <InfoTip label="About scripts">Ideas keep this source linked as research; nothing is copied or approved. Use the assistant's Idea or Script template modes to create them.</InfoTip>)}
+    {panelHead("Script", null, <InfoTip label="About scripts">Ideas keep this source linked as research; nothing is copied or approved. Use the assistant’s Idea or Script template modes to create them.</InfoTip>)}
     <IdeaPanel locationId={locationId} sourceId={recordId} ideaId={randomUUID()} archived={record.archived} />
     {contentLinks.length ? <ul className="space-y-1 text-sm">{contentLinks.map(linked => <li key={linked.id}><Link className="text-primary hover:underline" href={creation && !linked.archived && linked.stagedSourceId === recordId ? `?mode=create&draft=${linked.id}` : `/studio/content/${linked.id}`}>{linked.title}</Link></li>)}</ul> : <p className="text-sm text-muted-foreground">No ideas or scripts from this source yet.</p>}
     {youtube ? <SourceTemplatePanel locationId={locationId} sourceId={recordId} /> : null}
@@ -188,12 +197,22 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   const outlinePending = outline?.batches.some(batch => !batch.result && ["queued", "running"].includes(batch.status)) ?? false;
   const knowledgePending = outlinePending || knowledgeAuto?.status === "queued" || knowledgeAuto?.status === "running";
   const knowledgePanel = <div className="space-y-3">
-    <h2 className="font-semibold">Knowledge</h2>
-    <SourceKnowledgeActions evidence={knowledgeInputs} auto={outline ? null : knowledgeAuto} outlinePending={outlinePending}
-      allowExtract={!outline || outline.stale} setupFailed={query.knowledgeSetup === "unavailable"} />
+    <header className="flex flex-wrap items-start justify-between gap-3">
+      <div className="min-w-0">
+        <h2 className="text-lg font-semibold">Knowledge</h2>
+        <p className="break-words text-sm text-muted-foreground">{record.title}{view.creator ? ` · ${view.creator}` : ""}</p>
+      </div>
+      {active && !session.actor && (hasTranscript || value("description").trim()) ?
+        <SourceSubjectIntake locationId={locationId} recordId={recordId} subjects={(subjects ?? []).map(({ id, name }) => ({ id, name }))} /> : null}
+    </header>
+    <KnowledgeIntakeSources items={intake} />
+    <RefreshKnowledgeIntake active={intake.some(item => item.status === "queued" || item.status === "running")} />
+    {active && !session.actor ? <SourceKnowledgeActions evidence={knowledgeInputs} auto={outline ? null : knowledgeAuto} outlinePending={outlinePending}
+      allowExtract={!outline || outline.stale || outline.batches.some(batch => batch.snapshot.evidenceVersion !== 2)}
+      rerun={Boolean(outline)} setupFailed={query.knowledgeSetup === "unavailable"} /> : null}
     {outline ? <KnowledgeOutlineDetail outline={outline} locationId={locationId} query={{}} embedded framesFailed={videoStatus?.latest?.visual_status === "failed"} /> : null}
     {findings.length ? <details open={!outline} className="space-y-2"><summary className="cursor-pointer font-medium">Saved knowledge ({findings.length}{hasMoreFindings ? "+" : ""})</summary>
-      <ul className="space-y-2 break-words text-sm">{findings.map(finding => <li key={finding.id}><Link href={`/studio/knowledge/${finding.id}`} className="text-primary hover:underline">{finding.statement}</Link> <span className="text-muted-foreground">({finding.status})</span></li>)}</ul>
+      <ul className="space-y-2 break-words text-sm">{findings.map(finding => <li key={finding.id}><Link href={`/studio/knowledge/${finding.id}`} className="text-primary hover:underline">{presentKnowledgeStatement(finding.statement)}</Link> <span className="text-muted-foreground">({finding.status})</span></li>)}</ul>
       {hasMoreFindings ? <Link href="/studio/knowledge?status=all" className="text-sm text-primary hover:underline">Browse more</Link> : null}
     </details> : null}
   </div>;

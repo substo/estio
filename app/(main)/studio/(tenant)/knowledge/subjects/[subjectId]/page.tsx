@@ -11,6 +11,9 @@ import { getSubject } from "@/lib/studio/knowledge-base";
 import { isKnowledgeLens, KNOWLEDGE_LENSES } from "@/lib/studio/knowledge-base-policy";
 import { knowledgePage, knowledgeTopic } from "@/lib/studio/knowledge-policy";
 import { getTopicLayers } from "@/lib/studio/knowledge-synthesis";
+import { listKnowledgeIntakeSources } from "@/lib/studio/knowledge-intake-data";
+import { KnowledgeIntakeSources } from "../../knowledge-intake-sources";
+import { RefreshKnowledgeIntake } from "../../extractions/source-subject-intake";
 import { listSubjectTakeaways } from "@/lib/studio/knowledge-screens-data";
 import { lensLabels, subjectHref, topicOptions, updatesHref } from "@/lib/studio/knowledge-screens-presenter";
 import { studioRouteParams } from "@/lib/studio/route-context";
@@ -36,9 +39,10 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   if (!topic) notFound();
   const lens = isKnowledgeLens(query.lens) ? query.lens : undefined;
   const page = knowledgePage(query.page);
-  const [result, brief] = await Promise.all([
+  const [result, brief, records] = await Promise.all([
     listSubjectTakeaways(locationId, subject.id, activeTopic, lens, page),
     getTopicLayers(locationId, activeTopic),
+    listKnowledgeIntakeSources(access, { subjectId: subject.id }),
   ]);
   if (!result) notFound();
 
@@ -68,6 +72,8 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_16rem] lg:items-start">
       <div className="space-y-3 lg:col-start-2 lg:row-start-1">
         <TopicTree locationId={locationId} tree={subject.tree} selected={activeTopic} lens={lens} editable={editable} />
+        <KnowledgeIntakeSources items={records} bySubject />
+        <RefreshKnowledgeIntake active={records.some(item => item.status === "queued" || item.status === "running")} />
         <SourcesSummary locationId={locationId} subjectId={subject.id} />
         {editable && access.role === "ADMIN" ? <SubjectControl locationId={locationId} topicId={subject.id} business={subject.subject.is_our_business} /> : null}
       </div>
