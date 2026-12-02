@@ -27,7 +27,7 @@ async function main() {
     last_fingerprint: null, next_run_at: new Date(Date.now() + 45_000).toISOString(), last_error: null, quick_test_pending: false,
     progress: { read: 2480, total: 4120, startedAt: started },
   };
-  const labels = { agent_conversations: "Coding conversations", youtube_channel: "YouTube channel", youtube_comments: "YouTube comments", web_page: "Web page",
+  const labels = { agent_conversations: "AI coding chats", youtube_channel: "YouTube channel", youtube_comments: "YouTube comments", web_page: "Web page",
     web_section: "Web section", rss: "RSS or changelog", repository_docs: "Repository docs" } as never;
   const view = renderToStaticMarkup(<SourcesView locationId="loc" subjectId={subject} subjectName="Substo" watches={[watch as never]} labels={labels} canEdit={false}
     checkouts={[{ path: "/Users/owner/Projects/Estio", t3: true }]} />);

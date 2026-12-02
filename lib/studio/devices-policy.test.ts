@@ -249,3 +249,11 @@ test("device config carries a bounded repository allowlist and reports sanitized
   assert.deepEqual(caps.knowledgeProjectCandidates, [{ path: "/Users/a/Projects/x", name: "x", lastActiveAt: "2026-12-01T00:00:00.000Z" }]);
   assert.equal(caps.knowledgeRepositoryManageVersion, 1);
 });
+
+test("a conversation result carries whole exchanges up to the batch limit and no more", () => {
+  const turn = (text: string) => ({ agent: "claude_code", conversation: "a".repeat(32), timestamp: "2026-12-01T10:00:00.000Z", role: "user", text });
+  const body = (turns: object[]) => ({ workerId: "mac", jobId: requestId, leaseToken: requestId, result: { turns, positions: {}, more: false, redactions: 0 } });
+  const whole = turn("whole message ".repeat(14_000));
+  assert.equal((readDeviceCommand("complete", body([whole, whole])) as { result: { turns: unknown[] } }).result.turns.length, 2, "a 200 KB message is never cut");
+  assert.throws(() => readDeviceCommand("complete", body(Array.from({ length: 4 }, () => whole))), /Invalid|too/i);
+});

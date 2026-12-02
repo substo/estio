@@ -1,3 +1,4 @@
+import { snapshotByteLimit } from "../knowledge-conversations-policy";
 import { withAiWorkflowInstructions } from "../../ai/workflow-capabilities";
 import type { IdeaSnapshot } from "../idea-review-policy";
 import { StudioJobError, StudioProviderRejectedError } from "./handlers";
@@ -11,7 +12,7 @@ export interface TextProviderResult<T> { result: T; providerResponseId: string; 
  * Verified official docs 2026-10-23; persist the rate version with each result. */
 export async function requestStructuredText<T, S = IdeaSnapshot>(spec: TextRunSpec<T, S>, snapshot: S, key: string, signal: AbortSignal, fetcher: typeof fetch = fetch) {
   const input = JSON.stringify(snapshot);
-  if (Buffer.byteLength(input, "utf8") > 24000) throw new Error("Idea snapshot exceeds the reviewed bound");
+  if (Buffer.byteLength(input, "utf8") > snapshotByteLimit(snapshot)) throw new Error("Idea snapshot exceeds the reviewed bound");
   const response = await fetcher("https://api.openai.com/v1/responses", { method: "POST", cache: "no-store",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]), body: JSON.stringify({ model: spec.model,

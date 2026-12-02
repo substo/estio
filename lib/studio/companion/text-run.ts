@@ -1,3 +1,4 @@
+import { snapshotByteLimit } from "../knowledge-conversations-policy";
 import { researchKnowledgeOnMac } from "./knowledge-web-research";
 import { KNOWLEDGE_SYNTHESIS_PROMPT, synthesisInstructions, synthesisSchema, validateSynthesisOutput } from "../knowledge-synthesis-policy";
 import { ideaReviewSpec, ideaReviewSpecFor } from "../worker/openai-idea-review";
@@ -35,7 +36,7 @@ export function createSubscriptionTextRunHandler(deps: {
     const workflow = p.workflow === "knowledge_extract" || p.workflow === "script_brief" ? p.workflow : "idea_review";
     const spec = synthesis ? synthesisSpec : workflow === "knowledge_extract" ? sourceAnalysisSpecFor(p.snapshot)
       : workflow === "script_brief" ? scriptBriefSpecFor(p.snapshot, typeof p.promptVersion === "string" ? p.promptVersion : undefined) : ideaReviewSpecFor(p.snapshot, typeof p.promptVersion === "string" ? p.promptVersion : undefined);
-    if (p.promptVersion !== spec.promptVersion || Buffer.byteLength(JSON.stringify(p.snapshot)) > 24000)
+    if (p.promptVersion !== spec.promptVersion || Buffer.byteLength(JSON.stringify(p.snapshot)) > snapshotByteLimit(p.snapshot))
       throw new StudioJobError("text_run_version_unsupported", "Update the companion for this workflow version.", false);
     const provider: LocalProvider = p.provider, model = typeof p.model === "string" ? p.model : undefined;
     const capacityWait = () => new StudioJobError("subscription_capacity", `Waiting for ${provider === "codex" ? "Codex" : "Claude"}'s subscription to be available.`, true, 300);

@@ -1,9 +1,11 @@
 "use server";
 
+import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { StudioCommandError } from "@/lib/studio/command-error";
 import type { KnowledgeWatchSource } from "@/lib/studio/knowledge-base";
 import type { KnowledgeAuthority } from "@/lib/studio/knowledge-base-policy";
+import { LOCAL_PROJECT } from "@/lib/studio/knowledge-conversations-policy";
 import { readWatchCadence } from "@/lib/studio/knowledge-watches-policy";
 import {
   changeKnowledgeCheckout, createKnowledgeWatch, deleteKnowledgeWatch, quickTestKnowledgeWatch, runKnowledgeWatchNow, setKnowledgeWatchEnabled, updateKnowledgeWatch,
@@ -16,6 +18,7 @@ export async function saveSourceAction(
 ): Promise<SourceActionState> {
   const requestId = String(form.get("requestId") || "");
   try {
+    if (String(form.get("sourceType")) === LOCAL_PROJECT) return await saveLocalProject(locationId, subjectId, requestId, form);
     const sourceType = String(form.get("sourceType")) as KnowledgeWatchSource;
     const backfillDays = form.get("backfillDays");
     const backfill = form.get("backfill");
@@ -49,6 +52,43 @@ export async function saveSourceAction(
   } catch (error) {
     return { error: error instanceof StudioCommandError ? error.message : "The source couldn’t be saved. Try again.", requestId };
   }
+}
+
+/** A second deterministic request id, so retrying the same form never creates a part twice. */
+const partRequestId = (requestId: string, part: string) => {
+  const hex = createHash("sha256").update(`${requestId}:${part}`).digest("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+};
+
+/** "Local project" saves the two underlying watches: Code and commits, and AI coding chats. */
+async function saveLocalProject(locationId: string, subjectId: string, requestId: string, form: FormData): Promise<SourceActionState> {
+  const code = form.get("includeCode") === "on";
+  const chats = form.get("includeChats") === "on";
+  if (!code && !chats) throw new StudioCommandError("Choose Code and commits, AI coding chats, or both.");
+  const repoPath = String(form.get("target") || "");
+  let cadenceHours;
+  try { cadenceHours = readWatchCadence(Number(form.get("cadence"))); }
+  catch (error) { throw new StudioCommandError((error as Error).message); }
+  const shared = { subjectId, cadenceHours, authority: "internal" as KnowledgeAuthority, trustAutoApply: form.get("trust") === "auto" };
+  const backfill = form.get("backfill");
+  const backfillDays = form.get("backfillDays");
+  const saved: string[] = [];
+  try {
+    if (code) saved.push((await createKnowledgeWatch(locationId, { ...shared, requestId: partRequestId(requestId, "code"), sourceType: "code_changes", target: {
+      repoPath, ref: String(form.get("ref") || "").trim(),
+      backfill: backfill === "all" ? backfill : Number(backfill === "custom" ? form.get("commitLimit") : backfill),
+    } })).id);
+    if (chats) saved.push((await createKnowledgeWatch(locationId, { ...shared, requestId: partRequestId(requestId, "chats"), sourceType: "agent_conversations", target: {
+      repoPath, agents: form.getAll("agents"), backfillDays: backfillDays === "all" ? backfillDays : Number(backfillDays),
+    } })).id);
+  } catch (error) {
+    if (saved.length) revalidatePath(`/studio/knowledge/subjects/${subjectId}/sources`);
+    const message = error instanceof StudioCommandError ? error.message : "The source couldn’t be saved. Try again.";
+    return { error: saved.length ? `${message} Code and commits was added; save again to add AI coding chats.` : message, requestId };
+  }
+  revalidatePath(`/studio/knowledge/subjects/${subjectId}`);
+  revalidatePath(`/studio/knowledge/subjects/${subjectId}/sources`);
+  return { success: "Local project added.", requestId, watchId: saved[0] };
 }
 
 export async function changeSourceAction(

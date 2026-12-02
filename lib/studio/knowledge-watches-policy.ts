@@ -10,7 +10,7 @@ import { CONVERSATION_AGENTS, CONVERSATION_WINDOWS, type ConversationAgent, type
 
 export const WATCH_SOURCE_LABELS: Record<KnowledgeWatchSource, string> = {
   youtube_channel: "YouTube channel", web_page: "Web page", web_section: "Website section",
-  rss: "RSS or Atom feed", youtube_comments: "YouTube comments", repository_docs: "Repository docs", agent_conversations: "Coding conversations", code_changes: "Code and commits",
+  rss: "RSS or Atom feed", youtube_comments: "YouTube comments", repository_docs: "Repository docs", agent_conversations: "AI coding chats", code_changes: "Code and commits",
 };
 export const WATCH_CADENCES = [6, 24, 168] as const;
 export type WatchCadence = typeof WATCH_CADENCES[number];

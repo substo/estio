@@ -10,7 +10,7 @@ import { SuggestedSources } from "./suggested-sources";
 import Link from "next/link";
 import type { KnowledgeWatch } from "@/lib/studio/knowledge-base";
 import { codeBackfillLabel, formatVerified } from "@/lib/studio/knowledge-code-policy";
-import { backfillEta, CONVERSATION_AGENT_LABELS, conversationWindowLabel, type ConversationAgent } from "@/lib/studio/knowledge-conversations-policy";
+import { backfillEta, CONVERSATION_AGENT_LABELS, conversationWindowLabel, isLocalProjectType, LOCAL_PROJECT_LABEL, localProjectName, type ConversationAgent } from "@/lib/studio/knowledge-conversations-policy";
 import type { KnowledgeCheckoutState } from "@/lib/studio/knowledge-watches";
 import type { AnalysisRouteSummary } from "@/lib/studio/knowledge-analysis-route-policy";
 import { SourceButtons, SourceDialog, SourceTypeIcon } from "./source-controls";
@@ -85,7 +85,11 @@ export function SourcesView({ locationId, subjectId, subjectName, watches, label
               <h2 ref={highlighted ? addedHeading : undefined} tabIndex={highlighted ? -1 : undefined}
                 aria-describedby={highlighted ? `source-added-${watch.id}` : undefined}
                 className="flex items-start gap-2 rounded-sm text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
-                <SourceTypeIcon type={watch.source_type} />{labels[watch.source_type]}
+                <SourceTypeIcon type={watch.source_type} />
+                {isLocalProjectType(watch.source_type)
+                  ? <span className="min-w-0 [overflow-wrap:anywhere]">{LOCAL_PROJECT_LABEL} · {localProjectName(watch.target.repoPath)}
+                    <span className="block text-xs font-normal text-muted-foreground">{labels[watch.source_type]}</span></span>
+                  : labels[watch.source_type]}
               </h2>
               <p title={target} className="line-clamp-2 min-w-0 text-sm [overflow-wrap:anywhere]">{target}</p>
               <div role="status" aria-atomic="true">{checkStatus && <p className="text-sm font-medium">{checkStatus}</p>}</div>

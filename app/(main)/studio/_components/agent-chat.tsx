@@ -332,7 +332,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
               </div>;
               const conversationSource = readConversationSourceProposal(proposal.text);
               if (conversationSource) return <div key={index} className="space-y-2 rounded-md border bg-background p-3 break-words">
-                <h3 className="font-semibold">Proposed coding conversations source</h3>
+                <h3 className="font-semibold">Proposed AI coding chats source</h3>
                 <p className="text-xs text-muted-foreground">{proposal.rationale}</p>
                 {setup.reviewConversationSource?.(conversationSource)}
               </div>;

@@ -202,6 +202,7 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
         else {
           const result = conversationResult.parse(device.result);
           const target = readConversationTarget(watch.target);
+          const earlier = conversationPositions.parse(state.frontier?.[0] ?? {});
           const groups = new Map<string, ConversationTurn[]>();
           for (const turn of result.turns) {
             if (!target.agents.includes(turn.agent)) throw unavailable("The Mac returned a conversation from an agent outside this source.");
@@ -212,11 +213,14 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
           for (const [conversation, turns] of groups) {
             const agent = turns[0].agent;
             const source = CONVERSATION_AGENT_LABELS[agent];
-            const title = `${source} conversation · ${conversation.slice(0, 8)} · ${turns[0].timestamp.slice(0, 10)}`;
+            // A conversation larger than one call is split between exchanges, never inside a message. Later parts say so.
+            const continued = earlier[conversation] !== undefined;
+            const title = `${source} conversation · ${conversation.slice(0, 8)} · ${turns[0].timestamp.slice(0, 10)}${continued ? " · continued" : ""}`;
+            const lead = continued ? "[This continues an earlier part of the same conversation. Earlier exchanges were analysed in the previous part.]" : "";
             let offset = 0;
-            const passages = turns.map(turn => {
+            const passages = turns.map((turn, index) => {
               const header = `[${source} · ${conversation.slice(0, 8)} · ${turn.timestamp} · ${turn.role === "user" ? "User" : turn.role === "assistant" ? "Assistant final" : "Tool summary"}]`;
-              const entry = `${header}\n${turn.text}`;
+              const entry = `${index === 0 && lead ? lead + "\n" : ""}${header}\n${turn.text}`;
               const end = offset + [...entry].length;
               const span = { timestamp: turn.timestamp, role: turn.role, start: offset, end, ...(turn.branch ? { branch: turn.branch } : {}) };
               offset = end + 2;

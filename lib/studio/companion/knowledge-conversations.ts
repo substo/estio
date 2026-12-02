@@ -7,19 +7,23 @@ import { homedir } from "node:os";
 import { basename, isAbsolute, join, normalize, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { conversationPositions, conversationProgress, conversationResult, conversationSince, QUICK_TEST_TURNS, type ConversationAgent, type ConversationBatch, type ConversationProgress, type ConversationTurn } from "../knowledge-conversations-policy";
+import { conversationPositions, conversationProgress, conversationResult, type ConversationAgent, type ConversationBatch, type ConversationProgress, type ConversationTurn } from "../knowledge-conversations-policy";
 import { configuredKnowledgeRepositories } from "../knowledge-watches-repository";
 import { readConversationTarget } from "../knowledge-watches-policy";
 import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
-import { conversationFilePath, redactConversation } from "./knowledge-conversation-redaction";
+import { conversationFilePath } from "./knowledge-conversation-redaction";
+import { ExchangeBuilder, MAX_BATCH_BYTES, MAX_BATCH_TURNS, MAX_RECORD_TURNS, RECORD_BUDGET_BYTES, TURN_OVERHEAD_BYTES, type Exchange, type RawTurn } from "./knowledge-conversation-exchanges";
+import { redactConversation } from "./knowledge-conversation-redaction";
+import { ExchangeShaper } from "./knowledge-conversation-shaping";
 
 const run = promisify(execFile);
 const digest = (value: string) => createHash("sha256").update(value).digest("hex").slice(0, 32);
 const MAX_LINE = 512 * 1024;
-const MAX_TURN_BYTES = 13_000;
 const MAX_SCAN_BYTES = 48 * 1024 * 1024;
 const MAX_COUNT_BYTES = 256 * 1024 * 1024;
 const MAX_COUNT_MS = 10_000;
+const SESSION_ID = /([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\.jsonl$/i;
+const sessionId = (path: string) => path.match(SESSION_ID)?.[1].toLowerCase() ?? null;
 const sessionFile = /^(?:rollout-[\dT:-]+-)?[a-f0-9-]{36}\.jsonl$/i;
 const iso = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null;
 
@@ -50,7 +54,6 @@ function claudeSummary(content: unknown, cwd: string) {
   }).filter(Boolean).join("\n");
 }
 
-type RawTurn = Pick<ConversationTurn, "timestamp" | "role" | "text" | "branch">;
 function readTurn(agent: "claude_code" | "codex", row: Json, matches: (cwd: unknown) => boolean): RawTurn | null {
   const timestamp = iso(row.timestamp);
   if (!timestamp) return null;
@@ -143,7 +146,7 @@ async function t3Query(path: string, sql: string, signal?: AbortSignal) {
     const uri = pathToFileURL(path);
     uri.search = search;
     return run("/usr/bin/sqlite3", ["-readonly", "-json", uri.href, sql], {
-      signal, timeout: 8000, maxBuffer: 4_000_000, encoding: "utf8",
+      signal, timeout: 8000, maxBuffer: 96_000_000, encoding: "utf8",
     }).then(({ stdout }) => (stdout ? JSON.parse(stdout) : []) as Json[]);
   };
   try { return await attempt("mode=ro"); } catch (error) {
@@ -191,6 +194,27 @@ function t3Belongs(thread: T3Thread, matches: (cwd: unknown) => boolean, repoPat
   return !!thread.worktree && isAbsolute(thread.worktree) && normalize(thread.worktree).startsWith(base);
 }
 
+/**
+ * T3 Code runs Claude Code and Codex underneath, and keeps the provider's session id as the thread's native id.
+ * The same exchange is then also in ~/.claude/projects and ~/.codex/sessions. The T3 record is preferred (it has owner, brief and child-result labels),
+ * so the provider session files it owns are skipped. Returns null when T3 cannot be read, in which case nothing is skipped.
+ */
+async function t3OwnedSessions(home: string, repoPath: string, since: string, matches: (cwd: unknown) => boolean, signal?: AbortSignal) {
+  const path = join(home, T3_DB);
+  try {
+    if (await realpath(path) !== path) return null;
+    const belonging = new Set((await t3Threads(path, since, signal)).filter(thread => t3Belongs(thread, matches, repoPath, home)).map(thread => thread.id));
+    const rows = await t3Query(path, `SELECT p.thread_id AS id,json_extract(p.payload_json,'$.nativeThreadRef.nativeId') AS native
+      FROM orchestration_v2_projection_provider_threads p JOIN orchestration_v2_projection_threads t USING(thread_id) WHERE t.deleted_at IS NULL`, signal);
+    const owned = new Set<string>();
+    for (const row of rows) {
+      const id = typeof row.native === "string" ? row.native.match(/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/i)?.[0].toLowerCase() : null;
+      if (id && belonging.has(String(row.id))) owned.add(id);
+    }
+    return owned;
+  } catch { signal?.throwIfAborted(); return null; }
+}
+
 interface T3Row { turn: RawTurn; position: string }
 async function t3Rows(path: string, thread: T3Thread, since: string, cursor: string | null, limit: number, signal?: AbortSignal): Promise<T3Row[] | null> {
   const owner = `m.role='user' AND json_extract(m.payload_json,'$.createdBy')='user' AND json_type(m.payload_json,'$.notification') IS NULL
@@ -205,7 +229,7 @@ async function t3Rows(path: string, thread: T3Thread, since: string, cursor: str
     SELECT * FROM (SELECT m.message_id AS id,m.role,m.created_at AS timestamp,
         CASE WHEN ${brief} THEN 1 ELSE 0 END AS brief,
         max(m.updated_at,coalesce(r.completed_at,m.updated_at))||'|'||printf('%012d',m.rowid) AS position,
-        substr(json_extract(m.payload_json,'$.text'),1,65536) AS text
+        json_extract(m.payload_json,'$.text') AS text
       FROM orchestration_v2_projection_messages m
       LEFT JOIN orchestration_v2_projection_runs r ON r.run_id=m.run_id
       WHERE m.thread_id=${sqlString(thread.id)} AND m.streaming=0 AND m.created_at>=${sqlString(since)}
@@ -228,8 +252,27 @@ async function t3Rows(path: string, thread: T3Thread, since: string, cursor: str
   return result;
 }
 
+/** The Mac stops reading a conversation at the end of an exchange. An unanswered owner message waits for its answer. */
+async function t3Exchanges(path: string, thread: T3Thread, id: string, since: string, saved: string | null, signal: AbortSignal | undefined,
+  place: (exchange: Exchange<string>) => boolean) {
+  const builder = new ExchangeBuilder<string>("t3_code", id, since);
+  let cursor = saved ?? `${since}|`;
+  for (;;) {
+    const rows = await t3Rows(path, thread, since, cursor, 60, signal);
+    if (!rows) return "unavailable" as const;
+    for (const { turn, position } of rows) {
+      const closed = builder.push(turn, cursor, position);
+      cursor = position;
+      if (closed && !place(closed)) return "full" as const;
+    }
+    if (rows.length < 60) break;
+  }
+  const rest = builder.flush();
+  return rest && !place(rest) ? "full" as const : "done" as const;
+}
+
 async function collectT3(home: string, repoPath: string, since: string, matches: (cwd: unknown) => boolean,
-  positions: ConversationBatch["positions"], batch: ConversationBatch, accept: (agent: ConversationAgent, id: string, turn: RawTurn) => boolean,
+  positions: ConversationBatch["positions"], batch: ConversationBatch, place: (agent: ConversationAgent, id: string, exchange: Exchange<string | number>) => boolean,
   signal?: AbortSignal) {
   const path = join(home, T3_DB);
   try {
@@ -240,14 +283,10 @@ async function collectT3(home: string, repoPath: string, since: string, matches:
       signal?.throwIfAborted();
       if (!t3Belongs(thread, matches, repoPath, home)) continue;
       const id = digest(`t3:${thread.id}`);
-      const cursor = typeof positions[id] === "string" ? positions[id] : `${since}|`;
-      const rows = await t3Rows(path, thread, since, cursor, 41, signal);
-      if (!rows) { batch.t3 = "unavailable"; return; }
-      for (const { turn, position } of rows) {
-        if (!accept("t3_code", id, turn)) return;
-        batch.positions[id] = position;
-        if (Object.keys(batch.positions).length >= 100) { batch.more = true; return; }
-      }
+      const saved = typeof positions[id] === "string" ? positions[id] : null;
+      const outcome = await t3Exchanges(path, thread, id, since, saved, signal, exchange => place("t3_code", id, exchange));
+      if (outcome === "unavailable") { batch.t3 = "unavailable"; return; }
+      if (outcome === "full") return;
     }
   } catch {
     signal?.throwIfAborted();
@@ -255,19 +294,21 @@ async function collectT3(home: string, repoPath: string, since: string, matches:
   }
 }
 
-/** The newest matching T3 thread's last turns for Quick test. */
+/** The newest matching T3 thread's whole conversation for Quick test. */
 async function newestT3Turns(home: string, repoPath: string, since: string, matches: (cwd: unknown) => boolean, signal?: AbortSignal) {
   const path = join(home, T3_DB);
-  if (await realpath(path).catch(() => null) !== path) return { status: "unavailable" as const, turns: null };
+  if (await realpath(path).catch(() => null) !== path) return { status: "unavailable" as const, exchanges: null };
   try {
     const threads = (await t3Threads(path, since, signal)).reverse().filter(thread => t3Belongs(thread, matches, repoPath, home));
     for (const thread of threads.slice(0, 25)) {
-      const rows = await t3Rows(path, thread, since, null, QUICK_TEST_TURNS, signal);
-      if (!rows) return { status: "unavailable" as const, turns: null };
-      if (rows.length) return { status: "readable" as const, turns: { id: digest(`t3:${thread.id}:quick`), turns: rows.map(row => row.turn).reverse() } };
+      const id = digest(`t3:${thread.id}:quick`);
+      const exchanges: Exchange<string | number>[] = [];
+      const outcome = await t3Exchanges(path, thread, id, since, null, signal, exchange => { exchanges.push(exchange); return true; });
+      if (outcome === "unavailable") return { status: "unavailable" as const, exchanges: null };
+      if (exchanges.some(exchange => exchange.turns.length)) return { status: "readable" as const, exchanges: { id, list: exchanges } };
     }
-    return { status: "readable" as const, turns: null };
-  } catch { signal?.throwIfAborted(); return { status: "unavailable" as const, turns: null }; }
+    return { status: "readable" as const, exchanges: null };
+  } catch { signal?.throwIfAborted(); return { status: "unavailable" as const, exchanges: null }; }
 }
 
 /** Turns of one transcript file in order, or null when it is not a readable transcript for this project. */
@@ -307,9 +348,44 @@ async function countTurns(files: Array<{ path: string; agent: "claude_code" | "c
   return { total, estimated };
 }
 
+/** Session files and T3-owned duplicates for one project. Claude Code and Codex sessions that T3 Code started are read once, through T3. */
+async function projectSessionFiles(input: { repoPath: string; agents: ConversationAgent[]; since: string }, home: string, roots: string[],
+  matches: (cwd: unknown) => boolean, signal?: AbortSignal, keepDuplicates = false) {
+  const { since } = input;
+  const files = new Map<string, { path: string; agent: "claude_code" | "codex"; updated: number; duplicate: boolean }>();
+  const t3Owned = input.agents.includes("t3_code") ? await t3OwnedSessions(home, input.repoPath, since, matches, signal) : null;
+  async function add(paths: string[], agent: "claude_code" | "codex") {
+    for (const path of paths) {
+      signal?.throwIfAborted();
+      const session = sessionId(path);
+      const duplicate = Boolean(session && t3Owned?.has(session));
+      if (duplicate && !keepDuplicates) continue;
+      const info = await stat(path).catch(() => null);
+      if (info?.isFile() && info.mtimeMs >= Date.parse(since)) files.set(path, { path, agent, updated: info.mtimeMs, duplicate });
+    }
+  }
+  if (input.agents.includes("claude_code")) {
+    for (const root of roots) await add(await sessionFiles(join(home, ".claude/projects", root.replace(/[/.]/g, "-"))), "claude_code");
+  }
+  if (input.agents.includes("codex")) {
+    const active = join(home, ".codex/sessions");
+    for (const year of (await dirs(active)).filter(entry => entry.isDirectory() && /^\d{4}$/.test(entry.name))) {
+      for (const month of (await dirs(join(active, year.name))).filter(entry => entry.isDirectory() && /^\d{2}$/.test(entry.name))) {
+        const parent = join(active, year.name, month.name);
+        for (const day of (await dirs(parent)).filter(entry => entry.isDirectory() && /^\d{2}$/.test(entry.name))) {
+          // Older active sessions may still receive new turns.
+          await add(await sessionFiles(join(parent, day.name)), "codex");
+        }
+      }
+    }
+    await add(await sessionFiles(join(home, ".codex/archived_sessions")), "codex");
+  }
+  return files;
+}
+
 export async function collectKnowledgeConversations(input: {
   repoPath: string; agents: ConversationAgent[]; since: string; positions?: ConversationBatch["positions"];
-  /** Read the newest conversation's last turns only. Positions are neither used nor returned. */
+  /** Read the newest whole conversation only (its last whole exchanges when it is over budget). Positions are neither used nor returned. */
   quickTest?: boolean;
   /** Cumulative backfill progress from earlier runs. Absent when the backfill starts. */
   progress?: ConversationProgress | null;
@@ -327,73 +403,68 @@ export async function collectKnowledgeConversations(input: {
   let bytes = 0;
   let scanned = 0;
   let consumed = 0;
-  const accept = (agent: ConversationAgent, id: string, turn: RawTurn) => {
-    if (turn.timestamp < since || !turn.text) return true;
-    const clean = redactConversation(turn.text);
-    const text = [...clean.text].slice(0, 2000).join("").slice(0, 4000);
-    if (!text || !text.replaceAll("[redacted]", "").trim()) {
-      batch.redactions += clean.redactions;
-      consumed++;
-      return true;
+  let oversized = 0;
+  const groups = new Map<string, { cost: number; turns: number }>();
+  /** Adds one whole exchange. False when the batch is full, which leaves the cursor before this exchange. */
+  const place = (agent: ConversationAgent, id: string, exchange: Exchange<string | number>) => {
+    const group = groups.get(id) ?? { cost: 0, turns: 0 };
+    // One record is one extraction call. An exchange that cannot be stored whole is skipped and counted, never cut.
+    const tooBig = exchange.cost > RECORD_BUDGET_BYTES || exchange.turns.length > MAX_RECORD_TURNS;
+    if (!tooBig) {
+      if (!(id in batch.positions) && Object.keys(batch.positions).length >= 100) { batch.more = true; return false; }
+      if (batch.turns.length && (bytes + exchange.cost > MAX_BATCH_BYTES || batch.turns.length + exchange.turns.length > MAX_BATCH_TURNS
+        || group.cost + exchange.cost > RECORD_BUDGET_BYTES || group.turns + exchange.turns.length > MAX_RECORD_TURNS)) { batch.more = true; return false; }
+    } else oversized++;
+    if (!tooBig) {
+      batch.turns.push(...exchange.turns);
+      bytes += exchange.cost;
+      groups.set(id, { cost: group.cost + exchange.cost, turns: group.turns + exchange.turns.length });
     }
-    const entry = { ...turn, text, agent, conversation: id };
-    const size = Buffer.byteLength(JSON.stringify(entry));
-    if (batch.turns.length >= 40 || bytes + size > MAX_TURN_BYTES) { batch.more = true; return false; }
-    batch.redactions += clean.redactions;
-    batch.turns.push(entry);
-    bytes += size;
-    consumed++;
+    batch.redactions += exchange.redactions;
+    consumed += exchange.consumed;
+    batch.positions[id] = exchange.position;
     return true;
   };
 
-  const files = new Map<string, { path: string; agent: "claude_code" | "codex"; updated: number }>();
-  async function add(paths: string[], agent: "claude_code" | "codex") {
-    for (const path of paths) {
-      signal?.throwIfAborted();
-      const info = await stat(path).catch(() => null);
-      if (info?.isFile() && info.mtimeMs >= Date.parse(since)) files.set(path, { path, agent, updated: info.mtimeMs });
-    }
-  }
-  if (input.agents.includes("claude_code")) {
-    for (const root of roots) await add(await sessionFiles(join(home, ".claude/projects", root.replace(/[/.]/g, "-"))), "claude_code");
-  }
-  if (input.agents.includes("codex")) {
-    const active = join(home, ".codex/sessions");
-      for (const year of (await dirs(active)).filter(entry => entry.isDirectory() && /^\d{4}$/.test(entry.name))) {
-      for (const month of (await dirs(join(active, year.name))).filter(entry => entry.isDirectory() && /^\d{2}$/.test(entry.name))) {
-        const parent = join(active, year.name, month.name);
-        for (const day of (await dirs(parent)).filter(entry => entry.isDirectory() && /^\d{2}$/.test(entry.name))) {
-          // Older active sessions may still receive new turns.
-          await add(await sessionFiles(join(parent, day.name)), "codex");
-        }
-      }
-    }
-    await add(await sessionFiles(join(home, ".codex/archived_sessions")), "codex");
-  }
+  const files = await projectSessionFiles({ repoPath: input.repoPath, agents: input.agents, since }, home, roots, matches, signal);
 
   if (input.quickTest) {
-    let chosen: { id: string; agent: ConversationAgent; turns: RawTurn[] } | null = null;
+    type Choice = { id: string; agent: ConversationAgent; exchanges: Exchange<number | string>[] };
+    let chosen: Choice | null = null;
+    const latest = (exchanges: Exchange<number | string>[]) => exchanges.flatMap(exchange => exchange.turns).reduce((max, turn) => turn.timestamp > max ? turn.timestamp : max, "");
     for (const { path, agent } of [...files.values()].sort((a, b) => b.updated - a.updated || a.path.localeCompare(b.path))) {
       signal?.throwIfAborted();
       const turns = await readFileTurns(path, agent, matches, since, signal);
       if (!turns) continue;
-      const recent = turns.filter(turn => turn.text).slice(-QUICK_TEST_TURNS);
-      if (!recent.length) continue;
-      chosen = { id: digest(`${agent}:${basename(path)}:quick`), agent, turns: recent };
+      const id = digest(`${agent}:${basename(path)}:quick`);
+      const builder = new ExchangeBuilder<number>(agent, id, since);
+      const exchanges: Exchange<number>[] = [];
+      turns.forEach((turn, index) => { const closed = builder.push(turn, index, index + 1); if (closed) exchanges.push(closed); });
+      const rest = builder.flush(true);
+      if (rest) exchanges.push(rest);
+      if (!exchanges.some(exchange => exchange.turns.length)) continue;
+      chosen = { id, agent, exchanges };
       break;
     }
     if (input.agents.includes("t3_code")) {
       const t3 = await newestT3Turns(home, input.repoPath, since, matches, signal);
       batch.t3 = t3.status;
-      const latest = (turns: RawTurn[]) => turns.reduce((max, turn) => turn.timestamp > max ? turn.timestamp : max, "");
-      if (t3.turns && (!chosen || latest(t3.turns.turns) > latest(chosen.turns))) chosen = { id: t3.turns.id, agent: "t3_code", turns: t3.turns.turns };
+      if (t3.exchanges && (!chosen || latest(t3.exchanges.list) > latest(chosen.exchanges))) chosen = { id: t3.exchanges.id, agent: "t3_code", exchanges: t3.exchanges.list };
     }
     if (chosen) {
-      // Newest first, so the byte cap drops the oldest turns of the conversation, not the latest.
-      for (const turn of [...chosen.turns].reverse()) if (!accept(chosen.agent, chosen.id, turn)) break;
-      batch.turns.reverse();
+      // The whole conversation when it fits. Otherwise its last whole exchanges: newest first, so the budget drops the oldest.
+      let cost = 0;
+      const kept: Exchange<number | string>[] = [];
+      for (const exchange of [...chosen.exchanges].reverse()) {
+        if (!exchange.turns.length) continue;
+        if (exchange.cost > RECORD_BUDGET_BYTES) { oversized++; continue; }
+        if (cost + exchange.cost > RECORD_BUDGET_BYTES || kept.reduce((sum, item) => sum + item.turns.length, 0) + exchange.turns.length > MAX_RECORD_TURNS) break;
+        kept.unshift(exchange);
+        cost += exchange.cost;
+      }
+      for (const exchange of kept) { batch.turns.push(...exchange.turns); batch.redactions += exchange.redactions; }
     }
-    return conversationResult.parse({ ...batch, positions: {}, more: false });
+    return conversationResult.parse({ ...batch, positions: {}, more: false, ...(oversized ? { oversized } : {}) });
   }
   const startProgress = !input.progress?.complete && !Object.keys(positions).length && !input.progress;
   const countedTotal = startProgress ? await countTurns([...files.values()], matches, since, signal) : null;
@@ -414,20 +485,32 @@ export async function collectKnowledgeConversations(input: {
         branch = codeRef.safeParse(object(object(header.payload).git).branch).data;
       }
       const saved = batch.positions[id] ?? positions[id];
-      let offset = typeof saved === "number" && saved <= info.size ? saved : 0;
+      const offset = typeof saved === "number" && saved <= info.size ? saved : 0;
+      const builder = new ExchangeBuilder<number>(agent, id, since);
+      let before = offset;
+      let full = false;
       for await (const { line, next } of lines(file, offset, info.size)) {
         signal?.throwIfAborted();
         const turn = readTurn(agent, parse(line), matches);
-        if (turn && !accept(agent, id, branch ? { ...turn, branch } : turn)) break;
-        scanned += next - offset;
-        offset = next;
-        batch.positions[id] = next;
-        if (scanned >= MAX_SCAN_BYTES && next < info.size) { batch.more = true; break; }
+        const closed = builder.push(turn ? (branch ? { ...turn, branch } : turn) : null, before, next);
+        scanned += next - before;
+        before = next;
+        if (closed) {
+          if (!place(agent, id, closed)) { full = true; break; }
+          // The scan budget is only checked between exchanges, so an exchange is never split.
+          if (scanned >= MAX_SCAN_BYTES) { batch.more = true; full = true; break; }
+        }
       }
-      if (batch.more) break;
+      if (!full) {
+        const rest = builder.flush();
+        if (rest) { if (!place(agent, id, rest)) full = true; }
+        // Trailing lines that are not turns need not be read again.
+        else if (!builder.pending() && offset < info.size) batch.positions[id] = info.size;
+      }
+      if (full || batch.more) break;
     } finally { await file.close(); }
   }
-  if (input.agents.includes("t3_code") && !batch.more) await collectT3(home, input.repoPath, since, matches, positions, batch, accept, signal);
+  if (input.agents.includes("t3_code") && !batch.more) await collectT3(home, input.repoPath, since, matches, positions, batch, place, signal);
   else if (input.agents.includes("t3_code")) batch.t3 = await knowledgeT3ConversationCapability(home);
   // Progress counts turns read, oldest first. The total is counted once when the backfill starts and refined if reading passes it.
   if (!input.progress?.complete && (input.progress || countedTotal)) {
@@ -436,7 +519,150 @@ export async function collectKnowledgeConversations(input: {
     batch.progress = conversationProgress.parse({ read, total: Math.max(previous.total, read), ...(previous.estimated || input.agents.includes("t3_code") ? { estimated: true } : {}),
       ...(batch.more ? {} : { complete: true }) });
   }
-  return conversationResult.parse(batch);
+  return conversationResult.parse({ ...batch, ...(oversized ? { oversized } : {}) });
+}
+
+/** Counts only. Used by the stats script; it reports sizes and never returns message text. */
+export interface ConversationStageStats { turns: number; bytes: number }
+export interface ConversationAgentStats {
+  /** Every readable turn as written. */ source: ConversationStageStats;
+  /** The previous pipeline: redacted and cut at 2,000 characters, one turn per record line, 40-turn and 13 KB batches. */ before: ConversationStageStats;
+  /** Sessions Claude Code or Codex wrote for a T3 Code thread, skipped because T3 is read instead. */ duplicates: ConversationStageStats;
+  /** After skipping duplicates, before dropping empty messages (no cut). */ afterDuplicates: ConversationStageStats;
+  /** Bare acknowledgements, repeated and wrapper messages removed. */ lowValueDropped: ConversationStageStats;
+  /** Final: whole exchanges, edit lines collapsed, nothing cut. */ after: ConversationStageStats & { exchanges: number; conversations: number; oversizedExchanges: number };
+}
+export interface ConversationStats {
+  agents: Record<string, ConversationAgentStats>;
+  before: { conversations: number; modelCalls: number; payloadTokens: number };
+  after: { conversations: number; exchanges: number; records: number; modelCalls: number; payloadTokens: number; largestRecordTokens: number; oversizedExchanges: number };
+  promptTokensPerCall: number;
+}
+
+/** Plan the units of one saved record the way the database does: 48 units or 18,000 bytes per call. */
+function oldCalls(costs: number[]) {
+  let calls = 0, count = 0, bytes = 0;
+  for (const cost of costs) {
+    if (count === 48 || bytes + cost > 18_000) { calls++; count = 0; bytes = 0; }
+    count++; bytes += cost;
+  }
+  return calls + (count ? 1 : 0);
+}
+
+export async function measureKnowledgeConversations(input: { repoPath: string; agents: ConversationAgent[]; since: string; promptBytes?: number },
+  options: { home?: string; signal?: AbortSignal } = {}): Promise<ConversationStats> {
+  const home = await realpath(options.home ?? homedir());
+  const { signal } = options;
+  const since = new Date(input.since).toISOString();
+  const roots = await checkoutPaths(input.repoPath, signal);
+  const matches = (cwd: unknown) => typeof cwd === "string" && isAbsolute(cwd) && (() => {
+    const path = normalize(cwd);
+    return roots.some(root => path === root || path.startsWith(root + "/"));
+  })();
+  const zero = (): ConversationStageStats => ({ turns: 0, bytes: 0 });
+  const agents: Record<string, ConversationAgentStats> = {};
+  const stats = (agent: string) => agents[agent] ??= { source: zero(), before: zero(), duplicates: zero(), afterDuplicates: zero(), lowValueDropped: zero(),
+    after: { ...zero(), exchanges: 0, conversations: 0, oversizedExchanges: 0 } };
+  const add = (stage: ConversationStageStats, text: string) => { stage.turns++; stage.bytes += Buffer.byteLength(text); };
+  const oldSeq: Array<{ id: string; cost: number }> = [];
+  const newRecords: number[] = [];
+  const conversationsBefore = new Set<string>();
+  let exchanges = 0, oversized = 0;
+  const conversationsAfter = new Set<string>();
+  const perAgent = new Map<string, Set<string>>();
+
+  const measureConversation = (agent: ConversationAgent, id: string, turns: RawTurn[], duplicate: boolean) => {
+    const s = stats(agent);
+    const shaper = new ExchangeShaper();
+    const builder = new ExchangeBuilder<number>(agent, id, since, shaper);
+    const untouched = new ExchangeShaper();
+    const done: Exchange<number>[] = [];
+    turns.forEach((turn, index) => {
+      if (!turn.text || turn.timestamp < since) return;
+      add(s.source, turn.text);
+      const clean = redactConversation(turn.text);
+      const cut = [...clean.text].slice(0, 2000).join("").slice(0, 4000);
+      if (!cut || !cut.replaceAll("[redacted]", "").trim()) return;
+      add(s.before, cut);
+      oldSeq.push({ id, cost: Buffer.byteLength(JSON.stringify({ ...turn, text: cut, agent, conversation: id })) });
+      conversationsBefore.add(id);
+      if (duplicate) { add(s.duplicates, clean.text); return; }
+      add(s.afterDuplicates, clean.text);
+      if ("drop" in untouched.shape(id, turn.role, clean.text)) add(s.lowValueDropped, clean.text);
+      const closed = builder.push(turn, index, index + 1);
+      if (closed) done.push(closed);
+    });
+    if (duplicate) return;
+    const rest = builder.flush(true);
+    if (rest) done.push(rest);
+    // Pack exchanges into records with the same rules as the live collection.
+    let cost = 0, count = 0;
+    const flush = () => { if (cost) { newRecords.push(cost); cost = 0; count = 0; } };
+    for (const exchange of done) {
+      if (!exchange.turns.length) continue;
+      exchanges++;
+      if (exchange.cost > RECORD_BUDGET_BYTES) { oversized++; s.after.oversizedExchanges++; continue; }
+      if (cost && (cost + exchange.cost > RECORD_BUDGET_BYTES || count + exchange.turns.length > MAX_RECORD_TURNS)) flush();
+      cost += exchange.cost; count += exchange.turns.length;
+      s.after.exchanges++;
+      s.after.turns += exchange.turns.length;
+      s.after.bytes += exchange.turns.reduce((sum, turn) => sum + Buffer.byteLength(turn.text), 0);
+      conversationsAfter.add(id);
+      perAgent.set(agent, (perAgent.get(agent) ?? new Set()).add(id));
+    }
+    flush();
+  };
+
+  const files = await projectSessionFiles({ repoPath: input.repoPath, agents: input.agents, since }, home, roots, matches, signal, true);
+  for (const { path, agent, duplicate } of [...files.values()].sort((a, b) => a.updated - b.updated || a.path.localeCompare(b.path))) {
+    signal?.throwIfAborted();
+    const turns = await readFileTurns(path, agent, matches, since, signal);
+    if (turns) measureConversation(agent, digest(`${agent}:${basename(path)}`), turns, duplicate);
+  }
+  if (input.agents.includes("t3_code")) {
+    const db = join(home, T3_DB);
+    if (await realpath(db).catch(() => null) === db) {
+      for (const thread of (await t3Threads(db, since, signal)).filter(item => t3Belongs(item, matches, input.repoPath, home))) {
+        const turns: RawTurn[] = [];
+        let cursor = `${since}|`;
+        for (;;) {
+          const rows = await t3Rows(db, thread, since, cursor, 60, signal);
+          if (!rows?.length) break;
+          turns.push(...rows.map(row => row.turn));
+          cursor = rows.at(-1)!.position;
+          if (rows.length < 60) break;
+        }
+        measureConversation("t3_code", digest(`t3:${thread.id}`), turns, false);
+      }
+    }
+  }
+  for (const [agent, s] of Object.entries(agents)) s.after.conversations = perAgent.get(agent)?.size ?? 0;
+
+  // The previous batching: 40 turns or 13 KB per batch, one call group per conversation in the batch.
+  const before = { calls: 0, payload: 0 };
+  let batch: Array<{ id: string; cost: number }> = [];
+  let batchBytes = 0;
+  const closeBatch = () => {
+    const groups = new Map<string, number[]>();
+    for (const entry of batch) groups.set(entry.id, [...(groups.get(entry.id) ?? []), entry.cost + TURN_OVERHEAD_BYTES - 120]);
+    for (const costs of groups.values()) { before.calls += oldCalls(costs); before.payload += costs.reduce((sum, cost) => sum + cost, 0); }
+    batch = []; batchBytes = 0;
+  };
+  for (const entry of oldSeq) {
+    if (batch.length >= 40 || batchBytes + entry.cost > 13_000) closeBatch();
+    batch.push(entry); batchBytes += entry.cost;
+  }
+  closeBatch();
+  const prompt = input.promptBytes ?? 6000;
+  const promptTokens = Math.ceil(prompt / 4);
+  const afterPayload = newRecords.reduce((sum, cost) => sum + cost, 0);
+  return {
+    agents,
+    before: { conversations: conversationsBefore.size, modelCalls: before.calls, payloadTokens: Math.ceil(before.payload / 4) + before.calls * promptTokens },
+    after: { conversations: conversationsAfter.size, exchanges, records: newRecords.length, modelCalls: newRecords.length,
+      payloadTokens: Math.ceil(afterPayload / 4) + newRecords.length * promptTokens, largestRecordTokens: Math.ceil(Math.max(0, ...newRecords) / 4), oversizedExchanges: oversized },
+    promptTokensPerCall: promptTokens,
+  };
 }
 
 export function createKnowledgeConversationsHandler(deps: { enabled: () => boolean; repositories?: () => string[] }): StudioJobHandler {

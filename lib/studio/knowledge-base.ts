@@ -131,7 +131,7 @@ export interface KnowledgeWatch {
   last_fingerprint: string | null;
   next_run_at: string;
   last_error: string | null;
-  /** Backfill units collected so far. Coding conversations count turns and code sources count features and commits. */
+  /** Backfill units collected so far. AI coding chats count turns and code sources count features and commits. */
   progress?: { read: number; total: number; estimated?: boolean; complete?: boolean; startedAt?: string; commitsRead?: number; totalCommits?: number } | null;
   verified?: { sha: string; date: string } | null;
   check_status?: "queued" | "running" | null;

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { collectKnowledgeConversations, createKnowledgeConversationsHandler, knowledgeT3ConversationCapability, T3_LABELS } from "./knowledge-conversations";
+import type { ConversationProgress } from "../knowledge-conversations-policy";
 import { redactConversation } from "./knowledge-conversation-redaction";
 import { readWatchConfiguration } from "../knowledge-watches-policy";
 import type { StudioJob } from "../worker/queue";
@@ -99,15 +100,17 @@ test("collects scoped Claude, Codex and read-only T3 turns and resumes after sav
         ('d','thread',NULL,'assistant',1,'${later}','${later}',json_object('text','DO_NOT_COLLECT_T3_STREAMING')),
         ('e','unrelated','run','user',0,'${now}','${now}',json_object('text','DO_NOT_COLLECT_T3_WRONG_PROJECT','createdBy','user')),
         ('f','thread',NULL,'user',0,'${later}','${later}',json_object('text','DO_NOT_COLLECT_T3_AGENT_MESSAGE','createdBy','agent'));
+      INSERT INTO orchestration_v2_projection_runs VALUES ('run2','completed','2026-12-01T10:06:00.000Z');
     `);
     const args = { repoPath: repo, agents: ["claude_code", "codex", "t3_code"] as const, since };
     const batch = await collectKnowledgeConversations({ ...args, agents: [...args.agents] }, { home });
     assert.equal(await knowledgeT3ConversationCapability(home), "readable");
     assert.equal(batch.t3, "readable");
-    assert.equal(batch.turns.length, 9);
+    // An owner message still waiting for its answer (the archived Codex session) is held back, never delivered alone.
+    assert.equal(batch.turns.length, 8);
     assert.deepEqual(new Set(batch.turns.map(turn => turn.agent)), new Set(args.agents));
-    assert.match(JSON.stringify(batch.turns), /Requested commit: Save subject settings/);
-    assert.match(JSON.stringify(batch.turns), /Requested file edit: lib\/feature.ts/);
+    assert.match(JSON.stringify(batch.turns), /commit: Save subject settings/);
+    assert.match(JSON.stringify(batch.turns), /Edited lib\/feature.ts/);
     assert.doesNotMatch(JSON.stringify(batch.turns), /DO_NOT_COLLECT|incomplete|planted-value|\.env\.local/);
     assert.equal(batch.redactions, 1);
 
@@ -116,19 +119,31 @@ test("collects scoped Claude, Codex and read-only T3 turns and resumes after sav
     await appendFile(claudeFile, "\n");
     sql(t3File, `INSERT INTO orchestration_v2_projection_messages VALUES
       ('g','thread',NULL,'user',0,'${later}','${later}',json_object('text','New T3 owner turn','createdBy','user'));`);
+    // Owner messages without a final answer are held until the answer arrives, so an exchange is never split.
+    const held = await collectKnowledgeConversations({ ...args, agents: [...args.agents], positions: batch.positions }, { home });
+    assert.deepEqual(held.turns, []);
+    await appendFile(claudeFile, encoded([claude("assistant", worktree, [{ type: "text", text: "Claude answer to the late message." }], "end_turn")]));
+    sql(t3File, `INSERT INTO orchestration_v2_projection_messages VALUES
+      ('h','thread','run2','assistant',0,'2026-12-01T10:06:00.000Z','2026-12-01T10:06:00.000Z',json_object('text','T3 answer to the late message.'));`);
     const next = await collectKnowledgeConversations({ ...args, agents: [...args.agents], positions: batch.positions }, { home });
-    assert.deepEqual(next.turns.map(turn => turn.text), ["Claude incomplete until the newline", "New T3 owner turn"]);
+    assert.deepEqual(next.turns.map(turn => turn.text), ["Claude incomplete until the newline", "Claude answer to the late message.", "New T3 owner turn", "T3 answer to the late message."]);
     const done = await collectKnowledgeConversations({ ...args, agents: [...args.agents], positions: { ...batch.positions, ...next.positions } }, { home });
     assert.equal(done.turns.length, 0);
 
-    const bigTurn = "Owner explains approved workflow ".repeat(120);
-    await appendFile(claudeFile, encoded(Array.from({ length: 30 }, () => claude("user", worktree, bigTurn))));
-    const limited = await collectKnowledgeConversations({ ...args, agents: ["claude_code"], positions: { ...batch.positions, ...next.positions } }, { home });
+    // A conversation over the per-call budget is split only between exchanges and no message is ever cut.
+    const bigTurn = "Owner explains approved workflow ".repeat(600);
+    await appendFile(claudeFile, encoded(Array.from({ length: 30 }, (_, i) => [claude("user", worktree, bigTurn + i),
+      claude("assistant", worktree, [{ type: "text", text: "Answer " + i }], "end_turn")]).flat()));
+    const saved = { ...batch.positions, ...next.positions };
+    const limited = await collectKnowledgeConversations({ ...args, agents: ["claude_code"], positions: saved }, { home });
     assert.equal(limited.more, true);
-    assert.ok(limited.turns.length >= 1 && limited.turns.length < 30);
-    assert.ok(Buffer.byteLength(JSON.stringify(limited)) < 28_000);
-    const continued = await collectKnowledgeConversations({ ...args, agents: ["claude_code"], positions: { ...batch.positions, ...next.positions, ...limited.positions } }, { home });
+    assert.ok(limited.turns.length >= 2 && limited.turns.length < 60 && limited.turns.length % 2 === 0);
+    assert.ok(limited.turns.filter(turn => turn.role === "user").every(turn => turn.text.length === (bigTurn + "0").length || turn.text.startsWith(bigTurn)));
+    assert.equal(limited.turns.at(-1)!.role, "assistant");
+    const continued = await collectKnowledgeConversations({ ...args, agents: ["claude_code"], positions: { ...saved, ...limited.positions } }, { home });
     assert.ok(continued.turns.length > 0);
+    assert.equal(continued.turns[0].role, "user");
+    assert.notEqual(continued.turns[0].text, limited.turns[0].text);
 
     const handler = createKnowledgeConversationsHandler({ enabled: () => true, repositories: () => [repo] });
     await assert.rejects(() => handler({ payload: { repoPath: worktree, agents: ["codex"], backfillDays: 30, since } } as unknown as StudioJob,
@@ -155,29 +170,45 @@ test("backfills from the first conversation with progress, and Quick test reads 
     execFileSync("/usr/bin/git", ["-C", repo, "init"], { stdio: "ignore" });
     const dir = join(home, ".claude/projects", repo.replace(/[/.]/g, "-"));
     await mkdir(dir, { recursive: true });
-    const turns = (count: number, day: string) => Array.from({ length: count }, (_, i) => ({
-      ...claude("user", repo, `Owner decision ${day} number ${i}`), timestamp: `2026-${day}T10:${String(i).padStart(2, "0")}:00.000Z`,
-    }));
+    const filler = "approved wording ".repeat(1250);
+    const turns = (count: number, day: string) => Array.from({ length: count }, (_, i) => [{
+      ...claude("user", repo, `Owner decision ${day} number ${i} ${filler}`), timestamp: `2026-${day}T10:${String(i).padStart(2, "0")}:00.000Z`,
+    }, { ...claude("assistant", repo, [{ type: "text", text: `Answer ${day} number ${i}` }], "end_turn"), timestamp: `2026-${day}T10:${String(i).padStart(2, "0")}:30.000Z` }]).flat();
     const oldFile = join(dir, "00000000-0000-4000-8000-0000000000a1.jsonl");
     const newFile = join(dir, "00000000-0000-4000-8000-0000000000a2.jsonl");
-    await writeFile(oldFile, encoded(turns(30, "01-05")));
-    await writeFile(newFile, encoded(turns(30, "11-20")));
+    await writeFile(oldFile, encoded(turns(15, "01-05")));
+    await writeFile(newFile, encoded(turns(15, "11-20")));
     const { utimes } = await import("node:fs/promises");
     await utimes(oldFile, new Date("2026-01-06"), new Date("2026-01-06"));
     await utimes(newFile, new Date("2026-11-21"), new Date("2026-11-21"));
     const epoch = "1970-01-01T00:00:00.000Z";
-    const first = await collectKnowledgeConversations({ repoPath: repo, agents: ["claude_code"], since: epoch }, { home });
-    assert.equal(first.turns.length, 40);
-    assert.match(first.turns[0].text, /01-05 number 0/);
-    assert.deepEqual(first.progress, { read: 40, total: 60 });
-    assert.equal(first.more, true);
-    const second = await collectKnowledgeConversations({ repoPath: repo, agents: ["claude_code"], since: epoch, positions: first.positions, progress: first.progress }, { home });
-    assert.equal(second.turns.length, 20);
-    assert.equal(second.progress?.read, 60);
-    assert.equal(second.progress?.complete, true);
+    const seen: string[] = [];
+    let positions: Record<string, number | string> = {};
+    let progress: ConversationProgress | undefined;
+    let batches = 0;
+    for (;;) {
+      const batch = await collectKnowledgeConversations({ repoPath: repo, agents: ["claude_code"], since: epoch, positions, progress }, { home });
+      batches++;
+      // Whole exchanges only: every batch starts at an owner message and ends on a final answer.
+      assert.equal(batch.turns[0].role, "user");
+      assert.equal(batch.turns.at(-1)!.role, "assistant");
+      seen.push(...batch.turns.map(turn => turn.text));
+      positions = { ...positions, ...batch.positions };
+      progress = batch.progress;
+      if (!batch.more) break;
+      assert.ok(batches < 10);
+    }
+    assert.ok(batches >= 2, "an over-budget conversation takes more than one batch");
+    assert.equal(seen.length, 60);
+    assert.equal(new Set(seen).size, 60, "a resumed backfill never repeats an exchange");
+    assert.match(seen[0], /01-05 number 0 /);
+    assert.equal(seen.every(text => text.startsWith("Answer") || text.endsWith(filler.trim())), true);
+    assert.equal(progress?.read, 60);
+    assert.equal(progress?.complete, true);
     const quick = await collectKnowledgeConversations({ repoPath: repo, agents: ["claude_code"], since: epoch, quickTest: true }, { home });
-    assert.ok(quick.turns.length <= 20 && quick.turns.length > 0);
-    assert.match(quick.turns.at(-1)!.text, /11-20 number 29/);
+    assert.ok(quick.turns.length > 0 && quick.turns.length < 30);
+    assert.equal(quick.turns[0].role, "user");
+    assert.match(quick.turns.at(-1)!.text, /Answer 11-20 number 14/);
     assert.deepEqual(quick.positions, {});
     assert.equal(quick.more, false);
     assert.equal(quick.progress, undefined);
@@ -218,7 +249,7 @@ test("T3 Code: maps threads by worktree, project root and T3 worktree folder, la
       ${thread("child", "p", t(9), { lineage: { parentThreadId: "root", relationshipToParent: "subagent" } })}
       ${thread("launched", "p", t(9), { lineage: { parentThreadId: null } })}
       ${thread("elsewhere", "o", t(9), { lineage: { parentThreadId: null } })}
-      ${run("r1", "root", 2)}${run("r2", "root", 4, "running")}${run("rc", "child", 6)}${run("rg", "gone", 3)}${run("rl", "launched", 5)}
+      ${run("r3", "root", 9)}${run("r1", "root", 2)}${run("r2", "root", 4, "running")}${run("rc", "child", 6)}${run("rg", "gone", 3)}${run("rl", "launched", 5)}
       ${message("m1", "root", null, "user", 1, { text: "Owner: decide one thing.", createdBy: "user" })}
       ${message("m2", "root", "r1", "assistant", 2, { text: "Final answer one.", createdBy: "agent" })}
       ${message("m3", "root", null, "user", 3, { text: "NOT_OWNER_CHATTER", createdBy: "agent", senderThreadId: "x" })}
@@ -228,6 +259,7 @@ test("T3 Code: maps threads by worktree, project root and T3 worktree folder, la
       ${message("c1", "child", null, "user", 5, { text: "Please research the cache. password=planted-sub", createdBy: "agent", senderThreadId: "root" })}
       ${message("c2", "child", "rc", "assistant", 6, { text: "Cache is safe to remove.", createdBy: "agent" })}
       ${message("g1", "gone", null, "user", 2, { text: "Owner in a deleted worktree.", createdBy: "user" })}
+      ${message("g2", "gone", "rg", "assistant", 3, { text: "Answer in the deleted worktree.", createdBy: "agent" })}
       ${message("l1", "launched", null, "user", 4, { text: "Build the thing.", createdBy: "agent" })}
       ${message("l2", "launched", "rl", "assistant", 5, { text: "Built.", createdBy: "agent" })}
       ${message("x1", "elsewhere", null, "user", 2, { text: "NOT_THIS_PROJECT", createdBy: "user" })}
@@ -251,13 +283,16 @@ test("T3 Code: maps threads by worktree, project root and T3 worktree folder, la
     const positions = first.positions;
     assert.equal((await collectKnowledgeConversations({ ...args, positions }, { home })).turns.length, 0);
     sql(t3File, message("m7", "root", null, "user", 8, { text: "Owner: a later decision.", createdBy: "user" }));
+    assert.equal((await collectKnowledgeConversations({ ...args, positions }, { home })).turns.length, 0, "an unanswered owner message waits for its answer");
+    sql(t3File, message("m8", "root", "r3", "assistant", 9, { text: "Final answer two.", createdBy: "agent" }));
     const next = await collectKnowledgeConversations({ ...args, positions }, { home });
-    assert.deepEqual(next.turns.map(turn => turn.text), ["Owner: a later decision."]);
+    assert.deepEqual(next.turns.map(turn => turn.text), ["Owner: a later decision.", "Final answer two."]);
 
     // Quick test includes T3 and returns the thread with the newest turn, without positions.
     const quick = await collectKnowledgeConversations({ ...args, quickTest: true }, { home });
     assert.ok(quick.turns.length > 0 && quick.turns.every(turn => turn.agent === "t3_code"));
-    assert.equal(quick.turns.at(-1)!.text, "Owner: a later decision.");
+    assert.equal(quick.turns.at(-1)!.text, "Final answer two.");
+    assert.equal(quick.turns[0].text, "Owner: decide one thing.", "Quick test sends the whole conversation");
     assert.deepEqual(quick.positions, {});
 
     // An unreadable schema is a clear state and never breaks the other agents.
@@ -266,5 +301,39 @@ test("T3 Code: maps threads by worktree, project root and T3 worktree folder, la
     const broken = await collectKnowledgeConversations({ ...args, agents: ["claude_code", "t3_code"] }, { home });
     assert.equal(broken.t3, "unavailable");
     assert.equal((await collectKnowledgeConversations({ ...args, quickTest: true }, { home })).t3, "unavailable");
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
+test("T3 Code owns the Claude Code and Codex sessions it started, so each exchange is read once", async () => {
+  const home = await realpath(await mkdtemp(join(tmpdir(), "studio-t3-dedupe-")));
+  const repo = join(home, "Proj");
+  const t3File = join(home, ".t3/userdata/statev2.sqlite");
+  const owned = "00000000-0000-4000-8000-0000000000b1";
+  const own = "00000000-0000-4000-8000-0000000000b2";
+  const t = (n: number) => `2026-12-01T10:${String(n).padStart(2, "0")}:00.000Z`;
+  try {
+    await mkdir(repo);
+    execFileSync("/usr/bin/git", ["-C", repo, "init"], { stdio: "ignore" });
+    const dir = join(home, ".claude/projects", repo.replace(/[/.]/g, "-"));
+    await mkdir(dir, { recursive: true });
+    await mkdir(dirname(t3File), { recursive: true });
+    const exchange = (name: string) => encoded([claude("user", repo, `${name} owner message`), claude("assistant", repo, [{ type: "text", text: `${name} final answer` }], "end_turn")]);
+    await writeFile(join(dir, owned + ".jsonl"), exchange("Built through T3"));
+    await writeFile(join(dir, own + ".jsonl"), exchange("Written in the terminal"));
+    sql(t3File, `${T3_SCHEMA}
+      CREATE TABLE orchestration_v2_projection_provider_threads(provider_thread_id TEXT PRIMARY KEY,thread_id TEXT NOT NULL,payload_json TEXT NOT NULL);
+      INSERT INTO projection_projects(project_id,title,workspace_root,created_at,updated_at) VALUES('p','P','${repo}','${t(0)}','${t(0)}');
+      INSERT INTO orchestration_v2_projection_threads VALUES('th','p','Title','claudeAgent','full-access','default',NULL,'${t(0)}','${t(9)}',NULL,NULL,'{}',NULL);
+      INSERT INTO orchestration_v2_projection_provider_threads VALUES('pt','th',json_object('nativeThreadRef',json_object('nativeId','${owned}','strength','strong')));
+      INSERT INTO orchestration_v2_projection_runs VALUES('r','th',1,'claudeAgent',NULL,'completed','${t(2)}','${t(2)}','{}',NULL);
+      INSERT INTO orchestration_v2_projection_messages VALUES('u','th',NULL,NULL,'user',0,'${t(1)}','${t(1)}',json_object('text','Built through T3 owner message','createdBy','user'));
+      INSERT INTO orchestration_v2_projection_messages VALUES('a','th','r',NULL,'assistant',0,'${t(2)}','${t(2)}',json_object('text','Built through T3 final answer'));`);
+    const withT3 = await collectKnowledgeConversations({ repoPath: repo, agents: ["claude_code", "t3_code"], since }, { home });
+    const texts = withT3.turns.map(turn => turn.text);
+        assert.equal(texts.filter(text => text.startsWith("Built through T3")).length, 2, "the T3 exchange is read once");
+    assert.ok(texts.includes("Written in the terminal owner message"), "a terminal-only Claude session is still read");
+    assert.deepEqual([...new Set(withT3.turns.filter(turn => turn.text.startsWith("Built through T3")).map(turn => turn.agent))], ["t3_code"]);
+    const without = await collectKnowledgeConversations({ repoPath: repo, agents: ["claude_code"], since }, { home });
+    assert.equal(without.turns.filter(turn => turn.text.startsWith("Built through T3")).length, 2, "without T3 enabled the session file is read");
   } finally { await rm(home, { recursive: true, force: true }); }
 });

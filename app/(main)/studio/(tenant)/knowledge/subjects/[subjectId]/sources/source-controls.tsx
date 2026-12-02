@@ -16,13 +16,14 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { CODE_BACKFILLS, CODE_DEFAULT_REF, DEFAULT_CODE_BACKFILL, codeBackfillLabel } from "@/lib/studio/knowledge-code-policy";
-import { CONVERSATION_AGENTS, CONVERSATION_AGENT_LABELS, CONVERSATION_WINDOWS, DEFAULT_CONVERSATION_WINDOW, conversationWindowLabel, type ConversationSourceProposal } from "@/lib/studio/knowledge-conversations-policy";
+import { CONVERSATION_AGENTS, CONVERSATION_AGENT_LABELS, isLocalProjectType, LOCAL_PROJECT, LOCAL_PROJECT_DESCRIPTION, LOCAL_PROJECT_LABEL, LOCAL_PROJECT_PART_HINTS, localProjectName, CONVERSATION_WINDOWS, DEFAULT_CONVERSATION_WINDOW, conversationWindowLabel, type ConversationSourceProposal } from "@/lib/studio/knowledge-conversations-policy";
 import type { KnowledgeCheckoutState } from "@/lib/studio/knowledge-watches";
 import type { AnalysisRouteSummary } from "@/lib/studio/knowledge-analysis-route-policy";
 import type { KnowledgeWatch, KnowledgeWatchSource } from "@/lib/studio/knowledge-base";
 import { changeCheckoutAction, changeSourceAction, saveSourceAction } from "./actions";
 
 type Labels = Record<KnowledgeWatchSource, string>;
+type SourceChoice = KnowledgeWatchSource | typeof LOCAL_PROJECT;
 type Checkout = { path: string; t3: boolean };
 type Identity = { locationId: string; subjectId: string };
 const fieldClass = "h-10 w-full min-w-0 max-w-full truncate rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -103,16 +104,21 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
   const checkouts: Checkout[] = checkoutState?.checkouts ?? legacyCheckouts;
   const [open, setOpen] = useState(false);
   const [requestId, setRequestId] = useState("");
-  const initialType = watch?.source_type ?? (suggestion ? "agent_conversations" : "web_page");
-  const [type, setType] = useState<KnowledgeWatchSource>(initialType);
+  const initialType: SourceChoice = watch?.source_type ?? (suggestion ? LOCAL_PROJECT : "web_page");
+  const [type, setType] = useState<SourceChoice>(initialType);
+  // New Local projects offer both parts, on by default. Editing changes one existing part.
+  const [includeCode, setIncludeCode] = useState(true);
+  const [includeChats, setIncludeChats] = useState(true);
   const [checkout, setCheckout] = useState("");
   const [targetValue, setTargetValue] = useState("");
   const savedBackfill = watch?.target.backfill ?? DEFAULT_CODE_BACKFILL;
   const initialBackfill = CODE_BACKFILLS.some(value => value === savedBackfill) ? String(savedBackfill) : "custom";
   const [backfillMode, setBackfillMode] = useState(initialBackfill);
-  const conversation = type === "agent_conversations";
-  const code = type === "code_changes";
-  const requiresCheckout = conversation || code;
+  const localProject = type === LOCAL_PROJECT;
+  const conversation = type === "agent_conversations" || (localProject && includeChats);
+  const code = type === "code_changes" || (localProject && includeCode);
+  const requiresCheckout = conversation || code || localProject;
+  const editingPart = Boolean(watch && isLocalProjectType(watch.source_type));
   const availableCheckout = checkouts.find(item => item.path === checkout);
   const [state, action, pending] = useActionState(saveSourceAction.bind(null, locationId, subjectId, watch?.id ?? null), {});
   const id = useId();
@@ -129,7 +135,7 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
     if (savedWatch) setOpen(false);
   }, [savedWatch]);
 
-  function selectType(next: KnowledgeWatchSource) {
+  function selectType(next: SourceChoice) {
     setType(next);
     setTargetValue(watch?.source_type === next ? watch.target.repoPath ?? watch.target.url ?? "" : "");
   }
@@ -139,6 +145,8 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
     if (next) {
       setRequestId(crypto.randomUUID());
       selectType(initialType);
+      setIncludeCode(true);
+      setIncludeChats(true);
       setBackfillMode(initialBackfill);
       setCheckout(watch?.target.repoPath ?? (checkouts.some(item => item.path === suggestion?.repoPath)
         ? suggestion?.repoPath ?? "" : checkouts.length === 1 ? checkouts[0].path : ""));
@@ -148,7 +156,7 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
     <DialogTrigger asChild>
       {watch
         ? <Button type="button" size="sm" variant="ghost" aria-label={`Edit ${watch.target.url ?? watch.target.repoPath}`}>Edit</Button>
-        : <Button type="button" size="sm"><Plus aria-hidden className="size-4" /> {suggestion ? "Set up coding conversations" : "Add source"}</Button>}
+        : <Button type="button" size="sm"><Plus aria-hidden className="size-4" /> {suggestion ? "Set up local project" : "Add source"}</Button>}
     </DialogTrigger>
     <DialogContent
       className="flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] min-w-0 flex-col gap-0 overflow-hidden rounded-lg p-0 motion-reduce:animate-none"
@@ -159,7 +167,7 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
         else router.push(`/studio/knowledge/subjects/${subjectId}/sources?added=${encodeURIComponent(savedWatch)}`);
       }}>
       <DialogHeader className="shrink-0 px-4 pb-4 pr-11 pt-5 text-left sm:pl-6">
-        <DialogTitle>{watch ? "Edit source" : "Add source"}</DialogTitle>
+        <DialogTitle>{watch ? (editingPart ? `Edit ${LOCAL_PROJECT_LABEL} · ${labels[watch.source_type]}` : "Edit source") : "Add source"}</DialogTitle>
         <DialogDescription>Studio saves new evidence to the Library for this subject.</DialogDescription>
       </DialogHeader>
       <form onSubmit={event => {
@@ -170,10 +178,18 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
         <input type="hidden" name="requestId" value={requestId} />
         <div className="min-w-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden overscroll-contain px-4 py-2 sm:px-6">
           <div className="grid min-w-0 grid-cols-1 gap-1.5">
-            <Label htmlFor={`${id}-type`}>Source type</Label>
-            <select id={`${id}-type`} name="sourceType" className={fieldClass} value={type} onChange={event => selectType(event.target.value as KnowledgeWatchSource)}>
-              {Object.entries(labels).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
-            </select>
+            {editingPart
+              ? <><input type="hidden" name="sourceType" value={type} />
+                <p className="text-sm"><span className="font-medium">{labels[type as KnowledgeWatchSource]}</span> <span className="text-muted-foreground">· part of a {LOCAL_PROJECT_LABEL.toLowerCase()}</span></p></>
+              : <>
+                <Label htmlFor={`${id}-type`}>Source type</Label>
+                <select id={`${id}-type`} name="sourceType" className={fieldClass} value={type} aria-describedby={localProject ? `${id}-type-help` : undefined}
+                  onChange={event => selectType(event.target.value as SourceChoice)}>
+                  {Object.entries(labels).filter(([value]) => !isLocalProjectType(value)).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+                  <option value={LOCAL_PROJECT}>{LOCAL_PROJECT_LABEL}</option>
+                </select>
+                {localProject && <p id={`${id}-type-help`} className="text-xs text-muted-foreground">{LOCAL_PROJECT_DESCRIPTION}</p>}
+              </>}
           </div>
           <div className="grid min-w-0 grid-cols-1 gap-1.5">
             <Label htmlFor={`${id}-target`}>{targetLabel}</Label>
@@ -199,6 +215,15 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
               </details>
               : requiresCheckout && !checkouts.length && <p className="text-sm text-muted-foreground">Allow a checkout in the Studio repository configuration on your paired Mac.</p>)}
           </div>
+          {localProject && <fieldset className="min-w-0">
+            <legend className="text-sm font-medium">Read from this project</legend>
+            {([["includeCode", "code_changes", includeCode, setIncludeCode], ["includeChats", "agent_conversations", includeChats, setIncludeChats]] as const).map(([name, part, on, set]) =>
+              <label key={name} className="flex min-h-11 items-start gap-2 py-1 text-sm">
+                <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-primary" name={name} checked={on} onChange={event => set(event.target.checked)} />
+                <span><span className="font-medium">{labels[part]}</span><br /><span className="text-xs text-muted-foreground">{LOCAL_PROJECT_PART_HINTS[part]}</span></span>
+              </label>)}
+            {!includeCode && !includeChats && <p role="alert" className="text-xs text-destructive">Choose at least one.</p>}
+          </fieldset>}
           {code && <>
             <div className="grid min-w-0 grid-cols-1 gap-1.5">
               <Label htmlFor={`${id}-ref`}>Branch ref</Label>
@@ -221,7 +246,7 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
           </>}
           {conversation && <>
             <fieldset className="min-w-0">
-              <legend className="text-sm font-medium">Coding agents</legend>
+              <legend className="text-sm font-medium">AI coding agents</legend>
               <div className="flex flex-wrap gap-x-4">
                 {CONVERSATION_AGENTS.map(agent => <label key={agent} className="flex min-h-11 items-center gap-2 text-sm">
                   <input type="checkbox" className="size-4 shrink-0 accent-primary" name="agents" value={agent}
@@ -282,7 +307,7 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
         </div>
         <DialogFooter className="shrink-0 gap-2 border-t bg-background px-4 py-3 sm:items-center sm:px-6">
           {error && <p role="alert" className="min-w-0 flex-1 text-sm text-destructive [overflow-wrap:anywhere]">{error}</p>}
-          <Button type="submit" className="min-h-11 shrink-0" disabled={pending || Boolean(savedWatch) || (requiresCheckout && !availableCheckout)}>
+          <Button type="submit" className="min-h-11 shrink-0" disabled={pending || Boolean(savedWatch) || (requiresCheckout && !availableCheckout) || (localProject && !includeCode && !includeChats)}>
             {pending ? "Saving…" : "Save source"}
           </Button>
         </DialogFooter>
@@ -326,7 +351,7 @@ export function SourceButtons({ locationId, subjectId, watch, labels, checkouts,
         <FlaskConical aria-hidden className="size-4" />{quickRunning ? "Queueing quick test…" : "Run quick test"}
       </Button>
       <p id={`quick-test-${watch.id}`} className="mt-1 text-xs text-muted-foreground">
-        {checkActive ? "Available when the current check finishes." : code ? "Analyse the latest 20 commits." : "Read the newest conversation without moving the backfill."}
+        {checkActive ? "Available when the current check finishes." : code ? "Analyse the latest 20 commits." : "Read the newest whole conversation without moving the backfill."}
       </p>
     </form>}
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">

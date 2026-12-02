@@ -1,5 +1,5 @@
 import { codeResult } from "./knowledge-code-policy";
-import { conversationResult } from "./knowledge-conversations-policy";
+import { CONVERSATION_RESULT_BYTES, conversationResult } from "./knowledge-conversations-policy";
 import { readWebResearchSources } from "./knowledge-consumer-policy";
 import { repositoryWatchResult } from "./knowledge-watches-repository-result";
 import { readSourceDetailsMeta, readSourceDetailsOutcome, readSourceDetailsRows, SOURCE_DETAILS_BATCH } from "./source-details-policy";
@@ -426,7 +426,8 @@ export function readDeviceCommand(operation: DeviceOperation, value: unknown): R
   }
   if (operation === "complete" && v.result && typeof v.result === "object" && "turns" in v.result && "positions" in v.result) {
     const parsed = conversationResult.safeParse(v.result);
-    valid(parsed.success && new TextEncoder().encode(JSON.stringify(parsed.data)).length <= 28_000);
+    // Whole conversations travel intact, so this limit follows the per-batch budget rather than a small chunk size.
+    valid(parsed.success && new TextEncoder().encode(JSON.stringify(parsed.data)).length <= CONVERSATION_RESULT_BYTES);
     return { ...out, result: parsed.data };
   }
   if (operation === "complete" && v.result && typeof v.result === "object" && "repositoryFiles" in v.result) {
