@@ -39,6 +39,23 @@ export const waitingText: Record<NonNullable<VideoWaiting>, string> = {
   tools_missing: "Waiting: your Mac is missing transcription tools. Follow the Setup guide on the Mac page.",
   mac_busy: "Waiting for your Mac to finish its current job. This starts by itself next; you do not need to do anything.",
 };
+/** Pure: which finished stages a saved run kept, and the one stage that can be redone alone (so nothing already done is repeated). */
+export type VideoStageKey = "transcript" | "slides" | "details";
+export function videoStageStates(run: { status: string; segment_count: number; visual_status: string; frame_count: number } | null, hasDetails: boolean): {
+  stages: Array<{ key: VideoStageKey; label: string; state: "done" | "failed" | "todo" }>; redo: "slides" | null;
+} {
+  const saved = run?.status === "ready" || run?.status === "partial";
+  const transcript = saved && run!.segment_count > 0;
+  const slides = !saved ? "todo" : run!.visual_status === "ready" ? "done" : run!.visual_status === "pending" ? "todo" : "failed";
+  return {
+    stages: [
+      { key: "transcript", label: "Transcript with timestamps", state: transcript ? "done" : "todo" },
+      { key: "slides", label: "Slides and the text on them", state: slides },
+      { key: "details", label: "Video details and comments", state: hasDetails ? "done" : "todo" },
+    ],
+    redo: transcript && slides === "failed" ? "slides" : null,
+  };
+}
 export const isWorking = (run: { status: string } | null) => run?.status === "queued" || run?.status === "running";
 export function describeVideoState(run: Run | null, waiting: VideoWaiting, busyWith?: string | null): { tone: "none" | "ok" | "warn" | "bad" | "busy"; text: string } {
   if (!run) return { tone: "none", text: "No Mac transcription requested for this source." };
@@ -61,13 +78,14 @@ export function describeVideoState(run: Run | null, waiting: VideoWaiting, busyW
   }
 }
 
-export type VideoNotQueuedReason = "no_mac" | "processing_off" | "transcription_off" | "tools_missing" | "companion_outdated" | "no_authority" | "service_error";
+export type VideoNotQueuedReason = "no_mac" | "processing_off" | "transcription_off" | "tools_missing" | "companion_outdated" | "nothing_to_redo" | "no_authority" | "service_error";
 export const videoNotQueuedMessages: Record<VideoNotQueuedReason, string> = {
   no_mac: "Pair a Mac in Setup to transcribe videos. Nothing was sent to a paid service.",
   processing_off: "Turn Mac processing on in Setup to transcribe videos.",
   transcription_off: "Turn on Video transcription in your Mac's Setup, then transcribe again.",
   tools_missing: "Your Mac is missing transcription tools. Follow the Mac Setup guide, then transcribe again.",
   companion_outdated: "Update the Studio companion on your Mac (it does not support video transcription yet).",
+  nothing_to_redo: "Nothing is left to redo for this source: the transcript and slides are already saved.",
   service_error: "Studio couldn’t request transcription. Try again from this source.",
   no_authority: "Only a Business admin with a paired Mac can run Mac transcription.",
 };

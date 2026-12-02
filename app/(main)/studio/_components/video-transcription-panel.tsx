@@ -8,7 +8,7 @@ import type { VideoStatus } from "@/lib/studio/video-transcription";
 import { VideoSlideTimeline } from "./video-slide-timeline";
 import { jumpTo, Section } from "./source-sections";
 import { slideTerms } from "@/lib/studio/video-slide-terms";
-import { describeVideoState, isWorking, readVideoNotQueuedReason, videoNotQueuedMessages, videoProgressView, type VideoNotQueuedReason } from "@/lib/studio/video-state-text";
+import { describeVideoState, isWorking, readVideoNotQueuedReason, videoNotQueuedMessages, videoProgressView, videoStageStates, type VideoNotQueuedReason } from "@/lib/studio/video-state-text";
 
 export function VideoTranscriptionPanel({ locationId, recordId, status, hasTranscript, initialIssue }: {
   locationId: string; recordId: string; status: VideoStatus; hasTranscript: boolean; initialIssue?: VideoNotQueuedReason | null;
@@ -31,6 +31,7 @@ export function VideoTranscriptionPanel({ locationId, recordId, status, hasTrans
   const computerSetup = Boolean((!latest || message) && issue && !["no_authority", "service_error"].includes(issue))
     || status.waiting === "mac_paused" || status.waiting === "processing_off" || status.waiting === "tools_missing"
     || latest?.error_code === "video_tools_missing";
+  const { stages, redo } = videoStageStates(latest, status.meta !== null);
   const ready = latest?.status === "ready" || latest?.status === "partial";
   const label = pending ? "Requesting transcription…"
     : waitingForNewRun ? "Waiting for your Mac"
@@ -58,11 +59,11 @@ export function VideoTranscriptionPanel({ locationId, recordId, status, hasTrans
     return () => clearTimeout(timer);
   }, [waitingForNewRun]);
 
-  async function request() {
+  async function request(pass?: "slides") {
     if (busy) return;
     setPending(true); setMessage(""); key.current ??= crypto.randomUUID();
     try {
-      const response = await fetch("/api/studio/video-transcription", { method: "POST", headers: { "Content-Type": "application/json", "X-Studio-Tenant": locationId }, body: JSON.stringify({ recordId, requestKey: key.current }) });
+      const response = await fetch("/api/studio/video-transcription", { method: "POST", headers: { "Content-Type": "application/json", "X-Studio-Tenant": locationId }, body: JSON.stringify({ recordId, requestKey: key.current, ...(pass ? { pass } : {}) }) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Transcription could not be requested. Try again.");
       if (result.status === "not_queued") {
@@ -107,6 +108,9 @@ export function VideoTranscriptionPanel({ locationId, recordId, status, hasTrans
     {busy ? <div className="h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Transcription progress" {...(progress ? { "aria-valuenow": progress.percent } : {})}>
       <div className={progress ? "h-full rounded-full bg-primary motion-safe:transition-[width]" : "h-full w-1/3 rounded-full bg-primary motion-safe:animate-pulse"} style={progress ? { width: `${Math.max(2, progress.percent)}%` } : undefined} />
     </div> : null}
+    {!busy && ready && stages.some(stage => stage.state === "failed") ? <ul className="space-y-1 text-xs" aria-label="What is saved">{stages.map(stage => <li key={stage.key} className="flex items-center gap-2">
+      {stage.state === "done" ? <Check aria-hidden="true" className="h-3.5 w-3.5 text-emerald-600" /> : stage.state === "failed" ? <TriangleAlert aria-hidden="true" className="h-3.5 w-3.5 text-amber-600" /> : <Circle aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground" />}
+      <span>{stage.label}: {stage.state === "done" ? "saved" : stage.state === "failed" ? "not finished" : "not fetched"}</span></li>)}</ul> : null}
     {progress ? <details>
       <summary className="cursor-pointer font-medium text-primary">View transcription stages</summary>
       <ol className="mt-2 space-y-1 text-xs">{progress.steps.map(step => <li key={step.label} aria-current={step.state === "active" ? "step" : undefined} className="flex items-start gap-2">
@@ -116,6 +120,7 @@ export function VideoTranscriptionPanel({ locationId, recordId, status, hasTrans
       </li>)}</ol>
     </details> : null}
     {!busy || computerSetup ? <div className="flex flex-wrap items-center gap-2">
+      {!busy && redo === "slides" ? <Button type="button" size="sm" className="min-h-10" onClick={() => void request("slides")}>Redo slides only</Button> : null}
       {!busy ? <Button type="button" size="sm" variant={ready ? "outline" : "default"} className="min-h-10" onClick={() => void request()}>{failure || recovery || ready ? "Retry transcription" : "Transcribe on my Mac"}</Button> : null}
       {computerSetup ? <Button size="sm" variant="outline" className="min-h-10" asChild><Link href="/settings/computer?from=studio">Open Mac Setup</Link></Button> : null}
       {!busy && hasTranscript ? <Button type="button" size="sm" variant="ghost" className="min-h-10" onClick={() => openTranscript()}>Read transcript</Button> : null}

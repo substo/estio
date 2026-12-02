@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { z } from "zod";
@@ -22,6 +22,10 @@ const payloadSchema = z.object({
   gate: z.object({ thresholds: z.object({ auto: z.number(), review: z.number() }), context: z.object({
     approvedTitles: z.array(z.string()).max(30).optional(), pinnedKnowledge: z.array(z.string()).max(20).optional(), profile: z.record(z.string()).optional() }).passthrough() }).nullable(),
   limits: z.object({ maxSeconds: z.number().max(VIDEO_LIMITS.maxSeconds), maxMediaMb: z.number().max(500), maxFrames: z.number().max(VIDEO_LIMITS.maxFrames) }),
+  /** "slides": redo only the slide/frame stage for a transcript that is already saved; nothing else is fetched, transcribed or replaced. */
+  pass: z.literal("slides").optional(),
+  saved: z.object({ method: z.enum(["local-parakeet-tdt-v3-4bit", "youtube-captions-fallback"]), language: z.string().regex(/^[a-z]{2,12}$/).nullable().optional(), durationSeconds: z.number().min(0).max(7300),
+    chunks: z.number().int().min(1).max(80), segments: z.number().int().min(1).max(999_999) }).optional(),
 }).passthrough();
 
 export const VIDEO_PHASES = ["info", "download", "transcribe", "captions", "save", "slides_scan", "slides_read", "slides_save"] as const;
@@ -48,6 +52,10 @@ export interface VideoTranscribeDeps {
   jitterMs?: () => number;
   /** Where metadata and captions already fetched for a video are kept, so a re-run asks YouTube for nothing. Off when unset. */
   cacheDir?: string;
+  /** Where a downloaded video is kept (a few, for a limited time) so redoing one stage never downloads it again. Off when unset. */
+  mediaCacheDir?: string;
+  /** Diagnostic line for the companion log (never shown to users). */
+  log?: (event: Record<string, unknown>) => void;
   youtubePacing?: ReturnType<typeof createYoutubePacing>;
 }
 const MB = 1024 * 1024;
@@ -58,6 +66,14 @@ export const YOUTUBE_COOLDOWN_SECONDS = 30 * 60;
 /** Human-like pacing: one YouTube request at a time, 5-20 s apart, and at most this many transcription jobs a rolling hour may touch YouTube (the metadata, captions and client retries of one job count once). */
 export const YOUTUBE_MAX_REQUESTS_PER_HOUR = 3;
 const defaultJitterMs = () => 5_000 + Math.floor(Math.random() * 15_000);
+export const MEDIA_CACHE_KEEP = 2;
+export const MEDIA_CACHE_DAYS = 14;
+/** Keep the newest few downloaded videos for a limited time; anything older goes. Best effort. */
+export async function pruneMediaCache(dir: string, nowMs = Date.now()) {
+  const names = await readdir(dir).catch(() => [] as string[]);
+  const files = (await Promise.all(names.filter(n => /^[A-Za-z0-9_-]{11}\.(mp4|mkv|webm)$/.test(n)).map(async name => ({ name, at: (await stat(join(dir, name)).catch(() => null))?.mtimeMs ?? 0 })))).sort((a, b) => b.at - a.at);
+  await Promise.all(files.filter((f, i) => i >= MEDIA_CACHE_KEEP || nowMs - f.at > MEDIA_CACHE_DAYS * 86_400_000).map(f => rm(join(dir, f.name), { force: true })));
+}
 export const baseYtDlp = (tools: VideoTools, client: string | null = null, youtubeArgs: string[] = []) => ["--ignore-config", "--no-playlist", "--no-cache-dir", "--quiet", "--no-progress", "--socket-timeout", "30", "--retries", "3",
   "--sleep-requests", "1", "--restrict-filenames", ...(tools.paths.ffmpeg ? ["--ffmpeg-location", dirname(tools.paths.ffmpeg)] : []),
   // Newer yt-dlp only enables deno by default; Homebrew node is passed by absolute path (a LaunchAgent PATH is minimal).
@@ -166,13 +182,24 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
     const lease: VideoLease = { jobId: job.id, workerId: context.workerId, leaseToken: job.lease_token };
     const signal = context.signal;
     const env = videoProcessEnvironment(tools);
+    const slidesOnly = payload.pass === "slides";
+    if (slidesOnly && !payload.saved) fail("invalid_job_payload", "This slides job has no saved transcript to build on.");
+    const mediaCached = async (): Promise<string | null> => {
+      if (!deps.mediaCacheDir) return null;
+      for (const ext of ["mp4", "mkv", "webm"]) {
+        const path = join(deps.mediaCacheDir, `${video.videoId}.${ext}`);
+        if (((await stat(path).catch(() => null))?.size ?? 0) > 0) return path;
+      }
+      return null;
+    };
+    const cachedMedia = await mediaCached();
     const cacheFile = cachePath(video.videoId);
     let cached: { meta: { title: string; description: string; channel: string; duration: number; live: boolean }; captions: { segments: TranscriptSegment[]; language?: string }; source?: SourceMeta } | null = null;
-    if (cacheFile) cached = await readFile(cacheFile, "utf8").then(text => { const c = JSON.parse(String(text)); return Array.isArray(c?.captions?.segments) && c?.meta?.duration > 0 ? c : null; }).catch(() => null);
+    if (cacheFile && !slidesOnly) cached = await readFile(cacheFile, "utf8").then(text => { const c = JSON.parse(String(text)); return Array.isArray(c?.captions?.segments) && c?.meta?.duration > 0 ? c : null; }).catch(() => null);
     /** During a cool-down nothing asks YouTube; a video whose captions are already stored still gets its transcript (only the slide download waits). */
     /** An older cache entry has no comments; it is only reused while cooling down, otherwise the one metadata request is made again so the page gets them. */
     if (cached && !cached.source && coolingDown() <= 0) cached = null;
-    if (coolingDown() > 0 && !cached) throw youtubeFailureError("rate_limited", coolingDown());
+    if (coolingDown() > 0 && !cached && !(slidesOnly && cachedMedia)) throw youtubeFailureError("rate_limited", coolingDown());
     const work = await mkdtemp(join(deps.tmpRoot ?? tmpdir(), "studio-video-"));
     /** Live progress for the Source page. Best effort: a failed report never affects the job. */
     let lastKey = ""; let lastAt = 0;
@@ -243,16 +270,40 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
     /** One YouTube download of the video (480p with its audio) feeds both the transcript and the slides. */
     let mediaMemo: Promise<string> | undefined;
     const media = () => mediaMemo ??= (async () => {
+      const kept = await mediaCached();
+      if (kept) { report("download", undefined, "Using the video already on this Mac"); await utimes(kept, new Date(), new Date()).catch(() => undefined); return kept; }
       report("download", undefined, "Downloading the video from YouTube");
       await ytdlp(["--match-filter", `duration < ${VIDEO_LIMITS.maxSeconds}`, "--max-filesize", `${payload.limits.maxMediaMb}M`, "-f", "bv*[height<=480]+ba/b[height<=480]",
         "--merge-output-format", "mp4", "-o", join(work, "video.%(ext)s"), "--", video.url], 40 * 60_000, 256 * 1024);
       const file = (await readdir(work)).find(name => /^video\.(mp4|mkv|webm)$/.test(name));
       if (!file) throw new Error("video_missing");
-      return join(work, file);
+      const downloaded = join(work, file);
+      if (!deps.mediaCacheDir) return downloaded;
+      // Keep it for a later redo of one stage; if the copy fails the job simply uses the temporary file.
+      const target = join(deps.mediaCacheDir, `${video.videoId}${file.slice(file.lastIndexOf("."))}`);
+      try {
+        await mkdir(deps.mediaCacheDir, { recursive: true });
+        await copyFile(downloaded, `${target}.part`); await rename(`${target}.part`, target);
+        await pruneMediaCache(deps.mediaCacheDir);
+        return target;
+      } catch { await rm(`${target}.part`, { force: true }).catch(() => undefined); return downloaded; }
     })();
     let meta!: { title: string; description: string; channel: string; duration: number; live: boolean };
     let source: SourceMeta | undefined;
     try {
+      if (slidesOnly) {
+        // Only the slide/frame stage runs: the transcript is already saved on the server, and the video comes from this Mac's cache when it is there.
+        const saved = payload.saved!;
+        const visual = await visualPass({ exec, media, report, withProgress, tools, video: video.url, work, segments: [], lease, api: deps.api, signal, scriptsDir: deps.scriptsDir, payload, read, log: deps.log, sleep: deps.sleep ?? ((ms: number) => new Promise<void>(done => setTimeout(done, ms))) })
+          .then(frames => ({ status: "ready" as const, frames }), (error: unknown) => {
+            if (signal.aborted) fail("worker_lease_lost", "The Mac lost its job lease.", true);
+            if (error instanceof StudioJobError && error.retryable) throw error;
+            deps.log?.({ event: "video_slides_failed", jobId: job.id, ...describeError(error) });
+            return { status: "failed" as const, error: visualMessage(error) };
+          });
+        return { outcome: "transcribed", method: saved.method, ...(saved.language ? { language: saved.language } : {}), durationSeconds: saved.durationSeconds,
+          transcript: { chunks: saved.chunks, segments: saved.segments }, visual };
+      }
       report("info", undefined, "Checking the video on YouTube");
       // 1. Bounded metadata: duration limit, title/description/channel for the relevance gate. No media is downloaded yet.
       if (cached) { meta = cached.meta; source = cached.source; } else try {
@@ -359,9 +410,10 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
       }
 
       // 5. Slides: scene detection + Tesseract with ±15s transcript context. Any failure here leaves a usable transcript (partial).
-      const visual = await visualPass({ exec, media, report, withProgress, tools, video: video.url, work, segments, lease, api: deps.api, signal, scriptsDir: deps.scriptsDir, payload, read })
+      const visual = await visualPass({ exec, media, report, withProgress, tools, video: video.url, work, segments, lease, api: deps.api, signal, scriptsDir: deps.scriptsDir, payload, read, log: deps.log, sleep: deps.sleep ?? ((ms: number) => new Promise<void>(done => setTimeout(done, ms))) })
         .then(frames => ({ status: "ready" as const, frames }), (error: unknown) => {
           if (signal.aborted) fail("worker_lease_lost", "The Mac lost its job lease.", true);
+          deps.log?.({ event: "video_slides_failed", jobId: job.id, ...describeError(error) });
           return { status: "failed" as const, error: visualMessage(error) };
         });
       return { outcome: "transcribed", ...(routeActual ? { routeActual } : {}), ...(relevance ? { relevance: stripBand(relevance) } : {}), method, ...(language ? { language } : {}), durationSeconds: Math.round(meta.duration * 100) / 100,
@@ -374,13 +426,18 @@ function visualMessage(error: unknown) {
   if (error instanceof StudioJobError) return error.message.slice(0, 280);
   const code = error instanceof CompanionProcessError ? error.code : error instanceof Error ? error.message : "failed";
   const known: Record<string, string> = { missing_visual_tools: "Slides were skipped: ffmpeg, ffprobe and tesseract are needed.", cli_timeout: "The slide scan timed out.", cli_output_limit: "The slide scan produced too much output.", video_upload_failed: "Frame upload failed.", video_upload_refused: "Frame upload was refused.", frames_unverified: "Frames could not be verified in private storage." };
-  return known[code] ?? "The slide and frame pass failed.";
+  return known[code] ?? `The slide and frame pass failed (${code.replace(/[^A-Za-z0-9_ .:-]/g, "").slice(0, 60) || "unknown"}).`;
+}
+/** Full detail for the companion log only: where it stopped and the tail of the tool's error output. */
+function describeError(error: unknown) {
+  return error instanceof CompanionProcessError ? { code: error.code, stderr: error.stderr.slice(-600) }
+    : error instanceof Error ? { code: error.message.slice(0, 120), stack: String(error.stack ?? "").split("\n").slice(0, 4).join(" | ").slice(0, 500) } : { code: "unknown" };
 }
 async function visualPass(input: {
   exec: (c: string, a: string[], t: number, m?: number, e?: boolean, x?: Record<string, string>) => Promise<{ stdout: string; stderr: string }>; tools: VideoTools; video: string; work: string; segments: TranscriptSegment[]; lease: VideoLease; api: VideoDeviceApi;
   media: () => Promise<string>; report: (phase: VideoPhase, percent?: number, detail?: string) => void;
   withProgress: <T>(run: (progressFile: string) => Promise<T>) => Promise<T>;
-  signal: AbortSignal; scriptsDir: string; payload: z.infer<typeof payloadSchema>; read: typeof readFile;
+  signal: AbortSignal; scriptsDir: string; payload: z.infer<typeof payloadSchema>; read: typeof readFile; log?: (event: Record<string, unknown>) => void; sleep: (ms: number) => Promise<void>;
 }): Promise<number> {
   const { exec, tools, work, signal } = input;
   if (!tools.paths.ffmpeg || !tools.paths.ffprobe || !tools.paths.tesseract || !tools.paths.python) throw new Error("missing_visual_tools");
@@ -408,15 +465,25 @@ async function visualPass(input: {
     input.report("slides_save", (i / declared.length) * 100, `Saving slides (${Math.min(i + VIDEO_LIMITS.framesPerCall, declared.length)} of ${declared.length})`);
     if (signal.aborted) throw new Error("aborted");
     const batch = declared.slice(i, i + VIDEO_LIMITS.framesPerCall);
-    const plan = await input.api.reserve(input.lease, batch.map(({ path: _path, ...rest }) => rest));
-    for (const slot of plan) {
-      if (slot.status !== "pending") continue;
-      const frame = batch.find(b => b.index === slot.index);
-      if (!frame || !slot.uploadUrl) throw new Error("video_upload_refused");
-      await input.api.upload(slot.uploadUrl, await input.read(frame.path), signal);
+    // One flaky request must not throw away a whole pass: each batch is retried (reserve and verify are idempotent; verified frames are skipped).
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const plan = await input.api.reserve(input.lease, batch.map(({ path: _path, ...rest }) => rest));
+        for (const slot of plan) {
+          if (slot.status !== "pending") continue;
+          const frame = batch.find(b => b.index === slot.index);
+          if (!frame || !slot.uploadUrl) throw new Error("video_upload_refused");
+          await input.api.upload(slot.uploadUrl, await input.read(frame.path), signal);
+        }
+        const checked = await input.api.verify(input.lease, batch.map(b => b.index));
+        if (checked.missing > 0) throw new Error("frames_unverified");
+        break;
+      } catch (error) {
+        if (signal.aborted || attempt >= 3) throw error;
+        input.log?.({ event: "video_slides_batch_retry", batchStart: i, attempt, detail: error instanceof Error ? error.message.slice(0, 160) : "failed" });
+        await input.sleep(2000 * attempt);
+      }
     }
-    const checked = await input.api.verify(input.lease, batch.map(b => b.index));
-    if (checked.missing > 0) throw new Error("frames_unverified");
   }
   return declared.length;
 }

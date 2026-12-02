@@ -196,7 +196,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     const youtubePacing = createYoutubePacing();
     const sourceDetails = createSourceDetailsHandler({ pacing: youtubePacing, enabled: () => gate().processing,
       tools: discoverVideoTools, chrome: findChrome, save: sourceDetailsWriter(credentials) });
-    const video = createVideoTranscribeHandler({ youtubePacing, cacheDir: join(os.homedir(), "Library", "Application Support", "Estio", "StudioCompanion", "youtube-cache"), tools: async () => { videoTools = await discoverVideoTools(); return videoTools; }, api: createVideoDeviceApi(credentials), enabled: () => gate().processing, config: () => settings.config,
+    const video = createVideoTranscribeHandler({ youtubePacing, cacheDir: join(os.homedir(), "Library", "Application Support", "Estio", "StudioCompanion", "youtube-cache"), mediaCacheDir: join(os.homedir(), "Library", "Application Support", "Estio", "StudioCompanion", "video-cache"), log, tools: async () => { videoTools = await discoverVideoTools(); return videoTools; }, api: createVideoDeviceApi(credentials), enabled: () => gate().processing, config: () => settings.config,
       adapter: p => adapters[p], usage: usageNow, deviceId: config.deviceId, reportRoute, scriptsDir: fileURLToPath(new URL("./studio-video", import.meta.url)) });
     const youtubeSearchInner = createYoutubeSearchHandler({ deviceId: config.deviceId, enabled: () => gate().processing, models: { adapter: p => adapters[p], usage: usageNow, config: () => settings.config }, browser: async () => {
       chromePath = await findChrome();

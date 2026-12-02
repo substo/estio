@@ -458,3 +458,46 @@ test("projects only required metadata and retries once without oversized comment
   assert.match((f.metas[0] as SourceMeta).commentsError ?? "", /Fetch details/);
   assert.equal(f.chunks.length, 1);
 });
+
+const slidesJob = () => job({ pass: "slides", saved: { method: "local-parakeet-tdt-v3-4bit", language: "en", durationSeconds: 120, chunks: 1, segments: 3 } });
+test("redo slides only: no metadata, captions, Parakeet or transcript saves; the cached video is reused and nothing already saved is replaced", async () => {
+  const mediaCacheDir = await mkdtemp(join(tmpdir(), "media-cache-"));
+  const first = fixture();
+  await createVideoTranscribeHandler({ ...first.deps(), mediaCacheDir })(job(), context());
+  assert.deepEqual(await readdir(mediaCacheDir), ["aaaaaaaaaaa.mp4"], "the downloaded video is kept for a later redo");
+  const f = fixture();
+  const result = await createVideoTranscribeHandler({ ...f.deps(), mediaCacheDir })(slidesJob(), context()) as { transcript: unknown; visual: { status: string; frames: number } };
+  assert.deepEqual(result, { outcome: "transcribed", method: "local-parakeet-tdt-v3-4bit", language: "en", durationSeconds: 120, transcript: { chunks: 1, segments: 3 }, visual: { status: "ready", frames: 2 } });
+  assert.equal(ytRuns(f).length, 0, "YouTube is not asked for anything");
+  assert.ok(!f.runs.some(r => r.args.some(a => String(a).endsWith("transcribe-local.py"))), "no transcription");
+  assert.equal(f.chunks.length, 0, "the saved transcript is not touched");
+  assert.equal(f.reserved[0][0].audioContext, "", "spoken context is filled from the saved transcript on the server");
+  assert.ok(readDeviceCommand("complete", { workerId: "mac", jobId: id, leaseToken: id, result }));
+});
+
+test("redo slides only: a missing cached video downloads once under the pacing rules; a cool-down with a cached video still works; a failure reports its cause", async () => {
+  const mediaCacheDir = await mkdtemp(join(tmpdir(), "media-cache-"));
+  const clock = { t: 1_000_000 };
+  const f = fixture({ clock });
+  const handler = createVideoTranscribeHandler({ ...f.deps(), mediaCacheDir });
+  await handler(slidesJob(), context());
+  const downloads = ytRuns(f).filter(r => r.args.includes("--merge-output-format"));
+  assert.equal(downloads.length, 1); assert.ok(!ytRuns(f).some(r => r.args.includes("--print") || r.args.includes("--write-subs")));
+  await handler(slidesJob(), context());
+  assert.equal(ytRuns(f).filter(r => r.args.includes("--merge-output-format")).length, 1, "the second redo reuses the cached file");
+  const limited = fixture({ clock, failAll: "HTTP Error 429: Too Many Requests" });
+  const emptyCache = await mkdtemp(join(tmpdir(), "media-cache-"));
+  await assert.rejects(createVideoTranscribeHandler({ ...limited.deps(), mediaCacheDir: emptyCache })(slidesJob(), context()), (e: unknown) => e instanceof StudioJobError && e.code === "video_rate_limited");
+  const broken = fixture({ extractFails: true });
+  const result = await createVideoTranscribeHandler({ ...broken.deps(), mediaCacheDir })(slidesJob(), context()) as { visual: { status: string; error?: string } };
+  assert.equal(result.visual.status, "failed"); assert.match(result.visual.error ?? "", /slide and frame pass failed \(cli_failed\)/);
+  await assert.rejects(createVideoTranscribeHandler(fixture().deps())(job({ pass: "slides" }), context()), (e: unknown) => e instanceof StudioJobError && e.code === "invalid_job_payload");
+});
+
+test("a flaky frame request is retried per batch instead of failing the whole slide pass", async () => {
+  const f = fixture(); let calls = 0;
+  const deps = f.deps(); const reserve = deps.api.reserve.bind(deps.api);
+  deps.api.reserve = async (lease, frames) => { if (++calls === 1) throw new Error("fetch failed"); return reserve(lease, frames); };
+  const result = await createVideoTranscribeHandler(deps)(job(), context()) as { visual: { status: string } };
+  assert.equal(result.visual.status, "ready"); assert.equal(calls, 2);
+});
