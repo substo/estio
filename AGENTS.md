@@ -19,6 +19,10 @@ Read [architecture and decisions](documentation/how-the-app-works.md) and [curre
 
 Read [AI workflows](documentation/ai-workflows.md) before changing providers, AI routing or agent instructions. The bundled runtime contract is `lib/ai/workflow-capabilities.ts`; documentation alone is not model context. Keep operation-specific adapters, authority, funding, readiness, validation and prompt-capture tests aligned.
 
+## Evidence and scratch files
+
+Write durable test evidence, audits and reports into `documentation/` (use a dated subfolder for a run's evidence) and cite repository-relative paths. Use `/tmp` or the task worktree for scratch output such as downloads, captions and intermediate JSON. Never write project files to `~/Downloads`, the Desktop or other personal folders. Never commit private business data, credentials or bulky regenerable media; archive these outside the repository and say where.
+
 ## Video editor
 
 - `video-editor/` is the native macOS video editor (Swift, SwiftPM) used by both apps. It is not part of the Next.js build or the server deploy. Follow `video-editor/AGENTS.md` when working there.
