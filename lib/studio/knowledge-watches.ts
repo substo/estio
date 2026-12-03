@@ -65,7 +65,7 @@ export function deleteKnowledgeWatch(locationId: string, input: ExistingWatchReq
   return watchCommand(locationId, input, "delete");
 }
 
-/** Process one small batch (the newest conversation, about 20 turns). The backfill cursor and schedule are untouched. */
+/** Process one small batch (the recent owner-heavy conversation). The backfill cursor and schedule are untouched. */
 export function quickTestKnowledgeWatch(locationId: string, input: ExistingWatchRequest) {
   return watchCommand(locationId, input, "quick_test");
 }
@@ -105,7 +105,7 @@ export async function listKnowledgeWatches(locationId: string, subjectId: string
       AND d.idempotency_key='knowledge-watch-device:'||(w.target#>>'{_watch,token}')||':repo'
       AND j.status='queued'
     LEFT JOIN proposals p ON p.watch_id=w.id::text
-    WHERE w.location_id=${access.locationId} AND w.subject_id=${subjectId}::uuid ORDER BY w.enabled DESC,w.source_type,w.id`);
+    WHERE w.location_id=${access.locationId} AND w.subject_id=${subjectId}::uuid AND w.source_type<>'code_changes' ORDER BY w.enabled DESC,w.source_type,w.id`);
 }
 
 export async function listConversationCheckouts(locationId: string): Promise<Array<{ path: string; t3: boolean }>> {

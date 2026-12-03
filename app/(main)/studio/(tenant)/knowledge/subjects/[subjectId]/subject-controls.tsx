@@ -119,7 +119,7 @@ export function BriefEditor({ locationId, topicId, brief, proposal }: {
           Summary <span className="text-xs font-normal text-muted-foreground">The short explanation readers and agents see first.</span><Textarea name="summary" defaultValue={proposal?.field === "summary" ? proposal.text : brief?.summary} maxLength={600} rows={3} required disabled={pending} />
         </label>
         <label className="grid gap-1.5 text-sm font-medium">
-          Working detail (Markdown) <span className="text-xs font-normal text-muted-foreground">How it works, implementation and open items used as deeper agent context.</span><Textarea name="brief" defaultValue={proposal?.field === "brief" ? proposal.text : brief?.brief} maxLength={12500} rows={10} required disabled={pending} />
+          Working detail (Markdown) <span className="text-xs font-normal text-muted-foreground">Explain how the product works, the decisions behind it, and any open items.</span><Textarea name="brief" defaultValue={proposal?.field === "brief" ? proposal.text : brief?.brief} maxLength={12500} rows={10} required disabled={pending} />
         </label>
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         <DialogFooter>

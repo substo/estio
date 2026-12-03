@@ -24,7 +24,7 @@ export function claudeLoginMethod(status: Record<string, unknown>): LoginMethod 
   return method === "claude.ai" ? "claudeai" : method === "console" ? "console" : /api.?key/i.test(method) ? "api_key" : "unknown";
 }
 export interface TextRequest<T> {
-  workflowContext?: "knowledge_chat" | "knowledge_setup" | "knowledge_discovery" | "knowledge_web_research" | "knowledge_synthesis" | "knowledge_curate" | "knowledge_triage" | "knowledge_feature_card" | "knowledge_extract" | "idea_review" | "script_brief" | "library_summary" | "onboarding_research" | "video_relevance" | "video_template" | "source_assist" | "studio_agent" | "related_video_search";
+  workflowContext?: "knowledge_chat" | "knowledge_setup" | "knowledge_discovery" | "knowledge_web_research" | "knowledge_synthesis" | "knowledge_curate" | "knowledge_triage" | "knowledge_feature_card" | "knowledge_local_project" | "knowledge_extract" | "idea_review" | "script_brief" | "library_summary" | "onboarding_research" | "video_relevance" | "video_template" | "source_assist" | "studio_agent" | "related_video_search";
   model?: string; prompt: string; jsonSchema: Record<string, unknown>; validate: (value: unknown) => T; signal: AbortSignal;
   /** Live web search (Codex `web_search="live"`, Claude WebSearch/WebFetch). Used by onboarding and explicit Knowledge research. */
   webSearch?: boolean;
@@ -106,7 +106,7 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
   let quotaRetryAt = 0;
   return { provider, readiness, quotaRetryAt: () => quotaRetryAt,
     async generate<T>(request: TextRequest<T>): Promise<T> {
-      if (request.model !== undefined && !modelPattern.test(request.model) || !request.prompt || Buffer.byteLength(request.prompt) > 64 * 1024) throw new Error("invalid_text_request");
+      if (request.model !== undefined && !modelPattern.test(request.model) || !request.prompt || Buffer.byteLength(request.prompt) > (request.workflowContext === "knowledge_local_project" ? 600_000 : 64 * 1024)) throw new Error("invalid_text_request");
       const webSearch = request.webSearch === true;
       const maxResultBytes = Math.min(Math.max(request.maxResultBytes ?? 4096, 1), 64 * 1024);
       const timeoutMs = Math.min(Math.max(request.timeoutMs ?? 90_000, 1000), 15 * 60_000);
@@ -125,14 +125,14 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
             "-c", "features.apps=false", "-c", "features.plugins=false", "-c", "features.hooks=false", "-c", "features.multi_agent=false",
             "-c", "features.code_mode=false", "-c", "features.skill_search=false", "-c", "features.skip_host_skill_discovery=true", "-"];
         } else {
-          const repositoryTools = "Read,Grep,Glob,Bash(git log:*),Bash(git show:*)";
+          const repositoryTools = request.workflowContext === "knowledge_local_project" ? "Read,Grep,Glob" : "Read,Grep,Glob,Bash(git log:*),Bash(git show:*)";
           args = ["-p", "--output-format", "stream-json", "--verbose", ...(request.model ? ["--model", request.model] : []),
             "--safe-mode", "--restricted", "--tools", request.repositoryRoot ? repositoryTools : webSearch ? claudeResearchTools : "", ...((request.repositoryRoot || webSearch) ? ["--allowedTools", request.repositoryRoot ? repositoryTools : claudeResearchTools] : []), "--permission-mode", "dontAsk", "--permission-prompts", "none",
             "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "", "--no-session-persistence",
             "--disable-slash-commands", "--no-chrome", "--json-schema", JSON.stringify(request.jsonSchema)];
         }
         // Web search adds tool events to the stream, so research allows a larger (still bounded) output.
-        const { stdout } = await run({ command: provider, args, cwd, input: request.workflowContext ? withAiWorkflowInstructions(request.prompt, request.workflowContext) : request.prompt, signal: request.signal, timeoutMs, maxOutputBytes: webSearch ? 4 * 1024 * 1024 : 256 * 1024, subscriptionGeneration: provider }).catch(error => {
+        const { stdout } = await run({ command: provider, args, cwd, input: request.workflowContext ? withAiWorkflowInstructions(request.prompt, request.workflowContext) : request.prompt, signal: request.signal, timeoutMs, maxOutputBytes: webSearch || request.workflowContext === "knowledge_local_project" ? 4 * 1024 * 1024 : 256 * 1024, subscriptionGeneration: provider }).catch(error => {
           if (error instanceof StudioProviderRejectedError && error.code === "rate_limited" && error.stage === "before_generation")
             quotaRetryAt = Date.now() + NATIVE_REJECTION_BACKOFF_MS;
           throw error;

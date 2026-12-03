@@ -53,7 +53,7 @@ export function describeAgentStep(tool: AgentToolCall, observation: AgentObserva
     case "read_stage": return `Read the current ${tool.stage ?? "stage"}`;
     case "search_library": return `Searched saved sources by title${tool.query ? ` for ${q(tool.query)}` : ""}`;
     case "load_skill": return `Loaded the ${(tool.skill ?? "").replaceAll("_", " ")} procedure`;
-    case "read_page_knowledge": return "Read verified page knowledge";
+    case "read_page_knowledge": return "Read approved product knowledge";
     case "read_topic_brief": return "Read a saved Knowledge brief";
     case "search_knowledge": return `Searched approved Knowledge across the Library${tool.query ? ` for ${q(tool.query)}` : ""} · ${n} finding${n === 1 ? "" : "s"}`;
   }

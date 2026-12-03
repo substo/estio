@@ -13,10 +13,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { CODE_BACKFILLS, CODE_DEFAULT_REF, DEFAULT_CODE_BACKFILL, codeBackfillLabel } from "@/lib/studio/knowledge-code-policy";
-import { CONVERSATION_AGENTS, CONVERSATION_AGENT_LABELS, isLocalProjectType, LOCAL_PROJECT, LOCAL_PROJECT_DESCRIPTION, LOCAL_PROJECT_LABEL, LOCAL_PROJECT_PART_HINTS, localProjectName, CONVERSATION_WINDOWS, DEFAULT_CONVERSATION_WINDOW, conversationWindowLabel, type ConversationSourceProposal } from "@/lib/studio/knowledge-conversations-policy";
+import { CONVERSATION_AGENTS, CONVERSATION_AGENT_LABELS, isLocalProjectType, LOCAL_PROJECT, LOCAL_PROJECT_DESCRIPTION, LOCAL_PROJECT_LABEL, localProjectName, CONVERSATION_WINDOWS, DEFAULT_CONVERSATION_WINDOW, conversationWindowLabel, type ConversationSourceProposal } from "@/lib/studio/knowledge-conversations-policy";
 import type { KnowledgeCheckoutState } from "@/lib/studio/knowledge-watches";
 import type { AnalysisRouteSummary } from "@/lib/studio/knowledge-analysis-route-policy";
 import type { KnowledgeWatch, KnowledgeWatchSource } from "@/lib/studio/knowledge-base";
@@ -104,20 +102,12 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
   const checkouts: Checkout[] = checkoutState?.checkouts ?? legacyCheckouts;
   const [open, setOpen] = useState(false);
   const [requestId, setRequestId] = useState("");
-  const initialType: SourceChoice = watch?.source_type ?? (suggestion ? LOCAL_PROJECT : "web_page");
+  const initialType: SourceChoice = watch?.source_type === "agent_conversations" || suggestion ? LOCAL_PROJECT : watch?.source_type ?? "web_page";
   const [type, setType] = useState<SourceChoice>(initialType);
-  // New Local projects offer both parts, on by default. Editing changes one existing part.
-  const [includeCode, setIncludeCode] = useState(true);
-  const [includeChats, setIncludeChats] = useState(true);
   const [checkout, setCheckout] = useState("");
   const [targetValue, setTargetValue] = useState("");
-  const savedBackfill = watch?.target.backfill ?? DEFAULT_CODE_BACKFILL;
-  const initialBackfill = CODE_BACKFILLS.some(value => value === savedBackfill) ? String(savedBackfill) : "custom";
-  const [backfillMode, setBackfillMode] = useState(initialBackfill);
   const localProject = type === LOCAL_PROJECT;
-  const conversation = type === "agent_conversations" || (localProject && includeChats);
-  const code = type === "code_changes" || (localProject && includeCode);
-  const requiresCheckout = conversation || code || localProject;
+  const requiresCheckout = localProject;
   const editingPart = Boolean(watch && isLocalProjectType(watch.source_type));
   const availableCheckout = checkouts.find(item => item.path === checkout);
   const [state, action, pending] = useActionState(saveSourceAction.bind(null, locationId, subjectId, watch?.id ?? null), {});
@@ -145,9 +135,6 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
     if (next) {
       setRequestId(crypto.randomUUID());
       selectType(initialType);
-      setIncludeCode(true);
-      setIncludeChats(true);
-      setBackfillMode(initialBackfill);
       setCheckout(watch?.target.repoPath ?? (checkouts.some(item => item.path === suggestion?.repoPath)
         ? suggestion?.repoPath ?? "" : checkouts.length === 1 ? checkouts[0].path : ""));
     }
@@ -167,7 +154,7 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
         else router.push(`/studio/knowledge/subjects/${subjectId}/sources?added=${encodeURIComponent(savedWatch)}`);
       }}>
       <DialogHeader className="shrink-0 px-4 pb-4 pr-11 pt-5 text-left sm:pl-6">
-        <DialogTitle>{watch ? (editingPart ? `Edit ${LOCAL_PROJECT_LABEL} · ${labels[watch.source_type]}` : "Edit source") : "Add source"}</DialogTitle>
+        <DialogTitle>{watch ? (editingPart ? "Edit local project" : "Edit source") : "Add source"}</DialogTitle>
         <DialogDescription>Studio saves new evidence to the Library for this subject.</DialogDescription>
       </DialogHeader>
       <form onSubmit={event => {
@@ -180,7 +167,7 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
           <div className="grid min-w-0 grid-cols-1 gap-1.5">
             {editingPart
               ? <><input type="hidden" name="sourceType" value={type} />
-                <p className="text-sm"><span className="font-medium">{labels[type as KnowledgeWatchSource]}</span> <span className="text-muted-foreground">· part of a {LOCAL_PROJECT_LABEL.toLowerCase()}</span></p></>
+                <p className="text-sm text-muted-foreground">{LOCAL_PROJECT_DESCRIPTION}</p></>
               : <>
                 <Label htmlFor={`${id}-type`}>Source type</Label>
                 <select id={`${id}-type`} name="sourceType" className={fieldClass} value={type} aria-describedby={localProject ? `${id}-type-help` : undefined}
@@ -215,36 +202,18 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
               </details>
               : requiresCheckout && !checkouts.length && <p className="text-sm text-muted-foreground">Allow a checkout in the Studio repository configuration on your paired Mac.</p>)}
           </div>
-          {localProject && <fieldset className="min-w-0">
-            <legend className="text-sm font-medium">Read from this project</legend>
-            {([["includeCode", "code_changes", includeCode, setIncludeCode], ["includeChats", "agent_conversations", includeChats, setIncludeChats]] as const).map(([name, part, on, set]) =>
-              <label key={name} className="flex min-h-11 items-start gap-2 py-1 text-sm">
-                <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-primary" name={name} checked={on} onChange={event => set(event.target.checked)} />
-                <span><span className="font-medium">{labels[part]}</span><br /><span className="text-xs text-muted-foreground">{LOCAL_PROJECT_PART_HINTS[part]}</span></span>
-              </label>)}
-            {!includeCode && !includeChats && <p role="alert" className="text-xs text-destructive">Choose at least one.</p>}
-          </fieldset>}
-          {code && <>
-            <div className="grid min-w-0 grid-cols-1 gap-1.5">
-              <Label htmlFor={`${id}-ref`}>Branch ref</Label>
-              <Input id={`${id}-ref`} name="ref" required maxLength={100} defaultValue={String(watch?.target.ref ?? CODE_DEFAULT_REF)} />
-              <p className="text-xs text-muted-foreground">Your Mac reads the branch’s committed code.</p>
+          {localProject && <>
+            <div className="grid gap-1.5">
+              <Label htmlFor={`${id}-branch`}>Branch</Label>
+              <Input id={`${id}-branch`} name="branch" maxLength={100} placeholder="Checkout’s current branch"
+                defaultValue={String(watch?.target.branch ?? "")} />
             </div>
-            <div className="grid min-w-0 grid-cols-1 gap-1.5">
-              <Label htmlFor={`${id}-code-backfill`}>Backfill</Label>
-              <select id={`${id}-code-backfill`} name="backfill" className={fieldClass}
-                value={backfillMode} onChange={event => setBackfillMode(event.target.value)}>
-                {CODE_BACKFILLS.map(value => <option key={value} value={value}>{codeBackfillLabel(value)}</option>)}
-                <option value="custom">Custom commit count</option>
-              </select>
-              {backfillMode === "custom" && <>
-                <Label htmlFor={`${id}-code-commit-limit`}>Number of recent commits</Label>
-                <Input id={`${id}-code-commit-limit`} name="commitLimit" type="number" min={1} max={5000} required
-                  defaultValue={initialBackfill === "custom" ? Number(savedBackfill) : DEFAULT_CODE_BACKFILL} />
-              </>}
-            </div>
+            <label className="flex min-h-11 items-center gap-2 text-sm">
+              <input type="checkbox" className="size-4 shrink-0 accent-primary" name="includeCommits" defaultChecked={watch?.target.includeCommits === true} />
+              Include commit history
+            </label>
           </>}
-          {conversation && <>
+          {localProject && <>
             <fieldset className="min-w-0">
               <legend className="text-sm font-medium">AI coding agents</legend>
               <div className="flex flex-wrap gap-x-4">
@@ -303,11 +272,11 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
                 {type !== "youtube_channel" && <option value="official">Official</option>}<option value="internal">Internal</option>
               </select>
             </div>}
-          <AnalysisRouteNote route={route} />
+          {localProject && <AnalysisRouteNote route={route} />}
         </div>
         <DialogFooter className="shrink-0 gap-2 border-t bg-background px-4 py-3 sm:items-center sm:px-6">
           {error && <p role="alert" className="min-w-0 flex-1 text-sm text-destructive [overflow-wrap:anywhere]">{error}</p>}
-          <Button type="submit" className="min-h-11 shrink-0" disabled={pending || Boolean(savedWatch) || (requiresCheckout && !availableCheckout) || (localProject && !includeCode && !includeChats)}>
+          <Button type="submit" className="min-h-11 shrink-0" disabled={pending || Boolean(savedWatch) || (requiresCheckout && !availableCheckout)}>
             {pending ? "Saving…" : "Save source"}
           </Button>
         </DialogFooter>
@@ -327,8 +296,7 @@ export function SourceButtons({ locationId, subjectId, watch, labels, checkouts,
   const [quickState, quickRun, quickRunning] = useActionState(changeSourceAction.bind(null, locationId, subjectId, watch.id, "quick_test"), {});
   const [deleteState, remove, deleting] = useActionState(changeSourceAction.bind(null, locationId, subjectId, watch.id, "delete"), {});
   const conversation = watch.source_type === "agent_conversations";
-  const code = watch.source_type === "code_changes";
-  const quickTest = conversation || code;
+  const quickTest = conversation;
   const canReview = (watch.proposal_count ?? 0) > 0;
   const checkActive = Boolean(watch.check_status);
   useEffect(() => {
@@ -351,7 +319,7 @@ export function SourceButtons({ locationId, subjectId, watch, labels, checkouts,
         <FlaskConical aria-hidden className="size-4" />{quickRunning ? "Queueing quick test…" : "Run quick test"}
       </Button>
       <p id={`quick-test-${watch.id}`} className="mt-1 text-xs text-muted-foreground">
-        {checkActive ? "Available when the current check finishes." : code ? "Analyse the latest 20 commits." : "Read the newest whole conversation without moving the backfill."}
+        {checkActive ? "Available when the current check finishes." : "Check a recent conversation with the most owner messages. Your backfill stays where it is."}
       </p>
     </form>}
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -374,10 +342,12 @@ export function SourceButtons({ locationId, subjectId, watch, labels, checkouts,
       </form>
       <form action={action} onSubmit={event => request(event.currentTarget)} className="mr-2">
         <input type="hidden" name="requestId" />
-        <label className="inline-flex min-h-9 items-center gap-2 text-sm">
-          <Switch type="submit" checked={watch.enabled} disabled={pending} aria-label="Source enabled" />
-          {watch.enabled ? "Enabled" : "Paused"}
-        </label>
+        <div className="flex items-center gap-2">
+          <span className="text-sm text-muted-foreground">{watch.enabled ? "Enabled" : "Paused"}</span>
+          <Button type="submit" size="sm" variant="outline" disabled={pending}>
+            {watch.enabled ? "Pause source" : "Enable source"}
+          </Button>
+        </div>
       </form>
       <form action={run} onSubmit={event => request(event.currentTarget)}>
         <input type="hidden" name="requestId" />

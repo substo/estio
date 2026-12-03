@@ -125,7 +125,7 @@ export async function runAgentToolOn(data: AgentToolData, call: AgentToolCall, v
     case "read_page_knowledge": {
       const text = call.route && await data.pageKnowledge?.(call.route);
       if (!text) return fail("No tracked code knowledge for that route in this subject.");
-      return fit({ items: [{ id: "page:" + call.route, label: "Page knowledge", text, cite: false }], untrusted: true });
+      return fit({ items: [{ id: "page:" + call.route, label: "Approved product knowledge", text, cite: false }], untrusted: true });
     }
     case "read_topic_brief": {
       const row = call.topicId ? await data.topicBrief?.(call.topicId) : null;

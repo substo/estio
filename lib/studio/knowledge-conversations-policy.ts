@@ -6,11 +6,10 @@ export const CONVERSATION_AGENT_LABELS: Record<ConversationAgent, string> = {
   claude_code: "Claude Code", codex: "Codex", t3_code: "T3 Code",
 };
 
-/** The Add source picker offers one "Local project" for the two underlying watch types. This is a UI grouping; both types stay in the database. */
+/** Local projects use the conversation watch and verify behaviour in its checkout. */
 export const LOCAL_PROJECT = "local_project" as const;
 export const LOCAL_PROJECT_LABEL = "Local project";
-export const LOCAL_PROJECT_DESCRIPTION = "A folder on your Mac: its code and your AI coding chats";
-export const LOCAL_PROJECT_PART_HINTS = { code_changes: "What the app is: pages, features, history", agent_conversations: "T3 Code, Codex, Claude Code: your decisions and wording" } as const;
+export const LOCAL_PROJECT_DESCRIPTION = "Read AI coding chats and check how the product works in your checkout.";
 export const isLocalProjectType = (type: unknown): type is "code_changes" | "agent_conversations" => type === "code_changes" || type === "agent_conversations";
 export const localProjectName = (repoPath: unknown) => typeof repoPath === "string" ? repoPath.split("/").filter(Boolean).at(-1) || repoPath : "";
 /** `"all"` reads from the first conversation, oldest first, in bounded batches across successive runs. */

@@ -23,7 +23,7 @@ export default async function KnowledgeSourcesPage({ params, searchParams }: {
   if (!access || !subject || !watches || !discovery) notFound();
   const { added } = await searchParams;
   const canEdit = canManageStudioAi(access) && !session.actor;
-  const [checkoutState, route] = canEdit ? await Promise.all([getKnowledgeCheckoutState(locationId), describeKnowledgeAnalysisRoute(locationId)]) : [undefined, null];
+  const [checkoutState, route] = canEdit ? await Promise.all([getKnowledgeCheckoutState(locationId), describeKnowledgeAnalysisRoute(locationId, true)]) : [undefined, null];
   return <SourcesView locationId={locationId} subjectId={subjectId} subjectName={subject.name}
     initialAddedId={watches.find(watch => watch.id === added)?.id} watches={watches} labels={WATCH_SOURCE_LABELS} canEdit={canEdit} checkoutState={checkoutState} route={route} discovery={discovery} />;
 }

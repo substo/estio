@@ -1,5 +1,5 @@
 import { codeConversationEvidence } from "./knowledge-code-conversations";
-import { queueStaleAutomaticFeatureCards } from "./knowledge-feature-card-queue";
+import { runLocalKnowledgePart } from "./knowledge-local-project";
 import { codeResult, readCodeTarget } from "./knowledge-code-policy";
 import { CONVERSATION_AGENT_LABELS, conversationPositions, conversationProgress, conversationResult, type ConversationTurn } from "./knowledge-conversations-policy";
 import { Prisma } from "@prisma/client";
@@ -195,7 +195,6 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
               result.more ? state.frontier?.[4] ?? null : { sha: result.commit, date: result.committedAt },
               result.more ? [...(state.frontier?.[3] === result.commit && Array.isArray(state.frontier?.[5]) ? state.frontier[5] : []),
                 ...Object.keys(result.positions)] : [], result.more ? result.changeOffset : 0];
-            if (!result.more && watch.trust_auto_apply) await queueStaleAutomaticFeatureCards(db, { locationId: job.location_id, app: state.app, userId: state.actor }, watch.subject_id);
           }
         }
       } else if (watch.source_type === "agent_conversations") {
@@ -229,11 +228,24 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
               return { entry, span };
             });
             const text = passages.map(({ entry }) => entry).join("\n\n");
-            await saveText({
-              key: `conversation:${conversation}:${watchFingerprint(text)}`,
-              title, url: "", text,
-            }, { sourceType: "agent_conversations", agent, conversation,
-              conversationTurns: passages.map(({ span }) => span) });
+            const fingerprint = watchFingerprint(text);
+            const key = `conversation:${conversation}:${fingerprint}`;
+            if (known[key] === fingerprint && !state.quickTest) continue;
+            const record = await save({ key, title, text, url: "" }, fingerprint, {
+              platform: "other", format: "post", description: text,
+              importEvidence: { method: "knowledge_watch", sourceType: "agent_conversations", agent, conversation,
+                conversationTurns: passages.map(({ span }) => span) },
+            });
+            if (!await runLocalKnowledgePart(db, { fence, watch, actorId: state.actor, collectionId: device.id,
+              recordId: record.id, fingerprint, turns })) {
+              pending = true;
+              break;
+            }
+            if (!state.quickTest) await checkpoint(key, fingerprint);
+          }
+          if (pending) {
+            if (job.attempts < job.max_attempts) throw new StudioJobError("knowledge_watch_wait", "Waiting for your Mac to compare this conversation.", true, 90);
+            throw unavailable("The Mac did not finish this conversation in time. The next check will retry.");
           }
           // Quick test reads one recent conversation. It keeps the saved evidence but never moves the backfill cursor or positions.
           if (!state.quickTest) {

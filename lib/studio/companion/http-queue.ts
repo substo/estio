@@ -55,7 +55,7 @@ export async function deviceCall<T>(origin: string, token: string | null, operat
       while (true) {
         const { done, value } = await reader.read(); if (done) break;
         bytes += value.byteLength;
-        if (bytes > 256 * 1024) { await reader.cancel(); throw new Error(); }
+        if (bytes > (operation === "claim" ? 600_000 : 256 * 1024)) { await reader.cancel(); throw new Error(); }
         chunks.push(value);
       }
     } finally { reader.releaseLock(); }

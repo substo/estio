@@ -43,9 +43,8 @@ export async function agentToolData(access: StudioAccess, recordId: string, stag
       });
     },
     async pageKnowledge(route) {
-      const { getPageKnowledge, codeContextPack } = await import("./knowledge-code-context");
-      const page = await getPageKnowledge(studioDb, access.locationId, route, subject);
-      return page && codeContextPack(page);
+      const { getApprovedKnowledgeContext } = await import("./knowledge-approved-context");
+      return getApprovedKnowledgeContext(studioDb, access.locationId, route, subject);
     },
     async topicBrief(topicId) {
       if (subject && !(await studioDb.one(Prisma.sql`

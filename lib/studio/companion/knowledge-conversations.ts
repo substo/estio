@@ -19,6 +19,7 @@ import { threadBranchFiles } from "./knowledge-conversation-branches";
 import { createCodeGit } from "./knowledge-code";
 
 const run = promisify(execFile);
+export const conversationOwnerCount = (exchanges: Exchange<string | number>[]) => exchanges.reduce((count, exchange) => count + exchange.turns.filter(turn => turn.role === "user").length, 0);
 const digest = (value: string) => createHash("sha256").update(value).digest("hex").slice(0, 32);
 const MAX_LINE = 512 * 1024;
 const MAX_SCAN_BYTES = 48 * 1024 * 1024;
@@ -178,15 +179,16 @@ export const T3_LABELS = {
   agentBrief: "[Task brief from the orchestrating agent] ",
 } as const;
 
-interface T3Thread { id: string; root: string | null; worktree: string | null; branch: string | null; parent: string | null }
+interface T3Thread { id: string; root: string | null; worktree: string | null; branch: string | null; parent: string | null; title: string | null; started: number }
 const text = (value: unknown) => typeof value === "string" && value ? value : null;
 
 async function t3Threads(path: string, since: string, signal?: AbortSignal): Promise<T3Thread[]> {
   const rows = await t3Query(path, `SELECT t.thread_id AS id,p.workspace_root AS root,json_extract(t.payload_json,'$.worktreePath') AS worktree,json_extract(t.payload_json,'$.branch') AS branch,
-      json_extract(t.payload_json,'$.lineage.parentThreadId') AS parent
+      json_extract(t.payload_json,'$.lineage.parentThreadId') AS parent,json_extract(t.payload_json,'$.title') AS title,
+      coalesce(json_extract(t.payload_json,'$.createdAt'),t.updated_at) AS started
     FROM orchestration_v2_projection_threads t JOIN projection_projects p USING(project_id)
     WHERE t.deleted_at IS NULL AND p.deleted_at IS NULL AND t.updated_at>=${sqlString(since)} ORDER BY t.updated_at,t.thread_id`, signal);
-  return rows.flatMap(row => text(row.id) ? [{ id: String(row.id), root: text(row.root), worktree: text(row.worktree), branch: codeRef.safeParse(row.branch).data ?? null, parent: text(row.parent) }] : []);
+  return rows.flatMap(row => text(row.id) ? [{ id: String(row.id), root: text(row.root), worktree: text(row.worktree), branch: codeRef.safeParse(row.branch).data ?? null, parent: text(row.parent), title: text(row.title), started: Date.parse(String(row.started)) }] : []);
 }
 
 /** A thread belongs to the project through its working tree, its Git-registered worktree, its T3 project root, or a T3 worktree folder named for the project. */
@@ -322,21 +324,34 @@ async function collectT3(home: string, repoPath: string, since: string, matches:
   }
 }
 
-/** The newest matching T3 thread's whole conversation for Quick test. */
-async function newestT3Turns(home: string, repoPath: string, since: string, matches: (cwd: unknown) => boolean, signal?: AbortSignal) {
+/** Rank recent T3 threads by substantive owner messages, with newest first for ties. */
+export async function ownerHeavyT3Conversations(input: {
+  repoPath: string; since: string; branchPrefix?: string; topic?: RegExp; limit?: number; home?: string; signal?: AbortSignal;
+}) {
+  const { repoPath, since, signal, branchPrefix } = input;
+  const home = await realpath(input.home ?? homedir());
   const path = join(home, T3_DB);
-  if (await realpath(path).catch(() => null) !== path) return { status: "unavailable" as const, exchanges: null };
+  const empty = { status: "unavailable" as const, conversations: [] };
+  if (await realpath(path).catch(() => null) !== path) return empty;
   try {
-    const threads = (await t3Threads(path, since, signal)).reverse().filter(thread => t3Belongs(thread, matches, repoPath, home));
-    for (const thread of threads.slice(0, 25)) {
-      const id = digest(`t3:${thread.id}:quick`);
-      const exchanges: Exchange<string | number>[] = [];
-      const outcome = await t3Exchanges(path, thread, id, since, null, signal, exchange => { exchanges.push(exchange); return true; });
-      if (outcome === "unavailable") return { status: "unavailable" as const, exchanges: null };
-      if (exchanges.some(exchange => exchange.turns.length)) return { status: "readable" as const, exchanges: { id, list: exchanges } };
+    const roots = await checkoutPaths(repoPath, signal);
+    const matches = (cwd: unknown) => typeof cwd === "string" && roots.some(root => cwd === root || cwd.startsWith(root + "/"));
+    const threads = (await t3Threads(path, since, signal)).reverse().filter(thread =>
+      t3Belongs(thread, matches, repoPath, home) && (!branchPrefix || thread.branch?.startsWith(branchPrefix)) && (!input.topic || input.topic.test(thread.title ?? "")));
+    const conversations = [];
+    for (const thread of threads.slice(0, 60)) {
+      const id = digest(`t3:${thread.id}`);
+      const list: Exchange<string>[] = [];
+      const outcome = await t3Exchanges(path, thread, id, since, null, signal, exchange => { list.push(exchange); return true; });
+      if (outcome === "unavailable") return empty;
+      const ownerMessages = list.reduce((count, exchange) => count + exchange.turns.filter(turn => turn.role === "user").length, 0);
+      if (ownerMessages) conversations.push({ id, list, ownerMessages, branch: thread.branch });
     }
-    return { status: "readable" as const, exchanges: null };
-  } catch { signal?.throwIfAborted(); return { status: "unavailable" as const, exchanges: null }; }
+    return { status: "readable" as const, conversations: conversations.sort((a, b) => b.ownerMessages - a.ownerMessages).slice(0, input.limit ?? 1) };
+  } catch {
+    signal?.throwIfAborted();
+    return empty;
+  }
 }
 
 /** Turns of one transcript file in order, or null when it is not a readable transcript for this project. */
@@ -380,7 +395,7 @@ async function countTurns(files: Array<{ path: string; agent: "claude_code" | "c
 async function projectSessionFiles(input: { repoPath: string; agents: ConversationAgent[]; since: string }, home: string, roots: string[],
   matches: (cwd: unknown) => boolean, signal?: AbortSignal, keepDuplicates = false) {
   const { since } = input;
-  const files = new Map<string, { path: string; agent: "claude_code" | "codex"; updated: number; duplicate: boolean }>();
+  const files = new Map<string, { path: string; agent: "claude_code" | "codex"; updated: number; started: number; duplicate: boolean }>();
   const t3Owned = input.agents.includes("t3_code") ? await t3OwnedSessions(home, input.repoPath, since, matches, signal) : null;
   async function add(paths: string[], agent: "claude_code" | "codex") {
     for (const path of paths) {
@@ -389,7 +404,7 @@ async function projectSessionFiles(input: { repoPath: string; agents: Conversati
       const duplicate = Boolean(session && t3Owned?.has(session));
       if (duplicate && !keepDuplicates) continue;
       const info = await stat(path).catch(() => null);
-      if (info?.isFile() && info.mtimeMs >= Date.parse(since)) files.set(path, { path, agent, updated: info.mtimeMs, duplicate });
+      if (info?.isFile() && info.mtimeMs >= Date.parse(since)) files.set(path, { path, agent, updated: info.mtimeMs, started: info.birthtimeMs, duplicate });
     }
   }
   if (input.agents.includes("claude_code")) {
@@ -413,8 +428,9 @@ async function projectSessionFiles(input: { repoPath: string; agents: Conversati
 
 export async function collectKnowledgeConversations(input: {
   repoPath: string; agents: ConversationAgent[]; since: string; positions?: ConversationBatch["positions"];
-  /** Read the newest whole conversation only (its last whole exchanges when it is over budget). Positions are neither used nor returned. */
+  /** Read one recent owner-heavy conversation without moving the backfill. */
   quickTest?: boolean;
+  projectLoop?: boolean;
   /** Cumulative backfill progress from earlier runs. Absent when the backfill starts. */
   progress?: ConversationProgress | null;
 }, options: { home?: string; signal?: AbortSignal } = {}): Promise<ConversationBatch> {
@@ -439,11 +455,12 @@ export async function collectKnowledgeConversations(input: {
     // One record is one extraction call. An exchange that cannot be stored whole is skipped and counted, never cut.
     const tooBig = exchange.cost > RECORD_BUDGET_BYTES || exchange.turns.length > MAX_RECORD_TURNS;
     if (!tooBig) {
+      if (input.projectLoop && exchange.turns.length && groups.size > 0 && !groups.has(id)) { batch.more = true; return false; }
       if (!(id in batch.positions) && Object.keys(batch.positions).length >= 100) { batch.more = true; return false; }
       if (batch.turns.length && (bytes + exchange.cost > MAX_BATCH_BYTES || batch.turns.length + exchange.turns.length > MAX_BATCH_TURNS
         || group.cost + exchange.cost > RECORD_BUDGET_BYTES || group.turns + exchange.turns.length > MAX_RECORD_TURNS)) { batch.more = true; return false; }
     } else oversized++;
-    if (!tooBig) {
+    if (!tooBig && exchange.turns.length) {
       batch.turns.push(...exchange.turns);
       bytes += exchange.cost;
       groups.set(id, { cost: group.cost + exchange.cost, turns: group.turns + exchange.turns.length });
@@ -459,25 +476,29 @@ export async function collectKnowledgeConversations(input: {
   if (input.quickTest) {
     type Choice = { id: string; agent: ConversationAgent; exchanges: Exchange<number | string>[] };
     let chosen: Choice | null = null;
-    const latest = (exchanges: Exchange<number | string>[]) => exchanges.flatMap(exchange => exchange.turns).reduce((max, turn) => turn.timestamp > max ? turn.timestamp : max, "");
-    for (const { path, agent } of [...files.values()].sort((a, b) => b.updated - a.updated || a.path.localeCompare(b.path))) {
+    const preferred = (exchanges: Exchange<number | string>[]) => !chosen ||
+      conversationOwnerCount(exchanges) > conversationOwnerCount(chosen.exchanges) ||
+      (conversationOwnerCount(exchanges) === conversationOwnerCount(chosen.exchanges) &&
+        (exchanges.at(-1)?.turns.at(-1)?.timestamp ?? "") > (chosen.exchanges.at(-1)?.turns.at(-1)?.timestamp ?? ""));
+    for (const { path, agent } of [...files.values()].sort((a, b) => b.updated - a.updated || a.path.localeCompare(b.path)).slice(0, 60)) {
       signal?.throwIfAborted();
       const turns = await readFileTurns(path, agent, matches, since, signal);
       if (!turns) continue;
-      const id = digest(`${agent}:${basename(path)}:quick`);
+      const info = await stat(path);
+      const id = digest(`${agent}:${basename(path)}:${info.birthtimeMs}`);
       const builder = new ExchangeBuilder<number>(agent, id, since);
       const exchanges: Exchange<number>[] = [];
       turns.forEach((turn, index) => { const closed = builder.push(turn, index, index + 1); if (closed) exchanges.push(closed); });
       const rest = builder.flush(true);
       if (rest) exchanges.push(rest);
       if (!exchanges.some(exchange => exchange.turns.length)) continue;
-      chosen = { id, agent, exchanges };
-      break;
+      if (preferred(exchanges)) chosen = { id, agent, exchanges };
     }
     if (input.agents.includes("t3_code")) {
-      const t3 = await newestT3Turns(home, input.repoPath, since, matches, signal);
+      const t3 = await ownerHeavyT3Conversations({ home, repoPath: input.repoPath, since, signal });
       batch.t3 = t3.status;
-      if (t3.exchanges && (!chosen || latest(t3.exchanges.list) > latest(chosen.exchanges))) chosen = { id: t3.exchanges.id, agent: "t3_code", exchanges: t3.exchanges.list };
+      const heavy = t3.conversations[0];
+      if (heavy && preferred(heavy.list)) chosen = { id: heavy.id, agent: "t3_code", exchanges: heavy.list };
     }
     if (chosen) {
       // The whole conversation when it fits. Otherwise its last whole exchanges: newest first, so the budget drops the oldest.
@@ -497,11 +518,19 @@ export async function collectKnowledgeConversations(input: {
   const startProgress = !input.progress?.complete && !Object.keys(positions).length && !input.progress;
   const countedTotal = startProgress ? await countTurns([...files.values()], matches, since, signal) : null;
 
-  for (const { path, agent } of [...files.values()].sort((a, b) => a.updated - b.updated || a.path.localeCompare(b.path))) {
-    signal?.throwIfAborted();
-    if (Object.keys(batch.positions).length >= 100 || scanned >= MAX_SCAN_BYTES) { batch.more = true; break; }
+  const localSessions = [...files.values()];
+  const t3Path = join(home, T3_DB);
+  let t3Sessions: T3Thread[] = [];
+  if (input.projectLoop && input.agents.includes("t3_code")) {
+    try {
+      if (await realpath(t3Path) !== t3Path) throw new Error("Unrecognized T3 database path");
+      t3Sessions = (await t3Threads(t3Path, since, signal)).filter(thread => t3Belongs(thread, matches, input.repoPath, home));
+      batch.t3 = "readable";
+    } catch { signal?.throwIfAborted(); batch.t3 = "unavailable"; }
+  }
+  async function collectFile({ path, agent }: typeof localSessions[number]) {
     const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => null);
-    if (!file) continue;
+    if (!file) return;
     try {
       const info = await file.stat();
       const id = digest(`${agent}:${basename(path)}:${info.birthtimeMs}`);
@@ -509,7 +538,7 @@ export async function collectKnowledgeConversations(input: {
       if (agent === "codex") {
         const first = await lines(file, 0, Math.min(info.size, MAX_LINE)).next();
         const header = parse(first.value?.line ?? null);
-        if (header.type !== "session_meta" || !matches(object(header.payload).cwd)) continue;
+        if (header.type !== "session_meta" || !matches(object(header.payload).cwd)) return;
         branch = codeRef.safeParse(object(object(header.payload).git).branch).data;
       }
       const saved = batch.positions[id] ?? positions[id];
@@ -535,11 +564,26 @@ export async function collectKnowledgeConversations(input: {
         // Trailing lines that are not turns need not be read again.
         else if (!builder.pending() && offset < info.size) batch.positions[id] = info.size;
       }
-      if (full || batch.more) break;
     } finally { await file.close(); }
   }
-  if (input.agents.includes("t3_code") && !batch.more) await collectT3(home, input.repoPath, since, matches, positions, batch, place, signal, roots);
-  else if (input.agents.includes("t3_code")) batch.t3 = await knowledgeT3ConversationCapability(home);
+
+  const sources = [...localSessions.map(file => ({ started: input.projectLoop ? file.started : file.updated, file })),
+    ...t3Sessions.map(thread => ({ started: thread.started, thread }))]
+    .sort((a, b) => a.started - b.started);
+  for (const source of sources) {
+    signal?.throwIfAborted();
+    if (Object.keys(batch.positions).length >= 100 || scanned >= MAX_SCAN_BYTES) { batch.more = true; break; }
+    if ("file" in source) await collectFile(source.file);
+    else {
+      const id = digest(`t3:${source.thread.id}`);
+      const saved = typeof positions[id] === "string" ? positions[id] : null;
+      const outcome = await t3Exchanges(t3Path, source.thread, id, since, saved, signal, exchange => place("t3_code", id, exchange));
+      if (outcome === "unavailable") batch.t3 = "unavailable";
+    }
+    if (batch.more) break;
+  }
+  if (!input.projectLoop && input.agents.includes("t3_code") && !batch.more) await collectT3(home, input.repoPath, since, matches, positions, batch, place, signal, roots);
+  else if (!input.projectLoop && input.agents.includes("t3_code")) batch.t3 = await knowledgeT3ConversationCapability(home);
   // Progress counts turns read, oldest first. The total is counted once when the backfill starts and refined if reading passes it.
   if (!input.progress?.complete && (input.progress || countedTotal)) {
     const previous = input.progress ?? { read: 0, total: countedTotal!.total, estimated: countedTotal!.estimated };
@@ -705,6 +749,6 @@ export function createKnowledgeConversationsHandler(deps: { enabled: () => boole
     if (!since) throw unavailable();
     const progress = conversationProgress.safeParse(job.payload.progress);
     return collectKnowledgeConversations({ ...target, repoPath: root, since, positions: conversationPositions.parse(job.payload.positions ?? {}),
-      quickTest: job.payload.quickTest === true, progress: progress.success ? progress.data : null }, { signal });
+      quickTest: job.payload.quickTest === true, projectLoop: job.payload.localProjectCollection === true, progress: progress.success ? progress.data : null }, { signal });
   };
 }

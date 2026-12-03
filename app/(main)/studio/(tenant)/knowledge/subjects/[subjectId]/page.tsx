@@ -63,7 +63,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     canChat ? listKnowledgeUpdateCards(locationId, { subjectId, status: "proposed" }) : null,
     canChat && activeTopic !== subjectId ? getTopicLayers(locationId, subjectId) : null,
     canChat ? getKnowledgeCheckoutState(locationId) : null,
-    canChat ? describeKnowledgeAnalysisRoute(locationId) : null,
+    canChat ? describeKnowledgeAnalysisRoute(locationId, true) : null,
     canChat ? getKnowledgePublicDraft(locationId, subjectId) : null,
   ]);
   if (!result) notFound();

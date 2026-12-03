@@ -5,7 +5,7 @@ import { type KnowledgeAuthority } from "./knowledge-base-policy";
 import { parsePublicUrl } from "../web/fetch-public-page";
 import { libraryImportTarget } from "./library-import-metadata";
 
-import { readCodeTarget } from "./knowledge-code-policy";
+import { codeRef, readCodeTarget } from "./knowledge-code-policy";
 import { CONVERSATION_AGENTS, CONVERSATION_WINDOWS, type ConversationAgent, type ConversationWindow } from "./knowledge-conversations-policy";
 
 export const WATCH_SOURCE_LABELS: Record<KnowledgeWatchSource, string> = {
@@ -79,7 +79,11 @@ export function readConversationTarget(target: WatchConfiguration["target"]) {
   if (!Array.isArray(agents) || agents.length < 1 || agents.length > CONVERSATION_AGENTS.length ||
       agents.some(agent => !CONVERSATION_AGENTS.includes(agent))) throw new Error("Choose at least one coding agent.");
   if (!CONVERSATION_WINDOWS.some(days => days === backfillDays)) throw new Error("Choose a backfill window.");
-  return { repoPath, agents: CONVERSATION_AGENTS.filter(agent => (agents as ConversationAgent[]).includes(agent)), backfillDays: backfillDays as ConversationWindow };
+  const branch = target.branch;
+  if (branch !== undefined && branch !== "" && !codeRef.safeParse(branch).success) throw new Error("Enter a valid branch name.");
+  if (target.includeCommits !== undefined && typeof target.includeCommits !== "boolean") throw new Error("Choose whether to include commit history.");
+  return { repoPath, agents: CONVERSATION_AGENTS.filter(agent => (agents as ConversationAgent[]).includes(agent)), backfillDays: backfillDays as ConversationWindow,
+    ...(typeof branch === "string" && branch ? { branch } : {}), ...(target.includeCommits === undefined ? {} : { includeCommits: target.includeCommits === true }) };
 }
 
 export function readWatchConfiguration(input: WatchConfiguration) {

@@ -4,11 +4,11 @@ import { analysisRouteSummary, CHAT_ROUTE_WORDING, type AnalysisRouteSummary } f
 import { getStudioAccess } from "./access";
 
 /** Which AI will analyse watch evidence: the Research family of the Location's AI order, resolved for the signed-in Account. */
-export async function describeKnowledgeAnalysisRoute(locationId: string): Promise<AnalysisRouteSummary> {
+export async function describeKnowledgeAnalysisRoute(locationId: string, localProject = false): Promise<AnalysisRouteSummary> {
   const access = await getStudioAccess(locationId);
   if (!access) return analysisRouteSummary(null, "You do not have access to this workspace.");
   try {
-    return analysisRouteSummary(await resolveLocationAiRoute(access.locationId, "knowledge_curate", { access }));
+    return analysisRouteSummary(await resolveLocationAiRoute(access.locationId, localProject ? "knowledge_local_project" : "knowledge_curate", { access }));
   } catch (error) {
     if (error instanceof AiRoutingError) return analysisRouteSummary(null, error.message);
     return analysisRouteSummary(null, "The AI route could not be checked.");

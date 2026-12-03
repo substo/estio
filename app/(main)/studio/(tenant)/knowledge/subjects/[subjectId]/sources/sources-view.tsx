@@ -9,8 +9,7 @@ import type { getKnowledgeDiscovery } from "@/lib/studio/knowledge-discovery";
 import { SuggestedSources } from "./suggested-sources";
 import Link from "next/link";
 import type { KnowledgeWatch } from "@/lib/studio/knowledge-base";
-import { codeBackfillLabel, formatVerified } from "@/lib/studio/knowledge-code-policy";
-import { backfillEta, CONVERSATION_AGENT_LABELS, conversationWindowLabel, isLocalProjectType, LOCAL_PROJECT_LABEL, localProjectName, type ConversationAgent } from "@/lib/studio/knowledge-conversations-policy";
+import { backfillEta, CONVERSATION_AGENT_LABELS, isLocalProjectType, LOCAL_PROJECT_LABEL, localProjectName, type ConversationAgent } from "@/lib/studio/knowledge-conversations-policy";
 import type { KnowledgeCheckoutState } from "@/lib/studio/knowledge-watches";
 import type { AnalysisRouteSummary } from "@/lib/studio/knowledge-analysis-route-policy";
 import { SourceButtons, SourceDialog, SourceTypeIcon } from "./source-controls";
@@ -71,7 +70,6 @@ export function SourcesView({ locationId, subjectId, subjectName, watches, label
           const target = watch.target.url ?? watch.target.repoPath;
           const proposals = watch.proposal_count ?? 0;
           const firstCheck = !watch.last_checked_at && !watch.last_error;
-          const code = watch.source_type === "code_changes";
           const progress = watch.progress;
           const eta = backfillEta(progress);
           const checkName = watch.quick_test_pending ? "Quick test" : firstCheck ? "First check" : "Check";
@@ -87,25 +85,19 @@ export function SourcesView({ locationId, subjectId, subjectName, watches, label
                 className="flex items-start gap-2 rounded-sm text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
                 <SourceTypeIcon type={watch.source_type} />
                 {isLocalProjectType(watch.source_type)
-                  ? <span className="min-w-0 [overflow-wrap:anywhere]">{LOCAL_PROJECT_LABEL} · {localProjectName(watch.target.repoPath)}
-                    <span className="block text-xs font-normal text-muted-foreground">{labels[watch.source_type]}</span></span>
+                  ? <span className="min-w-0 [overflow-wrap:anywhere]">{LOCAL_PROJECT_LABEL} · {localProjectName(watch.target.repoPath)}</span>
                   : labels[watch.source_type]}
               </h2>
               <p title={target} className="line-clamp-2 min-w-0 text-sm [overflow-wrap:anywhere]">{target}</p>
               <div role="status" aria-atomic="true">{checkStatus && <p className="text-sm font-medium">{checkStatus}</p>}</div>
               {watch.source_type === "agent_conversations" && <p className="text-sm text-muted-foreground">
                 {Array.isArray(watch.target.agents) ? watch.target.agents.map(agent => CONVERSATION_AGENT_LABELS[agent as ConversationAgent] ?? agent).join(", ") : "No agents"}
-                <span aria-hidden> · </span>{conversationWindowLabel(watch.target.backfillDays ?? 30)}
+                <span aria-hidden> · </span>{String(watch.target.branch || "Checkout’s current branch")}
+                {watch.target.includeCommits === true && " · Commit history included"}
               </p>}
               {watch.source_type === "agent_conversations" && <div role="status" aria-atomic="true">
                 {progress && <p className="text-sm">{progress.complete ? `Backfill complete · ${progress.read} turns read`
                   : `${progress.read} of ${progress.estimated ? "about " : ""}${progress.total} turns read${eta ? ` · ${eta}` : ""}`}</p>}
-              </div>}
-              {code && <div className="space-y-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
-                <p>{String(watch.target.ref)} · {codeBackfillLabel(watch.target.backfill)}</p>
-                {progress && <p role="status">{progress.complete ? "Code map up to date" : `${progress.read} of ${progress.total} pages and API routes checked`}</p>}
-                {progress && !progress.complete && typeof progress.totalCommits === "number" && <p>{progress.commitsRead ?? 0} of {progress.totalCommits} commits read</p>}
-                <p>{formatVerified(watch.verified?.sha, watch.verified?.date)}</p>
               </div>}
               {progress && !progress.complete && progress.total > 0 && <div role="progressbar" aria-label="Backfill progress" aria-valuemin={0} aria-valuemax={progress.total}
                 aria-valuenow={Math.min(progress.read, progress.total)} className="h-1.5 max-w-xs overflow-hidden rounded-full bg-muted">
