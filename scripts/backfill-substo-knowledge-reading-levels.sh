@@ -18,7 +18,7 @@ source "$HOME/Projects/Estio-release/.env.prod" 2> >(sed -E 's#postgres(ql)?://[
 set +a
 : "${DIRECT_URL:?Production DIRECT_URL is missing}"
 
-PGDATABASE="$DIRECT_URL" "$psql" --no-psqlrc --set ON_ERROR_STOP=1 --set "subject=$subject_id" --set "topic=$knowledge_id" \
+"$psql" -d "$DIRECT_URL" --no-psqlrc --set ON_ERROR_STOP=1 --set "subject=$subject_id" --set "topic=$knowledge_id" \
   2> >(sed -E 's#postgres(ql)?://[^ ]+#[redacted]#g' >&2) <<'SQL'
 BEGIN;
 CREATE TEMP TABLE verified_owner_takeaways (id uuid PRIMARY KEY) ON COMMIT PRESERVE ROWS;
