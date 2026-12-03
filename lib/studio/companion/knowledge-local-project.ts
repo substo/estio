@@ -124,11 +124,15 @@ async function conversationCommits(turns: ConversationTurn[], head: string, git:
   for (const branch of [...branches].slice(0, 4)) {
     const name = branch.replace(/^refs\/(?:heads|remotes\/origin)\//, "");
     const refs = [`refs/heads/${name}`, `refs/remotes/origin/${name}`];
-    let ref = refs[0];
-    if (!(await git(["show-ref", "--verify", "--quiet", ref]).then(() => true, () => false))) ref = refs[1];
-    const base = (await git(["merge-base", head, ref]).catch(() => "")).trim();
+    let tip = "";
+    for (const ref of refs) {
+      tip = (await git(["rev-parse", "--verify", `${ref}^{commit}`]).catch(() => "")).trim();
+      if (tip) break;
+    }
+    if (!tip) continue;
+    const base = (await git(["merge-base", head, tip]).catch(() => "")).trim();
     const linked = turns.filter(turn => turn.branch === branch);
-    const args = base && base !== head ? [`${base}..${ref}`] : [ref, `--since=${linked[0].timestamp}`, `--until=${linked.at(-1)!.timestamp}`];
+    const args = base && base !== tip ? [`${base}..${tip}`] : [tip, `--since=${linked[0].timestamp}`, `--until=${linked.at(-1)!.timestamp}`];
     const log = await git(["log", "-12", "--format=%h %s", ...args, "--"], { maxBuffer: 5000 }).catch(() => "");
     if (log) result.push({ branch, commits: redactConversation(log).text });
   }

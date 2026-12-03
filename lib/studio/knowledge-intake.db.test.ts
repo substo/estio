@@ -68,3 +68,23 @@ test("page knowledge is current, bound to its Location and usable as agent conte
   assert.match(codeContextPack(page), /The Knowledge page uses Studio actions/);
   assert.match(codeContextPack(page), /Verified at dddddddd, 2026-12-01/);
 });
+
+test("the context pack reads approved subject Knowledge and excludes superseded and proposed statements", async () => {
+  const { getApprovedKnowledgeContext } = await import("./knowledge-approved-context");
+  const locationId = "local-project";
+  const subject = await db.one<{ id: string }>(Prisma.sql`
+    SELECT id FROM studio.studio_knowledge_topics WHERE location_id=${locationId} AND id=subject_id`);
+  assert.ok(subject);
+  const scope = await getApprovedKnowledgeContext(db, locationId, subject.id);
+  assert.match(scope ?? "", /Keep the review queue on the subject/);
+  const topic = await getApprovedKnowledgeContext(db, locationId, "/studio/knowledge/updates", subject.id);
+  assert.match(topic ?? "", /Keep the review queue on the subject/);
+  assert.equal(await getApprovedKnowledgeContext(db, "another-location", subject.id), null);
+  const row = await db.one<{ id: string }>(Prisma.sql`
+    SELECT id FROM studio.studio_knowledge_insights WHERE location_id=${locationId} AND subject_id=${subject.id}::uuid AND status='approved'`);
+  assert.ok(row);
+  await client.$executeRaw`UPDATE studio.studio_knowledge_updates
+    SET status='proposed', decided_by=NULL,decided_at=NULL,decision=NULL WHERE location_id=${locationId}`;
+  await client.$executeRaw`UPDATE studio.studio_knowledge_insights SET status='superseded' WHERE location_id=${locationId} AND id=${row.id}::uuid`;
+  assert.doesNotMatch(await getApprovedKnowledgeContext(db, locationId, subject.id) ?? "", /Keep the review queue on the subject/);
+});
