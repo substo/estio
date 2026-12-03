@@ -258,7 +258,7 @@ async function t3Rows(path: string, thread: T3Thread, since: string, cursor: str
 
 /** The Mac stops reading a conversation at the end of an exchange. An unanswered owner message waits for its answer. */
 async function t3Exchanges(path: string, thread: T3Thread, id: string, since: string, saved: string | null, signal: AbortSignal | undefined,
-  place: (exchange: Exchange<string>) => boolean, touched: string[] = []) {
+  place: (exchange: Exchange<string>) => boolean, touched: string[] = [], ownerExchangesOnly = false) {
   const builder = new ExchangeBuilder<string>("t3_code", id, since);
   let cursor = saved ?? `${since}|`;
   let starting = true;
@@ -266,7 +266,8 @@ async function t3Exchanges(path: string, thread: T3Thread, id: string, since: st
     const rows = await t3Rows(path, thread, since, cursor, 60, signal);
     if (!rows) return "unavailable" as const;
     for (const { turn, position } of rows) {
-      const closed = builder.push(turn, cursor, position);
+      const brief = turn.role === "assistant" && (turn.text.startsWith(T3_LABELS.agentBrief) || turn.text.startsWith(T3_LABELS.childBrief));
+      const closed = builder.push(ownerExchangesOnly && brief ? null : turn, cursor, position);
       cursor = position;
       if (closed && !place(closed)) return "full" as const;
       // Every exchange of a branch's thread carries the files the branch changed, so it can be linked to product areas without a model.
@@ -342,7 +343,7 @@ export async function ownerHeavyT3Conversations(input: {
     for (const thread of threads.slice(0, 60)) {
       const id = digest(`t3:${thread.id}`);
       const list: Exchange<string>[] = [];
-      const outcome = await t3Exchanges(path, thread, id, since, null, signal, exchange => { list.push(exchange); return true; });
+      const outcome = await t3Exchanges(path, thread, id, since, null, signal, exchange => { list.push(exchange); return true; }, [], true);
       if (outcome === "unavailable") return empty;
       const ownerMessages = list.reduce((count, exchange) => count + exchange.turns.filter(turn => turn.role === "user").length, 0);
       if (ownerMessages) conversations.push({ id, list, ownerMessages, branch: thread.branch });
@@ -488,7 +489,7 @@ export async function collectKnowledgeConversations(input: {
       const id = digest(`${agent}:${basename(path)}:${info.birthtimeMs}`);
       const builder = new ExchangeBuilder<number>(agent, id, since);
       const exchanges: Exchange<number>[] = [];
-      turns.forEach((turn, index) => { const closed = builder.push(turn, index, index + 1); if (closed) exchanges.push(closed); });
+      turns.forEach((turn, index) => { const closed = builder.push(input.projectLoop && turn.role === "tool" ? null : turn, index, index + 1); if (closed) exchanges.push(closed); });
       const rest = builder.flush(true);
       if (rest) exchanges.push(rest);
       if (!exchanges.some(exchange => exchange.turns.length)) continue;
@@ -549,7 +550,8 @@ export async function collectKnowledgeConversations(input: {
       for await (const { line, next } of lines(file, offset, info.size)) {
         signal?.throwIfAborted();
         const turn = readTurn(agent, parse(line), matches);
-        const closed = builder.push(turn ? (branch ? { ...turn, branch } : turn) : null, before, next);
+        const usable = turn && (!input.projectLoop || turn.role !== "tool");
+        const closed = builder.push(usable ? (branch ? { ...turn, branch } : turn) : null, before, next);
         scanned += next - before;
         before = next;
         if (closed) {
@@ -577,7 +579,7 @@ export async function collectKnowledgeConversations(input: {
     else {
       const id = digest(`t3:${source.thread.id}`);
       const saved = typeof positions[id] === "string" ? positions[id] : null;
-      const outcome = await t3Exchanges(t3Path, source.thread, id, since, saved, signal, exchange => place("t3_code", id, exchange));
+      const outcome = await t3Exchanges(t3Path, source.thread, id, since, saved, signal, exchange => place("t3_code", id, exchange), [], true);
       if (outcome === "unavailable") batch.t3 = "unavailable";
     }
     if (batch.more) break;
@@ -661,7 +663,7 @@ export async function measureKnowledgeConversations(input: { repoPath: string; a
       if (duplicate) { add(s.duplicates, clean.text); return; }
       add(s.afterDuplicates, clean.text);
       if ("drop" in untouched.shape(id, turn.role, clean.text)) add(s.lowValueDropped, clean.text);
-      const closed = builder.push(turn, index, index + 1);
+      const closed = builder.push(input.projectLoop && turn.role === "tool" ? null : turn, index, index + 1);
       if (closed) done.push(closed);
     });
     if (duplicate) return;
