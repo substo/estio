@@ -152,6 +152,7 @@ export function SubjectOutline({ subjectName, core, headline, overviewBullets, o
                 panel.setKnowledgeFocus({ topicId: topic.id, label: section.headline ?? topic.name, section: section.href ? section.id : section.id.includes("/step:") ? section.id.split("/")[1] : undefined, excerpt: section.text.slice(0, 500) });
                 panel.show(event.currentTarget);
               }}><MessageSquare className="size-4" aria-hidden="true" /></Button>}
+            {section.editor}
           </div>
           {current > 1 && <div className="knowledge-section-body space-y-2">
             {current === 2 && Boolean(section.bullets?.length) && <ul className="list-disc space-y-0.5 pl-[18px]">
@@ -166,7 +167,6 @@ export function SubjectOutline({ subjectName, core, headline, overviewBullets, o
                 <li key={referenceIndex} className="knowledge-code-reference [overflow-wrap:anywhere]"><code>{path}:{line}</code></li>)}</ul> : null}
               {section.href && <Link className={linkClass} href={section.href}>Open takeaway</Link>}
             </>}
-            {section.editor}
           </div>}
         </li>;
       })}

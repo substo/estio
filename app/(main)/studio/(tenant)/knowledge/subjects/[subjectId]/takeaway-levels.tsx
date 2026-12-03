@@ -1,9 +1,11 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
+import { MoreHorizontal } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { ReadingLevelCommand } from "@/lib/studio/knowledge-reading-levels";
@@ -15,12 +17,12 @@ import { submitReadingLevelCommand } from "../actions";
 const buttonClass = "studio-action studio-action-compact";
 
 export function TakeawayLevels({ locationId, item }: { locationId: string; item: KnowledgeTakeaway }) {
-  return <ReadingLevelEditor locationId={locationId} targetId={item.id} kind="takeaway" text={item.statement}
+  return <ReadingLevelEditor locationId={locationId} targetId={item.id} kind="takeaway" menu text={item.statement}
     version={item.version} levels={item.outline} review={item.levelReview} />;
 }
 
-export function ReadingLevelEditor({ locationId, kind, targetId, text, version, levels, review, headline }: {
-  locationId: string; kind: "takeaway" | "topic"; targetId: string; text: string; version?: string;
+export function ReadingLevelEditor({ locationId, kind, targetId, text, version, levels, review, headline, menu }: {
+  menu?: boolean; locationId: string; kind: "takeaway" | "topic"; targetId: string; text: string; version?: string;
   levels?: ReadingLevels | null; review?: ReadingLevelReview | null; headline?: string;
 }) {
   const router = useRouter();
@@ -29,6 +31,7 @@ export function ReadingLevelEditor({ locationId, kind, targetId, text, version, 
   const [editing, setEditing] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const trigger = useRef<HTMLButtonElement | null>(null);
   const proposal = review?.proposal;
   const running = review?.jobStatus === "queued" || review?.jobStatus === "running";
   const revision = { version: version ?? null, revision: review?.revision ?? null };
@@ -91,8 +94,12 @@ export function ReadingLevelEditor({ locationId, kind, targetId, text, version, 
     if (await send("accept", { jobId: review.jobId, output: { levels: own?.data ?? null, parent: parent?.data ?? null, fullText } })) setEditing(false);
   }
 
-  return <div className="space-y-2">
-    {proposal && review?.jobId && <section className="studio-question space-y-2" aria-label="Reading level proposal">
+  const showGenerate = Boolean(text) && (!levels || review?.state !== "current") && !(menu && levels && !review);
+  const generateLabel = review?.state === "full" ? "Suggest full text" : levels ? "Regenerate levels" : "Generate levels";
+  const statusClass = `${menu ? "order-2 basis-full " : ""}text-xs text-muted-foreground`;
+
+  return <div className={menu ? "contents" : "space-y-2"}>
+    {proposal && review?.jobId && <section className={`studio-question space-y-2${menu ? " order-2 mt-1 basis-full" : ""}`} aria-label="Reading level proposal">
       <h4 className="text-sm font-semibold">{proposal.fullText ? "Update full text to match?" : "Update bullets and headline to match?"}</h4>
       {editing ? <form onSubmit={acceptEdited} className="space-y-2">
         {proposal.levels && <LevelFields levels={proposal.levels} />}
@@ -119,22 +126,31 @@ export function ReadingLevelEditor({ locationId, kind, targetId, text, version, 
         </div>
       </>}
     </section>}
-    {!proposal && <div className="flex flex-wrap items-center gap-1.5">
-      {running ? <span role="status" className="text-xs text-muted-foreground">Preparing reading levels on your Mac…</span> : <>
-        {review?.state === "full" && <span className="text-sm font-medium">Full text may be out of date</span>}
-        {review?.state === "derive" && levels && <span className="text-xs text-muted-foreground">Reading levels need an update</span>}
-        {review?.jobStatus === "failed" && <span className="text-xs text-muted-foreground">Generation stopped</span>}
-        {text && (!levels || review?.state !== "current") && <Button size={null} variant={null} className={buttonClass} disabled={pending}
-          onClick={() => void send("queue")}>{review?.state === "full" ? "Suggest full text" : "Generate levels"}</Button>}
+    {(menu || !proposal) && <div className={menu ? "contents" : "flex flex-wrap items-center gap-1.5"}>
+      {proposal ? null : running ? <span role="status" className={statusClass}>Preparing reading levels on your Mac…</span> : <>
+        {review?.state === "full" && <span className={`${menu ? "order-2 basis-full " : ""}text-sm font-medium`}>Full text may be out of date</span>}
+        {review?.state === "derive" && levels && <span className={statusClass}>Reading levels need an update</span>}
+        {review?.jobStatus === "failed" && <span className={statusClass}>Generation stopped</span>}
+        {!menu && showGenerate && <Button size={null} variant={null} className={buttonClass} disabled={pending}
+          onClick={() => void send("queue")}>{generateLabel}</Button>}
       </>}
+      {menu && <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild><Button ref={trigger} variant="ghost" size="icon" className="size-9 shrink-0 hover:bg-[var(--studio-soft)]"
+          aria-label="Section actions"><MoreHorizontal className="size-4" aria-hidden="true" /></Button></DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {!proposal && !running && showGenerate && <DropdownMenuItem className="min-h-10" disabled={pending} onSelect={() => void send("queue")}>{generateLabel}</DropdownMenuItem>}
+          {kind === "takeaway" && <DropdownMenuItem className="min-h-10" onSelect={() => setDialog("editText")}>Edit full text</DropdownMenuItem>}
+          {text && <DropdownMenuItem className="min-h-10" onSelect={() => setDialog("editLevels")}>Edit bullets and headline</DropdownMenuItem>}
+        </DropdownMenuContent>
+      </DropdownMenu>}
       <Dialog open={dialog !== null} onOpenChange={open => { if (!open && !pending) { setDialog(null); setError(""); } }}>
-        {kind === "takeaway" && <DialogTrigger asChild>
+        {!menu && kind === "takeaway" && <DialogTrigger asChild>
           <Button size={null} variant={null} className={buttonClass} onClick={() => setDialog("editText")}>Edit full text</Button>
         </DialogTrigger>}
-        {text && <DialogTrigger asChild>
+        {!menu && text && <DialogTrigger asChild>
           <Button size={null} variant={null} className={buttonClass} onClick={() => setDialog("editLevels")}>Edit bullets and headline</Button>
         </DialogTrigger>}
-        <DialogContent className="max-h-[90dvh] overflow-y-auto">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto" onCloseAutoFocus={menu ? event => { event.preventDefault(); trigger.current?.focus(); } : undefined}>
           <DialogHeader>
             <DialogTitle>{dialog === "editText" ? "Edit full text" : "Edit bullets and headline"}</DialogTitle>
             <DialogDescription>{dialog === "editText" ? "Saving requests updated reading levels from your Mac." : "Use one line for each of the three to six bullets."}</DialogDescription>
@@ -148,7 +164,7 @@ export function ReadingLevelEditor({ locationId, kind, targetId, text, version, 
         </DialogContent>
       </Dialog>
     </div>}
-    {error && !dialog && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    {error && !dialog && <p role="alert" className="order-2 basis-full text-sm text-destructive">{error}</p>}
   </div>;
 }
 
