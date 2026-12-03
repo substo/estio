@@ -14,7 +14,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { CONVERSATION_AGENTS, CONVERSATION_AGENT_LABELS, isLocalProjectType, LOCAL_PROJECT, LOCAL_PROJECT_DESCRIPTION, LOCAL_PROJECT_LABEL, localProjectName, CONVERSATION_WINDOWS, DEFAULT_CONVERSATION_WINDOW, conversationWindowLabel, type ConversationSourceProposal } from "@/lib/studio/knowledge-conversations-policy";
+import { CONVERSATION_AGENTS, CONVERSATION_AGENT_LABELS, isLocalProjectType, LOCAL_PROJECT, LOCAL_PROJECT_DESCRIPTION, LOCAL_PROJECT_LABEL, localProjectName, DEFAULT_CONVERSATION_WINDOW, type ConversationSourceProposal } from "@/lib/studio/knowledge-conversations-policy";
 import type { KnowledgeCheckoutState } from "@/lib/studio/knowledge-watches";
 import type { AnalysisRouteSummary } from "@/lib/studio/knowledge-analysis-route-policy";
 import type { KnowledgeWatch, KnowledgeWatchSource } from "@/lib/studio/knowledge-base";
@@ -227,14 +227,8 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
               {availableCheckout && !availableCheckout.t3 && <p className="text-xs text-destructive">T3 Code’s database is unreadable on this Mac.</p>}
               <p className="text-xs text-muted-foreground">Your Mac redacts excerpts before sending them to Studio.</p>
             </fieldset>
-            <div className="grid min-w-0 grid-cols-1 gap-1.5">
-              <Label htmlFor={`${id}-backfill`}>Backfill</Label>
-              <select id={`${id}-backfill`} name="backfillDays" className={fieldClass} aria-describedby={`${id}-backfill-help`}
-                defaultValue={String(watch?.target.backfillDays ?? suggestion?.backfillDays ?? DEFAULT_CONVERSATION_WINDOW)}>
-                {CONVERSATION_WINDOWS.map(days => <option key={days} value={days}>{conversationWindowLabel(days)}</option>)}
-              </select>
-              <p id={`${id}-backfill-help`} className="text-xs text-muted-foreground">History is read oldest first, in batches.</p>
-            </div>
+            <input type="hidden" name="backfillDays"
+              value={String(watch?.target.backfillDays ?? suggestion?.backfillDays ?? DEFAULT_CONVERSATION_WINDOW)} />
           </>}
           {type === "web_section" && <div className="grid min-w-0 grid-cols-1 gap-1.5">
             <Label htmlFor={`${id}-prefix`}>Include path prefix (optional)</Label>
@@ -257,13 +251,13 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
             <div className="grid min-w-0 grid-cols-1 gap-1.5">
               <Label htmlFor={`${id}-trust`}>Approval mode</Label>
               <select key={type} id={`${id}-trust`} name="trust" className={fieldClass}
-                defaultValue={watch?.source_type === type && watch.trust_auto_apply === true ? "auto" : "ask"}>
+                defaultValue={watch?.trust_auto_apply === true && (watch.source_type === type || localProject && watch.source_type === "agent_conversations") ? "auto" : "ask"}>
                 <option value="ask">Ask me first</option>
                 <option value="auto">Apply automatically</option>
               </select>
             </div>
           </div>
-          {fixedAuthority ? <p className="text-sm text-muted-foreground">Authority <span className="font-medium text-foreground">{fixedAuthority}</span></p>
+          {!localProject && (fixedAuthority ? <p className="text-sm text-muted-foreground">Authority <span className="font-medium text-foreground">{fixedAuthority}</span></p>
             : <div className="grid min-w-0 grid-cols-1 gap-1.5">
               <Label htmlFor={`${id}-authority`}>Authority</Label>
               <select id={`${id}-authority`} name="authority" className={fieldClass} key={type}
@@ -271,7 +265,7 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
                 <option value="expert">Expert</option><option value="community">Community</option>
                 {type !== "youtube_channel" && <option value="official">Official</option>}<option value="internal">Internal</option>
               </select>
-            </div>}
+            </div>)}
           {localProject && <AnalysisRouteNote route={route} />}
         </div>
         <DialogFooter className="shrink-0 gap-2 border-t bg-background px-4 py-3 sm:items-center sm:px-6">
