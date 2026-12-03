@@ -46,6 +46,16 @@ test("redacts planted credentials, personal contacts, code blocks and pasted age
   assert.ok(clean.redactions >= values.length);
 });
 
+test("redacts unlabelled subscription, webhook, and opaque secrets", () => {
+  const values = [
+    "cfut_abcdefghijklmnopqrstuvwxy0123456", "whsec_abcdefghijklmnopqrstuvwxy0123456",
+    "sk-abcdefghijklmnopqrstuvwxy0123456", "ghp_abcdefghijklmnopqrstuvwxy0123456",
+    "eyJabcdefghijk.eyJlmnoabcdefghijkl.abcdefghijkl",
+    "QWERTYUIOPASDFGHJKLZXCVBNMabcd1234==", "aabbccddeeff0011223344556677889900aabbccddeeff00",
+  ];
+  for (const value of values) assert.equal(redactConversation(value).text, "[redacted]");
+});
+
 test("collects scoped Claude, Codex and read-only T3 turns and resumes after saved positions", async () => {
   const home = await realpath(await mkdtemp(join(tmpdir(), "studio-conversations-")));
   const repo = join(home, "Project.Mark");
@@ -99,7 +109,8 @@ test("collects scoped Claude, Codex and read-only T3 turns and resumes after sav
         ('c','thread','run','assistant',0,'${later}','${later}',json_object('text','T3 final: the update needs approval.')),
         ('d','thread',NULL,'assistant',1,'${later}','${later}',json_object('text','DO_NOT_COLLECT_T3_STREAMING')),
         ('e','unrelated','run','user',0,'${now}','${now}',json_object('text','DO_NOT_COLLECT_T3_WRONG_PROJECT','createdBy','user')),
-        ('f','thread',NULL,'user',0,'${later}','${later}',json_object('text','DO_NOT_COLLECT_T3_AGENT_MESSAGE','createdBy','agent'));
+        ('f','thread',NULL,'user',0,'${later}','${later}',json_object('text','DO_NOT_COLLECT_T3_AGENT_MESSAGE','createdBy','agent')),
+        ('server','thread','run','user',0,'${now}','${now}',json_object('text','DO_NOT_COLLECT_SERVER_PROMPT','createdBy','user','creationSource','server'));
       INSERT INTO orchestration_v2_projection_runs VALUES ('run2','completed','2026-12-01T10:06:00.000Z');
     `);
     const args = { repoPath: repo, agents: ["claude_code", "codex", "t3_code"] as const, since };

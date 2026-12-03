@@ -15,7 +15,7 @@ export const localProjectName = (repoPath: unknown) => typeof repoPath === "stri
 /** `"all"` reads from the first conversation, oldest first, in bounded batches across successive runs. */
 export const CONVERSATION_WINDOWS = ["all", 7, 30, 90] as const;
 export type ConversationWindow = typeof CONVERSATION_WINDOWS[number];
-export const DEFAULT_CONVERSATION_WINDOW: ConversationWindow = "all";
+export const DEFAULT_CONVERSATION_WINDOW: ConversationWindow = 7;
 export const conversationWindowLabel = (window: unknown) => window === "all" ? "Everything (from the first conversation)" : `Last ${Number(window)} days`;
 /** Start of the readable range. The Unix epoch stands in for "from the first conversation". */
 export const conversationSince = (window: unknown, now = Date.now()) =>

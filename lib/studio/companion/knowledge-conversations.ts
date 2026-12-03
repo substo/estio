@@ -223,7 +223,8 @@ interface T3Row { turn: RawTurn; position: string }
 async function t3Rows(path: string, thread: T3Thread, since: string, cursor: string | null, limit: number, signal?: AbortSignal): Promise<T3Row[] | null> {
   const owner = `m.role='user' AND json_extract(m.payload_json,'$.createdBy')='user' AND json_type(m.payload_json,'$.notification') IS NULL
       AND json_type(m.payload_json,'$.delegatedCompletion') IS NULL AND json_type(m.payload_json,'$.senderThreadId') IS NULL
-      AND json_type(m.payload_json,'$.scheduledTaskId') IS NULL`;
+      AND json_type(m.payload_json,'$.scheduledTaskId') IS NULL
+      AND coalesce(json_extract(m.payload_json,'$.creationSource'),'')<>'server'`;
   // The first message of an agent-launched or delegated thread is the brief another agent wrote. It is context, never the owner's voice.
   const brief = `m.role='user' AND json_extract(m.payload_json,'$.createdBy')<>'user' AND json_type(m.payload_json,'$.notification') IS NULL
       AND json_type(m.payload_json,'$.delegatedCompletion') IS NULL AND json_type(m.payload_json,'$.scheduledTaskId') IS NULL

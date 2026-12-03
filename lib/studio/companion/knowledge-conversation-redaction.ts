@@ -3,12 +3,12 @@ const patterns = [
   /(?:\b[a-z][a-z0-9+.-]*:\/\/[^\s/"'<>]+@[^\s"'<>]+|\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqps?|mssql):\/\/[^\s"'<>]+)/gi,
   /\b(?:password|passwd|pwd|passphrase|api[ _-]?key|client[ _-]?secret|secret(?:[ _-]?key)?|access[ _-]?token|refresh[ _-]?token|auth[ _-]?token|token|authorization|cookie|credentials?|connection[ _-]?string|database[ _-]?url)\b["']?\s*(?::|=|\bis\b)\s*(?:Bearer\s+|Basic\s+)?(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}\])`]+)/gi,
   /\b(?:bearer|basic)\s+[A-Za-z0-9._~+\/=:-]{8,}/gi,
-  /\b(?:eyJ[\w-]+\.[\w-]+\.[\w-]*|(?:sk[-_]|pk_(?:live|test)_|gh[pousr]_|github_pat_|xox[baprs]-|AIza|AKIA|ASIA|npm_|hf_|pplx-|glpat-|dop_v1_|lin_api_|rk_live_)[A-Za-z0-9_-]{10,})\b/g,
+  /\b(?:eyJ[\w-]+\.[\w-]+\.[\w-]*|(?:sk[-_]|pk_(?:live|test)_|cfut_|whsec_|gh[pousr]_|github_pat_|xox[baprs]-|AIza|AKIA|ASIA|npm_|hf_|pplx-|glpat-|dop_v1_|lin_api_|rk_live_)[A-Za-z0-9_-]{10,})\b/g,
   /[\w.!#$%&'*+/=?^\x60{|}~-]+@[\w-]+(?:\.[\w-]+)+/gi,
-  /(?<![\p{L}\p{N}])(?:\+?\d[\d(). -]{5,}\d)(?:\s*(?:x|ext\.?)\s*\d{1,6})?(?![\p{L}\p{N}])/giu,
-  // Long opaque values can be unlabelled credentials. Keep ordinary revision IDs and UUIDs.
-  /\b(?![a-f0-9]{40}\b|[a-f0-9]{64}\b)(?=[\w+\/=-]{28,}\b)(?=[\w+\/=-]*\d)(?=[\w+\/=-]*[a-z])(?=[\w+\/=-]*[A-Z])[\w+\/=-]+/g,
+  // Opaque keys can arrive alone. Preserve paths and hyphenated prose.
+  /(?<![\w/.-])(?:[a-fA-F0-9]{32,}|[A-Za-z0-9+/_-]{32,}={1,2}|(?=[A-Za-z0-9_-]*[a-z])(?=[A-Za-z0-9_-]*[A-Z])(?=[A-Za-z0-9_-]*[0-9+/])[A-Za-z0-9+/_-]{28,}={0,2})(?![\w/.-])/g,
 ];
+const phone = /(?<![\p{L}\p{N}])(?:\+?\d[\d(). -]{5,}\d)(?:\s*(?:x|ext\.?)\s*\d{1,6})?(?![\p{L}\p{N}])/giu;
 
 export function redactConversation(text: string) {
   let redactions = 0;
@@ -20,15 +20,11 @@ export function redactConversation(text: string) {
     .replace(/\b(?:export[ \t]+)?[A-Z_][A-Z_0-9]*[ \t]*=[ \t]*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\r\n\s]+)(?=\s|$)/g, replace);
   text = text.replace(/^(?:[ \t]*(?:password|passwd|passphrase|authorization|set-cookie|cookie|connection string)[ \t]*[:=][^\r\n]*)/gim, replace)
     .replace(/(?:\.env(?:\.[\w-]+)?|\bcredentials?\.(?:json|ya?ml)|\bid_(?:rsa|ed25519)|\b[\w.-]+\.(?:pem|p12|pfx))\b[^\r\n]*(?:\r?\n(?:[ \t]+[^\r\n]*|[\w.-]+[ \t]*[=:][^\r\n]*))+/gi, replace);
-  for (const [index, pattern] of patterns.entries()) {
-    text = text.replace(pattern, match => {
-      if (index === 6) {
-        const digits = match.replace(/\D/g, "");
-        if (digits.length < 7 || digits.length > 15 || /^\d{4}-\d{2}-\d{2}$/.test(match)) return match;
-      }
-      return replace();
-    });
-  }
+  for (const pattern of patterns) text = text.replace(pattern, replace);
+  text = text.replace(phone, match => {
+    const digits = match.replace(/\D/g, "");
+    return digits.length < 7 || digits.length > 15 || /^\d{4}-\d{2}-\d{2}$/.test(match) ? match : replace();
+  });
   return { text: text.trim(), redactions };
 }
 
