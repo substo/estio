@@ -181,9 +181,31 @@ export async function getSubject(locationId: string, subjectId: string): Promise
       detail.topics,detail."lensCounts",detail.briefs
     FROM studio.studio_knowledge_topics root
     CROSS JOIN LATERAL (
-      WITH topics AS (
-        SELECT id,parent_id,depth,payload->>'name' AS name FROM studio.studio_knowledge_topics
+      WITH RECURSIVE subject_topics AS (
+        SELECT id,parent_id,depth,payload FROM studio.studio_knowledge_topics
         WHERE location_id=root.location_id AND subject_id=root.id
+      ), code_roots AS (
+        SELECT DISTINCT u.proposed_topic_path->>0 AS name
+        FROM studio.studio_knowledge_updates u
+        CROSS JOIN LATERAL jsonb_array_elements(u.evidence_refs) ref
+        JOIN studio.studio_knowledge_watches w ON w.location_id=u.location_id AND w.id::text=ref->>'watchId'
+        WHERE u.location_id=root.location_id AND u.subject_id=root.id AND w.source_type='code_changes' AND NOT w.enabled
+      ), legacy AS (
+        SELECT id FROM subject_topics WHERE depth>0 AND (payload ? 'featureArea'
+          OR (depth=1 AND payload->>'name' IN ('api','studio') AND payload->>'name' IN (SELECT name FROM code_roots)))
+        UNION
+        SELECT t.id FROM subject_topics t JOIN legacy l ON l.id=t.parent_id
+      ), occupied AS (
+        SELECT t.id,t.parent_id FROM subject_topics t WHERE EXISTS (
+          SELECT 1 FROM studio.studio_knowledge_insights i WHERE i.location_id=root.location_id AND i.topic_id=t.id AND i.status='approved'
+        ) OR EXISTS (
+          SELECT 1 FROM studio.studio_knowledge_briefs b WHERE b.location_id=root.location_id AND b.topic_id=t.id AND NOT b.stale
+        )
+        UNION
+        SELECT t.id,t.parent_id FROM subject_topics t JOIN occupied child ON child.parent_id=t.id
+      ), topics AS (
+        SELECT id,parent_id,depth,payload->>'name' AS name FROM subject_topics
+        WHERE id NOT IN (SELECT id FROM legacy) OR id IN (SELECT id FROM occupied)
       ), lens_counts AS (
         SELECT lens,count(*) AS total FROM studio.studio_knowledge_insights
         WHERE location_id=root.location_id AND subject_id=root.id
