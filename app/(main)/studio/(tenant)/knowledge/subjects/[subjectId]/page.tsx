@@ -31,7 +31,8 @@ import { getTriagePreferences } from "@/lib/studio/knowledge-triage";
 import { ReviewPreferences } from "../../review-preferences";
 import { BriefEditor, SubjectControl } from "./subject-controls";
 import { SubjectOutline, type OutlineTopic } from "./subject-outline";
-import { splitSentences } from "@/lib/studio/source-highlights";
+
+import { ReadingLevelEditor, ReadingLevelPolicy, TakeawayLevels } from "./takeaway-levels";
 import { TopicTree } from "./topic-tree";
 import { readLearnProject, readOpenTopicQuestions } from "@/lib/studio/knowledge-learn-project";
 import { studioDb } from "@/lib/studio/studio-db";
@@ -48,18 +49,23 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   if (!subject || !access) notFound();
 
   const allTopics = query.topic === "all";
-  const activeTopic = knowledgeTopic(query.topic) ?? subject.id;
+  const selectedTopic = knowledgeTopic(query.topic) ?? subject.id;
   const options = topicOptions(subject.tree);
-  const topic = options.find(({ node }) => node.id === activeTopic);
-  const topicParam = allTopics ? "all" : activeTopic;
+  const topic = options.find(({ node }) => node.id === selectedTopic);
   if (!topic) notFound();
+  const activeTopic = topic.path.length > 1
+    ? subject.tree.children.find(child => topicOptions(child).some(({ node }) => node.id === selectedTopic))?.id ?? selectedTopic
+    : selectedTopic;
+  const topicParam = allTopics ? "all" : selectedTopic;
   const category = normalizeKnowledgeCategory(query.category)?.toLowerCase()
     ?? (isKnowledgeLens(query.lens) ? lensLabels[query.lens].toLowerCase() : undefined);
   const page = knowledgePage(query.page);
   const editable = !session.actor;
   const canChat = editable && canManageStudioAi(access);
+  const isAdmin = access.role === "ADMIN";
+  const canEditLevels = editable && isAdmin;
   const [result, brief, records, conversation, scope, discovery, updates, rootBrief, checkoutState, analysisRoute, publicDraft, learnProject, learnRoute, topicQuestions] = await Promise.all([
-    listSubjectTakeaways(locationId, subject.id, activeTopic, category, page, allTopics),
+    listSubjectTakeaways(locationId, subject.id, activeTopic, category, page, allTopics || activeTopic !== subjectId),
     getTopicLayers(locationId, activeTopic),
     listKnowledgeIntakeSources(access, { subjectId: subject.id }),
     canChat ? getAgentConversation(locationId, subjectId) : null,
@@ -87,30 +93,30 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     group.push(takeaway);
     takeawaysByTopic.set(takeaway.topicId, group);
   }
-  const outlines: OutlineTopic[] = options.filter(({ node }) => allTopics
-    ? takeawaysByTopic.has(node.id) || !category && node.id !== subjectId
-    : node.id === activeTopic).map(({ node, path }) => {
+  function outlineFor({ node, path }: (typeof options)[number]): OutlineTopic {
     const area = savedAreas.get(node.id);
     const card = area?.result.card;
     const verified = !!card && !area?.stale && !area?.result.partial;
-    const takeaways = takeawaysByTopic.get(node.id) ?? [];
-    const summary = card?.summary.text ?? (node.id === activeTopic && activeTopic !== subjectId ? brief?.summary : undefined);
+    const savedBrief = node.id === activeTopic && activeTopic !== subjectId ? brief : null;
+    const savedLevels = savedBrief?.outline;
     return {
-      id: node.id, name: path.join(" › ") || "Overview", route: node.route, kind: node.kind, href: subjectHref(subjectId, node.id),
-      headline: card?.headline.text ?? (node.id === activeTopic && activeTopic !== subjectId ? brief?.headline : undefined)
-        ?? (allTopics && takeaways[0] ? splitSentences(takeaways[0].statement)[0] : undefined),
-      bullets: summary ? splitSentences(summary).slice(0, 5) : [],
-      status: area ? verified ? "Verified" : "Unconfirmed" : undefined,
+      id: node.id, name: node.name || path.at(-1) || "Overview", route: node.route, kind: node.kind, href: subjectHref(subjectId, node.id),
+      headline: savedLevels?.headline ?? card?.headline.text ?? savedBrief?.headline,
+      bullets: savedLevels?.bullets ?? [],
+      summary: card?.summary.text ?? savedBrief?.summary,
+      status: verified ? "Verified" : card && !savedLevels ? "Unconfirmed" : undefined,
       sections: [
         ...(!category ? (card?.steps ?? []).map((step, index) => ({
-          id: `step:${index}`, text: step.text, references: step.citations,
+          id: `${node.id}/step:${index}`, text: step.text, references: step.citations,
           status: verified ? "Verified" as const : "Unconfirmed" as const,
-        })).map(section => ({ ...section, id: `${node.id}/${section.id}` })) : []),
-        ...takeaways.map(item => ({
+        })) : []),
+        ...(takeawaysByTopic.get(node.id) ?? []).map(item => ({
           id: item.id, text: presentKnowledgeStatement(item.statement), evidence: item.evidence,
-          status: item.unconfirmed || item.codeVerification && item.codeVerification.state !== "verified" ? "Unconfirmed" as const
+          headline: item.outline?.headline, bullets: item.outline?.bullets,
+          status: item.ownerConfirmed ? "Confirmed" as const : item.unconfirmed || item.codeVerification && item.codeVerification.state !== "verified" ? "Unconfirmed" as const
             : item.codeVerification?.state === "verified" ? "Verified" as const : undefined,
           href: `/studio/knowledge/${item.id}#citations`,
+          editor: canEditLevels ? <TakeawayLevels key={item.id} locationId={locationId} item={item} /> : null,
         })),
         ...(!category ? (card?.openItems ?? []).map((item, index) => ({
           id: `${node.id}/open:${index}`, text: item.statement,
@@ -118,8 +124,15 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
         })) : []),
       ],
     };
-  });
-  const overviewBullets = !learnProject?.core && overview?.summary ? splitSentences(overview.summary).slice(0, 5) : [];
+  }
+  const activeOption = options.find(({ node }) => node.id === activeTopic)!;
+  const outlines = allTopics
+    ? options.filter(({ node }) => takeawaysByTopic.has(node.id) || !category && node.id !== subjectId).map(outlineFor)
+    : [outlineFor(activeOption)];
+  if (!allTopics && activeTopic !== subjectId) {
+    outlines[0].children = topicOptions(activeOption.node).slice(1).map(outlineFor);
+  }
+  const overviewBullets = !learnProject?.core ? overview?.outline?.bullets ?? [] : [];
   const heading = <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
     <Link href="/studio/knowledge" className="inline-flex items-center gap-1 text-[length:var(--studio-text-compact)] text-[color:var(--studio-muted)] hover:underline">
       <ArrowLeft className="size-3.5" aria-hidden="true" /> Subjects
@@ -134,17 +147,22 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     {canChat && <PublicPageDraft locationId={locationId} subjectId={subjectId} initial={publicDraft} />}
     {canChat && <DiscoveryMenu locationId={locationId} subjectId={subject.id} enabled={subject.discoveryEnabled} />}
   </>;
-  const fullBrief = !allTopics && (brief || editable) ? <KnowledgeBriefPanel embedded brief={brief}
-    controls={editable ? <div className="flex flex-wrap gap-2" key={activeTopic}>
+  const briefControls = !allTopics && editable ? <div className="flex flex-wrap gap-2" key={activeTopic}>
       {!brief?.pinned && <SubjectControl locationId={locationId} topicId={activeTopic} />}
       {access.role === "ADMIN" && <BriefEditor locationId={locationId} topicId={activeTopic} brief={brief} />}
-    </div> : null} /> : null;
+    </div> : null;
+  const overviewEditor = !allTopics && editable && isAdmin && brief?.brief ?
+    <ReadingLevelEditor key={activeTopic} locationId={locationId} kind="topic" targetId={activeTopic} text={brief.brief}
+      headline={brief.headline} version={brief.version} levels={brief.outline} review={brief.levelReview} /> : null;
+  const refreshingLevels = [brief?.levelReview, ...result.takeaways.map(item => item.levelReview)].some(
+    review => review?.state === "derive" && !review.jobId || review?.jobStatus === "queued" || review?.jobStatus === "running");
+  const fullBrief = !allTopics && brief?.brief ? <KnowledgeBriefPanel embedded brief={brief} controls={null} /> : null;
   const content = <div className="knowledge-subject-grid">
     <div className="knowledge-subject-body">
       <TopicTree locationId={locationId} tree={{ ...subject.tree, ...learnProject?.structure }} selected={topicParam} editable={editable} />
-      <SubjectOutline subjectName={subject.name} core={learnProject?.core} headline={overview?.headline} overviewBullets={overviewBullets}
-        topics={outlines} all={allTopics} overviewId={activeTopic === subjectId ? subjectId : undefined}
-        fullBrief={fullBrief} pageLabel={learnProject?.structure?.pageLabel ?? subject.tree.pageLabel}
+      <SubjectOutline subjectName={subject.name} core={learnProject?.core} headline={overview?.outline?.headline ?? overview?.headline} overviewSummary={overview?.summary} overviewBullets={overviewBullets}
+        topics={outlines} all={allTopics} targetId={selectedTopic !== activeTopic ? selectedTopic : undefined} overviewId={activeTopic === subjectId ? subjectId : undefined}
+        fullBrief={fullBrief} briefControls={briefControls} overviewEditor={overviewEditor} refreshingLevels={refreshingLevels} pageLabel={learnProject?.structure?.pageLabel ?? subject.tree.pageLabel}
         aspectLabel={learnProject?.structure?.aspectLabel ?? subject.tree.aspectLabel} emptyFilter={selectedCategory?.label ?? category}
         questions={topicQuestions.length > 0 ? <div className="space-y-2">
           {topicQuestions.map(question => <QuestionCard key={question.id} question={question} locationId={locationId} subjectId={subjectId} />)}
@@ -165,13 +183,14 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
       <SourcesSummary locationId={locationId} subjectId={subject.id} />
       <KnowledgeIntakeSources items={records} bySubject />
       <RefreshKnowledgeIntake active={records.some(item => item.status === "queued" || item.status === "running")} />
+      {editable && access.role === "ADMIN" && <ReadingLevelPolicy locationId={locationId} subjectId={subjectId} autoApply={subject.subject.outlineAutoApply === true} />}
       {preferenceScopes ? <ReviewPreferences locationId={locationId} scopes={preferenceScopes} /> : null}
       {editable && access.role === "ADMIN" ? <SubjectControl locationId={locationId} topicId={subject.id} business={subject.subject.is_our_business} /> : null}
     </div>
   </div>;
   return <main className="studio-visual knowledge-subject">
     {conversation && scope && discovery ? <KnowledgeChatPanel key={`${scope}:${subjectId}`} contextKey={`${scope}:subject:${subjectId}`}
-      description={subject.name} initialFocus={!allTopics ? { topicId: activeTopic, label: topic.path.join(" › ") || "Overview" } : undefined} initiallyOpen={query.chat === "setup"} toolbar={heading} subjectActions={actions}
+      description={subject.name} initialFocus={!allTopics ? { topicId: selectedTopic, label: topic.path.join(" › ") || "Overview" } : undefined} initiallyOpen={query.chat === "setup"} toolbar={heading} subjectActions={actions}
       chat={<SubjectKnowledgeChat locationId={locationId} subjectId={subjectId} name={subject.name} appliedTurnId={subject.setupTurnId}
         turns={conversation.turns} scope={scope} discovery={discovery} updates={updates?.items ?? []} hasMoreUpdates={updates?.hasNext ?? false}
         topics={topicOptions(subject.tree).map(({ node, path }) => ({ id: node.id, label: path.join(" › ") || subject.name, path }))}

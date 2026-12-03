@@ -24,7 +24,7 @@ function Takeaway({ takeaway }: { takeaway: KnowledgeTakeaway }) {
       </span>
     </summary>
     <div className="space-y-2 pb-2 pl-6">
-      {takeaway.evidence.length ? <ul className="space-y-3">{takeaway.evidence.map(evidence => <EvidenceQuote key={evidence.id} evidence={evidence} />)}</ul>
+      {takeaway.evidence.length ? <ul className="space-y-3">{takeaway.evidence.map(evidence => <EvidenceQuote key={evidence.id} evidence={evidence} statement={takeaway.statement} />)}</ul>
         : <p className="text-sm text-muted-foreground">No quotes saved.</p>}
       <Link href={`/studio/knowledge/${takeaway.id}#citations`} className={`${linkClass} inline-flex min-h-9 items-center text-sm`}>
         {takeaway.evidenceCount > takeaway.evidence.length ? "Open all quotes" : "Open takeaway"}

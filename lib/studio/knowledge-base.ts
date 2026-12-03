@@ -9,6 +9,7 @@ import { studioDb } from "./studio-db";
 import { isKnowledgeLens, type KnowledgeAuthority, type KnowledgeLens, type KnowledgeUpdateAction } from "./knowledge-base-policy";
 
 export interface KnowledgeSubjectSettings {
+  outlineAutoApply?: boolean;
   template: string;
   lenses: KnowledgeLens[];
   is_our_business: boolean;

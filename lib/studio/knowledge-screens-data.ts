@@ -5,6 +5,8 @@ import { listUpdates, type KnowledgeEntityKind, type KnowledgeEntityRole, type K
 import type { KnowledgeAuthority, KnowledgeLens } from "./knowledge-base-policy";
 import type { KnowledgeInsightStatus } from "./knowledge";
 import { lensLabels } from "./knowledge-screens-presenter";
+import { readingLevelReviewSql } from "./knowledge-reading-levels";
+import type { ReadingLevels, ReadingLevelReview } from "./knowledge-reading-levels-policy";
 import { studioDb } from "./studio-db";
 
 export interface KnowledgeEntity {
@@ -28,6 +30,10 @@ export interface KnowledgeTakeaway {
   id: string;
   topicId: string;
   statement: string;
+  version?: string;
+  outline?: ReadingLevels | null;
+  levelReview?: ReadingLevelReview | null;
+  ownerConfirmed?: boolean;
   kind: string | null;
   lens: KnowledgeLens | null;
   authority: KnowledgeAuthority | null;
@@ -57,7 +63,8 @@ export async function listSubjectTakeaways(locationId: string, subjectId: string
         SELECT t.id FROM studio.studio_knowledge_topics t JOIN branch b ON b.id=t.parent_id
         WHERE t.location_id=${access.locationId} AND t.subject_id=${subjectId}::uuid` : Prisma.empty}
     ), approved AS (
-      SELECT i.id,i.location_id,i.source_id,i.topic_id,i.statement,i.payload->>'kind' AS kind,i.lens,i.authority,i.valid_from,i.unconfirmed,
+      SELECT i.id,i.location_id,i.source_id,i.topic_id,i.statement,i.version::text AS version,
+        i.payload->>'origin'='owner_authored' AS "ownerConfirmed",i.payload->>'kind' AS kind,i.lens,i.authority,i.valid_from,i.unconfirmed,
         coalesce(i.payload->>'category', ${JSON.stringify(lensLabels)}::jsonb->>i.lens) AS category
       FROM studio.studio_knowledge_insights i JOIN branch b ON b.id=i.topic_id
       WHERE i.location_id=${access.locationId} AND i.subject_id=${subjectId}::uuid
@@ -72,13 +79,16 @@ export async function listSubjectTakeaways(locationId: string, subjectId: string
       ${category ? Prisma.sql`WHERE lower(category)=${category}` : Prisma.empty}
       ORDER BY valid_from DESC NULLS LAST,id LIMIT ${takeawaysPageSize + 1} OFFSET ${page * takeawaysPageSize}
     )
-    SELECT i.id,i.topic_id AS "topicId",i.statement,i.kind,i.lens,i.authority,i.unconfirmed,
+    SELECT i.id,i.topic_id AS "topicId",i.statement,i.version,i.kind,i.lens,i.authority,i.unconfirmed,i."ownerConfirmed",
+      l.levels AS outline,${readingLevelReviewSql} AS "levelReview",
       coalesce(entities.items,'[]') AS entities,coalesce(evidence.items,'[]') AS evidence,
       evidence.total AS "evidenceCount",coalesce(evidence.supported,false) AS "independentlySupported",
       (SELECT jsonb_build_object('state',c.state,'sha',c.commit_sha,'date',c.committed_at)
         FROM studio.studio_knowledge_code_freshness c WHERE c.location_id=i.location_id AND c.insight_id=i.id
         ORDER BY (c.state='verified') DESC,c.committed_at DESC LIMIT 1) AS "codeVerification"
     FROM page i
+    LEFT JOIN studio.studio_knowledge_reading_levels l ON l.location_id=i.location_id AND l.target_kind='takeaway' AND l.target_id=i.id
+    LEFT JOIN studio.studio_jobs level_job ON level_job.location_id=l.location_id AND level_job.id=l.job_id
     LEFT JOIN LATERAL (
       SELECT jsonb_agg(jsonb_build_object('id',e.id,'name',e.name,'kind',e.kind,'role',link.role) ORDER BY lower(e.name),e.id,link.role) AS items
       FROM studio.studio_knowledge_insight_entities link

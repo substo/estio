@@ -55,7 +55,12 @@ export function AuthorityBadge({ authority }: { authority: KnowledgeAuthority | 
   return <Badge variant="outline" className="capitalize">{authority ?? "Unclassified"}</Badge>;
 }
 
-export function EvidenceQuote({ evidence, sourceDetails }: { evidence: KnowledgeScreenEvidence; sourceDetails?: ReactNode }) {
+const normalizeQuote = (value: string) => value.normalize("NFKC").toLowerCase()
+  .replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim();
+
+export function EvidenceQuote({ evidence, sourceDetails, statement }: {
+  evidence: KnowledgeScreenEvidence; sourceDetails?: ReactNode; statement?: string;
+}) {
   const { citation, title, authority, savedSource, sourceId, id } = evidence;
   const quote = typeof citation.quote === "string" ? citation.quote : null;
   const rawTime = citation.start_sec;
@@ -65,6 +70,12 @@ export function EvidenceQuote({ evidence, sourceDetails }: { evidence: Knowledge
   const video = canonicalYoutubeVideo(url);
   const timedUrl = start !== null && video ? youtubeCitationHref(video.url, start) : null;
   const savedHref = savedSource ? id ? knowledgeCitationHref(sourceId, id) : `/studio/library/${sourceId}` : null;
+  const normalizedStatement = statement ? normalizeQuote(statement) : "";
+  if (quote && normalizedStatement && normalizeQuote(quote).includes(normalizedStatement)) {
+    const label = `${title} · ${authority ? authority[0].toUpperCase() + authority.slice(1) : "Unclassified"}`;
+    const href = savedHref ?? timedUrl ?? url;
+    return <li>{href ? <Link className="studio-chip" href={href}>{label}</Link> : <span className="studio-chip">{label}</span>}</li>;
+  }
   return <li className="space-y-1 break-words border-l-2 border-border pl-3 text-sm">
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       {savedHref ? <Link href={savedHref} className={cn(linkClass, "min-w-0 max-w-full break-words font-medium")}>{title}</Link>

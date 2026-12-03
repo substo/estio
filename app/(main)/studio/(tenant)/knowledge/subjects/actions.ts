@@ -22,3 +22,12 @@ export async function publicPageDraftAction(locationId: string, subjectId: strin
     return { error: error instanceof StudioCommandError ? error.message : "The public page draft could not be saved." };
   }
 }
+
+export async function submitReadingLevelCommand(expectedLocationId: string, input: import("@/lib/studio/knowledge-reading-levels").ReadingLevelCommand) {
+  const { locationId } = await studioRouteParams(Promise.resolve({}));
+  return screenActionResult(async () => {
+    if (locationId !== expectedLocationId) throw new StudioCommandError("The selected workspace changed. Reload before submitting.", 409);
+    const { executeReadingLevelCommand } = await import("@/lib/studio/knowledge-reading-levels");
+    return executeReadingLevelCommand(locationId, input);
+  });
+}

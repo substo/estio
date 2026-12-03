@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState, type SyntheticEvent, type ReactNode } from "react";
 import { ChevronDown, CircleDashed, FileText, MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { splitSentences } from "@/lib/studio/source-highlights";
 import type { LearnCoreView } from "@/lib/studio/knowledge-learn-project";
 import type { KnowledgeScreenEvidence } from "@/lib/studio/knowledge-screens-data";
 import { EvidenceQuote, linkClass } from "../../screen-ui";
@@ -12,10 +12,13 @@ import { useOptionalKnowledgeChatPanel } from "../../../../_components/knowledge
 import { ASK_AI } from "@/lib/branding/ask-ai";
 
 type Level = 1 | 2 | 3;
-export type OutlineStatus = "Verified" | "Unconfirmed" | "Planned";
+export type OutlineStatus = "Verified" | "Confirmed" | "Unconfirmed" | "Planned";
 export type OutlineSection = {
   id: string;
   text: string;
+  headline?: string;
+  bullets?: string[];
+  editor?: ReactNode;
   status?: OutlineStatus;
   evidence?: KnowledgeScreenEvidence[];
   references?: Array<{ path: string; line: number }>;
@@ -30,14 +33,13 @@ export type OutlineTopic = {
   headline?: string;
   bullets: string[];
   status?: OutlineStatus;
+  summary?: string;
+  children?: OutlineTopic[];
   sections: OutlineSection[];
 };
 
 const levels = [[1, "Headlines"], [2, "Bullets"], [3, "Full text"]] as const;
-const shorten = (text: string, length = 180) => text.length <= length ? text : `${text.slice(0, length).replace(/\s+\S*$/, "").trimEnd()}…`;
-const headlineOf = (text: string) => shorten(splitSentences(text)[0] ?? text);
-
-export function SubjectOutline({ subjectName, core, headline, overviewBullets, topics, all, overviewId, fullBrief, pageLabel = "Pages", aspectLabel = "Across the app", questions, questionCount, filter, footer, emptyFilter }: {
+export function SubjectOutline({ subjectName, core, headline, overviewBullets, overviewSummary, topics, all, overviewId, targetId, fullBrief, briefControls, overviewEditor, refreshingLevels, pageLabel = "Pages", aspectLabel = "Across the app", questions, questionCount, filter, footer, emptyFilter }: {
   subjectName: string;
   core?: LearnCoreView;
   headline?: string;
@@ -45,6 +47,11 @@ export function SubjectOutline({ subjectName, core, headline, overviewBullets, t
   topics: OutlineTopic[];
   all: boolean;
   overviewId?: string;
+  targetId?: string;
+  overviewSummary?: string;
+  briefControls?: ReactNode;
+  overviewEditor?: ReactNode;
+  refreshingLevels?: boolean;
   fullBrief?: ReactNode;
   pageLabel?: string;
   aspectLabel?: string;
@@ -54,6 +61,7 @@ export function SubjectOutline({ subjectName, core, headline, overviewBullets, t
   footer?: ReactNode;
   emptyFilter?: string;
 }) {
+  const router = useRouter();
   const panel = useOptionalKnowledgeChatPanel();
   const [level, setLevel] = useState<Level>(all ? 1 : 2);
   const [overrides, setOverrides] = useState<Record<string, Level>>({});
@@ -64,6 +72,21 @@ export function SubjectOutline({ subjectName, core, headline, overviewBullets, t
     setLevel(next);
     setOverrides({});
   }
+
+  useEffect(() => {
+    if (!targetId) return;
+    const target = document.getElementById(`knowledge-section-${targetId}`);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "start" });
+  }, [targetId, topics[0]?.id]);
+
+  useEffect(() => {
+    if (!refreshingLevels) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") router.refresh();
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [refreshingLevels, router]);
 
   useEffect(() => choose(all ? 1 : 2), [all]);
   useEffect(() => {
@@ -81,8 +104,8 @@ export function SubjectOutline({ subjectName, core, headline, overviewBullets, t
   }, []);
 
   const canExpand = level !== 3 || Object.values(overrides).some(current => current !== 3);
-  const overviewText = core?.oneLine.text ?? headline;
-  const lines = core?.lines ?? overviewBullets.map(text => ({ text, status: null }));
+  const overviewText = headline || core?.oneLine.text;
+  const lines = overviewBullets.length ? overviewBullets.map(text => ({ text, status: null })) : core?.lines ?? [];
   const hasOverview = Boolean(overviewId && (overviewText || lines.length));
   const visibleTopics = hasOverview && !all && !emptyFilter
     ? topics.filter(topic => topic.id !== overviewId || topic.sections.length > 0) : topics;
@@ -108,6 +131,48 @@ export function SubjectOutline({ subjectName, core, headline, overviewBullets, t
     {questions}
   </section>);
 
+  function renderSections(topic: OutlineTopic, nested = false) {
+    if (!topic.sections.length) return null;
+    return <ol className={nested ? "pb-1" : "mx-3.5 pb-2.5"}>
+      {topic.sections.map((section, index) => {
+        const current = overrides[section.id] ?? level;
+        const title = section.headline ?? (section.href ? "Headline not generated yet" : section.text);
+        return <li className={`min-w-0 ${nested && index === 0 ? "" : "knowledge-section"}`} key={section.id}>
+          <div className="flex min-w-0 flex-wrap items-start gap-x-1">
+            <button type="button" aria-expanded={current === 3}
+              onClick={() => setOverrides(previous => ({ ...previous, [section.id]: current === 3 ? 1 : 3 }))}
+              className="knowledge-section-toggle min-w-0 flex-1">
+              {!nested && <span className="knowledge-section-number" aria-hidden="true">{index + 1}</span>}
+              <ChevronDown className={`relative top-0.5 size-3 shrink-0 ${current === 3 ? "" : "-rotate-90"}`} aria-hidden="true" />
+              <span className="min-w-0 break-words">{title}</span>
+            </button>
+            {section.status && <span className="mt-2"><StatusBadge status={section.status} /></span>}
+            {panel && <Button variant="ghost" size="icon" className="size-9 shrink-0 hover:bg-[var(--studio-soft)]" aria-label={`${ASK_AI} about ${section.headline ?? topic.name}`}
+              onClick={event => {
+                panel.setKnowledgeFocus({ topicId: topic.id, label: section.headline ?? topic.name, section: section.href ? section.id : section.id.includes("/step:") ? section.id.split("/")[1] : undefined, excerpt: section.text.slice(0, 500) });
+                panel.show(event.currentTarget);
+              }}><MessageSquare className="size-4" aria-hidden="true" /></Button>}
+          </div>
+          {current > 1 && <div className="knowledge-section-body space-y-2">
+            {current === 2 && Boolean(section.bullets?.length) && <ul className="list-disc space-y-0.5 pl-[18px]">
+              {section.bullets?.map((line, bulletIndex) => <li key={bulletIndex}>{line}</li>)}
+            </ul>}
+            {(current === 3 || current === 2 && section.href && !section.bullets?.length) && section.text !== title &&
+              <p className="whitespace-pre-wrap break-words">{section.text}</p>}
+            {current === 3 && <>
+              {section.evidence?.length ? <ul className="knowledge-evidence space-y-1.5">{section.evidence.map((evidence, evidenceIndex) =>
+                <EvidenceQuote key={evidence.id ?? evidenceIndex} evidence={evidence} statement={section.text} />)}</ul> : null}
+              {section.references?.length ? <ul className="space-y-0.5 text-xs text-muted-foreground">{section.references.map(({ path, line }, referenceIndex) =>
+                <li key={referenceIndex} className="knowledge-code-reference [overflow-wrap:anywhere]"><code>{path}:{line}</code></li>)}</ul> : null}
+              {section.href && <Link className={linkClass} href={section.href}>Open takeaway</Link>}
+            </>}
+            {section.editor}
+          </div>}
+        </li>;
+      })}
+    </ol>;
+  }
+
   return <div className="min-w-0">
     <div className="knowledge-toolbar">
       <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
@@ -125,6 +190,7 @@ export function SubjectOutline({ subjectName, core, headline, overviewBullets, t
     </div>
 
     <div className="knowledge-reading space-y-3">
+      {overviewId && briefControls && <div className="flex justify-end">{briefControls}</div>}
       {hasOverview && <section aria-label="Subject overview" className="knowledge-overview">
         <div className="flex flex-wrap items-baseline gap-2">
           <h2 className="min-w-0 break-words">{overviewText || subjectName}</h2>
@@ -138,8 +204,11 @@ export function SubjectOutline({ subjectName, core, headline, overviewBullets, t
             </span>
           </li>)}
         </ol>}
+        {level === 2 && !lines.length && overviewSummary && <p className="mt-2">{overviewSummary}</p>}
         {!all && level === 3 && fullBrief && <div className="knowledge-overview-detail">{fullBrief}</div>}
       </section>}
+
+      {overviewId && overviewEditor}
 
       {shownHighlight && panel && <Button variant={null} size={null} className="studio-action" onClick={event => {
         panel.setKnowledgeFocus({ topicId: shownHighlight.topic.id, label: shownHighlight.topic.name, excerpt: shownHighlight.text });
@@ -157,7 +226,7 @@ export function SubjectOutline({ subjectName, core, headline, overviewBullets, t
           if (isRoot && hasOverview && !topic.sections.length) {
             return <p className="knowledge-empty" key={topic.id}>No takeaways in {emptyFilter}</p>;
           }
-          if (!all && !hasOverview && !topic.sections.length && !topic.headline && !topic.bullets.length && !questions) {
+          if (!all && !hasOverview && !topic.children?.length && !topic.sections.length && !topic.headline && !topic.bullets.length && !questions && !briefControls) {
             return <div key={topic.id} className="space-y-3">
               <p className="knowledge-empty">{emptyFilter ? `No takeaways in ${emptyFilter}` : isRoot ? "No overview yet" : "No takeaways here yet"}</p>
               {level === 3 && fullBrief && <div className="knowledge-topic p-3.5">{fullBrief}</div>}
@@ -190,50 +259,29 @@ export function SubjectOutline({ subjectName, core, headline, overviewBullets, t
                       </Button>}
                     </div>
                   </div>
+                  {!overviewId && briefControls && <div className="flex justify-end">{briefControls}</div>}
                   {topic.headline && <p className="break-words text-[color:var(--studio-body)]">{topic.headline}</p>}
                   {showTopicBody && level > 1 && topic.bullets.length > 0 && <ul className="list-disc space-y-0.5 pl-[18px] text-[color:var(--studio-body)]">
                     {topic.bullets.map((bullet, index) => <li key={index}>{bullet}</li>)}
                   </ul>}
+                  {showTopicBody && level === 2 && !topic.bullets.length && topic.summary && <p className="break-words">{topic.summary}</p>}
                 </div>
 
+                {!all && !overviewId && overviewEditor && <div className="mx-3.5 mb-2">{overviewEditor}</div>}
                 {!all && !overviewId && questionCards && <div className="mx-3.5 mb-2">{questionCards}</div>}
                 {!all && !hasOverview && level === 3 && fullBrief && <div className="mx-3.5 border-t border-[var(--studio-soft)] py-2">{fullBrief}</div>}
-                {showTopicBody && topic.sections.length > 0 && <ol className="mx-3.5 pb-2.5">
-                  {topic.sections.map((section, index) => {
-                    const current = overrides[section.id] ?? level;
-                    const title = headlineOf(section.text);
-                    const sentences = splitSentences(section.text);
-                    const bullets = title === sentences[0] ? sentences.slice(1, 4) : sentences.slice(0, 3);
-                    return <li className="knowledge-section min-w-0" key={section.id}>
-                      <div className="flex min-w-0 flex-wrap items-start gap-x-1">
-                        <button type="button" aria-expanded={current === 3}
-                          onClick={() => setOverrides(previous => ({ ...previous, [section.id]: current === 3 ? 1 : 3 }))}
-                          className="knowledge-section-toggle min-w-0 flex-1">
-                          <span className="w-[18px] shrink-0 text-[length:var(--studio-text-compact)] font-normal tabular-nums text-[color:var(--studio-muted)]" aria-hidden="true">{index + 1}</span>
-                          <ChevronDown className={`relative top-0.5 size-3 shrink-0 ${current === 3 ? "" : "-rotate-90"}`} aria-hidden="true" />
-                          <span className="min-w-0 break-words">{title}</span>
-                        </button>
-                        {section.status && <span className="mt-2"><StatusBadge status={section.status} /></span>}
-                        {panel && <Button variant="ghost" size="icon" className="size-9 shrink-0 hover:bg-[var(--studio-soft)]" aria-label={`${ASK_AI} about ${title}`}
-                          onClick={event => {
-                            panel.setKnowledgeFocus({ topicId: topic.id, label: title, section: section.href ? section.id : section.id.includes("/step:") ? section.id.split("/")[1] : undefined, excerpt: section.text.slice(0, 500) });
-                            panel.show(event.currentTarget);
-                          }}><MessageSquare className="size-4" aria-hidden="true" /></Button>}
-                      </div>
-                      {current > 1 && <div className="knowledge-section-body space-y-2">
-                        {current === 2 && bullets.length > 0 && <ul className="list-disc space-y-0.5 pl-[18px]">{bullets.map((line, index) => <li key={index}>{line}</li>)}</ul>}
-                        {current === 3 && <>
-                          {section.text !== title && <p className="whitespace-pre-wrap break-words">{section.text.startsWith(title) ? section.text.slice(title.length).trim() : section.text}</p>}
-                          {section.evidence?.length ? <ul className="knowledge-evidence space-y-1.5">{section.evidence.map((evidence, index) => <EvidenceQuote key={evidence.id ?? index} evidence={evidence} />)}</ul> : null}
-                          {section.references?.length ? <ul className="space-y-0.5 text-xs text-muted-foreground">{section.references.map(({ path, line }, index) =>
-                            <li key={index} className="knowledge-code-reference [overflow-wrap:anywhere]"><code>{path}:{line}</code></li>)}</ul> : null}
-                          {section.href && <Link className={linkClass} href={section.href}>Open takeaway</Link>}
-                        </>}
-                      </div>}
-                    </li>;
-                  })}
-              </ol>}
-              {!all && !topic.sections.length && emptyFilter && <p className="mx-3.5 mb-3 knowledge-empty">No takeaways in {emptyFilter}</p>}
+                {showTopicBody && renderSections(topic)}
+                {showTopicBody && Boolean(topic.children?.length) && <ol className="mx-3.5 pb-2.5">
+                  {topic.children?.map((child, index) => <li key={child.id}
+                    id={`knowledge-section-${child.id}`} tabIndex={-1}
+                    className="knowledge-section knowledge-subtopic min-w-0" data-selected={child.id === targetId || undefined}>
+                    <h3 className="flex items-baseline gap-2.5 px-1.5 py-2 font-semibold">
+                      <span className="knowledge-section-number" aria-hidden="true">{index + 1}</span>{child.name}
+                    </h3>
+                    <div className="pl-1.5">{renderSections(child, true)}</div>
+                  </li>)}
+                </ol>}
+              {!all && !topic.sections.length && !topic.children?.some(child => child.sections.length) && emptyFilter && <p className="mx-3.5 mb-3 knowledge-empty">No takeaways in {emptyFilter}</p>}
           </article>
         </div>;
       })}

@@ -144,7 +144,7 @@ export function TopicTree({ locationId, tree, selected, editable }: {
         {tree.children.length ? allTopicsLink : null}
         {options.slice(1).map(({ node }) => {
           const Icon = node.kind === "page" ? FileText : CircleDashed;
-          return <Link key={node.id} className="knowledge-rail-item" href={subjectHref(tree.id, node.id)}
+          return <Link key={node.id} className="knowledge-rail-item" href={subjectHref(tree.id, node.id)} scroll={node.depth < 2}
             aria-current={selected === node.id ? "page" : undefined}>
             <Icon className="size-3.5 shrink-0" aria-hidden="true" />
             {node.name}
@@ -225,7 +225,7 @@ function TopicBranch({ node, selected, subjectId, editable, onEdit, onSelect }: 
   const Icon = node.kind === "page" ? FileText : CircleDashed;
   return <li>
     <div className="group/rail flex items-start gap-0.5">
-      <Link href={subjectHref(subjectId, node.id)} aria-current={selected === node.id ? "page" : undefined} onClick={onSelect}
+      <Link href={subjectHref(subjectId, node.id)} scroll={node.depth < 2} aria-current={selected === node.id ? "page" : undefined} onClick={onSelect}
         className="knowledge-rail-item min-w-0 flex-1">{node.parent_id ? <Icon className="size-3.5 shrink-0" aria-hidden="true" /> : null}
         <span className="min-w-0 [overflow-wrap:anywhere]">{node.parent_id ? node.name : "Overview"}</span>
       </Link>

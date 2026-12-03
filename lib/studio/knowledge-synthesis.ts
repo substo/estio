@@ -9,10 +9,15 @@ import { isKnowledgeId } from "./knowledge-policy";
 import type { SynthesisSnapshot } from "./knowledge-synthesis-policy";
 import { requireOwnStudioCommandLocation } from "./paid-workspace";
 import { authorizeEstioSchedule } from "./schedule-authority";
+import { readingLevelReviewSql } from "./knowledge-reading-levels";
+import type { ReadingLevels, ReadingLevelReview } from "./knowledge-reading-levels-policy";
 import { studioDb } from "./studio-db";
 
 export interface TopicLayers {
   headline: string;
+  outline?: ReadingLevels | null;
+  levelReview?: ReadingLevelReview | null;
+  version?: string;
   summary: string;
   brief: string;
   citedInsights: string[];
@@ -43,12 +48,17 @@ export async function getTopicLayers(locationId: string, topicId: string): Promi
   const access = await getStudioAccess(locationId);
   if (!access || !isKnowledgeId(topicId)) return null;
   return studioDb.one<TopicLayers>(Prisma.sql`
-    SELECT b.headline,b.summary,b.brief,b.cited_insight_ids AS "citedInsights",b.stale,
+    SELECT coalesce(b.headline,'') AS headline,coalesce(b.summary,'') AS summary,coalesce(b.brief,'') AS brief,
+      coalesce(b.cited_insight_ids,'{}') AS "citedInsights",coalesce(b.stale,false) AS stale,
+      b.version::text,l.levels AS outline,${readingLevelReviewSql} AS "levelReview",
       j.finished_at AS "generatedAt",nullif(b.model,':owner-pinned') AS model,
       coalesce(b.model=':owner-pinned',false) AS pinned,j.result->'coverage' AS coverage
-    FROM studio.studio_knowledge_briefs b
+    FROM studio.studio_knowledge_topics t
+    LEFT JOIN studio.studio_knowledge_briefs b ON b.location_id=t.location_id AND b.topic_id=t.id
+    LEFT JOIN studio.studio_knowledge_reading_levels l ON l.location_id=t.location_id AND l.target_kind='topic' AND l.target_id=t.id
+    LEFT JOIN studio.studio_jobs level_job ON level_job.location_id=l.location_id AND level_job.id=l.job_id
     LEFT JOIN studio.studio_jobs j ON j.location_id=b.location_id AND j.id=b.generated_by_job_id
-    WHERE b.location_id=${access.locationId} AND b.topic_id=${topicId}::uuid`);
+    WHERE t.location_id=${access.locationId} AND t.id=${topicId}::uuid AND (b.topic_id IS NOT NULL OR l.target_id IS NOT NULL)`);
 }
 
 export async function requestSynthesis(locationId: string, requestId: string, topicId: string): Promise<SynthesisRequestResult> {

@@ -2,6 +2,7 @@ import { verifyCronAuthorization } from "@/lib/cron/auth";
 import { hasStudioDatabaseConfig } from "@/lib/studio/config";
 import { studioDb } from "@/lib/studio/studio-db";
 import { dispatchDueStudioSchedules } from "@/lib/studio/schedule-dispatcher";
+import { dispatchReadingLevels } from "@/lib/studio/knowledge-reading-levels";
 import { dispatchKnowledgeSynthesis } from "@/lib/studio/knowledge-synthesis";
 import { dispatchKnowledgeDiscovery } from "@/lib/studio/knowledge-discovery";
 import { dispatchKnowledgeTriage } from "@/lib/studio/knowledge-triage";
@@ -14,7 +15,11 @@ export async function GET(request: Request) {
   if (!hasStudioDatabaseConfig()) return Response.json({ skipped: true, reason: "Studio is not configured." }, { headers: { "Cache-Control": "no-store" } });
   try {
     await studioDb.call("studio_prune_youtube_schedule_authorizations");
-    const result = await dispatchDueStudioSchedules({ db: studioDb, dispatchKnowledge: () => dispatchKnowledgeSynthesis(studioDb) });
+    const result = await dispatchDueStudioSchedules({ db: studioDb, dispatchKnowledge: async () => {
+      const reading = await dispatchReadingLevels(studioDb);
+      const synthesis = await dispatchKnowledgeSynthesis(studioDb);
+      return { queued: reading.queued + synthesis.queued, unconfirmed: reading.unconfirmed + synthesis.unconfirmed };
+    } });
     await studioDb.call("studio_claim_due_knowledge_watches", { p_limit: 25 });
     const discovery = await dispatchKnowledgeDiscovery(studioDb);
     // Triage is recommendation-only housekeeping. A failure there must not mark the whole sweep unconfirmed.
