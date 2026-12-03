@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, type FormEvent } from "react";
-import { FileText, Layers, ListTree, MoreHorizontal } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { CircleDashed, FileText, ListTree, MoreHorizontal } from "lucide-react";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -13,7 +13,6 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTr
 import type { KnowledgeTopicNode } from "@/lib/studio/knowledge-base";
 import type { SubjectCommand } from "@/lib/studio/knowledge-screen-commands";
 import { subjectHref, topicOptions } from "@/lib/studio/knowledge-screens-presenter";
-import { cn } from "@/lib/utils";
 import { useKnowledgeRequestIds } from "../../use-knowledge-request";
 import { submitSubjectCommand } from "../actions";
 
@@ -24,6 +23,17 @@ export function TopicTree({ locationId, tree, selected, editable }: {
 }) {
   const router = useRouter();
   const ids = useKnowledgeRequestIds();
+  const stripRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const strip = stripRef.current;
+    const active = strip?.querySelector('[aria-current="page"]');
+    if (!strip || !active) return;
+    const visible = strip.getBoundingClientRect();
+    const item = active.getBoundingClientRect();
+    if (item.left < visible.left || item.right > visible.right) {
+      strip.scrollLeft += item.left - visible.left - 4;
+    }
+  }, [selected]);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const sheetTitleRef = useRef<HTMLHeadingElement>(null);
   const focusedMenu = useRef<HTMLButtonElement | null>(null);
@@ -98,46 +108,63 @@ export function TopicTree({ locationId, tree, selected, editable }: {
       aspectGroups.set(group, [...(aspectGroups.get(group) ?? []), child]);
     }
   }
-  const treeView = <nav aria-label="Topics" className="space-y-3">
+  const allTopicsLink = <Link href={subjectHref(tree.id, "all")} aria-current={selected === "all" ? "page" : undefined}
+    onClick={() => setSheet(false)} className="knowledge-rail-item">All topics</Link>;
+  const treeView = <nav aria-label="Topics" className="space-y-3.5">
     <ul>
       <TopicBranch node={{ ...tree, children: [] }} {...branchProps} />
-      {tree.children.length ? <li><Link href={subjectHref(tree.id, "all")} aria-current={selected === "all" ? "page" : undefined}
-        onClick={() => setSheet(false)} className={cn("flex min-h-11 items-center rounded-md px-2 text-sm hover:bg-muted",
-          selected === "all" ? "bg-secondary font-medium text-secondary-foreground" : "text-muted-foreground")}>All topics</Link></li> : null}
+      {tree.children.length ? <li>{allTopicsLink}</li> : null}
     </ul>
     {pageGroups.size ? <section aria-label={tree.pageLabel ?? "Pages"} className="space-y-1">
-      <h3 className="px-2 text-sm font-medium">{tree.pageLabel ?? "Pages"}</h3>
+      <h3 className="knowledge-group-label px-[9px]">{tree.pageLabel ?? "Pages"}</h3>
       {[...pageGroups].sort(([left], [right]) => left.localeCompare(right)).map(([group, pages]) => <div key={group}>
-        <h4 className="px-2 text-xs font-medium text-muted-foreground">{group}</h4>
+        <h4 className="px-[9px] text-xs text-[color:var(--studio-muted)]">{group}</h4>
         <ul>{pages.map(node => <TopicBranch key={node.id} node={node} {...branchProps} />)}</ul>
       </div>)}
     </section> : null}
     {aspectGroups.size ? <section aria-label={tree.aspectLabel ?? "Across the app"}>
-      <h3 className="px-2 text-sm font-medium">{tree.aspectLabel ?? "Across the app"}</h3>
+      <h3 className="knowledge-group-label px-[9px]">{tree.aspectLabel ?? "Across the app"}</h3>
       {[...aspectGroups].sort(([left], [right]) => left.localeCompare(right)).map(([group, aspects]) => <div key={group}>
         {group && (aspectGroups.size > 1 || tree.aspectLabel && tree.aspectLabel !== "Across the app") &&
-          <h4 className="px-2 text-xs font-medium text-muted-foreground">{group}</h4>}
+          <h4 className="px-[9px] text-xs text-[color:var(--studio-muted)]">{group}</h4>}
         <ul>{aspects.map(node => <TopicBranch key={node.id} node={node} {...branchProps} />)}</ul>
       </div>)}
     </section> : null}
   </nav>;
 
-  return <div className="min-w-0">
-    <aside className="hidden max-h-[calc(100dvh-6rem)] overflow-y-auto rounded-xl border bg-card p-3 [@container_(min-width:38rem)]:block">
+  return <div className="knowledge-rail">
+    <aside className="knowledge-rail-desktop">
       <h2 tabIndex={-1} ref={titleRef} className="sr-only">Topics</h2>
       {treeView}
     </aside>
-    <Sheet open={sheet} onOpenChange={setSheet}>
-      <SheetTrigger asChild><Button className="min-h-11 [@container_(min-width:38rem)]:hidden" variant="outline"><ListTree className="size-4" aria-hidden="true" /> Topics</Button></SheetTrigger>
-      <SheetContent side="left" className="w-full max-w-[24rem] overflow-y-auto p-4">
-        <SheetHeader className="mb-3 text-left">
-          <SheetTitle ref={sheetTitleRef} tabIndex={-1}>Topics</SheetTitle>
-          <SheetDescription>Choose a topic to read its summary and takeaways.</SheetDescription>
-        </SheetHeader>
-        {treeView}
-        {status ? <p role="status" className="mt-2 text-sm text-muted-foreground">{status}</p> : null}
-      </SheetContent>
-    </Sheet>
+    <div className="knowledge-rail-mobile">
+      <div className="knowledge-rail-strip" ref={stripRef} role="navigation" aria-label="Topic shortcuts">
+        <Link className="knowledge-rail-item" href={subjectHref(tree.id, tree.id)}
+          aria-current={selected === tree.id ? "page" : undefined}>Overview</Link>
+        {tree.children.length ? allTopicsLink : null}
+        {options.slice(1).map(({ node }) => {
+          const Icon = node.kind === "page" ? FileText : CircleDashed;
+          return <Link key={node.id} className="knowledge-rail-item" href={subjectHref(tree.id, node.id)}
+            aria-current={selected === node.id ? "page" : undefined}>
+            <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+            {node.name}
+          </Link>;
+        })}
+      </div>
+      {(tree.children.length > 0 || editable) && <Sheet open={sheet} onOpenChange={setSheet}>
+        <SheetTrigger asChild><Button size={null} variant={null} className="studio-action studio-action-compact shrink-0">
+          <ListTree className="size-4" aria-hidden="true" /> Topics
+        </Button></SheetTrigger>
+        <SheetContent side="left" className="studio-visual w-full max-w-[24rem] overflow-y-auto p-4">
+          <SheetHeader className="mb-3 text-left">
+            <SheetTitle ref={sheetTitleRef} tabIndex={-1}>Topics</SheetTitle>
+            <SheetDescription>Choose a topic to read its summary and takeaways.</SheetDescription>
+          </SheetHeader>
+          {treeView}
+          {status ? <p role="status" className="mt-2 text-sm text-muted-foreground">{status}</p> : null}
+        </SheetContent>
+      </Sheet>}
+    </div>
     {status && !sheet ? <p role="status" className="mt-2 text-sm text-muted-foreground">{status}</p> : null}
     <Dialog open={Boolean(editor)} onOpenChange={open => { if (!open && !pending) setEditor(undefined); }}>
       <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-lg" onCloseAutoFocus={event => {
@@ -195,16 +222,15 @@ function TopicBranch({ node, selected, subjectId, editable, onEdit, onSelect }: 
   const trigger = useRef<HTMLButtonElement>(null);
   const openingEditor = useRef(false);
   const options: Operation[] = node.parent_id ? ["rename", "move", "merge"] : ["rename"];
-  const Icon = node.kind === "page" ? FileText : Layers;
+  const Icon = node.kind === "page" ? FileText : CircleDashed;
   return <li>
-    <div className="flex items-start gap-0.5">
+    <div className="group/rail flex items-start gap-0.5">
       <Link href={subjectHref(subjectId, node.id)} aria-current={selected === node.id ? "page" : undefined} onClick={onSelect}
-        className={cn("flex min-h-11 min-w-0 flex-1 items-center gap-2 break-words rounded-md px-2 py-1 text-sm leading-snug hover:bg-muted",
-          node.id === selected ? "bg-secondary font-medium text-secondary-foreground" : "text-muted-foreground")}>{node.parent_id ? <Icon className="size-4 shrink-0" aria-hidden="true" /> : null}
+        className="knowledge-rail-item min-w-0 flex-1">{node.parent_id ? <Icon className="size-3.5 shrink-0" aria-hidden="true" /> : null}
         <span className="min-w-0 [overflow-wrap:anywhere]">{node.parent_id ? node.name : "Overview"}</span>
       </Link>
       {editable ? <DropdownMenu modal={false}>
-        <DropdownMenuTrigger asChild><Button ref={trigger} variant="ghost" size="icon" className="size-11 shrink-0" aria-label={`Actions for ${node.name}`}><MoreHorizontal className="size-4" aria-hidden="true" /></Button></DropdownMenuTrigger>
+        <DropdownMenuTrigger asChild><Button ref={trigger} variant="ghost" size="icon" className="size-[34px] shrink-0 hover:bg-[var(--studio-soft)] [@media(hover:hover)]:opacity-0 group-hover/rail:opacity-100 group-focus-within/rail:opacity-100" aria-label={`Actions for ${node.name}`}><MoreHorizontal className="size-4" aria-hidden="true" /></Button></DropdownMenuTrigger>
         <DropdownMenuContent align="end" onCloseAutoFocus={event => {
           if (openingEditor.current) event.preventDefault();
           openingEditor.current = false;

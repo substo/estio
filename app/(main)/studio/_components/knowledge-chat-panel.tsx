@@ -27,9 +27,9 @@ export function useKnowledgeChatPanel() {
   return panel;
 }
 
-export function KnowledgeChatPanel({ contextKey, description, initialFocus, initiallyOpen = false, openOnDesktop = false, toolbar, children, chat }: {
+export function KnowledgeChatPanel({ contextKey, description, initialFocus, initiallyOpen = false, openOnDesktop = false, toolbar, subjectActions, children, chat }: {
   contextKey: string; description: string; initialFocus?: KnowledgePanelFocus; initiallyOpen?: boolean; openOnDesktop?: boolean;
-  toolbar?: ReactNode; children: ReactNode; chat: ReactNode;
+  toolbar?: ReactNode; subjectActions?: ReactNode; children: ReactNode; chat: ReactNode;
 }) {
   const id = useId();
   const focusKey = initialFocus?.topicId ?? null;
@@ -128,27 +128,37 @@ export function KnowledgeChatPanel({ contextKey, description, initialFocus, init
     close();
   }
 
+  const subjectAppearance = subjectActions != null;
+  const trigger = <Button ref={opener} type="button" hidden={subjectAppearance && open} variant={subjectAppearance ? null : "outline"}
+    size={subjectAppearance ? null : "default"}
+    className={subjectAppearance
+      ? "studio-action"
+      : `fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-40 min-h-11 gap-2 rounded-full bg-background shadow-md lg:static lg:rounded-md lg:shadow-none ${open ? "hidden" : ""}`}
+    aria-expanded={open} aria-haspopup={desktop ? undefined : "dialog"} aria-controls={desktop ? id : undefined}
+    onClick={() => panel.show()}>
+    <MessageSquare className="size-4" aria-hidden="true" />{ASK_AI}
+  </Button>;
   const focusChip = knowledgeFocus ? <div className="flex items-center justify-between gap-1 border-b px-3 py-1 text-xs">
-    <span className="min-w-0 truncate" title={knowledgeFocus.excerpt ?? knowledgeFocus.label}>Talking about: {knowledgeFocus.label}</span>
+    <span className={subjectAppearance ? "studio-chip block min-w-0 truncate" : "min-w-0 truncate"}
+      title={knowledgeFocus.excerpt ?? knowledgeFocus.label}>Talking about: {knowledgeFocus.label}</span>
     <Button type="button" size="icon" variant="ghost" className="size-9 shrink-0" aria-label="Clear selected context"
       onClick={() => { setKnowledgeFocus(null); visibleComposer(host)?.focus(); }}><X className="size-4" aria-hidden="true" /></Button>
   </div> : null;
 
   return <PanelContext.Provider value={panel}>
     <div className="relative min-w-0">
-      <div className="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-2">
+      {subjectAppearance ? <header className="knowledge-subject-header">
         {toolbar}
-        <Button ref={opener} type="button" variant="outline"
-          className={`fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-40 min-h-11 gap-2 rounded-full bg-background shadow-md lg:static lg:rounded-md lg:shadow-none ${open ? "hidden" : ""}`}
-          aria-expanded={open} aria-haspopup={desktop ? undefined : "dialog"} aria-controls={desktop ? id : undefined}
-          onClick={() => panel.show()}>
-          <MessageSquare className="size-4" aria-hidden="true" />{ASK_AI}
-        </Button>
-      </div>
-      <div className={`grid min-w-0 gap-4 ${open ? "lg:grid-cols-[minmax(0,1fr)_minmax(20rem,24rem)] lg:items-start" : ""}`}>
+        <div className="flex flex-wrap items-center gap-2">{trigger}{subjectActions}</div>
+      </header> : <div className="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-2">{toolbar}{trigger}</div>}
+      <div className={`grid min-w-0 ${!subjectAppearance ? "gap-4" : ""} ${open
+        ? subjectAppearance ? "lg:grid-cols-[minmax(0,1fr)_minmax(19rem,21.25rem)] lg:items-start"
+          : "lg:grid-cols-[minmax(0,1fr)_minmax(20rem,24rem)] lg:items-start" : ""}`}>
         <div className="min-w-0">{children}</div>
         <aside data-ask-ai id={id} aria-label={ASK_AI} tabIndex={-1} hidden={!desktop || !open} onKeyDown={onEscape}
-          className="sticky top-4 h-[calc(100dvh-9rem)] min-w-0 flex-col overflow-hidden rounded-xl border bg-card text-sm shadow-sm [&:not([hidden])]:flex">
+          className={`sticky min-w-0 flex-col overflow-hidden text-sm [&:not([hidden])]:flex ${subjectAppearance
+            ? "knowledge-chat-surface top-0 h-[calc(100dvh-4rem)] border-l"
+            : "top-4 h-[calc(100dvh-9rem)] rounded-xl border bg-card shadow-sm"}`}>
           <header className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2">
             <div className="min-w-0"><h2 className="font-semibold">{ASK_AI}</h2><p className="truncate text-xs text-muted-foreground" title={description}>{description}</p></div>
             <Button type="button" variant="ghost" size="icon" className="size-11 shrink-0" onClick={close} aria-label={`Close ${ASK_AI}`}><PanelRightClose className="size-4" aria-hidden="true" /></Button>
@@ -159,7 +169,7 @@ export function KnowledgeChatPanel({ contextKey, description, initialFocus, init
       </div>
     </div>
     <Sheet open={!desktop && open} onOpenChange={next => { if (!next) close(); }}>
-      <SheetContent data-ask-ai side="bottom" className="flex h-[min(85dvh,48rem)] flex-col gap-0 rounded-t-2xl p-0 pb-[env(safe-area-inset-bottom)] text-sm motion-reduce:animate-none [&>button:last-child]:right-2 [&>button:last-child]:top-2 [&>button:last-child]:grid [&>button:last-child]:size-11 [&>button:last-child]:place-items-center"
+      <SheetContent data-ask-ai side="bottom" className={`${subjectAppearance ? "studio-visual knowledge-chat-surface knowledge-chat-sheet" : ""} flex h-[min(85dvh,48rem)] flex-col gap-0 rounded-t-2xl p-0 pb-[env(safe-area-inset-bottom)] text-sm motion-reduce:animate-none [&>button:last-child]:right-2 [&>button:last-child]:top-2 [&>button:last-child]:grid [&>button:last-child]:size-11 [&>button:last-child]:place-items-center`}
         onOpenAutoFocus={event => {
           const field = visibleComposer(host);
           event.preventDefault();

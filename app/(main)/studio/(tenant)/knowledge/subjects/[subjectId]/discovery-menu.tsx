@@ -30,7 +30,7 @@ export function DiscoveryMenu({ locationId, subjectId, enabled }: { locationId: 
   }
   return <div>
     <DropdownMenu>
-      <DropdownMenuTrigger asChild><Button type="button" variant="outline" size="icon" className="min-h-11 min-w-11" aria-label="Subject options"><Ellipsis /></Button></DropdownMenuTrigger>
+      <DropdownMenuTrigger asChild><Button type="button" variant={null} size={null} className="studio-action px-2.5" aria-label="Subject options"><Ellipsis className="size-4" /></Button></DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuCheckboxItem checked={enabled} disabled={pending} onCheckedChange={next => void toggle(next)}>Weekly source discovery</DropdownMenuCheckboxItem>
       </DropdownMenuContent>

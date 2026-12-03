@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -72,8 +71,8 @@ export function LearnProjectControl({ locationId, subjectId, project, checkoutSt
   </div>;
 
   return <Dialog open={open} onOpenChange={next => { setOpen(next); setError(""); }}>
-    <DialogTrigger asChild><Button ref={trigger} variant="outline" className="min-h-11">Learn this project</Button></DialogTrigger>
-    <DialogContent className="max-h-[90dvh] overflow-y-auto" onCloseAutoFocus={event => {
+    <DialogTrigger asChild><Button ref={trigger} variant={null} size={null} className="studio-action studio-action-primary">Learn this project</Button></DialogTrigger>
+    <DialogContent className="studio-visual-dialog max-h-[90dvh] overflow-y-auto" onCloseAutoFocus={event => {
       if (!focusChat.current || !panel) return;
       event.preventDefault();
       focusChat.current = false;
@@ -123,8 +122,8 @@ export function LearnProjectControl({ locationId, subjectId, project, checkoutSt
 }
 
 export function LearnUpdatesButton({ subjectId, updates }: { subjectId: string; updates: number }) {
-  return <Button asChild variant="outline" className="min-h-11 gap-2"><Link href={updatesHref(subjectId)}>
-    Updates{updates > 0 && <Badge variant="secondary">{updates}</Badge>}
+  return <Button asChild variant={null} size={null} className="studio-action"><Link href={updatesHref(subjectId)}>
+    Updates{updates > 0 && <span className="studio-count">{updates}</span>}
   </Link></Button>;
 }
 
@@ -159,21 +158,21 @@ export function QuestionCard({ question, locationId, subjectId }: { question: Le
     <Link href="/studio/brand-profile" className="text-primary underline">Open business profile</Link>
   </div>;
   if (question.status !== "open") return null;
-  return <article className="space-y-2 rounded-lg border p-3 text-sm">
-    <div className="flex flex-wrap gap-2"><Badge variant="outline">Unconfirmed</Badge></div>
-    <h3 className="font-medium">{question.body.text}</h3>
-    <p className="text-muted-foreground">{question.body.why}</p>
-    {question.body.guess && <p><span className="font-medium">Best guess</span> {question.body.guess}</p>}
+  return <article className="studio-question space-y-1">
+    <div className="knowledge-group-label font-semibold text-[color:var(--studio-unconfirmed)]">Unconfirmed</div>
+    <h3 className="font-semibold">{question.body.text}</h3>
+    <p className="text-[0.84375rem] text-[color:var(--studio-body)]">{question.body.why}</p>
+    {question.body.guess && <p className="studio-question-guess"><span className="text-xs font-semibold text-[color:var(--studio-unconfirmed)]">Best guess</span> {question.body.guess}</p>}
     {editing && <form className="space-y-2" onSubmit={event => { event.preventDefault(); send("edit"); }}>
       <Label htmlFor={`learn-answer-${question.id}`}>Your answer</Label>
       <Textarea id={`learn-answer-${question.id}`} value={answer} maxLength={1200} required autoFocus
         onChange={event => setAnswer(event.target.value)} />
-      <Button size="sm" type="submit" disabled={pending || !answer.trim()}>Save answer</Button>
+      <Button size={null} variant={null} className="studio-action studio-action-primary studio-action-compact" type="submit" disabled={pending || !answer.trim()}>Save answer</Button>
     </form>}
-    <div className="flex flex-wrap gap-1">
-      {question.body.guess && !editing && <Button size="sm" variant="outline" disabled={pending} onClick={() => send("accept")}>Accept</Button>}
-      {!editing && <Button size="sm" variant="outline" disabled={pending} onClick={() => setEditing(true)}>{question.body.guess ? "Edit" : "Answer"}</Button>}
-      <Button size="sm" variant="ghost" disabled={pending} onClick={() => send("skip")}>Skip</Button>
+    <div className="flex flex-wrap gap-1.5 pt-1">
+      {question.body.guess && !editing && <Button size={null} variant={null} className="studio-action studio-action-primary studio-action-compact" disabled={pending} onClick={() => send("accept")}>Accept</Button>}
+      {!editing && <Button size={null} variant={null} className="studio-action studio-action-compact" disabled={pending} onClick={() => setEditing(true)}>{question.body.guess ? "Edit" : "Answer"}</Button>}
+      <Button size={null} variant={null} className="studio-action studio-action-compact" disabled={pending} onClick={() => send("skip")}>Skip</Button>
     </div>
     {error && <p role="alert" className="text-destructive">{error}</p>}
   </article>;

@@ -8,9 +8,6 @@ import { auth } from "@clerk/nextjs/server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 import { getStudioAccess } from "@/lib/studio/access";
 import { getSubject } from "@/lib/studio/knowledge-base";
 import { isKnowledgeLens, normalizeKnowledgeCategory } from "@/lib/studio/knowledge-base-policy";
@@ -24,7 +21,7 @@ import { RefreshKnowledgeIntake } from "../../extractions/source-subject-intake"
 import { listKnowledgeUpdateCards, listSubjectTakeaways } from "@/lib/studio/knowledge-screens-data";
 import { lensLabels, presentKnowledgeStatement, subjectHref, topicOptions } from "@/lib/studio/knowledge-screens-presenter";
 import { studioRouteParams } from "@/lib/studio/route-context";
-import { KnowledgePagination, linkClass, screenClass } from "../../screen-ui";
+import { KnowledgePagination } from "../../screen-ui";
 import { getKnowledgePublicDraft } from "@/lib/studio/knowledge-public-draft";
 import { PublicPageDraft } from "./public-page-draft";
 import { KnowledgeBriefPanel } from "./brief";
@@ -99,7 +96,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     const takeaways = takeawaysByTopic.get(node.id) ?? [];
     const summary = card?.summary.text ?? (node.id === activeTopic && activeTopic !== subjectId ? brief?.summary : undefined);
     return {
-      id: node.id, name: path.join(" › ") || "Overview", route: node.route, href: subjectHref(subjectId, node.id),
+      id: node.id, name: path.join(" › ") || "Overview", route: node.route, kind: node.kind, href: subjectHref(subjectId, node.id),
       headline: card?.headline.text ?? (node.id === activeTopic && activeTopic !== subjectId ? brief?.headline : undefined)
         ?? (allTopics && takeaways[0] ? splitSentences(takeaways[0].statement)[0] : undefined),
       bullets: summary ? splitSentences(summary).slice(0, 5) : [],
@@ -123,60 +120,48 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     };
   });
   const overviewBullets = !learnProject?.core && overview?.summary ? splitSentences(overview.summary).slice(0, 5) : [];
-  const back = <Link href="/studio/knowledge" className={`${linkClass} inline-flex min-h-10 items-center gap-1.5 text-sm`}>
-    <ArrowLeft className="size-4" aria-hidden="true" /> Subjects
-  </Link>;
-  const content = <div className="[container-type:inline-size] min-w-0 space-y-5">
-    <header className="flex flex-wrap items-start justify-between gap-3">
-      <div className="min-w-0 space-y-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="break-words text-2xl font-semibold tracking-tight md:text-3xl">{subject.name}</h1>
-          {subject.subject.is_our_business ? <Badge variant="secondary">Our business</Badge> : null}
-        </div>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <LearnUpdatesButton subjectId={subjectId} updates={subject.pendingUpdates} />
-        {canChat && learnRoute && <LearnProjectControl locationId={locationId} subjectId={subjectId} project={learnProject}
-          checkoutState={checkoutState ?? undefined} route={learnRoute} initiallyOpen={query.learn === "1"} />}
-        {canChat && <PublicPageDraft locationId={locationId} subjectId={subjectId} initial={publicDraft} />}
-        {canChat && <DiscoveryMenu locationId={locationId} subjectId={subject.id} enabled={subject.discoveryEnabled} />}
-      </div>
-    </header>
-    <div className="grid min-w-0 gap-4 [@container_(min-width:38rem)]:grid-cols-[minmax(11rem,15rem)_minmax(0,1fr)] [@container_(min-width:38rem)]:items-start">
-      <div className="min-w-0 [@container_(min-width:38rem)]:sticky [@container_(min-width:38rem)]:top-4">
-        <TopicTree locationId={locationId} tree={{ ...subject.tree, ...learnProject?.structure }} selected={topicParam} editable={editable} />
-      </div>
+  const heading = <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+    <Link href="/studio/knowledge" className="inline-flex items-center gap-1 text-[length:var(--studio-text-compact)] text-[color:var(--studio-muted)] hover:underline">
+      <ArrowLeft className="size-3.5" aria-hidden="true" /> Subjects
+    </Link>
+    <h1 className="min-w-0">{subject.name}</h1>
+    {subject.subject.is_our_business && <span className="studio-chip">Our business</span>}
+  </div>;
+  const actions = <>
+    <LearnUpdatesButton subjectId={subjectId} updates={subject.pendingUpdates} />
+    {canChat && learnRoute && <LearnProjectControl locationId={locationId} subjectId={subjectId} project={learnProject}
+      checkoutState={checkoutState ?? undefined} route={learnRoute} initiallyOpen={query.learn === "1"} />}
+    {canChat && <PublicPageDraft locationId={locationId} subjectId={subjectId} initial={publicDraft} />}
+    {canChat && <DiscoveryMenu locationId={locationId} subjectId={subject.id} enabled={subject.discoveryEnabled} />}
+  </>;
+  const fullBrief = !allTopics && (brief || editable) ? <KnowledgeBriefPanel embedded brief={brief}
+    controls={editable ? <div className="flex flex-wrap gap-2" key={activeTopic}>
+      {!brief?.pinned && <SubjectControl locationId={locationId} topicId={activeTopic} />}
+      {access.role === "ADMIN" && <BriefEditor locationId={locationId} topicId={activeTopic} brief={brief} />}
+    </div> : null} /> : null;
+  const content = <div className="knowledge-subject-grid">
+    <div className="knowledge-subject-body">
+      <TopicTree locationId={locationId} tree={{ ...subject.tree, ...learnProject?.structure }} selected={topicParam} editable={editable} />
       <SubjectOutline subjectName={subject.name} core={learnProject?.core} headline={overview?.headline} overviewBullets={overviewBullets}
-        topics={outlines} all={allTopics} showOverview={activeTopic === subjectId} emptyFilter={selectedCategory?.label ?? category}
+        topics={outlines} all={allTopics} overviewId={activeTopic === subjectId ? subjectId : undefined}
+        fullBrief={fullBrief} pageLabel={learnProject?.structure?.pageLabel ?? subject.tree.pageLabel}
+        aspectLabel={learnProject?.structure?.aspectLabel ?? subject.tree.aspectLabel} emptyFilter={selectedCategory?.label ?? category}
         questions={topicQuestions.length > 0 ? <div className="space-y-2">
           {topicQuestions.map(question => <QuestionCard key={question.id} question={question} locationId={locationId} subjectId={subjectId} />)}
         </div> : null}
         questionCount={topicQuestions.length}
-        filter={result.categories.length || category ? <nav className="flex flex-wrap gap-2" aria-label="Takeaway categories">
-          {result.categories.map(item => <Button asChild className="min-h-11 gap-1.5 whitespace-normal text-left" key={item.key}
-            variant={category === item.key ? "secondary" : "outline"}>
-            <Link href={subjectHref(subject.id, topicParam, undefined, 0, category === item.key ? undefined : item.key)}
-              aria-current={category === item.key ? "true" : undefined}
-              aria-label={category === item.key ? `Clear ${item.label} filter, ${item.count} takeaways` : undefined}>
-              {item.label} <span className="text-muted-foreground">{item.count}</span>{category === item.key ? <span aria-hidden="true">×</span> : null}
-            </Link>
-          </Button>)}
-          {category && !selectedCategory ? <Button asChild className="min-h-11" variant="outline">
-            <Link href={subjectHref(subject.id, topicParam)}>Clear filter</Link>
-          </Button> : null}
+        filter={result.categories.length || category ? <nav className="flex flex-wrap gap-1.5" aria-label="Takeaway categories">
+          {result.categories.map(item => <Link className="studio-chip" key={item.key}
+            href={subjectHref(subject.id, topicParam, undefined, 0, category === item.key ? undefined : item.key)}
+            aria-current={category === item.key ? "true" : undefined}
+            aria-label={category === item.key ? `Clear ${item.label} filter, ${item.count} takeaways` : undefined}>
+            {item.label} <span>{item.count}</span>{category === item.key ? <span aria-hidden="true">×</span> : null}
+          </Link>)}
+          {category && !selectedCategory && <Link className="studio-chip" href={subjectHref(subject.id, topicParam)}>Clear filter</Link>}
         </nav> : null}
         footer={<KnowledgePagination page={page} hasNext={result.hasNext} href={next => subjectHref(subject.id, topicParam, undefined, next, category)} />} />
-      {!allTopics && <div className="[@container_(min-width:38rem)]:col-start-2">
-        <details className="group rounded-xl border bg-card px-4">
-          <summary className="cursor-pointer py-3 text-sm font-medium">Saved brief</summary>
-          <KnowledgeBriefPanel brief={brief} controls={editable ? <div className="flex flex-wrap gap-2" key={activeTopic}>
-            {!brief?.pinned ? <SubjectControl locationId={locationId} topicId={activeTopic} /> : null}
-            {access.role === "ADMIN" ? <BriefEditor locationId={locationId} topicId={activeTopic} brief={brief} /> : null}
-          </div> : null} />
-        </details>
-      </div>}
     </div>
-    <div className="grid gap-3 sm:grid-cols-2">
+    <div className="grid gap-3 border-t border-[var(--studio-line)] p-4 sm:grid-cols-2 md:p-6">
       <SourcesSummary locationId={locationId} subjectId={subject.id} />
       <KnowledgeIntakeSources items={records} bySubject />
       <RefreshKnowledgeIntake active={records.some(item => item.status === "queued" || item.status === "running")} />
@@ -184,14 +169,14 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
       {editable && access.role === "ADMIN" ? <SubjectControl locationId={locationId} topicId={subject.id} business={subject.subject.is_our_business} /> : null}
     </div>
   </div>;
-  return <main className={cn(screenClass, "max-w-7xl pb-24 md:pb-24 lg:pb-7")}>
+  return <main className="studio-visual knowledge-subject">
     {conversation && scope && discovery ? <KnowledgeChatPanel key={`${scope}:${subjectId}`} contextKey={`${scope}:subject:${subjectId}`}
-      description={subject.name} initialFocus={!allTopics ? { topicId: activeTopic, label: topic.path.join(" › ") || "Overview" } : undefined} initiallyOpen={query.chat === "setup"} toolbar={back}
+      description={subject.name} initialFocus={!allTopics ? { topicId: activeTopic, label: topic.path.join(" › ") || "Overview" } : undefined} initiallyOpen={query.chat === "setup"} toolbar={heading} subjectActions={actions}
       chat={<SubjectKnowledgeChat locationId={locationId} subjectId={subjectId} name={subject.name} appliedTurnId={subject.setupTurnId}
         turns={conversation.turns} scope={scope} discovery={discovery} updates={updates?.items ?? []} hasMoreUpdates={updates?.hasNext ?? false}
         topics={topicOptions(subject.tree).map(({ node, path }) => ({ id: node.id, label: path.join(" › ") || subject.name, path }))}
         checkoutState={checkoutState ?? undefined} route={analysisRoute} learnProject={learnProject} sourceLabels={WATCH_SOURCE_LABELS} preferenceScopes={preferenceScopes} brief={activeTopic === subjectId ? brief : rootBrief} canDecide={access.role === "ADMIN"} />}>
       {content}
-    </KnowledgeChatPanel> : <>{back}{content}</>}
+    </KnowledgeChatPanel> : <><header className="knowledge-subject-header">{heading}<div className="flex flex-wrap items-center gap-2">{actions}</div></header>{content}</>}
   </main>;
 }

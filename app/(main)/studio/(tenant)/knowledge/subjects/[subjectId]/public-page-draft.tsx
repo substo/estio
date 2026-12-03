@@ -39,9 +39,9 @@ export function PublicPageDraft({ locationId, subjectId, initial }: {
 
   return <Dialog>
     <DialogTrigger asChild>
-      <Button type="button" variant="outline" className="min-h-11"><FileText aria-hidden className="size-4" />{draft ? "Public page draft" : "Draft public page"}</Button>
+      <Button type="button" variant={null} size={null} className="studio-action"><FileText aria-hidden className="size-4" />{draft ? "Public page draft" : "Draft public page"}</Button>
     </DialogTrigger>
-    <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
+    <DialogContent className="studio-visual-dialog max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
       <DialogHeader>
         <DialogTitle>Public page draft</DialogTitle>
         <DialogDescription>A private, editable draft based on approved takeaways.</DialogDescription>
