@@ -86,13 +86,18 @@ export function learnExchanges(turns: ConversationTurn[]): Exchange[] {
       grouped.set(turn.conversation, exchange);
       result.push(exchange);
     } else if (active && turn.role === "tool") active.tools.push(turn.text);
-    else if (active && !/^\[(?:Sub-agent|Agent-launched)/i.test(turn.text)) active.final.push(cleanLearnText(turn.text));
+    // Only the last answer of an exchange is kept: it states the outcome and keeps model input small.
+    else if (active && !/^\[(?:Sub-agent|Agent-launched)/i.test(turn.text)) active.final = [cleanLearnText(turn.text).slice(0, 1600)];
   }
   return result.filter(exchange => exchange.final.length).sort((a, b) => a.date.localeCompare(b.date));
 }
 
-const generic = new Set(["studio", "admin", "settings", "library", "research", "product", "content", "feature", "review", "system", "overview"]);
+// Product and brand names appear in nearly every conversation, so they cannot identify an area.
+const generic = new Set(["estio", "substo", "studio", "admin", "settings", "library", "research", "product", "content", "feature", "review", "system", "overview"]);
 const words = (value: string) => [...new Set(value.toLowerCase().split(/[^a-z0-9]+/).filter(word => word.length > 3 && !generic.has(word)))];
+/** Words from an area's own page routes, such as "library" for /studio/library/[recordId]. */
+const routeWords = (area: LearnArea) => [...new Set(area.pages.flatMap(route => route.split("/").filter(part => /^[a-z][a-z0-9-]{3,24}$/.test(part)))
+  .filter(word => !["studio", "admin", "settings", "estio", "substo", "overview"].includes(word)))].slice(0, 12);
 export function learnAreaPaths(area: LearnArea, surface: LearnSurface) {
   const matched = surface.pages.filter(page => area.pages.includes(page.route));
   const directories = matched.map(page => page.path.slice(0, page.path.lastIndexOf("/") + 1));
@@ -103,11 +108,12 @@ export async function learnConversationIndex(root: string, areas: LearnArea[], s
   signal?: AbortSignal; since?: string; positions?: z.infer<typeof conversationPositions>;
 } = {}) {
   const positions = { ...options.positions };
-  const perArea = areas.map(area => ({ area, paths: learnAreaPaths(area, surface), words: words(area.name), exchanges: [] as Array<Omit<Exchange, "tools">>, count: 0 }));
+  const perArea = areas.map(area => ({ area, paths: learnAreaPaths(area, surface), words: words(area.name), routes: routeWords(area),
+    exchanges: [] as Array<Omit<Exchange, "tools">>, count: 0 }));
   let more = false;
   let read = 0;
   let collected = 0;
-  const byteBudget = Math.min(20_000, Math.floor(295_000 / Math.max(1, areas.length)));
+  const candidateBudget = 42_000;
   for (let i = 0; i < 54; i++) {
     const batch = await collectKnowledgeConversations({ repoPath: root, agents: [...CONVERSATION_AGENTS],
       since: options.since ?? new Date(0).toISOString(), positions }, { signal: options.signal });
@@ -121,19 +127,23 @@ export async function learnConversationIndex(root: string, areas: LearnArea[], s
         const nameMatch = haystack.includes(name);
         const touched = exchange.tools.some(tool => toolSummaryTouchesPaths(tool, group.paths));
         const keywords = group.words.filter(word => new RegExp(`\\b${word}\\b`).test(haystack)).length;
-        const score = (nameMatch ? 8 : 0) + (touched ? 5 : 0) + keywords;
+        // Work on files named after the area's routes belongs to it even when the page file itself was not edited.
+        const named = group.routes.some(word => exchange.tools.some(tool => new RegExp(`(?:^|[/\\s,;_-])${word}(?:[/._-]|\\b)`, "i").test(tool)));
+        const score = (nameMatch ? 8 : 0) + (touched ? 5 : 0) + (named ? 3 : 0) + keywords;
         return score > 0 ? [{ group, score }] : [];
       }).sort((a, b) => b.score - a.score).slice(0, 2);
       const { tools: _tools, ...evidence } = exchange;
       for (const { group } of ranked) {
         group.count++;
-        if (Buffer.byteLength(JSON.stringify(evidence)) <= byteBudget) group.exchanges.push(evidence);
+        if (Buffer.byteLength(JSON.stringify(evidence)) <= candidateBudget) group.exchanges.push(evidence);
       }
     }
     more = batch.more;
     Object.assign(positions, batch.positions);
     if (!more || !Object.keys(batch.positions).length || Object.keys(positions).length > 950) break;
   }
+  // Share the stage's result limit between areas that actually have conversation evidence.
+  const byteBudget = Math.max(10_000, Math.min(candidateBudget, Math.floor(295_000 / Math.max(1, perArea.filter(group => group.count).length))));
   return { read, collected, more, positions, areas: perArea.map(({ area, exchanges, count }) => {
     let bytes = 0;
     const kept = exchanges.reverse().filter(exchange => {

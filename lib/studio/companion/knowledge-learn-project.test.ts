@@ -24,6 +24,7 @@ test("task orders, pastes and agent message wrappers do not become evidence", ()
     turn("user", "Keep only relevant decisions.\n> pasted agent answer"),
     turn("tool", "Touched files: app/studio/knowledge/page.tsx"),
     turn("assistant", "[Sub-agent result] Irrelevant."),
+    turn("assistant", "Working on it."),
     turn("assistant", "The review requirement is now documented."),
   ]);
   assert.equal(result.length, 1);
