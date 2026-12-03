@@ -92,9 +92,13 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     <div className="grid min-w-0 gap-4 [@container_(min-width:52rem)]:grid-cols-[minmax(0,1fr)_16rem] [@container_(min-width:52rem)]:items-start">
       <div className="space-y-3 [@container_(min-width:52rem)]:col-start-2 [@container_(min-width:52rem)]:row-start-1">
         <TopicTree locationId={locationId} tree={subject.tree} selected={activeTopic} lens={lens} editable={editable} />
+        <SourcesSummary locationId={locationId} subjectId={subject.id} />
       </div>
       <div className="min-w-0 space-y-4 [@container_(min-width:52rem)]:col-start-1 [@container_(min-width:52rem)]:row-start-1">
-        <h2 className="text-lg font-semibold">Takeaways</h2>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-lg font-semibold">Takeaways</h2>
+          <a href="#knowledge-summary" className={`${linkClass} text-sm`}>Read summary</a>
+        </div>
         {lenses.length ? <nav className="flex flex-wrap gap-2" aria-label="Lenses">
           <Button asChild className="min-h-11" variant={lens ? "outline" : "secondary"}>
             <Link href={subjectHref(subject.id, activeTopic)} aria-current={lens ? undefined : "page"}>All lenses</Link>
@@ -112,11 +116,10 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
       </div>
     </div>
     <div className="grid gap-3 sm:grid-cols-2">
-        <KnowledgeIntakeSources items={records} bySubject />
-        <RefreshKnowledgeIntake active={records.some(item => item.status === "queued" || item.status === "running")} />
-        <SourcesSummary locationId={locationId} subjectId={subject.id} />
-        {preferenceScopes ? <ReviewPreferences locationId={locationId} scopes={preferenceScopes} /> : null}
-        {editable && access.role === "ADMIN" ? <SubjectControl locationId={locationId} topicId={subject.id} business={subject.subject.is_our_business} /> : null}
+      <KnowledgeIntakeSources items={records} bySubject />
+      <RefreshKnowledgeIntake active={records.some(item => item.status === "queued" || item.status === "running")} />
+      {preferenceScopes ? <ReviewPreferences locationId={locationId} scopes={preferenceScopes} /> : null}
+      {editable && access.role === "ADMIN" ? <SubjectControl locationId={locationId} topicId={subject.id} business={subject.subject.is_our_business} /> : null}
     </div>
   </div>;
   return <main className={cn(screenClass, "max-w-7xl pb-24 md:pb-24 lg:pb-7")}>

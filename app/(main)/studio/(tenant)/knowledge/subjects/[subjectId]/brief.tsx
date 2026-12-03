@@ -48,7 +48,7 @@ export function KnowledgeBriefPanel({ brief, controls }: { brief: TopicLayers | 
     </div>
     {brief?.headline ? <p className="break-words font-medium">{brief.headline}</p> : null}
     <p className="max-w-prose whitespace-pre-wrap break-words leading-relaxed">
-      {brief?.summary || "No summary yet. Approved takeaways will appear below."}
+      {brief?.summary || "No summary yet."}
     </p>
     {brief?.brief ? <details className="group border-t">
       <summary className={`${disclosureClass} text-sm font-medium`}>{disclosureIcon} Read the full brief</summary>
