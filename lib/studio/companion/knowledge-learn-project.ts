@@ -1,14 +1,14 @@
 import { realpath } from "node:fs/promises";
 import { z } from "zod";
 import {
-  LEARN_STAGES, learnCard, learnComparison, learnContracts, learnCore, learnExtraction, learnJsonSchema, learnMap, learnTarget, learnVerification,
+  EVIDENCE_WORDS, STEP_EVIDENCE_WORDS, LEARN_STAGES, assignDropped, learnAssignment, type LearnExchange, dropProcess, isProcessText, learnCard, learnComparison, learnContracts, learnCore, learnExtraction, learnJsonSchema, learnMap, learnTarget, learnVerification,
   type LearnArea, type LearnSeed, type LearnStage, type LearnTarget,
 } from "../knowledge-learn-policy";
 import { configuredKnowledgeRepositories } from "../knowledge-watches-repository";
 import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
 import { createCodeGit } from "./knowledge-code";
 import {
-  cleanLearnText, learnAreaPaths, learnCodeEvidence, learnConversationIndex, learnPreflight, learnSurface, resolveLearnRevision,
+  cleanLearnText, learnAreaPaths, ownerQuoteFindings, learnCodeEvidence, learnConversationIndex, learnPreflight, learnSurface, resolveLearnRevision,
   type LearnConversationIndex, type LearnSurface,
 } from "./knowledge-learn-evidence";
 import type { LocalTextAdapter, TextRequest } from "./providers";
@@ -40,7 +40,7 @@ export async function generateLearnStage(adapter: LocalTextAdapter, stage: Model
 
 export type LearnStageInput = {
   seed?: LearnSeed; commit?: string; surface?: LearnSurface; core?: z.infer<typeof learnCore>;
-  areas?: LearnArea[]; area?: LearnArea; exchanges?: LearnConversationIndex["areas"][number]["exchanges"];
+  areas?: LearnArea[]; area?: LearnArea; exchanges?: LearnExchange[]; heads?: Array<{ id: string; date: string; head: string }>;
   extraction?: z.infer<typeof learnExtraction>; comparison?: z.infer<typeof learnComparison>;
   verification?: z.infer<typeof learnVerification>; shortlist?: Array<{ id: string; statement: string; finding?: number }>;
   previous?: { commit: string; anchors?: Record<string, string[]>; positions: LearnConversationIndex["positions"]; since: string };
@@ -59,7 +59,8 @@ export async function runLearnStage(stage: LearnStage, target: LearnTarget, inpu
       return learnPreflight(root, target.branch, signal);
     case "core": {
       const seed = requireValue(input.seed);
-      const core = learnCore.parse(await model(stage, seed));
+      const parsed = learnCore.parse(await model(stage, seed));
+      const core = { ...parsed, questions: dropProcess(parsed.questions) };
       return { ...core, ...Object.fromEntries(["oneLine", "lines"].map(key => {
         const normalize = (line: typeof core.oneLine) => {
           const facts = line.facts.filter(path => Object.hasOwn(seed.confirmed, path));
@@ -72,7 +73,7 @@ export async function runLearnStage(stage: LearnStage, target: LearnTarget, inpu
       return learnSurface(root, requireValue(input.commit), signal);
     case "map": {
       const surface = requireValue(input.surface);
-      const pages = surface.pages.map(({ route, title }) => [route, title]);
+      const pages = surface.pages.map(({ route, title, linked }) => linked ? [route, title] : [route, title, "legacy"]);
       const map = learnMap.parse(await model(stage, { ...surface, pages, core: input.core }));
       const available = new Set(surface.pages.map(page => page.route));
       const names = new Set<string>();
@@ -94,7 +95,8 @@ export async function runLearnStage(stage: LearnStage, target: LearnTarget, inpu
         })).sort((a, b) => b.score - a.score)[0];
         matching?.area.pages.push(page);
       }
-      return { areas };
+      const unlinked = new Set(surface.pages.filter(page => !page.linked).map(page => page.route));
+      return { areas: areas.map(area => ({ ...area, legacy: area.pages.filter(page => unlinked.has(page)) })) };
     }
     case "conversations": {
       const surface = requireValue(input.surface);
@@ -111,6 +113,22 @@ export async function runLearnStage(stage: LearnStage, target: LearnTarget, inpu
       return { ...index, commit: revision.commit, changed: areas.filter(area => changed === null || changed.some(path =>
         [...learnAreaPaths(area, surface), ...(input.previous?.anchors?.[area.name] ?? [])].some(known => path === known || (known.endsWith("/") && path.startsWith(known))))).map(area => area.name) };
     }
+    case "assign": {
+      const heads = requireValue(input.heads);
+      const names = requireValue(input.areas).map(area => area.name);
+      const purposes = requireValue(input.areas).map(({ name, purpose }) => ({ name, purpose }));
+      const known = new Set(heads.map(head => head.id));
+      const out: Array<{ id: string; areas: string[]; kind: string }> = [];
+      // Oldest first, in bounded batches: one cheap pass over the owner's message openings.
+      for (let start = 0; start < heads.length; start += 90) {
+        const result = learnAssignment.parse(await model(stage, { areas: purposes, messages: heads.slice(start, start + 90) }));
+        for (const item of result.assignments) {
+          if (!known.delete(item.id)) continue;
+          out.push({ id: item.id, kind: item.kind, areas: assignDropped(item.kind) ? [] : item.areas.filter(name => names.includes(name)) });
+        }
+      }
+      return { assignments: out };
+    }
     case "extract": {
       const exchanges = input.exchanges ?? [];
       const area = requireValue(input.area);
@@ -119,27 +137,54 @@ export async function runLearnStage(stage: LearnStage, target: LearnTarget, inpu
         ...learnAreaPaths(area, requireValue(input.surface)),
       ], { maxBuffer: 64_000 }).then(text => cleanLearnText(text).slice(0, 5000)) : "";
       if (!exchanges.length && !history) return { findings: [], questions: [] };
-      const result = learnExtraction.parse(await model(stage, { area, exchanges, history }));
+      // The model prompt is bounded, so an area with many exchanges is read in whole-exchange batches, oldest first.
+      const batches: typeof exchanges[] = [];
+      let used = 0;
+      for (const exchange of exchanges.length ? exchanges : [undefined]) {
+        const weight = exchange ? Buffer.byteLength(JSON.stringify(exchange)) : 0;
+        if (!batches.length || used + weight > 44_000) { batches.push([]); used = 0; }
+        if (exchange) batches.at(-1)!.push(exchange);
+        used += weight;
+      }
       const lookup = new Map(exchanges.map(exchange => [exchange.id, exchange]));
-      return { ...result, findings: result.findings.filter(finding => {
+      const findings: z.infer<typeof learnExtraction>["findings"] = [];
+      const questions: z.infer<typeof learnExtraction>["questions"] = [];
+      for (const [index, batch] of batches.entries()) {
+        const result = learnExtraction.parse(await model(stage, { area, exchanges: batch, history: index === 0 ? history : "" }));
+        questions.push(...result.questions);
+        findings.push(...result.findings);
+      }
+      const seen = new Set<string>();
+      const kept = dropProcess(findings, area.name).filter(finding => {
+        const key = finding.statement.toLowerCase().replace(/\W+/g, " ").slice(0, 120);
+        if (seen.has(key)) return false;
+        seen.add(key);
         if (!finding.exchanges.length) return finding.kind === "history" && Boolean(history) && history.includes(finding.statement);
         const evidence = finding.exchanges.map(id => lookup.get(id));
         if (evidence.some(exchange => !exchange)) return false;
         return finding.kind !== "owner_quote" || evidence.some(exchange => exchange?.owner.includes(finding.statement) && !finding.statement.includes("[redacted]"));
-      }) };
+      });
+      // Decisions and quotes outrank description when the area needs trimming.
+      const order = ["decision", "owner_quote", "how_it_works", "open_item", "description", "history"];
+      if (kept.filter(finding => finding.kind === "owner_quote").length < 2) kept.push(...dropProcess(ownerQuoteFindings(kept, exchanges), area.name));
+      return { findings: kept.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind)).slice(0, 40), questions: dropProcess(questions, area.name).slice(0, 5) };
     }
     case "compare": {
       const findings = requireValue(input.extraction).findings;
       if (!findings.length) return { decisions: [] };
       const shortlist = input.shortlist ?? [];
-      const comparison = learnComparison.parse(await model(stage, { area: input.area?.name, findings, shortlist }));
+      const decisions: z.infer<typeof learnComparison>["decisions"] = [];
+      for (let start = 0; start < findings.length; start += 20) {
+        const batch = findings.slice(start, start + 20);
+        const local = shortlist.filter(item => item.finding !== undefined && item.finding >= start && item.finding < start + 20)
+          .map(item => ({ ...item, finding: item.finding! - start }));
+        const comparison = learnComparison.parse(await model(stage, { area: input.area?.name, findings: batch, shortlist: local }));
+        decisions.push(...comparison.decisions.map(decision => ({ ...decision, finding: decision.finding + start })).filter(decision =>
+          decision.finding < start + batch.length && (decision.action === "add" || decision.action === "ignore"
+            || shortlist.some(item => item.id === decision.existingId && item.finding === decision.finding))));
+      }
       const visited = new Set<number>();
-      return { decisions: comparison.decisions.filter(decision => {
-        if (visited.has(decision.finding) || !findings[decision.finding]) return false;
-        visited.add(decision.finding);
-        return decision.action === "add" || decision.action === "ignore"
-          || shortlist.some(item => item.id === decision.existingId && (item.finding === undefined || item.finding === decision.finding));
-      }) };
+      return { decisions: decisions.filter(decision => !visited.has(decision.finding) && Boolean(visited.add(decision.finding))) };
     }
     case "verify": {
       const area = requireValue(input.area);
@@ -149,7 +194,7 @@ export async function runLearnStage(stage: LearnStage, target: LearnTarget, inpu
         area, manifest: manifest.map(({ path, excerpt }) => ({ path, excerpt })), currentClaims: input.extraction?.findings.filter(finding =>
           finding.kind === "description" || finding.kind === "how_it_works").map(finding => finding.statement),
       }));
-      return learnVerification.parse({ ...result, claims: result.claims.flatMap(claim => {
+      return learnVerification.parse({ ...result, questions: dropProcess(result.questions, area.name), claims: result.claims.flatMap(claim => {
         const evidence = claim.evidence.flatMap(citation => {
           const file = manifest.find(entry => entry.path === citation.path && entry.excerpt.some(line => line.line === citation.line));
           return file ? [{ ...citation, blob: file.blob }] : [];
@@ -162,21 +207,32 @@ export async function runLearnStage(stage: LearnStage, target: LearnTarget, inpu
       const { claims, questions } = requireValue(input.verification);
       const findings = requireValue(input.extraction).findings;
       const accepted = requireValue(input.comparison).decisions.filter(decision => decision.action !== "ignore" && decision.action !== "contradict");
+      // No owner voice about an area: the card is code-only and the gap becomes one question.
+      const gap = findings.some(finding => finding.exchanges.length) ? [] : [{ text: `What should ${area.name} do, and for whom?`, guess: "",
+        why: "No owner decisions about this area were found, so only the current screens describe it.", findings: [] as number[] }];
       if (!claims.length) return { card: null, partial: true, reason: "No current behavior could be verified.", questions };
-      const draft = learnCard.parse(await model(stage, { area, claims: claims.map(({ text }) => text),
-        findings: accepted.map(({ finding }) => ({ index: finding, ...findings[finding] })), style: input.seed?.style ?? [] }));
+      const wording = (card: z.infer<typeof learnCard>) => [card.headline, card.summary, ...card.steps].some(line => (line === card.headline || line === card.summary ? EVIDENCE_WORDS : STEP_EVIDENCE_WORDS).test(line.text)
+        || (line === card.headline || line === card.summary) && isProcessText(line.text, area.name));
+      const write = (note?: string) => model(stage, { area, legacyPages: area.legacy ?? [], claims: claims.map(({ text }) => text),
+        findings: accepted.map(({ finding }) => ({ index: finding, ...findings[finding] })), style: input.seed?.style ?? [], ...(note ? { revise: note } : {}) })
+        .then(value => learnCard.parse(value));
+      let draft = await write();
+      // One repair attempt: uncertainty, evidence language and build-process talk belong in open items, not the card text.
+      if (wording(draft) || /\d/.test(draft.headline.text + draft.summary.text)) {
+        draft = await write("The previous card used evidence, uncertainty, planning or development-process wording, or numbers in the headline or summary. Rewrite every step, headline and summary as plain current behavior a user can do today.");
+      }
       const allLines = [draft.headline, draft.summary, ...draft.steps];
       const counts = draft.steps.flatMap(step => step.pages);
       const issues = [
         ...area.pages.filter(page => counts.filter(route => route === page).length !== 1),
         ...counts.filter(page => !area.pages.includes(page)),
       ];
-      const invalid = allLines.some(line => line.claims.some(index => !claims[index])) || /\d/.test(draft.headline.text + draft.summary.text);
+      const invalid = allLines.some(line => line.claims.some(index => !claims[index])) || /\d/.test(draft.headline.text + draft.summary.text) || wording(draft);
       const cite = (line: typeof draft.headline) => ({ text: line.text, citations: line.claims.flatMap(index => claims[index]?.evidence ?? []) });
       const select = (kind: typeof findings[number]["kind"], indexes: number[]) => [...new Set(indexes)]
-        .filter(index => accepted.some(item => item.finding === index) && findings[index]?.kind === kind).map(index => findings[index]);
+        .filter(index => !isProcessText(findings[index]?.statement ?? "", area.name) && accepted.some(item => item.finding === index) && findings[index]?.kind === kind).map(index => findings[index]);
       return { partial: invalid || issues.length > 0, reason: invalid ? "Card wording needs review."
-        : issues.length ? `Page coverage needs review (${issues.length}).` : null, questions: [...(input.extraction?.questions ?? []), ...questions].slice(0, 5),
+        : issues.length ? `Page coverage needs review (${issues.length}).` : null, questions: [...gap, ...dropProcess([...(input.extraction?.questions ?? []), ...questions], area.name)].slice(0, 5),
         card: { headline: cite(draft.headline), summary: cite(draft.summary),
           steps: draft.steps.map(step => ({ ...cite(step), pages: step.pages })), decisions: select("decision", draft.decisions),
           quotes: [...new Set([...draft.quotes, ...findings.flatMap((finding, i) => finding.kind === "owner_quote" ? [i] : [])])]

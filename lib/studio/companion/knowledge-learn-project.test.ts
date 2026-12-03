@@ -82,7 +82,7 @@ test("pins the Git revision and validates that every verification line was suppl
     assert.deepEqual(surface.pages.map(page => page.route), ["/studio/knowledge"]);
     assert.match(surface.pages[0].title, /Knowledge Base/);
     const target = { repoPath: root, branch: "fixture", includeCommits: false };
-    const area = { name: "Knowledge Base", purpose: "Organize decisions", pages: ["/studio/knowledge"], internal: false, confidence: "high" as const };
+    const area = { name: "Knowledge Base", purpose: "Organize decisions", pages: ["/studio/knowledge"], internal: false, group: "Studio", edition: "all" as const, confidence: "high" as const };
     const verification = learnVerification.parse(await runLearnStage("verify", target, { area, surface, commit: revision.commit },
       async (stage, evidence) => {
         assert.equal(stage, "verify");
@@ -93,4 +93,18 @@ test("pins the Git revision and validates that every verification line was suppl
     assert.equal(verification.claims.length, 1);
     assert.equal(verification.claims[0].evidence[0].blob, git("rev-parse", `${revision.commit}:${path}`));
   } finally { await rm(root, { force: true, recursive: true }); }
+});
+
+test("development-process questions and evidence wording are rejected", async () => {
+  const { dropProcess, isProcessText, EVIDENCE_WORDS } = await import("../knowledge-learn-policy");
+  const questions = [
+    { text: "Should the Sonnet experiment be re-run?", guess: "", why: "x" },
+    { text: "Did the build card produce useful knowledge after the deploy?", guess: "", why: "x" },
+    { text: "Who is the first audience: agencies or owner-led businesses?", guess: "Owner-led businesses", why: "It sets positioning." },
+  ];
+  assert.deepEqual(dropProcess(questions).map(item => item.text), ["Who is the first audience: agencies or owner-led businesses?"]);
+  assert.equal(isProcessText("Choose the AI model in settings", "AI settings"), false);
+  assert.equal(isProcessText("Choose the AI model in settings", "Knowledge"), true);
+  assert.equal(EVIDENCE_WORDS.test("The evidence documents no live acceptance"), true);
+  assert.equal(EVIDENCE_WORDS.test("Review findings and approve them"), false);
 });

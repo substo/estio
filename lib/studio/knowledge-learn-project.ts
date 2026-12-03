@@ -7,7 +7,7 @@ import type { StudioAccess } from "./access";
 import type { LearnConversationIndex, LearnSurface } from "./companion/knowledge-learn-evidence";
 import { redactConversation } from "./companion/knowledge-conversation-redaction";
 import type { LearnStageInput } from "./companion/knowledge-learn-project";
-import { learnSeed, type LearnArea, type LearnQuestion, type LearnStage, type LearnTarget } from "./knowledge-learn-policy";
+import { assignDropped, learnSeed, packExchanges, type LearnArea, type LearnQuestion, type LearnStage, type LearnTarget } from "./knowledge-learn-policy";
 import type { learnCore } from "./knowledge-learn-policy";
 import type { z } from "zod";
 
@@ -18,7 +18,7 @@ type Candidate = { finding: number; id: string; statement: string; version: numb
 type Index = LearnConversationIndex & { commit?: string; changed?: string[] };
 type StageState = {
   estimate?: LearnEstimate; seed?: LearnStageInput["seed"]; core?: Core; surface?: LearnSurface;
-  areas?: LearnArea[]; indexId?: string; queue?: string[]; active?: string;
+  changed?: string[]; areas?: LearnArea[]; indexId?: string; assigned?: Record<string, string[]>; queue?: string[]; active?: string;
   extraction?: LearnStageInput["extraction"]; comparison?: LearnStageInput["comparison"];
   verification?: LearnStageInput["verification"]; shortlist?: Candidate[];
   completed?: number; partial?: number;
@@ -84,7 +84,10 @@ const currentContext = (state: StageState): LearnStageInput => {
     surface: { pages: state.surface.pages.filter(page => area.pages.includes(page.route)), menu: [], jobs: [], tables: [] } };
 };
 
-const areaExchanges = (index: Index, active?: string) => index.areas.find(area => area.name === active)?.exchanges ?? [];
+const areaExchanges = (index: Index, state: StageState, active?: string) => {
+  const ids = new Set(active ? state.assigned?.[active] : []);
+  return packExchanges(index.exchanges.filter(exchange => ids.has(exchange.id)), 240_000);
+};
 const nextArea = (state: StageState, index: Index): Step => {
   state.active = state.queue?.shift();
   state.extraction = undefined;
@@ -96,7 +99,7 @@ const nextArea = (state: StageState, index: Index): Step => {
     return {};
   }
   narrate(state, `Learning ${state.active}`);
-  return { stage: "extract", input: { ...currentContext(state), exchanges: areaExchanges(index, state.active) } };
+  return { stage: "extract", input: { ...currentContext(state), exchanges: areaExchanges(index, state, state.active) } };
 };
 
 async function shortlist(db: StudioDb, run: Run, findings: NonNullable<LearnStageInput["extraction"]>["findings"]) {
@@ -109,7 +112,7 @@ async function shortlist(db: StudioDb, run: Run, findings: NonNullable<LearnStag
     ) matches
     JOIN studio.studio_knowledge_insights i ON i.id=(matches.hit->>'id')::uuid
     WHERE i.location_id=${run.location_id} AND i.subject_id=${run.subject_id}::uuid AND i.status='approved' AND NOT i.unconfirmed
-    LIMIT 72`);
+    LIMIT 130`);
 }
 
 const question = (path: string, seed: NonNullable<StageState["seed"]>) => {
@@ -120,7 +123,7 @@ const question = (path: string, seed: NonNullable<StageState["seed"]>) => {
 
 function areaUpdates(run: Run, index: Index) {
   const { extraction, comparison, shortlist } = run.state;
-  const evidence = areaExchanges(index, run.state.active);
+  const evidence = areaExchanges(index, run.state, run.state.active);
   return (comparison?.decisions ?? []).flatMap(decision => {
     const finding = extraction?.findings[decision.finding];
     if (!finding || decision.action === "ignore" || finding.kind === "description" || finding.kind === "how_it_works") return [];
@@ -174,16 +177,36 @@ export async function advanceLearnProject(db: StudioDb, run: Run) {
     case "conversations": {
       const index = (await jobValue<Index>(db, run.location_id, run.job_id))?.value;
       if (!index) return false;
-      const incremental = Boolean(state.cursor);
       state.indexId = run.job_id;
-      state.queue = index.areas.filter(area => !incremental || area.count > 0 || index.changed?.includes(area.name))
-        .sort((a, b) => b.count - a.count).map(area => area.name);
       state.cursor = { commit: index.commit ?? state.estimate!.commit, since: index.more
         ? state.cursor?.since ?? new Date(0).toISOString()
         : state.scanStartedAt ?? new Date().toISOString(), positions: index.positions };
       narrate(state, `Read ${index.read} owner exchanges`);
       narrate(state, `Kept ${index.collected} exchanges after filtering task orders and pastes`);
-      next = { ...nextArea(state, index), effects: { stale: index.changed ?? [] } };
+      state.changed = index.changed;
+      next = { stage: "assign", input: { areas: state.areas, heads: index.exchanges.map(item => ({ id: item.id, date: item.date, head: item.owner.slice(0, 330) })) },
+        effects: { stale: index.changed ?? [] } };
+      break;
+    }
+    case "assign": {
+      const assignments = (await jobValue<{ assignments: Array<{ id: string; areas: string[]; kind: string }> }>(db, run.location_id, run.job_id))?.value.assignments ?? [];
+      const index = state.indexId && (await jobValue<Index>(db, run.location_id, state.indexId))?.value;
+      if (!index) return false;
+      const byId = new Map(assignments.map(item => [item.id, item]));
+      const assigned: Record<string, string[]> = {};
+      for (const exchange of index.exchanges) {
+        const item = byId.get(exchange.id);
+        if (item && assignDropped(item.kind)) continue;
+        // Content decides; touched files only fill in when the model named no area.
+        for (const name of item?.areas.length ? item.areas : exchange.hints ?? []) (assigned[name] ??= []).push(exchange.id);
+      }
+      const incremental = state.changed !== undefined;
+      state.assigned = assigned;
+      state.queue = (state.areas ?? []).map(area => area.name).filter(name => assigned[name]?.length || (incremental && state.changed?.includes(name)))
+        .sort((a, b) => (assigned[b]?.length ?? 0) - (assigned[a]?.length ?? 0));
+      const covered = Object.values(assigned).reduce((sum, ids) => sum + ids.length, 0);
+      narrate(state, `Matched ${covered} owner messages to ${state.queue.length} product areas`);
+      next = nextArea(state, index);
       break;
     }
     case "extract":

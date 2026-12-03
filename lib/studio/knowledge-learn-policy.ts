@@ -3,10 +3,21 @@ import { zodToJsonSchema } from "zod-to-json-schema";
 import type { BusinessProfile } from "../business-profile/schema";
 import { getBusinessProfileCompleteness } from "../business-profile/completeness";
 
-export const LEARN_STAGES = ["preflight", "core", "surface", "map", "conversations", "extract", "compare", "verify", "write"] as const;
+export const LEARN_STAGES = ["preflight", "core", "surface", "map", "conversations", "assign", "extract", "compare", "verify", "write"] as const;
 export type LearnStage = typeof LEARN_STAGES[number];
-export const LEARN_RESULT_BYTES = 380_000;
-export const LEARN_PAYLOAD_BYTES = 125_000;
+export const LEARN_RESULT_BYTES = 650_000;
+export const LEARN_PAYLOAD_BYTES = 320_000;
+
+/** Development-process vocabulary. Owner questions and decisions must concern the product, not how it was built. */
+const PROCESS_WORDS = /\b(?:sub-?agents?|agents?|codex|claude(?: code)?|sonnet|opus|haiku|gpt[-\w.]*|llms?|models?|experiments?|pilots?|phases?|slices?|deploy\w*|worktrees?|branch(?:es)?|commits?|hand-?offs?|prompts?|orchestrat\w*|containment|backfill|quick test|sandbox\w*|pull requests?|merge[sd]?|release candidate|t3)\b/i;
+const PRODUCT_EXPOSES_PROCESS = /\b(?:ai|integrations?|connections?|computer|mac|knowledge chat)\b/i;
+/** True when text describes how the product was developed, unless the area is one that exposes those concepts to users. */
+export const isProcessText = (value: string, area = "") => PROCESS_WORDS.test(value) && !PRODUCT_EXPOSES_PROCESS.test(area);
+/** Evidence and uncertainty wording is for open items and the unconfirmed marker, never for user-facing current state. */
+export const EVIDENCE_WORDS = /\b(?:evidence|acceptance|supplied|excerpts?|claims?|not confirmed|unconfirmed|unverified|unknown|still being decided|being decided|code-supported|verified in code|working notes|planned|proposed|prototype|owner direction)\b/i;
+export const STEP_EVIDENCE_WORDS = /\b(?:excerpts?|supplied|acceptance|not confirmed|unconfirmed|working notes)\b/i;
+export const dropProcess = <T extends { text?: string; statement?: string }>(items: T[], area = "") =>
+  items.filter(item => !isProcessText(`${item.text ?? ""} ${item.statement ?? ""} ${(item as { guess?: string }).guess ?? ""} ${(item as { why?: string }).why ?? ""}`, area));
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 const digest = z.string().regex(/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/);
@@ -20,9 +31,12 @@ export const learnQuestion = z.object({ text: text(300), guess: z.string().max(8
 export type LearnQuestion = z.infer<typeof learnQuestion>;
 const line = z.object({ text: text(320), status: z.enum(["confirmed", "guess"]), facts: z.array(text(160)).max(8) }).strict();
 export const learnCore = z.object({ oneLine: line, lines: z.array(line).length(5), questions: z.array(learnQuestion).max(5) }).strict();
-export const learnArea = z.object({ name: text(85), purpose: text(240), pages: z.array(text(200)).max(80), internal: z.boolean(), confidence: z.enum(["high", "medium", "low"]) }).strict();
-export const learnMap = z.object({ areas: z.array(learnArea).min(1).max(20) }).strict();
-export type LearnArea = z.infer<typeof learnArea>;
+export const learnArea = z.object({
+  name: text(85), group: text(40), purpose: text(240), pages: z.array(text(200)).max(80), internal: z.boolean(),
+  edition: z.enum(["all", "estio"]), confidence: z.enum(["high", "medium", "low"]),
+}).strict();
+export const learnMap = z.object({ areas: z.array(learnArea).min(1).max(16) }).strict();
+export type LearnArea = z.infer<typeof learnArea> & { legacy?: string[] };
 export const learnExtraction = z.object({
   findings: z.array(z.object({
     kind: z.enum(["description", "how_it_works", "decision", "owner_quote", "history", "open_item"]),
@@ -30,6 +44,32 @@ export const learnExtraction = z.object({
   }).strict()).max(24),
   questions: z.array(learnQuestion).max(5),
 }).strict();
+export const ASSIGN_KINDS = ["decision", "rule", "naming", "priority", "rejected", "correction", "task-order", "noise"] as const;
+export const learnAssignment = z.object({
+  assignments: z.array(z.object({ id: text(90), areas: z.array(text(85)).max(2), kind: z.enum(ASSIGN_KINDS) }).strict()).max(120),
+}).strict();
+export const assignDropped = (kind: string) => kind === "task-order" || kind === "noise";
+export type LearnExchange = { id: string; date: string; owner: string; final: string[]; branch?: string; hints?: string[]; kind?: string };
+/** Whole exchanges only: the owner's words are kept in date order; final answers are the first thing dropped, then the oldest. */
+export function packExchanges<T extends LearnExchange>(items: T[], ceiling: number): T[] {
+  const size = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length + 1;
+  const ordered = [...items].sort((a, b) => a.date.localeCompare(b.date));
+  const lean = ordered.map(item => ({ ...item, final: [] as string[] }));
+  let bytes = 0;
+  const keep = new Set<number>();
+  for (let i = ordered.length - 1; i >= 0; i--) {
+    const cost = size(lean[i]);
+    if (bytes + cost > ceiling) continue;
+    bytes += cost;
+    keep.add(i);
+  }
+  const full = new Set<number>();
+  for (let i = ordered.length - 1; i >= 0; i--) {
+    const extra = size(ordered[i]) - size(lean[i]);
+    if (keep.has(i) && bytes + extra <= ceiling) { bytes += extra; full.add(i); }
+  }
+  return ordered.flatMap((item, i) => keep.has(i) ? [full.has(i) ? item : lean[i]] : []);
+}
 export const learnComparison = z.object({
   decisions: z.array(z.object({
     finding: z.number().int().nonnegative(), action: z.enum(["add", "corroborate", "revise", "contradict", "ignore"]),
@@ -56,13 +96,15 @@ export const learnCard = z.object({
   openItems: z.array(z.number().int().nonnegative()).max(16),
 }).strict();
 
+const ASK = " Questions are only about the product: audience, positioning, Studio versus CRM, what is public, naming, or a conflict between the owner's intent and the current screens. Never ask about agents, models, experiments, phases, pilots, deploys, branches, worktrees or how the work was done.";
 export const learnContracts = {
-  core: [learnCore, "Describe the project in one line and five supporting lines. Every confirmed line must rely exclusively on the listed confirmed profile facts and list their exact paths in its facts array; a line with no listed paths is a guess. Mark uncertain or suggested details guess. Ask only questions requiring owner judgement."],
-  map: [learnMap, "Group the pages by what a user does. Reuse the product's navigation labels. Assign each supplied page to exactly one area, distinguish internal tooling, and use a descriptive one-line purpose. Keep Knowledge Base and Research library separate when the product has both."],
-  extract: [learnExtraction, "Triage and extract lasting product intent, decisions, rejected options, exact owner wording and dated history. Ignore task orders, status pings, tool chatter and copied text. Cite exchange IDs. Record a decision only when the owner stated or accepted it; a proposal made only by the assistant is an open_item. Always include two to four owner_quote findings when the evidence contains them: a short, enduring sentence copied character for character from the owner's message, with no paraphrase. Current behavior will be checked against code later."],
+  core: [learnCore, "Describe the project in one line and five supporting lines. Every confirmed line must rely exclusively on the listed confirmed profile facts and list their exact paths in its facts array; a line with no listed paths is a guess. Mark uncertain or suggested details guess. Ask only questions requiring owner judgement."+ ASK],
+  map: [learnMap, "Group the pages into 10 to 14 user-facing areas, named in the product's own menu words, and give each a group: use the business profile's product words (for example Studio and CRM) as groups, and Platform for internal tooling. Assign each supplied page to exactly one area. Pages flagged legacy are not linked from navigation: place them with the area they belong to but never let them define an area. Mark an area edition estio when it exists only for the real estate edition. Put all internal tooling, sign-in bridges and relays in ONE internal area. Keep Knowledge Base and Research library separate when the product has both."],
+  assign: [learnAssignment, "Each message is the start of an owner message with an ID and date, oldest first. Assign it by what it is about, using only the exact area names supplied (zero, one or two). Choose a kind: decision, rule, naming, priority, rejected, correction, task-order for pure process orders such as commit, push, deploy, continue or status requests, or noise for pings, pastes and chatter. Messages are often dictated speech with recognition errors, so judge meaning, not spelling. Return one assignment per message."],
+  extract: [learnExtraction, "Triage and extract lasting product intent, decisions, rejected options, exact owner wording and dated history. Ignore task orders, status pings, tool chatter and copied text. Cite exchange IDs. The owner messages are the source of intent; final answers are only for dated history and pointers, never evidence of how the product behaves now. Text after a > mark or in pasted briefs is not the owner's. The latest explicit owner statement wins: merge repeated decisions into one decision in its final form and put earlier forms in history. When the owner says how something should be and the screens differ, record it as a decision plus an open_item naming the gap; when the owner describes how it works now and the code may differ, keep it as history or an open_item, never as current behavior. Prefer a clean fragment as an owner_quote over a garbled whole sentence, copied exactly. Every finding and question must concern the product's behavior, audience, positioning, naming or rules, never the development process (agents, models, experiments, phases, pilots, deploys, branches, worktrees, how the work was done); omit such items. Record a decision only when the owner stated or accepted it; a proposal made only by the assistant is an open_item. Always include two to four owner_quote findings when the evidence contains them: a short, enduring sentence copied character for character from the owner's message, with no paraphrase. Current behavior will be checked against code later." + ASK],
   compare: [learnComparison, "Decide add, corroborate, revise, contradict or ignore for each indexed finding. Cite an existing ID for anything except add or ignore. Never let a former decision replace a newer explicit decision. Ignore incidental chatter and unsupported claims."],
-  verify: [verificationDraft, "Inspect only the supplied numbered excerpts from the pinned Git revision. Describe up to eighteen user-visible current behaviors with precise path and one-based line citations copied from the supplied evidence manifest. Cover the area's pages. If there are owner questions, keep each question under three hundred characters. If the code and conversation disagree, ask an owner question instead of treating the conversation as proof. Do not verify intent, history or owner quotes."],
-  write: [learnCard, "Write a short area card from the indexed verified code claims and accepted conversation findings. Cite claim indexes for all prose. Mention every supplied route exactly once in the step page lists and explain what the user does there. Use no numbers in the headline or summary. Select finding indexes for the decisions, quotes, history and open items. Follow the supplied style rules."],
+  verify: [verificationDraft, "Inspect only the supplied numbered excerpts from the pinned Git revision. Describe up to eighteen user-visible current behaviors with precise path and one-based line citations copied from the supplied evidence manifest. Cover the area's pages. If there are owner questions, keep each question under three hundred characters. If the code and conversation disagree, ask an owner question instead of treating the conversation as proof. Do not verify intent, history or owner quotes." + ASK],
+  write: [learnCard, "Write a short area card of what a user can do today, from the indexed verified code claims and accepted conversation findings. Cite claim indexes for all prose. The headline and summary state current user-facing behavior only: never mention evidence, excerpts, claims, acceptance, uncertainty, plans or proposals there; put uncertainty in open items. Describe pages linked from navigation first and mention legacy pages only briefly at the end. Mention every supplied route exactly once in the step page lists and explain what the user does there. Use no numbers in the headline or summary. Select finding indexes for the decisions, quotes, history and open items; none may concern how the product was built. Follow the supplied style rules." + ASK],
 } as const;
 
 const nativeSchemaKeywords = new Set(["type", "properties", "required", "additionalProperties", "items", "enum", "const", "anyOf", "maxLength", "minLength", "minItems", "maxItems", "minimum", "maximum"]);

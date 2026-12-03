@@ -58,12 +58,12 @@ CREATE TABLE studio.studio_knowledge_learn_core (
 
 ALTER TABLE studio.studio_jobs DROP CONSTRAINT studio_jobs_payload_check,
  ADD CONSTRAINT studio_jobs_payload_check CHECK (jsonb_typeof(payload)='object' AND octet_length(payload::text)<=CASE
-   WHEN kind='studio.knowledge_repository' AND payload->>'knowledgeLearnProject'='true' THEN 125000
+   WHEN kind='studio.knowledge_repository' AND payload->>'knowledgeLearnProject'='true' THEN 320000
    WHEN kind='studio.knowledge_repository' AND payload->>'knowledgeLocalProject'='true' THEN 320000
    WHEN kind='studio.knowledge_feature_card' THEN 64000 WHEN payload#>>'{snapshot,knowledgeConversationsVersion}'='1' THEN 450000 ELSE 65536 END),
  DROP CONSTRAINT studio_jobs_result_check,
  ADD CONSTRAINT studio_jobs_result_check CHECK (result IS NULL OR (jsonb_typeof(result)='object' AND octet_length(result::text)<=CASE
-   WHEN kind='studio.knowledge_repository' AND payload->>'knowledgeLearnProject'='true' THEN 380000
+   WHEN kind='studio.knowledge_repository' AND payload->>'knowledgeLearnProject'='true' THEN 650000
    WHEN kind='studio.knowledge_repository' AND payload->>'knowledgeLocalProject'='true' THEN 55000
    WHEN kind='studio.knowledge_feature_card' THEN 52000 WHEN jsonb_typeof(result->'turns')='array' AND jsonb_typeof(result->'positions')='object' THEN 650000
    WHEN result->>'codeChanges'='true' THEN 115000 ELSE 65536 END));
@@ -242,7 +242,7 @@ BEGIN
    END CASE;
  END IF;
  IF p_stage IS NOT NULL THEN
-   IF p_stage NOT IN ('preflight','core','surface','map','conversations','extract','compare','verify','write')
+   IF p_stage NOT IN ('preflight','core','surface','map','conversations','assign','extract','compare','verify','write')
       OR jsonb_typeof(p_input) IS DISTINCT FROM 'object' OR jsonb_typeof(target) IS DISTINCT FROM 'object'
       OR left(coalesce(target->>'repoPath',''),1)<>'/' OR char_length(target->>'repoPath')>1000
       OR coalesce(target->>'branch','') !~ '^([a-zA-Z0-9][a-zA-Z0-9._/-]{0,99})?$'

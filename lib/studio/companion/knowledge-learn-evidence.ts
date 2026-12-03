@@ -3,7 +3,7 @@ import { z } from "zod";
 import { codeFeatureArea, nextRoute } from "../knowledge-code-policy";
 import { CONVERSATION_AGENTS, conversationPositions, type ConversationTurn } from "../knowledge-conversations-policy";
 import { toolSummaryTouchesPaths } from "../knowledge-feature-card-policy";
-import type { LearnArea } from "../knowledge-learn-policy";
+import { packExchanges, type LearnArea } from "../knowledge-learn-policy";
 import { conversationFilePath, redactConversation } from "./knowledge-conversation-redaction";
 import { collectKnowledgeConversations } from "./knowledge-conversations";
 import { createCodeGit, readCodeSnapshot, type CodeGit } from "./knowledge-code";
@@ -43,15 +43,24 @@ export async function learnSurface(root: string, commit: string, signal?: AbortS
   const git = createCodeGit(root, signal);
   // A full commit ID is used directly, avoiding a branch race between checkpoints.
   const snapshot = await readCodeSnapshot(root, "HEAD", git, signal, commit, true);
-  const pages = new Map<string, { route: string; path: string; title: string }>();
+  const pages = new Map<string, { route: string; path: string; title: string; linked: boolean }>();
   const menu = new Set<string>();
   const tables = new Set<string>();
   const jobs = new Set<string>();
+  // A page is linked when another file builds a link to it, so pages that nothing references are legacy.
+  const referenced = new Map<string, Set<string>>();
+  for (const file of snapshot.files) {
+    if (!/\.(?:tsx?|jsx?)$/.test(file.path) || /\.test\./.test(file.path)) continue;
+    for (const match of file.text.matchAll(/["'`](\/(?:studio|admin|settings)[A-Za-z0-9\-_/\[\]$.{}]*)/g)) {
+      const target = match[1].split(/[$\[{]/)[0].replace(/\/+$/, "");
+      if (target) (referenced.get(target) ?? referenced.set(target, new Set()).get(target)!).add(file.path);
+    }
+  }
   for (const file of snapshot.files) {
     const page = nextRoute(file.path);
     if (page?.kind === "page" && !pages.has(page.route)) {
       const match = file.text.match(symbols)?.[0];
-      pages.set(page.route, { route: page.route, path: file.path, title: cleanLearnText(match ?? "").slice(0, 95) });
+      pages.set(page.route, { route: page.route, path: file.path, title: cleanLearnText(match ?? "").slice(0, 95), linked: true });
     } else if (navigation.test(file.path) && menu.size < 260 && !/\.test\./.test(file.path)) {
       for (const label of (file.text.match(symbols) ?? []).slice(0, 16)) if (menu.size < 260) menu.add(cleanLearnText(label));
     }
@@ -61,6 +70,13 @@ export async function learnSurface(root: string, commit: string, signal?: AbortS
     if (/job|device.*policy|worker\/handlers/i.test(file.path)) {
       for (const job of file.text.matchAll(/["'](studio\.[a-z][a-z0-9_]+)["']/g)) jobs.add(job[1]);
     }
+  }
+  for (const page of pages.values()) {
+    const target = page.route.split("[")[0].replace(/\/+$/, "");
+    const dir = page.path.slice(0, page.path.lastIndexOf("/") + 1);
+    const outside = [...(referenced.get(target) ?? [])].some(path => !path.startsWith(dir));
+    // Group and layout prefixes are navigated through their children, and entry points have no inbound link.
+    page.linked = outside || [...referenced.keys()].some(key => key.startsWith(`${target}/`) && [...referenced.get(key)!].some(path => !path.startsWith(dir)));
   }
   return { pages: [...pages.values()].slice(0, 350), menu: [...menu], jobs: [...jobs].slice(0, 120), tables: [...tables].slice(0, 140) };
 }
@@ -79,7 +95,8 @@ export function learnExchanges(turns: ConversationTurn[]): Exchange[] {
   for (const turn of turns) {
     const active = grouped.get(turn.conversation);
     if (turn.role === "user") {
-      const owner = cleanLearnText(turn.text.replace(/^\s*>.*$/gm, ""));
+      // Quoted lines, fenced blocks and everything after a markdown heading are pasted agent text, not the owner's.
+      const owner = cleanLearnText(turn.text.replace(/```[\s\S]*?(?:```|$)/g, "").split(/^#{1,3}\s/m)[0].replace(/^\s*>.*$/gm, "")).trim();
       if (isTaskOrder(owner)) { grouped.delete(turn.conversation); continue; }
       const id = createHash("sha256").update(turn.conversation + turn.timestamp + owner).digest("hex").slice(0, 32);
       const exchange = { id, date: turn.timestamp, owner, final: [], tools: [], branch: turn.branch };
@@ -108,65 +125,68 @@ export async function learnConversationIndex(root: string, areas: LearnArea[], s
   signal?: AbortSignal; since?: string; positions?: z.infer<typeof conversationPositions>;
 } = {}) {
   const positions = { ...options.positions };
-  const perArea = areas.map(area => ({ area, paths: learnAreaPaths(area, surface), words: words(area.name), routes: routeWords(area),
-    exchanges: [] as Array<Omit<Exchange, "tools">>, count: 0 }));
+  // Touched files are a secondary hint only. The owner's words decide the area in the assign stage.
+  const perArea = areas.map(area => ({ area, paths: learnAreaPaths(area, surface), routes: routeWords(area) }));
   let more = false;
   let read = 0;
-  let collected = 0;
-  const candidateBudget = 42_000;
+  const all: Array<Omit<Exchange, "tools"> & { hints: string[] }> = [];
   for (let i = 0; i < 54; i++) {
     const batch = await collectKnowledgeConversations({ repoPath: root, agents: [...CONVERSATION_AGENTS],
       since: options.since ?? new Date(0).toISOString(), positions }, { signal: options.signal });
-    const exchanges = learnExchanges(batch.turns);
     read += batch.turns.filter(turn => turn.role === "user").length;
-    collected += exchanges.length;
-    for (const exchange of exchanges) {
-      const haystack = `${exchange.owner} ${exchange.branch ?? ""}`.toLowerCase();
-      const ranked = perArea.flatMap(group => {
-        const name = group.area.name.toLowerCase();
-        const nameMatch = haystack.includes(name);
-        const touched = exchange.tools.some(tool => toolSummaryTouchesPaths(tool, group.paths));
-        const keywords = group.words.filter(word => new RegExp(`\\b${word}\\b`).test(haystack)).length;
-        // Work on files named after the area's routes belongs to it even when the page file itself was not edited.
-        const named = group.routes.some(word => exchange.tools.some(tool => new RegExp(`(?:^|[/\\s,;_-])${word}(?:[/._-]|\\b)`, "i").test(tool)));
-        const score = (nameMatch ? 8 : 0) + (touched ? 5 : 0) + (named ? 3 : 0) + keywords;
-        return score > 0 ? [{ group, score }] : [];
-      }).sort((a, b) => b.score - a.score).slice(0, 2);
-      const { tools: _tools, ...evidence } = exchange;
-      for (const { group } of ranked) {
-        group.count++;
-        if (Buffer.byteLength(JSON.stringify(evidence)) <= candidateBudget) group.exchanges.push(evidence);
-      }
+    for (const { tools, ...exchange } of learnExchanges(batch.turns)) {
+      const hints = perArea.filter(group => tools.some(tool => toolSummaryTouchesPaths(tool, group.paths)
+        || group.routes.some(word => new RegExp(`(?:^|[/\\s,;_-])${word}(?:[/._-]|\\b)`, "i").test(tool)))).map(group => group.area.name).slice(0, 3);
+      all.push({ ...exchange, owner: exchange.owner.slice(0, 3000), final: exchange.final.map(text => text.slice(0, 400)), hints });
     }
     more = batch.more;
     Object.assign(positions, batch.positions);
     if (!more || !Object.keys(batch.positions).length || Object.keys(positions).length > 950) break;
   }
-  // Share the stage's result limit between areas that actually have conversation evidence.
-  const byteBudget = Math.max(10_000, Math.min(candidateBudget, Math.floor(295_000 / Math.max(1, perArea.filter(group => group.count).length))));
-  return { read, collected, more, positions, areas: perArea.map(({ area, exchanges, count }) => {
-    let bytes = 0;
-    const kept = exchanges.reverse().filter(exchange => {
-      const size = Buffer.byteLength(JSON.stringify(exchange)) + 1;
-      if (bytes + size > byteBudget) return false;
-      bytes += size;
-      return true;
-    }).reverse();
-    return { name: area.name, count, exchanges: kept };
-  }) };
+  const collected = all.length;
+  // The stage result is bounded: shed final answers first, then the oldest exchanges.
+  const kept = packExchanges(all, 560_000);
+  return { read, collected, more, positions, exchanges: kept };
+}
+/** Owner quotes chosen deterministically: the owner's own sentence that best matches a decision, copied exactly. */
+export function ownerQuoteFindings(findings: Array<{ kind: string; statement: string; exchanges: string[] }>, exchanges: Array<{ id: string; owner: string }>, limit = 4) {
+  const lookup = new Map(exchanges.map(exchange => [exchange.id, exchange.owner]));
+  const tokens = (value: string) => new Set(value.toLowerCase().split(/[^a-z0-9]+/).filter(word => word.length > 3));
+  const used = new Set<string>();
+  const out: Array<{ kind: "owner_quote"; statement: string; exchanges: string[] }> = [];
+  const candidates = findings.filter(finding => finding.kind === "decision" || finding.kind === "open_item").flatMap(finding => {
+    const wanted = tokens(finding.statement);
+    return finding.exchanges.flatMap(id => (lookup.get(id) ?? "").split(/(?<=[.!?])\s+|\n+/).map(sentence => sentence.trim()).filter(sentence =>
+      sentence.length >= 40 && sentence.length <= 220 && /^[A-Z]/.test(sentence) && /[.!?]$/.test(sentence) && !/\[redacted\]|^>|https?:\/\//.test(sentence)).map(sentence => {
+      const shared = [...tokens(sentence)].filter(word => wanted.has(word)).length;
+      return { id, sentence, score: shared / Math.sqrt(1 + tokens(sentence).size) };
+    }));
+  }).filter(item => item.score >= 0.9).sort((a, b) => b.score - a.score);
+  for (const item of candidates) {
+    if (out.length >= limit) break;
+    if (used.has(item.sentence) || used.has(item.id)) continue;
+    used.add(item.sentence);
+    used.add(item.id);
+    out.push({ kind: "owner_quote", statement: item.sentence, exchanges: [item.id] });
+  }
+  return out;
 }
 export type LearnConversationIndex = Awaited<ReturnType<typeof learnConversationIndex>>;
 
 export async function learnCodeEvidence(root: string, commit: string, area: LearnArea, surface: LearnSurface, signal?: AbortSignal) {
   const git = createCodeGit(root, signal);
   const { files } = await readCodeSnapshot(root, "HEAD", git, signal, commit, true);
-  const pages = new Set(surface.pages.filter(page => area.pages.includes(page.route)).map(page => page.path));
+  const inArea = surface.pages.filter(page => area.pages.includes(page.route));
+  const pages = new Set(inArea.map(page => page.path));
+  const legacy = new Set(inArea.filter(page => !page.linked).map(page => page.path));
   const paths = learnAreaPaths(area, surface);
   const keywords = words(area.name);
   const pageTokens = [...new Set(area.pages.map(page => page.split("/").filter(Boolean)[1]).filter(Boolean))].filter(token => !generic.has(token));
   const score = (file: SourceFile) => {
     if (!isCodeSourcePath(file.path) || !conversationFilePath(file.path) || /\.test\.|\.spec\./.test(file.path)) return 0;
-    if (pages.has(file.path)) return 10;
+    if (pages.has(file.path)) return legacy.has(file.path) ? 6 : 10;
+    // Policy files state the contract in few lines, so they come before components.
+    if (/(?:-policy|policy)\.tsx?$|(?:product-config|admin-navigation)\.tsx?$/.test(file.path) && [...keywords, ...pageTokens].some(word => file.path.toLowerCase().includes(word))) return 8;
     if ([...paths].some(path => path.endsWith("/") && file.path.startsWith(path))) return 5;
     return [...keywords, ...pageTokens].some(word => file.path.toLowerCase().includes(word)) ? 2 : 0;
   };
@@ -175,7 +195,7 @@ export async function learnCodeEvidence(root: string, commit: string, area: Lear
   return ranked.slice(0, 42).flatMap(({ file, score }) => {
     if (budget < 400) return [];
     const lines = file.text.split(/\r?\n/);
-    const perFile = score === 10 ? Math.min(3600, 26_000 / Math.max(1, pages.size)) : 2200;
+    const perFile = score >= 6 ? Math.min(3600, 26_000 / Math.max(1, pages.size)) : 2200;
     let used = 0;
     const excerpt: Array<{ line: number; text: string }> = [];
     // Prioritize UI and action lines, with imports and surrounding context kept in source order.
