@@ -19,7 +19,7 @@ export const STATUS_LABELS: Record<AiConnectionStatus, string> = {
 const STATUS_RANK: Record<AiConnectionStatus, number> = { ready: 0, limit_reached: 1, unavailable: 2, offline: 3, not_connected: 4 };
 
 export const TASK_FAMILY_LABELS: Record<AiTaskFamily, { label: string; description: string }> = {
-  text: { label: "Writing and review", description: "Idea reviews, script briefs, source assistant, CRM text" },
+  text: { label: "Writing and review", description: "Idea reviews, script briefs, Ask AI on sources, CRM text" },
   extraction: { label: "Extraction", description: "Knowledge extraction, video templates, onboarding answers" },
   translation: { label: "Translation", description: "CRM translation" },
   summaries: { label: "Summaries", description: "Library and CRM summaries" },

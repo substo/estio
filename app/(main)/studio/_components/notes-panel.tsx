@@ -37,7 +37,7 @@ export function NotesPanel({ locationId, sourceId, version, notes, archived }: {
   function cancel() { setNoteProposal(null); setDraft(null); setError(""); }
 
   return <div className="space-y-3">
-    <div className="flex flex-wrap items-center gap-2"><h2 className="font-semibold">My notes</h2><InfoTip label="About notes">Your own notes on this source. Ask the assistant in Notes mode to tidy or add to them: the change shows here and nothing is saved until you press Apply.</InfoTip>
+    <div className="flex flex-wrap items-center gap-2"><h2 className="font-semibold">My notes</h2><InfoTip label="About notes">Your own notes on this source. Use Ask AI in Notes mode to tidy or add to them: the change shows here and nothing is saved until you press Apply.</InfoTip>
       {!editing && !archived ? <Button type="button" size="sm" variant="outline" className="ml-auto" onClick={() => { setDraft(notes); setSaved(false); }}><Pencil aria-hidden="true" className="mr-1.5 h-3.5 w-3.5" />Edit</Button> : null}</div>
     {noteProposal && proposed && !proposed.ok ? <p role="alert" className="text-sm text-destructive">{proposed.error}</p> : null}
     {editing ? <div className="space-y-3">

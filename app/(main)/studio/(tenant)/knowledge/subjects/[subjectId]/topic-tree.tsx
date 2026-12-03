@@ -88,27 +88,37 @@ export function TopicTree({ locationId, tree, selected, editable }: {
     : editor?.operation === "move" ? "Move topic" : "Merge topic";
   const branchProps = { selected, subjectId: tree.id, editable, onSelect: () => setSheet(false), onEdit: edit };
   const pageGroups = new Map<string, KnowledgeTopicNode[]>();
-  const aspects: KnowledgeTopicNode[] = [];
+  const aspectGroups = new Map<string, KnowledgeTopicNode[]>();
   for (const child of tree.children) {
     if (child.kind === "page") {
       const group = child.group ?? "Other";
       pageGroups.set(group, [...(pageGroups.get(group) ?? []), child]);
     } else {
-      aspects.push(child);
+      const group = child.group ?? "";
+      aspectGroups.set(group, [...(aspectGroups.get(group) ?? []), child]);
     }
   }
   const treeView = <nav aria-label="Topics" className="space-y-3">
-    <ul><TopicBranch node={{ ...tree, children: [] }} {...branchProps} /></ul>
-    {pageGroups.size ? <section aria-label="Pages" className="space-y-1">
-      <h3 className="px-2 text-sm font-medium">Pages</h3>
+    <ul>
+      <TopicBranch node={{ ...tree, children: [] }} {...branchProps} />
+      {tree.children.length ? <li><Link href={subjectHref(tree.id, "all")} aria-current={selected === "all" ? "page" : undefined}
+        onClick={() => setSheet(false)} className={cn("flex min-h-11 items-center rounded-md px-2 text-sm hover:bg-muted",
+          selected === "all" ? "bg-secondary font-medium text-secondary-foreground" : "text-muted-foreground")}>All topics</Link></li> : null}
+    </ul>
+    {pageGroups.size ? <section aria-label={tree.pageLabel ?? "Pages"} className="space-y-1">
+      <h3 className="px-2 text-sm font-medium">{tree.pageLabel ?? "Pages"}</h3>
       {[...pageGroups].sort(([left], [right]) => left.localeCompare(right)).map(([group, pages]) => <div key={group}>
         <h4 className="px-2 text-xs font-medium text-muted-foreground">{group}</h4>
         <ul>{pages.map(node => <TopicBranch key={node.id} node={node} {...branchProps} />)}</ul>
       </div>)}
     </section> : null}
-    {aspects.length ? <section aria-label="Across the app">
-      <h3 className="px-2 text-sm font-medium">Across the app</h3>
-      <ul>{aspects.map(node => <TopicBranch key={node.id} node={node} {...branchProps} />)}</ul>
+    {aspectGroups.size ? <section aria-label={tree.aspectLabel ?? "Across the app"}>
+      <h3 className="px-2 text-sm font-medium">{tree.aspectLabel ?? "Across the app"}</h3>
+      {[...aspectGroups].sort(([left], [right]) => left.localeCompare(right)).map(([group, aspects]) => <div key={group}>
+        {group && (aspectGroups.size > 1 || tree.aspectLabel && tree.aspectLabel !== "Across the app") &&
+          <h4 className="px-2 text-xs font-medium text-muted-foreground">{group}</h4>}
+        <ul>{aspects.map(node => <TopicBranch key={node.id} node={node} {...branchProps} />)}</ul>
+      </div>)}
     </section> : null}
   </nav>;
 

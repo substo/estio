@@ -262,7 +262,9 @@ New full-source jobs pin `evidenceVersion: 2` and use the extraction task family
 The model returns short direct statements and exact proof quotes or explanation anchors. It chooses the evidence role and span within its supplied batch. Studio validates the exact anchors and unit order independently on the database completion path. The model supplies neither raw offsets nor playback times. Exact text and unit-derived timing travel with the citation into approval and curation. [Living Knowledge Base](knowledge-base.md#phase-8-status)
 
 
-## Knowledge chat on subjects and Library records
+<a id="knowledge-chat-on-subjects-and-library-records"></a>
+
+## Ask AI on subjects and Library records
 
 The subject panel uses `studio.agent.v7` (v6 plus review-preference proposals; earlier v6 turns keep their prompt) and the existing Studio agent turn runner and Location route. The prompt receives bounded subject context and pending proposal summaries as untrusted data. Two read-only tools retrieve approved takeaways and saved layers within the chosen subject. The server checks cited evidence IDs before showing takeaway links. Setup plans, source decisions, Discovery requests, update decisions and brief saves require the owner’s explicit action through their existing commands. Mac admission checks `knowledgeChatVersion: 1` from `studio-companion-27`. In-flight and historical setup turns retain v5 or v6, and creation chat retains its own prompt contract.
 
@@ -289,3 +291,5 @@ The `knowledge_local_project` operation uses the authorizing account’s paired 
 ### Learn this project (Phase 17)
 
 `knowledge_learn_project` resolves the requesting account's paired Codex or Claude subscription from the Research order. Companion 36 reports `knowledgeLearnProjectVersion:1`. Deterministic work reads the allowlisted checkout's committed Git objects and local exchange metadata. Model calls use short, redacted, structured inputs through the native text adapter. Verification uses numbered excerpts from the pinned revision and the Mac attaches validated blob IDs. There is no hosted or paid route and no model access to the raw checkout or transcripts. The staged repository-job envelope checkpoints progress and retains subscription attribution. [Living Knowledge Base](knowledge-base.md#phase-17-status)
+
+The Learn map selects project type and navigation group labels in its existing call. Verification can link a cited current-code claim to an approved takeaway in the exact topic and ask about intended behaviour. The Curator opens the same question from a contradiction backed by committed code evidence. Resolution checks the prior version before recording the owner’s answer and superseding it.

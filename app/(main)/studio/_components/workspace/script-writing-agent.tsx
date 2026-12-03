@@ -1,5 +1,6 @@
 "use client";
 
+import { ASK_AI } from "@/lib/branding/ask-ai";
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { X } from "lucide-react";
 import type { AgentTurnView } from "@/lib/studio/agent";
@@ -85,14 +86,14 @@ export function ScriptWritingAgent({ locationId, data, active, open, onOpenChang
       onCancel={event => { event.preventDefault(); onOpenChange(false); }}
       className="fixed inset-x-0 bottom-0 top-auto m-0 max-h-[88dvh] w-full max-w-none flex-col gap-0 overflow-y-auto rounded-t-xl border bg-card p-0 pb-[env(safe-area-inset-bottom)] text-card-foreground shadow-lg backdrop:bg-black/50 open:flex lg:sticky lg:inset-auto lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:rounded-xl lg:pb-0 lg:shadow-none">
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
-        <h2 ref={heading} tabIndex={-1} id={titleId} className="font-semibold">Writing agent</h2>
+        <h2 ref={heading} tabIndex={-1} id={titleId} className="font-semibold">{ASK_AI}</h2>
         <div className="flex items-center gap-1">
           <button ref={audienceToggle} type="button" aria-expanded={showAudience} aria-controls={`${titleId}-audience`}
             onClick={() => { if (showAudience) backToWriting(false); else setShowAudience(true); }}
             className="min-h-11 rounded-md px-2 text-xs font-medium text-primary hover:bg-accent focus-visible:outline focus-visible:outline-2">
             {showAudience ? "Back to writing" : "Audience language"}
           </button>
-          <button type="button" onClick={() => onOpenChange(false)} aria-label="Close writing agent"
+          <button type="button" onClick={() => onOpenChange(false)} aria-label={`Close ${ASK_AI}`}
             className="inline-flex size-11 items-center justify-center rounded-md hover:bg-accent focus-visible:outline focus-visible:outline-2 lg:hidden"><X aria-hidden className="size-4" /></button>
         </div>
       </header>

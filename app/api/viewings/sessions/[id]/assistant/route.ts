@@ -40,7 +40,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
             messages: { orderBy: { createdAt: "desc" }, take: 12, select: { speaker: true, originalText: true } },
         },
     });
-    if (!session || session.sessionKind !== "quick_translate") return NextResponse.json({ error: "Select Assistant mode first." }, { status: 409 });
+    if (!session || session.sessionKind !== "quick_translate") return NextResponse.json({ error: "Select Ask AI first." }, { status: 409 });
     const [apiKey, openaiKey] = await Promise.all([
         resolveLocationGoogleAiApiKey(session.locationId),
         resolveLocationOpenAiApiKey(session.locationId),

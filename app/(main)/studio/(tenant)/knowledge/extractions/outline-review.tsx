@@ -1,5 +1,6 @@
 "use client";
 
+import { ASK_AI } from "@/lib/branding/ask-ai";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -150,7 +151,7 @@ function Takeaway({ item, controls, restore = false }: { item: OutlineTakeaway; 
             aria-label={`Skip: ${direct}`} title={agentSkip ? "Agent suggests skipping · click to skip" : "Skip"}
             className={`${iconButton} ${agentSkip ? "text-primary ring-1 ring-primary/40" : "text-muted-foreground"}`}><EyeOff aria-hidden="true" className="h-4 w-4" /><span className="hidden text-xs sm:inline">Skip</span></Button>
         </>}
-        {discuss ? <Button type="button" variant="ghost" size="icon" className={`${iconButton} text-muted-foreground`} aria-label={`Discuss: ${direct}`} title="Discuss in the Knowledge chat" onClick={event => {
+        {discuss ? <Button type="button" variant="ghost" size="icon" className={`${iconButton} text-muted-foreground`} aria-label={`Discuss: ${direct}`} title={`Discuss in ${ASK_AI}`} onClick={event => {
           window.dispatchEvent(new CustomEvent(DISCUSS_KNOWLEDGE_EVENT, { detail: {
             statement: direct, quote: item.citations[0]?.quote ?? "", origin: event.currentTarget,
           } }));

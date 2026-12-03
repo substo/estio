@@ -197,7 +197,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     {videoStatus?.frames.length && videoStatus.framesFrom ? <VideoSlidesSection status={videoStatus} transcript={value('transcript')} /> : <Section id="slides" title="Slides" defaultOpen={false}><p className="text-sm text-muted-foreground">No slides saved.</p></Section>}
   </div>;
   const scriptPanel = <div className="space-y-4">
-    {panelHead("Script", null, <InfoTip label="About scripts">Ideas keep this source linked as research; nothing is copied or approved. Use the assistant’s Idea or Script template modes to create them.</InfoTip>)}
+    {panelHead("Script", null, <InfoTip label="About scripts">Ideas keep this source linked as research; nothing is copied or approved. Use Ask AI’s Idea or Script template modes to create them.</InfoTip>)}
     <IdeaPanel locationId={locationId} sourceId={recordId} ideaId={randomUUID()} archived={record.archived} />
     {contentLinks.length ? <ul className="space-y-1 text-sm">{contentLinks.map(linked => <li key={linked.id}><Link className="text-primary hover:underline" href={creation && !linked.archived && linked.stagedSourceId === recordId ? `?mode=create&draft=${linked.id}` : `/studio/content/${linked.id}`}>{linked.title}</Link></li>)}</ul> : <p className="text-sm text-muted-foreground">No ideas or scripts from this source yet.</p>}
     {youtube ? <SourceTemplatePanel locationId={locationId} sourceId={recordId} /> : null}
@@ -245,7 +245,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   return <SourceWorkspaceProvider startInCreation={Boolean(creation) && query.mode === "create"} draftId={creation?.record?.id}><AgentDraftProvider sourceId={isSource ? recordId : null} recordId={creation?.record?.id ?? null} sessionKey={sessionKey} initialRecord={creation?.record ?? null} initialPlan={creation?.conversation.plan ?? []} initialTarget={creation?.conversation.target ?? null}><main className="mx-auto w-full min-w-0 max-w-7xl space-y-3 p-4 pb-24 md:p-6 md:pb-24 lg:pb-6">
     <KnowledgeChatPanel key={`${access.app}:${locationId}:${access.userId}:${recordId}`}
       contextKey={`${access.app}:${locationId}:${access.userId}:record:${recordId}`}
-      title="Knowledge chat" description={record.title} initiallyOpen={query.mode === "create" || query.chat === "knowledge"}
+      description={record.title} initiallyOpen={query.mode === "create" || query.chat === "knowledge"}
       openOnDesktop toolbar={breadcrumb}
       chat={<SourceAssistant route={chatRoute} canCreate={Boolean(creation)} locationId={locationId} sourceId={recordId} sourceTitle={record.title}
         version={record.version} hasEvidence={hasEvidence} canRelated={active} archived={record.archived} canTemplate={Boolean(youtube) && hasTranscript}

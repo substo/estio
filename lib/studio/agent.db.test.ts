@@ -896,8 +896,8 @@ test("subject chat v7 stores a setup plan, scopes reads, and restores cited repl
   await sql(`insert into studio.studio_knowledge_evidence(location_id,id,source_id,insight_id,payload) values
     ($1,$2::uuid,$3::uuid,$4::uuid,'{"quote":"The opening sets the promise for the viewer.","source_version":1,"evidence_type":"text"}')`, loc, evidence, source, takeaway);
   routeSubjectChat.add(subject);
-  const sendSubject = (turnId: string, message: string, version: number) => agent.sendAgentMessage(loc, policy.readAgentSendCommand({
-    recordId: subject, turnId, version, knowledgeSetup: true, message, provider: "subscription", confirmSubscription: true }));
+  const sendSubject = (turnId: string, message: string, version: number, knowledgeFocus?: unknown) => agent.sendAgentMessage(loc, policy.readAgentSendCommand({
+    recordId: subject, turnId, version, knowledgeSetup: true, knowledgeFocus, message, provider: "subscription", confirmSubscription: true }));
   await sql(`update studio.studio_devices set seen_at=clock_timestamp(),report=(report-'knowledgeChatVersion')||'{"knowledgeDiscoveryVersion":1,"knowledgeWebResearchVersion":1}' where location_id=$1 and created_by=$2`, loc, user);
   const old = crypto.randomUUID();
   await assert.rejects(sendSubject(old, "Track useful openings", 0));
@@ -912,10 +912,15 @@ test("subject chat v7 stores a setup plan, scopes reads, and restores cited repl
   assert.equal((await sql(`select payload#>>'{subject,goal}' as goal from studio.studio_knowledge_topics where id=$1::uuid`, subject))[0].goal, plan.goal);
 
   const question = crypto.randomUUID();
-  await sendSubject(question, "What should the opening do?", 1);
+  await assert.rejects(sendSubject(crypto.randomUUID(), "Change this", 1, { topicId: other }), /selected Knowledge changed/);
+  await sendSubject(question, "What should the opening do?", 1, { topicId: subject, section: takeaway });
   const reply = await drive(question, snapshot => {
     const round = snapshot.operation.round;
-    if (round === 1) return step({ step: "tool", reply: null, tool: { name: "read_topic_brief", query: null, sourceId: null, offset: null, stage: null, skill: null, subjectId: null, lens: null, topicId: other } });
+    if (round === 1) {
+      assert.match(snapshot.message, /Selected Knowledge context/);
+      assert.match(snapshot.message, /Selected passage: The opening sets the promise/);
+      return step({ step: "tool", reply: null, tool: { name: "read_topic_brief", query: null, sourceId: null, offset: null, stage: null, skill: null, subjectId: null, lens: null, topicId: other } });
+    }
     if (round === 2) {
       assert.match(snapshot.observations[0].result.error, /No saved brief/);
       return step({ step: "tool", reply: null, tool: { name: "search_knowledge", query: "opening promise", sourceId: null, offset: null, stage: null, skill: null, subjectId: null, lens: null, topicId: null } });
@@ -926,5 +931,6 @@ test("subject chat v7 stores a setup plan, scopes reads, and restores cited repl
   }, 3);
   assert.equal(reply.turn.status, "done");
   assert.equal(reply.record, null, "subject turns never expose their backing record as a draft");
+  assert.equal(reply.turn.message, "What should the opening do?");
   assert.equal((await agent.getAgentConversation(loc, subject)).turns.at(-1)?.knowledgeCitations?.[0]?.takeawayId, takeaway);
 });

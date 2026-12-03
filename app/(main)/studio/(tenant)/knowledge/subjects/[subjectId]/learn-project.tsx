@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import type { LearnAreaView, LearnProjectView, LearnQuestionView } from "@/lib/studio/knowledge-learn-project";
+import type { LearnProjectView, LearnQuestionView } from "@/lib/studio/knowledge-learn-project";
 import type { KnowledgeCheckoutState } from "@/lib/studio/knowledge-watches";
 import type { AnalysisRouteSummary } from "@/lib/studio/knowledge-analysis-route-policy";
 import { updatesHref } from "@/lib/studio/knowledge-screens-presenter";
@@ -122,46 +122,10 @@ export function LearnProjectControl({ locationId, subjectId, project, checkoutSt
   </Dialog>;
 }
 
-export function LearnUpdatesButton({ subjectId, updates, questions }: { subjectId: string; updates: number; questions: number }) {
-  const panel = useOptionalKnowledgeChatPanel();
-  const label = <>Updates{updates + questions > 0 && <Badge variant="secondary">{updates + questions}</Badge>}</>;
-  if (panel && questions) return <Button variant="outline" className="min-h-11 gap-2" onClick={event => panel.show(event.currentTarget)}>{label}</Button>;
-  return <Button asChild variant="outline" className="min-h-11 gap-2"><Link href={updatesHref(subjectId)}>{label}</Link></Button>;
-}
-
-export function LearnAreaCard({ area }: { area: LearnAreaView }) {
-  const { card, reason } = area.result;
-  return <section className="space-y-3 rounded-xl border bg-card p-4" aria-label={area.name}>
-    <div className="flex flex-wrap items-center gap-2">
-      <h2 className="text-lg font-semibold">{card?.headline.text ?? area.name}</h2>
-      <Badge variant="secondary">{area.stale ? "Stale" : card ? "Verified" : "Awaiting verification"}</Badge>
-      {area.result.partial && <Badge variant="outline">Unconfirmed</Badge>}
-    </div>
-    <p className="text-sm">{card?.summary.text ?? area.result.area.purpose}</p>
-    {reason && <p className="text-sm text-muted-foreground">{reason}</p>}
-    {card && <details className="space-y-3">
-      <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">Read area card</summary>
-      <h3 className="text-sm font-semibold">How it works</h3>
-      <ol className="list-decimal space-y-3 pl-5 text-sm">{card.steps.map((step, index) => <li key={index}>
-        {step.text}<ul className="text-xs text-muted-foreground">{step.citations.map((item, index) => <li key={index} className="break-all">{item.path}:{item.line}</li>)}</ul>
-      </li>)}</ol>
-      {([["Decisions", card.decisions], ["Owner quotes", card.quotes], ["Open items", card.openItems], ["History", card.history]] as const).map(([label, items]) =>
-        items.length > 0 && <div key={label} className="space-y-1"><h3 className="text-sm font-semibold">{label}</h3>
-          <ul className="space-y-1 text-sm">{items.map((item, index) => <li className="break-words" key={index}>{item.statement}</li>)}</ul></div>)}
-    </details>}
-  </section>;
-}
-
-export function LearnCoreIdea({ project }: { project: LearnProjectView }) {
-  return <section className="space-y-2" aria-label="Core idea">
-    {project.core && <div className="rounded-xl border bg-card p-4">
-      <h2 className="text-lg font-semibold">{project.core.oneLine.text}</h2>
-      {project.core.oneLine.status === "guess" && <Badge variant="outline">Unconfirmed</Badge>}
-      <details className="mt-1 text-sm"><summary className="min-h-10 cursor-pointer py-2">Core idea</summary>
-        <ul className="space-y-2">{project.core.lines.map((line, index) => <li key={index}>{line.text} {line.status === "guess" && <Badge variant="outline">Unconfirmed</Badge>}</li>)}</ul>
-      </details>
-    </div>}
-  </section>;
+export function LearnUpdatesButton({ subjectId, updates }: { subjectId: string; updates: number }) {
+  return <Button asChild variant="outline" className="min-h-11 gap-2"><Link href={updatesHref(subjectId)}>
+    Updates{updates > 0 && <Badge variant="secondary">{updates}</Badge>}
+  </Link></Button>;
 }
 
 export function LearnProjectChat({ project, locationId, subjectId }: { project: LearnProjectView; locationId: string; subjectId: string }) {
@@ -175,7 +139,7 @@ export function LearnProjectChat({ project, locationId, subjectId }: { project: 
   </div>;
 }
 
-function QuestionCard({ question, locationId, subjectId }: { question: LearnQuestionView; locationId: string; subjectId: string }) {
+export function QuestionCard({ question, locationId, subjectId }: { question: LearnQuestionView; locationId: string; subjectId: string }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [answer, setAnswer] = useState(question.body.guess);
@@ -196,10 +160,10 @@ function QuestionCard({ question, locationId, subjectId }: { question: LearnQues
   </div>;
   if (question.status !== "open") return null;
   return <article className="space-y-2 rounded-lg border p-3 text-sm">
-    <div className="flex flex-wrap gap-2"><Badge variant="outline">Unconfirmed</Badge>{question.area && <span>{question.area}</span>}</div>
+    <div className="flex flex-wrap gap-2"><Badge variant="outline">Unconfirmed</Badge></div>
     <h3 className="font-medium">{question.body.text}</h3>
     <p className="text-muted-foreground">{question.body.why}</p>
-    {question.body.guess && <p>{question.body.guess}</p>}
+    {question.body.guess && <p><span className="font-medium">Best guess</span> {question.body.guess}</p>}
     {editing && <form className="space-y-2" onSubmit={event => { event.preventDefault(); send("edit"); }}>
       <Label htmlFor={`learn-answer-${question.id}`}>Your answer</Label>
       <Textarea id={`learn-answer-${question.id}`} value={answer} maxLength={1200} required autoFocus
@@ -207,8 +171,8 @@ function QuestionCard({ question, locationId, subjectId }: { question: LearnQues
       <Button size="sm" type="submit" disabled={pending || !answer.trim()}>Save answer</Button>
     </form>}
     <div className="flex flex-wrap gap-1">
-      {question.body.guess && !editing && <Button size="sm" variant="outline" disabled={pending} onClick={() => send("accept")}>Accept guess</Button>}
-      {!editing && <Button size="sm" variant="outline" disabled={pending} onClick={() => setEditing(true)}>{question.body.guess ? "Edit answer" : "Answer"}</Button>}
+      {question.body.guess && !editing && <Button size="sm" variant="outline" disabled={pending} onClick={() => send("accept")}>Accept</Button>}
+      {!editing && <Button size="sm" variant="outline" disabled={pending} onClick={() => setEditing(true)}>{question.body.guess ? "Edit" : "Answer"}</Button>}
       <Button size="sm" variant="ghost" disabled={pending} onClick={() => send("skip")}>Skip</Button>
     </div>
     {error && <p role="alert" className="text-destructive">{error}</p>}

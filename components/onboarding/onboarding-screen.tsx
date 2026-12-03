@@ -1,4 +1,5 @@
 "use client";
+import { ASK_AI } from "@/lib/branding/ask-ai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Check, Circle, ExternalLink, Loader2, Lock, Minus, Pencil, Send, Sparkles } from "lucide-react";
@@ -69,7 +70,8 @@ export function OnboardingScreen({ initialView, locationId, connect, homeHref, u
     onSave={(topic, field, value) => command(typeof value === "object" && value && "fieldState" in value ? { action: "field-state", topic, field, status: value.fieldState } : { action: "edit", topic, field, value }, () => setEditing(null))}
     onConfirm={(topic, field) => command({ action: "confirm", topic, field })} />;
 
-  const chat = <section aria-label="Onboarding chat" className="flex min-h-0 flex-1 flex-col rounded-xl border bg-card">
+  const chat = <section aria-label={ASK_AI} className="flex min-h-0 flex-1 flex-col rounded-xl border bg-card">
+    <h2 className="hidden border-b px-4 py-2 text-sm font-semibold lg:block">{ASK_AI}</h2>
     <div className="flex-1 space-y-3 overflow-y-auto p-4" aria-live="polite">
       {view.messages.map(m => <Message key={m.id} role={m.role} text={m.text} />)}
       {locked ? <ConnectCard links={connect} canEdit={view.canEdit} />
@@ -110,7 +112,7 @@ export function OnboardingScreen({ initialView, locationId, connect, homeHref, u
     {error && <p role="alert" className="rounded-md border border-destructive/50 bg-destructive/10 p-2 text-sm">{error}</p>}
     <div role="tablist" aria-label="Onboarding views" className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1 lg:hidden">
       {(["chat", "profile"] as const).map(t => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
-        className={`rounded-md px-3 py-1.5 text-sm font-medium ${tab === t ? "bg-background shadow-sm" : "text-muted-foreground"}`}>{t === "chat" ? "Chat" : "Profile"}</button>)}
+        className={`rounded-md px-3 py-1.5 text-sm font-medium ${tab === t ? "bg-background shadow-sm" : "text-muted-foreground"}`}>{t === "chat" ? ASK_AI : "Profile"}</button>)}
     </div>
     <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
       <div className={`${tab === "profile" ? "" : "hidden"} min-h-0 lg:block lg:overflow-y-auto`}>{timeline}</div>

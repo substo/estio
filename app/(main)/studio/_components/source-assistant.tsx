@@ -1,4 +1,5 @@
 "use client";
+import { ASK_AI } from "@/lib/branding/ask-ai";
 import { AnalysisRouteNote } from "../(tenant)/knowledge/subjects/[subjectId]/sources/source-controls";
 import type { AnalysisRouteSummary } from "@/lib/studio/knowledge-analysis-route-policy";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -137,7 +138,7 @@ Source quote: “${quote}”` : ""}`;
     push({ role: "assistant", text: result.error, tone: "error" }); return false;
   }
   async function saveAsWritten() { const value = text.trim() || null; if (await saveNote(value)) { const saved = takeText(); if (saved) setLog(previous => previous.map(item => item.role === "you" && item.text === saved && !item.saved ? { ...item, saved: true } : item)); } }
-  function draftIdea() { const spoken = text.trim() ? [...reactions, text.trim()] : reactions; if (!spoken.length) { push({ role: "assistant", text: "Tell me your reaction first, or use Propose idea to ask the assistant.", tone: "error" }); return; } takeText(); setIdeaProposal(draftIdeaFromReactions(sourceTitle, spoken)); showIn("script", "Drafted an idea from your words. Review it in the Script tab before it is created."); }
+  function draftIdea() { const spoken = text.trim() ? [...reactions, text.trim()] : reactions; if (!spoken.length) { push({ role: "assistant", text: "Tell me your reaction first, or use Propose idea in Ask AI.", tone: "error" }); return; } takeText(); setIdeaProposal(draftIdeaFromReactions(sourceTitle, spoken)); showIn("script", "Drafted an idea from your words. Review it in the Script tab before it is created."); }
   function findRelated(phrase?: string) {
     const query = phrase || relatedSearchPhrase(text.trim() ? [...reactions, text.trim()] : reactions, sourceTitle);
     takeText();
@@ -277,8 +278,8 @@ Source quote: “${quote}”` : ""}`;
       <details className="rounded-md border px-2">
         <summary className="cursor-pointer py-2 text-xs font-medium">Assistant options{mode !== "discuss" ? ` · ${INTENTS.find(item => item.value === mode)?.label}` : ""}</summary>
         <fieldset className="pb-2" disabled={asking || archived || (!hasEvidence && !selectedIdea)}>
-          <legend className="sr-only">Assistant mode</legend>
-          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Assistant mode">{INTENTS.filter(item => item.value !== "template" || canTemplate).map(item => <label key={item.value} title={item.hint} className={`inline-flex min-h-9 cursor-pointer items-center rounded-full border px-3 text-xs font-medium transition-colors duration-150 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary ${mode === item.value ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-muted"}`}><input type="radio" className="sr-only" name={`mode-${fieldId}`} checked={mode === item.value} onChange={() => setMode(item.value)} />{item.label}</label>)}</div>
+          <legend className="sr-only">{ASK_AI} mode</legend>
+          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={`${ASK_AI} mode`}>{INTENTS.filter(item => item.value !== "template" || canTemplate).map(item => <label key={item.value} title={item.hint} className={`inline-flex min-h-9 cursor-pointer items-center rounded-full border px-3 text-xs font-medium transition-colors duration-150 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary ${mode === item.value ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-muted"}`}><input type="radio" className="sr-only" name={`mode-${fieldId}`} checked={mode === item.value} onChange={() => setMode(item.value)} />{item.label}</label>)}</div>
         </fieldset>
         <div className="flex flex-wrap gap-1 pb-1">
           <Button type="button" variant="ghost" onClick={draftIdea} disabled={archived} className="min-h-11 px-2 text-xs"><Lightbulb aria-hidden="true" className="size-4" />Draft idea from my words</Button>
@@ -286,7 +287,7 @@ Source quote: “${quote}”` : ""}`;
         </div>
       </details>
       {hasEvidence || selectedIdea ? <StudioTextProviderChoice selectedIdea={Boolean(selectedIdea)} compact sourceAssist={!taskMode} videoTemplate={mode === "template"} provider={provider} onChange={setProvider} />
-        : <p className="text-xs text-muted-foreground">The assistant needs a saved transcript or description. Add one in the Source tab.</p>}
+        : <p className="text-xs text-muted-foreground">Ask AI needs a saved transcript or description. Add one in the Source tab.</p>}
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" onClick={() => void ask()} disabled={asking || archived || (!hasEvidence && !selectedIdea) || (!taskMode && !text.trim() && !selectedIdea)} className="min-h-10">{asking ? <Loader2 aria-hidden="true" className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles aria-hidden="true" className="mr-2 h-4 w-4" />}{taskMode ? "Extract template" : selectedIdea ? "Generate idea draft" : "Ask"}</Button>
         {taskMode ? null : <Button type="button" variant="outline" onClick={() => void saveAsWritten()} disabled={saving || archived || !text.trim()} className="min-h-10"><NotebookPen aria-hidden="true" className="mr-2 h-4 w-4" />Save as written</Button>}

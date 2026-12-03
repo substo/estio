@@ -104,6 +104,32 @@ test("pins the Git revision and validates that every verification line was suppl
       return { questions: [], claims: [{ text: "Serve the primary task first.", evidence: [{ path: designPath, line: 2 }] }] };
     }));
     assert.equal(design.claims[0].evidence[0].blob, git("rev-parse", `${revision.commit}:${designPath}`));
+    const channelMap = await runLearnStage("map", target, { surface: { ...surface, pages: [] } }, async (_stage, context) => {
+      assert.match(JSON.stringify(context), /aspectSources/);
+      return {
+        structure: { projectType: "YouTube channel", pageLabel: "Channel pages", aspectLabel: "Editorial topics" },
+        areas: [{ ...area, name: "Presentation", group: "Editorial direction", kind: "aspect", pages: [], sources: [designPath] }],
+      };
+    }) as { structure: { aspectLabel: string }; areas: Array<{ pages: string[] }> };
+    assert.equal(channelMap.structure.aspectLabel, "Editorial topics");
+    assert.deepEqual(channelMap.areas[0].pages, []);
+    const saved = { id: "12340000-0000-4000-8000-000000000022", version: 3, statement: "The settings are shown first." };
+    const compared = learnVerification.parse(await runLearnStage("verify", target, { area, surface, commit: revision.commit, approvedTakeaways: [saved] },
+      async (_stage, context) => {
+        assert.match(JSON.stringify(context), /The settings are shown first/);
+        return { questions: [],
+          claims: [
+            { text: "Knowledge Base is shown first.", evidence: [{ path, line: 2 }] },
+            { text: "Invented", evidence: [{ path, line: 999 }] },
+          ],
+          discrepancies: [
+            { takeawayId: saved.id, claim: 1, text: "Is the invented behaviour intended?", guess: "Invented" },
+            { takeawayId: saved.id, claim: 0, text: "Should Knowledge Base appear first?", guess: "Show Knowledge Base first." },
+          ] };
+      }));
+    assert.equal(compared.discrepancies?.length, 1);
+    assert.deepEqual(compared.discrepancies?.[0].code, { path, line: 2, commit: revision.commit });
+    assert.equal(compared.discrepancies?.[0].takeawayVersion, 3);
     const verification = learnVerification.parse(await runLearnStage("verify", target, { area, surface, commit: revision.commit },
       async (stage, evidence) => {
         assert.equal(stage, "verify");

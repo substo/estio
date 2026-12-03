@@ -14,7 +14,7 @@ import { readReviewPreferenceProposal } from "@/lib/studio/knowledge-triage-poli
 import { readConversationSourceProposal, type ConversationSourceProposal } from "@/lib/studio/knowledge-conversations-policy";
 import { readKnowledgeSetupProposal } from "@/lib/studio/knowledge-setup-policy";
 import { lensLabels } from "@/lib/studio/knowledge-screens-presenter";
-import { AGENT_MESSAGE_LIMIT, type AgentSelection } from "@/lib/studio/agent-policy";
+import { AGENT_MESSAGE_LIMIT, FOCUSED_AGENT_MESSAGE_LIMIT, type AgentSelection } from "@/lib/studio/agent-policy";
 import { IDEA_CARD_FORMAT, ideaComparisonPrompt, ideaLabel, readIdeaCard } from "@/lib/studio/idea-cards";
 import { CREATION_STAGES, stageDraft, type CreationRecord, type CreationStage } from "@/lib/studio/creation-policy";
 import { isShotDirectionSpan } from "@/lib/studio/storyboard-edit";
@@ -55,7 +55,10 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
   focus?: { selection: AgentSelection; label: string } | null;
   scriptEditor?: { startApply: () => boolean; endApply: () => void; onApplied: (record: CreationRecord, stage: CreationStage) => void; clearFocus: () => void; onSent: () => void; onPlanClip?: () => void };
 }) {
-  const dockOpen = useOptionalKnowledgeChatPanel()?.open ?? true;
+  const dock = useOptionalKnowledgeChatPanel();
+  const dockOpen = dock?.open ?? true;
+  const knowledgeFocus = setup ? dock?.knowledgeFocus : null;
+  const messageLimit = knowledgeFocus ? FOCUSED_AGENT_MESSAGE_LIMIT : AGENT_MESSAGE_LIMIT;
   const tenant = useStudioTenantHeaders()["X-Studio-Tenant"];
   const { recordId, record, setRecord, setPlan, target, setTarget, sendRef, prepareMessage } = useAgentDraft();
   const [turns, setTurns] = useState(initialTurns);
@@ -150,16 +153,17 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
     if (selection === undefined) selection = focus?.selection;
     const message = raw.trim();
     if (!message || sending || running) return;
+    if (message.length > messageLimit) { setError("Shorten the message or clear the selected context."); return; }
     if (evidenceMode === "selected" && !evidenceIds.length) { setError("Choose at least one passage or change the source evidence mode."); return; }
     const chosen = evidenceMode === "automatic" ? null : evidenceMode === "none" ? [] : evidenceIds;
     // A retry keeps its id only when the message, route, span and evidence choice are identical.
     const researchScope = internetResearch && webReady && provider !== "openai" ? "internal_and_web" : "internal";
-    const input = JSON.stringify([message, provider, selection ?? null, chosen, researchScope]);
+    const input = JSON.stringify([message, provider, selection ?? null, chosen, researchScope, knowledgeFocus]);
     if (pendingKey.current?.input !== input) pendingKey.current = { input, turnId: crypto.randomUUID() };
     setSending(true); setError(""); dictation.stop();
     try {
       const response = await fetch(API, { method: "POST", headers, signal: AbortSignal.timeout(30_000), body: JSON.stringify({ action: "send", recordId, turnId: pendingKey.current.turnId,
-        version: created.current ? 1 : 0, sourceId: created.current ? null : source?.id ?? null, sourceVersion: created.current ? null : source?.version ?? null, message, researchScope, ...(setup ? { knowledgeSetup: true } : {}), ...(chosen === null ? {} : { evidenceIds: chosen }), ...(selection ? { selection } : {}), ...studioTextConsent(provider, true) }) });
+        version: created.current ? 1 : 0, sourceId: created.current ? null : source?.id ?? null, sourceVersion: created.current ? null : source?.version ?? null, message, researchScope, ...(setup ? { knowledgeSetup: true, ...(knowledgeFocus ? { knowledgeFocus } : {}) } : {}), ...(chosen === null ? {} : { evidenceIds: chosen }), ...(selection ? { selection } : {}), ...studioTextConsent(provider, true) }) });
       const data = await response.json();
       if (!response.ok) { if (response.status < 500) pendingKey.current = null; setError(data.error || "The message could not be sent."); return; }
       created.current = true; pendingKey.current = null; setText(""); setInternetResearch(false); setEvidenceMode("automatic"); setEvidenceIds([]); setEvidenceFocus(null); { const asked = parseDurationRequest(message); if (asked && !setup) setTarget(asked.kind === "set" ? asked.seconds : null); } try { if (provider !== "openai") localStorage.setItem(ROUTE_KEY(scope), JSON.stringify(provider)); } catch { /* optional */ }
@@ -495,7 +499,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
       <InternetResearchToggle ready={webReady} paid={provider === "openai"} disabled={sending || Boolean(running)} checked={internetResearch && webReady && provider !== "openai"} onChange={setInternetResearch} />
       </>}
       <label htmlFor={`${fieldId}-msg`} className="sr-only">Message</label>
-      <textarea ref={field} id={`${fieldId}-msg`} data-assistant-field value={text} rows={2} maxLength={AGENT_MESSAGE_LIMIT} disabled={Boolean(running)}
+      <textarea ref={field} id={`${fieldId}-msg`} data-assistant-field value={text} rows={2} maxLength={messageLimit} disabled={Boolean(running)}
         placeholder={running ? "Working on your last message…" : setup ? "Ask about this subject or paste a source link." : focus ? "What should change in this block?" : scriptEditor ? "What would you like to change in this script?" : "What do you want to make? Or give feedback."}
         onChange={event => setText(event.target.value)}
         onKeyDown={event => { if (event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.nativeEvent.isComposing || event.keyCode === 229) return; event.preventDefault(); if (!event.repeat) void send(text); }}

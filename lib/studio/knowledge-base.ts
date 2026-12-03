@@ -35,6 +35,8 @@ export interface KnowledgeTopicNode {
   name: string;
   kind?: "page" | "aspect";
   group?: string | null;
+  pageLabel?: string;
+  aspectLabel?: string;
   route?: string | null;
   children: KnowledgeTopicNode[];
 }

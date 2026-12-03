@@ -22,7 +22,7 @@ export const GET = withStudioRoute(async (request, { params }) => {
   const workflow = new URL(request.url).searchParams.get("workflow");
   const devices = rows.map(d => {
     if (workflow === "studio_agent" && ![2, 3, 4].includes(Number(d.report?.studioAgentVersion)))
-      return { ready: false, reason: "Update and restart the Studio companion for the creation assistant (length targets and long scripts)." };
+      return { ready: false, reason: "Update and restart the Studio companion for Ask AI in drafts (length targets and long scripts)." };
     if (workflow === "knowledge_chat" && (d.report?.knowledgeChatVersion !== 1 || d.report?.knowledgeDiscoveryVersion !== 1 || d.report?.knowledgeWebResearchVersion !== 1 || d.report?.studioAgentVersion !== 4))
       return { ready: false, reason: "Update and restart Studio Companion to version 27 or newer for subject chat." };
     if (workflow === "staged_creation" && d.report?.stagedCreationVersion !== 1)
@@ -32,7 +32,7 @@ export const GET = withStudioRoute(async (request, { params }) => {
     if (workflow === "selected_idea" && (d.report?.sourceAssistVersion !== 1 || d.report?.knowledgeCurationVersion !== 1))
       return { ready: false, reason: "Update and restart the Studio companion to draft from selected evidence." };
     if (workflow === "source_assist" && d.report?.sourceAssistVersion !== 1)
-      return { ready: false, reason: "Update and restart the Studio companion for the source assistant." };
+      return { ready: false, reason: "Update and restart the Studio companion for Ask AI on sources." };
     if (workflow === "knowledge_outline" && (d.report?.knowledgeOutlineVersion !== 2 || d.report?.knowledgeCurationVersion !== 1 || d.report?.knowledgeEvidenceVersion !== 2))
       return { ready: false, reason: "Update and restart Studio Companion to version 26 or newer for full-source extraction." };
     try { return deviceTextReadiness({ revoked: false, paused: d.paused, processingEnabled: d.processing_enabled, allowedKinds: d.allowed_kinds,

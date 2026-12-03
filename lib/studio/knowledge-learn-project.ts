@@ -7,16 +7,18 @@ import type { StudioAccess } from "./access";
 import type { LearnConversationIndex, LearnSurface } from "./companion/knowledge-learn-evidence";
 import { redactConversation } from "./companion/knowledge-conversation-redaction";
 import type { LearnStageInput } from "./companion/knowledge-learn-project";
-import { assignDropped, learnSeed, packExchanges, type LearnArea, type LearnQuestion, type LearnStage, type LearnTarget } from "./knowledge-learn-policy";
+import { assignDropped, learnSeed, packExchanges, type LearnArea, type LearnQuestion, type LearnStage, type LearnStructure, type LearnTarget } from "./knowledge-learn-policy";
 import type { learnCore } from "./knowledge-learn-policy";
 import type { z } from "zod";
 
 export type LearnEstimate = { branch: string; commit: string; areas: number; exchanges: number; minutes: [number, number]; tokens: [number, number] };
-type Core = z.infer<typeof learnCore>;
+export type LearnCoreView = z.infer<typeof learnCore>;
+type Core = LearnCoreView;
 type Status = "estimating" | "estimated" | "running" | "paused" | "complete" | "cancelled";
 type Candidate = { finding: number; id: string; statement: string; version: number; category: string | null };
 type Index = LearnConversationIndex & { commit?: string; changed?: string[] };
 type StageState = {
+  structure?: LearnStructure | null;
   estimate?: LearnEstimate; seed?: LearnStageInput["seed"]; core?: Core; surface?: LearnSurface;
   changed?: string[]; areas?: LearnArea[]; indexId?: string; assigned?: Record<string, string[]>; queue?: string[]; active?: string;
   extraction?: LearnStageInput["extraction"]; comparison?: LearnStageInput["comparison"];
@@ -33,17 +35,18 @@ type Run = {
 };
 type ModelCard = {
   headline: { text: string }; summary: { text: string }; steps: Array<{ text: string; pages: string[]; citations: Array<{ path: string; line: number }> }>;
-  decisions: Array<{ statement: string }>; quotes: Array<{ statement: string }>; history: Array<{ statement: string }>; openItems: Array<{ statement: string }>;
+  decisions: Array<{ statement: string }>; quotes: Array<{ statement: string }>; history: Array<{ statement: string }>; openItems: Array<{ statement: string; planned?: boolean }>;
 };
 export type LearnAreaView = {
   topicId: string; name: string; stale: boolean; commit: string | null;
   result: { area: LearnArea; card?: ModelCard | null; partial?: boolean; reason?: string | null };
 };
 export type LearnQuestionView = {
-  id: string; area: string | null; body: LearnQuestion & { profilePath?: string };
+  id: string; topicId: string; area: string | null; body: LearnQuestion & { profilePath?: string };
   status: "open" | "answered"; answer: string | null; profileUpdate: { path: string; value: string } | null;
 };
 export type LearnProjectView = {
+  structure?: LearnStructure | null;
   status: Status; runId: string; stage: LearnStage | null; estimate?: LearnEstimate; target: LearnTarget;
   active?: string; narration: string[]; core?: Core; pendingQuestions: number; areas: LearnAreaView[]; questions: LearnQuestionView[];
   canControl: boolean; partial: number;
@@ -169,11 +172,14 @@ export async function advanceLearnProject(db: StudioDb, run: Run) {
       next = { stage: "map", input: { surface: state.surface, core: state.core } };
       narrate(state, `Indexed ${state.surface?.pages.length ?? 0} product pages`);
       break;
-    case "map":
-      state.areas = (await jobValue<{ areas: LearnArea[] }>(db, run.location_id, run.job_id))?.value.areas ?? [];
+    case "map": {
+      const map = (await jobValue<{ areas: LearnArea[]; structure?: LearnStructure }>(db, run.location_id, run.job_id))?.value;
+      state.areas = map?.areas ?? [];
+      state.structure = map?.structure;
       next = { stage: "conversations", input: { surface: state.surface, areas: state.areas }, effects: { areas: state.areas } };
       narrate(state, `Found ${state.areas.length} product areas`);
       break;
+    }
     case "conversations": {
       const index = (await jobValue<Index>(db, run.location_id, run.job_id))?.value;
       if (!index) return false;
@@ -201,9 +207,16 @@ export async function advanceLearnProject(db: StudioDb, run: Run) {
         for (const name of item?.areas.length ? item.areas : exchange.hints ?? []) (assigned[name] ??= []).push(exchange.id);
       }
       const incremental = state.changed !== undefined;
+      const stored = incremental ? [] : await db.rows<{ name: string }>(Prisma.sql`
+        SELECT a.name FROM studio.studio_knowledge_learn_areas a
+        WHERE a.location_id=${run.location_id} AND a.subject_id=${run.subject_id}::uuid AND EXISTS (
+          SELECT 1 FROM studio.studio_knowledge_insights i WHERE i.location_id=a.location_id AND i.topic_id=a.topic_id
+            AND i.status='approved' AND i.superseded_by IS NULL
+        )`);
+      const storedAreas = new Set(stored.map(area => area.name));
       state.assigned = assigned;
       state.queue = (state.areas ?? []).filter(area => assigned[area.name]?.length
-        || (incremental ? state.changed?.includes(area.name) : area.kind === "aspect")).map(area => area.name)
+        || (incremental ? state.changed?.includes(area.name) : area.kind === "aspect" || storedAreas.has(area.name))).map(area => area.name)
         .sort((a, b) => (assigned[b]?.length ?? 0) - (assigned[a]?.length ?? 0));
       const covered = Object.values(assigned).reduce((sum, ids) => sum + ids.length, 0);
       narrate(state, `Matched ${covered} owner messages to ${state.queue.length} product areas`);
@@ -215,10 +228,17 @@ export async function advanceLearnProject(db: StudioDb, run: Run) {
       state.shortlist = await shortlist(db, run, state.extraction?.findings ?? []);
       next = { stage: "compare", input: { area: currentContext(state).area, extraction: state.extraction, shortlist: state.shortlist } };
       break;
-    case "compare":
+    case "compare": {
       state.comparison = (await jobValue<NonNullable<StageState["comparison"]>>(db, run.location_id, run.job_id))?.value;
-      next = { stage: "verify", input: { ...currentContext(state), extraction: state.extraction } };
+      const approvedTakeaways = await db.rows<{ id: string; version: number; statement: string }>(Prisma.sql`
+        SELECT i.id::text,i.version::int,left(i.statement,420) AS statement
+        FROM studio.studio_knowledge_learn_areas area JOIN studio.studio_knowledge_insights i
+          ON i.location_id=area.location_id AND i.topic_id=area.topic_id AND i.subject_id=area.subject_id
+        WHERE area.location_id=${run.location_id} AND area.subject_id=${run.subject_id}::uuid AND area.name=${state.active}
+          AND i.status='approved' AND i.superseded_by IS NULL ORDER BY i.valid_from DESC NULLS LAST,i.id LIMIT 15`);
+      next = { stage: "verify", input: { ...currentContext(state), extraction: state.extraction, approvedTakeaways } };
       break;
+    }
     case "verify":
       state.verification = (await jobValue<NonNullable<StageState["verification"]>>(db, run.location_id, run.job_id))?.value;
       next = { stage: "write", input: { area: currentContext(state).area, seed: state.seed && { ...state.seed, confirmed: {}, suggested: {} },
@@ -234,7 +254,7 @@ export async function advanceLearnProject(db: StudioDb, run: Run) {
         state.anchors = { ...state.anchors, [state.active]: [...new Set(result.card.steps.flatMap(step => step.citations.map(cite => cite.path)))] };
       }
       const updates = areaUpdates(run, index);
-      const effects = { card: { ...result, name: state.active, commit: state.cursor?.commit }, updates, questions: result.questions };
+      const effects = { card: { ...result, name: state.active, commit: state.cursor?.commit }, updates, questions: [...(state.verification?.discrepancies ?? []), ...result.questions] };
       next = { ...nextArea(state, index), effects };
       break;
     }
@@ -288,20 +308,31 @@ export async function readLearnProject(db: StudioDb, access: StudioAccess, subje
       SELECT topic_id::text AS "topicId",name,stale,commit_sha AS commit,result FROM studio.studio_knowledge_learn_areas
       WHERE location_id=${access.locationId} AND subject_id=${subject}::uuid ORDER BY name`),
     canAnswer ? db.rows<LearnQuestionView>(Prisma.sql`
-      SELECT id::text,area,body,status,answer,profile_update AS "profileUpdate"
-      FROM (
-        (SELECT q.* FROM studio.studio_knowledge_learn_questions q WHERE location_id=${access.locationId}
-          AND subject_id=${subject}::uuid AND status='open' ORDER BY created_at,id LIMIT 5)
-        UNION ALL
-        (SELECT q.* FROM studio.studio_knowledge_learn_questions q WHERE location_id=${access.locationId}
-          AND subject_id=${subject}::uuid AND profile_update IS NOT NULL ORDER BY created_at DESC,id LIMIT 10)
-      ) questions ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END,created_at,id`) : [],
+      SELECT id::text,topic_id::text AS "topicId",area,body,status,answer,profile_update AS "profileUpdate"
+      FROM studio.studio_knowledge_learn_questions WHERE location_id=${access.locationId} AND subject_id=${subject}::uuid
+        AND profile_update IS NOT NULL ORDER BY created_at DESC,id LIMIT 10`) : [],
     canAnswer ? db.one<{ count: number }>(Prisma.sql`
       SELECT count(*)::int AS count FROM studio.studio_knowledge_learn_questions
       WHERE location_id=${access.locationId} AND subject_id=${subject}::uuid AND status='open'`) : null,
   ]);
   const { state, status, target } = run;
-  return { status, target, runId: run.run_id, stage: run.stage, estimate: state.estimate, active: state.active,
+  return { status, target, structure: state.structure, runId: run.run_id, stage: run.stage, estimate: state.estimate, active: state.active,
     narration: state.narration ?? [], core: state.core, pendingQuestions: pending?.count ?? 0,
     areas, questions, canControl: access.userId === run.actor_id, partial: state.partial ?? 0 };
+}
+
+
+export function readOpenTopicQuestions(db: StudioDb, locationId: string, subjectId: string, topicId: string) {
+  return db.rows<LearnQuestionView>(Prisma.sql`
+    SELECT id::text,topic_id::text AS "topicId",area,body,status,answer,profile_update AS "profileUpdate"
+    FROM studio.studio_knowledge_learn_questions
+    WHERE location_id=${locationId} AND subject_id=${subjectId}::uuid
+      AND topic_id=${topicId}::uuid AND status='open'
+      AND (NOT (body ? 'takeawayId') OR EXISTS (
+        SELECT 1 FROM studio.studio_knowledge_insights i
+        WHERE i.location_id=${locationId} AND i.subject_id=${subjectId}::uuid AND i.topic_id=${topicId}::uuid
+          AND i.id::text=body->>'takeawayId' AND i.version::text=body->>'takeawayVersion'
+          AND i.status='approved' AND i.superseded_by IS NULL
+      ))
+    ORDER BY created_at,id LIMIT 30`);
 }

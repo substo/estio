@@ -2,14 +2,20 @@
 
 import { createContext, useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { MessageSquare, PanelRightClose } from "lucide-react";
+import { MessageSquare, PanelRightClose, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 
+import { ASK_AI } from "@/lib/branding/ask-ai";
+import type { KnowledgeFocus } from "@/lib/studio/agent-policy";
+
+export type KnowledgePanelFocus = KnowledgeFocus & { label: string };
 const desktopQuery = "(min-width: 1024px)";
 const PanelContext = createContext<{
   open: boolean;
   show: (origin?: HTMLElement) => void;
+  knowledgeFocus: KnowledgePanelFocus | null;
+  setKnowledgeFocus: (value: KnowledgePanelFocus | null) => void;
   reveal: (action: () => void) => void;
 } | null>(null);
 
@@ -21,11 +27,15 @@ export function useKnowledgeChatPanel() {
   return panel;
 }
 
-export function KnowledgeChatPanel({ contextKey, title, description, initiallyOpen = false, openOnDesktop = false, toolbar, children, chat }: {
-  contextKey: string; title: string; description: string; initiallyOpen?: boolean; openOnDesktop?: boolean;
+export function KnowledgeChatPanel({ contextKey, description, initialFocus, initiallyOpen = false, openOnDesktop = false, toolbar, children, chat }: {
+  contextKey: string; description: string; initialFocus?: KnowledgePanelFocus; initiallyOpen?: boolean; openOnDesktop?: boolean;
   toolbar?: ReactNode; children: ReactNode; chat: ReactNode;
 }) {
   const id = useId();
+  const focusKey = initialFocus?.topicId ?? null;
+  const [picked, setPicked] = useState<{ key: string | null; value: KnowledgePanelFocus | null }>();
+  const knowledgeFocus = picked?.key === focusKey ? picked.value : initialFocus ?? null;
+  const setKnowledgeFocus = useCallback((value: KnowledgePanelFocus | null) => setPicked({ key: focusKey, value }), [focusKey]);
   const preference = `studio:knowledge-panel:${contextKey}`;
   const [desktop, setDesktop] = useState(false);
   const [open, setOpen] = useState(initiallyOpen);
@@ -93,7 +103,7 @@ export function KnowledgeChatPanel({ contextKey, title, description, initiallyOp
   }, [desktop, remember, returnFocus]);
 
   const panel = useMemo(() => ({
-    open,
+    open, knowledgeFocus, setKnowledgeFocus,
     show(from?: HTMLElement) {
       origin.current = from ?? opener.current;
       if (open) {
@@ -110,13 +120,19 @@ export function KnowledgeChatPanel({ contextKey, title, description, initiallyOp
         remember(false);
       }
     },
-  }), [desktop, host, open, remember]);
+  }), [desktop, host, open, remember, knowledgeFocus, setKnowledgeFocus]);
 
   function onEscape(event: KeyboardEvent) {
     if (!desktop || event.defaultPrevented || event.key !== "Escape") return;
     event.stopPropagation();
     close();
   }
+
+  const focusChip = knowledgeFocus ? <div className="flex items-center justify-between gap-1 border-b px-3 py-1 text-xs">
+    <span className="min-w-0 truncate" title={knowledgeFocus.excerpt ?? knowledgeFocus.label}>Talking about: {knowledgeFocus.label}</span>
+    <Button type="button" size="icon" variant="ghost" className="size-9 shrink-0" aria-label="Clear selected context"
+      onClick={() => { setKnowledgeFocus(null); visibleComposer(host)?.focus(); }}><X className="size-4" aria-hidden="true" /></Button>
+  </div> : null;
 
   return <PanelContext.Provider value={panel}>
     <div className="relative min-w-0">
@@ -126,23 +142,24 @@ export function KnowledgeChatPanel({ contextKey, title, description, initiallyOp
           className={`fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-40 min-h-11 gap-2 rounded-full bg-background shadow-md lg:static lg:rounded-md lg:shadow-none ${open ? "hidden" : ""}`}
           aria-expanded={open} aria-haspopup={desktop ? undefined : "dialog"} aria-controls={desktop ? id : undefined}
           onClick={() => panel.show()}>
-          <MessageSquare className="size-4" aria-hidden="true" />{title}
+          <MessageSquare className="size-4" aria-hidden="true" />{ASK_AI}
         </Button>
       </div>
       <div className={`grid min-w-0 gap-4 ${open ? "lg:grid-cols-[minmax(0,1fr)_minmax(20rem,24rem)] lg:items-start" : ""}`}>
         <div className="min-w-0">{children}</div>
-        <aside id={id} aria-label={title} tabIndex={-1} hidden={!desktop || !open} onKeyDown={onEscape}
+        <aside data-ask-ai id={id} aria-label={ASK_AI} tabIndex={-1} hidden={!desktop || !open} onKeyDown={onEscape}
           className="sticky top-4 h-[calc(100dvh-9rem)] min-w-0 flex-col overflow-hidden rounded-xl border bg-card text-sm shadow-sm [&:not([hidden])]:flex">
           <header className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2">
-            <div className="min-w-0"><h2 className="font-semibold">{title}</h2><p className="truncate text-xs text-muted-foreground" title={description}>{description}</p></div>
-            <Button type="button" variant="ghost" size="icon" className="size-11 shrink-0" onClick={close} aria-label="Collapse chat"><PanelRightClose className="size-4" aria-hidden="true" /></Button>
+            <div className="min-w-0"><h2 className="font-semibold">{ASK_AI}</h2><p className="truncate text-xs text-muted-foreground" title={description}>{description}</p></div>
+            <Button type="button" variant="ghost" size="icon" className="size-11 shrink-0" onClick={close} aria-label={`Close ${ASK_AI}`}><PanelRightClose className="size-4" aria-hidden="true" /></Button>
           </header>
+          {focusChip}
           <div className="flex min-h-0 flex-1 flex-col" ref={desktopSlot} />
         </aside>
       </div>
     </div>
     <Sheet open={!desktop && open} onOpenChange={next => { if (!next) close(); }}>
-      <SheetContent side="bottom" className="flex h-[min(85dvh,48rem)] flex-col gap-0 rounded-t-2xl p-0 pb-[env(safe-area-inset-bottom)] text-sm motion-reduce:animate-none [&>button:last-child]:right-2 [&>button:last-child]:top-2 [&>button:last-child]:grid [&>button:last-child]:size-11 [&>button:last-child]:place-items-center"
+      <SheetContent data-ask-ai side="bottom" className="flex h-[min(85dvh,48rem)] flex-col gap-0 rounded-t-2xl p-0 pb-[env(safe-area-inset-bottom)] text-sm motion-reduce:animate-none [&>button:last-child]:right-2 [&>button:last-child]:top-2 [&>button:last-child]:grid [&>button:last-child]:size-11 [&>button:last-child]:place-items-center"
         onOpenAutoFocus={event => {
           const field = visibleComposer(host);
           event.preventDefault();
@@ -157,9 +174,10 @@ export function KnowledgeChatPanel({ contextKey, title, description, initiallyOp
           else returnFocus();
         }}>
         <div className="shrink-0 border-b px-4 py-3 pr-12">
-          <SheetTitle ref={mobileTitle} tabIndex={-1} className="text-base">{title}</SheetTitle>
+          <SheetTitle ref={mobileTitle} tabIndex={-1} className="text-base">{ASK_AI}</SheetTitle>
           <SheetDescription className="truncate text-xs">{description}</SheetDescription>
         </div>
+        {focusChip}
         <div className="flex min-h-0 flex-1 flex-col" ref={setMobileSlot} />
       </SheetContent>
     </Sheet>

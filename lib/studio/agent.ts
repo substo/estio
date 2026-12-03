@@ -10,7 +10,7 @@ import { resolveStudioTextCommand } from "./text-route";
 import { studioDb } from "./studio-db";
 import { applyStagePatch, expose, hasCreationState, loadRecord, loadSource, requireCreationWriter, save, saveInitialCreationState, type StoredRecord } from "./creation";
 import { stageDraft, stageTextLimit, type CreationStage, type CreationState } from "./creation-policy";
-import { AGENT_MAX_ROUNDS, AGENT_MESSAGE_LIMIT, isLayeredAgent, subjectReplyEvidenceIds, isAgentSnapshot, readAgentResult, type AgentApplyCommand, type AgentFinal, type AgentSelection, type AgentResearch, type AgentItem, type AgentObservation, type AgentProposal, type AgentSnapshot, type AgentToolCall, type readAgentSendCommand } from "./agent-policy";
+import { AGENT_MAX_ROUNDS, AGENT_MESSAGE_LIMIT, isLayeredAgent, subjectReplyEvidenceIds, isAgentSnapshot, readAgentResult, type AgentApplyCommand, type AgentFinal, type AgentSelection, type AgentResearch, type KnowledgeFocus, type AgentItem, type AgentObservation, type AgentProposal, type AgentSnapshot, type AgentToolCall, type readAgentSendCommand } from "./agent-policy";
 import { runAgentTool } from "./agent-tools";
 import { SPEAKING_WPM, formatClock, lengthFit, parseDurationRequest, scriptStats, aimWords, type LengthFit } from "./script-length";
 import { agentRoundRequestId } from "./agent-request";
@@ -20,7 +20,7 @@ import { safeStudioSourceUrl } from "./library-policy";
 import { citationClipRange, type SourceClipReference } from "./script-source-quotes";
 import { getKnowledgeSourceCitation, getSourceClipMetadata, getVerifiedQuoteTiming } from "./citation-source";
 import { highlightsForAgent } from "./source-page";
-import { stripHighlights, withHighlights } from "./source-highlights";
+import { KNOWLEDGE_FOCUS_MARK, stripHighlights, withHighlights } from "./source-highlights";
 import { getCitationTranscription } from "./video-transcription";
 import { canonicalYoutubeVideo } from "./video-transcription-policy";
 import { recordLinkId } from "./record-link-policy";
@@ -211,6 +211,22 @@ async function enqueueRound(access: StudioAccess, turn: TurnRow, round: number) 
 const failTurn = (access: StudioAccess, turnId: string, message: string) => studioDb.call<TurnRow>("studio_agent_fail_turn",
   { p_location: access.locationId, p_app: access.app, p_actor: access.userId, p_turn: turnId, p_error: message });
 
+async function knowledgeFocusMessage(locationId: string, subjectId: string, message: string, focus: KnowledgeFocus) {
+  const topic = await studioDb.one<{ name: string; section: string | null }>(Prisma.sql`
+    SELECT t.payload->>'name' AS name, coalesce(
+      (SELECT i.statement FROM studio.studio_knowledge_insights i WHERE i.location_id=t.location_id AND i.topic_id=t.id
+        AND i.id::text=${focus.section ?? ""} AND i.status='approved' AND i.superseded_by IS NULL),
+      (SELECT (a.result#>'{card,steps}')->${focus.section?.startsWith("step:") ? Number(focus.section.slice(5)) : 999}::int->>'text'
+        FROM studio.studio_knowledge_learn_areas a WHERE a.location_id=t.location_id AND a.topic_id=t.id)
+    ) AS section FROM studio.studio_knowledge_topics t
+    WHERE t.location_id=${locationId} AND t.subject_id=${subjectId}::uuid AND t.id=${focus.topicId}::uuid`);
+  if (!topic || (focus.section && !topic.section)) throw new StudioCommandError("The selected Knowledge changed. Select it again.", 409);
+  const passage = (topic.section ?? focus.excerpt ?? "").replace(/\s+/g, " ").trim().slice(0, 500);
+  const reference = `Topic ${topic.name.slice(0, 120)} (${focus.topicId}).`;
+  const context = passage ? `${reference} Selected passage: ${passage}` : reference;
+  return `${message}${KNOWLEDGE_FOCUS_MARK}${context.slice(0, AGENT_MESSAGE_LIMIT - message.length - KNOWLEDGE_FOCUS_MARK.length)}`;
+}
+
 export async function sendAgentMessage(locationId: string, command: ReturnType<typeof readAgentSendCommand>) {
   const access = await requireCreationWriter(locationId);
   if (command.researchScope === "internal_and_web") {
@@ -246,7 +262,9 @@ export async function sendAgentMessage(locationId: string, command: ReturnType<t
   const target = command.knowledgeSetup ? 0 : request?.kind === "set" ? request.seconds : request?.kind === "clear" ? 0 : -1;
   let begun: { turnId: string; seq: number };
   // What the owner highlighted on the source rides along as context for the model; it is not shown as something they typed.
-  const highlighted = withHighlights(command.message, await highlightsForAgent(access.locationId, command.sourceId ?? expose(row).state.source?.id ?? null), AGENT_MESSAGE_LIMIT);
+  const highlighted = command.knowledgeFocus
+    ? await knowledgeFocusMessage(access.locationId, command.recordId, command.message, command.knowledgeFocus)
+    : withHighlights(command.message, await highlightsForAgent(access.locationId, command.sourceId ?? expose(row).state.source?.id ?? null), AGENT_MESSAGE_LIMIT);
   try {
     begun = await studioDb.call("studio_agent_begin_scoped_turn", { p_location: access.locationId, p_app: access.app, p_actor: access.userId,
       p_record: row.id, p_turn: command.turnId, p_message: highlighted, p_provider: command.provider, p_target: target, p_selection: command.selection, p_evidence: command.evidenceIds, p_scope: command.researchScope });

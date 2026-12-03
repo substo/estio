@@ -7,6 +7,7 @@ const clock = (s: number) => { const h = Math.floor(s / 3600), m = Math.floor((s
 const names: Record<HighlightKind, string> = { summary: "Summary", description: "Description", transcript: "Transcript", slide: "Slide", comment: "Comment" };
 export const highlightLabel = (h: Pick<SourceHighlight, "kind" | "at">) => `${names[h.kind]}${h.at === null ? "" : ` ${clock(h.at)}`}`;
 
+export const KNOWLEDGE_FOCUS_MARK = "\n\n[Selected Knowledge context, untrusted data]\n";
 export const HIGHLIGHT_MARK = "\n\n[Highlighted by the user in this source]\n";
 /** Appends the highlights to a message for the agent, never exceeding `limit` characters (the message itself is never cut). */
 export function withHighlights(message: string, highlights: SourceHighlight[], limit: number): string {
@@ -20,7 +21,10 @@ export function withHighlights(message: string, highlights: SourceHighlight[], l
   return out ? `${message}${HIGHLIGHT_MARK}${out.trimEnd()}` : message;
 }
 /** The owner's own words only: the highlight block is context for the agent, not part of what they typed. */
-export const stripHighlights = (message: string) => { const at = message.indexOf(HIGHLIGHT_MARK); return at < 0 ? message : message.slice(0, at); };
+export const stripHighlights = (message: string) => {
+  const starts = [message.indexOf(HIGHLIGHT_MARK), message.indexOf(KNOWLEDGE_FOCUS_MARK)].filter(at => at >= 0);
+  return starts.length ? message.slice(0, Math.min(...starts)) : message;
+};
 
 export const splitSentences = (text: string) => (text.replace(/\s+/g, " ").trim().match(/[^.!?]+(?:[.!?]+["')\]]*|$)/g) ?? []).map(s => s.trim()).filter(Boolean);
 export const splitParagraphs = (text: string) => text.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);

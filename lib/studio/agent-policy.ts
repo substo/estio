@@ -99,6 +99,9 @@ export const agentSessionKey = (draftId: string | null | undefined, freshNonce?:
 export function agentStageLimit(stage: CreationStage, version: string = AGENT_PROMPT) { return stage === "Title" ? 180 : stage === "Script" ? (version === AGENT_PROMPT_V1 ? AGENT_SCRIPT_LIMIT_V1 : MAX_SCRIPT_CHARS) : 1200; }
 export const agentInstructionsFor = (version: string) => version === AGENT_PROMPT_V1 ? agentInstructionsV1 : version === AGENT_PROMPT_V2 ? agentInstructionsV2 : version === AGENT_PROMPT_V3 ? agentInstructionsV3 : version === AGENT_PROMPT_V5 ? agentInstructionsV5 : agentInstructions;
 
+export const FOCUSED_AGENT_MESSAGE_LIMIT = 1150;
+export type KnowledgeFocus = { topicId: string; section?: string; excerpt?: string };
+
 export function readAgentSendCommand(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new StudioCommandError("Invalid message.");
   const input = value as Record<string, unknown>;
@@ -131,8 +134,19 @@ export function readAgentSendCommand(value: unknown) {
   }
   const researchScope = readResearchScope(input.researchScope);
   const knowledgeSetup = input.knowledgeSetup === true;
+  let knowledgeFocus: KnowledgeFocus | undefined;
+  if (input.knowledgeFocus != null) {
+    const focus = input.knowledgeFocus as Record<string, unknown>;
+    const topicId = typeof focus === "object" && id(focus.topicId);
+    if (!knowledgeSetup || !topicId || input.message.length > FOCUSED_AGENT_MESSAGE_LIMIT
+      || (focus.section != null && !id(focus.section) && !(typeof focus.section === "string" && /^step:\d{1,2}$/.test(focus.section)))
+      || (focus.excerpt != null && (typeof focus.excerpt !== "string" || focus.excerpt.length > 500 || focus.excerpt.includes("\0")))) {
+      throw new StudioCommandError("Select the topic or passage again, or shorten the message.");
+    }
+    knowledgeFocus = { topicId, section: id(focus.section) ?? focus.section as string | undefined, excerpt: focus.excerpt as string | undefined };
+  }
   if (knowledgeSetup && (sourceId || selection || evidenceIds || researchScope !== "internal")) throw new StudioCommandError("Subject setup uses its own conversation context.");
-  return { recordId, turnId, version, evidenceIds, knowledgeSetup, researchScope, sourceId, sourceVersion: sourceId ? sourceVersion as number : null, message: input.message.trim(), provider, selection,
+  return { recordId, turnId, version, evidenceIds, knowledgeSetup, knowledgeFocus, researchScope, sourceId, sourceVersion: sourceId ? sourceVersion as number : null, message: input.message.trim(), provider, selection,
     confirmPaid: provider === "openai", confirmSubscription: provider === "subscription", confirmRoute: provider === "location_order" };
 }
 

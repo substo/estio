@@ -1,5 +1,6 @@
 "use client";
 
+import { ASK_AI } from "@/lib/branding/ask-ai";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Plus, Sparkles } from "lucide-react";
@@ -78,7 +79,7 @@ export function NewSubject({ locationId, businessName, canSetUp }: { locationId:
         <DialogFooter>
           <Button type="submit" variant={businessName ? "outline" : "default"} className="min-h-11" disabled={pending || !name.trim()}>{pending ? "Creating…" : "Create subject"}</Button>
           {canSetUp && <Button type="submit" value="agent" variant={businessName ? "default" : "outline"} className="min-h-11" disabled={pending || !name.trim()}>
-            <Sparkles className="size-4" aria-hidden="true" /> Set up with the agent
+            <Sparkles className="size-4" aria-hidden="true" /> Set up with {ASK_AI}
           </Button>}
         </DialogFooter>
       </form>

@@ -1,5 +1,6 @@
 "use client";
 
+import { ASK_AI } from "@/lib/branding/ask-ai";
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -693,7 +694,7 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                                                 <div className="bg-indigo-50/50 p-4 rounded-xl">
                                                     <div className="flex items-center gap-2 mb-3 text-indigo-700">
                                                         <Sparkles className="w-4 h-4" />
-                                                        <span className="text-sm font-semibold">AI Assistant</span>
+                                                        <span className="text-sm font-semibold">{ASK_AI}</span>
                                                     </div>
 
                                                     <div className="space-y-3">

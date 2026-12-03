@@ -180,7 +180,7 @@ function ScriptMeasure({ text, target }: { text: string; target: number | null }
   return <><p className="text-xs text-muted-foreground" data-script-measure>
     About {formatClock(stats.seconds)} spoken · {stats.spokenWords} spoken words{stats.cueWords ? ` (+${stats.cueWords} cue words not counted)` : ""}
     {target ? <> · requested when written: about {formatClock(target)} ({targetWords(target).min}–{targetWords(target).max} words)</> : null}
-    {fit ? <span className={fit.state === "match" ? " font-medium text-emerald-700" : " font-medium text-amber-700"}> · {fit.state === "match" ? "close to the request" : `${fit.percent}% ${fit.state}${fit.meaningful ? " — ask the assistant to " + (fit.state === "short" ? "expand" : "tighten") + " it" : ""}`}</span> : null}
+    {fit ? <span className={fit.state === "match" ? " font-medium text-emerald-700" : " font-medium text-amber-700"}> · {fit.state === "match" ? "close to the request" : `${fit.percent}% ${fit.state}${fit.meaningful ? " — use Ask AI to " + (fit.state === "short" ? "expand" : "tighten") + " it" : ""}`}</span> : null}
   </p><SectionFit text={text} target={target} /></>;
 }
 
@@ -264,7 +264,7 @@ function AudienceSignals({ record, sourceId, command, busy, embedded = false, on
       <p className="text-xs text-muted-foreground">Add what you have noticed in comments, interviews or FAQs, in your own words: a question people ask, an objection, a phrase they use. The assistant uses the wording and concerns. They are your observations, not evidence and not a claim about everyone.</p>
       <details className="space-y-2">
         <summary className="cursor-pointer text-xs font-medium">Choose an analysis model</summary>
-        <p className="text-xs text-muted-foreground">Run comment analysis from the Mac. The Assistant uses its own Process with setting when you send a message.</p>
+        <p className="text-xs text-muted-foreground">Run comment analysis from the Mac. Ask AI uses its own Process with setting when you send a message.</p>
         <div className="grid gap-2 sm:grid-cols-2">
           <label className="block text-xs font-medium">Analyze comments with
             <select className="mt-1 min-h-9 w-full rounded-md border bg-background px-2" value={analysisRoute} onChange={event => {

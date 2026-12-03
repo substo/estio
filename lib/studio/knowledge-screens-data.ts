@@ -46,16 +46,16 @@ const sourcePresentation = Prisma.sql`
   coalesce(r.kind='reference' AND r.deleted_at IS NULL,false) AS "savedSource",
   coalesce(r.source_url,r.payload->>'url',s.payload->>'source_url',s.payload->>'url') AS "sourceUrl"`;
 
-export async function listSubjectTakeaways(locationId: string, subjectId: string, topicId: string, category: string | undefined, page: number) {
+export async function listSubjectTakeaways(locationId: string, subjectId: string, topicId: string, category: string | undefined, page: number, includeDescendants = true) {
   const access = await getStudioAccess(locationId);
   if (!access) return null;
   const branch = Prisma.sql`
     WITH RECURSIVE branch AS (
       SELECT id FROM studio.studio_knowledge_topics
         WHERE location_id=${access.locationId} AND subject_id=${subjectId}::uuid AND id=${topicId}::uuid
-      UNION ALL
-      SELECT t.id FROM studio.studio_knowledge_topics t JOIN branch b ON b.id=t.parent_id
-        WHERE t.location_id=${access.locationId} AND t.subject_id=${subjectId}::uuid
+      ${includeDescendants ? Prisma.sql`UNION ALL
+        SELECT t.id FROM studio.studio_knowledge_topics t JOIN branch b ON b.id=t.parent_id
+        WHERE t.location_id=${access.locationId} AND t.subject_id=${subjectId}::uuid` : Prisma.empty}
     ), approved AS (
       SELECT i.id,i.location_id,i.source_id,i.topic_id,i.statement,i.payload->>'kind' AS kind,i.lens,i.authority,i.valid_from,i.unconfirmed,
         coalesce(i.payload->>'category', ${JSON.stringify(lensLabels)}::jsonb->>i.lens) AS category

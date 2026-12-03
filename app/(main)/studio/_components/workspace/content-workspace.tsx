@@ -1,4 +1,5 @@
 "use client";
+import { ASK_AI } from "@/lib/branding/ask-ai";
 import { WebResearchSources } from "../web-research-sources";
 import Link from "next/link";
 import { startTransition, useActionState, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -152,7 +153,7 @@ export function ContentWorkspace(props: {
             className="min-h-11 rounded-md px-4 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 aria-selected:bg-primary aria-selected:text-primary-foreground">{modeLabels[m]}</button>)}
         </div>
         {(mode === "script" || mode === "storyboard") && writingAgent ? <button id={`studio-script-agent-trigger-${recordId}`} type="button" aria-haspopup="dialog" onClick={event => showWritingAgent(event.currentTarget)}
-          className="inline-flex min-h-11 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 lg:hidden"><MessageSquare aria-hidden className="size-4" />Ask about this script</button> : null}
+          className="inline-flex min-h-11 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 lg:hidden"><MessageSquare aria-hidden className="size-4" />{ASK_AI}</button> : null}
         {openEditorLine(loop?.openEditor ?? null) ? <p role="status" className="text-sm text-muted-foreground">{openEditorLine(loop?.openEditor ?? null)}</p> : null}
         {openState.error ? <p role="alert" className="text-sm text-destructive">{openState.error}</p> : null}
       </header>
@@ -182,13 +183,13 @@ export function ContentWorkspace(props: {
             {hasVideo ? <TimelineView snapshot={current?.timeline ?? null} selected={selected} onSelect={setSelected} onAction={onClipAction} canEdit={Boolean(loop?.projectKept)} busy={busy || asking} /> : null}
             {transcript ? <TranscriptPanel lines={transcript} videoRef={videoRef} onEditLine={editLine} onComment={commentOn} /> : null}
           </div>
-          <aside aria-label="Agent" className={`order-3 ${agentOpen ? "fixed inset-x-0 bottom-0 z-40 flex max-h-[75vh] rounded-t-2xl border bg-background p-4 shadow-lg" : "hidden"} lg:static lg:flex lg:max-h-none lg:rounded-xl lg:border lg:bg-card lg:p-4 lg:shadow-none`}>
+          <aside aria-label={ASK_AI} className={`order-3 ${agentOpen ? "fixed inset-x-0 bottom-0 z-40 flex max-h-[75vh] rounded-t-2xl border bg-background p-4 shadow-lg" : "hidden"} lg:static lg:flex lg:max-h-none lg:rounded-xl lg:border lg:bg-card lg:p-4 lg:shadow-none`}>
             <div className="flex w-full min-h-0 flex-col">
               <button type="button" onClick={() => setAgentOpen(false)} className="mb-2 self-end text-xs text-muted-foreground underline lg:hidden">Close</button>
               <AgentDock thread={loop?.thread ?? []} projectKept={Boolean(loop?.projectKept)} busy={busy} selected={selected} onClearSelection={() => setSelected(null)} onSend={send} pending={asking} error={askState.error ?? stopState.error} notice={stopState.notice ?? askState.notice} draft={draft} onDraft={setDraft} onStop={onStop} stopping={stopping} />
             </div>
           </aside>
-          <button type="button" onClick={() => setAgentOpen(true)} className="fixed bottom-4 right-4 z-30 inline-flex min-h-11 items-center gap-2 rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground shadow-lg lg:hidden"><MessageSquare aria-hidden className="h-4 w-4" />Agent</button>
+          <button type="button" onClick={() => setAgentOpen(true)} className="fixed bottom-4 right-4 z-30 inline-flex min-h-11 items-center gap-2 rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground shadow-lg lg:hidden"><MessageSquare aria-hidden className="h-4 w-4" />{ASK_AI}</button>
         </div>
       ) : null}
     </div>

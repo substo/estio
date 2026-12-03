@@ -43,6 +43,7 @@ export type LearnStageInput = {
   areas?: LearnArea[]; area?: LearnArea; exchanges?: LearnExchange[]; heads?: Array<{ id: string; date: string; head: string }>;
   extraction?: z.infer<typeof learnExtraction>; comparison?: z.infer<typeof learnComparison>;
   verification?: z.infer<typeof learnVerification>; shortlist?: Array<{ id: string; statement: string; finding?: number; category?: string | null }>;
+  approvedTakeaways?: Array<{ id: string; version: number; statement: string }>;
   previous?: { commit: string; anchors?: Record<string, string[]>; positions: LearnConversationIndex["positions"]; since: string };
 };
 
@@ -93,6 +94,7 @@ export async function runLearnStage(stage: LearnStage, target: LearnTarget, inpu
         }
         names.add(name);
       }
+      if (!areas.length) throw new Error("The area map was not grounded in the indexed project.");
       if (available.size && !areas.some(area => area.kind === "page")) {
         throw new Error("The area map did not classify any indexed pages.");
       }
@@ -110,7 +112,7 @@ export async function runLearnStage(stage: LearnStage, target: LearnTarget, inpu
         matching?.area.pages.push(page);
       }
       const unlinked = new Set(surface.pages.filter(page => !page.linked).map(page => page.route));
-      return { areas: areas.map(area => ({ ...area, legacy: area.pages.filter(page => unlinked.has(page)) })) };
+      return { structure: map.structure, areas: areas.map(area => ({ ...area, legacy: area.pages.filter(page => unlinked.has(page)) })) };
     }
     case "conversations": {
       const surface = requireValue(input.surface);
@@ -202,19 +204,34 @@ export async function runLearnStage(stage: LearnStage, target: LearnTarget, inpu
     }
     case "verify": {
       const area = requireValue(input.area);
-      const manifest = await learnCodeEvidence(root, requireValue(input.commit), area, requireValue(input.surface), signal);
+      const commit = requireValue(input.commit);
+      const manifest = await learnCodeEvidence(root, commit, area, requireValue(input.surface), signal);
       if (!manifest.length) return { claims: [], questions: [] };
+      const approved = input.approvedTakeaways ?? [];
       const result = learnContracts.verify[0].parse(await model(stage, {
-        area, manifest: manifest.map(({ path, excerpt }) => ({ path, excerpt })), currentClaims: input.extraction?.findings.filter(finding =>
+        area, manifest: manifest.map(({ path, excerpt }) => ({ path, excerpt })), approvedTakeaways: approved,
+        currentClaims: input.extraction?.findings.filter(finding =>
           finding.kind === "description" || finding.kind === "how_it_works").map(finding => finding.statement),
       }));
-      return learnVerification.parse({ ...result, questions: dropProcess(result.questions, area.name), claims: result.claims.flatMap(claim => {
+      const verified = result.claims.map(claim => {
         const evidence = claim.evidence.flatMap(citation => {
           const file = manifest.find(entry => entry.path === citation.path && entry.excerpt.some(line => line.line === citation.line));
           return file ? [{ ...citation, blob: file.blob }] : [];
         });
-        return evidence.length === claim.evidence.length ? [{ ...claim, evidence }] : [];
-      }) });
+        return evidence.length === claim.evidence.length ? { ...claim, evidence } : null;
+      });
+      const seen = new Set<string>();
+      const discrepancies = (result.discrepancies ?? []).flatMap(item => {
+        const saved = approved.find(takeaway => takeaway.id === item.takeawayId);
+        const claim = verified[item.claim];
+        if (!saved || !claim || seen.has(saved.id)) return [];
+        seen.add(saved.id);
+        const { path, line } = claim.evidence[0];
+        return [{ takeawayId: saved.id, takeawayVersion: saved.version, text: item.text, guess: item.guess, findings: [],
+          why: `Current code: ${claim.text.slice(0, 175)} Saved Knowledge: ${saved.statement.slice(0, 175)}`,
+          code: { path, line, commit } }];
+      });
+      return learnVerification.parse({ claims: verified.filter(Boolean), questions: dropProcess(result.questions, area.name), discrepancies });
     }
     case "write": {
       const area = requireValue(input.area);
@@ -246,12 +263,13 @@ export async function runLearnStage(stage: LearnStage, target: LearnTarget, inpu
       const cite = (line: typeof draft.headline) => ({ text: line.text, citations: line.claims.flatMap(index => claims[index]?.evidence ?? []) });
       const select = (kind: typeof findings[number]["kind"], indexes: number[]) => [...new Set(indexes)]
         .filter(index => !isProcessText(findings[index]?.statement ?? "", area.name) && accepted.some(item => item.finding === index) && findings[index]?.kind === kind).map(index => findings[index]);
+      const planned = new Set(draft.planned ?? []);
       return { partial: invalid || issues.length > 0, reason: invalid ? "Card wording needs review."
         : issues.length ? `Page coverage needs review (${issues.length}).` : null, questions: [...gap, ...dropProcess([...(input.extraction?.questions ?? []), ...questions], area.name)].slice(0, 5),
         card: { headline: cite(draft.headline), summary: cite(draft.summary),
           steps: draft.steps.map(step => ({ ...cite(step), pages: step.pages })), decisions: select("decision", draft.decisions),
           quotes: [...new Set([...draft.quotes, ...findings.flatMap((finding, i) => finding.kind === "owner_quote" ? [i] : [])])]
-            .map(index => findings[index]).filter(finding => finding?.kind === "owner_quote").slice(0, 6), history: select("history", draft.history), openItems: select("open_item", draft.openItems) } };
+            .map(index => findings[index]).filter(finding => finding?.kind === "owner_quote").slice(0, 6), history: select("history", draft.history), openItems: select("open_item", draft.openItems).map(item => ({ ...item, planned: planned.has(findings.indexOf(item)) })) } };
     }
   }
 }
