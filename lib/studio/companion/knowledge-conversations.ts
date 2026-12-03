@@ -663,7 +663,7 @@ export async function measureKnowledgeConversations(input: { repoPath: string; a
       if (duplicate) { add(s.duplicates, clean.text); return; }
       add(s.afterDuplicates, clean.text);
       if ("drop" in untouched.shape(id, turn.role, clean.text)) add(s.lowValueDropped, clean.text);
-      const closed = builder.push(input.projectLoop && turn.role === "tool" ? null : turn, index, index + 1);
+      const closed = builder.push(turn, index, index + 1);
       if (closed) done.push(closed);
     });
     if (duplicate) return;
