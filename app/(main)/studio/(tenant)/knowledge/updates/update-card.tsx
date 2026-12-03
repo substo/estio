@@ -24,6 +24,7 @@ export function UpdateCard({ card, subjectName, children, selection, timeline, h
           {lens ? <Badge variant="outline">{lensLabels[lens]}</Badge> : null}
           {path.length ? <span className="min-w-0 break-words">{path.join(" › ")}</span> : null}
           <AuthorityBadge authority={update.authority} />
+          {update.unconfirmed && update.status === "proposed" && <Badge variant="outline">Unconfirmed</Badge>}
         </div>
       </div>
       {timeline ? <div className="flex flex-wrap items-center justify-end gap-1 text-right text-xs text-muted-foreground">

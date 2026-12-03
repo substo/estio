@@ -1,3 +1,4 @@
+import { LEARN_RESULT_BYTES, LEARN_STAGES } from "./knowledge-learn-policy";
 import { LOCAL_PROJECT_RESULT_BYTES, localProjectResult } from "./knowledge-local-project-policy";
 import { codeResult } from "./knowledge-code-policy";
 import { CONVERSATION_RESULT_BYTES, conversationResult } from "./knowledge-conversations-policy";
@@ -199,6 +200,7 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
       ? [{ path: c.path, name: c.name, lastActiveAt: new Date(c.lastActiveAt).toISOString() }] : [];
   }).slice(0, 30);
   if (v.knowledgeCodeVersion === 1) result.knowledgeCodeVersion = 1;
+  if (v.knowledgeLearnProjectVersion === 1) result.knowledgeLearnProjectVersion = 1;
   if (v.knowledgeLocalProjectVersion === 1) result.knowledgeLocalProjectVersion = 1;
   if (v.knowledgeRepositoryVersion === 1) result.knowledgeRepositoryVersion = 1;
   if (typeof v.knowledgeRepositoryReady === "boolean") result.knowledgeRepositoryReady = v.knowledgeRepositoryReady;
@@ -422,6 +424,13 @@ export function readDeviceCommand(operation: DeviceOperation, value: unknown): R
   if (operation === "video_frames_verify") return { ...out, ...readFramesVerify(v) };
   if (operation === "video_export_reserve") return { ...out, ...readExportReserve(v) };
   if (operation === "video_export_verify") return out;
+  if (operation === "complete" && v.result && typeof v.result === "object" && "knowledgeLearnProject" in v.result) {
+    const result = object(v.result);
+    valid(result.knowledgeLearnProject === true && LEARN_STAGES.some(stage => stage === result.stage)
+      && result.value !== null && typeof result.value === "object" && !Array.isArray(result.value)
+      && new TextEncoder().encode(JSON.stringify(result)).length <= LEARN_RESULT_BYTES);
+    return { ...out, result };
+  }
   if (operation === "complete" && v.result && typeof v.result === "object" && "knowledgeLocalProject" in v.result) {
     const parsed = localProjectResult.safeParse(v.result);
     valid(parsed.success && new TextEncoder().encode(JSON.stringify(parsed.data)).length <= LOCAL_PROJECT_RESULT_BYTES);

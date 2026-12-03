@@ -5,6 +5,7 @@ import { dispatchDueStudioSchedules } from "@/lib/studio/schedule-dispatcher";
 import { dispatchKnowledgeSynthesis } from "@/lib/studio/knowledge-synthesis";
 import { dispatchKnowledgeDiscovery } from "@/lib/studio/knowledge-discovery";
 import { dispatchKnowledgeTriage } from "@/lib/studio/knowledge-triage";
+import { dispatchLearnProjects } from "@/lib/studio/knowledge-learn-project";
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 export async function GET(request: Request) {
@@ -18,7 +19,8 @@ export async function GET(request: Request) {
     const discovery = await dispatchKnowledgeDiscovery(studioDb);
     // Triage is recommendation-only housekeeping. A failure there must not mark the whole sweep unconfirmed.
     const triage = await dispatchKnowledgeTriage(studioDb).catch(() => ({ sorted: 0, queued: 0, unconfirmed: 1 }));
-    return Response.json({ ...result, discovery, triage }, { status: result.outcomes.unconfirmed || discovery.unconfirmed ? 503 : 200, headers: { "Cache-Control": "no-store" } });
+    const learning = await dispatchLearnProjects(studioDb).catch(() => ({ advanced: 0, unconfirmed: 1 }));
+    return Response.json({ ...result, discovery, triage, learning }, { status: result.outcomes.unconfirmed || discovery.unconfirmed ? 503 : 200, headers: { "Cache-Control": "no-store" } });
   } catch {
     return Response.json({ error: "Studio schedule dispatch could not be confirmed." }, { status: 503, headers: { "Cache-Control": "no-store" } });
   }

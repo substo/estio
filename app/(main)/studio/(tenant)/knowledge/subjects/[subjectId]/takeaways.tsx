@@ -19,6 +19,7 @@ function Takeaway({ takeaway }: { takeaway: KnowledgeTakeaway }) {
           {takeaway.authority ? <span className="rounded-full border px-2.5 py-0.5 font-semibold capitalize text-foreground">{takeaway.authority}</span> : null}
           {takeaway.codeVerification && <span>{freshnessLabel(takeaway.codeVerification.state, takeaway.codeVerification.sha, takeaway.codeVerification.date)}</span>}
           {!takeaway.codeVerification && takeaway.evidence.some(item => item.citation.unverified_by_code === true) && <span>Unverified by code</span>}
+          {takeaway.unconfirmed && <span>Unconfirmed</span>}
           {speakerClaim ? <span>Unverified speaker claim</span> : null}
         </span>
       </span>

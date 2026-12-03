@@ -21,10 +21,13 @@ import type { KnowledgeUpdateCard } from "@/lib/studio/knowledge-screens-data";
 import type { TopicLayers } from "@/lib/studio/knowledge-synthesis";
 import { updatesHref } from "@/lib/studio/knowledge-screens-presenter";
 import { BriefEditor } from "./subject-controls";
+import { LearnProjectChat } from "./learn-project";
+import type { LearnProjectView } from "@/lib/studio/knowledge-learn-project";
 import { PreferenceProposalCard, type PreferenceScope } from "../../review-preferences";
 
-export function SubjectKnowledgeChat({ locationId, subjectId, name, appliedTurnId, turns, scope, discovery, updates, hasMoreUpdates, topics, brief, canDecide, checkoutState, route, sourceLabels, preferenceScopes }: {
+export function SubjectKnowledgeChat({ locationId, subjectId, name, appliedTurnId, turns, scope, discovery, updates, hasMoreUpdates, topics, brief, canDecide, checkoutState, route, sourceLabels, preferenceScopes, learnProject }: {
   preferenceScopes?: PreferenceScope[];
+  learnProject?: LearnProjectView | null;
   locationId: string; subjectId: string; name: string; appliedTurnId: string | null; turns: AgentTurnView[]; scope: string;
   discovery: NonNullable<Awaited<ReturnType<typeof getKnowledgeDiscovery>>>;
   updates: KnowledgeUpdateCard[]; hasMoreUpdates: boolean; topics: UpdateTopicOption[];
@@ -61,6 +64,7 @@ export function SubjectKnowledgeChat({ locationId, subjectId, name, appliedTurnI
         reviewPreference: preferenceScopes?.length ? rules => <PreferenceProposalCard locationId={locationId} rules={rules} scopes={preferenceScopes} /> : undefined,
         reviewBrief: brief && canDecide ? (field, text) => <BriefEditor locationId={locationId} topicId={subjectId} brief={brief} proposal={{ field, text }} /> : undefined,
         sources: <>
+          {learnProject && <LearnProjectChat project={learnProject} locationId={locationId} subjectId={subjectId} />}
           <AnalysisRouteNote route={route} />
           {notice && <p role="status" className="rounded-md border p-3 text-sm text-muted-foreground">{notice}</p>}
           <details open={discovery.suggestions.length > 0 || discovery.job?.status === "queued" || discovery.job?.status === "running"} className="space-y-2 rounded-lg border px-3 open:pb-3">

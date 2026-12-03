@@ -285,3 +285,7 @@ The deterministic code map, not the model, chooses the product area and allowed 
 ### Local project Knowledge (Phase 16)
 
 The `knowledge_local_project` operation uses the authorizing account’s paired Mac from the Location’s Research order. The companion must report `knowledgeLocalProjectVersion:1`, allow the checkout and enable text processing. Codex verifies evidence in a read-only sandbox. Claude Code uses Read, Grep and Glob. The Mac extracts and checks whole conversation exchanges, then compares the verified candidates with subject-scoped search matches from the server. No paid API or web tools run. Existing watch and job leases fence collection and proposal writes. Existing update actions apply under the source’s approval setting, with contradictions and Quick test results sent to the owner.
+
+### Learn this project (Phase 17)
+
+`knowledge_learn_project` resolves the requesting account's paired Codex or Claude subscription from the Research order. Companion 36 reports `knowledgeLearnProjectVersion:1`. Deterministic work reads the allowlisted checkout's committed Git objects and local exchange metadata. Model calls use short, redacted, structured inputs through the native text adapter. Verification uses numbered excerpts from the pinned revision and the Mac attaches validated blob IDs. There is no hosted or paid route and no model access to the raw checkout or transcripts. The staged repository-job envelope checkpoints progress and retains subscription attribution. [Living Knowledge Base](knowledge-base.md#phase-17-status)

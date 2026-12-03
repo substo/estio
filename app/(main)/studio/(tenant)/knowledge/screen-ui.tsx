@@ -77,11 +77,14 @@ export function EvidenceQuote({ evidence, sourceDetails }: { evidence: Knowledge
       {sourceDetails}
     </div>
     {quote ? <blockquote className="whitespace-pre-wrap leading-relaxed">{quote}</blockquote> : null}
+    {citation.type === "profile" && typeof citation.path === "string" && <p className="text-xs text-muted-foreground">
+      Business profile · <code>{citation.path}</code>
+    </p>}
     {typeof citation.pathLine === "string" && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
       Verified in <code>{citation.pathLine}</code>
     </p>}
     {typeof citation.conversationAt === "string" && <p className="text-xs text-muted-foreground">
-      {citation.speaker === "user" ? "Owner message" : "Agent response"} · <KnowledgeDate value={citation.conversationAt} />
+      {citation.speaker === "user" || citation.role === "owner" ? "Owner message" : "Agent response"} · <KnowledgeDate value={citation.conversationAt} />
     </p>}
     {timedUrl ? <a href={timedUrl} target="_blank" rel="noreferrer" className={cn(linkClass, "inline-flex min-h-8 items-center")}>Open at {formatTimestamp(start!)}</a>
       : start !== null ? <span className="text-muted-foreground">{formatTimestamp(start)}</span> : null}

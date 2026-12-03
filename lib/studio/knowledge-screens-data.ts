@@ -34,6 +34,7 @@ export interface KnowledgeTakeaway {
   evidence: KnowledgeScreenEvidence[];
   evidenceCount: number;
   independentlySupported: boolean;
+  unconfirmed?: boolean;
   codeVerification?: { state: "verified" | "stale" | "removed"; sha: string; date: string };
 }
 
@@ -55,14 +56,14 @@ export async function listSubjectTakeaways(locationId: string, subjectId: string
       SELECT t.id FROM studio.studio_knowledge_topics t JOIN branch b ON b.id=t.parent_id
         WHERE t.location_id=${access.locationId} AND t.subject_id=${subjectId}::uuid
     ), page AS (
-      SELECT i.id,i.location_id,i.source_id,i.topic_id,i.statement,i.payload->>'kind' AS kind,i.lens,i.authority,i.valid_from
+      SELECT i.id,i.location_id,i.source_id,i.topic_id,i.statement,i.payload->>'kind' AS kind,i.lens,i.authority,i.valid_from,i.unconfirmed
       FROM studio.studio_knowledge_insights i JOIN branch b ON b.id=i.topic_id
       WHERE i.location_id=${access.locationId} AND i.subject_id=${subjectId}::uuid
         AND i.status='approved' AND i.superseded_by IS NULL
         ${lens ? Prisma.sql`AND i.lens=${lens}` : Prisma.empty}
       ORDER BY i.valid_from DESC NULLS LAST,i.id LIMIT ${takeawaysPageSize + 1} OFFSET ${page * takeawaysPageSize}
     )
-    SELECT i.id,i.topic_id AS "topicId",i.statement,i.kind,i.lens,i.authority,
+    SELECT i.id,i.topic_id AS "topicId",i.statement,i.kind,i.lens,i.authority,i.unconfirmed,
       coalesce(entities.items,'[]') AS entities,coalesce(evidence.items,'[]') AS evidence,
       evidence.total AS "evidenceCount",coalesce(evidence.supported,false) AS "independentlySupported",
       (SELECT jsonb_build_object('state',c.state,'sha',c.commit_sha,'date',c.committed_at)

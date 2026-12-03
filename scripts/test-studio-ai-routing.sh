@@ -23,7 +23,9 @@ done
   --file=prisma/migrations/20261218230000_studio_code_result_size/migration.sql --file=studio/tests/knowledge-code-result-size-assertions.sql \
   --file=prisma/migrations/20261218240000_studio_knowledge_feature_cards/migration.sql --file=studio/tests/knowledge-feature-card-assertions.sql \
   --command="BEGIN" --file=prisma/migrations/20261218250000_studio_knowledge_local_project/migration.sql --command="COMMIT" \
-  --file=studio/tests/knowledge-local-project-assertions.sql
+  --file=studio/tests/knowledge-local-project-assertions.sql \
+  --file=prisma/migrations/20261218260000_studio_knowledge_learn_project/migration.sql \
+  --file=studio/tests/knowledge-learn-project-assertions.sql
 STUDIO_TEST_CURATION=1 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx --test lib/studio/db.db.test.ts
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx --experimental-test-module-mocks --test lib/studio/agent.db.test.ts lib/studio/knowledge-intake.db.test.ts lib/studio/knowledge-triage-background.test.ts
 echo 'Studio AI routing disposable database tests passed.'

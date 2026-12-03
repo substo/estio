@@ -24,7 +24,7 @@ export function claudeLoginMethod(status: Record<string, unknown>): LoginMethod 
   return method === "claude.ai" ? "claudeai" : method === "console" ? "console" : /api.?key/i.test(method) ? "api_key" : "unknown";
 }
 export interface TextRequest<T> {
-  workflowContext?: "knowledge_chat" | "knowledge_setup" | "knowledge_discovery" | "knowledge_web_research" | "knowledge_synthesis" | "knowledge_curate" | "knowledge_triage" | "knowledge_feature_card" | "knowledge_local_project" | "knowledge_extract" | "idea_review" | "script_brief" | "library_summary" | "onboarding_research" | "video_relevance" | "video_template" | "source_assist" | "studio_agent" | "related_video_search";
+  workflowContext?: "knowledge_chat" | "knowledge_setup" | "knowledge_discovery" | "knowledge_web_research" | "knowledge_synthesis" | "knowledge_curate" | "knowledge_triage" | "knowledge_feature_card" | "knowledge_local_project" | "knowledge_learn_project" | "knowledge_extract" | "idea_review" | "script_brief" | "library_summary" | "onboarding_research" | "video_relevance" | "video_template" | "source_assist" | "studio_agent" | "related_video_search";
   model?: string; prompt: string; jsonSchema: Record<string, unknown>; validate: (value: unknown) => T; signal: AbortSignal;
   /** Live web search (Codex `web_search="live"`, Claude WebSearch/WebFetch). Used by onboarding and explicit Knowledge research. */
   webSearch?: boolean;
@@ -32,6 +32,7 @@ export interface TextRequest<T> {
   timeoutMs?: number; maxResultBytes?: number;
   /** One allowlisted repository root. Enables only read-only coding tools for the feature-card workflow. */
   repositoryRoot?: string;
+  onUsage?: (usage: { input: number; cached: number; output: number }) => void;
 }
 /** Read-only web tools Claude may use for research; nothing that runs code, edits files or reaches MCP servers. */
 export const claudeResearchTools = "WebSearch,WebFetch";
@@ -140,6 +141,19 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
         let value: unknown;
         try {
           const events = stdout.trim().split("\n").filter(Boolean).map(line => object.parse(JSON.parse(line)));
+          if (request.onUsage) {
+            const total = { input: 0, cached: 0, output: 0 };
+            const completions = events.filter(event => event.type === (provider === "codex" ? "turn.completed" : "result"));
+            for (const event of completions) {
+              const usage = object.safeParse(event.usage).data ?? {};
+              const count = (key: string) => typeof usage[key] === "number" ? Number(usage[key]) : 0;
+              const cached = provider === "codex" ? count("cached_input_tokens") : count("cache_read_input_tokens");
+              total.cached += cached;
+              total.input += count("input_tokens") + (provider === "claude" ? cached + count("cache_creation_input_tokens") : 0);
+              total.output += count("output_tokens");
+            }
+            request.onUsage(total);
+          }
           const usageEvents = events.flatMap(event => {
             const usage = event.usage && typeof event.usage === "object" && !Array.isArray(event.usage) ? event.usage as Record<string, unknown>
               : event.message && typeof event.message === "object" && !Array.isArray(event.message) && (event.message as Record<string, unknown>).usage && typeof (event.message as Record<string, unknown>).usage === "object"

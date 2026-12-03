@@ -7,7 +7,7 @@ import { DiscoveryMenu } from "./discovery-menu";
 import { auth } from "@clerk/nextjs/server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Inbox } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -22,7 +22,7 @@ import { listKnowledgeIntakeSources } from "@/lib/studio/knowledge-intake-data";
 import { KnowledgeIntakeSources } from "../../knowledge-intake-sources";
 import { RefreshKnowledgeIntake } from "../../extractions/source-subject-intake";
 import { listKnowledgeUpdateCards, listSubjectTakeaways } from "@/lib/studio/knowledge-screens-data";
-import { lensLabels, subjectHref, topicOptions, updatesHref } from "@/lib/studio/knowledge-screens-presenter";
+import { lensLabels, subjectHref, topicOptions } from "@/lib/studio/knowledge-screens-presenter";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import { KnowledgePagination, linkClass, screenClass } from "../../screen-ui";
 import { getKnowledgePublicDraft } from "@/lib/studio/knowledge-public-draft";
@@ -35,12 +35,15 @@ import { ReviewPreferences } from "../../review-preferences";
 import { BriefEditor, SubjectControl } from "./subject-controls";
 import { SubjectTakeaways } from "./takeaways";
 import { TopicTree } from "./topic-tree";
+import { readLearnProject } from "@/lib/studio/knowledge-learn-project";
+import { studioDb } from "@/lib/studio/studio-db";
+import { LearnAreaCard, LearnAreaList, LearnProjectControl, LearnUpdatesButton } from "./learn-project";
 
 export const dynamic = "force-dynamic";
 
 export default async function KnowledgeSubjectPage({ params, searchParams }: {
   params: Promise<{ subjectId: string }>;
-  searchParams: Promise<{ topic?: string; lens?: string; page?: string; chat?: string }>;
+  searchParams: Promise<{ topic?: string; lens?: string; page?: string; chat?: string; learn?: string }>;
 }) {
   const { locationId, subjectId } = await studioRouteParams(params);
   const [subject, access, session, query] = await Promise.all([getSubject(locationId, subjectId), getStudioAccess(locationId), auth(), searchParams]);
@@ -53,7 +56,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   const page = knowledgePage(query.page);
   const editable = !session.actor;
   const canChat = editable && canManageStudioAi(access);
-  const [result, brief, records, conversation, scope, discovery, updates, rootBrief, checkoutState, analysisRoute, publicDraft] = await Promise.all([
+  const [result, brief, records, conversation, scope, discovery, updates, rootBrief, checkoutState, analysisRoute, publicDraft, learnProject, learnRoute] = await Promise.all([
     listSubjectTakeaways(locationId, subject.id, activeTopic, lens, page),
     getTopicLayers(locationId, activeTopic),
     listKnowledgeIntakeSources(access, { subjectId: subject.id }),
@@ -65,11 +68,14 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     canChat ? getKnowledgeCheckoutState(locationId) : null,
     canChat ? describeKnowledgeAnalysisRoute(locationId, true) : null,
     canChat ? getKnowledgePublicDraft(locationId, subjectId) : null,
+    readLearnProject(studioDb, access, subjectId, canChat),
+    canChat ? describeKnowledgeAnalysisRoute(locationId, "learn") : null,
   ]);
   if (!result) notFound();
   const triagePrefs = canChat ? await getTriagePreferences(locationId, subject.id) : null;
   const preferenceScopes = triagePrefs?.subject ? [{ id: subject.id, label: `This subject: ${subject.name}`, prefs: triagePrefs.subject }, { id: null, label: "Whole Location", prefs: triagePrefs.location }] : undefined;
 
+  const area = learnProject?.areas.find(item => item.topicId === activeTopic);
   const lenses = KNOWLEDGE_LENSES.filter(item => item === lens || subject.subject.lenses.includes(item) || subject.lensCounts[item]);
   const back = <Link href="/studio/knowledge" className={`${linkClass} inline-flex min-h-10 items-center gap-1.5 text-sm`}>
     <ArrowLeft className="size-4" aria-hidden="true" /> Subjects
@@ -84,7 +90,9 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
         {topic.path.length ? <p className="break-words text-sm text-muted-foreground">{topic.path.join(" › ")}</p> : null}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <Button asChild variant="outline" className="min-h-11 gap-2"><Link href={updatesHref(subject.id)}><Inbox className="size-4" aria-hidden="true" /> Updates{subject.pendingUpdates ? <Badge variant="secondary">{subject.pendingUpdates}</Badge> : null}</Link></Button>
+        <LearnUpdatesButton subjectId={subjectId} updates={subject.pendingUpdates} questions={learnProject?.pendingQuestions ?? 0} />
+        {canChat && learnRoute && <LearnProjectControl locationId={locationId} subjectId={subjectId} project={learnProject}
+          checkoutState={checkoutState ?? undefined} route={learnRoute} initiallyOpen={query.learn === "1"} />}
         {canChat && <PublicPageDraft locationId={locationId} subjectId={subjectId} initial={publicDraft} />}
         {canChat && <DiscoveryMenu locationId={locationId} subjectId={subject.id} enabled={subject.discoveryEnabled} />}
       </div>
@@ -95,6 +103,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
         <SourcesSummary locationId={locationId} subjectId={subject.id} />
       </div>
       <div className="min-w-0 space-y-4 [@container_(min-width:52rem)]:col-start-1 [@container_(min-width:52rem)]:row-start-1">
+        {area ? <LearnAreaCard area={area} /> : activeTopic === subjectId && learnProject && <LearnAreaList project={learnProject} subjectId={subjectId} />}
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-lg font-semibold">Takeaways</h2>
           <a href="#knowledge-summary" className={`${linkClass} text-sm`}>Read summary</a>
@@ -128,7 +137,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
       chat={<SubjectKnowledgeChat locationId={locationId} subjectId={subjectId} name={subject.name} appliedTurnId={subject.setupTurnId}
         turns={conversation.turns} scope={scope} discovery={discovery} updates={updates?.items ?? []} hasMoreUpdates={updates?.hasNext ?? false}
         topics={topicOptions(subject.tree).map(({ node, path }) => ({ id: node.id, label: path.join(" › ") || subject.name, path }))}
-        checkoutState={checkoutState ?? undefined} route={analysisRoute} sourceLabels={WATCH_SOURCE_LABELS} preferenceScopes={preferenceScopes} brief={activeTopic === subjectId ? brief : rootBrief} canDecide={access.role === "ADMIN"} />}>
+        checkoutState={checkoutState ?? undefined} route={analysisRoute} learnProject={learnProject} sourceLabels={WATCH_SOURCE_LABELS} preferenceScopes={preferenceScopes} brief={activeTopic === subjectId ? brief : rootBrief} canDecide={access.role === "ADMIN"} />}>
       {content}
     </KnowledgeChatPanel> : <>{back}{content}</>}
   </main>;

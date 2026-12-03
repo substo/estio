@@ -64,17 +64,18 @@ async function readBlobs(root: string, oids: string[], signal?: AbortSignal): Pr
 
 export interface CodeSnapshot { commit: string; committedAt: string; files: SourceFile[]; fileCount: number }
 
-export async function readCodeSnapshot(root: string, ref: string, git: CodeGit, signal?: AbortSignal, pinned?: string | null): Promise<CodeSnapshot> {
+export async function readCodeSnapshot(root: string, ref: string, git: CodeGit, signal?: AbortSignal, pinned?: string | null, immutable = false): Promise<CodeSnapshot> {
   const unavailable = (message: string) => new StudioJobError("knowledge_code_unavailable", message, false);
-  let commit = "";
+  if (immutable && (!pinned || !SHA.test(pinned))) throw unavailable("The pinned Git revision is invalid.");
+  let commit = immutable ? pinned! : "";
   const candidates = /^refs\/(?:heads|remotes)\//.test(ref) ? [ref] : [`refs/heads/${ref}`, `refs/remotes/origin/${ref}`];
-  for (const candidate of candidates) {
+  for (const candidate of immutable ? [] : candidates) {
     commit = (await git(["rev-parse", "--verify", "--quiet", `${candidate}^{commit}`], { maxBuffer: 512 }).catch(() => "")).trim();
     if (SHA.test(commit)) break;
     commit = "";
   }
   if (!commit) throw unavailable(`The branch ${ref} was not found in this checkout.`);
-  if (pinned && SHA.test(pinned) && await git(["merge-base", "--is-ancestor", pinned, commit], { maxBuffer: 512 }).then(() => true, () => false)) commit = pinned;
+  if (!immutable && pinned && SHA.test(pinned) && await git(["merge-base", "--is-ancestor", pinned, commit], { maxBuffer: 512 }).then(() => true, () => false)) commit = pinned;
   const committedAt = (await git(["show", "-s", "--format=%cI", commit], { maxBuffer: 512 })).trim();
   const listing = (await git(["ls-tree", "-rlz", commit], { maxBuffer: 64_000_000 })).split("\0");
   const entries: Array<{ path: string; blob: string }> = [];

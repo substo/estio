@@ -60,7 +60,9 @@ export function SourcesView({ locationId, subjectId, subjectName, watches, label
     </nav>
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h1 className="text-2xl font-semibold tracking-tight">Sources</h1>
-      {canEdit && <SourceDialog locationId={locationId} subjectId={subjectId} labels={labels} checkouts={checkouts} checkoutState={checkoutState} route={route} onSourceAdded={setAddedId} />}
+      {canEdit && <div className="flex flex-wrap gap-2"><Button asChild variant="outline">
+        <Link href={`/studio/knowledge/subjects/${subjectId}?learn=1`}>Learn this project</Link>
+      </Button><SourceDialog locationId={locationId} subjectId={subjectId} labels={labels} checkouts={checkouts} checkoutState={checkoutState} route={route} onSourceAdded={setAddedId} /></div>}
     </header>
     {watches.length === 0
       ? <p className="rounded-lg border border-dashed px-4 py-6 text-sm text-muted-foreground">This subject has no monitored sources yet.</p>

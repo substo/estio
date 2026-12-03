@@ -173,7 +173,7 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
                 <select id={`${id}-type`} name="sourceType" className={fieldClass} value={type} aria-describedby={localProject ? `${id}-type-help` : undefined}
                   onChange={event => selectType(event.target.value as SourceChoice)}>
                   {Object.entries(labels).filter(([value]) => !isLocalProjectType(value)).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
-                  <option value={LOCAL_PROJECT}>{LOCAL_PROJECT_LABEL}</option>
+                  {(watch || suggestion) && <option value={LOCAL_PROJECT}>{LOCAL_PROJECT_LABEL}</option>}
                 </select>
                 {localProject && <p id={`${id}-type-help`} className="text-xs text-muted-foreground">{LOCAL_PROJECT_DESCRIPTION}</p>}
               </>}
@@ -343,10 +343,10 @@ export function SourceButtons({ locationId, subjectId, watch, labels, checkouts,
           </Button>
         </div>
       </form>
-      <form action={run} onSubmit={event => request(event.currentTarget)}>
+      {!isLocalProjectType(watch.source_type) && <form action={run} onSubmit={event => request(event.currentTarget)}>
         <input type="hidden" name="requestId" />
         <Button type="submit" size="sm" disabled={!watch.enabled || running || quickRunning || checkActive} variant={quickTest || canReview ? "outline" : "default"}>{running ? "Queueing…" : "Run now"}</Button>
-      </form>
+      </form>}
       <SourceDialog locationId={locationId} subjectId={subjectId} labels={labels} watch={watch} checkouts={checkouts} checkoutState={checkoutState} route={route} />
       <AlertDialog>
         <AlertDialogTrigger asChild><Button type="button" size="sm" variant="ghost">Remove</Button></AlertDialogTrigger>
