@@ -1,6 +1,3 @@
-import { PageKnowledgeView } from "./page-knowledge";
-import { getPageKnowledge, listCodePages } from "@/lib/studio/knowledge-code-context";
-import { studioDb } from "@/lib/studio/studio-db";
 import { KnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel";
 import { agentRouteScope, getAgentConversation } from "@/lib/studio/agent";
 import { getKnowledgeDiscovery } from "@/lib/studio/knowledge-discovery";
@@ -38,14 +35,12 @@ import { ReviewPreferences } from "../../review-preferences";
 import { BriefEditor, SubjectControl } from "./subject-controls";
 import { SubjectTakeaways } from "./takeaways";
 import { TopicTree } from "./topic-tree";
-import { KnowledgeMap } from "./knowledge-map";
-import { hasKnowledgeCodeSource, listKnowledgeFeatureAreas } from "@/lib/studio/knowledge-feature-cards";
 
 export const dynamic = "force-dynamic";
 
 export default async function KnowledgeSubjectPage({ params, searchParams }: {
   params: Promise<{ subjectId: string }>;
-  searchParams: Promise<{ topic?: string; lens?: string; page?: string; chat?: string; code?: string }>;
+  searchParams: Promise<{ topic?: string; lens?: string; page?: string; chat?: string }>;
 }) {
   const { locationId, subjectId } = await studioRouteParams(params);
   const [subject, access, session, query] = await Promise.all([getSubject(locationId, subjectId), getStudioAccess(locationId), auth(), searchParams]);
@@ -72,13 +67,6 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     canChat ? getKnowledgePublicDraft(locationId, subjectId) : null,
   ]);
   if (!result) notFound();
-  const codePages = await listCodePages(studioDb, locationId, subjectId);
-  const [featureAreas, hasLocalProject] = await Promise.all([
-    listKnowledgeFeatureAreas(studioDb, locationId, subjectId), hasKnowledgeCodeSource(studioDb, locationId, subjectId),
-  ]);
-  const defaultCode = codePages.find(entry => entry.route === "/studio/knowledge") ?? codePages.find(entry => entry.kind === "page") ?? codePages[0];
-  const code = query.code ?? defaultCode?.key;
-  const pageKnowledge = code ? await getPageKnowledge(studioDb, locationId, code, subjectId) : null;
   const triagePrefs = canChat ? await getTriagePreferences(locationId, subject.id) : null;
   const preferenceScopes = triagePrefs?.subject ? [{ id: subject.id, label: `This subject: ${subject.name}`, prefs: triagePrefs.subject }, { id: null, label: "Whole Location", prefs: triagePrefs.location }] : undefined;
 
@@ -101,20 +89,9 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
         {canChat && <DiscoveryMenu locationId={locationId} subjectId={subject.id} enabled={subject.discoveryEnabled} />}
       </div>
     </header>
-    <KnowledgeMap locationId={locationId} subjectId={subjectId} areas={featureAreas} hasLocalProject={hasLocalProject} canEdit={canChat} />
-    <PageKnowledgeView pages={codePages} page={pageKnowledge} subjectId={subjectId} />
-    <KnowledgeBriefPanel brief={brief} controls={editable ? <div className="flex flex-wrap gap-2" key={activeTopic}>
-      {!brief?.pinned ? <SubjectControl locationId={locationId} topicId={activeTopic} /> : null}
-      {access.role === "ADMIN" ? <BriefEditor locationId={locationId} topicId={activeTopic} brief={brief} /> : null}
-    </div> : null} />
     <div className="grid min-w-0 gap-4 [@container_(min-width:52rem)]:grid-cols-[minmax(0,1fr)_16rem] [@container_(min-width:52rem)]:items-start">
       <div className="space-y-3 [@container_(min-width:52rem)]:col-start-2 [@container_(min-width:52rem)]:row-start-1">
         <TopicTree locationId={locationId} tree={subject.tree} selected={activeTopic} lens={lens} editable={editable} />
-        <KnowledgeIntakeSources items={records} bySubject />
-        <RefreshKnowledgeIntake active={records.some(item => item.status === "queued" || item.status === "running")} />
-        <SourcesSummary locationId={locationId} subjectId={subject.id} />
-        {preferenceScopes ? <ReviewPreferences locationId={locationId} scopes={preferenceScopes} /> : null}
-        {editable && access.role === "ADMIN" ? <SubjectControl locationId={locationId} topicId={subject.id} business={subject.subject.is_our_business} /> : null}
       </div>
       <div className="min-w-0 space-y-4 [@container_(min-width:52rem)]:col-start-1 [@container_(min-width:52rem)]:row-start-1">
         <h2 className="text-lg font-semibold">Takeaways</h2>
@@ -128,7 +105,18 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
         </nav> : null}
         <SubjectTakeaways takeaways={result.takeaways} lens={lens} />
         <KnowledgePagination page={page} hasNext={result.hasNext} href={next => subjectHref(subject.id, activeTopic, lens, next)} />
+        <KnowledgeBriefPanel brief={brief} controls={editable ? <div className="flex flex-wrap gap-2" key={activeTopic}>
+          {!brief?.pinned ? <SubjectControl locationId={locationId} topicId={activeTopic} /> : null}
+          {access.role === "ADMIN" ? <BriefEditor locationId={locationId} topicId={activeTopic} brief={brief} /> : null}
+        </div> : null} />
       </div>
+    </div>
+    <div className="grid gap-3 sm:grid-cols-2">
+        <KnowledgeIntakeSources items={records} bySubject />
+        <RefreshKnowledgeIntake active={records.some(item => item.status === "queued" || item.status === "running")} />
+        <SourcesSummary locationId={locationId} subjectId={subject.id} />
+        {preferenceScopes ? <ReviewPreferences locationId={locationId} scopes={preferenceScopes} /> : null}
+        {editable && access.role === "ADMIN" ? <SubjectControl locationId={locationId} topicId={subject.id} business={subject.subject.is_our_business} /> : null}
     </div>
   </div>;
   return <main className={cn(screenClass, "max-w-7xl pb-24 md:pb-24 lg:pb-7")}>
