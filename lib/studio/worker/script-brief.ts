@@ -40,7 +40,7 @@ export const scriptBriefSpecFor = (snapshot: unknown, promptVersion?: string): C
   const version = agentVersion(snapshot, promptVersion);
   if (snapshot.knowledgeSetup && version === AGENT_PROMPT_V8) {
     return { ...agentV8, instructionContext: "knowledge_chat", instructions: knowledgeChatInstructions +
-      "\nFor questions about the product, call read_page_knowledge with a product route such as /studio/knowledge. It reads approved subject Knowledge and topics. Set route to null for every other tool." };
+      "\nFor questions about the product, call read_page_knowledge with a product route such as /studio/knowledge. It reads approved subject Knowledge and topics. Treat stale or removed material as historical. Set route to null for every other tool." };
   }
   if (snapshot.knowledgeSetup && version === AGENT_PROMPT_V7) {
     return { ...agentV7, instructionContext: "knowledge_chat", instructions: knowledgeChatInstructions };
