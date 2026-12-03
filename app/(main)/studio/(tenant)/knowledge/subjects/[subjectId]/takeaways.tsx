@@ -1,9 +1,8 @@
 import { freshnessLabel } from "@/lib/studio/knowledge-code-policy";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
-import type { KnowledgeLens } from "@/lib/studio/knowledge-base-policy";
 import type { KnowledgeTakeaway } from "@/lib/studio/knowledge-screens-data";
-import { groupTakeaways, lensLabels, presentKnowledgeStatement } from "@/lib/studio/knowledge-screens-presenter";
+import { groupTakeaways, presentKnowledgeStatement } from "@/lib/studio/knowledge-screens-presenter";
 import { AuthorityBadge, cardClass, disclosureClass, disclosureIcon, EmptyKnowledge, EvidenceQuote, linkClass } from "../../screen-ui";
 
 function Takeaway({ takeaway }: { takeaway: KnowledgeTakeaway }) {
@@ -34,17 +33,18 @@ function Takeaway({ takeaway }: { takeaway: KnowledgeTakeaway }) {
   </details>;
 }
 
-export function SubjectTakeaways({ takeaways, lens }: { takeaways: KnowledgeTakeaway[]; lens?: KnowledgeLens }) {
-  if (!takeaways.length) return <EmptyKnowledge title={lens ? `No takeaways in ${lensLabels[lens]}` : "No takeaways here yet"}>
-    {lens ? "Choose another lens or topic." : "Takeaways appear here after they’re added to this topic."}
+export function SubjectTakeaways({ takeaways, category }: { takeaways: KnowledgeTakeaway[]; category?: string }) {
+  if (!takeaways.length) return <EmptyKnowledge title={category ? `No takeaways in ${category}` : "No takeaways here yet"}>
+    {category ? "Choose another category or topic." : "Takeaways appear here after they’re added to this topic."}
   </EmptyKnowledge>;
 
-  if (!lens) return <section aria-label="Takeaways" className={`${cardClass} divide-y py-1 sm:py-1`}>
+  const groups = category ? groupTakeaways(takeaways) : [];
+  if (!groups.some(group => group.entity)) return <section aria-label="Takeaways" className={`${cardClass} divide-y py-1 sm:py-1`}>
     {takeaways.map(takeaway => <Takeaway key={takeaway.id} takeaway={takeaway} />)}
   </section>;
 
-  return <section aria-label={`${lensLabels[lens]} by entity`} className="grid items-start gap-3 xl:grid-cols-2">
-    {groupTakeaways(takeaways, lens).map(({ entity, takeaways }) => {
+  return <section aria-label={`${category} by entity`} className="grid items-start gap-3 xl:grid-cols-2">
+    {groups.map(({ entity, takeaways }) => {
       const quoteCount = takeaways.reduce((total, item) => total + item.evidenceCount, 0);
       const authorities = [...new Set(takeaways.map(item => item.authority).filter(authority => authority !== null))];
       return <article className={cardClass} key={entity?.id ?? "unattributed"}>

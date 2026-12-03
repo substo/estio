@@ -7,13 +7,13 @@ import { DiscoveryMenu } from "./discovery-menu";
 import { auth } from "@clerk/nextjs/server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, FileText } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { getStudioAccess } from "@/lib/studio/access";
 import { getSubject } from "@/lib/studio/knowledge-base";
-import { isKnowledgeLens, KNOWLEDGE_LENSES } from "@/lib/studio/knowledge-base-policy";
+import { isKnowledgeLens, normalizeKnowledgeCategory } from "@/lib/studio/knowledge-base-policy";
 import { knowledgePage, knowledgeTopic } from "@/lib/studio/knowledge-policy";
 import { getKnowledgeCheckoutState } from "@/lib/studio/knowledge-watches";
 import { WATCH_SOURCE_LABELS } from "@/lib/studio/knowledge-watches-policy";
@@ -37,13 +37,13 @@ import { SubjectTakeaways } from "./takeaways";
 import { TopicTree } from "./topic-tree";
 import { readLearnProject } from "@/lib/studio/knowledge-learn-project";
 import { studioDb } from "@/lib/studio/studio-db";
-import { LearnAreaCard, LearnAreaList, LearnProjectControl, LearnUpdatesButton } from "./learn-project";
+import { LearnAreaCard, LearnCoreIdea, LearnProjectControl, LearnUpdatesButton } from "./learn-project";
 
 export const dynamic = "force-dynamic";
 
 export default async function KnowledgeSubjectPage({ params, searchParams }: {
   params: Promise<{ subjectId: string }>;
-  searchParams: Promise<{ topic?: string; lens?: string; page?: string; chat?: string; learn?: string }>;
+  searchParams: Promise<{ topic?: string; category?: string; lens?: string; page?: string; chat?: string; learn?: string }>;
 }) {
   const { locationId, subjectId } = await studioRouteParams(params);
   const [subject, access, session, query] = await Promise.all([getSubject(locationId, subjectId), getStudioAccess(locationId), auth(), searchParams]);
@@ -52,12 +52,13 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   const activeTopic = knowledgeTopic(query.topic) ?? subject.id;
   const topic = topicOptions(subject.tree).find(({ node }) => node.id === activeTopic);
   if (!topic) notFound();
-  const lens = isKnowledgeLens(query.lens) ? query.lens : undefined;
+  const category = normalizeKnowledgeCategory(query.category)?.toLowerCase()
+    ?? (isKnowledgeLens(query.lens) ? lensLabels[query.lens].toLowerCase() : undefined);
   const page = knowledgePage(query.page);
   const editable = !session.actor;
   const canChat = editable && canManageStudioAi(access);
   const [result, brief, records, conversation, scope, discovery, updates, rootBrief, checkoutState, analysisRoute, publicDraft, learnProject, learnRoute] = await Promise.all([
-    listSubjectTakeaways(locationId, subject.id, activeTopic, lens, page),
+    listSubjectTakeaways(locationId, subject.id, activeTopic, category, page),
     getTopicLayers(locationId, activeTopic),
     listKnowledgeIntakeSources(access, { subjectId: subject.id }),
     canChat ? getAgentConversation(locationId, subjectId) : null,
@@ -76,7 +77,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   const preferenceScopes = triagePrefs?.subject ? [{ id: subject.id, label: `This subject: ${subject.name}`, prefs: triagePrefs.subject }, { id: null, label: "Whole Location", prefs: triagePrefs.location }] : undefined;
 
   const area = learnProject?.areas.find(item => item.topicId === activeTopic);
-  const lenses = KNOWLEDGE_LENSES.filter(item => item === lens || subject.subject.lenses.includes(item) || subject.lensCounts[item]);
+  const selectedCategory = result.categories.find(item => item.key === category);
   const back = <Link href="/studio/knowledge" className={`${linkClass} inline-flex min-h-10 items-center gap-1.5 text-sm`}>
     <ArrowLeft className="size-4" aria-hidden="true" /> Subjects
   </Link>;
@@ -97,27 +98,35 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
         {canChat && <DiscoveryMenu locationId={locationId} subjectId={subject.id} enabled={subject.discoveryEnabled} />}
       </div>
     </header>
-    <div className="grid min-w-0 gap-4 [@container_(min-width:52rem)]:grid-cols-[minmax(0,1fr)_16rem] [@container_(min-width:52rem)]:items-start">
-      <div className="space-y-3 [@container_(min-width:52rem)]:col-start-2 [@container_(min-width:52rem)]:row-start-1">
-        <TopicTree locationId={locationId} tree={subject.tree} selected={activeTopic} lens={lens} editable={editable} />
-        <SourcesSummary locationId={locationId} subjectId={subject.id} />
+    <div className="grid min-w-0 gap-4 [@container_(min-width:38rem)]:grid-cols-[minmax(11rem,15rem)_minmax(0,1fr)] [@container_(min-width:38rem)]:items-start">
+      <div className="min-w-0 [@container_(min-width:38rem)]:sticky [@container_(min-width:38rem)]:top-4">
+        <TopicTree locationId={locationId} tree={subject.tree} selected={activeTopic} editable={editable} />
       </div>
-      <div className="min-w-0 space-y-4 [@container_(min-width:52rem)]:col-start-1 [@container_(min-width:52rem)]:row-start-1">
-        {area ? <LearnAreaCard area={area} /> : activeTopic === subjectId && learnProject && <LearnAreaList project={learnProject} subjectId={subjectId} />}
+      <div className="min-w-0 space-y-4">
+        {topic.node.kind === "page" && topic.node.route ? <p className="flex items-start gap-2 text-sm text-muted-foreground">
+          <FileText className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <span className="[overflow-wrap:anywhere]">Find it: <span className="font-medium text-foreground">{topic.node.route}</span></span>
+        </p> : null}
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-lg font-semibold">Takeaways</h2>
           <a href="#knowledge-summary" className={`${linkClass} text-sm`}>Read summary</a>
         </div>
-        {lenses.length ? <nav className="flex flex-wrap gap-2" aria-label="Lenses">
-          <Button asChild className="min-h-11" variant={lens ? "outline" : "secondary"}>
-            <Link href={subjectHref(subject.id, activeTopic)} aria-current={lens ? undefined : "page"}>All lenses</Link>
-          </Button>
-          {lenses.map(item => <Button asChild className="min-h-11" key={item} variant={lens === item ? "secondary" : "outline"}>
-            <Link href={subjectHref(subject.id, activeTopic, item)} aria-current={lens === item ? "page" : undefined}>{lensLabels[item]}</Link>
+        {result.categories.length || category ? <nav className="flex flex-wrap gap-2" aria-label="Takeaway categories">
+          {result.categories.map(item => <Button asChild className="min-h-11 gap-1.5 whitespace-normal text-left" key={item.key}
+            variant={category === item.key ? "secondary" : "outline"}>
+            <Link href={subjectHref(subject.id, activeTopic, undefined, 0, category === item.key ? undefined : item.key)}
+              aria-current={category === item.key ? "true" : undefined}
+              aria-label={category === item.key ? `Clear ${item.label} filter, ${item.count} takeaways` : undefined}>
+              {item.label} <span className="text-muted-foreground">{item.count}</span>{category === item.key ? <span aria-hidden="true">×</span> : null}
+            </Link>
           </Button>)}
+          {category && !selectedCategory ? <Button asChild className="min-h-11" variant="outline">
+            <Link href={subjectHref(subject.id, activeTopic)}>Clear filter</Link>
+          </Button> : null}
         </nav> : null}
-        <SubjectTakeaways takeaways={result.takeaways} lens={lens} />
-        <KnowledgePagination page={page} hasNext={result.hasNext} href={next => subjectHref(subject.id, activeTopic, lens, next)} />
+        <SubjectTakeaways takeaways={result.takeaways} category={selectedCategory?.label ?? category} />
+        <KnowledgePagination page={page} hasNext={result.hasNext} href={next => subjectHref(subject.id, activeTopic, undefined, next, category)} />
+        {area ? <LearnAreaCard area={area} /> : activeTopic === subjectId && learnProject?.core && <LearnCoreIdea project={learnProject} />}
         <KnowledgeBriefPanel brief={brief} controls={editable ? <div className="flex flex-wrap gap-2" key={activeTopic}>
           {!brief?.pinned ? <SubjectControl locationId={locationId} topicId={activeTopic} /> : null}
           {access.role === "ADMIN" ? <BriefEditor locationId={locationId} topicId={activeTopic} brief={brief} /> : null}
@@ -125,6 +134,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
       </div>
     </div>
     <div className="grid gap-3 sm:grid-cols-2">
+      <SourcesSummary locationId={locationId} subjectId={subject.id} />
       <KnowledgeIntakeSources items={records} bySubject />
       <RefreshKnowledgeIntake active={records.some(item => item.status === "queued" || item.status === "running")} />
       {preferenceScopes ? <ReviewPreferences locationId={locationId} scopes={preferenceScopes} /> : null}

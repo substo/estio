@@ -33,6 +33,9 @@ export interface KnowledgeTopicNode {
   parent_id: string | null;
   depth: number;
   name: string;
+  kind?: "page" | "aspect";
+  group?: string | null;
+  route?: string | null;
   children: KnowledgeTopicNode[];
 }
 
@@ -201,12 +204,23 @@ export async function getSubject(locationId: string, subjectId: string): Promise
           SELECT 1 FROM studio.studio_knowledge_insights i WHERE i.location_id=root.location_id AND i.topic_id=t.id AND i.status='approved'
         ) OR EXISTS (
           SELECT 1 FROM studio.studio_knowledge_briefs b WHERE b.location_id=root.location_id AND b.topic_id=t.id AND NOT b.stale
+        ) OR EXISTS (
+          SELECT 1 FROM studio.studio_knowledge_learn_areas a WHERE a.location_id=root.location_id AND a.topic_id=t.id
         )
         UNION
         SELECT t.id,t.parent_id FROM subject_topics t JOIN occupied child ON child.parent_id=t.id
       ), topics AS (
-        SELECT id,parent_id,depth,payload->>'name' AS name FROM subject_topics
-        WHERE id NOT IN (SELECT id FROM legacy) OR id IN (SELECT id FROM occupied)
+        SELECT t.id,t.parent_id,t.depth,t.payload->>'name' AS name,
+          CASE WHEN page.route IS NOT NULL AND a.result#>>'{area,kind}' IS DISTINCT FROM 'aspect'
+            THEN 'page' ELSE 'aspect' END AS kind,
+          a.result#>>'{area,group}' AS "group",page.route
+        FROM subject_topics t
+        LEFT JOIN studio.studio_knowledge_learn_areas a ON a.location_id=root.location_id AND a.topic_id=t.id
+        LEFT JOIN LATERAL (
+          SELECT value AS route FROM jsonb_array_elements_text(coalesce(a.result#>'{area,pages}','[]')) WITH ORDINALITY p(value,position)
+          ORDER BY (coalesce(a.result#>'{area,legacy}','[]') ? value), (strpos(value,'[')>0), char_length(value), position LIMIT 1
+        ) page ON t.payload->>'kind' IS DISTINCT FROM 'aspect'
+        WHERE t.id NOT IN (SELECT id FROM legacy) OR t.id IN (SELECT id FROM occupied)
       ), lens_counts AS (
         SELECT lens,count(*) AS total FROM studio.studio_knowledge_insights
         WHERE location_id=root.location_id AND subject_id=root.id

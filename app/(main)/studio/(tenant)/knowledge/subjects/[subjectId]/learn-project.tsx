@@ -12,7 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { LearnAreaView, LearnProjectView, LearnQuestionView } from "@/lib/studio/knowledge-learn-project";
 import type { KnowledgeCheckoutState } from "@/lib/studio/knowledge-watches";
 import type { AnalysisRouteSummary } from "@/lib/studio/knowledge-analysis-route-policy";
-import { subjectHref, updatesHref } from "@/lib/studio/knowledge-screens-presenter";
+import { updatesHref } from "@/lib/studio/knowledge-screens-presenter";
 import { useOptionalKnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel";
 import { changeLearnProject } from "./learn-project-actions";
 
@@ -152,8 +152,8 @@ export function LearnAreaCard({ area }: { area: LearnAreaView }) {
   </section>;
 }
 
-export function LearnAreaList({ project, subjectId }: { project: LearnProjectView; subjectId: string }) {
-  return <section className="space-y-2" aria-label="Product areas">
+export function LearnCoreIdea({ project }: { project: LearnProjectView }) {
+  return <section className="space-y-2" aria-label="Core idea">
     {project.core && <div className="rounded-xl border bg-card p-4">
       <h2 className="text-lg font-semibold">{project.core.oneLine.text}</h2>
       {project.core.oneLine.status === "guess" && <Badge variant="outline">Unconfirmed</Badge>}
@@ -161,15 +161,6 @@ export function LearnAreaList({ project, subjectId }: { project: LearnProjectVie
         <ul className="space-y-2">{project.core.lines.map((line, index) => <li key={index}>{line.text} {line.status === "guess" && <Badge variant="outline">Unconfirmed</Badge>}</li>)}</ul>
       </details>
     </div>}
-    {project.areas.length > 0 && <nav aria-label="Product areas">
-      <ul className="grid gap-2 sm:grid-cols-2">{project.areas.map(area => <li key={area.topicId}>
-        <Link href={subjectHref(subjectId, area.topicId)} className="block min-h-11 rounded-lg border bg-card p-3 text-sm hover:bg-muted focus-visible:outline focus-visible:outline-ring">
-          <span className="font-medium">{area.name}</span>
-          {area.result.card && <Badge variant="secondary" className="ml-1">{area.stale ? "Stale" : "Verified"}</Badge>}
-          <span className="mt-1 block text-muted-foreground">{area.result.card?.headline.text ?? area.result.area.purpose}</span>
-        </Link>
-      </li>)}</ul>
-    </nav>}
   </section>;
 }
 

@@ -42,7 +42,7 @@ export type LearnStageInput = {
   seed?: LearnSeed; commit?: string; surface?: LearnSurface; core?: z.infer<typeof learnCore>;
   areas?: LearnArea[]; area?: LearnArea; exchanges?: LearnExchange[]; heads?: Array<{ id: string; date: string; head: string }>;
   extraction?: z.infer<typeof learnExtraction>; comparison?: z.infer<typeof learnComparison>;
-  verification?: z.infer<typeof learnVerification>; shortlist?: Array<{ id: string; statement: string; finding?: number }>;
+  verification?: z.infer<typeof learnVerification>; shortlist?: Array<{ id: string; statement: string; finding?: number; category?: string | null }>;
   previous?: { commit: string; anchors?: Record<string, string[]>; positions: LearnConversationIndex["positions"]; since: string };
 };
 
@@ -76,15 +76,29 @@ export async function runLearnStage(stage: LearnStage, target: LearnTarget, inpu
       const pages = surface.pages.map(({ route, title, linked }) => linked ? [route, title] : [route, title, "legacy"]);
       const map = learnMap.parse(await model(stage, { ...surface, pages, core: input.core }));
       const available = new Set(surface.pages.map(page => page.route));
+      const sources = new Set(surface.aspectSources?.map(file => file.path));
       const names = new Set<string>();
-      const areas = map.areas.filter(area => {
-        if (names.has(area.name.toLowerCase())) return false;
-        names.add(area.name.toLowerCase());
-        return true;
-      }).map(area => ({ ...area, pages: area.pages.filter(page => available.delete(page)) }));
+      const areas: LearnArea[] = [];
+      for (const area of map.areas) {
+        const name = area.name.toLowerCase();
+        if (names.has(name)) continue;
+        if (area.kind === "aspect") {
+          const grounded = [...new Set(area.sources ?? [])].filter(path => sources.has(path));
+          if (!grounded.length) continue;
+          areas.push({ ...area, sources: grounded, pages: [] });
+        } else {
+          const pages = area.pages.filter(page => available.delete(page));
+          if (!pages.length) continue;
+          areas.push({ ...area, kind: "page", sources: [], pages });
+        }
+        names.add(name);
+      }
+      if (available.size && !areas.some(area => area.kind === "page")) {
+        throw new Error("The area map did not classify any indexed pages.");
+      }
       // Retain every indexed page, even if the model fails to assign it.
       for (const page of available) {
-        const matching = areas.filter(area => area.pages.length < 350).map(area => ({
+        const matching = areas.filter(area => area.kind === "page" && area.pages.length < 350).map(area => ({
           area, score: Math.max(0, ...area.pages.map(route => {
             const left = page.split("/");
             const right = route.split("/");
@@ -209,11 +223,12 @@ export async function runLearnStage(stage: LearnStage, target: LearnTarget, inpu
       const accepted = requireValue(input.comparison).decisions.filter(decision => decision.action !== "ignore" && decision.action !== "contradict");
       // No owner voice about an area: the card is code-only and the gap becomes one question.
       const gap = findings.some(finding => finding.exchanges.length) ? [] : [{ text: `What should ${area.name} do, and for whom?`, guess: "",
-        why: "No owner decisions about this area were found, so only the current screens describe it.", findings: [] as number[] }];
+        why: "No owner decisions about this area were found in the linked messages.", findings: [] as number[] }];
       if (!claims.length) return { card: null, partial: true, reason: "No current behavior could be verified.", questions };
       const wording = (card: z.infer<typeof learnCard>) => [card.headline, card.summary, ...card.steps].some(line => (line === card.headline || line === card.summary ? EVIDENCE_WORDS : STEP_EVIDENCE_WORDS).test(line.text)
-        || (line === card.headline || line === card.summary) && isProcessText(line.text, area.name));
-      const write = (note?: string) => model(stage, { area, legacyPages: area.legacy ?? [], claims: claims.map(({ text }) => text),
+        || (line === card.headline || line === card.summary) && area.kind !== "aspect" && isProcessText(line.text, area.name));
+      const write = (note?: string) => model(stage, { area,
+        ...(area.kind === "aspect" ? { aspectFocus: "Describe the current cross-cutting policy, design or implementation directly, using the supplied claims. Describe technical operations when the topic covers them. Leave page lists empty." } : {}), legacyPages: area.legacy ?? [], claims: claims.map(({ text }) => text),
         findings: accepted.map(({ finding }) => ({ index: finding, ...findings[finding] })), style: input.seed?.style ?? [], ...(note ? { revise: note } : {}) })
         .then(value => learnCard.parse(value));
       let draft = await write();

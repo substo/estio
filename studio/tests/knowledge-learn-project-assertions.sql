@@ -68,14 +68,17 @@ BEGIN
  EXCEPTION WHEN SQLSTATE '22023' THEN NULL; END;
  ASSERT studio.studio_learn_project_device_command(secret,'substo','complete',completion
    ||'{"result":{"knowledgeLearnProject":true,"stage":"core","value":{},"ai":{"provider":"codex","model":"gpt-5.5"}}}')='true';
- effects:='{"core":{"oneLine":{"text":"A video maker"}},"areas":[{"name":"Knowledge Base","pages":["/studio/knowledge"]}],
+ effects:='{"core":{"oneLine":{"text":"A video maker"}},"areas":[{"name":"Knowledge Base","kind":"page","pages":["/studio/knowledge"]},{"name":"Design & brand","kind":"aspect","pages":[],"sources":["documentation/ui-design-principles.md"]}],
    "card":{"name":"Knowledge Base","partial":false,"card":{"headline":"Organize knowledge"}},
-   "updates":[{"action":"add","statement":"Use a draft first.","reason":"The owner requested review.","unconfirmed":true,"lens":"change","citation":{"type":"conversation","quote":"Keep a draft first."}}],
+   "updates":[{"action":"add","statement":"Use a draft first.","reason":"The owner requested review.","unconfirmed":true,"lens":"change","category":"Editorial workflow","citation":{"type":"conversation","quote":"Keep a draft first."}}],
    "questions":[{"text":"Which label is right?","guess":"Knowledge","why":"It sets navigation.","findings":[0]}]}';
  ASSERT studio.studio_learn_project_command(loc,subject,'substo',actor,'advance',run,job,target,'{}',NULL,'{}',NULL,effects);
  ASSERT EXISTS(SELECT 1 FROM studio.studio_knowledge_learn_areas WHERE subject_id=subject AND name='Knowledge Base' AND NOT stale);
  ASSERT EXISTS(SELECT 1 FROM studio.studio_knowledge_learn_core WHERE subject_id=subject AND run_id=run);
  SELECT id INTO STRICT update_id FROM studio.studio_knowledge_updates WHERE location_id=loc AND subject_id=subject AND unconfirmed;
+ ASSERT (SELECT proposed_category FROM studio.studio_knowledge_updates WHERE id=update_id)='Editorial workflow';
+ ASSERT EXISTS(SELECT 1 FROM studio.studio_knowledge_learn_areas
+   WHERE subject_id=subject AND name='Design & brand' AND result#>>'{area,kind}'='aspect');
  BEGIN
    PERFORM studio.studio_apply_knowledge_update(loc,'substo',actor,gen_random_uuid(),update_id,'auto','{}');
    RAISE EXCEPTION 'Unconfirmed takeaway auto-applied';

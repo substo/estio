@@ -64,7 +64,7 @@ async function readBlobs(root: string, oids: string[], signal?: AbortSignal): Pr
 
 export interface CodeSnapshot { commit: string; committedAt: string; files: SourceFile[]; fileCount: number }
 
-export async function readCodeSnapshot(root: string, ref: string, git: CodeGit, signal?: AbortSignal, pinned?: string | null, immutable = false): Promise<CodeSnapshot> {
+export async function readCodeSnapshot(root: string, ref: string, git: CodeGit, signal?: AbortSignal, pinned?: string | null, immutable = false, includePath = isCodeSourcePath): Promise<CodeSnapshot> {
   const unavailable = (message: string) => new StudioJobError("knowledge_code_unavailable", message, false);
   if (immutable && (!pinned || !SHA.test(pinned))) throw unavailable("The pinned Git revision is invalid.");
   let commit = immutable ? pinned! : "";
@@ -81,7 +81,7 @@ export async function readCodeSnapshot(root: string, ref: string, git: CodeGit, 
   const entries: Array<{ path: string; blob: string }> = [];
   for (const row of listing) {
     const match = row.match(/^100(?:644|755) blob ([a-f0-9]{40,64}) +(\d+)\t(.+)$/);
-    if (match && Number(match[2]) <= MAX_FILE_BYTES && isCodeSourcePath(match[3])) entries.push({ path: match[3], blob: match[1] });
+    if (match && Number(match[2]) <= MAX_FILE_BYTES && includePath(match[3])) entries.push({ path: match[3], blob: match[1] });
   }
   entries.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   const blobs = await readBlobs(root, [...new Set(entries.map(entry => entry.blob))], signal);

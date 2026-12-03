@@ -14,7 +14,7 @@ import type { z } from "zod";
 export type LearnEstimate = { branch: string; commit: string; areas: number; exchanges: number; minutes: [number, number]; tokens: [number, number] };
 type Core = z.infer<typeof learnCore>;
 type Status = "estimating" | "estimated" | "running" | "paused" | "complete" | "cancelled";
-type Candidate = { finding: number; id: string; statement: string; version: number };
+type Candidate = { finding: number; id: string; statement: string; version: number; category: string | null };
 type Index = LearnConversationIndex & { commit?: string; changed?: string[] };
 type StageState = {
   estimate?: LearnEstimate; seed?: LearnStageInput["seed"]; core?: Core; surface?: LearnSurface;
@@ -105,7 +105,7 @@ const nextArea = (state: StageState, index: Index): Step => {
 async function shortlist(db: StudioDb, run: Run, findings: NonNullable<LearnStageInput["extraction"]>["findings"]) {
   const phrases = findings.map(({ statement }) => statement);
   return db.rows<Candidate>(Prisma.sql`
-    SELECT (q.ordinality-1)::int AS finding,i.id::text,left(i.statement,420) AS statement,i.version
+    SELECT (q.ordinality-1)::int AS finding,i.id::text,left(i.statement,420) AS statement,i.version,i.payload->>'category' AS category
     FROM jsonb_array_elements_text(${JSON.stringify(phrases)}::jsonb) WITH ORDINALITY AS q(phrase,ordinality)
     CROSS JOIN LATERAL (
       SELECT hit FROM jsonb_array_elements(studio.studio_search_knowledge(${run.location_id},q.phrase,${run.subject_id}::uuid,NULL)->'takeaways') AS hits(hit) LIMIT 3
@@ -202,7 +202,8 @@ export async function advanceLearnProject(db: StudioDb, run: Run) {
       }
       const incremental = state.changed !== undefined;
       state.assigned = assigned;
-      state.queue = (state.areas ?? []).map(area => area.name).filter(name => assigned[name]?.length || (incremental && state.changed?.includes(name)))
+      state.queue = (state.areas ?? []).filter(area => assigned[area.name]?.length
+        || (incremental ? state.changed?.includes(area.name) : area.kind === "aspect")).map(area => area.name)
         .sort((a, b) => (assigned[b]?.length ?? 0) - (assigned[a]?.length ?? 0));
       const covered = Object.values(assigned).reduce((sum, ids) => sum + ids.length, 0);
       narrate(state, `Matched ${covered} owner messages to ${state.queue.length} product areas`);

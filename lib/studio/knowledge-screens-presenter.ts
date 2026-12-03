@@ -14,10 +14,11 @@ export const updateLabels: Record<KnowledgeUpdateAction, string> = {
   contradict: "Contradiction", retire: "Retirement",
 };
 
-export function subjectHref(subjectId: string, topicId?: string, lens?: KnowledgeLens, page = 0) {
+export function subjectHref(subjectId: string, topicId?: string, lens?: KnowledgeLens, page = 0, category?: string) {
   const params = new URLSearchParams();
   if (topicId && topicId !== subjectId) params.set("topic", topicId);
   if (lens) params.set("lens", lens);
+  if (category) params.set("category", category);
   if (page) params.set("page", String(page));
   return `/studio/knowledge/subjects/${subjectId}${params.size ? `?${params}` : ""}`;
 }

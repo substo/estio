@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
-import { ListTree, MoreHorizontal } from "lucide-react";
+import { FileText, Layers, ListTree, MoreHorizontal } from "lucide-react";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -11,7 +11,6 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import type { KnowledgeTopicNode } from "@/lib/studio/knowledge-base";
-import type { KnowledgeLens } from "@/lib/studio/knowledge-base-policy";
 import type { SubjectCommand } from "@/lib/studio/knowledge-screen-commands";
 import { subjectHref, topicOptions } from "@/lib/studio/knowledge-screens-presenter";
 import { cn } from "@/lib/utils";
@@ -20,8 +19,8 @@ import { submitSubjectCommand } from "../actions";
 
 type Operation = "rename" | "move" | "merge";
 
-export function TopicTree({ locationId, tree, selected, lens, editable }: {
-  locationId: string; tree: KnowledgeTopicNode; selected: string; lens?: KnowledgeLens; editable: boolean;
+export function TopicTree({ locationId, tree, selected, editable }: {
+  locationId: string; tree: KnowledgeTopicNode; selected: string; editable: boolean;
 }) {
   const router = useRouter();
   const ids = useKnowledgeRequestIds();
@@ -76,7 +75,7 @@ export function TopicTree({ locationId, tree, selected, lens, editable }: {
       ids.complete(key);
       setStatus(operation === "rename" ? "Name saved." : operation === "move" ? "Topic moved." : "Topics merged.");
       setEditor(undefined);
-      if (operation === "merge" && selected === node.id) router.replace(subjectHref(tree.id, dest, lens));
+      if (operation === "merge" && selected === node.id) router.replace(subjectHref(tree.id, dest));
       router.refresh();
     } catch {
       setError("The change could not be confirmed. Retry to check the same request.");
@@ -87,22 +86,45 @@ export function TopicTree({ locationId, tree, selected, lens, editable }: {
 
   const title = editor?.operation === "rename" ? editor.node.id === tree.id ? "Rename subject" : "Rename topic"
     : editor?.operation === "move" ? "Move topic" : "Merge topic";
-  const treeView = <TopicBranch node={tree} selected={selected} subjectId={tree.id} lens={lens} editable={editable}
-    onSelect={() => setSheet(false)} onEdit={edit} />;
+  const branchProps = { selected, subjectId: tree.id, editable, onSelect: () => setSheet(false), onEdit: edit };
+  const pageGroups = new Map<string, KnowledgeTopicNode[]>();
+  const aspects: KnowledgeTopicNode[] = [];
+  for (const child of tree.children) {
+    if (child.kind === "page") {
+      const group = child.group ?? "Other";
+      pageGroups.set(group, [...(pageGroups.get(group) ?? []), child]);
+    } else {
+      aspects.push(child);
+    }
+  }
+  const treeView = <nav aria-label="Topics" className="space-y-3">
+    <ul><TopicBranch node={{ ...tree, children: [] }} {...branchProps} /></ul>
+    {pageGroups.size ? <section aria-label="Pages" className="space-y-1">
+      <h3 className="px-2 text-sm font-medium">Pages</h3>
+      {[...pageGroups].sort(([left], [right]) => left.localeCompare(right)).map(([group, pages]) => <div key={group}>
+        <h4 className="px-2 text-xs font-medium text-muted-foreground">{group}</h4>
+        <ul>{pages.map(node => <TopicBranch key={node.id} node={node} {...branchProps} />)}</ul>
+      </div>)}
+    </section> : null}
+    {aspects.length ? <section aria-label="Across the app">
+      <h3 className="px-2 text-sm font-medium">Across the app</h3>
+      <ul>{aspects.map(node => <TopicBranch key={node.id} node={node} {...branchProps} />)}</ul>
+    </section> : null}
+  </nav>;
 
   return <div className="min-w-0">
-    <aside className="hidden rounded-xl border bg-card p-3 lg:block">
-      <h2 tabIndex={-1} ref={titleRef} className="px-2 py-1 text-sm font-semibold">Topics</h2>
-      <nav aria-label="Topics"><ul>{treeView}</ul></nav>
+    <aside className="hidden max-h-[calc(100dvh-6rem)] overflow-y-auto rounded-xl border bg-card p-3 [@container_(min-width:38rem)]:block">
+      <h2 tabIndex={-1} ref={titleRef} className="sr-only">Topics</h2>
+      {treeView}
     </aside>
     <Sheet open={sheet} onOpenChange={setSheet}>
-      <SheetTrigger asChild><Button className="min-h-11 lg:hidden" variant="outline"><ListTree className="size-4" aria-hidden="true" /> Topics</Button></SheetTrigger>
-      <SheetContent side="right" className="w-full max-w-[24rem] overflow-y-auto p-4">
+      <SheetTrigger asChild><Button className="min-h-11 [@container_(min-width:38rem)]:hidden" variant="outline"><ListTree className="size-4" aria-hidden="true" /> Topics</Button></SheetTrigger>
+      <SheetContent side="left" className="w-full max-w-[24rem] overflow-y-auto p-4">
         <SheetHeader className="mb-3 text-left">
           <SheetTitle ref={sheetTitleRef} tabIndex={-1}>Topics</SheetTitle>
           <SheetDescription>Choose a topic to read its summary and takeaways.</SheetDescription>
         </SheetHeader>
-        <nav aria-label="Topics"><ul>{treeView}</ul></nav>
+        {treeView}
         {status ? <p role="status" className="mt-2 text-sm text-muted-foreground">{status}</p> : null}
       </SheetContent>
     </Sheet>
@@ -156,18 +178,21 @@ export function TopicTree({ locationId, tree, selected, lens, editable }: {
   </div>;
 }
 
-function TopicBranch({ node, selected, subjectId, lens, editable, onEdit, onSelect }: {
-  node: KnowledgeTopicNode; selected: string; subjectId: string; lens?: KnowledgeLens; editable: boolean;
+function TopicBranch({ node, selected, subjectId, editable, onEdit, onSelect }: {
+  node: KnowledgeTopicNode; selected: string; subjectId: string; editable: boolean;
   onEdit: (node: KnowledgeTopicNode, operation: Operation, trigger: HTMLButtonElement | null) => void; onSelect: () => void;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const openingEditor = useRef(false);
   const options: Operation[] = node.parent_id ? ["rename", "move", "merge"] : ["rename"];
+  const Icon = node.kind === "page" ? FileText : Layers;
   return <li>
     <div className="flex items-start gap-0.5">
-      <Link href={subjectHref(subjectId, node.id, lens)} aria-current={selected === node.id ? "page" : undefined} onClick={onSelect}
-        className={cn("flex min-h-11 min-w-0 flex-1 items-center break-words rounded-md px-2 py-1 text-sm leading-snug hover:bg-muted",
-          node.id === selected ? "bg-secondary font-medium text-secondary-foreground" : "text-muted-foreground")}><span className="min-w-0 break-words">{node.name}</span></Link>
+      <Link href={subjectHref(subjectId, node.id)} aria-current={selected === node.id ? "page" : undefined} onClick={onSelect}
+        className={cn("flex min-h-11 min-w-0 flex-1 items-center gap-2 break-words rounded-md px-2 py-1 text-sm leading-snug hover:bg-muted",
+          node.id === selected ? "bg-secondary font-medium text-secondary-foreground" : "text-muted-foreground")}>{node.parent_id ? <Icon className="size-4 shrink-0" aria-hidden="true" /> : null}
+        <span className="min-w-0 [overflow-wrap:anywhere]">{node.parent_id ? node.name : "Overview"}</span>
+      </Link>
       {editable ? <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild><Button ref={trigger} variant="ghost" size="icon" className="size-11 shrink-0" aria-label={`Actions for ${node.name}`}><MoreHorizontal className="size-4" aria-hidden="true" /></Button></DropdownMenuTrigger>
         <DropdownMenuContent align="end" onCloseAutoFocus={event => {
@@ -180,7 +205,7 @@ function TopicBranch({ node, selected, subjectId, lens, editable, onEdit, onSele
       </DropdownMenu> : null}
     </div>
     {node.children.length ? <ul className="ml-2 border-l pl-1">
-      {node.children.map(child => <TopicBranch key={child.id} node={child} selected={selected} subjectId={subjectId} lens={lens}
+      {node.children.map(child => <TopicBranch key={child.id} node={child} selected={selected} subjectId={subjectId}
         editable={editable} onEdit={onEdit} onSelect={onSelect} />)}
     </ul> : null}
   </li>;

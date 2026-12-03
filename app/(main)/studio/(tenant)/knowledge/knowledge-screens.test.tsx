@@ -59,7 +59,7 @@ test("brief renders real Markdown and an accessible takeaway link inside a nativ
 test("subject comparison discloses speaker claims and links to the passage and original timestamp", () => {
   const takeaway: KnowledgeTakeaway = { id, topicId: id, statement: "Membership costs $97", kind: "claim", lens: "offer", authority: "expert",
     entities: [{ id, name: "Creator A", kind: "creator", role: "by" }], evidence: [evidence], evidenceCount: 1, independentlySupported: false };
-  const html = renderToStaticMarkup(<SubjectTakeaways takeaways={[takeaway]} lens="offer" />);
+  const html = renderToStaticMarkup(<SubjectTakeaways takeaways={[takeaway]} category="Offers" />);
   assert.match(html, /Creator A/);
   assert.match(html, /Unverified speaker claim/);
   assert.match(html, /<details[^>]*><summary/);

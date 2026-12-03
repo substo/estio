@@ -72,7 +72,10 @@ test("pins the Git revision and validates that every verification line was suppl
     const path = "app/studio/knowledge/page.tsx";
     await mkdir(join(root, "app/studio/knowledge"), { recursive: true });
     await writeFile(join(root, path), "export default function Page() {\nreturn <h1>Knowledge Base</h1>;\n}\n");
-    git("add", "app");
+    const designPath = "documentation/ui-design-principles.md";
+    await mkdir(join(root, "documentation"));
+    await writeFile(join(root, designPath), "# Design principles\nThe primary task comes first.\n");
+    git("add", "app", "documentation");
     git("commit", "-m", "Describe the area");
     const revision = await resolveLearnRevision(createCodeGit(root), "");
     assert.equal(revision.branch, "fixture");
@@ -83,6 +86,24 @@ test("pins the Git revision and validates that every verification line was suppl
     assert.match(surface.pages[0].title, /Knowledge Base/);
     const target = { repoPath: root, branch: "fixture", includeCommits: false };
     const area = { name: "Knowledge Base", purpose: "Organize decisions", pages: ["/studio/knowledge"], internal: false, group: "Studio", edition: "all" as const, confidence: "high" as const };
+    const map = await runLearnStage("map", target, { surface }, async (_stage, context) => {
+      assert.match(JSON.stringify(context), /The primary task comes first/);
+      return { areas: [
+        { ...area, kind: "page", sources: [] },
+        { ...area, name: "Design & brand", kind: "aspect", sources: [designPath, "invented.md"] },
+        { ...area, name: "Invented", kind: "aspect", pages: [], sources: ["invented.md"] },
+      ] };
+    }) as { areas: Array<typeof area & { kind: string; sources: string[] }> };
+    assert.deepEqual(map.areas.map(({ name, pages, sources }) => ({ name, pages, sources })), [
+      { name: "Knowledge Base", pages: ["/studio/knowledge"], sources: [] },
+      { name: "Design & brand", pages: [], sources: [designPath] },
+    ]);
+    const design = learnVerification.parse(await runLearnStage("verify", target, { area: map.areas[1] as typeof area & { kind: "aspect" },
+      surface, commit: revision.commit }, async (_stage, context) => {
+      assert.match(JSON.stringify(context), /The primary task comes first/);
+      return { questions: [], claims: [{ text: "Serve the primary task first.", evidence: [{ path: designPath, line: 2 }] }] };
+    }));
+    assert.equal(design.claims[0].evidence[0].blob, git("rev-parse", `${revision.commit}:${designPath}`));
     const verification = learnVerification.parse(await runLearnStage("verify", target, { area, surface, commit: revision.commit },
       async (stage, evidence) => {
         assert.equal(stage, "verify");

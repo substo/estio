@@ -4,6 +4,7 @@ import { getStudioAccess } from "./access";
 import { listUpdates, type KnowledgeEntityKind, type KnowledgeEntityRole, type KnowledgeUpdate, type KnowledgeUpdateFilters, type KnowledgeWatch } from "./knowledge-base";
 import type { KnowledgeAuthority, KnowledgeLens } from "./knowledge-base-policy";
 import type { KnowledgeInsightStatus } from "./knowledge";
+import { lensLabels } from "./knowledge-screens-presenter";
 import { studioDb } from "./studio-db";
 
 export interface KnowledgeEntity {
@@ -45,23 +46,31 @@ const sourcePresentation = Prisma.sql`
   coalesce(r.kind='reference' AND r.deleted_at IS NULL,false) AS "savedSource",
   coalesce(r.source_url,r.payload->>'url',s.payload->>'source_url',s.payload->>'url') AS "sourceUrl"`;
 
-export async function listSubjectTakeaways(locationId: string, subjectId: string, topicId: string, lens: KnowledgeLens | undefined, page: number) {
+export async function listSubjectTakeaways(locationId: string, subjectId: string, topicId: string, category: string | undefined, page: number) {
   const access = await getStudioAccess(locationId);
   if (!access) return null;
-  const rows = await studioDb.rows<KnowledgeTakeaway>(Prisma.sql`
+  const branch = Prisma.sql`
     WITH RECURSIVE branch AS (
       SELECT id FROM studio.studio_knowledge_topics
         WHERE location_id=${access.locationId} AND subject_id=${subjectId}::uuid AND id=${topicId}::uuid
       UNION ALL
       SELECT t.id FROM studio.studio_knowledge_topics t JOIN branch b ON b.id=t.parent_id
         WHERE t.location_id=${access.locationId} AND t.subject_id=${subjectId}::uuid
-    ), page AS (
-      SELECT i.id,i.location_id,i.source_id,i.topic_id,i.statement,i.payload->>'kind' AS kind,i.lens,i.authority,i.valid_from,i.unconfirmed
+    ), approved AS (
+      SELECT i.id,i.location_id,i.source_id,i.topic_id,i.statement,i.payload->>'kind' AS kind,i.lens,i.authority,i.valid_from,i.unconfirmed,
+        coalesce(i.payload->>'category', ${JSON.stringify(lensLabels)}::jsonb->>i.lens) AS category
       FROM studio.studio_knowledge_insights i JOIN branch b ON b.id=i.topic_id
       WHERE i.location_id=${access.locationId} AND i.subject_id=${subjectId}::uuid
         AND i.status='approved' AND i.superseded_by IS NULL
-        ${lens ? Prisma.sql`AND i.lens=${lens}` : Prisma.empty}
-      ORDER BY i.valid_from DESC NULLS LAST,i.id LIMIT ${takeawaysPageSize + 1} OFFSET ${page * takeawaysPageSize}
+    )`;
+  const [categories, rows] = await Promise.all([
+    studioDb.rows<{ label: string; key: string; count: number }>(Prisma.sql`${branch}
+      SELECT min(category) AS label,lower(category) AS key,count(*)::int AS count
+      FROM approved WHERE category IS NOT NULL GROUP BY lower(category) ORDER BY lower(category)`),
+    studioDb.rows<KnowledgeTakeaway>(Prisma.sql`${branch}, page AS (
+      SELECT * FROM approved
+      ${category ? Prisma.sql`WHERE lower(category)=${category}` : Prisma.empty}
+      ORDER BY valid_from DESC NULLS LAST,id LIMIT ${takeawaysPageSize + 1} OFFSET ${page * takeawaysPageSize}
     )
     SELECT i.id,i.topic_id AS "topicId",i.statement,i.kind,i.lens,i.authority,i.unconfirmed,
       coalesce(entities.items,'[]') AS entities,coalesce(evidence.items,'[]') AS evidence,
@@ -94,8 +103,9 @@ export async function listSubjectTakeaways(locationId: string, subjectId: string
         jsonb_agg(to_jsonb(ranked)-'position' ORDER BY position) FILTER (WHERE position<=20) AS items
       FROM ranked
     ) evidence ON true
-    ORDER BY i.valid_from DESC NULLS LAST,i.id`);
-  return { takeaways: rows.slice(0, takeawaysPageSize), hasNext: rows.length > takeawaysPageSize };
+    ORDER BY i.valid_from DESC NULLS LAST,i.id`),
+  ]);
+  return { categories, takeaways: rows.slice(0, takeawaysPageSize), hasNext: rows.length > takeawaysPageSize };
 }
 
 interface InsightVersion {

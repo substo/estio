@@ -11,6 +11,8 @@ import { isCodeSourcePath, type SourceFile } from "./knowledge-code-map";
 
 const sha = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
 const navigation = /(?:navigation|sidebar|menu|product-config|layout|tabs|settings)/i;
+// Limit cross-cutting discovery to committed project documentation and configuration.
+const aspectSource = /^(?:(?:docs?|documentation)\/(?:[\w-]+\/){0,2}(?:[\w-]*[-_])?(?:design(?:-principles|-system)?|brand(?:-profile|-guidelines)?|architecture|hosting|deployment|release-workflow|ai-workflows|data-model|positioning|audience|product-concept|how-the-app-works)\.md|(?:tailwind|theme)\.config\.[cm]?[jt]s|(?:app|src\/app)\/(?:globals\.css|(?:\([^/]+\)\/)?layout\.tsx)|(?:Caddyfile|Dockerfile|compose\.ya?ml|deploy-local-build\.sh)|prisma\/schema\.prisma|lib\/(?:business-profile\/schema|ai\/workflow-capabilities)\.ts)$/i;
 const symbols = /(?:\b(?:title|heading|label|name|href)\s*[:=]\s*["'`][^"'\x60\n]{2,100}["'`]|<h[12][^>]*>[^<{\n]{2,100}<|<TabsTrigger[^>]*>[^<{\n]{2,100}<)/g;
 export const cleanLearnText = (value: string) => redactConversation(value).text;
 
@@ -27,13 +29,16 @@ export async function resolveLearnRevision(git: CodeGit, branch: string) {
 export async function learnPreflight(root: string, branch: string, signal?: AbortSignal) {
   const git = createCodeGit(root, signal);
   const ref = await resolveLearnRevision(git, branch);
-  const routes = (await git(["ls-tree", "-rz", "--name-only", ref.commit])).split("\0").flatMap(path => {
+  const paths = (await git(["ls-tree", "-rz", "--name-only", ref.commit])).split("\0");
+  const routes = paths.flatMap(path => {
     const page = nextRoute(path);
     return page?.kind === "page" ? [page.route] : [];
   });
   const first = await collectKnowledgeConversations(
     { repoPath: root, agents: [...CONVERSATION_AGENTS], since: new Date(0).toISOString() }, { signal });
-  const areas = Math.min(20, Math.max(1, new Set(routes.map(route => codeFeatureArea({ route, files: [] }).key.split("/").slice(0, 2).join("/"))).size));
+  const pageAreas = new Set(routes.map(route => codeFeatureArea({ route, files: [] }).key.split("/").slice(0, 2).join("/"))).size;
+  const aspectAllowance = Math.min(6, paths.filter(path => aspectSource.test(path)).length);
+  const areas = Math.min(16, Math.max(1, pageAreas + aspectAllowance));
   return { ...ref, areas, exchanges: first.progress?.total ?? first.turns.filter(turn => turn.role === "user").length,
     minutes: [2 + 2 * areas, 5 + 4 * areas], tokens: [35_000 + 45_000 * areas, 65_000 + 140_000 * areas] };
 }
@@ -42,7 +47,7 @@ export async function learnSurface(root: string, commit: string, signal?: AbortS
   if (!sha.test(commit)) throw new Error("Invalid pinned commit");
   const git = createCodeGit(root, signal);
   // A full commit ID is used directly, avoiding a branch race between checkpoints.
-  const snapshot = await readCodeSnapshot(root, "HEAD", git, signal, commit, true);
+  const snapshot = await readCodeSnapshot(root, "HEAD", git, signal, commit, true, path => isCodeSourcePath(path) || aspectSource.test(path));
   const pages = new Map<string, { route: string; path: string; title: string; linked: boolean }>();
   const menu = new Set<string>();
   const tables = new Set<string>();
@@ -78,9 +83,14 @@ export async function learnSurface(root: string, commit: string, signal?: AbortS
     // Group and layout prefixes are navigated through their children, and entry points have no inbound link.
     page.linked = outside || [...referenced.keys()].some(key => key.startsWith(`${target}/`) && [...referenced.get(key)!].some(path => !path.startsWith(dir)));
   }
-  return { pages: [...pages.values()].slice(0, 350), menu: [...menu], jobs: [...jobs].slice(0, 120), tables: [...tables].slice(0, 140) };
+  const aspectSources = snapshot.files.filter(file => aspectSource.test(file.path)).slice(0, 24).map(({ path, text }) => ({
+    path, sample: cleanLearnText(text.slice(0, 220)).trim(),
+  }));
+  return { aspectSources, pages: [...pages.values()].slice(0, 350), menu: [...menu], jobs: [...jobs].slice(0, 120), tables: [...tables].slice(0, 140) };
 }
-export type LearnSurface = Awaited<ReturnType<typeof learnSurface>>;
+export type LearnSurface = Omit<Awaited<ReturnType<typeof learnSurface>>, "aspectSources"> & {
+  aspectSources?: Array<{ path: string; sample: string }>;
+};
 
 export const isTaskOrder = (owner: string) => {
   const value = owner.trim();
@@ -118,7 +128,7 @@ const routeWords = (area: LearnArea) => [...new Set(area.pages.flatMap(route => 
 export function learnAreaPaths(area: LearnArea, surface: LearnSurface) {
   const matched = surface.pages.filter(page => area.pages.includes(page.route));
   const directories = matched.map(page => page.path.slice(0, page.path.lastIndexOf("/") + 1));
-  return new Set([...matched.map(page => page.path), ...directories]);
+  return new Set([...matched.map(page => page.path), ...directories, ...(area.sources ?? [])]);
 }
 
 export async function learnConversationIndex(root: string, areas: LearnArea[], surface: LearnSurface, options: {
@@ -175,7 +185,7 @@ export type LearnConversationIndex = Awaited<ReturnType<typeof learnConversation
 
 export async function learnCodeEvidence(root: string, commit: string, area: LearnArea, surface: LearnSurface, signal?: AbortSignal) {
   const git = createCodeGit(root, signal);
-  const { files } = await readCodeSnapshot(root, "HEAD", git, signal, commit, true);
+  const { files } = await readCodeSnapshot(root, "HEAD", git, signal, commit, true, path => isCodeSourcePath(path) || aspectSource.test(path));
   const inArea = surface.pages.filter(page => area.pages.includes(page.route));
   const pages = new Set(inArea.map(page => page.path));
   const legacy = new Set(inArea.filter(page => !page.linked).map(page => page.path));
@@ -183,6 +193,7 @@ export async function learnCodeEvidence(root: string, commit: string, area: Lear
   const keywords = words(area.name);
   const pageTokens = [...new Set(area.pages.map(page => page.split("/").filter(Boolean)[1]).filter(Boolean))].filter(token => !generic.has(token));
   const score = (file: SourceFile) => {
+    if (area.kind === "aspect") return area.sources?.includes(file.path) && aspectSource.test(file.path) ? 10 : 0;
     if (!isCodeSourcePath(file.path) || !conversationFilePath(file.path) || /\.test\.|\.spec\./.test(file.path)) return 0;
     if (pages.has(file.path)) return legacy.has(file.path) ? 6 : 10;
     // Policy files state the contract in few lines, so they come before components.
@@ -201,7 +212,7 @@ export async function learnCodeEvidence(root: string, commit: string, area: Lear
     // Prioritize UI and action lines, with imports and surrounding context kept in source order.
     const candidates = lines.flatMap((line, index) => {
       const value = line.trim();
-      const priority = /<|\b(?:export|return|await|function|WHERE|CREATE TABLE|className)\b/.test(value) ? 2 : index < 18 ? 1 : 0;
+      const priority = area.kind === "aspect" ? Number(Boolean(value)) : /<|\b(?:export|return|await|function|WHERE|CREATE TABLE|className)\b/.test(value) ? 2 : index < 18 ? 1 : 0;
       return priority && value.length < 500 ? [{ line: index + 1, text: cleanLearnText(value), priority }] : [];
     }).sort((a, b) => b.priority - a.priority);
     for (const { line, text } of candidates) {

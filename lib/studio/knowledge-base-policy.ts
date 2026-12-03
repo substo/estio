@@ -32,3 +32,9 @@ export function shouldAutoApplyKnowledgeUpdate({ action, evidence }: KnowledgeAu
   return action !== "contradict" && evidence.length > 0
     && evidence.every(({ trustAutoApply }) => trustAutoApply === true);
 }
+
+export function normalizeKnowledgeCategory(value: unknown): string | undefined {
+  if (typeof value !== "string" || /[\p{Cc}]/u.test(value)) return undefined;
+  const label = value.trim().replace(/\s+/gu, " ");
+  return label && Array.from(label).length <= 48 ? label : undefined;
+}

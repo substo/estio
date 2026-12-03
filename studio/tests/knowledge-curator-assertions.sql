@@ -1,9 +1,4 @@
 -- Model and transcript fixtures only. Calls real import, routed Mac completion, and Curator save commands.
-CREATE FUNCTION pg_temp.lease_curator_fixture(p_job uuid,p_lease uuid) RETURNS void LANGUAGE sql AS $$
- UPDATE studio.studio_jobs SET status='running',attempts=1,lease_owner='curator-fixture',lease_token=p_lease,
-   lease_expires_at=clock_timestamp()+interval '2 minutes' WHERE id=p_job
-$$;
-
 DO $$
 DECLARE loc text:='curator-fixture-location'; other text:='curator-fixture-other'; actor text:='curator-fixture-owner';
  src uuid:=gen_random_uuid(); official_src uuid:=gen_random_uuid(); revision_src uuid:=gen_random_uuid();
@@ -20,7 +15,7 @@ BEGIN
  PERFORM studio.studio_create_substo_location(loc,'Curator fixture',actor);
  PERFORM studio.studio_create_substo_location(other,'Another Location','curator-other-owner');
  device:=pg_temp.pair_text_device(loc,actor,'CURATERT',token);
- UPDATE studio.studio_devices SET report=report||'{"knowledgeCurationVersion":1,"knowledgeOutlineVersion":2}' WHERE id=device;
+ UPDATE studio.studio_devices SET report=report||'{"knowledgeCurationVersion":1,"knowledgeOutlineVersion":2,"knowledgeEvidenceVersion":2}' WHERE id=device;
  subject:=(studio.studio_create_knowledge_subject(loc,'substo',actor,gen_random_uuid(),'AI services','market',studio.studio_knowledge_lenses())->>'topicId')::uuid;
  other_subject:=(studio.studio_create_knowledge_subject(other,'substo','curator-other-owner',gen_random_uuid(),'AI services','market',studio.studio_knowledge_lenses())->>'topicId')::uuid;
  PERFORM studio.studio_create_knowledge_topic(loc,'substo',actor,gen_random_uuid(),subject,NULL,'AI employees');
@@ -81,7 +76,7 @@ BEGIN
     WHEN 7 THEN jsonb_build_array(fixture->1)
     ELSE '[{"lens":"feature","kind":"claim","quote":"The AI voice receptionist answers and routes incoming calls and now handles transfers.","statement":"The AI voice receptionist answers and routes incoming calls and now handles transfers.","basis":"speaker_claim"}]' END;
    SELECT jsonb_build_object('findings',jsonb_agg(jsonb_build_object('kind',f->>'kind','unitId',snap#>>'{units,0,id}',
-     'statement',f->>'statement','quote',f->>'quote','suggestedTopic','AI employees','topicPath','["AI employees"]'::jsonb,
+     'statement',f->>'statement','quote',f->>'quote','evidenceRole','proof','suggestedTopic','AI employees','topicPath','["AI employees"]'::jsonb,
      'curation',jsonb_build_object('featured',false,'use','Understand the offer','basis',f->>'basis','equivalentPoint',NULL)) ORDER BY n))
    INTO out FROM jsonb_array_elements(selection) WITH ORDINALITY s(f,n);
    body:=jsonb_build_object('workerId','curator-fixture','jobId',review.job_id,'leaseToken',lease);
@@ -108,6 +103,7 @@ BEGIN
   END IF;
   PERFORM pg_temp.lease_curator_fixture(curator,lease);
   snap:=studio.studio_prepare_knowledge_curator(curator,'curator-fixture',lease)->'snapshot';
+  IF indexed.step>1 THEN ASSERT snap#>'{subject,categories}' @> '["Voice workflows"]'; END IF;
   ASSERT jsonb_array_length(snap->'findings')=jsonb_array_length(selection);
   ASSERT snap#>'{subject,topics}' @> '[["AI employees"]]'::jsonb;
   ASSERT NOT (snap->'findings') @> jsonb_build_array(jsonb_build_object('candidates',jsonb_build_array(jsonb_build_object('id',other_candidate))));
@@ -139,7 +135,7 @@ BEGIN
      SELECT version INTO original_version FROM studio.studio_knowledge_insights WHERE id=known;
     END IF;
     out:=jsonb_set(out,'{decisions}',(out->'decisions')||jsonb_build_array(jsonb_build_object(
-      'finding_id',finding->>'id','candidate_id',target,'topic_path','["AI employees"]'::jsonb,'lens',row_data.value->>'lens',
+      'finding_id',finding->>'id','candidate_id',target,'topic_path','["AI employees"]'::jsonb,'lens',row_data.value->>'lens','category','Voice workflows',
       'action',CASE WHEN indexed.step=3 THEN 'revise' WHEN indexed.step=5 THEN 'contradict' WHEN target IS NOT NULL THEN 'corroborate' ELSE 'add' END,
       'entities','[{"kind":"product","name":"AI voice receptionist","role":"about"}]'::jsonb,'reasoning','Fixture decision.')));
     -- Deliberately request auto for every finding to test the SQL recheck.
@@ -165,6 +161,7 @@ BEGIN
   IF indexed.step=1 THEN
    SELECT (decision->>'newInsightId')::uuid INTO STRICT known FROM studio.studio_knowledge_updates WHERE location_id=loc;
    ASSERT known IS NOT NULL;
+   ASSERT (SELECT payload->>'category' FROM studio.studio_knowledge_insights WHERE id=known)='Voice workflows';
   ELSIF indexed.step=3 THEN
    ASSERT (SELECT status='superseded' AND superseded_by IS NOT NULL FROM studio.studio_knowledge_insights WHERE id=known);
    SELECT superseded_by INTO known FROM studio.studio_knowledge_insights WHERE id=known;
