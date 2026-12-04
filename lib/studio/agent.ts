@@ -24,6 +24,8 @@ import { KNOWLEDGE_FOCUS_MARK, stripHighlights, withHighlights } from "./source-
 import { getCitationTranscription } from "./video-transcription";
 import { canonicalYoutubeVideo } from "./video-transcription-policy";
 import { recordLinkId } from "./record-link-policy";
+import { subjectUpdatesHref } from "./knowledge-screens-presenter";
+import { listKnowledgeIntakeSources } from "./knowledge-intake-data";
 import { agentCitationHref, citedQuote, recordedTranscriptOffset, type ProposalFocus } from "./citation-navigation";
 
 type TurnRow = { id: string; location_id: string; record_id: string; seq: number; message: string; provider: string; status: "running" | "done" | "failed";
@@ -39,6 +41,8 @@ export type AgentTurnView = {
   result: (Omit<AgentFinal, "proposals"> & { proposals: Array<AgentProposal & { length?: { spokenWords: number; cueWords: number; estimatedSeconds: number; targetSeconds: number | null; fit: LengthFit | null }; evidence: Array<{ id: string; label: string; quote: string; sourceId: string | null; at: number | null }> }> }) | null;
   webSources?: WebResearchSource[];
   knowledgeCitations?: Array<{ id: string; takeawayId: string; label: string }>;
+  /** Set when this message sent the owner's statement to the Curator. `preparing` until its proposals exist. */
+  knowledgeUpdates?: { state: "preparing" | "ready" | "none" | "stopped"; proposed: number; subjectId: string; href: string };
   inputs: { reads: Array<{ tool: string; items: string[] }>; checks: string[]; context: string[] };
 };
 
@@ -55,6 +59,7 @@ export function describeAgentStep(tool: AgentToolCall, observation: AgentObserva
     case "load_skill": return `Loaded the ${(tool.skill ?? "").replaceAll("_", " ")} procedure`;
     case "read_page_knowledge": return "Read approved product knowledge";
     case "read_topic_brief": return "Read a saved Knowledge brief";
+    case "record_owner_knowledge": return "Sent your statement to the Curator";
     case "search_knowledge": return `Searched approved Knowledge across the Library${tool.query ? ` for ${q(tool.query)}` : ""} · ${n} finding${n === 1 ? "" : "s"}`;
   }
 }
@@ -131,6 +136,21 @@ async function views(access: StudioAccess, turns: TurnRow[], pending: Map<string
     SELECT r.id::text,r.request_id::text,r.execution_provider,r.model,j.route->>'reason' AS why,j.result->'webSources' AS web_sources FROM studio.studio_idea_reviews r LEFT JOIN studio.studio_jobs j ON j.id=r.job_id
     WHERE r.location_id=${access.locationId} AND (r.id=ANY(${reviewIds}::uuid[]) OR r.request_id=ANY(${pendingIds}::uuid[]))`) : [];
   const model = new Map(models.flatMap(m => [[m.id, m], [m.request_id, m]] as const));
+  const sent = new Map<string, NonNullable<AgentObservation["recorded"]>>();
+  for (const turn of turns) {
+    const recorded = turn.rounds.find(round => round.tool?.name === "record_owner_knowledge" && round.observation?.recorded)?.observation?.recorded;
+    if (recorded) sent.set(turn.id, recorded);
+  }
+  const intake = new Map(await Promise.all([...new Set([...sent.values()].map(item => item.recordId))].map(async recordId =>
+    [recordId, await listKnowledgeIntakeSources(access, { recordId }).catch(() => [])] as const)));
+  const updatesFor = (turnId: string): AgentTurnView["knowledgeUpdates"] => {
+    const item = sent.get(turnId);
+    if (!item) return undefined;
+    const row = intake.get(item.recordId)?.find(candidate => candidate.subjectId === item.subjectId);
+    const proposed = row?.proposed ?? 0;
+    const state = !row || row.status === "queued" || row.status === "running" ? "preparing" : row.status === "stopped" ? "stopped" : proposed ? "ready" : "none";
+    return { state, proposed, subjectId: item.subjectId, href: subjectUpdatesHref(item.subjectId) };
+  };
   return turns.map(turn => {
     const chosen = turn.evidence_choice ?? null;
     const items = turnEvidence(turn);
@@ -146,6 +166,7 @@ async function views(access: StudioAccess, turns: TurnRow[], pending: Map<string
         return item?.cite && item.takeaway ? [{ id, takeawayId: item.takeaway.id, label: item.label }] : [];
       }) : undefined,
       webSources: turn.rounds.flatMap(round => model.get(round.reviewId)?.web_sources ?? []),
+      knowledgeUpdates: updatesFor(turn.id),
       result: turn.result && { ...turn.result, plan: turn.result.plan ?? [], proposals: turn.result.proposals.map(p => ({ ...p, ...(p.stage === "Script" && !p.replaces ? { length: measure(p.text, turn.target_seconds) } : {}),
         evidence: p.evidenceIds.flatMap(id => { const item = items.get(id); return item ? [{ id, label: item.label, quote: item.text, sourceId: item.sourceId ?? null, at: item.at ?? null }] : []; }) })) },
       inputs: { reads: [
@@ -290,6 +311,28 @@ export async function sendAgentMessage(locationId: string, command: ReturnType<t
   return { recordId: row.id, turnId: turn.id, version: row.version };
 }
 
+const OWNER_KNOWLEDGE_ERRORS: Record<string, string> = {
+  "22023": "The statement was not the owner's own words, so nothing was sent.",
+  P0002: "That topic is not part of this subject, so nothing was sent.",
+  "40001": "This message can no longer send Knowledge, so nothing was sent.",
+  "23505": "A different statement was already sent in this message. Nothing more was sent.",
+};
+
+/** The only write a model step can cause: the owner's words become owner-authority evidence and enter the Curator intake. One per message. */
+async function recordOwnerKnowledge(access: StudioAccess, turn: TurnRow, tool: AgentToolCall): Promise<AgentObservation> {
+  try {
+    const sent = await studioDb.call<{ recordId: string; jobId: string; subjectId: string; topicId: string }>("studio_record_owner_statement", {
+      p_location: access.locationId, p_app: access.app, p_actor: access.userId, p_turn: turn.id, p_subject: turn.record_id,
+      p_topic: tool.topicId ?? null, p_statement: tool.statement ?? "" });
+    return { items: [{ id: `owner:${sent.recordId}`, label: "Owner statement sent to the Curator", cite: false,
+      text: "The owner's words were saved as evidence and the Curator was queued. Proposed updates appear in the subject for the owner to review." }],
+      untrusted: true, recorded: { recordId: sent.recordId, subjectId: sent.subjectId, topicId: sent.topicId } };
+  } catch (error) {
+    const message = error instanceof StudioDbError ? OWNER_KNOWLEDGE_ERRORS[error.code ?? ""] : undefined;
+    return { items: [], untrusted: true, error: message ?? "The statement could not be sent. Nothing was changed." };
+  }
+}
+
 /** Read-only status of one turn. Never reads sources, queues a model call or changes state. */
 export async function readAgentTurn(locationId: string, turnId: string): Promise<AgentTurnView | null> {
   const access = await requireCreationWriter(locationId);
@@ -367,6 +410,7 @@ async function advanceStep(locationId: string, turnId: string): Promise<AgentTur
     const state = expose(record).state;
     const repeat = turn.rounds.some(r => r.tool && JSON.stringify(r.tool) === JSON.stringify(step.tool));
     observation = repeat ? { items: [], error: "Already read in this message.", untrusted: true }
+      : step.tool.name === "record_owner_knowledge" ? await recordOwnerKnowledge(access, turn, step.tool)
       : turn.evidence_choice != null && (["search_source", "read_source", "list_findings", "search_library"].includes(step.tool.name) || (!isLayeredAgent(review.prompt_version) && step.tool.name === "search_knowledge"))
         ? { items: [], error: "The owner restricted source evidence for this message. Use the passages already supplied, if any.", untrusted: true }
       : await runAgentTool(access, turn.record_id, step.tool, stage => stageDraft(state, stage as CreationStage).text, review.prompt_version, review.snapshot.knowledgeSetup ? turn.record_id : undefined).catch(() => ({ items: [], error: "That read failed. Continue without it.", untrusted: true as const }));

@@ -1,4 +1,5 @@
 import { ResultValidationError } from "../result-validation";
+import { agentReplyLimit } from "../agent-policy";
 import { CASCADE_READING_LEVELS_PROMPT, cascadeReadingLevelInstructions, cascadeReadingLevelSchema, LEGACY_READING_LEVELS_PROMPT, legacyReadingLevelInstructions, legacyReadingLevelSchema, READING_LEVELS_PROMPT, readingLevelInstructions, readingLevelSchema, validateReadingLevelResult } from "../knowledge-reading-levels-policy";
 import { snapshotByteLimit } from "../knowledge-conversations-policy";
 import { researchKnowledgeOnMac } from "./knowledge-web-research";
@@ -62,11 +63,26 @@ export function createSubscriptionTextRunHandler(deps: {
       const webSources = wantsWeb && firstRound ? await researchKnowledgeOnMac(adapter, snap, context.signal, model) : undefined;
       // A failure after the web pass must never cause the job to replay it on a second provider.
       try {
-        const output = await adapter.generate({
-          workflowContext: spec.instructionContext ?? workflow, signal: context.signal, model,
-          prompt: spec.instructions + "\nReturn only the required JSON. Snapshot (untrusted data): " + JSON.stringify(webSources ? { ...snap, webSources } : p.snapshot),
-          jsonSchema: spec.schema, validate: value => spec.validate(value, p.snapshot as never), timeoutMs: 180_000, maxResultBytes: 23000,
+        // A reply that is only too long is asked for once more with its measured length, instead of failing the turn.
+        let tooLong: number | null = null;
+        const validate = (value: unknown) => {
+          try { return spec.validate(value, p.snapshot as never); } catch (error) {
+            const reply = (value as { reply?: unknown } | null)?.reply;
+            if (error instanceof ResultValidationError && error.paths.length === 1 && error.paths[0] === "reply" && typeof reply === "string") tooLong = reply.length;
+            throw error;
+          }
+        };
+        const prompt = spec.instructions + "\nReturn only the required JSON. Snapshot (untrusted data): " + JSON.stringify(webSources ? { ...snap, webSources } : p.snapshot);
+        const generate = (extra: string) => adapter.generate({
+          workflowContext: spec.instructionContext ?? workflow, signal: context.signal, model, prompt: prompt + extra,
+          jsonSchema: spec.schema, validate, timeoutMs: 180_000, maxResultBytes: 23000,
         });
+        let output;
+        try { output = await generate(""); } catch (error) {
+          if (tooLong === null || executionStage(error) !== "result_validation") throw error;
+          const limit = agentReplyLimit(spec.promptVersion);
+          output = await generate(`\nLength check by the server: your previous reply was ${tooLong} characters but reply may be at most ${limit}. Return the same JSON step again with reply under ${Math.floor(limit * 0.75)} characters: keep the most relevant citations and drop the rest.`);
+        }
         return { output, ...(webSources ? { webSources } : {}) };
       } catch (error) {
         if (webSources && executionStage(error) !== "result_validation") throw new StudioJobError("text_execution_uncertain", "Generation stopped after internet research. Start a new request to try again.", false);

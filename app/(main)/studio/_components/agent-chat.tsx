@@ -120,6 +120,29 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
     if (log) log.scrollTo({ top: log.scrollHeight, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }, [turns, targetProposal, dockOpen]);
 
+  // After the owner's statement is sent, the Curator prepares updates in the background: read the status until they are ready.
+  const preparingId = turns.find(turn => turn.status === "done" && turn.knowledgeUpdates?.state === "preparing")?.id;
+  useEffect(() => {
+    if (!preparingId) return;
+    let stop = false;
+    const started = Date.now();
+    (async () => {
+      while (!stop && Date.now() - started < 30 * 60_000) {
+        await new Promise(resolve => setTimeout(resolve, 4000));
+        if (stop) return;
+        try {
+          const response = await fetch(API, { method: "POST", headers, signal: AbortSignal.timeout(30_000), body: JSON.stringify({ action: "advance", turnId: preparingId }) });
+          const data = await response.json();
+          if (stop || !response.ok) { if (!response.ok) return; continue; }
+          upsert(data.turn);
+          if (data.turn.knowledgeUpdates?.state !== "preparing") return;
+        } catch { /* keep the last status; the next poll retries */ }
+      }
+    })();
+    return () => { stop = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preparingId]);
+
   // Resume: a running turn (also after a reload) is advanced one step at a time by the origin-checked command.
   const runningId = running?.id;
   useEffect(() => {
@@ -325,6 +348,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
         {turn.result ? <div className="mr-6 space-y-3 rounded-lg bg-muted p-3">
           {setup ? <SubjectReply turn={turn} /> : (() => { const ui = parseA2ui(turn.result.reply); return <><p className="whitespace-pre-wrap break-words">{ui.text}</p>{turn.id === last?.id && ui.components.length ? <A2uiView components={ui.components} disabled={sending || Boolean(running)} onSend={message => void send(message)} /> : null}</>; })()}
           <WebResearchSources sources={turn.webSources} />
+          {turn.knowledgeUpdates ? <KnowledgeUpdatesNote updates={turn.knowledgeUpdates} /> : null}
           {turn.result.proposals.map((proposal, index) => {
             if (setup) {
               const rewrite = subjectBriefStages[proposal.stage];
@@ -533,4 +557,14 @@ function SubjectReply({ turn }: { turn: AgentTurnView }) {
   }
   parts.push(text.slice(from));
   return <p className="whitespace-pre-wrap break-words">{parts}</p>;
+}
+
+/** What the Curator did with the statement this message sent: progress while it works, then a link to the first update in place. */
+function KnowledgeUpdatesNote({ updates }: { updates: NonNullable<AgentTurnView["knowledgeUpdates"]> }) {
+  return <p role="status" className="flex flex-wrap items-center gap-2 rounded-md border bg-background p-2 text-xs text-muted-foreground">
+    {updates.state === "preparing" ? <><Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />Preparing updates…</>
+      : updates.state === "ready" ? <Link href={updates.href} className="font-medium text-primary underline">Review {updates.proposed} {updates.proposed === 1 ? "update" : "updates"}</Link>
+      : updates.state === "stopped" ? "The Curator stopped before preparing updates. Nothing was changed."
+      : "The Curator found nothing to change."}
+  </p>;
 }

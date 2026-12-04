@@ -122,6 +122,7 @@ export async function runAgentToolOn(data: AgentToolData, call: AgentToolCall, v
       return fit({ items: [{ id: `stage:${call.stage}:${from}`, label: `Current ${call.stage} · characters ${from}–${from + window.length} of ${text.length}`, text: window, cite: false }], untrusted: true,
         ...(from + window.length < text.length ? { note: `More text follows: read_stage again with offset ${from + window.length}.` } : {}) });
     }
+    case "record_owner_knowledge": return fail("This is recorded by the server, not read.");
     case "read_page_knowledge": {
       const text = call.route && await data.pageKnowledge?.(call.route);
       if (!text) return fail("No tracked code knowledge for that route in this subject.");
