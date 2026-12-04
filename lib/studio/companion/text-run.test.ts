@@ -6,7 +6,8 @@ import { readDeviceCommand, defaultDeviceConfig } from "../devices-policy";
 import { readIdeaReviewRequest } from "../idea-review-policy";
 import { readKnowledgeExtractionCommand } from "../knowledge-extraction-policy";
 import { createLibrarySummaryHandler } from "./library-summary";
-import { READING_LEVELS_PROMPT, readingLevelSchema } from "../knowledge-reading-levels-policy";
+import { aiWorkflowInstructions } from "../../ai/workflow-capabilities";
+import { CASCADE_READING_LEVELS_PROMPT, cascadeReadingLevelSchema, READING_LEVELS_PROMPT, readingLevelSchema } from "../knowledge-reading-levels-policy";
 import { KNOWLEDGE_CURATOR_PROMPT } from "../knowledge-curator-policy";
 import { runStudioJob } from "../worker/runner";
 import { AI_WORKFLOW_CONTRACT_VERSION } from "../../ai/workflow-capabilities";
@@ -329,4 +330,24 @@ test("reading levels send their structured citation instructions and capability 
   assert.deepEqual(reported, { code: "text_execution_uncertain", retryable: false, retryAfterSeconds: undefined,
    message: `Subscription execution did not return a validated result (stage: result_validation). Validation issues: ${issueCodes.join(", ")}. Automatic replay stopped; retry only if you want to run it again.` });
  }
+});
+
+test("cascade steps send the sequential update-or-unchanged instructions and schema to the native CLI", async () => {
+ const levels = { headline: "Care of the orchard", bullets: ["Water trees at the roots.", "Keep a weekly record.", "Adjust for rain."] };
+ const step = { ...job, payload: { ...job.payload, workflow: "brand_profile", promptVersion: CASCADE_READING_LEVELS_PROMPT,
+  snapshot: { mode: "knowledge_reading_levels", direction: "derive", targetKind: "topic", levels, text: "Water trees at the roots. Keep a weekly record. Adjust for rain.",
+   cascade: { step: "parent", name: "Care", after: "Use drip irrigation.", upstreamText: "Drip irrigation" } } } };
+ const output = { decision: "unchanged", reason: "The change does not affect this overview.", levels: null, parent: null, fullText: null };
+ let instructions = "";
+ const capture = handler(() => adapter(async request => {
+  assert.equal(request.workflowContext, "knowledge_reading_levels");
+  assert.deepEqual(request.jsonSchema, cascadeReadingLevelSchema);
+  instructions = request.prompt;
+  return request.validate(output);
+ }));
+ assert.deepEqual((await capture(step, context)).output, output);
+ assert.match(instructions, /One step of an edit cascade/);
+ assert.match(instructions, /decision "unchanged"/);
+ assert.match(aiWorkflowInstructions("knowledge_reading_levels"), /sequential cascade/);
+ assert.match(aiWorkflowInstructions("knowledge_chat"), /reviewed in place/);
 });

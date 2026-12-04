@@ -10,7 +10,8 @@ import { studioDb } from "./studio-db";
 export const readingLevelReviewSql = Prisma.sql`CASE WHEN l.target_id IS NOT NULL THEN jsonb_build_object(
   'state',l.state,'revision',l.updated_at::text,'jobId',l.job_id,'jobStatus',level_job.status,
   'proposal',CASE WHEN l.state='review' THEN level_job.result->'output' END,
-  'parentName',level_job.payload#>>'{snapshot,parent,overview,name}') END`;
+  'parentName',level_job.payload#>>'{snapshot,parent,overview,name}',
+  'cascadeId',level_job.payload#>>'{snapshot,cascade,id}') END`;
 
 export type ReadingLevelCommand = {
   requestId: string; kind: "takeaway" | "topic"; targetId: string;
@@ -75,5 +76,44 @@ export async function dispatchReadingLevels(db: StudioDb) {
       result.unconfirmed++;
     }
   }
-  return result;
+  return { ...result, cascades: await dispatchKnowledgeCascades(db) };
 }
+
+/** A step that found no ready Mac waits in the table. Retry it, still strictly after the step before it. */
+export async function dispatchKnowledgeCascades(db: StudioDb) {
+  const due = await db.call<{ location_id: string; chain_id: string; actor: string; app: "estio" | "substo" }[]>("studio_due_knowledge_cascades", {});
+  let advanced = 0;
+  const deadline = Date.now() + 5_000;
+  for (const chain of due) {
+    if (Date.now() >= deadline) break;
+    try {
+      if (chain.app === "estio" && !await authorizeEstioSchedule(db, chain.location_id, chain.actor)) continue;
+      const decision = await resolveLocationAiRoute(chain.location_id, "knowledge_synthesis", {
+        actorId: chain.actor, only: ["device_codex", "device_claude"], background: true, authorizedBackgroundMac: true,
+      });
+      if (!decision.candidates.length) continue;
+      const outcome = await db.call<string>("studio_advance_knowledge_cascade", {
+        p_location: chain.location_id, p_chain: chain.chain_id, p_route: toStudioTextRoute(decision), p_retry: false,
+      });
+      if (outcome === "queued") advanced++;
+    } catch {
+      // The chain stays waiting and the next sweep retries it.
+    }
+  }
+  return advanced;
+}
+
+/** Start the parent and subject checks for a retired takeaway. Their order is enforced in SQL. */
+export async function startRetireCascade(locationId: string, updateId: string) {
+  const access = await requireOwnStudioCommandLocation(locationId);
+  return studioDb.call<{ outcome: string; cascadeId?: string }>("studio_start_retire_cascade", {
+    p_location: locationId, p_app: access.app, p_user: access.userId, p_request: crypto.randomUUID(), p_update: updateId, p_route: null,
+  });
+}
+
+/** Retry the stopped step of a chain. Earlier steps are already done, so the order still holds. */
+export async function retryKnowledgeCascade(locationId: string, chainId: string) {
+  await requireOwnStudioCommandLocation(locationId);
+  return studioDb.call<string>("studio_advance_knowledge_cascade", { p_location: locationId, p_chain: chainId, p_route: null, p_retry: true });
+}
+

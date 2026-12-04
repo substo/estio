@@ -6,6 +6,9 @@ import {
   renameSubject, renameTopic, setOurBusiness, undoKnowledgeUpdate, type KnowledgeUpdateResult,
 } from "./knowledge-base";
 import { StudioDbError } from "./db";
+import { Prisma } from "@prisma/client";
+import { studioDb } from "./studio-db";
+import { executeReadingLevelCommand, startRetireCascade } from "./knowledge-reading-levels";
 import { editTopicBrief, requestSynthesis, type SynthesisRequestResult } from "./knowledge-synthesis";
 import { subjectTemplates } from "./knowledge-subject-templates";
 import type { ScreenActionResult, SubjectCommand, UpdateCommand } from "./knowledge-screen-commands";
@@ -67,13 +70,39 @@ export async function executeSubjectCommand(locationId: string, command: Subject
   return result;
 }
 
-export type UpdateOutcome = { updateId: string; result: ScreenActionResult<KnowledgeUpdateResult> };
+/** What happened to the cascade that follows a kept update: the takeaway's bullets, then the overviews above it. */
+export type CascadeStart = "none" | "started" | "waiting";
+export type UpdateOutcome = { updateId: string; result: ScreenActionResult<KnowledgeUpdateResult & { cascade?: CascadeStart }> };
+
+/**
+ * Saving a changed full text starts the cascade. The first step is queued now; SQL queues each later step only after the
+ * one before it is applied or unchanged. A missing Mac never blocks the save: the step waits and the schedule sweep retries it.
+ */
+async function startCascade(locationId: string, updateId: string, result: KnowledgeUpdateResult): Promise<CascadeStart> {
+  const [row] = await studioDb.rows<{ action: string }>(Prisma.sql`
+    SELECT action FROM studio.studio_knowledge_updates WHERE location_id=${locationId} AND id=${updateId}`);
+  if (!row || row.action === "corroborate") return "none";
+  try {
+    if (row.action === "retire") {
+      const started = await startRetireCascade(locationId, updateId);
+      return started.outcome === "queued" && !("waiting" in started) ? "started" : "waiting";
+    }
+    if (!result.newInsightId) return "none";
+    const queued = await executeReadingLevelCommand(locationId, {
+      action: "queue", requestId: crypto.randomUUID(), kind: "takeaway", targetId: result.newInsightId,
+    });
+    return queued.outcome === "queued" ? "started" : "waiting";
+  } catch {
+    return "waiting";
+  }
+}
 
 export async function executeUpdateCommand(locationId: string, command: UpdateCommand): Promise<UpdateOutcome[]> {
   const decide = (item: Exclude<UpdateCommand, { action: "bulkApply" }>) =>
     screenActionResult(() => {
       switch (item.action) {
-        case "apply": return applyKnowledgeUpdate(locationId, item.requestId, item.updateId, "owner", item.edits);
+        case "apply": return applyKnowledgeUpdate(locationId, item.requestId, item.updateId, "owner", item.edits)
+          .then(async applied => ({ ...applied, cascade: await startCascade(locationId, item.updateId, applied) }));
         case "dismiss": return dismissKnowledgeUpdate(locationId, item.requestId, item.updateId);
         case "undo": return undoKnowledgeUpdate(locationId, item.requestId, item.updateId);
       }

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { KnowledgeUpdateCard, KnowledgeUpdateEvidence } from "@/lib/studio/knowledge-screens-data";
+import { inlineUpdateHref } from "@/lib/studio/knowledge-inline-updates-policy";
 import { lensLabels, presentKnowledgeStatement, subjectHref, updateLabels } from "@/lib/studio/knowledge-screens-presenter";
 import { Badge } from "@/components/ui/badge";
 import { AuthorityBadge, cardClass, disclosureClass, disclosureIcon, EvidenceQuote, KnowledgeDate, linkClass } from "../screen-ui";
@@ -27,6 +28,7 @@ export function UpdateCard({ card, subjectName, children, selection, timeline, h
           {update.unconfirmed && update.status === "proposed" && <Badge variant="outline">Unconfirmed</Badge>}
         </div>
       </div>
+      {!timeline && update.status === "proposed" ? <Link className={`${linkClass} shrink-0 text-sm`} href={inlineUpdateHref(update.subject_id, update.topic_id, update.id)}>Review in place</Link> : null}
       {timeline ? <div className="flex flex-wrap items-center justify-end gap-1 text-right text-xs text-muted-foreground">
         <Badge variant="secondary">{update.undone_at ? "Undone" : update.status === "auto_applied" ? "Auto-applied" : "Applied"}</Badge>
         {update.decided_at ? <KnowledgeDate value={update.decided_at} /> : null}

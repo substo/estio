@@ -1,5 +1,7 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
+import { isKnowledgeId } from "@/lib/studio/knowledge-policy";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import { StudioCommandError } from "@/lib/studio/command-error";
 import { parseScreenCommand, subjectCommand, type SubjectCommand } from "@/lib/studio/knowledge-screen-commands";
@@ -29,5 +31,17 @@ export async function submitReadingLevelCommand(expectedLocationId: string, inpu
     if (locationId !== expectedLocationId) throw new StudioCommandError("The selected workspace changed. Reload before submitting.", 409);
     const { executeReadingLevelCommand } = await import("@/lib/studio/knowledge-reading-levels");
     return executeReadingLevelCommand(locationId, input);
+  });
+}
+
+export async function retryCascadeStep(expectedLocationId: string, chainId: string) {
+  const { locationId } = await studioRouteParams(Promise.resolve({}));
+  return screenActionResult(async () => {
+    if (locationId !== expectedLocationId) throw new StudioCommandError("The selected workspace changed. Reload before submitting.", 409);
+    if (!isKnowledgeId(chainId)) throw new StudioCommandError("Check the Knowledge fields and try again.");
+    const { retryKnowledgeCascade } = await import("@/lib/studio/knowledge-reading-levels");
+    const outcome = await retryKnowledgeCascade(locationId, chainId.toLowerCase());
+    revalidatePath("/studio/knowledge", "layout");
+    return { outcome };
   });
 }

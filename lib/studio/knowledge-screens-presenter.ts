@@ -23,6 +23,9 @@ export function subjectHref(subjectId: string, topicId?: string, lens?: Knowledg
   return `/studio/knowledge/subjects/${subjectId}${params.size ? `?${params}` : ""}`;
 }
 
+/** Opens the subject on its first pending update, in place in the Full text view. */
+export const subjectUpdatesHref = (subjectId: string) => `/studio/knowledge/subjects/${subjectId}?update=next`;
+
 export function updatesHref(subjectId?: string, timeline = false, page = 0) {
   const params = new URLSearchParams();
   if (subjectId) params.set("subject", subjectId);

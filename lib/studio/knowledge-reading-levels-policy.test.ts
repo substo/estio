@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cleanReadingLevels, preserveReadingBulletCitations, readingLevelFidelityIssues, readingLevels, stripCitationTokens, validateReadingLevelResult } from "./knowledge-reading-levels-policy";
+import { cascadeReadingLevelInstructions, cascadeReadingLevelSchema, cleanReadingLevels, preserveReadingBulletCitations, readingLevelFidelityIssues, readingLevels, stripCitationTokens, validateReadingLevelResult } from "./knowledge-reading-levels-policy";
 
 const brief = `Principles: serve the primary task in the first viewport. [t:0a081964-4d60-47c9-81a4-df18e0a2a005] [t:89b325fa-48a2-a140-9e0c3b2b1d35]
 The Knowledge palette, type scale and focus tokens are adopted and live on Knowledge. Planned: extend them to other app surfaces. [t:9a31a6db-d688-4aaf-8ca6-b2f54064ff40]
@@ -115,4 +115,31 @@ test("structured bullets cite only markers in their own snapshot source", () => 
   ]);
   const legacy = { ...levels, bullets: [`One [t:${first}]`, "Two", "Three"] };
   assert.deepEqual(cleanReadingLevels(legacy), { ...legacy, bullets: ["One", "Two", "Three"] });
+});
+
+const savedLevels = { headline: "Care of the orchard", bullets: ["Water trees at the roots.", "Keep a weekly record.", "Adjust for rain."] };
+const cascade = (step: string, extra: Record<string, unknown> = {}) => ({ direction: "derive", targetKind: "topic", levels: savedLevels,
+  text: "Water trees at the roots and keep a weekly record. Adjust for rain.", cascade: { step, after: "Use drip irrigation at the roots.", upstreamText: "Drip irrigation" }, ...extra });
+
+test("a cascade step returns update or unchanged with a one-line reason", () => {
+  const update = { decision: "update", reason: "The overview now mentions drip irrigation.", parent: null, fullText: null,
+    levels: { headline: "Care centres on drip irrigation", bullets: ["Water trees with drip irrigation at the roots.", "Keep a weekly record.", "Adjust for rain."] } };
+  assert.deepEqual(validateReadingLevelResult(update, cascade("parent")), update);
+  const unchanged = { decision: "unchanged", reason: "The change does not affect this overview.", levels: null, parent: null, fullText: null };
+  assert.deepEqual(validateReadingLevelResult(unchanged, cascade("subject")), unchanged);
+});
+
+test("a cascade step cannot keep levels that were never saved, skip the reason or change a parent in the same call", () => {
+  const unchanged = { decision: "unchanged", reason: "Still holds.", levels: null, parent: null, fullText: null };
+  assert.throws(() => validateReadingLevelResult(unchanged, cascade("levels", { levels: null })));
+  assert.throws(() => validateReadingLevelResult({ ...unchanged, reason: "" }, cascade("parent")));
+  assert.throws(() => validateReadingLevelResult({ ...unchanged, decision: "update", levels: savedLevels, parent: savedLevels }, cascade("parent")));
+  assert.throws(() => validateReadingLevelResult({ ...unchanged, levels: savedLevels }, cascade("parent")));
+});
+
+test("cascade instructions ask for a decision, a reason and a sequential, single-target answer", () => {
+  assert.match(cascadeReadingLevelInstructions, /decision "unchanged"/);
+  assert.match(cascadeReadingLevelInstructions, /one plain sentence/);
+  assert.match(cascadeReadingLevelInstructions, /one step at a time/);
+  assert.deepEqual(cascadeReadingLevelSchema.required, ["decision", "reason", "levels", "parent", "fullText"]);
 });

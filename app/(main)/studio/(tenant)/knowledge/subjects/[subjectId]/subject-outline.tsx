@@ -11,6 +11,9 @@ import type { KnowledgeScreenEvidence } from "@/lib/studio/knowledge-screens-dat
 import { EvidenceQuote, linkClass } from "../../screen-ui";
 import { useOptionalKnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel";
 import { ASK_AI } from "@/lib/branding/ask-ai";
+import type { InlineUpdate } from "@/lib/studio/knowledge-inline-updates-policy";
+import type { CascadeChain } from "@/lib/studio/knowledge-cascades-policy";
+import { CascadeSteps, InlineUpdateCard, UpdateNav } from "./inline-updates";
 
 type Level = 1 | 2 | 3;
 export type OutlineStatus = "Verified" | "Confirmed" | "Unconfirmed" | "Planned";
@@ -24,6 +27,10 @@ export type OutlineSection = {
   evidence?: KnowledgeScreenEvidence[];
   references?: Array<{ path: string; line: number }>;
   href?: string;
+  /** Pending updates that change, retire, support or add this takeaway. They show in the Full text view. */
+  updates?: InlineUpdate[];
+  /** The steps that follow a saved change to this takeaway. */
+  cascade?: CascadeChain;
 };
 export type OutlineTopic = {
   id: string;
@@ -67,7 +74,15 @@ function ReadingBullets({ bullets, numbers }: { bullets: ReadingLevelBullet[]; n
 }
 
 const levels = [[1, "Headlines"], [2, "Bullets"], [3, "Full text"]] as const;
-export function SubjectOutline({ subjectName, core, headline, overviewBullets, overviewSummary, topics, all, overviewId, targetId, fullBrief, briefControls, overviewEditor, refreshingLevels, pageLabel = "Pages", aspectLabel = "Across the app", questions, questionCount, filter, footer, emptyFilter }: {
+export function SubjectOutline({ locationId, canDecide, updates = [], totalUpdates = 0, activeUpdateId, looseCascades = [], subjectName, core, headline, overviewBullets, overviewSummary, topics, all, overviewId, targetId, fullBrief, briefControls, overviewEditor, refreshingLevels, pageLabel = "Pages", aspectLabel = "Across the app", questions, questionCount, filter, footer, emptyFilter }: {
+  locationId: string;
+  canDecide: boolean;
+  /** Every pending update of the subject in tree order, for Previous and Next. */
+  updates?: InlineUpdate[];
+  totalUpdates?: number;
+  activeUpdateId?: string;
+  /** Cascades whose takeaway is not on screen, such as after a removal. */
+  looseCascades?: CascadeChain[];
   subjectName: string;
   core?: LearnCoreView;
   headline?: string;
@@ -91,10 +106,31 @@ export function SubjectOutline({ subjectName, core, headline, overviewBullets, o
 }) {
   const router = useRouter();
   const panel = useOptionalKnowledgeChatPanel();
-  const [level, setLevel] = useState<Level>(all ? 1 : 2);
+  const hasShownUpdate = Boolean(activeUpdateId && topics.some(topic => [topic, ...topic.children ?? []]
+    .some(entry => entry.sections.some(section => section.updates?.some(item => item.id === activeUpdateId)))));
+  // Opening a specific update starts at Full text, so the first paint already shows the diff.
+  const [level, setLevel] = useState<Level>(hasShownUpdate ? 3 : all ? 1 : 2);
   const [overrides, setOverrides] = useState<Record<string, Level>>({});
   const [focusedTopic, setFocusedTopic] = useState<string | null>(null);
   const [highlight, setHighlight] = useState<{ topic: OutlineTopic; text: string } | null>(null);
+  const [activeId, setActiveId] = useState<string | undefined>(activeUpdateId);
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const shown = new Set(topics.flatMap(topic => [topic, ...topic.children ?? []]).flatMap(topic => topic.sections.flatMap(section => section.updates?.map(item => item.id) ?? [])));
+  const activeIndex = updates.findIndex(item => item.id === activeId);
+
+  function showUpdate(id: string) {
+    setActiveId(id);
+    setLevel(3);
+    setOverrides({});
+    setFocusId(id);
+  }
+
+  function goUpdate(step: -1 | 1) {
+    const next = updates[Math.min(Math.max(activeIndex + step, 0), updates.length - 1)];
+    if (!next) return;
+    if (shown.has(next.id)) showUpdate(next.id);
+    else router.push(next.href);
+  }
 
   function choose(next: Level) {
     setLevel(next);
@@ -118,6 +154,19 @@ export function SubjectOutline({ subjectName, core, headline, overviewBullets, o
 
   useEffect(() => choose(all ? 1 : 2), [all]);
   useEffect(() => {
+    setActiveId(activeUpdateId);
+    if (activeUpdateId && shown.has(activeUpdateId)) { setLevel(3); setOverrides({}); setFocusId(activeUpdateId); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeUpdateId]);
+  useEffect(() => {
+    if (!focusId) return;
+    const target = document.getElementById(`knowledge-update-${focusId}`);
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "center" });
+    setFocusId(null);
+  }, [focusId, level, topics]);
+  useEffect(() => {
     function keydown(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
         || !(event.target instanceof HTMLElement)
@@ -125,11 +174,15 @@ export function SubjectOutline({ subjectName, core, headline, overviewBullets, o
       if (event.key === "1" || event.key === "2" || event.key === "3") {
         event.preventDefault();
         choose(Number(event.key) as Level);
+      } else if ((event.key === "[" || event.key === "]") && updates.length) {
+        event.preventDefault();
+        goUpdate(event.key === "]" ? 1 : -1);
       }
     }
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [updates, activeId, topics]);
 
   const canExpand = level !== 3 || Object.values(overrides).some(current => current !== 3);
   const overviewText = headline || core?.oneLine.text;
@@ -176,6 +229,7 @@ export function SubjectOutline({ subjectName, core, headline, overviewBullets, o
       {topic.sections.map((section, index) => {
         const current = overrides[section.id] ?? level;
         const title = section.headline ?? (section.href ? "Headline not generated yet" : section.text);
+        const pendingUpdates = section.updates ?? [];
         return <li className={`min-w-0 ${nested && index === 0 ? "" : "knowledge-section"}`} key={section.id}>
           <div className="flex min-w-0 flex-wrap items-start gap-x-1">
             <button type="button" aria-expanded={current === 3}
@@ -186,6 +240,8 @@ export function SubjectOutline({ subjectName, core, headline, overviewBullets, o
               <span className="min-w-0 break-words">{title}</span>
             </button>
             {section.status && <span className="mt-2"><StatusBadge status={section.status} /></span>}
+            {pendingUpdates.length > 0 && current < 3 && <Button type="button" variant={null} size={null} className="studio-action studio-action-compact mt-1.5"
+              onClick={() => showUpdate(pendingUpdates[0].id)}>Update pending · Review</Button>}
             {panel && <Button variant="ghost" size="icon" className="size-9 shrink-0 hover:bg-[var(--studio-soft)]" aria-label={`${ASK_AI} about ${section.headline ?? topic.name}`}
               onClick={event => {
                 panel.setKnowledgeFocus({ topicId: topic.id, label: section.headline ?? topic.name, section: section.href ? section.id : section.id.includes("/step:") ? section.id.split("/")[1] : undefined, excerpt: section.text.slice(0, 500) });
@@ -195,8 +251,10 @@ export function SubjectOutline({ subjectName, core, headline, overviewBullets, o
           </div>
           {current > 1 && <div className="knowledge-section-body space-y-2">
             {current === 2 && !!section.bullets?.length && <ReadingBullets bullets={section.bullets} numbers={citationNumbers} />}
-            {(current === 3 || current === 2 && section.href && !section.bullets?.length) && section.text !== title &&
+            {(current === 3 || current === 2 && section.href && !section.bullets?.length) && section.text !== title && !(current === 3 && pendingUpdates.length) &&
               <p className="whitespace-pre-wrap break-words">{section.text}</p>}
+            {current === 3 && pendingUpdates.map(item => <InlineUpdateCard key={item.id} update={item} locationId={locationId} canDecide={canDecide}
+              active={item.id === activeId} position={updates.length > 1 ? `Update ${updates.findIndex(entry => entry.id === item.id) + 1} of ${updates.length}` : ""} />)}
             {current === 3 && <>
               {section.evidence?.length ? <ul className="knowledge-evidence space-y-1.5">{section.evidence.map((evidence, evidenceIndex) =>
                 <EvidenceQuote key={evidence.id ?? evidenceIndex} evidence={evidence} statement={section.text} />)}</ul> : null}
@@ -205,6 +263,7 @@ export function SubjectOutline({ subjectName, core, headline, overviewBullets, o
               {section.href && <Link className={linkClass} href={section.href}>Open takeaway</Link>}
             </>}
           </div>}
+          {section.cascade && <div className="knowledge-section-body"><CascadeSteps chain={section.cascade} locationId={locationId} canDecide={canDecide} /></div>}
         </li>;
       })}
     </ol>;
@@ -222,6 +281,7 @@ export function SubjectOutline({ subjectName, core, headline, overviewBullets, o
         <span className="hidden text-[length:var(--studio-text-label)] text-[color:var(--studio-muted)] min-[900px]:inline" aria-hidden="true">
           {levels.map(([value]) => <kbd key={value} className="mr-1 rounded border border-[var(--studio-line)] bg-[var(--studio-surface)] px-1.5 font-sans">{value}</kbd>)}
         </span>
+        <UpdateNav total={Math.max(totalUpdates, updates.length)} loaded={updates.length} index={activeIndex} onGo={goUpdate} />
       </div>
       {filter}
     </div>
@@ -253,6 +313,7 @@ export function SubjectOutline({ subjectName, core, headline, overviewBullets, o
         panel.show(event.currentTarget);
       }}><MessageSquare className="size-4" aria-hidden="true" />{ASK_AI} about selection</Button>}
 
+      {looseCascades.map(chain => <CascadeSteps key={chain.id} chain={chain} locationId={locationId} canDecide={canDecide} />)}
       {overviewId && questionCards}
       {all && topics.length === 0 && <p className="knowledge-empty">{emptyFilter ? `No topics in ${emptyFilter}` : "No topics yet"}</p>}
       <div className="space-y-3">

@@ -1,5 +1,5 @@
 import { ResultValidationError } from "../result-validation";
-import { LEGACY_READING_LEVELS_PROMPT, legacyReadingLevelInstructions, legacyReadingLevelSchema, READING_LEVELS_PROMPT, readingLevelInstructions, readingLevelSchema, validateReadingLevelResult } from "../knowledge-reading-levels-policy";
+import { CASCADE_READING_LEVELS_PROMPT, cascadeReadingLevelInstructions, cascadeReadingLevelSchema, LEGACY_READING_LEVELS_PROMPT, legacyReadingLevelInstructions, legacyReadingLevelSchema, READING_LEVELS_PROMPT, readingLevelInstructions, readingLevelSchema, validateReadingLevelResult } from "../knowledge-reading-levels-policy";
 import { snapshotByteLimit } from "../knowledge-conversations-policy";
 import { researchKnowledgeOnMac } from "./knowledge-web-research";
 import { KNOWLEDGE_SYNTHESIS_PROMPT, synthesisInstructions, synthesisSchema, validateSynthesisOutput } from "../knowledge-synthesis-policy";
@@ -24,6 +24,10 @@ const legacyReadingLevelsSpec = {
   ...readingLevelsSpec, promptVersion: LEGACY_READING_LEVELS_PROMPT,
   instructions: legacyReadingLevelInstructions, schema: legacyReadingLevelSchema,
 } as const;
+const cascadeReadingLevelsSpec = {
+  ...readingLevelsSpec, promptVersion: CASCADE_READING_LEVELS_PROMPT,
+  instructions: cascadeReadingLevelInstructions, schema: cascadeReadingLevelSchema,
+} as const;
 const specs = { idea_review: ideaReviewSpec, script_brief: scriptBriefSpec, knowledge_extract: knowledgeExtractionSpec };
 /** Fixed native adapters and shared domain validators. Web tools are limited to the consented research pass. */
 export function createSubscriptionTextRunHandler(deps: {
@@ -41,11 +45,11 @@ export function createSubscriptionTextRunHandler(deps: {
     if (!config.features.text || p.configVersion !== deps.configVersion() || legacySelectionChanged)
       throw new StudioJobError("text_provider_changed", "Mac text settings changed. Start a new request.", false);
     const synthesis = p.workflow === "brand_profile" && p.promptVersion === KNOWLEDGE_SYNTHESIS_PROMPT;
-    const readingLevels = p.workflow === "brand_profile" && (p.promptVersion === READING_LEVELS_PROMPT || p.promptVersion === LEGACY_READING_LEVELS_PROMPT);
+    const readingLevels = p.workflow === "brand_profile" && (p.promptVersion === READING_LEVELS_PROMPT || p.promptVersion === LEGACY_READING_LEVELS_PROMPT || p.promptVersion === CASCADE_READING_LEVELS_PROMPT);
     if (p.provider !== "codex" && p.provider !== "claude" || (!synthesis && !readingLevels && !Object.hasOwn(specs, String(p.workflow))) || p.model != null && (typeof p.model !== "string" || !modelPattern.test(p.model)))
       throw new StudioJobError("invalid_job_payload", "Unsupported subscription workflow.", false);
     const workflow = p.workflow === "knowledge_extract" || p.workflow === "script_brief" ? p.workflow : "idea_review";
-    const spec = readingLevels ? (p.promptVersion === READING_LEVELS_PROMPT ? readingLevelsSpec : legacyReadingLevelsSpec) : synthesis ? synthesisSpec : workflow === "knowledge_extract" ? sourceAnalysisSpecFor(p.snapshot)
+    const spec = readingLevels ? (p.promptVersion === CASCADE_READING_LEVELS_PROMPT ? cascadeReadingLevelsSpec : p.promptVersion === READING_LEVELS_PROMPT ? readingLevelsSpec : legacyReadingLevelsSpec) : synthesis ? synthesisSpec : workflow === "knowledge_extract" ? sourceAnalysisSpecFor(p.snapshot)
       : workflow === "script_brief" ? scriptBriefSpecFor(p.snapshot, typeof p.promptVersion === "string" ? p.promptVersion : undefined) : ideaReviewSpecFor(p.snapshot, typeof p.promptVersion === "string" ? p.promptVersion : undefined);
     if (p.promptVersion !== spec.promptVersion || Buffer.byteLength(JSON.stringify(p.snapshot)) > (readingLevels ? 56_000 : snapshotByteLimit(p.snapshot)))
       throw new StudioJobError("text_run_version_unsupported", "Update the companion for this workflow version.", false);

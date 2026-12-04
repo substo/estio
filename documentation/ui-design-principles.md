@@ -46,6 +46,7 @@ The approved outline mockup and the briefing mockup’s dark overview establish 
 | Type | Use the system UI stack at 15px and 1.5 line height. Use 12px for labels and badges, 13px for compact controls, 14px for standard controls, 17px for topic titles, 19px for the workspace title and 21px for the overview headline. Use 400 for text, 500 for controls, 600 for section headings and status, and 650 for topic and workspace titles. |
 | Spacing | Use 2, 4, 6, 8, 10, 12, 14, 16, 20, 22 and 24px. Use 6–8px between controls, 12–14px inside outline and question cards, and 22px for the desktop reading gutter. |
 | Corners and elevation | Use 6px for small labels, 8px for section and inset controls, 9px for rail rows, 10px for buttons, 12px for groups, 14px for cards, 18px for the overview and pill radii for chips. Use borders on reading surfaces. Reserve shadows for dialogs (`0 20px 60px rgb(0 0 0 / 20%)`) and bottom sheets (`0 -10px 40px rgb(0 0 0 / 20%)`). |
+| Diff | Removed text is struck through in `--studio-removed` (#9b1c1c) on `--studio-removed-bg` (#fdecea); added text uses `--studio-added` and `--studio-added-bg` (the Verified pair). Pair every tint with a visible label or screen-reader text. |
 | Focus | Use a 2px `#2563eb` focus-visible outline with a 2px offset. Leave room around focusable elements and preserve visible focus on selected controls. |
 
 ### Component patterns

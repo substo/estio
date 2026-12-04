@@ -11,7 +11,6 @@ import { Textarea } from "@/components/ui/textarea";
 import type { LearnProjectView, LearnQuestionView } from "@/lib/studio/knowledge-learn-project";
 import type { KnowledgeCheckoutState } from "@/lib/studio/knowledge-watches";
 import type { AnalysisRouteSummary } from "@/lib/studio/knowledge-analysis-route-policy";
-import { updatesHref } from "@/lib/studio/knowledge-screens-presenter";
 import { useOptionalKnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel";
 import { changeLearnProject } from "./learn-project-actions";
 
@@ -119,12 +118,6 @@ export function LearnProjectControl({ locationId, subjectId, project, checkoutSt
       </form>
     </DialogContent>
   </Dialog>;
-}
-
-export function LearnUpdatesButton({ subjectId, updates }: { subjectId: string; updates: number }) {
-  return <Button asChild variant={null} size={null} className="studio-action"><Link href={updatesHref(subjectId)}>
-    Updates{updates > 0 && <span className="studio-count">{updates}</span>}
-  </Link></Button>;
 }
 
 export function LearnProjectChat({ project, locationId, subjectId }: { project: LearnProjectView; locationId: string; subjectId: string }) {

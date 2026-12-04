@@ -18,7 +18,11 @@ import { getTopicLayers } from "@/lib/studio/knowledge-synthesis";
 import { listKnowledgeIntakeSources } from "@/lib/studio/knowledge-intake-data";
 import { KnowledgeIntakeSources } from "../../knowledge-intake-sources";
 import { RefreshKnowledgeIntake } from "../../extractions/source-subject-intake";
-import { listKnowledgeUpdateCards, listSubjectTakeaways } from "@/lib/studio/knowledge-screens-data";
+import { listSubjectTakeaways } from "@/lib/studio/knowledge-screens-data";
+import { listInlineUpdates } from "@/lib/studio/knowledge-inline-updates";
+import { listSubjectCascades } from "@/lib/studio/knowledge-cascades";
+import { isCascadeActive, type CascadeChain } from "@/lib/studio/knowledge-cascades-policy";
+import type { InlineUpdate } from "@/lib/studio/knowledge-inline-updates-policy";
 import { lensLabels, presentKnowledgeStatement, subjectHref, topicOptions } from "@/lib/studio/knowledge-screens-presenter";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import { KnowledgePagination } from "../../screen-ui";
@@ -36,20 +40,29 @@ import { ReadingLevelEditor, ReadingLevelPolicy, TakeawayLevels } from "./takeaw
 import { TopicTree } from "./topic-tree";
 import { readLearnProject, readOpenTopicQuestions } from "@/lib/studio/knowledge-learn-project";
 import { studioDb } from "@/lib/studio/studio-db";
-import { LearnProjectControl, LearnUpdatesButton, QuestionCard } from "./learn-project";
+import { LearnProjectControl, QuestionCard } from "./learn-project";
 
 export const dynamic = "force-dynamic";
 
 export default async function KnowledgeSubjectPage({ params, searchParams }: {
   params: Promise<{ subjectId: string }>;
-  searchParams: Promise<{ topic?: string; category?: string; lens?: string; page?: string; chat?: string; learn?: string }>;
+  searchParams: Promise<{ topic?: string; category?: string; lens?: string; page?: string; chat?: string; learn?: string; update?: string }>;
 }) {
   const { locationId, subjectId } = await studioRouteParams(params);
   const [subject, access, session, query] = await Promise.all([getSubject(locationId, subjectId), getStudioAccess(locationId), auth(), searchParams]);
   if (!subject || !access) notFound();
 
+  const editable = !session.actor;
+  const canDecide = editable && access.role === "ADMIN";
+  // Pending updates sit on the takeaway or topic they change. "next" opens the first one.
+  const [inline, cascades] = editable
+    ? await Promise.all([listInlineUpdates(locationId, subject.id, subject.tree), listSubjectCascades(locationId, subject.id)])
+    : [null, [] as CascadeChain[]];
+  const pendingUpdates = inline?.items ?? [];
+  const activeUpdate = pendingUpdates.find(item => item.id === query.update) ?? (query.update === "next" ? pendingUpdates[0] : undefined);
+
   const allTopics = query.topic === "all";
-  const selectedTopic = knowledgeTopic(query.topic) ?? subject.id;
+  const selectedTopic = knowledgeTopic(query.topic) ?? activeUpdate?.topicId ?? subject.id;
   const options = topicOptions(subject.tree);
   const topic = options.find(({ node }) => node.id === selectedTopic);
   if (!topic) notFound();
@@ -60,18 +73,16 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   const category = normalizeKnowledgeCategory(query.category)?.toLowerCase()
     ?? (isKnowledgeLens(query.lens) ? lensLabels[query.lens].toLowerCase() : undefined);
   const page = knowledgePage(query.page);
-  const editable = !session.actor;
   const canChat = editable && canManageStudioAi(access);
   const isAdmin = access.role === "ADMIN";
   const canEditLevels = editable && isAdmin;
-  const [result, brief, records, conversation, scope, discovery, updates, rootBrief, checkoutState, analysisRoute, publicDraft, learnProject, learnRoute, topicQuestions] = await Promise.all([
+  const [result, brief, records, conversation, scope, discovery, rootBrief, checkoutState, analysisRoute, publicDraft, learnProject, learnRoute, topicQuestions] = await Promise.all([
     listSubjectTakeaways(locationId, subject.id, activeTopic, category, page, allTopics || activeTopic !== subjectId),
     getTopicLayers(locationId, activeTopic),
     listKnowledgeIntakeSources(access, { subjectId: subject.id }),
     canChat ? getAgentConversation(locationId, subjectId) : null,
     canChat ? agentRouteScope(locationId) : null,
     canChat ? getKnowledgeDiscovery(locationId, subjectId) : null,
-    canChat ? listKnowledgeUpdateCards(locationId, { subjectId, status: "proposed" }) : null,
     activeTopic !== subjectId ? getTopicLayers(locationId, subjectId) : null,
     canChat ? getKnowledgeCheckoutState(locationId) : null,
     canChat ? describeKnowledgeAnalysisRoute(locationId, true) : null,
@@ -93,6 +104,14 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     group.push(takeaway);
     takeawaysByTopic.set(takeaway.topicId, group);
   }
+  const updatesByTarget = new Map<string, InlineUpdate[]>();
+  for (const item of pendingUpdates) {
+    if (!item.targetInsightId) continue;
+    updatesByTarget.set(item.targetInsightId, [...updatesByTarget.get(item.targetInsightId) ?? [], item]);
+  }
+  const takeawayIds = new Set(result.takeaways.map(item => item.id));
+  const cascadeByInsight = new Map(cascades.flatMap(chain => chain.insightId && takeawayIds.has(chain.insightId) ? [[chain.insightId, chain] as const] : []));
+  const looseCascades = cascades.filter(chain => !chain.insightId || !cascadeByInsight.has(chain.insightId));
   function outlineFor({ node, path }: (typeof options)[number]): OutlineTopic {
     const area = savedAreas.get(node.id);
     const card = area?.result.card;
@@ -117,7 +136,13 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
             : item.codeVerification?.state === "verified" ? "Verified" as const : undefined,
           href: `/studio/knowledge/${item.id}#citations`,
           editor: canEditLevels ? <TakeawayLevels key={item.id} locationId={locationId} item={item} /> : null,
+          updates: updatesByTarget.get(item.id), cascade: cascadeByInsight.get(item.id),
         })),
+        // New takeaways, and changes to takeaways that are not on this page, appear under their topic.
+        ...(!category ? pendingUpdates.filter(item => item.topicId === node.id && !(item.targetInsightId && takeawayIds.has(item.targetInsightId))).map(item => ({
+          id: `update:${item.id}`, text: presentKnowledgeStatement(item.after ?? item.before ?? ""), updates: [item],
+          headline: `${item.action === "add" ? "New takeaway" : item.action === "retire" ? "Removal" : "Change"}: ${presentKnowledgeStatement(item.after ?? item.before ?? "").slice(0, 90)}`,
+        })) : []),
         ...(!category ? (card?.openItems ?? []).map((item, index) => ({
           id: `${node.id}/open:${index}`, text: item.statement,
           status: item.planned ? "Planned" as const : "Unconfirmed" as const,
@@ -141,7 +166,6 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     {subject.subject.is_our_business && <span className="studio-chip">Our business</span>}
   </div>;
   const actions = <>
-    <LearnUpdatesButton subjectId={subjectId} updates={subject.pendingUpdates} />
     {canChat && learnRoute && <LearnProjectControl locationId={locationId} subjectId={subjectId} project={learnProject}
       checkoutState={checkoutState ?? undefined} route={learnRoute} initiallyOpen={query.learn === "1"} />}
     {canChat && <PublicPageDraft locationId={locationId} subjectId={subjectId} initial={publicDraft} />}
@@ -154,13 +178,14 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   const overviewEditor = !allTopics && editable && isAdmin && brief?.brief ?
     <ReadingLevelEditor key={activeTopic} menu locationId={locationId} kind="topic" targetId={activeTopic} text={brief.brief}
       headline={brief.headline} version={brief.version} levels={brief.outline} review={brief.levelReview} /> : null;
-  const refreshingLevels = [brief?.levelReview, ...result.takeaways.map(item => item.levelReview)].some(
+  const refreshingLevels = cascades.some(isCascadeActive) || [brief?.levelReview, ...result.takeaways.map(item => item.levelReview)].some(
     review => review?.state === "derive" && !review.jobId || review?.jobStatus === "queued" || review?.jobStatus === "running");
   const fullBrief = !allTopics && brief?.brief ? <KnowledgeBriefPanel embedded brief={brief} controls={null} /> : null;
   const content = <div className="knowledge-subject-grid">
     <div className="knowledge-subject-body">
       <TopicTree locationId={locationId} tree={{ ...subject.tree, ...learnProject?.structure }} selected={topicParam} editable={editable} />
-      <SubjectOutline subjectName={subject.name} core={learnProject?.core} headline={overview?.outline?.headline ?? overview?.headline} overviewSummary={overview?.summary} overviewBullets={overviewBullets}
+      <SubjectOutline locationId={locationId} canDecide={canDecide} updates={pendingUpdates} totalUpdates={subject.pendingUpdates}
+        activeUpdateId={activeUpdate?.id} looseCascades={looseCascades} subjectName={subject.name} core={learnProject?.core} headline={overview?.outline?.headline ?? overview?.headline} overviewSummary={overview?.summary} overviewBullets={overviewBullets}
         topics={outlines} all={allTopics} targetId={selectedTopic !== activeTopic ? selectedTopic : undefined} overviewId={activeTopic === subjectId ? subjectId : undefined}
         fullBrief={fullBrief} briefControls={briefControls} overviewEditor={overviewEditor} refreshingLevels={refreshingLevels} pageLabel={learnProject?.structure?.pageLabel ?? subject.tree.pageLabel}
         aspectLabel={learnProject?.structure?.aspectLabel ?? subject.tree.aspectLabel} emptyFilter={selectedCategory?.label ?? category}
@@ -192,8 +217,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     {conversation && scope && discovery ? <KnowledgeChatPanel key={`${scope}:${subjectId}`} contextKey={`${scope}:subject:${subjectId}`}
       description={subject.name} initialFocus={!allTopics ? { topicId: selectedTopic, label: topic.path.join(" › ") || "Overview" } : undefined} initiallyOpen={query.chat === "setup"} toolbar={heading} subjectActions={actions}
       chat={<SubjectKnowledgeChat locationId={locationId} subjectId={subjectId} name={subject.name} appliedTurnId={subject.setupTurnId}
-        turns={conversation.turns} scope={scope} discovery={discovery} updates={updates?.items ?? []} hasMoreUpdates={updates?.hasNext ?? false}
-        topics={topicOptions(subject.tree).map(({ node, path }) => ({ id: node.id, label: path.join(" › ") || subject.name, path }))}
+        turns={conversation.turns} scope={scope} discovery={discovery}
         checkoutState={checkoutState ?? undefined} route={analysisRoute} learnProject={learnProject} sourceLabels={WATCH_SOURCE_LABELS} preferenceScopes={preferenceScopes} brief={activeTopic === subjectId ? brief : rootBrief} canDecide={access.role === "ADMIN"} />}>
       {content}
     </KnowledgeChatPanel> : <><header className="knowledge-subject-header">{heading}<div className="flex flex-wrap items-center gap-2">{actions}</div></header>{content}</>}
