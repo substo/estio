@@ -10,7 +10,7 @@ import type { SynthesisSnapshot } from "./knowledge-synthesis-policy";
 import { requireOwnStudioCommandLocation } from "./paid-workspace";
 import { authorizeEstioSchedule } from "./schedule-authority";
 import { readingLevelReviewSql } from "./knowledge-reading-levels";
-import type { ReadingLevels, ReadingLevelReview } from "./knowledge-reading-levels-policy";
+import { cleanReadingLevelReview, cleanReadingLevels, stripCitationTokens, type ReadingLevels, type ReadingLevelReview } from "./knowledge-reading-levels-policy";
 import { studioDb } from "./studio-db";
 
 export interface TopicLayers {
@@ -47,7 +47,7 @@ function requireKnowledgeIds(...ids: string[]) {
 export async function getTopicLayers(locationId: string, topicId: string): Promise<TopicLayers | null> {
   const access = await getStudioAccess(locationId);
   if (!access || !isKnowledgeId(topicId)) return null;
-  return studioDb.one<TopicLayers>(Prisma.sql`
+  const layers = await studioDb.one<TopicLayers>(Prisma.sql`
     SELECT coalesce(b.headline,'') AS headline,coalesce(b.summary,'') AS summary,coalesce(b.brief,'') AS brief,
       coalesce(b.cited_insight_ids,'{}') AS "citedInsights",coalesce(b.stale,false) AS stale,
       b.version::text,l.levels AS outline,${readingLevelReviewSql} AS "levelReview",
@@ -59,6 +59,8 @@ export async function getTopicLayers(locationId: string, topicId: string): Promi
     LEFT JOIN studio.studio_jobs level_job ON level_job.location_id=l.location_id AND level_job.id=l.job_id
     LEFT JOIN studio.studio_jobs j ON j.location_id=b.location_id AND j.id=b.generated_by_job_id
     WHERE t.location_id=${access.locationId} AND t.id=${topicId}::uuid AND (b.topic_id IS NOT NULL OR l.target_id IS NOT NULL)`);
+  return layers && { ...layers, headline: stripCitationTokens(layers.headline), summary: stripCitationTokens(layers.summary),
+    outline: cleanReadingLevels(layers.outline), levelReview: cleanReadingLevelReview(layers.levelReview) };
 }
 
 export async function requestSynthesis(locationId: string, requestId: string, topicId: string): Promise<SynthesisRequestResult> {

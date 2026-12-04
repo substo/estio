@@ -208,7 +208,7 @@ export function SubjectOutline({ subjectName, core, headline, overviewBullets, o
         {!all && level === 3 && fullBrief && <div className="knowledge-overview-detail">{fullBrief}</div>}
       </section>}
 
-      {overviewId && overviewEditor}
+      {overviewId && overviewEditor && <div className="flex flex-wrap items-center justify-end gap-2">{overviewEditor}</div>}
 
       {shownHighlight && panel && <Button variant={null} size={null} className="studio-action" onClick={event => {
         panel.setKnowledgeFocus({ topicId: shownHighlight.topic.id, label: shownHighlight.topic.name, excerpt: shownHighlight.text });
@@ -259,7 +259,7 @@ export function SubjectOutline({ subjectName, core, headline, overviewBullets, o
                       </Button>}
                     </div>
                   </div>
-                  {!overviewId && briefControls && <div className="flex justify-end">{briefControls}</div>}
+                  {!overviewId && (briefControls || (!all && overviewEditor)) && <div className="flex flex-wrap items-center justify-end gap-2">{briefControls}{!all && overviewEditor}</div>}
                   {topic.headline && <p className="break-words text-[color:var(--studio-body)]">{topic.headline}</p>}
                   {showTopicBody && level > 1 && topic.bullets.length > 0 && <ul className="list-disc space-y-0.5 pl-[18px] text-[color:var(--studio-body)]">
                     {topic.bullets.map((bullet, index) => <li key={index}>{bullet}</li>)}
@@ -267,7 +267,6 @@ export function SubjectOutline({ subjectName, core, headline, overviewBullets, o
                   {showTopicBody && level === 2 && !topic.bullets.length && topic.summary && <p className="break-words">{topic.summary}</p>}
                 </div>
 
-                {!all && !overviewId && overviewEditor && <div className="mx-3.5 mb-2">{overviewEditor}</div>}
                 {!all && !overviewId && questionCards && <div className="mx-3.5 mb-2">{questionCards}</div>}
                 {!all && !hasOverview && level === 3 && fullBrief && <div className="mx-3.5 border-t border-[var(--studio-soft)] py-2">{fullBrief}</div>}
                 {showTopicBody && renderSections(topic)}

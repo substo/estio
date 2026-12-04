@@ -43,7 +43,7 @@ export function ReadingLevelEditor({ locationId, kind, targetId, text, version, 
     setPending(true);
     setError("");
     try {
-      const result = await submitReadingLevelCommand(locationId, action === "queue" ? { ...base, action } : { ...base, action, input });
+      const result = await submitReadingLevelCommand(locationId, action === "queue" || action === "regenerate" ? { ...base, action } : { ...base, action, input });
       if (!result.ok) {
         setError(result.error);
         return false;
@@ -96,6 +96,8 @@ export function ReadingLevelEditor({ locationId, kind, targetId, text, version, 
 
   const showGenerate = Boolean(text) && (!levels || review?.state !== "current") && !(menu && levels && !review);
   const generateLabel = review?.state === "full" ? "Suggest full text" : levels ? "Regenerate levels" : "Generate levels";
+  // A topic regenerates its whole branch (subtopics and takeaways) from the current full text.
+  const branchAction = kind === "topic";
   const statusClass = `${menu ? "order-2 basis-full " : ""}text-xs text-muted-foreground`;
 
   return <div className={menu ? "contents" : "space-y-2"}>
@@ -136,9 +138,10 @@ export function ReadingLevelEditor({ locationId, kind, targetId, text, version, 
       </>}
       {menu && <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild><Button ref={trigger} variant="ghost" size="icon" className="size-9 shrink-0 hover:bg-[var(--studio-soft)]"
-          aria-label="Section actions"><MoreHorizontal className="size-4" aria-hidden="true" /></Button></DropdownMenuTrigger>
+          aria-label={branchAction ? "Topic actions" : "Section actions"}><MoreHorizontal className="size-4" aria-hidden="true" /></Button></DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {!proposal && !running && showGenerate && <DropdownMenuItem className="min-h-10" disabled={pending} onSelect={() => void send("queue")}>{generateLabel}</DropdownMenuItem>}
+          {!proposal && !running && branchAction && text && <DropdownMenuItem className="min-h-10" disabled={pending} onSelect={() => void send("regenerate")}>{levels ? "Regenerate levels for this topic" : "Generate levels for this topic"}</DropdownMenuItem>}
+          {!proposal && !running && !branchAction && showGenerate && <DropdownMenuItem className="min-h-10" disabled={pending} onSelect={() => void send("queue")}>{generateLabel}</DropdownMenuItem>}
           {kind === "takeaway" && <DropdownMenuItem className="min-h-10" onSelect={() => setDialog("editText")}>Edit full text</DropdownMenuItem>}
           {text && <DropdownMenuItem className="min-h-10" onSelect={() => setDialog("editLevels")}>Edit bullets and headline</DropdownMenuItem>}
         </DropdownMenuContent>

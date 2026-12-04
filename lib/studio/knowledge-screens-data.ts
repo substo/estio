@@ -6,7 +6,7 @@ import type { KnowledgeAuthority, KnowledgeLens } from "./knowledge-base-policy"
 import type { KnowledgeInsightStatus } from "./knowledge";
 import { lensLabels } from "./knowledge-screens-presenter";
 import { readingLevelReviewSql } from "./knowledge-reading-levels";
-import type { ReadingLevels, ReadingLevelReview } from "./knowledge-reading-levels-policy";
+import { cleanReadingLevelReview, cleanReadingLevels, type ReadingLevels, type ReadingLevelReview } from "./knowledge-reading-levels-policy";
 import { studioDb } from "./studio-db";
 
 export interface KnowledgeEntity {
@@ -115,7 +115,8 @@ export async function listSubjectTakeaways(locationId: string, subjectId: string
     ) evidence ON true
     ORDER BY i.valid_from DESC NULLS LAST,i.id`),
   ]);
-  return { categories, takeaways: rows.slice(0, takeawaysPageSize), hasNext: rows.length > takeawaysPageSize };
+  const takeaways = rows.slice(0, takeawaysPageSize).map(row => ({ ...row, outline: cleanReadingLevels(row.outline), levelReview: cleanReadingLevelReview(row.levelReview) }));
+  return { categories, takeaways, hasNext: rows.length > takeawaysPageSize };
 }
 
 interface InsightVersion {

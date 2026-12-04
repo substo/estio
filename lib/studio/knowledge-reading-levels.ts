@@ -15,7 +15,7 @@ export const readingLevelReviewSql = Prisma.sql`CASE WHEN l.target_id IS NOT NUL
 export type ReadingLevelCommand = {
   requestId: string; kind: "takeaway" | "topic"; targetId: string;
 } & (
-  { action: "queue" } |
+  { action: "queue" | "regenerate" | "consolidateCategories" } |
   { action: "editText" | "editLevels" | "accept" | "skip" | "policy"; input: Record<string, unknown> }
 );
 
@@ -37,6 +37,16 @@ async function queue(db: StudioDb, locationId: string, app: "substo" | "estio", 
 export async function executeReadingLevelCommand(locationId: string, command: ReadingLevelCommand): Promise<Outcome> {
   const access = await requireOwnStudioCommandLocation(locationId);
   const { action, requestId, kind, targetId } = command;
+  if (action === "regenerate" || action === "consolidateCategories") {
+    // A whole branch or subject is reset from its current full text; the schedule sweep (and one bounded pass now) queues it.
+    const call = action === "regenerate" ? "studio_regenerate_reading_levels" : "studio_consolidate_knowledge_categories";
+    const result = await studioDb.call<Outcome>(call, {
+      p_location: locationId, p_app: access.app, p_user: access.userId, p_request: requestId,
+      ...(action === "regenerate" ? { p_topic: targetId } : { p_subject: targetId }),
+    });
+    if (action === "regenerate") await dispatchReadingLevels(studioDb).catch(() => undefined);
+    return result;
+  }
   if (action === "queue") {
     const result = await queue(studioDb, locationId, access.app, access.userId, requestId, kind, targetId);
     if (result.outcome === "route_unavailable") throw new StudioCommandError("A ready paired Mac with Companion 37 or later is required.", 409);

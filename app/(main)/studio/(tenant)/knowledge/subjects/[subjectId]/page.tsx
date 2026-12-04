@@ -152,7 +152,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
       {access.role === "ADMIN" && <BriefEditor locationId={locationId} topicId={activeTopic} brief={brief} />}
     </div> : null;
   const overviewEditor = !allTopics && editable && isAdmin && brief?.brief ?
-    <ReadingLevelEditor key={activeTopic} locationId={locationId} kind="topic" targetId={activeTopic} text={brief.brief}
+    <ReadingLevelEditor key={activeTopic} menu locationId={locationId} kind="topic" targetId={activeTopic} text={brief.brief}
       headline={brief.headline} version={brief.version} levels={brief.outline} review={brief.levelReview} /> : null;
   const refreshingLevels = [brief?.levelReview, ...result.takeaways.map(item => item.levelReview)].some(
     review => review?.state === "derive" && !review.jobId || review?.jobStatus === "queued" || review?.jobStatus === "running");
@@ -168,7 +168,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
           {topicQuestions.map(question => <QuestionCard key={question.id} question={question} locationId={locationId} subjectId={subjectId} />)}
         </div> : null}
         questionCount={topicQuestions.length}
-        filter={result.categories.length || category ? <nav className="flex flex-wrap gap-1.5" aria-label="Takeaway categories">
+        filter={category || result.categories.length > 1 && result.categories.some(item => item.count > 1) ? <nav className="flex flex-wrap gap-1.5" aria-label="Takeaway categories">
           {result.categories.map(item => <Link className="studio-chip" key={item.key}
             href={subjectHref(subject.id, topicParam, undefined, 0, category === item.key ? undefined : item.key)}
             aria-current={category === item.key ? "true" : undefined}
