@@ -28,3 +28,38 @@ test("an uncertainty the source states keeps its wording", () => {
   const levels = { headline: "A proposed offer", bullets: ["The offer is proposed.", "The price is proposed.", "Nothing is confirmed."] };
   assert.deepEqual(readingLevelFidelityIssues(levels, source), []);
 });
+
+test("owner takeaways can restate a final Planned clause as a bullet", () => {
+  const cases = [
+    {
+      source: "Pages have a headline and bullets. The full text adds detail. Planned: a one-step context export for a page.",
+      levels: { headline: "Page reading levels and context export",
+        bullets: ["Pages have a headline and bullets.", "The full text adds detail.", "A one-step context export for a page is planned."] },
+    },
+    {
+      source: "Notes are captured in full. Readers can scan the summary. Planned: searchable tags, and the paragraph section as the stored unit, because sections retain context.",
+      levels: { headline: "Capturing and finding notes",
+        bullets: ["Notes are captured in full and readers can scan the summary.", "Searchable tags are planned.", "The paragraph section is planned as the stored unit because sections retain context."] },
+    },
+  ];
+  for (const { source, levels } of cases) {
+    assert.ok(validateReadingLevelResult({ levels, parent: null, fullText: null }, { direction: "derive", targetKind: "takeaway", text: source }));
+  }
+});
+
+test("a planned rollout supports the rollout claim and leaves live components alone", () => {
+  const source = "The principles, visual reference, components and patterns are adopted and live. Planned: roll the visual reference out to the other pages.";
+  const levels = { headline: "Design and brand",
+    bullets: ["The design principles are live.", "The visual reference is adopted.", "Rolling the visual reference out to other pages is planned."] };
+  assert.deepEqual(readingLevelFidelityIssues(levels, source), []);
+  assert.equal(readingLevelFidelityIssues({ ...levels, bullets: [...levels.bullets, "Components and patterns are planned."] }, source).length, 1);
+});
+
+test("each status claim needs its own significant overlap", () => {
+  const source = "The UPCOMING export for these pages is planned.";
+  const levels = { headline: "Page export",
+    bullets: ["A Page is planned.", "The export is planned.", "The export concerns pages."] };
+  assert.deepEqual(readingLevelFidelityIssues(levels, source), []);
+  const wrong = { ...levels, bullets: ["The export is planned and these upcoming UI components are planned.", ...levels.bullets.slice(1)] };
+  assert.equal(readingLevelFidelityIssues(wrong, source).length, 1);
+});

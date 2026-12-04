@@ -33,6 +33,7 @@ done
   --file=prisma/migrations/20261218290000_studio_knowledge_reading_levels/migration.sql \
   --file=studio/tests/knowledge-reading-levels-assertions.sql \
   --file=prisma/migrations/20261218300000_studio_knowledge_levels_normalisation/migration.sql \
+  --file=prisma/migrations/20261218310000_studio_knowledge_levels_fidelity_scope/migration.sql \
   --file=studio/tests/knowledge-levels-normalisation-assertions.sql \
   --file=studio/tests/knowledge-curator-assertions.sql
 STUDIO_TEST_CURATION=1 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx --test lib/studio/db.db.test.ts

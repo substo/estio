@@ -33,22 +33,42 @@ export function cleanReadingLevelReview<T extends { proposal: ReadingLevelPropos
 }
 
 const CERTAINTY = /\b(planned|proposed|draft|tentative|unconfirmed|unverified|speculative|upcoming)\b/i;
-const BARE_STATUS = /\b(?:is|are)\s+(?:planned|proposed|draft|tentative|unconfirmed)\b/i;
+const STATUS_CLAIM = /([\s\S]*?)\b((?:is|are)[ \t\r\n\f\v]+(?:planned|proposed|draft|tentative|unconfirmed))\b/gi;
+const STOP_WORDS = new Set([
+  "about", "after", "also", "another", "because", "before", "being", "both", "could", "does",
+  "each", "from", "have", "into", "more", "most", "only", "other", "others", "over", "same",
+  "should", "some", "such", "than", "that", "their", "them", "then", "there", "these", "they",
+  "this", "those", "through", "under", "very", "were", "what", "when", "where", "which", "while",
+  "will", "with", "without", "would", "your",
+]);
 const sentences = (text: string) => stripCitationTokens(text).split(/[.!?;\n]+/).map(part => part.trim()).filter(Boolean);
 
+function significantWords(text: string): string[] {
+  return (text.match(/[A-Za-z]{4,}/g) ?? [])
+    .map(word => word.toLowerCase())
+    .filter(word => !STOP_WORDS.has(word) && !CERTAINTY.test(word))
+    .map(word => word.replace(/s$/, ""));
+}
+
 /**
- * A summary must not change certainty. A status word (Planned, Proposed…) is scoped to the clause it was written for:
- * it may not appear in a headline unless every source sentence carries it, and no level may claim a bare
- * "X is planned" that the source never said. Mirrors studio.studio_reading_levels_faithful.
+ * A headline with a status word requires status in every source sentence.
+ * A claim such as "X is planned" requires content overlap with a source sentence carrying status.
+ * Mirrors studio.studio_reading_levels_faithful.
  */
 export function readingLevelFidelityIssues(levels: ReadingLevels, source: string): string[] {
   const issues: string[] = [];
-  const lowerSource = stripCitationTokens(source).toLowerCase().replace(/\s+/g, " ");
-  if (CERTAINTY.test(levels.headline) && !sentences(source).every(sentence => CERTAINTY.test(sentence)))
+  const sourceSentences = sentences(source);
+  if (CERTAINTY.test(levels.headline) && !sourceSentences.every(sentence => CERTAINTY.test(sentence)))
     issues.push("The headline carries a status word that applies only to part of the text.");
+  const sourceWords = new Set(sourceSentences.filter(sentence => CERTAINTY.test(sentence)).flatMap(significantWords));
   for (const line of [levels.headline, ...levels.bullets]) {
-    const phrase = BARE_STATUS.exec(line)?.[0].toLowerCase().replace(/\s+/g, " ");
-    if (phrase && !lowerSource.includes(phrase)) issues.push(`"${phrase}" is not stated in the full text.`);
+    for (const clause of line.split(/[.!?;:\n]+/)) {
+      for (const [, subject, phrase] of clause.matchAll(STATUS_CLAIM)) {
+        if (!significantWords(subject).some(word => sourceWords.has(word))) {
+          issues.push(`"${phrase.toLowerCase().replace(/\s+/g, " ")}" has no supporting detail in the full text.`);
+        }
+      }
+    }
   }
   return issues;
 }

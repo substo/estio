@@ -8,6 +8,10 @@ DECLARE loc text:='levels-fix-test'; owner_id text:='levels-fix-owner'; subject 
  wrong jsonb:='{"headline":"Planned design and naming rules for app surfaces","bullets":["Visual reference is planned for Knowledge.","Naming is settled.","Focus tokens exist."]}';
  marked jsonb:='{"headline":"Design principles and naming","bullets":["Serve the task first. [t:0a081964-4d60-47c9-81a4-df18e0a2a005]","Palette is live.","Names are single."]}';
  good jsonb:='{"headline":"Design principles, visual language and naming rules","bullets":["Serve the primary task first.","The palette and focus tokens are adopted. Planned: extend them to other pages.","Each concept has one name."]}';
+ design_source text:='The principles, visual reference, components and patterns are adopted and live. Planned: roll the visual reference out to the other pages.';
+ design_levels jsonb:='{"headline":"Design and brand","bullets":["The design principles are live.","The visual reference is adopted.","Rolling the visual reference out to other pages is planned."]}';
+ export_source text:='The UPCOMING export for these pages is planned.';
+ export_levels jsonb:='{"headline":"Page export","bullets":["A Page is planned.","The export is planned.","The export concerns pages."]}';
  n integer; t1 uuid; t2 uuid; real_brief text;
 BEGIN
  -- Pure validators
@@ -17,6 +21,18 @@ BEGIN
  ASSERT NOT studio.studio_reading_levels_faithful(wrong,brief);
  ASSERT studio.studio_reading_levels_faithful(good,brief);
  ASSERT studio.studio_reading_levels_faithful('{"headline":"A proposed offer","bullets":["The offer is proposed.","x","y"]}','The offer is proposed and unconfirmed.');
+ ASSERT studio.studio_reading_levels_faithful(
+   '{"headline":"Page reading levels and context export","bullets":["Pages have a headline and bullets.","The full text adds detail.","A one-step context export for a page is planned."]}',
+   'Pages have a headline and bullets. The full text adds detail. Planned: a one-step context export for a page.');
+ ASSERT studio.studio_reading_levels_faithful(
+   '{"headline":"Capturing and finding notes","bullets":["Notes are captured in full and readers can scan the summary.","Searchable tags are planned.","The paragraph section is planned as the stored unit because sections retain context."]}',
+   'Notes are captured in full. Readers can scan the summary. Planned: searchable tags, and the paragraph section as the stored unit, because sections retain context.');
+ ASSERT studio.studio_reading_levels_faithful(design_levels,design_source);
+ ASSERT NOT studio.studio_reading_levels_faithful(
+   jsonb_set(design_levels,'{bullets,3}','"Components and patterns are planned."'),design_source);
+ ASSERT studio.studio_reading_levels_faithful(export_levels,export_source);
+ ASSERT NOT studio.studio_reading_levels_faithful(
+   jsonb_set(export_levels,'{bullets,0}','"The export is planned and these upcoming UI components are planned."'),export_source);
  BEGIN
    PERFORM studio.studio_validate_reading_level_result(jsonb_build_object('levels',wrong,'parent',NULL,'fullText',NULL),
      jsonb_build_object('direction','derive','targetKind','topic','text',brief));
