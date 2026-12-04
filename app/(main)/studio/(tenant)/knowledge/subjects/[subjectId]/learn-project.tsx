@@ -70,7 +70,7 @@ export function LearnProjectControl({ locationId, subjectId, project, checkoutSt
   </div>;
 
   return <Dialog open={open} onOpenChange={next => { setOpen(next); setError(""); }}>
-    <DialogTrigger asChild><Button ref={trigger} variant={null} size={null} className="studio-action studio-action-primary">Learn this project</Button></DialogTrigger>
+    <DialogTrigger asChild><Button ref={trigger} variant={null} size={null} className="studio-action studio-action-primary">Learn project overview</Button></DialogTrigger>
     <DialogContent className="studio-visual-dialog max-h-[90dvh] overflow-y-auto" onCloseAutoFocus={event => {
       if (!focusChat.current || !panel) return;
       event.preventDefault();
@@ -78,8 +78,8 @@ export function LearnProjectControl({ locationId, subjectId, project, checkoutSt
       panel.show(trigger.current ?? undefined);
     }}>
       <DialogHeader>
-        <DialogTitle>Learn this project</DialogTitle>
-        <DialogDescription>Read the selected Git branch and its AI coding conversations using your Mac subscription.</DialogDescription>
+        <DialogTitle>Learn project overview</DialogTitle>
+        <DialogDescription>Build the high-level map and overview from the selected Git branch using your Mac subscription. To read coding conversations for a page or topic, use Learn this topic.</DialogDescription>
       </DialogHeader>
       <form className="space-y-4" onSubmit={(event: FormEvent) => { event.preventDefault(); submit(estimate ? "start" : "prepare"); }}>
         <div className="grid gap-1">
@@ -102,9 +102,9 @@ export function LearnProjectControl({ locationId, subjectId, project, checkoutSt
           Include commit history
         </label>
         <p className="text-sm">{route.text} <Link href={route.changeHref} className="text-primary underline">Change</Link></p>
-        {estimating && <p role="status" className="text-sm text-muted-foreground">Counting product areas and owner exchanges on your Mac…</p>}
+        {estimating && <p role="status" className="text-sm text-muted-foreground">Estimating the project map on your Mac…</p>}
         {estimate && <div role="status" className="space-y-1 rounded-lg border p-3 text-sm">
-          <p>About {estimate.areas} areas and {estimate.exchanges} owner exchanges</p>
+          <p>About {estimate.areas} areas</p>
           <p>{estimate.minutes[0]}–{estimate.minutes[1]} minutes · {estimate.tokens.map(tokens => tokens.toLocaleString()).join("–")} tokens</p>
           <p className="text-muted-foreground">Branch {estimate.branch || "at the current revision"}</p>
         </div>}
@@ -112,7 +112,7 @@ export function LearnProjectControl({ locationId, subjectId, project, checkoutSt
         {paused && <p role="status" className="text-sm">The estimate paused. Close this dialog to resume or cancel.</p>}
         <DialogFooter>
           <Button type="submit" disabled={!paths.includes(folder) || !route.ready || pending || estimating || paused}>
-            {pending ? "Sending…" : estimate ? "Start learning" : "Get estimate"}
+            {pending ? "Sending…" : estimate ? "Learn map and overview" : "Get estimate"}
           </Button>
         </DialogFooter>
       </form>

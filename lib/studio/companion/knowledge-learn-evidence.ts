@@ -1,3 +1,5 @@
+import { isTaskOrder } from "./knowledge-conversation-shaping";
+export { isTaskOrder } from "./knowledge-conversation-shaping";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { codeFeatureArea, nextRoute } from "../knowledge-code-policy";
@@ -28,7 +30,7 @@ export async function resolveLearnRevision(git: CodeGit, branch: string) {
   throw new Error("The selected branch was not found on your Mac.");
 }
 
-export async function learnPreflight(root: string, branch: string, signal?: AbortSignal) {
+export async function learnPreflight(root: string, branch: string, signal?: AbortSignal, overviewOnly = false) {
   const git = createCodeGit(root, signal);
   const ref = await resolveLearnRevision(git, branch);
   const paths = (await git(["ls-tree", "-rz", "--name-only", ref.commit])).split("\0");
@@ -36,13 +38,14 @@ export async function learnPreflight(root: string, branch: string, signal?: Abor
     const page = nextRoute(path);
     return page?.kind === "page" ? [page.route] : [];
   });
-  const first = await collectKnowledgeConversations(
+  const first = overviewOnly ? null : await collectKnowledgeConversations(
     { repoPath: root, agents: [...CONVERSATION_AGENTS], since: new Date(0).toISOString() }, { signal });
   const pageAreas = new Set(routes.map(route => codeFeatureArea({ route, files: [] }).key.split("/").slice(0, 2).join("/"))).size;
   const aspectAllowance = Math.min(6, paths.filter(learnSource).length);
   const areas = Math.min(16, Math.max(1, pageAreas + aspectAllowance));
-  return { ...ref, areas, exchanges: first.progress?.total ?? first.turns.filter(turn => turn.role === "user").length,
-    minutes: [2 + 2 * areas, 5 + 4 * areas], tokens: [35_000 + 45_000 * areas, 65_000 + 140_000 * areas] };
+  return { ...ref, areas, exchanges: first?.progress?.total ?? first?.turns.filter(turn => turn.role === "user").length ?? 0,
+    minutes: overviewOnly ? [1, 5] : [2 + 2 * areas, 5 + 4 * areas],
+    tokens: overviewOnly ? [15_000, 70_000] : [35_000 + 45_000 * areas, 65_000 + 140_000 * areas] };
 }
 
 export async function learnSurface(root: string, commit: string, signal?: AbortSignal) {
@@ -94,11 +97,7 @@ export type LearnSurface = Omit<Awaited<ReturnType<typeof learnSurface>>, "aspec
   aspectSources?: Array<{ path: string; sample: string }>;
 };
 
-export const isTaskOrder = (owner: string) => {
-  const value = owner.trim();
-  if (!value || /^(?:\[redacted\]|>\s|user attached|\/goal\b|act as the implementation sub-agent\b|implementation handoff\b)/i.test(value)) return true;
-  return /^(?:(?:please|ok(?:ay)?|yes|then|and)\b[\s,.:!-]*|(?:git\s+)?(?:commit|push|deploy|merge|ship|continue|proceed|resume|retry|go ahead|carry on|keep going|what(?:'s| is) (?:the )?status|any (?:progress|updates)|status(?: update)?|are you done|next (?:step|slice|phase)|implement the next (?:step|slice|phase)|check (?:the )?(?:status|checks)|wait|monitor)\b[\s,.;:!?-]*)+$/i.test(value);
-};
+
 
 type Exchange = { id: string; date: string; owner: string; final: string[]; tools: string[]; branch?: string };
 export function learnExchanges(turns: ConversationTurn[]): Exchange[] {

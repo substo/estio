@@ -14,7 +14,7 @@ import { readReviewPreferenceProposal } from "@/lib/studio/knowledge-triage-poli
 import { readConversationSourceProposal, type ConversationSourceProposal } from "@/lib/studio/knowledge-conversations-policy";
 import { readKnowledgeSetupProposal } from "@/lib/studio/knowledge-setup-policy";
 import { lensLabels } from "@/lib/studio/knowledge-screens-presenter";
-import { AGENT_MESSAGE_LIMIT, FOCUSED_AGENT_MESSAGE_LIMIT, type AgentSelection } from "@/lib/studio/agent-policy";
+import { AGENT_MESSAGE_LIMIT, KNOWLEDGE_AGENT_MESSAGE_LIMIT, type AgentSelection } from "@/lib/studio/agent-policy";
 import { IDEA_CARD_FORMAT, ideaComparisonPrompt, ideaLabel, readIdeaCard } from "@/lib/studio/idea-cards";
 import { CREATION_STAGES, stageDraft, type CreationRecord, type CreationStage } from "@/lib/studio/creation-policy";
 import { isShotDirectionSpan } from "@/lib/studio/storyboard-edit";
@@ -58,7 +58,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
   const dock = useOptionalKnowledgeChatPanel();
   const dockOpen = dock?.open ?? true;
   const knowledgeFocus = setup ? dock?.knowledgeFocus : null;
-  const messageLimit = knowledgeFocus ? FOCUSED_AGENT_MESSAGE_LIMIT : AGENT_MESSAGE_LIMIT;
+  const messageLimit = setup ? KNOWLEDGE_AGENT_MESSAGE_LIMIT : AGENT_MESSAGE_LIMIT;
   const tenant = useStudioTenantHeaders()["X-Studio-Tenant"];
   const { recordId, record, setRecord, setPlan, target, setTarget, sendRef, prepareMessage } = useAgentDraft();
   const [turns, setTurns] = useState(initialTurns);
@@ -86,7 +86,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
   const endRef = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const fieldId = useId();
-  const dictation = useDictation(useCallback((heard: string) => setText(previous => `${previous}${previous && !/\s$/.test(previous) ? " " : ""}${heard}`.slice(0, AGENT_MESSAGE_LIMIT)), []));
+  const dictation = useDictation(useCallback((heard: string) => setText(previous => `${previous}${previous && !/\s$/.test(previous) ? " " : ""}${heard}`.slice(0, messageLimit)), [messageLimit]));
   const [resumeDismissed, setResumeDismissed] = useState(false);
   const [routeNote, setRouteNote] = useState("");
   const running = turns.find(turn => turn.status === "running");
@@ -232,7 +232,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
   useEffect(() => {
     prepareMessage.current = message => {
       const next = [text.trim(), message].filter(Boolean).join("\n\n");
-      if (sending || running || next.length > AGENT_MESSAGE_LIMIT) return false;
+      if (sending || running || next.length > messageLimit) return false;
       setText(next);
       setResearchOpen(false);
       requestAnimationFrame(() => field.current?.focus());
@@ -246,7 +246,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
     const previous = text === handledPrompt.current?.message ? "" : text.trim();
     handledPrompt.current = draftPrompt;
     const next = [previous, draftPrompt.message].filter(Boolean).join("\n\n");
-    if (next.length > AGENT_MESSAGE_LIMIT) {
+    if (next.length > messageLimit) {
       setError("Make room in your message, then open the shot assistant again.");
       return;
     }
@@ -338,7 +338,14 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
         </div> : null}
       </div>
       {turns.map(turn => <div key={turn.id} className="space-y-3">
-        <p className="ml-6 whitespace-pre-wrap break-words rounded-lg bg-primary/10 p-3">{turn.message}</p>
+        <div className="ml-6 whitespace-pre-wrap break-words rounded-lg bg-primary/10 p-3">
+          {turn.message.length > 700 ? <details className="group">
+            <summary className="cursor-pointer"><span className="group-open:hidden">{turn.message.slice(0, 400)}… </span>
+              <span className="font-medium group-open:hidden">Show all</span><span className="hidden font-medium group-open:inline">Show less</span>
+            </summary>
+            <p className="mt-2">{turn.message}</p>
+          </details> : <p>{turn.message}</p>}
+        </div>
         {turn.status === "running" ? status(turn) : null}
         {turn.status === "failed" ? <div role="alert" className="mr-6 space-y-2 rounded-lg bg-muted p-3">
           <p className="flex items-start gap-2 text-destructive"><AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />{turn.error ?? "The assistant stopped."}</p>
@@ -562,9 +569,12 @@ function SubjectReply({ turn }: { turn: AgentTurnView }) {
 /** What the Curator did with the statement this message sent: progress while it works, then a link to the first update in place. */
 function KnowledgeUpdatesNote({ updates }: { updates: NonNullable<AgentTurnView["knowledgeUpdates"]> }) {
   return <p role="status" className="flex flex-wrap items-center gap-2 rounded-md border bg-background p-2 text-xs text-muted-foreground">
-    {updates.state === "preparing" ? <><Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />Preparing updates…</>
+    {updates.state === "preparing" ? <><Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />{updates.thread ? "Reading thread…" : "Preparing updates…"}</>
       : updates.state === "ready" ? <Link href={updates.href} className="font-medium text-primary underline">Review {updates.proposed} {updates.proposed === 1 ? "update" : "updates"}</Link>
-      : updates.state === "stopped" ? "The Curator stopped before preparing updates. Nothing was changed."
-      : "The Curator found nothing to change."}
+      : updates.state === "stopped" ? updates.thread ? "The paired Mac couldn’t finish learning from this thread." : "The Curator stopped before preparing updates."
+      : updates.state === "missing" ? "No matching thread was found on the paired Mac."
+      : updates.state === "ambiguous" ? <span>Several threads matched. Send one of these IDs to choose it:
+        {updates.choices?.map(choice => <span className="block break-all" key={choice.ref}>{choice.title} · <code>{choice.ref}</code></span>)}</span>
+      : updates.thread ? "No new updates from this thread." : "The Curator found nothing to change."}
   </p>;
 }

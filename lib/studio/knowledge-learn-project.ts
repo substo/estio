@@ -20,6 +20,7 @@ type Index = LearnConversationIndex & { commit?: string; changed?: string[] };
 type StageState = {
   structure?: LearnStructure | null;
   estimate?: LearnEstimate; seed?: LearnStageInput["seed"]; core?: Core; surface?: LearnSurface;
+  overviewOnly?: boolean;
   changed?: string[]; areas?: LearnArea[]; indexId?: string; assigned?: Record<string, string[]>; queue?: string[]; active?: string;
   extraction?: LearnStageInput["extraction"]; comparison?: LearnStageInput["comparison"];
   verification?: LearnStageInput["verification"]; shortlist?: Candidate[];
@@ -176,7 +177,8 @@ export async function advanceLearnProject(db: StudioDb, run: Run) {
       const map = (await jobValue<{ areas: LearnArea[]; structure?: LearnStructure }>(db, run.location_id, run.job_id))?.value;
       state.areas = map?.areas ?? [];
       state.structure = map?.structure;
-      next = { stage: "conversations", input: { surface: state.surface, areas: state.areas }, effects: { areas: state.areas } };
+      next = state.overviewOnly ? { effects: { areas: state.areas } }
+        : { stage: "conversations", input: { surface: state.surface, areas: state.areas }, effects: { areas: state.areas } };
       narrate(state, `Found ${state.areas.length} product areas`);
       break;
     }
@@ -270,7 +272,7 @@ export async function nudgeLearnProjectForJob(db: StudioDb, jobId: string) {
 export async function dispatchLearnProjects(db: StudioDb) {
   const runs = await db.rows<Run>(Prisma.sql`${selectRun}
     WHERE (p.status IN ('running','estimating') AND (j.status IN ('succeeded','failed','cancelled') OR j.lease_expires_at<=clock_timestamp()))
-      OR (p.status IN ('complete','paused') AND p.next_check_at<=clock_timestamp())
+      OR (p.status='paused' AND p.next_check_at<=clock_timestamp())
     ORDER BY p.updated_at LIMIT 12`);
   const outcomes = await Promise.allSettled(runs.map(run => advanceLearnProject(db, run)));
   return { advanced: outcomes.filter(item => item.status === "fulfilled" && item.value).length,
@@ -282,7 +284,7 @@ export async function submitLearnProject(db: StudioDb, access: StudioAccess, sub
   const { locationId, app, userId } = access;
   if (intent.action === "prepare") {
     return command(db, { location_id: locationId, subject_id: subject, app, actor_id: userId,
-      target: intent.target, run_id: intent.requestId, job_id: null, state: {} } as Run, "prepare", { stage: "preflight" });
+      target: intent.target, run_id: intent.requestId, job_id: null, state: { overviewOnly: true } } as Run, "prepare", { stage: "preflight", input: { overviewOnly: true } });
   }
   const run = await readRun(db, locationId, subject);
   if (!run || run.actor_id !== userId) return false;

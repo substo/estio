@@ -283,3 +283,26 @@ test("subject chat v9 allows a 4,000-character cited reply and retries once, wit
   await run([3900], once);
   assert.equal(once.length, 1);
 });
+
+test("subject v10 prompt captures pasted evidence and exact thread references", async () => {
+  const { AGENT_PROMPT_V10 } = await import("../agent-policy");
+  const subjectId = "00000000-0000-4000-8000-000000000022";
+  const ref = "t3-thread://v1/thread:fixture";
+  const message = `Learn from ${ref}.\n${"Long pasted fixture content. ".repeat(600)}`.trim();
+  const snapshot = { ...v4Snapshot, knowledgeSetup: { subjectId, name: "Fixture", savedPlan: null },
+    knowledgeConsumerVersion: 1, knowledgeChatVersion: 1, pageKnowledgeVersion: 1, ownerKnowledgeVersion: 1,
+    conversationLearningVersion: 1, message };
+  const prompts: { prompt?: string } = {};
+  const tool = { name: "learn_from_conversation", ref, query: null, sourceId: null, offset: null,
+    stage: null, skill: null, subjectId: null, lens: null, topicId: null, route: null, statement: null };
+  const step = { step: "tool", reply: null, tool, choices: [], proposals: [], decisions: [], plan: [], research: null };
+  await companion(step, prompts)(jobFor(AGENT_PROMPT_V10, snapshot), context);
+  assert.match(prompts.prompt!, /record_owner_knowledge/);
+  assert.match(prompts.prompt!, /learn_from_conversation/);
+  assert.match(prompts.prompt!, /Learn this topic/);
+  assert.ok(prompts.prompt!.includes("Long pasted fixture content. ".repeat(590)));
+  assert.doesNotMatch(scriptBriefSpecFor(snapshot, AGENT_PROMPT_V9).instructions, /learn_from_conversation/);
+  const pasted = { ...step, tool: { ...tool, name: "record_owner_knowledge", ref: null } };
+  assert.doesNotThrow(() => readAgentResult(pasted, snapshot as never, AGENT_PROMPT_V10));
+  assert.throws(() => readAgentResult({ ...step, tool: { ...tool, ref: "fabricated" } }, snapshot as never, AGENT_PROMPT_V10));
+});

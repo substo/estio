@@ -39,6 +39,7 @@ export type OutlineTopic = {
   kind?: "page" | "aspect" | null;
   href: string;
   headline?: string;
+  learning?: ReactNode;
   bullets: ReadingLevelBullet[];
   status?: OutlineStatus;
   summary?: string;
@@ -327,6 +328,7 @@ export function SubjectOutline({ locationId, canDecide, updates = [], totalUpdat
           }
           if (!all && !hasOverview && !topic.children?.length && !topic.sections.length && !topic.headline && !topic.bullets.length && !questions && !briefControls) {
             return <div key={topic.id} className="space-y-3">
+              {topic.learning}
               <p className="knowledge-empty">{emptyFilter ? `No takeaways in ${emptyFilter}` : isRoot ? "No overview yet" : "No takeaways here yet"}</p>
               {level === 3 && fullBrief && <div className="knowledge-topic p-3.5">{fullBrief}</div>}
             </div>;
@@ -350,6 +352,7 @@ export function SubjectOutline({ locationId, canDecide, updates = [], totalUpdat
                       {topic.route && showTopicBody && <code className="min-w-0 rounded-[var(--studio-radius-label)] border border-[var(--studio-line)] bg-[var(--studio-soft)] px-1.5 py-px text-xs text-[color:var(--studio-muted)] [overflow-wrap:anywhere]">{topic.route}</code>}
                     </div>
                     <div className="flex flex-wrap items-center gap-1 empty:hidden">
+                      {topic.learning}
                       {topic.status && <StatusBadge status={topic.status} />}
                       {all && level === 1 && <Button type="button" variant="ghost" size="icon"
                         aria-label={showTopicBody ? `Collapse ${topic.name}` : `Expand ${topic.name}`}
@@ -376,7 +379,7 @@ export function SubjectOutline({ locationId, canDecide, updates = [], totalUpdat
                     <h3 className="flex items-baseline gap-2.5 px-1.5 py-2 font-semibold">
                       <span className="knowledge-section-number" aria-hidden="true">{index + 1}</span>{child.name}
                     </h3>
-                    <div className="pl-1.5">{renderSections(child, true)}</div>
+                    <div className="pl-1.5">{child.learning}{renderSections(child, true)}</div>
                   </li>)}
                 </ol>}
               {!all && !topic.sections.length && !topic.children?.some(child => child.sections.length) && emptyFilter && <p className="mx-3.5 mb-3 knowledge-empty">No takeaways in {emptyFilter}</p>}

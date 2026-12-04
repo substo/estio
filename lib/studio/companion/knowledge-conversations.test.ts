@@ -4,7 +4,7 @@ import { appendFile, mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { collectKnowledgeConversations, createKnowledgeConversationsHandler, knowledgeT3ConversationCapability, T3_LABELS } from "./knowledge-conversations";
+import { collectKnowledgeConversations, createKnowledgeConversationsHandler, knowledgeT3ConversationCapability, knowledgeConversationEnds, T3_LABELS } from "./knowledge-conversations";
 import type { ConversationProgress } from "../knowledge-conversations-policy";
 import { redactConversation } from "./knowledge-conversation-redaction";
 import { readWatchConfiguration } from "../knowledge-watches-policy";
@@ -124,6 +124,19 @@ test("collects scoped Claude, Codex and read-only T3 turns and resumes after sav
     assert.match(JSON.stringify(batch.turns), /Edited lib\/feature.ts/);
     assert.doesNotMatch(JSON.stringify(batch.turns), /DO_NOT_COLLECT|incomplete|planted-value|\.env\.local/);
     assert.equal(batch.redactions, 1);
+
+    await writeFile(join(home, ".codex/session_index.jsonl"), encoded([{ id: uuid, thread_name: "Daily watch decisions" }]));
+    const named = await collectKnowledgeConversations({ ...args, agents: ["codex"], projectLoop: true,
+      learning: { kind: "thread", ref: "dAiLy WaTcH DeCiSiOnS" } }, { home });
+    assert.equal(named.resolution?.status, "matched");
+    assert.ok(named.turns.some(turn => turn.text.includes("watch runs daily")));
+    const explicit = await collectKnowledgeConversations({ ...args, agents: ["codex"], projectLoop: true,
+      learning: { kind: "thread", ref: uuid }, positions: named.positions }, { home });
+    assert.deepEqual(explicit.turns, []);
+    const topic = await collectKnowledgeConversations({ ...args, agents: ["claude_code", "codex"], projectLoop: true,
+      learning: { kind: "topic", topicId: uuid, terms: ["Editable source", "The source is editable"] } }, { home });
+    assert.ok(topic.turns.some(turn => turn.text.includes("source is editable")));
+    assert.ok(topic.turns.every(turn => turn.agent === "claude_code"));
 
     // Codex moves archived files across directories without changing their identity.
     await rename(codexFile, join(dirname(archivedFile), codexFile.split("/").pop()!));
@@ -298,6 +311,28 @@ test("T3 Code: maps threads by worktree, project root and T3 worktree folder, la
     sql(t3File, message("m8", "root", "r3", "assistant", 9, { text: "Final answer two.", createdBy: "agent" }));
     const next = await collectKnowledgeConversations({ ...args, positions }, { home });
     assert.deepEqual(next.turns.map(turn => turn.text), ["Owner: a later decision.", "Final answer two."]);
+
+    const threadInput = { ...args, projectLoop: true, learning: { kind: "thread" as const, ref: "t3-thread://v1/root" } };
+    const byId = await collectKnowledgeConversations(threadInput, { home });
+    assert.equal(byId.resolution?.status, "matched");
+    assert.ok(byId.turns.some(turn => turn.text === "Final answer two."));
+    assert.doesNotMatch(JSON.stringify(byId.turns), /deleted worktree/);
+    const byTitle = await collectKnowledgeConversations({ ...threadInput, learning: { kind: "thread", ref: "tItLe RoOt" } }, { home });
+    assert.deepEqual(byTitle.positions, byId.positions);
+    const children = await collectKnowledgeConversations({ ...threadInput, positions: byId.positions }, { home });
+    assert.ok(children.turns.some(turn => turn.text.includes("Cache is safe to remove.")));
+    assert.doesNotMatch(JSON.stringify(children.turns), /Please research|planted-sub|Final answer two/);
+    const both = { ...byId.positions, ...children.positions };
+    assert.deepEqual((await collectKnowledgeConversations({ ...threadInput, positions: both }, { home })).turns, []);
+    const missing = await collectKnowledgeConversations({ ...threadInput, learning: { kind: "thread", ref: "Title elsewhere" } }, { home });
+    assert.equal(missing.resolution?.status, "missing");
+    sql(t3File, "UPDATE orchestration_v2_projection_threads SET title='Title root' WHERE thread_id='launched'");
+    const ambiguous = await collectKnowledgeConversations({ ...threadInput, learning: { kind: "thread", ref: "Title root" } }, { home });
+    assert.equal(ambiguous.resolution?.status, "ambiguous");
+    assert.deepEqual(ambiguous.resolution.choices.map(choice => choice.ref).sort(), ["launched", "root"]);
+    const baseline = await knowledgeConversationEnds(repo, args.agents, { home });
+    assert.ok(Object.keys(baseline.positions).length >= 4);
+    assert.deepEqual((await collectKnowledgeConversations({ ...args, projectLoop: true, positions: baseline.positions }, { home })).turns, []);
 
     // Quick test includes T3 and returns the thread with the newest turn, without positions.
     const quick = await collectKnowledgeConversations({ ...args, quickTest: true }, { home });
