@@ -6,7 +6,7 @@ import { getSubject, listSubjects } from "@/lib/studio/knowledge-base";
 import { knowledgePage, knowledgeTopic } from "@/lib/studio/knowledge-policy";
 import { hasTriagePreferences, listUpdateAgentTriage } from "@/lib/studio/knowledge-triage";
 import { listKnowledgeUpdateCards, updatesPageSize } from "@/lib/studio/knowledge-screens-data";
-import { canEditUpdate, subjectHref, topicOptions, updatesHref } from "@/lib/studio/knowledge-screens-presenter";
+import { subjectHref, topicOptions, updatesHref } from "@/lib/studio/knowledge-screens-presenter";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import { KnowledgeNav, KnowledgePagination, linkClass, screenClass, SectionLink } from "../screen-ui";
 import { AutoTriage, SortUpdatesButton } from "../review-preferences";
@@ -34,9 +34,9 @@ export default async function KnowledgeUpdatesPage({ params, searchParams }: {
   const selected = subjects.find(subject => subject.id === subjectId);
   if (subjectId && !selected) notFound();
   const canDecide = !session.actor && access.role === "ADMIN";
-  const editSubjectIds = canDecide && !timeline ? [...new Set(result.items.filter(({ update }) => canEditUpdate(update)).map(({ update }) => update.subject_id))] : [];
-  const editSubjects = await Promise.all(editSubjectIds.map(id => getSubject(locationId, id)));
-  const topics = Object.fromEntries(editSubjects.flatMap(subject => subject ? [[subject.id, topicOptions(subject.tree)
+  const cardSubjectIds = [...new Set(result.items.map(({ update }) => update.subject_id))];
+  const cardSubjects = await Promise.all(cardSubjectIds.map(id => getSubject(locationId, id)));
+  const topics = Object.fromEntries(cardSubjects.flatMap(subject => subject ? [[subject.id, topicOptions(subject.tree)
     .map(({ node, path }) => ({ id: node.id, label: path.join(" › ") || subject.name, path }))]] : []));
   return <main className={screenClass}>
     <header className="space-y-1">

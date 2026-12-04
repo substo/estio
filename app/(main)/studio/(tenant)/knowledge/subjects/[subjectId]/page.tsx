@@ -22,7 +22,7 @@ import { listSubjectTakeaways } from "@/lib/studio/knowledge-screens-data";
 import { listInlineUpdates } from "@/lib/studio/knowledge-inline-updates";
 import { listSubjectCascades } from "@/lib/studio/knowledge-cascades";
 import { isCascadeActive, type CascadeChain } from "@/lib/studio/knowledge-cascades-policy";
-import type { InlineUpdate } from "@/lib/studio/knowledge-inline-updates-policy";
+import { updateHeadline, type InlineUpdate } from "@/lib/studio/knowledge-inline-updates-policy";
 import { lensLabels, presentKnowledgeStatement, subjectHref, topicOptions } from "@/lib/studio/knowledge-screens-presenter";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import { KnowledgePagination } from "../../screen-ui";
@@ -146,7 +146,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
         // New takeaways, and changes to takeaways that are not on this page, appear under their topic.
         ...(!category ? pendingUpdates.filter(item => item.topicId === node.id && !(item.targetInsightId && takeawayIds.has(item.targetInsightId))).map(item => ({
           id: `update:${item.id}`, text: presentKnowledgeStatement(item.after ?? item.before ?? ""), updates: [item],
-          headline: `${item.action === "add" ? "New takeaway" : item.action === "retire" ? "Removal" : "Change"}: ${presentKnowledgeStatement(item.after ?? item.before ?? "").slice(0, 90)}`,
+          headline: updateHeadline(item),
         })) : []),
         ...(!category ? (card?.openItems ?? []).map((item, index) => ({
           id: `${node.id}/open:${index}`, text: item.statement,

@@ -2,7 +2,11 @@ import { z } from "zod";
 import { KNOWLEDGE_LENSES } from "./knowledge-base-policy";
 
 export const LOCAL_PROJECT_LOOP_VERSION = 1;
-export const LOCAL_PROJECT_RESULT_BYTES = 48_000;
+/** v2: the comparison sees the whole topic subtree and subject overview, revises a subtopic takeaway in full and names where an addition goes. */
+export const LOCAL_PROJECT_PROMPT_VERSION = "studio.knowledge-local-project.v2";
+/** Longest full text of a revised takeaway, and of one existing takeaway supplied for comparison. */
+export const LOCAL_PROJECT_REVISED_MAX = 3000;
+export const LOCAL_PROJECT_RESULT_BYTES = 64 * 1024;
 const action = z.enum(["add", "update", "confirm", "skip", "contradict"]);
 const kind = z.enum(["behaviour", "decision", "owner_quote", "open_item"]);
 export const localProjectFindings = z.object({
@@ -42,12 +46,19 @@ Use kind "behaviour" whenever readers might interpret the claim as something the
 Use kind "decision" only for crisp lasting preferences, reasons, constraints, or rejected approaches that the conversation establishes. Phrase these as design intent or rationale where behavior has not been verified. Combine related details into one statement with one purpose. Use kind "open_item" only for a product decision or limitation that is explicitly still open.
 Focus on decisions and outcomes. Skip raw assignments, handoffs, tool-use orders and requested work without a recorded decision or outcome.
 Keep statements under 650 characters and reasons under 250 characters. Use user-facing topics and reuse supplied names and paths. Example: ["Knowledge Base","Sources"]. Never use API or route segments.
-Compare each candidate against current takeaways and earlier candidates when supplied. Add means new. Update means a clear refinement of an existing item. Confirm means genuinely independent supporting evidence. Skip means duplicate, stale, or trivial. Contradict means a material conflict requiring review. Update, confirm, and contradict must cite the exact supplied targetId. Use null otherwise.
+Newest wins. The messages come from one conversation or a family of conversations (a parent thread and its sub-agent threads). When a later message changes, replaces or reverses an earlier claim, keep only the latest state and drop the earlier one. A candidate statement must stand alone as the current state. Omit intermediate states, limits, names and wording even when you could mention them as superseded history. Before keeping a decision or behaviour that states a limit, name, label or rule, check the current code when a search is cheap, and skip it when the code differs.
+Write every statement in neutral wording about the product and what was done. Do not say who wrote or typed something, and do not use phrases such as "owner statement", "owner typed" or "the owner's own words" unless the product itself uses them.
+Extract candidates for comparison. Use add and a null targetId when the evidence supports a change. Use skip and a null targetId for stale or unsupported claims. The comparison pass decides whether to revise a saved takeaway or add another one.
 Every item needs a short exact, contiguous quote from a numbered message as conversation evidence. Copy the text without editorial punctuation, ellipses, or markdown changes. Copy the exact numeric message field provided with the quote. Use decisions from either speaker when the exchange establishes the outcome. Direct owner quotes still require an exact source quote. Never reconstruct redactions. Use null code for decisions, owner quotes, and open items. Commit context can help interpret intent; it is never a takeaway.
 Return JSON only. Include skipped duplicate candidates so the run can account for them.`;
 
 export const localProjectItem = localProjectFindings.shape.items.element.extend({
   targetVersion: z.string().regex(/^[1-9][0-9]*$/).nullable(),
+  /** Set by the comparison only: where an addition goes, the full revised text of an update, and a one-line summary. */
+  topicId: z.string().uuid().nullable().optional(),
+  revised: z.string().trim().min(1).max(LOCAL_PROJECT_REVISED_MAX).nullable().optional(),
+  summary: z.string().trim().min(1).max(160).nullable().optional(),
+  reason: z.string().trim().min(1).max(400),
   conversation: z.string().regex(/^[a-f0-9]{32}$/),
   timestamp: z.string().datetime(),
   speaker: z.enum(["user", "assistant"]),
@@ -61,12 +72,22 @@ export const localProjectResult = z.object({
   model: z.string().min(1).max(120),
 }).strict();
 
-const comparisonItem = z.object({ candidate: z.number().int().min(0), action, targetId: z.string().uuid().nullable(), reason: z.string().trim().min(1).max(250) }).strict();
+const comparisonItem = z.object({
+  candidate: z.number().int().min(0), action, targetId: z.string().uuid().nullable(),
+  /** An existing topic from the supplied list, for an addition. Null keeps the focused topic. */
+  topicId: z.string().uuid().nullable(),
+  /** The complete takeaway as it should read after an update. Null for every other action. */
+  revised: z.string().trim().min(1).max(LOCAL_PROJECT_REVISED_MAX).nullable(),
+  /** One plain line saying what this is about. Null only for a skip. */
+  summary: z.string().trim().min(1).max(160).nullable(),
+  /** Plain words: what changed in the project and why it belongs in this section. */
+  reason: z.string().trim().min(1).max(400),
+}).strict();
 export const localProjectComparison = z.object({ decisions: z.array(comparisonItem).max(24) }).strict();
 export const localProjectComparisonSchema = {
   type: "object", additionalProperties: false, required: ["decisions"],
   properties: { decisions: { type: "array", items: {
-    type: "object", additionalProperties: false, required: ["candidate", "action", "targetId", "reason"],
-    properties: { candidate: { type: "integer" }, action: { ...str, enum: action.options }, targetId: nullable, reason: str },
+    type: "object", additionalProperties: false, required: ["candidate", "action", "targetId", "topicId", "revised", "summary", "reason"],
+    properties: { candidate: { type: "integer" }, action: { ...str, enum: action.options }, targetId: nullable, topicId: nullable, revised: nullable, summary: nullable, reason: str },
   } } },
 };

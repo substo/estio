@@ -295,6 +295,35 @@
   .knowledge-diff[data-view="result"] { background: var(--studio-surface); }
   .knowledge-diff[data-view="result"] del, .knowledge-diff[data-view="result"] .sr-only { display: none; }
   .knowledge-diff[data-view="result"] ins { background: none; color: inherit; }
+  /* A new takeaway in its section: the saved text dimmed, the new passage inserted and marked. Result shows the section unmarked. */
+  .knowledge-add {
+    display: grid;
+    gap: var(--studio-space-8);
+    padding: var(--studio-space-8) var(--studio-space-10);
+    border: 1px solid var(--studio-line);
+    border-radius: var(--studio-radius-section);
+    background: var(--studio-canvas);
+    line-height: 1.65;
+  }
+  .knowledge-add p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .knowledge-add-caption { font-size: var(--studio-text-label); color: var(--studio-muted); }
+  .knowledge-add ins { background: none; color: inherit; text-decoration: none; }
+  .knowledge-add[data-view="changes"] .knowledge-add-existing { color: var(--studio-muted); }
+  .knowledge-add[data-view="changes"] .knowledge-add-new {
+    padding: var(--studio-space-8) var(--studio-space-10);
+    border-left: 3px solid var(--studio-added);
+    border-radius: 3px;
+    background: var(--studio-added-bg);
+    color: var(--studio-added);
+  }
+  .knowledge-add-label {
+    display: block;
+    font-size: var(--studio-text-label);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .knowledge-add[data-view="result"] { background: var(--studio-surface); }
   .knowledge-cascade {
     display: grid;
     gap: var(--studio-space-8);

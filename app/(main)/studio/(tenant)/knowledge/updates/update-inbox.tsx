@@ -116,7 +116,7 @@ export function UpdateInbox({ locationId, cards, subjects, topics, canDecide, ti
     </label> : null;
     const hidden = !timeline && !editing && pending.includes(id);
     return <div key={id} hidden={hidden}><UpdateCard card={timeline && confirmed.includes(id) && !update.undone_at
-      ? { ...card, update: { ...update, undone_at: new Date().toISOString() } } : card} subjectName={subjects[update.subject_id] ?? "Subject"} selection={select} timeline={timeline} headingId={headingId}
+      ? { ...card, update: { ...update, undone_at: new Date().toISOString() } } : card} subjectName={subjects[update.subject_id] ?? "Subject"} selection={select} timeline={timeline} headingId={headingId} topics={topics[update.subject_id] ?? []}
       sourceAction={canDecide ? ({ watch, title }) => watch
         ? <AlwaysApplySource locationId={locationId} subjectId={update.subject_id} watchId={watch.id} title={title} disabled={busy} /> : null : undefined}>
       {!timeline && agentNow[id] ? <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">

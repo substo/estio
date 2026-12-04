@@ -504,13 +504,20 @@ async function resolveThread(ref: string, threads: T3Thread[], files: SessionFil
     }
   }
   const selected = choices.length === 1 ? choices[0] : null;
-  const ids = new Set(selected?.thread ? [selected.thread.id] : []);
+  const byId = new Map(threads.map(thread => [thread.id, thread]));
+  let root = selected?.thread;
+  const ancestors = new Set<string>();
+  while (root?.parent && !ancestors.has(root.parent) && byId.has(root.parent)) {
+    ancestors.add(root.id);
+    root = byId.get(root.parent)!;
+  }
+  const ids = new Set(root ? [root.id] : []);
   for (let size = -1; size !== ids.size;) {
     size = ids.size;
     for (const thread of threads) if (thread.parent && ids.has(thread.parent)) ids.add(thread.id);
   }
   return {
-    threads: selected?.thread ? [selected.thread, ...threads.filter(thread => ids.has(thread.id) && thread.id !== selected.thread?.id)] : [],
+    threads: threads.filter(thread => ids.has(thread.id)),
     files: selected?.file ? [selected.file] : [],
     resolution: {
       status: selected ? "matched" as const : choices.length ? "ambiguous" as const : "missing" as const,
@@ -679,6 +686,47 @@ export async function collectKnowledgeConversations(input: {
     batch.resolution = resolved.resolution;
     localSessions = resolved.files;
     t3Sessions = resolved.threads;
+  }
+
+  if (explicitThread && t3Sessions.length > 1) {
+    if (t3Sessions.length > 120) throw new Error("The T3 Code thread family exceeds the supported number of threads.");
+    // Compare the family in one extraction. If it exceeds the record budget, keep the newest
+    // whole exchanges so an earlier state can never be proposed in a separate, older batch.
+    const newest: Exchange<string>[] = [];
+    const endedAt = (exchange: Exchange<string>) => Date.parse(exchange.turns.at(-1)!.timestamp);
+    let cutoff = -Infinity;
+    let cost = 0;
+    let count = 0;
+    for (const thread of t3Sessions) {
+      const id = digest(`t3:${thread.id}`);
+      const saved = typeof positions[id] === "string" ? positions[id] : null;
+      const outcome = await t3Exchanges(t3Path, thread, id, since, saved, signal, exchange => {
+        batch.positions[id] = exchange.position;
+        batch.redactions += exchange.redactions;
+        exchange.turns = exchange.turns.filter(turn => !isTaskOrder(turn.text));
+        if (!exchange.turns.length) return true;
+        if (endedAt(exchange) < cutoff || exchange.cost > RECORD_BUDGET_BYTES || exchange.turns.length > MAX_RECORD_TURNS) {
+          oversized++;
+          return true;
+        }
+        newest.push(exchange);
+        newest.sort((a, b) => endedAt(a) - endedAt(b));
+        cost += exchange.cost;
+        count += exchange.turns.length;
+        while (cost > RECORD_BUDGET_BYTES || count > MAX_RECORD_TURNS || newest.length > THREAD_EXCHANGES_PER_BATCH) {
+          const omitted = newest.shift()!;
+          cutoff = endedAt(omitted);
+          cost -= omitted.cost;
+          count -= omitted.turns.length;
+          oversized++;
+        }
+        return true;
+      }, [], true);
+      if (outcome === "unavailable") throw new Error("The T3 Code thread family could not be read completely.");
+    }
+    batch.turns = newest.flatMap(exchange => exchange.turns).sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+    batch.threadRead = { exchanges: newest.length, subagents: t3Sessions.length - 1, skipped: oversized };
+    return conversationResult.parse(batch);
   }
 
   async function collectFile({ path, agent }: typeof localSessions[number]) {

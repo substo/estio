@@ -102,6 +102,8 @@ export interface KnowledgeUpdate {
   proposed_entities: KnowledgeProposedEntity[];
   evidence_refs: KnowledgeEvidenceRef[];
   reasoning: string;
+  /** One plain line saying what the update is about. Null on updates made before summaries existed. */
+  proposed_summary?: string | null;
   unconfirmed?: boolean;
   authority: KnowledgeAuthority;
   status: KnowledgeUpdateStatus;
@@ -264,7 +266,7 @@ export async function listUpdates(locationId: string, filters: KnowledgeUpdateFi
   }
   return studioDb.rows(Prisma.sql`
     SELECT id,subject_id,topic_id,action,target_insight_id,target_version,proposed_statement,proposed_kind,proposed_lens,
-      proposed_topic_path,proposed_entities,evidence_refs,reasoning,unconfirmed,authority,status,decided_by,decided_at,produced_by_job_id,
+      proposed_topic_path,proposed_entities,evidence_refs,reasoning,proposed_summary,unconfirmed,authority,status,decided_by,decided_at,produced_by_job_id,
       model,idempotency_key,created_at,undone_by,undone_at,decision
     FROM studio.studio_knowledge_updates WHERE location_id=${access.locationId}
       ${subjectId ? Prisma.sql`AND subject_id=${subjectId}::uuid` : Prisma.empty}

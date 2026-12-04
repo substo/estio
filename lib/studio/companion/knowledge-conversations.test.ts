@@ -320,18 +320,18 @@ test("T3 Code: maps threads by worktree, project root and T3 worktree folder, la
     const threadInput = { ...args, projectLoop: true, learning: { kind: "thread" as const, ref: "t3-thread://v1/root" } };
     const byId = await collectKnowledgeConversations(threadInput, { home });
     assert.equal(byId.resolution?.status, "matched");
-    assert.deepEqual(byId.threadRead, { exchanges: 2, subagents: 1, skipped: 0 });
-    assert.equal(byId.more, true);
-    assert.ok(byId.turns.some(turn => turn.text === "Owner: decide one thing."));
-    assert.ok(byId.turns.some(turn => turn.text === "Final answer two."));
-    assert.doesNotMatch(JSON.stringify(byId.turns), /deleted worktree/);
+    assert.deepEqual(byId.threadRead, { exchanges: 3, subagents: 1, skipped: 0 });
+    assert.equal(byId.more, false);
+    assert.deepEqual(byId.turns.map(turn => turn.text), [
+      "Owner: decide one thing.", "Final answer one.",
+      T3_LABELS.childResult + "Cache is safe to remove.",
+      "Owner: a later decision.", "Final answer two.",
+    ]);
     const byTitle = await collectKnowledgeConversations({ ...threadInput, learning: { kind: "thread", ref: "T3 Code thread called “tItLe   RoOt”" } }, { home });
     assert.deepEqual(byTitle.positions, byId.positions);
-    const children = await collectKnowledgeConversations({ ...threadInput, positions: byId.positions }, { home });
-    assert.deepEqual(children.threadRead, { exchanges: 1, subagents: 1, skipped: 0 });
-    assert.ok(children.turns.some(turn => turn.text.includes("Cache is safe to remove.")));
-    assert.doesNotMatch(JSON.stringify(children.turns), /Please research|planted-sub|Final answer two/);
-    const both = { ...byId.positions, ...children.positions };
+    const byChild = await collectKnowledgeConversations({ ...threadInput, learning: { kind: "thread", ref: "t3-thread://v1/child" } }, { home });
+    assert.deepEqual(byChild.turns, byId.turns);
+    const both = byId.positions;
     assert.deepEqual((await collectKnowledgeConversations({ ...threadInput, positions: both }, { home })).turns, []);
 
     sql(t3File, Array.from({ length: 42 }, (_, i) =>
@@ -340,14 +340,10 @@ test("T3 Code: maps threads by worktree, project root and T3 worktree folder, la
       message(`fresh-a${i}`, "root", `fresh-r${i}`, "assistant", 10 + i, { text: `New completed exchange ${i}.` })
     ).join(""));
     const fresh = await collectKnowledgeConversations({ ...threadInput, positions: both }, { home });
-    assert.equal(fresh.threadRead?.exchanges, 40);
-    assert.equal(fresh.more, true);
-    assert.ok(fresh.turns.every(turn => /explicit learning|New completed exchange/.test(turn.text)));
-    const tail = await collectKnowledgeConversations({ ...threadInput, positions: { ...both, ...fresh.positions } }, { home });
-    assert.equal(tail.threadRead?.exchanges, 2);
-    assert.equal(tail.more, false);
-    assert.deepEqual(tail.turns.filter(turn => turn.role === "assistant").map(turn => turn.text),
-      ["New completed exchange 40.", "New completed exchange 41."]);
+    assert.deepEqual(fresh.threadRead, { exchanges: 40, subagents: 1, skipped: 2 });
+    assert.equal(fresh.more, false);
+    assert.equal(fresh.turns[0].text, "Owner choice number 2 after explicit learning.");
+    assert.equal(fresh.turns.at(-1)?.text, "New completed exchange 41.");
     const missing = await collectKnowledgeConversations({ ...threadInput, learning: { kind: "thread", ref: "Title elsewhere" } }, { home });
     assert.equal(missing.resolution?.status, "missing");
     sql(t3File, "UPDATE orchestration_v2_projection_threads SET title='Title root' WHERE thread_id='launched'");

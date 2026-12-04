@@ -581,7 +581,7 @@ function KnowledgeUpdatesNote({ updates }: { updates: NonNullable<AgentTurnView[
       Read {updates.read.exchanges} {updates.read.exchanges === 1 ? "exchange" : "exchanges"} from 1 thread
       {updates.read.subagents > 0 && ` and ${updates.read.subagents} sub-agent ${updates.read.subagents === 1 ? "thread" : "threads"}`}.
       {" "}Up to {THREAD_EXCHANGES_PER_BATCH} exchanges per batch.
-      {updates.read.skipped > 0 && ` Skipped ${updates.read.skipped} oversized ${updates.read.skipped === 1 ? "exchange" : "exchanges"}.`}
+      {updates.read.skipped > 0 && ` Skipped ${updates.read.skipped} ${updates.read.skipped === 1 ? "exchange" : "exchanges"} to fit the reading limit.`}
     </span>}
   </p>;
 }

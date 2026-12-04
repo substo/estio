@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import type { KnowledgeUpdateEdits } from "@/lib/studio/knowledge-base";
 import { cascadeStepLabel, levelsText, type CascadeChain, type CascadeStep } from "@/lib/studio/knowledge-cascades-policy";
-import { inlineUpdateChangesText, inlineUpdateHeading, type InlineUpdate } from "@/lib/studio/knowledge-inline-updates-policy";
+import { inlineUpdateChangesText, updateTitle, type InlineUpdate } from "@/lib/studio/knowledge-inline-updates-policy";
 import { diffWords, hasChanges, type DiffPart } from "@/lib/studio/knowledge-text-diff";
 import { preserveReadingBulletCitations, readingLevels } from "@/lib/studio/knowledge-reading-levels-policy";
 import { presentKnowledgeStatement } from "@/lib/studio/knowledge-screens-presenter";
@@ -43,11 +43,26 @@ export function ViewToggle({ view, onChange, label }: { view: View; onChange: (v
 }
 
 /**
+ * A new takeaway in its section. Changes shows the saved text of the section dimmed, with the new passage inserted
+ * and highlighted. Result shows the section as it will read, with nothing marked.
+ */
+export function AddPreview({ context, added, view }: { context: string[]; added: string; view: View }) {
+  return <div className="knowledge-add" data-view={view} data-testid="add-preview">
+    <p className="knowledge-add-caption">{view === "changes" ? "Saved text of this section, with the new passage inserted" : "This section as it will read"}</p>
+    <p className="knowledge-add-new">
+      {view === "changes" && <span className="knowledge-add-label">New passage</span>}
+      {view === "changes" ? <ins>{added}</ins> : added}
+    </p>
+    {context.map((text, index) => <p key={index} className="knowledge-add-existing">{text}</p>)}
+  </div>;
+}
+
+/**
  * One pending update, shown where it lands: the changed passage in its own text, as it was and as it would read.
  * Keep saves it and starts the cascade. Edit changes the new wording first. Skip dismisses it.
  */
-export function InlineUpdateCard({ update, locationId, canDecide, active, position }: {
-  update: InlineUpdate; locationId: string; canDecide: boolean; active: boolean; position: string;
+export function InlineUpdateCard({ update, locationId, canDecide, active, position, subjectName = "the subject" }: {
+  update: InlineUpdate; locationId: string; canDecide: boolean; active: boolean; position: string; subjectName?: string;
 }) {
   const router = useRouter();
   const ids = useKnowledgeRequestIds();
@@ -63,6 +78,9 @@ export function InlineUpdateCard({ update, locationId, canDecide, active, positi
   const text = editing ? draft.trim() : after;
   const parts = inlineUpdateChangesText(update.action) ? diffWords(before, text) : [];
   const conflict = update.action === "contradict";
+  const adding = update.action === "add";
+  const context = update.context.map(presentKnowledgeStatement);
+  const comparable = adding ? !!after : update.action === "retire" || (inlineUpdateChangesText(update.action) && hasChanges(parts) && !!before);
 
   async function decide(action: "apply" | "dismiss", edits?: KnowledgeUpdateEdits) {
     if (pending) return;
@@ -94,19 +112,24 @@ export function InlineUpdateCard({ update, locationId, canDecide, active, positi
     if (draft.trim()) void decide("apply", { statement: draft.trim(), ...conflict && winner ? { winner } : {} });
   }
 
-  const heading = inlineUpdateHeading[update.action];
+  const title = updateTitle({ ...update, before, after }, subjectName);
   const changesText = inlineUpdateChangesText(update.action);
   return <section id={`knowledge-update-${update.id}`} tabIndex={-1} className="knowledge-update" data-action={update.action} data-active={active || undefined}
-    aria-label={`${heading}${position ? `, ${position}` : ""}`}>
-    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-        <h3 className="text-[length:var(--studio-text-control)] font-semibold">{heading}</h3>
-        <AuthorityBadge authority={update.authority} />
-        {update.unconfirmed && <span className="studio-status" data-status="Unconfirmed">Unconfirmed</span>}
-        {position && <span className="text-[length:var(--studio-text-label)] text-[color:var(--studio-muted)]">{position}</span>}
+    aria-label={`${title}${position ? `, ${position}` : ""}`}>
+    <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+      <div className="min-w-0 space-y-1">
+        <h3 className="break-words text-[length:var(--studio-text-control)] font-semibold">{title}</h3>
+        {update.summary && <p className="break-words text-[length:var(--studio-text-control)]" data-testid="update-summary">{update.summary}</p>}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <AuthorityBadge authority={update.authority} />
+          {update.unconfirmed && <span className="studio-status" data-status="Unconfirmed">Unconfirmed</span>}
+          {position && <span className="text-[length:var(--studio-text-label)] text-[color:var(--studio-muted)]">{position}</span>}
+        </div>
       </div>
-      {changesText && !editing && <ViewToggle view={view} onChange={setView} label="Show changes or the resulting text" />}
+      {comparable && !editing && <ViewToggle view={view} onChange={setView} label="Show changes or the resulting text" />}
     </div>
+    {update.reasoning && <div data-testid="update-why"><p className="text-[length:var(--studio-text-label)] font-medium text-[color:var(--studio-muted)]">Why this was proposed</p>
+      <p className="whitespace-pre-wrap break-words text-[length:var(--studio-text-compact)]">{update.reasoning}</p></div>}
 
     {editing ? <form onSubmit={keepEdited} className="grid gap-2">
       <label className="grid gap-1 text-[length:var(--studio-text-control)] font-medium">Edit the new wording
@@ -121,8 +144,9 @@ export function InlineUpdateCard({ update, locationId, canDecide, active, positi
         <Button size={null} variant={null} className={buttonClass} type="button" disabled={pending} onClick={() => { setEditing(false); setDraft(after); }}>Cancel edit</Button>
       </div>
     </form> : <>
-      {changesText ? <DiffText parts={parts} view={view} /> : <p className="knowledge-diff" data-view="result">{before || after}</p>}
-      {update.action === "retire" && view === "result" && <p className="text-[length:var(--studio-text-compact)] text-[color:var(--studio-muted)]">The takeaway is removed from the text.</p>}
+      {adding && after ? <AddPreview context={context} added={after} view={comparable ? view : "result"} />
+        : changesText ? <DiffText parts={parts} view={comparable ? view : "result"} /> : <p className="knowledge-diff" data-view="result">{before || after}</p>}
+      {update.action === "retire" && comparable && view === "result" && <p className="text-[length:var(--studio-text-compact)] text-[color:var(--studio-muted)]">The takeaway is removed from the text.</p>}
       {conflict && canDecide && !done && <ConflictChoice winner={winner} onChange={setWinner} disabled={pending} />}
     </>}
 
@@ -130,10 +154,6 @@ export function InlineUpdateCard({ update, locationId, canDecide, active, positi
       <ul className="knowledge-evidence space-y-1.5">{update.evidence.map((entry, index) =>
         <EvidenceQuote key={`${entry.id ?? entry.sourceId}:${index}`} evidence={entry} statement={after} />)}</ul>
     </section> : null}
-    {update.reasoning && <details className="text-[length:var(--studio-text-compact)]">
-      <summary className="min-h-8 cursor-pointer text-[color:var(--studio-muted)]">Why this was proposed</summary>
-      <p className="whitespace-pre-wrap break-words pt-1">{update.reasoning}</p>
-    </details>}
 
     {error && <p role="alert" className="text-[length:var(--studio-text-control)] text-destructive">{error}</p>}
     {done ? <p role="status" className="flex items-center gap-1.5 text-[length:var(--studio-text-control)]"><Check className="size-4" aria-hidden="true" />{done}</p>

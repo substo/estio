@@ -121,6 +121,7 @@ export async function listSubjectTakeaways(locationId: string, subjectId: string
 
 interface InsightVersion {
   id: string;
+  topicId: string | null;
   statement: string;
   status: KnowledgeInsightStatus;
   version: number;
@@ -161,7 +162,7 @@ async function readUpdateCards(locationId: string, updates: readonly KnowledgeUp
   const watchIds = [...new Set(updates.flatMap(update => update.evidence_refs.flatMap(ref => ref.watchId ? [ref.watchId] : [])))];
   const [insights, saved, sources, snapshots, watches] = await Promise.all([
     insightIds.length ? studioDb.rows<InsightVersion>(Prisma.sql`
-      SELECT id,statement,status,version FROM studio.studio_knowledge_insights
+      SELECT id,topic_id AS "topicId",statement,status,version FROM studio.studio_knowledge_insights
       WHERE location_id=${locationId} AND id=ANY(${insightIds}::uuid[])`) : [],
     evidenceIds.length ? studioDb.rows<KnowledgeScreenEvidence>(Prisma.sql`
       SELECT e.id,e.source_id AS "sourceId",e.payload AS citation,e.authority,${sourcePresentation}

@@ -219,9 +219,10 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
           const groups = new Map<string, ConversationTurn[]>();
           for (const turn of result.turns) {
             if (!target.agents.includes(turn.agent)) throw unavailable("The Mac returned a conversation from an agent outside this source.");
-            const group = groups.get(turn.conversation) ?? [];
+            const groupKey = explicit && result.threadRead?.subagents && turn.agent === "t3_code" ? result.turns[0].conversation : turn.conversation;
+            const group = groups.get(groupKey) ?? [];
             group.push(turn);
-            groups.set(turn.conversation, group);
+            groups.set(groupKey, group);
           }
           for (const [conversation, turns] of groups) {
             const agent = turns[0].agent;
@@ -232,7 +233,7 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
             const lead = continued ? "[This continues an earlier part of the same conversation. Earlier exchanges were analysed in the previous part.]" : "";
             let offset = 0;
             const passages = turns.map((turn, index) => {
-              const header = `[${source} · ${conversation.slice(0, 8)} · ${turn.timestamp} · ${turn.role === "user" ? "User" : turn.role === "assistant" ? "Assistant final" : "Tool summary"}]`;
+              const header = `[${source} · ${turn.conversation.slice(0, 8)} · ${turn.timestamp} · ${turn.role === "user" ? "User" : turn.role === "assistant" ? "Assistant final" : "Tool summary"}]`;
               const entry = `${index === 0 && lead ? lead + "\n" : ""}${header}\n${turn.text}`;
               const end = offset + [...entry].length;
               const span = { timestamp: turn.timestamp, role: turn.role, start: offset, end, ...(turn.branch ? { branch: turn.branch } : {}) };

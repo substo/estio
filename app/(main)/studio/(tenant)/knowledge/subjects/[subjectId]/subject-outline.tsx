@@ -254,7 +254,7 @@ export function SubjectOutline({ locationId, canDecide, updates = [], totalUpdat
             {current === 2 && !!section.bullets?.length && <ReadingBullets bullets={section.bullets} numbers={citationNumbers} />}
             {(current === 3 || current === 2 && section.href && !section.bullets?.length) && section.text !== title && !(current === 3 && pendingUpdates.length) &&
               <p className="whitespace-pre-wrap break-words">{section.text}</p>}
-            {current === 3 && pendingUpdates.map(item => <InlineUpdateCard key={item.id} update={item} locationId={locationId} canDecide={canDecide}
+            {current === 3 && pendingUpdates.map(item => <InlineUpdateCard key={item.id} update={item} locationId={locationId} canDecide={canDecide} subjectName={subjectName}
               active={item.id === activeId} position={updates.length > 1 ? `Update ${updates.findIndex(entry => entry.id === item.id) + 1} of ${updates.length}` : ""} />)}
             {current === 3 && <>
               {section.evidence?.length ? <ul className="knowledge-evidence space-y-1.5">{section.evidence.map((evidence, evidenceIndex) =>

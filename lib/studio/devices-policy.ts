@@ -205,6 +205,7 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
   if (v.knowledgeCodeVersion === 1) result.knowledgeCodeVersion = 1;
   if (v.knowledgeLearnProjectVersion === 1) result.knowledgeLearnProjectVersion = 1;
   if (v.knowledgeLocalProjectVersion === 1) result.knowledgeLocalProjectVersion = 1;
+  if (v.knowledgeUpdatePrecisionVersion === 1) result.knowledgeUpdatePrecisionVersion = 1;
   if (v.knowledgeRepositoryVersion === 1) result.knowledgeRepositoryVersion = 1;
   if (typeof v.knowledgeRepositoryReady === "boolean") result.knowledgeRepositoryReady = v.knowledgeRepositoryReady;
   if (typeof v.sourceDetailsReady === "boolean") result.sourceDetailsReady = v.sourceDetailsReady;
