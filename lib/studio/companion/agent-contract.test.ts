@@ -186,3 +186,24 @@ test("subject chat v8 captures the read-only page tool with its route and pins o
   assert.doesNotMatch(scriptBriefSpecFor(snapshot, AGENT_PROMPT_V7).instructions, /read_page_knowledge/);
   await assert.rejects(companion({ ...step, tool: { ...tool, route: "https://example.test/secret" } })(jobFor(AGENT_PROMPT_V8, snapshot), context), /Automatic replay stopped/);
 });
+
+test("subject chat v8 on a production-shaped snapshot reads a subject brief by its own id and names the field it rejects", async () => {
+  // The shape stored for a Knowledge subject page in production: no length, profile or audience, empty pendingUpdates.
+  const snapshot = { mode: "studio_agent", plan: [], draft: { brief: "", stages: {}, legacyDirection: null }, focus: "",
+    ideas: [{ id, notes: "", title: "Substo", sources: [], summary: "", version: 1, excerpted: false }],
+    message: "Propose updates to each subtopic.", sources: [], contract: 4, decisions: [], operation: { round: 1, turnId: id, maxRounds: 4, mustReply: false },
+    selection: null, conversation: [], observations: [], scriptLimits: { maxChars: 9000, maxWords: 1200, maxSeconds: 480, wordsPerMinute: 150 },
+    knowledgeSetup: { name: "Substo", savedPlan: null, subjectId: id, pendingUpdates: [] },
+    knowledgeChatVersion: 1, pageKnowledgeVersion: 1, knowledgeConsumerVersion: 1 };
+  const tool = { name: "read_topic_brief", query: null, sourceId: null, offset: null, stage: null, skill: null, subjectId: id, lens: null, topicId: null, route: null };
+  const step = { choices: [], proposals: [], decisions: [], plan: [], research: null, step: "tool", reply: null, tool };
+  // The model put the subject's id in subjectId, as the earlier prompt invited. It reads the subject, normalised to topicId.
+  const result = await companion(step)(jobFor(AGENT_PROMPT_V8, snapshot), context);
+  assert.deepEqual((result.output as { tool: unknown }).tool, { ...tool, subjectId: null, topicId: id });
+  assert.match(scriptBriefSpecFor(snapshot).instructions, /topicId set to this subject's ID .* and subjectId null/);
+  // A real violation still stops, and says which field without carrying its value.
+  await assert.rejects(companion({ ...step, tool: { ...tool, lens: "not-a-lens" } })(jobFor(AGENT_PROMPT_V8, snapshot), context),
+    (error: Error) => /Validation issues: schema \(at tool\.lens\)\./.test(error.message) && !error.message.includes("not-a-lens"));
+  await assert.rejects(companion({ ...step, tool: { ...tool, subjectId: null } })(jobFor(AGENT_PROMPT_V8, snapshot), context), /\(at tool\.topicId\)/);
+  await assert.rejects(companion({ ...step, step: "reply", tool: null, reply: "x".repeat(1801) })(jobFor(AGENT_PROMPT_V8, snapshot), context), /\(at reply\)/);
+});

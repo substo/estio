@@ -1,4 +1,5 @@
 import { validCodeLookup } from "./knowledge-code-policy";
+import { ResultValidationError } from "./result-validation";
 import { readConversationSourceProposal } from "./knowledge-conversations-policy";
 import { readReviewPreferenceProposal } from "./knowledge-triage-policy";
 import { readKnowledgeSetupProposal } from "./knowledge-setup-policy";
@@ -165,7 +166,9 @@ export function readAgentApplyCommand(value: unknown): AgentApplyCommand {
 }
 
 export function readAgentResult(value: unknown, snapshot: AgentSnapshot, version: string = AGENT_PROMPT): AgentResult {
-  const fail = (): never => { throw new Error("Invalid assistant result"); };
+  // `at` names the part being read, so a rejected result reports where it failed (a field path, never its value).
+  let at = "result";
+  const fail = (path?: string): never => { throw new ResultValidationError(["schema"], [path ?? at]); };
   function object(item: unknown, keys: string[]) {
     if (!item || typeof item !== "object" || Array.isArray(item) || Object.keys(item).length !== keys.length || !keys.every(key => Object.hasOwn(item, key))) return fail();
     return item as Record<string, unknown>;
@@ -181,28 +184,38 @@ export function readAgentResult(value: unknown, snapshot: AgentSnapshot, version
     if (snapshot.knowledgeSetup && !subjectChat) return fail();
     if (snapshot.operation.mustReply || r.reply !== null || r.choices.length || r.proposals.length || r.decisions.length || r.plan.length) return fail();
     const v8 = version === AGENT_PROMPT_V8;
+    at = "tool";
     const tool = object(r.tool, ["name", "query", "sourceId", "offset", "stage", "skill", ...(v5 ? ["subjectId", "lens", "topicId"] : []), ...(v8 ? ["route"] : [])]);
     const filters = v5 ? readKnowledgeToolFilters(tool, fail) : {};
     if (v8 && (tool.name === "read_page_knowledge"
       ? typeof tool.route !== "string" || !validCodeLookup(tool.route) || ["query", "sourceId", "offset", "stage", "skill"].some(key => tool[key] !== null)
       : tool.route !== null)) return fail();
+    at = "tool.name";
     if (subjectChat && !(tool.name === "search_knowledge" && (tool.subjectId === null || tool.subjectId === subjectChat.subjectId)
       || tool.name === "read_topic_brief" || v8 && tool.name === "read_page_knowledge")) return fail();
+    at = "tool.skill";
     if (tool.skill !== null && !AGENT_SKILLS.includes(tool.skill as AgentSkillName)) return fail();
-    if (!agentToolsFor(version).includes(tool.name as AgentToolName)) return fail();
+    if (!agentToolsFor(version).includes(tool.name as AgentToolName)) return fail("tool.name");
+    at = "tool.query";
     if (tool.query !== null) text(tool.query, 120);
+    at = "tool.sourceId";
     if (tool.sourceId !== null && (typeof tool.sourceId !== "string" || !UUID.test(tool.sourceId))) return fail();
+    at = "tool.offset";
     if (tool.offset !== null && (typeof tool.offset !== "number" || !Number.isInteger(tool.offset) || tool.offset < 0 || tool.offset > 9_999_999)) return fail();
+    at = "tool.stage";
     if (tool.stage !== null && !CREATION_STAGES.includes(tool.stage as CreationStage)) return fail();
     return { step: "tool", reply: null, choices: [], proposals: [], decisions: [], plan: [], ...(v4 ? { research: null } : {}), tool: { name: tool.name as AgentToolName,
       query: tool.query === null ? null : (tool.query as string).trim(), sourceId: tool.sourceId === null ? null : (tool.sourceId as string).toLowerCase(),
       offset: tool.offset as number | null, stage: tool.stage as CreationStage | null, skill: tool.skill as AgentSkillName | null, ...filters, ...(v8 ? { route: tool.route as string | null } : {}) } };
   }
+  at = "reply";
   if (r.step !== "reply" || r.tool !== null || r.choices.length > 3 || r.proposals.length > 3 || r.decisions.length > 4 || r.plan.length > 4) return fail();
   if (version !== AGENT_PROMPT_V1 && r.proposals.filter(p => (p as { stage?: unknown })?.stage === "Script").length > 1) return fail();
+  at = "choices";
   const cited = new Set(snapshot.observations.flatMap(o => o.result.items.filter(i => i.cite).map(i => i.id)));
   const choices = r.choices.map(c => text(c, 90));
   if (new Set(choices).size !== choices.length) return fail();
+  at = "proposals";
   const proposals = r.proposals.map(raw => {
     const p = object(raw, v4 ? ["stage", "text", "rationale", "evidenceIds", "verify", "replaces"] : ["stage", "text", "rationale", "evidenceIds", "verify"]);
     if (!CREATION_STAGES.includes(p.stage as CreationStage) || !Array.isArray(p.evidenceIds) || p.evidenceIds.length > 4 || !Array.isArray(p.verify) || p.verify.length > 3) return fail();
@@ -217,6 +230,7 @@ export function readAgentResult(value: unknown, snapshot: AgentSnapshot, version
     return { stage, text: text(p.text, agentStageLimit(stage, version)), rationale: text(p.rationale, 300),
       evidenceIds: p.evidenceIds.map(id => typeof id === "string" && cited.has(id) ? id : fail()), verify: p.verify.map(v => text(v, 200)), ...(v4 ? { replaces } : {}) };
   });
+  at = "decisions";
   const decisions = r.decisions.map(raw => {
     const d = object(raw, ["key", "value", "basis"]);
     if (!AGENT_DECISION_KEYS.includes(d.key as AgentDecisionKey)) return fail();
@@ -225,12 +239,15 @@ export function readAgentResult(value: unknown, snapshot: AgentSnapshot, version
     if (!snapshot.message.toLowerCase().includes(basis.toLowerCase())) return fail();
     return { key: d.key as AgentDecisionKey, value: text(d.value, 300), basis };
   });
+  at = "plan";
   const plan = r.plan.map(item => text(item, 120));
   let research: AgentResearch | null | undefined;
+  at = "research";
   if (v4) {
     if (r.research === null) research = null;
     else { const q = object(r.research, ["query", "reason"]); research = { query: text(q.query, 120), reason: text(q.reason, 200) }; if (research.query.length < 3) return fail(); }
   }
+  at = "proposals.setup";
   if (snapshot.knowledgeSetup) {
     if (!v5 || research || decisions.length || plan.length || proposals.length > 1) return fail();
     for (const proposal of proposals) {
@@ -257,10 +274,11 @@ export function readAgentResult(value: unknown, snapshot: AgentSnapshot, version
         }
       }
     }
-    if (subjectChat && subjectReplyEvidenceIds(String(r.reply)).some(id => !cited.has(id))) return fail();
+    if (subjectChat && subjectReplyEvidenceIds(String(r.reply)).some(id => !cited.has(id))) return fail("reply.citation");
   }
+  at = "reply";
   const result: AgentResult = { step: "reply", tool: null, reply: text(r.reply, 1800), choices, proposals, decisions, plan, ...(v4 ? { research } : {}) };
-  if (new TextEncoder().encode(JSON.stringify(result)).byteLength > 21000) return fail();
+  if (new TextEncoder().encode(JSON.stringify(result)).byteLength > 21000) return fail("result.size");
   return result;
 }
 
@@ -353,14 +371,19 @@ export const agentSchemaV8 = objectSchema({ ...agentSchemaV6.properties, tool: {
   properties: { ...v8Tool.properties, name: { type: "string", enum: agentToolsFor(AGENT_PROMPT_V8) }, route: nullable(string) },
 } });
 
-function readKnowledgeToolFilters(tool: Record<string, unknown>, fail: () => never) {
-  const readId = (id: unknown) => id === null ? null : typeof id === "string" && UUID.test(id) ? id.toLowerCase() : fail();
-  const subjectId = readId(tool.subjectId), topicId = readId(tool.topicId);
-  const lens = tool.lens === null ? null : isKnowledgeLens(tool.lens) ? tool.lens : fail();
+function readKnowledgeToolFilters(tool: Record<string, unknown>, fail: (path?: string) => never) {
+  const readId = (id: unknown, path: string) => id === null ? null : typeof id === "string" && UUID.test(id) ? id.toLowerCase() : fail(path);
+  let subjectId = readId(tool.subjectId, "tool.subjectId"), topicId = readId(tool.topicId, "tool.topicId");
+  const lens = tool.lens === null ? null : isKnowledgeLens(tool.lens) ? tool.lens : fail("tool.lens");
   if (tool.name === "search_knowledge") {
-    if (topicId || typeof tool.query !== "string" || !tool.query.trim()) return fail();
+    if (topicId) return fail("tool.topicId");
+    if (typeof tool.query !== "string" || !tool.query.trim()) return fail("tool.query");
   } else if (tool.name === "read_topic_brief") {
-    if (!topicId || subjectId || lens || tool.query !== null || tool.sourceId !== null || tool.stage !== null || tool.skill !== null) return fail();
-  } else if (topicId || subjectId || lens) return fail();
+    // A subject is its own root topic, and the prompt tells the model to read it by the subject's ID. Accept it in either field.
+    if (!topicId && subjectId) { topicId = subjectId; subjectId = null; }
+    if (!topicId) return fail("tool.topicId");
+    if (subjectId || lens) return fail(subjectId ? "tool.subjectId" : "tool.lens");
+    if (tool.query !== null || tool.sourceId !== null || tool.stage !== null || tool.skill !== null) return fail("tool.unused");
+  } else if (topicId || subjectId || lens) return fail("tool.scope");
   return { subjectId, lens, topicId };
 }

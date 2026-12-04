@@ -76,8 +76,9 @@ export function createSubscriptionTextRunHandler(deps: {
       if (error instanceof StudioJobError) throw error;
       const stage = executionStage(error);
       const issueCodes = stage === "result_validation" ? (error instanceof ResultValidationError ? error.issueCodes : ["schema"] as const) : undefined;
-      const issues = issueCodes ? ` Validation issues: ${issueCodes.join(", ")}.` : "";
-      throw new StudioJobError("text_execution_uncertain", `Subscription execution did not return a validated result (stage: ${stage}).${issues} Automatic replay stopped; retry only if you want to run it again.`, false, undefined, stage, issueCodes);
+      const paths = error instanceof ResultValidationError ? error.paths : [];
+      const issues = issueCodes ? ` Validation issues: ${issueCodes.join(", ")}${paths.length ? ` (at ${paths.join(", ")})` : ""}.` : "";
+      throw new StudioJobError("text_execution_uncertain", `Subscription execution did not return a validated result (stage: ${stage}).${issues} Automatic replay stopped; retry only if you want to run it again.`, false, undefined, stage, issueCodes, paths);
     });
     if (!attempt) throw capacityWait();
     return { ...attempt.value, provider, model: model ?? "native-default" };

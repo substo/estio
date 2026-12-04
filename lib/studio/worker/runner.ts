@@ -76,8 +76,9 @@ export async function runStudioJob(job: StudioJob, options: Pick<StudioWorkerOpt
       : error instanceof Error && /^device_[a-z0-9_]+_failed$/.test(error.message) ? error.message
       : error instanceof Error ? error.name : "unknown";
     const issueCodes = error instanceof StudioJobError ? error.issueCodes : undefined;
+    const issuePaths = error instanceof StudioJobError && error.issuePaths?.length ? error.issuePaths : undefined;
     log({ event: "job_failed", jobId: job.id, kind: job.kind, code: failure.code, outcome,
-      ...(stage ? { stage } : {}), ...(issueCodes ? { issueCodes } : {}) });
+      ...(stage ? { stage } : {}), ...(issueCodes ? { issueCodes } : {}), ...(issuePaths ? { issuePaths } : {}) });
   } finally { finished = true; clearTimeout(renewal); clearTimeout(deadline!); }
 }
 
