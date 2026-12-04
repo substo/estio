@@ -52,6 +52,7 @@ done
   --file=prisma/migrations/20261218390000_studio_update_precision/migration.sql \
   --file=studio/tests/knowledge-update-precision-assertions.sql \
   --file=prisma/migrations/20261218400000_studio_knowledge_agent_pilot/migration.sql \
+  --file=prisma/migrations/20261218410000_studio_knowledge_agent_duplicate_guard/migration.sql \
   --file=studio/tests/knowledge-agent-fixture.sql
 STUDIO_TEST_CURATION=1 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx --test lib/studio/db.db.test.ts
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx --experimental-test-module-mocks --test lib/studio/agent.db.test.ts lib/studio/knowledge-intake.db.test.ts lib/studio/knowledge-local-project.db.test.ts lib/studio/knowledge-triage-background.test.ts

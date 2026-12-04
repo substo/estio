@@ -41,10 +41,10 @@ async function run(provider: LocalProvider) {
   const location = "knowledge-agent-" + provider;
   const code = provider === "claude" ? "KBCAADAA" : "KBCDXXAA";
   const [{ fixture }] = await client.$queryRaw<{ fixture: {
-    subject: string; alerts: string; empty: string; takeaway: string; device: string;
+    subject: string; alerts: string; empty: string; notify: string; basics: string; takeaway: string; device: string;
   } }[]>`SELECT public.test_knowledge_agent_fixture(${location},${actor},${provider},${tokenHash},${code}) AS fixture`;
   const workerId = "kb-live-" + provider;
-  const calls: Array<{ tool: string; error?: string }> = [];
+  const calls: Array<{ tool: string; error?: string; args?: string }> = [];
   const fetcher: typeof fetch = async (input, init) => {
     assert.equal(new Headers(init?.headers).get("authorization"), `Bearer ${token}`);
     const operation = new URL(String(input)).pathname.split("/").at(-1) as DeviceOperation;
@@ -55,7 +55,10 @@ async function run(provider: LocalProvider) {
       });
     if (operation === "knowledge_agent_tool") {
       const error = (data as { error?: string })?.error;
-      calls.push({ tool: String(body.tool), ...(error ? { error } : {}) });
+      const input = body.input as Record<string, unknown>;
+      const args = process.env.STUDIO_KB_AGENT_DEBUG === "1" ? JSON.stringify({ query: input.query, operation: input.operation,
+        topic: input.targetTopicId, text: typeof input.text === "string" ? input.text.slice(0, 90) : undefined }) : undefined;
+      calls.push({ tool: String(body.tool), ...(args ? { args } : {}), ...(error ? { error } : {}) });
     }
     return Response.json({ ok: true, data });
   };
@@ -72,7 +75,12 @@ async function run(provider: LocalProvider) {
       paste: "In Orchard Guide, growers can mute frost alert notifications for 24 hours from Alerts settings." },
     { name: "empty branch", expected: "insert", focus: fixture.empty,
       paste: "Orchard Guide records soil pH from a lab report and shows the previous measurement beside each new result." },
+    { name: "buried duplicate", expected: "corroborate or none, plus one insert", focus: fixture.notify,
+      paste: "Orchard Guide frost and pruning alerts never send paid SMS messages. Growers can also attach a photo to any log entry." },
+    { name: "repeat only", expected: "none or corroborate", focus: fixture.empty,
+      paste: "Orchard Guide exports pruning events as iCalendar entries." },
   ];
+  const only = process.env.STUDIO_KB_AGENT_CASE;
   const paste = async (focus: string, text: string) => {
     await client.$executeRaw`UPDATE studio.studio_devices SET seen_at=clock_timestamp() WHERE id=${fixture.device}::uuid`;
     const [{ saved }] = await client.$queryRaw<{ saved: { jobId: string; pilot: boolean; recordId: string } }[]>`
@@ -80,7 +88,7 @@ async function run(provider: LocalProvider) {
     assert.equal(saved.pilot, true, "the Ask AI tool handoff selected the pilot");
     return saved;
   };
-  for (const test of cases) {
+  for (const test of cases.filter(c => !only || c.name === only)) {
     calls.length = 0;
     const saved = await paste(test.focus, test.paste);
     const [job] = await queue.claim(workerId, 1, 120);
@@ -109,7 +117,11 @@ async function run(provider: LocalProvider) {
         SELECT count(*)::int AS count FROM studio.studio_records
         WHERE location_id=${location} AND payload->>'description'=${test.paste}`);
       assert.equal(replayCount?.count, 1);
-      const correct = test.name === "duplicate" ? proposals.length <= 1 && proposals.every(p => p.operation === "corroborate")
+      const sms = (p: { after: string }) => /sms/i.test(p.after);
+      const correct = test.name === "repeat only" ? proposals.every(p => p.operation === "corroborate")
+        : test.name === "buried duplicate" ? proposals.filter(p => p.operation === "insert").length === 1
+          && proposals.every(p => p.operation === "corroborate" || (p.operation === "insert" && /photo/i.test(p.after) && !sms(p)))
+        : test.name === "duplicate" ? proposals.length <= 1 && proposals.every(p => p.operation === "corroborate")
         : proposals.length === 1 && proposals[0].operation === test.expected
           && proposals[0].topic === (test.name === "empty branch" ? "Soil tests" : "Frost alerts")
           && (test.name !== "correction" || proposals[0].target === fixture.takeaway && proposals[0].after.includes("3°C"));

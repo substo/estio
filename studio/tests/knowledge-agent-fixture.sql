@@ -29,7 +29,7 @@ END $$;
 
 CREATE FUNCTION public.test_knowledge_agent_fixture(loc text, actor text, provider text, token text, code text)
 RETURNS jsonb LANGUAGE plpgsql AS $$
-DECLARE subject uuid; alerts uuid; empty uuid; devices uuid; calendars uuid; takeaway uuid; device uuid;
+DECLARE subject uuid; alerts uuid; empty uuid; devices uuid; calendars uuid; takeaway uuid; device uuid; notify uuid; basics uuid;
 BEGIN
  PERFORM studio.studio_create_substo_location(loc,'Orchard Guide fixture',actor);
  subject:=(studio.studio_create_knowledge_subject(loc,'substo',actor,gen_random_uuid(),'Orchard Guide','product',ARRAY['feature'])->>'topicId')::uuid;
@@ -42,6 +42,10 @@ BEGIN
  PERFORM studio.studio_record_owner_knowledge(loc,'substo',actor,gen_random_uuid(),subject,'Calendar subscriptions',
    '[{"statement":"Orchard Guide exports pruning events as iCalendar entries.","citations":[{"title":"Orchard Guide field handbook","quote":"Export pruning events as iCalendar entries."}]}]');
  empty:=(studio.studio_create_knowledge_topic(loc,'substo',actor,gen_random_uuid(),subject,subject,'Soil tests')->>'topicId')::uuid;
+ notify:=(studio.studio_create_knowledge_topic(loc,'substo',actor,gen_random_uuid(),subject,subject,'How alerts reach growers')->>'topicId')::uuid;
+ -- A fact that sits inside a longer takeaway in a different topic from the one the owner is viewing.
+ basics:=(studio.studio_record_owner_knowledge(loc,'substo',actor,gen_random_uuid(),subject,'Product basics',
+   '[{"statement":"Orchard Guide is a field notebook for growers. It works offline in the orchard, keeps every log on the grower''s account, and its frost and pruning alerts never send paid SMS messages.","citations":[{"title":"Orchard Guide field handbook","quote":"Alerts never send paid SMS messages."}]}]')->>'topicId')::uuid;
  SELECT id INTO STRICT takeaway FROM studio.studio_knowledge_insights WHERE location_id=loc AND topic_id=alerts;
  device:=public.test_knowledge_agent_pair(loc,actor,code,token);
  -- Codex readiness also supports seeding the Ask AI tool handoff for a Claude run. Research still selects Claude.
@@ -59,7 +63,7 @@ BEGIN
    ||CASE WHEN provider='claude' THEN '{"codex":{"ready":true,"authenticated":true,"loginMethod":"chatgpt"}}' ELSE '{}' END::jsonb
  WHERE id=device;
  INSERT INTO studio.studio_knowledge_agent_locations VALUES (loc);
- RETURN jsonb_build_object('subject',subject,'alerts',alerts,'empty',empty,'takeaway',takeaway,'device',device);
+ RETURN jsonb_build_object('subject',subject,'alerts',alerts,'empty',empty,'notify',notify,'basics',basics,'takeaway',takeaway,'device',device);
 END $$;
 
 -- Stand-in agent checks authorization, replay, coverage, stale base and queue-atomic publication in PG17.
@@ -86,7 +90,7 @@ BEGIN
  ASSERT response->>'approvedCount'='0' AND response->>'coverage'='complete',response::text;
  response:=studio.studio_knowledge_agent_device_command(token,'substo','knowledge_agent_tool',
    body||jsonb_build_object('tool','search_knowledge','input',jsonb_build_object('query','frost alerts')));
- ASSERT response#>>'{items,0,id}'=target::text AND (response->>'eligibleCount')::int=3,response::text;
+ ASSERT response#>>'{items,0,id}'=target::text AND (response->>'eligibleCount')::int=4,response::text;
  BEGIN
    PERFORM studio.studio_knowledge_agent_device_command(token,'substo','knowledge_agent_tool',
      body||jsonb_build_object('tool','read_section','input',jsonb_build_object('id',foreign_id)));
@@ -121,4 +125,35 @@ BEGIN
  ASSERT (SELECT count(*)=1 AND bool_and(action='revise' AND target_insight_id=target AND status='proposed')
    FROM studio.studio_knowledge_updates WHERE location_id=loc AND id=proposal_id);
  ASSERT studio.studio_apply_knowledge_update(loc,'substo',actor,gen_random_uuid(),proposal_id,'owner','{}')->>'status'='applied';
+END $$;
+
+-- A takeaway already stated anywhere in the subject cannot be inserted again, even from inside a longer takeaway.
+DO $$
+DECLARE loc text:='knowledge-agent-dup'; actor text:='knowledge-agent-dup-owner'; token text:=repeat('e7',32);
+ fixture jsonb; subject uuid; notify uuid; basics uuid; paste text; saved jsonb; claim jsonb; body jsonb; response jsonb; part_id uuid; args jsonb;
+BEGIN
+ fixture:=public.test_knowledge_agent_fixture(loc,actor,'codex',token,'KBPBABCD');
+ subject:=(fixture->>'subject')::uuid; notify:=(fixture->>'notify')::uuid;
+ paste:='Orchard Guide frost and pruning alerts never send paid SMS messages. Growers can also attach a photo to any log entry.';
+ saved:=public.test_knowledge_agent_paste(loc,actor,subject,notify,paste);
+ claim:=studio.studio_knowledge_agent_device_command(token,'substo','claim',
+   '{"workerId":"kb-dup","limit":1,"leaseSeconds":90,"knowledgeAgentReady":true}')->0;
+ body:=jsonb_build_object('workerId','kb-dup','jobId',claim->'id','leaseToken',claim->'lease_token','capability',claim#>'{payload,capability}');
+ response:=studio.studio_knowledge_agent_device_command(token,'substo','knowledge_agent_tool',
+   body||jsonb_build_object('tool','read_source_chunk','input',jsonb_build_object('sourceRevisionId',claim#>'{payload,sourceRevisionId}')));
+ part_id:=(response->>'partId')::uuid;
+ args:=jsonb_build_object('requestKey','sms','operation','insert','targetTopicId',notify,
+   'text','Orchard Guide alerts never send paid SMS messages.','reason','New fact.',
+   'evidenceRefs',jsonb_build_array(jsonb_build_object('chunkId',part_id,'quote','Orchard Guide frost and pruning alerts never send paid SMS messages.')));
+ response:=studio.studio_knowledge_agent_device_command(token,'substo','knowledge_agent_tool',body||jsonb_build_object('tool','propose_change','input',args));
+ ASSERT response->>'error'='already_stated' AND response#>>'{existing,path}'='Orchard Guide > Product basics'
+   AND response#>>'{existing,id}'=(SELECT id::text FROM studio.studio_knowledge_insights WHERE location_id=loc AND topic_id=(fixture->>'basics')::uuid),response::text;
+ ASSERT NOT (SELECT staged ? 'sms' FROM studio.studio_knowledge_agent_intakes WHERE job_id=(claim->>'id')::uuid);
+ -- A genuinely new fact in the same run still stages.
+ args:=jsonb_build_object('requestKey','photo','operation','insert','targetTopicId',notify,
+   'text','Growers can attach a photo to any log entry.','reason','New fact.',
+   'evidenceRefs',jsonb_build_array(jsonb_build_object('chunkId',part_id,'quote','Growers can also attach a photo to any log entry.')));
+ response:=studio.studio_knowledge_agent_device_command(token,'substo','knowledge_agent_tool',body||jsonb_build_object('tool','propose_change','input',args));
+ ASSERT response ? 'proposalId',response::text;
+ -- A changed value is not an exact restatement of the old one, so a revise is still reached through the existing path.
 END $$;

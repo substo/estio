@@ -36,3 +36,22 @@ Both adapters use a fresh, empty working directory and the existing credential-f
 ## Verification
 
 Run the SQL suite with `PATH=/opt/homebrew/opt/postgresql@17/bin:$PATH LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8 bash scripts/test-studio-ai-routing.sh`. Set `STUDIO_KB_AGENT_LIVE=1` for the real subscription cases. The focused TypeScript check found no diagnostics in touched files and reported existing diagnostics in imported modules. Signed-in production acceptance belongs to the release orchestrator.
+
+## Follow-up: an already-stated fact inserted again
+
+Live, a paste repeating "automatic runs never spend paid API credit" produced an `insert` in an empty topic although an approved takeaway in another topic already said it inside a longer paragraph. The run kept no call trace, so the model's searches could not be reconstructed. Production search does find the fact, and `word_similarity` separates this duplicate (0.85) from every other takeaway in that subject (at most 0.26).
+
+The fix does not rely on the model's memory. A new insert is checked against every approved takeaway in the whole subject. Above 0.6 the tool returns `already_stated` with the existing takeaway's path, id, revision and snippet, and the agent must corroborate it, revise it or skip it. The skill states the same rule. The companion now logs a content-free `knowledge_agent_calls` summary (tool, operation, error code) for every run.
+
+Local runs on the fixture subject, which now has a long takeaway in "Product basics" and an empty "How alerts reach growers" topic. Claude Code 2.1.334, sonnet:
+
+| Case | Proposals | Keep without opening the source? | Tokens in / cached / out | Wall |
+| --- | --- | --- | --- | ---: |
+| Exact duplicate | Corroborate Frost alerts | Yes | 58,440 / 48,961 / 2,523 | 16.3 s |
+| Correction | Revise Frost alerts, 2°C → 3°C | Yes | 60,522 / 52,827 / 2,593 | 16.2 s |
+| New fact | Insert 24-hour mute in Frost alerts | Yes | 59,972 / 52,350 / 2,870 | 18.4 s |
+| Empty branch | Insert in Soil tests | Yes | 45,329 / 41,691 / 1,876 | 14.6 s |
+| Fact buried in a longer takeaway, plus a new fact | Corroborate Product basics, insert the new fact | Yes | 68,260 / 60,617 / 3,412 | 21.3 s |
+| Repeat of an existing takeaway | No change | Yes | 50,155 / 45,245 / 2,116 | 14.8 s |
+
+The ChatGPT subscription reported its usage limit during this follow-up, so Codex was not re-run. The PostgreSQL 17 suite covers the guard directly, independent of provider: the buried duplicate is rejected without staging, and a distinct fact in the same run still stages.

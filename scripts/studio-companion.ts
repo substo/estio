@@ -59,7 +59,7 @@ import { detectModel, hubDirectory, ModelManager, modelVenv } from "../lib/studi
 import { createPlaywrightYoutubeBrowser, createYoutubeSearchHandler, findChrome, openYoutubeLogin, youtubeBrowserProfile } from "../lib/studio/companion/youtube-search";
 import { CompanionMetrics, featureForStudioJob } from "../lib/studio/companion/metrics";
 
-const version = "studio-companion-49";
+const version = "studio-companion-50";
 const rediscoverMs = 10 * 60_000;
 const usage = "Usage: npm run start:studio-companion -- pair --origin <https origin> [--name 'My Mac'] | start [--once] | readiness | youtube-login\nRun in the background: bash scripts/studio-companion-launchagent.sh install";
 const messages: Record<string, string> = {
@@ -254,6 +254,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     rawHandlers["studio.knowledge_agent"] = withShutdown(createKnowledgeAgentHandler({
       adapter: provider => adapters[provider], usage: usageNow, deviceId: config.deviceId, credentials,
       enabled: () => settings.config.features.text && gate().processing,
+      trace: summary => log({ event: "knowledge_agent_calls", ...summary }),
     }));
     rawHandlers["studio.knowledge_feature_card"] = withShutdown(knowledgeFeatureCard);
     const handlers = Object.fromEntries(Object.entries(rawHandlers).map(([kind, handler]) => [kind, metrics.wrap(featureForStudioJob, handler)]));
