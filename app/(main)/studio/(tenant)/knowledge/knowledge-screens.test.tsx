@@ -23,14 +23,14 @@ const evidence: KnowledgeScreenEvidence = {
   sourceUrl: "https://www.youtube.com/watch?v=i4z0kCcByY8",
 };
 
-test("Subject cards surface headlines, lens totals and subject-filtered updates", () => {
+test("Subject cards surface headlines, lens totals and the subject review link", () => {
   const subject: KnowledgeSubjectSummary = { id, name: "Platform", subject: { template: "platform", lenses: ["offer"], is_our_business: true },
     headline: "Three creators launched memberships.", stale: true, pending_updates: 3, lensCounts: { offer: 4 } };
   const html = renderToStaticMarkup(<SubjectCards subjects={[subject]} />);
   assert.match(html, /Three creators launched memberships/);
   assert.match(html, /Offers <span[^>]*>4/);
   assert.match(html, /Summary needs refresh/);
-  assert.match(html, new RegExp(`/studio/knowledge/updates\\?subject=${id}`));
+  assert.match(html, new RegExp(`/studio/knowledge/subjects/${id}\\?update=next`));
   assert.match(html, /3 updates waiting/);
 });
 
@@ -69,11 +69,11 @@ test("subject comparison discloses speaker claims and links to the passage and o
   assert.doesNotMatch(renderToStaticMarkup(<SubjectTakeaways takeaways={[{ ...takeaway, independentlySupported: true }]} />), /Unverified speaker claim/);
 });
 
-test("review card pairs earlier and proposed statements and collapses reasoning", () => {
+test("review card names the revision and shows the reason with the earlier and proposed text", () => {
   const card: KnowledgeUpdateCard = {
     update: {
       id, subject_id: id, topic_id: id, action: "revise", target_insight_id: id, target_version: 1,
-      proposed_lens: "pricing", proposed_topic_path: [], proposed_entities: [], proposed_statement: "$55 per month",
+      proposed_lens: "pricing", proposed_topic_path: [], proposed_entities: [], proposed_statement: "$55 per month", proposed_summary: "The monthly price increases to $55.",
       proposed_kind: null, authority: "official", reasoning: "The price changed.", evidence_refs: [],
       status: "proposed", decided_by: null, decided_at: null, produced_by_job_id: null, model: null,
       idempotency_key: "price-change", created_at: "2026-12-01", undone_by: null, undone_at: null, decision: null,
@@ -85,13 +85,15 @@ test("review card pairs earlier and proposed statements and collapses reasoning"
       { ...evidence, watch: { id: sourceId, subject_id: id, trust_auto_apply: true, enabled: true } },
     ],
   };
-  const html = renderToStaticMarkup(<UpdateCard card={card} subjectName="Platform" headingId="price-change" sourceAction={() => <button>Always apply from this source</button>} />);
+  const html = renderToStaticMarkup(<UpdateCard card={card} subjectName="Platform" headingId="price-change" topics={[{ id, path: ["Pricing"] }]} sourceAction={() => <button>Always apply from this source</button>} />);
   assert.match(html, /Ask me first/);
   assert.match(html, /Apply automatically/);
   assert.equal(html.match(/Always apply from this source/g)?.length, 1);
   assert.match(html, /<dt[^>]*>Before<\/dt><dd[^>]*>\$50 per month/);
   assert.match(html, /<dt[^>]*>Proposed change<\/dt><dd[^>]*>\$55 per month/);
-  assert.match(html, /<details class="[^"]*"><summary[^>]*>.*Model reasoning<\/summary>/);
+  assert.match(html, /Revises “Pricing”/);
+  assert.match(html, /The monthly price increases to \$55/);
+  assert.match(html, /Why this was proposed[^]*The price changed/);
 });
 
 test("route states announce loading and give the error state a retry action", () => {
