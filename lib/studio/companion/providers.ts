@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { NATIVE_REJECTION_BACKOFF_MS } from "../subscription-readiness";
+import { ResultValidationError } from "../result-validation";
 import { StudioProviderRejectedError } from "../worker/handlers";
 import { runNativeProcess, type ProcessRunner } from "./process";
 import { observeCompanionMetricUnits } from "./metrics";
@@ -176,7 +177,10 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
           }
           if (value === undefined || Buffer.byteLength(JSON.stringify(value)) > maxResultBytes) throw new Error();
         } catch { throw new Error("invalid_provider_result"); }
-        try { return request.validate(value); } catch { throw new Error("result_validation_failed"); }
+        try { return request.validate(value); } catch (error) {
+          if (error instanceof ResultValidationError) throw error;
+          throw new ResultValidationError(["schema"]);
+        }
       });
     },
   };

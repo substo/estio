@@ -8,6 +8,7 @@ import { readKnowledgeExtractionCommand } from "../knowledge-extraction-policy";
 import { createLibrarySummaryHandler } from "./library-summary";
 import { READING_LEVELS_PROMPT, readingLevelSchema } from "../knowledge-reading-levels-policy";
 import { KNOWLEDGE_CURATOR_PROMPT } from "../knowledge-curator-policy";
+import { runStudioJob } from "../worker/runner";
 import { AI_WORKFLOW_CONTRACT_VERSION } from "../../ai/workflow-capabilities";
 const id = "ac000000-0000-4000-8000-000000000001";
 const config = { ...defaultDeviceConfig, features: { text: true, transcription: false }, textProvider: "codex" as const, textModel: "test-model" };
@@ -283,13 +284,14 @@ test("reading levels send their structured citation instructions and capability 
  }));
  assert.deepEqual((await capture(reading, context)).output, output);
  let input = "";
+ let reply: unknown = output;
  const native = createLocalTextAdapter("codex", async request => {
   if (request.args[0] === "--version") return { stdout: "1.2.3", stderr: "" };
   if (request.args.includes("--help")) return { stdout: "--ignore-user-config --ignore-rules --ephemeral --output-schema --json", stderr: "" };
   if (request.args[0] === "login") return { stdout: "Logged in using ChatGPT", stderr: "" };
   input = request.input!;
   assert.ok(request.args.includes('web_search="disabled"'));
-  return { stdout: JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: JSON.stringify(output) } }) + '\n' +
+  return { stdout: JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: JSON.stringify(reply) } }) + '\n' +
     JSON.stringify({ type: "turn.completed" }), stderr: "" };
  });
  assert.deepEqual((await handler(() => native, { usage: async () => ({}) })(reading, context)).output, output);
@@ -297,4 +299,34 @@ test("reading levels send their structured citation instructions and capability 
  assert.match(input, /supporting takeaway IDs from the corresponding snapshot text/);
  assert.match(input, /each bullet as \{text, citations\}/);
  assert.ok(input.includes(source));
+
+ const failures = [
+  [{ ...output, levels: { ...output.levels, headline: "Confidential components are planned" } }, ["headline_status", "bare_status"]],
+  [{ ...output, levels: { ...output.levels, bullets: [
+   { ...output.levels.bullets[0], citations: ["0a081964-4d60-47c9-81a4-df18e0a2a005"] },
+   ...output.levels.bullets.slice(1),
+  ] } }, ["citation_unknown"]],
+  [{ unexpected: "Confidential content" }, ["schema"]],
+ ] as const;
+ for (const [invalid, issueCodes] of failures) {
+  reply = invalid;
+  const logs: Record<string, unknown>[] = [];
+  let reported: unknown;
+  await runStudioJob(reading, {
+   workerId: context.workerId,
+   handlers: { [reading.kind]: handler(() => native) },
+   log: event => logs.push(event),
+   queue: {
+    claim: async () => [], extend: async () => true, complete: async () => true, heartbeat: async () => {},
+    fail: async (_id, workerId, failure, leaseToken) => {
+     reported = readDeviceCommand("fail", { workerId, jobId: reading.id, failure, leaseToken }).failure;
+     return "failed";
+    },
+   },
+  });
+  assert.deepEqual(logs, [{ event: "job_failed", jobId: id, kind: reading.kind, code: "text_execution_uncertain",
+   outcome: "failed", stage: "result_validation", issueCodes }]);
+  assert.deepEqual(reported, { code: "text_execution_uncertain", retryable: false, retryAfterSeconds: undefined,
+   message: `Subscription execution did not return a validated result (stage: result_validation). Validation issues: ${issueCodes.join(", ")}. Automatic replay stopped; retry only if you want to run it again.` });
+ }
 });

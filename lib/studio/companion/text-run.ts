@@ -1,3 +1,4 @@
+import { ResultValidationError } from "../result-validation";
 import { LEGACY_READING_LEVELS_PROMPT, legacyReadingLevelInstructions, legacyReadingLevelSchema, READING_LEVELS_PROMPT, readingLevelInstructions, readingLevelSchema, validateReadingLevelResult } from "../knowledge-reading-levels-policy";
 import { snapshotByteLimit } from "../knowledge-conversations-policy";
 import { researchKnowledgeOnMac } from "./knowledge-web-research";
@@ -64,13 +65,15 @@ export function createSubscriptionTextRunHandler(deps: {
         });
         return { output, ...(webSources ? { webSources } : {}) };
       } catch (error) {
-        if (webSources) throw new StudioJobError("text_execution_uncertain", "Generation stopped after internet research. Start a new request to try again.", false);
+        if (webSources && executionStage(error) !== "result_validation") throw new StudioJobError("text_execution_uncertain", "Generation stopped after internet research. Start a new request to try again.", false);
         throw error;
       }
     }, error => {
       if (error instanceof StudioJobError) throw error;
       const stage = executionStage(error);
-      throw new StudioJobError("text_execution_uncertain", `Subscription execution did not return a validated result (stage: ${stage}). Automatic replay stopped; retry only if you want to run it again.`, false, undefined, stage);
+      const issueCodes = stage === "result_validation" ? (error instanceof ResultValidationError ? error.issueCodes : ["schema"] as const) : undefined;
+      const issues = issueCodes ? ` Validation issues: ${issueCodes.join(", ")}.` : "";
+      throw new StudioJobError("text_execution_uncertain", `Subscription execution did not return a validated result (stage: ${stage}).${issues} Automatic replay stopped; retry only if you want to run it again.`, false, undefined, stage, issueCodes);
     });
     if (!attempt) throw capacityWait();
     return { ...attempt.value, provider, model: model ?? "native-default" };

@@ -14,7 +14,7 @@ test("citation markers are removed from text and refused in levels", () => {
 test("a clause-level Planned is not promoted to the whole topic or to adopted material", () => {
   const wrong = { headline: "Planned design, naming and voice rules for Substo's Knowledge-led app surfaces",
     bullets: ["Visual reference is planned: the Knowledge palette is to be extended.", "Naming is settled.", "Voice is clear."] };
-  assert.equal(readingLevelFidelityIssues(wrong, brief).length, 2);
+  assert.deepEqual(readingLevelFidelityIssues(wrong, brief), ["headline_status", "bare_status"]);
   const faithful = { headline: "Substo's design principles, visual language, naming rules and brand voice",
     bullets: ["The Knowledge palette, type scale and focus tokens are adopted.", "Planned: extend them to other app surfaces.", "Each concept has one name."] };
   assert.deepEqual(readingLevelFidelityIssues(faithful, brief), []);
@@ -25,7 +25,7 @@ test("a clause-level Planned is not promoted to the whole topic or to adopted ma
 
 test("an uncertainty the source states keeps its wording", () => {
   const source = "The offer is proposed and unconfirmed. The price is proposed.";
-  const levels = { headline: "A proposed offer", bullets: ["The offer is proposed.", "The price is proposed.", "Nothing is confirmed."] };
+  const levels = { headline: "A proposed offer", bullets: ["The offer is proposed.", "The price is proposed.", "The offer is unconfirmed."] };
   assert.deepEqual(readingLevelFidelityIssues(levels, source), []);
 });
 
@@ -52,7 +52,29 @@ test("a planned rollout supports the rollout claim and leaves live components al
   const levels = { headline: "Design and brand",
     bullets: ["The design principles are live.", "The visual reference is adopted.", "Rolling the visual reference out to other pages is planned."] };
   assert.deepEqual(readingLevelFidelityIssues(levels, source), []);
-  assert.equal(readingLevelFidelityIssues({ ...levels, bullets: [...levels.bullets, "Components and patterns are planned."] }, source).length, 1);
+  assert.deepEqual(readingLevelFidelityIssues({ ...levels, bullets: [...levels.bullets, "Components and patterns are planned."] }, source), ["bare_status"]);
+  assert.deepEqual(readingLevelFidelityIssues({ ...levels, headline: "Components and patterns are planned" }, source), ["headline_status", "bare_status"]);
+});
+
+test("owner takeaway preserves proposed changes and unconfirmed guesses", () => {
+  const text = `Proposed changes arrive in Updates, where you keep, edit or skip each one. The agent can sort them using your stated preferences, but your own decision always wins. Anything the agent had to guess stays marked unconfirmed until you answer, so a guess is never mistaken for an approved fact. Automatic changes can be undone. Each control shows its state once and offers the inverse, for example "Unmark as our business" when a subject is already marked, never both at once. This keeps the screen glanceable: you see what is true now and the one action that reverses it.`;
+  const bullets = [
+    "Changes are proposed in Updates, where you keep, edit or skip them. The agent can sort them by your preferences, and your decision always wins.",
+    "Guesses are unconfirmed until you answer so they cannot be mistaken for approved facts. You can undo automatic changes.",
+    "Each control shows its current state and one inverse action, such as \"Unmark as our business\" for a marked subject.",
+  ];
+  const snapshot = { direction: "derive", targetKind: "takeaway", text, citationVersion: 1 };
+  for (const headline of ["How proposed changes are reviewed in Updates", "Proposed changes and the Unconfirmed badge"]) {
+    const levels = { headline, bullets: bullets.map(text => ({ text, citations: [] })) };
+    assert.deepEqual(readingLevelFidelityIssues(levels, text), []);
+    const result = { levels, parent: null, fullText: null };
+    assert.deepEqual(validateReadingLevelResult(result, snapshot), result);
+  }
+
+  const unrelated = { headline: "Reviewing updates", bullets: ["Changes are unconfirmed.", ...bullets.slice(1)] };
+  assert.deepEqual(readingLevelFidelityIssues(unrelated, text), ["bare_status"]);
+  const mixed = { headline: "Reviewing updates", bullets: ["Guesses are unconfirmed and planned.", ...bullets.slice(1)] };
+  assert.deepEqual(readingLevelFidelityIssues(mixed, text), ["bare_status"]);
 });
 
 test("each status claim needs its own significant overlap", () => {
