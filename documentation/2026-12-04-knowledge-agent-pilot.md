@@ -55,3 +55,7 @@ Local runs on the fixture subject, which now has a long takeaway in "Product bas
 | Repeat of an existing takeaway | No change | Yes | 50,155 / 45,245 / 2,116 | 14.8 s |
 
 The ChatGPT subscription reported its usage limit during this follow-up, so Codex was not re-run. The PostgreSQL 17 suite covers the guard directly, independent of provider: the buried duplicate is rejected without staging, and a distinct fact in the same run still stages.
+
+### Ask AI routing, live
+
+Wording: a pasted note ("Learn from this note: …", "Add this to Knowledge: …") reached the agent in both runs. A plain "why" question was answered from approved Knowledge with a citation and an honest "not recorded" for the missing rationale. After that question, `Learn from the thread "<title>"` was answered as another question and never started thread reading, whereas `Learn from the T3 Code thread called "<title>"` did. The Ask AI instruction for `learn_from_conversation` now says a current request to learn from a named thread is always that call, even right after an answered question.
