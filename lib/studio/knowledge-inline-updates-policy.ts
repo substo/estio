@@ -1,3 +1,4 @@
+import type { PilotChange } from "./knowledge-base";
 import type { KnowledgeAuthority, KnowledgeLens, KnowledgeUpdateAction } from "./knowledge-base-policy";
 import type { KnowledgeUpdateEvidence } from "./knowledge-screens-data";
 
@@ -5,6 +6,9 @@ import type { KnowledgeUpdateEvidence } from "./knowledge-screens-data";
 export type InlineUpdate = {
   id: string;
   action: KnowledgeUpdateAction;
+  operation?: PilotChange["input"]["operation"];
+  previousTopicName?: string;
+  retiring?: string[];
   topicId: string;
   topicName: string;
   /** The takeaway this update changes, retires or supports. Null for a new takeaway. */
@@ -65,8 +69,11 @@ const paragraphLabel = (numbers: number[]) =>
   !numbers.length ? "" : numbers.length === 1 ? ` paragraph ${numbers[0]}` : ` paragraphs ${numbers[0]}–${numbers.at(-1)}`;
 
 /** The card title: what the update does and to which part of Knowledge, never a clipped copy of the new text. */
-export function updateTitle(update: Pick<InlineUpdate, "action" | "path" | "before" | "after" | "topicName">, subjectName: string): string {
+export function updateTitle(update: Pick<InlineUpdate, "action" | "path" | "before" | "after" | "topicName" | "operation" | "previousTopicName">, subjectName: string): string {
   const place = updatePlace(update, subjectName);
+  if (update.operation === "merge") return `Merges takeaways in ${place}`;
+  if (update.operation === "move") return `Moves a takeaway${update.previousTopicName ? ` from ${update.previousTopicName}` : ""} to ${place}`;
+  if (update.operation === "create_topic") return `Creates a topic under ${place}`;
   switch (update.action) {
     case "add": return `Adds a takeaway to ${place}`;
     case "revise": return `Revises “${update.topicName}”${paragraphLabel(changedParagraphs(update.before ?? "", update.after ?? ""))}`;

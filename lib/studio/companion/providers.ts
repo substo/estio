@@ -1,6 +1,6 @@
 import { withAiWorkflowInstructions } from "../../ai/workflow-capabilities";
 import { CLAUDE_MODELS } from "../../ai/connections-model";
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
@@ -8,6 +8,7 @@ import { NATIVE_REJECTION_BACKOFF_MS } from "../subscription-readiness";
 import { ResultValidationError } from "../result-validation";
 import { StudioProviderRejectedError } from "../worker/handlers";
 import { runNativeProcess, type ProcessRunner } from "./process";
+import { knowledgeAgentCliVersions } from "../knowledge-agent/tools";
 import { observeCompanionMetricUnits } from "./metrics";
 
 export type LocalProvider = "codex" | "claude";
@@ -33,6 +34,8 @@ export interface TextRequest<T> {
   timeoutMs?: number; maxResultBytes?: number;
   /** One allowlisted repository root. Enables only read-only coding tools for the feature-card workflow. */
   repositoryRoot?: string;
+  /** A closed, per-run MCP inventory for the Knowledge comparison pilot. */
+  knowledgeAgent?: { command: string; args: string[]; tools: readonly string[]; skill: string };
   onUsage?: (usage: { input: number; cached: number; output: number }) => void;
 }
 /** Read-only web tools Claude may use for research; nothing that runs code, edits files or reaches MCP servers. */
@@ -109,32 +112,46 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
   return { provider, readiness, quotaRetryAt: () => quotaRetryAt,
     async generate<T>(request: TextRequest<T>): Promise<T> {
       if (request.model !== undefined && !modelPattern.test(request.model) || !request.prompt || Buffer.byteLength(request.prompt) > (request.workflowContext === "knowledge_local_project" ? 600_000 : 64 * 1024)) throw new Error("invalid_text_request");
+      const pilot = request.knowledgeAgent;
+      if (pilot && (request.repositoryRoot || request.webSearch)) throw new Error("invalid_text_request");
       const webSearch = request.webSearch === true;
       const maxResultBytes = Math.min(Math.max(request.maxResultBytes ?? 4096, 1), 64 * 1024);
       const timeoutMs = Math.min(Math.max(request.timeoutMs ?? 90_000, 1000), 15 * 60_000);
-      if (!(await readiness(request.signal)).ready) throw new Error("provider_not_ready");
+      const status = await readiness(request.signal);
+      if (!status.ready || pilot && status.version !== knowledgeAgentCliVersions[provider]) throw new Error("provider_not_ready");
       return isolated(async temp => {
-        const cwd = request.repositoryRoot ?? temp;
+        const cwd = pilot ? join(temp, "workspace") : request.repositoryRoot ?? temp;
+        if (pilot) await mkdir(cwd);
         let args: string[];
         if (provider === "codex") {
           const schemaPath = join(temp, "response.schema.json");
-          await writeFile(schemaPath, JSON.stringify(request.jsonSchema), { mode: 0o600 });
+          if (!pilot) await writeFile(schemaPath, JSON.stringify(request.jsonSchema), { mode: 0o600 });
           args = ["exec", "--ignore-user-config", "--ignore-rules", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only",
-            ...(request.model ? ["--model", request.model] : []), "--json", "--output-schema", schemaPath,
+            ...(request.model ? ["--model", request.model] : []), "--json", ...(pilot ? [] : ["--output-schema", schemaPath]),
             "-c", 'model_provider="openai"', "-c", 'forced_login_method="chatgpt"', "-c", 'approval_policy="never"',
             "-c", webSearch ? 'web_search="live"' : 'web_search="disabled"',
             ...(request.repositoryRoot ? [] : ["-c", "features.shell_tool=false", "-c", "features.unified_exec=false"]),
             "-c", "features.apps=false", "-c", "features.plugins=false", "-c", "features.hooks=false", "-c", "features.multi_agent=false",
-            "-c", "features.code_mode=false", "-c", "features.skill_search=false", "-c", "features.skip_host_skill_discovery=true", "-"];
+            "-c", "features.code_mode=false", "-c", "features.skill_search=false", "-c", "features.skip_host_skill_discovery=true",
+            ...(pilot ? ["-c", "features.multi_agent_v2=false", "-c", "features.sleep_tool=false",
+              "-c", "features.view_image=false", "-c", "features.goals=false", "-c", "features.image_generation=false",
+              "-c", "features.shell_snapshot=false", "-c", "features.skill_mcp_dependency_install=false",
+              "-c", `developer_instructions=${JSON.stringify(pilot.skill)}`,
+              "-c", `mcp_servers.knowledge.command=${JSON.stringify(pilot.command)}`,
+              "-c", `mcp_servers.knowledge.args=${JSON.stringify(pilot.args)}`,
+              "-c", `mcp_servers.knowledge.enabled_tools=${JSON.stringify(pilot.tools)}`,
+              "-c", 'mcp_servers.knowledge.default_tools_approval_mode="approve"', "-c", "mcp_servers.knowledge.required=true"] : []), "-"];
         } else {
           const repositoryTools = request.workflowContext === "knowledge_local_project" ? "Read,Grep,Glob" : "Read,Grep,Glob,Bash(git log:*),Bash(git show:*)";
           args = ["-p", "--output-format", "stream-json", "--verbose", ...(request.model ? ["--model", request.model] : []),
-            "--safe-mode", "--restricted", "--tools", request.repositoryRoot ? repositoryTools : webSearch ? claudeResearchTools : "", ...((request.repositoryRoot || webSearch) ? ["--allowedTools", request.repositoryRoot ? repositoryTools : claudeResearchTools] : []), "--permission-mode", "dontAsk", "--permission-prompts", "none",
-            "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "", "--no-session-persistence",
-            "--disable-slash-commands", "--no-chrome", "--json-schema", JSON.stringify(request.jsonSchema)];
+            ...(pilot ? [] : ["--safe-mode"]), "--restricted", "--tools", request.repositoryRoot ? repositoryTools : webSearch ? claudeResearchTools : "", ...(pilot ? ["--allowedTools", pilot.tools.map(name => `mcp__knowledge__${name}`).join(",")] : (request.repositoryRoot || webSearch) ? ["--allowedTools", request.repositoryRoot ? repositoryTools : claudeResearchTools] : []), "--permission-mode", "dontAsk", "--permission-prompts", "none",
+            "--strict-mcp-config", "--mcp-config", JSON.stringify({ mcpServers: pilot ? { knowledge: { command: pilot.command, args: pilot.args } } : {} }),
+            "--setting-sources", "", "--no-session-persistence", "--disable-slash-commands", "--no-chrome",
+            ...(pilot ? ["--settings", '{"disableAllHooks":true,"autoMemoryEnabled":false}', "--system-prompt", pilot.skill]
+              : ["--json-schema", JSON.stringify(request.jsonSchema)])];
         }
         // Web search adds tool events to the stream, so research allows a larger (still bounded) output.
-        const { stdout } = await run({ command: provider, args, cwd, input: request.workflowContext ? withAiWorkflowInstructions(request.prompt, request.workflowContext) : request.prompt, signal: request.signal, timeoutMs, maxOutputBytes: webSearch || request.workflowContext === "knowledge_local_project" ? 4 * 1024 * 1024 : 256 * 1024, subscriptionGeneration: provider }).catch(error => {
+        const { stdout } = await run({ command: provider, args, cwd, input: request.workflowContext ? withAiWorkflowInstructions(request.prompt, request.workflowContext) : request.prompt, signal: request.signal, timeoutMs, maxOutputBytes: pilot || webSearch || request.workflowContext === "knowledge_local_project" ? 4 * 1024 * 1024 : 256 * 1024, subscriptionGeneration: provider }).catch(error => {
           if (error instanceof StudioProviderRejectedError && error.code === "rate_limited" && error.stage === "before_generation")
             quotaRetryAt = Date.now() + NATIVE_REJECTION_BACKOFF_MS;
           throw error;
@@ -169,11 +186,23 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
               .map(e => object.parse(e.item)).filter(item => item.type === "agent_message");
             const text = messages.at(-1)?.text;
             if (typeof text !== "string" || Buffer.byteLength(text) > maxResultBytes) throw new Error();
-            value = JSON.parse(text);
+            if (pilot && events.some(e => String(e.type).startsWith("item.") && object.safeParse(e.item).success
+              && !["agent_message", "reasoning", "error", "todo_list"].includes(String(object.parse(e.item).type))
+              && (object.parse(e.item).type !== "mcp_tool_call" || object.parse(e.item).server !== "knowledge"
+                || !pilot.tools.includes(String(object.parse(e.item).tool))))) throw new Error();
+            value = pilot ? text : JSON.parse(text);
           } else {
             const results = events.filter(e => e.type === "result");
             if (results.length !== 1 || results[0].is_error !== false || results[0].subtype !== "success") throw new Error();
-            value = results[0].structured_output;
+            if (pilot) {
+              const init = events.find(e => e.type === "system" && e.subtype === "init");
+              const expected = pilot.tools.map(name => `mcp__knowledge__${name}`).sort();
+              if (!Array.isArray(init?.tools) || JSON.stringify([...init.tools].sort()) !== JSON.stringify(expected)
+                || !Array.isArray(init.skills) || init.skills.length !== 0
+                || !Array.isArray(init.mcp_servers) || init.mcp_servers.length !== 1
+                || init.mcp_servers[0]?.name !== "knowledge" || init.mcp_servers[0]?.status !== "connected") throw new Error();
+            }
+            value = pilot ? results[0].result : results[0].structured_output;
           }
           if (value === undefined || Buffer.byteLength(JSON.stringify(value)) > maxResultBytes) throw new Error();
         } catch { throw new Error("invalid_provider_result"); }

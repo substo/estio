@@ -1,0 +1,63 @@
+import { z } from "zod";
+import { zodToJsonSchema } from "zod-to-json-schema";
+
+export const knowledgeAgentVersion = "studio.knowledge-agent.v1";
+export const knowledgeAgentCliVersions = { codex: "0.172.0", claude: "2.1.334" } as const;
+const id = z.string().uuid();
+const cursor = z.string().regex(/^[A-Za-z0-9_-]+$/).max(2048).optional();
+const revision = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const text = (max: number) => z.string().trim().min(1).max(max);
+const tool = <T extends z.ZodRawShape>(description: string, fields: T) => ({ description, input: z.object(fields).strict() });
+
+export const knowledgeAgentTools = {
+  list_outline: tool("Read the approved outline, paths and coverage. Defaults to the entire subject.", {
+    rootId: id.optional(), depth: z.number().int().min(0).max(10).optional(), cursor,
+  }),
+  search_knowledge: tool("Search approved takeaways, topic names and aliases. Defaults to the entire subject. Try short distinct queries.", {
+    query: text(120), rootId: id.optional(), includeDescendants: z.boolean().optional(), asOf: date.optional(),
+    relatedTo: id.optional(), limit: z.number().int().min(1).max(15).optional(), cursor,
+  }),
+  read_section: tool("Read the full current approved passage before proposing a change. Other levels and explicit revisions can be requested.", {
+    id, level: z.enum(["full", "bullets", "headline"]).optional(), revision: revision.optional(), cursor,
+  }),
+  read_source_chunk: tool("Read exact redacted source text and stable part IDs. Follow nextCursor to cover the full paste.", {
+    sourceRevisionId: id, chunkId: id.optional(), cursor,
+  }),
+  propose_change: tool("Stage one review card and get its receipt. Base versions map target IDs to versions from reads. Cite a direct quote from at least one pasted part.", {
+    requestKey: text(100), operation: z.enum(["insert", "revise", "corroborate", "merge", "move", "flag_conflict", "create_topic"]),
+    targetTopicId: id, targetIds: z.array(id).max(8).optional(), baseVersions: z.record(id, revision).optional(),
+    text: text(4000).optional(), evidenceRefs: z.array(z.union([
+      z.object({ chunkId: id, quote: text(1200) }).strict(),
+      z.object({ evidenceId: id }).strict(),
+    ])).min(1).max(8), reason: text(600), effectiveDate: date.optional(),
+    structure: z.object({ name: text(100).optional() }).strict().optional(),
+  }),
+  complete_intake: tool("Request finalization. Include all processed part IDs and all receipts to commit. Give a plain reason for each part skipped without a change.", {
+    processedPartIds: z.array(id).min(1).max(50), proposalIds: z.array(id).max(20),
+    skipReasons: z.record(id, text(400)).optional(),
+  }),
+} as const;
+
+export type KnowledgeAgentTool = keyof typeof knowledgeAgentTools;
+export const knowledgeAgentToolNames = Object.keys(knowledgeAgentTools) as KnowledgeAgentTool[];
+export const knowledgeAgentMcpTools = knowledgeAgentToolNames.map(name => ({
+  name,
+  description: knowledgeAgentTools[name].description,
+  inputSchema: zodToJsonSchema(knowledgeAgentTools[name].input, { $refStrategy: "none" }),
+  annotations: { readOnlyHint: name !== "propose_change" && name !== "complete_intake", destructiveHint: false },
+}));
+
+export function knowledgeAgentPrompt(skill: string) {
+  return `${knowledgeAgentVersion}\n\n${skill.trim()}\n\n## Available tools\n\n${knowledgeAgentMcpTools
+    .map(({ name, description, inputSchema }) => `${name}\n${description}\n${JSON.stringify(inputSchema)}`).join("\n\n")}`;
+}
+
+export const knowledgeAgentCompletion = z.object({
+  knowledgeAgent: z.literal(true),
+  capability: id,
+  provider: z.enum(["codex", "claude"]),
+  model: text(100),
+  usage: z.object({ input: z.number().int().nonnegative(), cached: z.number().int().nonnegative(), output: z.number().int().nonnegative() }),
+  wallMs: z.number().int().min(0).max(900_000),
+}).strict();

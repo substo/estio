@@ -88,6 +88,13 @@ export interface KnowledgeUpdateEdits {
 }
 
 export type KnowledgeUpdateStatus = "proposed" | "applied" | "auto_applied" | "dismissed";
+export type PilotChange = {
+  input: { operation: "insert" | "revise" | "corroborate" | "merge" | "move" | "flag_conflict" | "create_topic" };
+  before: { text: string; topicId: string; version: number } | null;
+  after: string | null;
+  retiring: Array<{ id: string; text: string }>;
+};
+
 export interface KnowledgeUpdate {
   id: string;
   subject_id: string;
@@ -104,6 +111,7 @@ export interface KnowledgeUpdate {
   reasoning: string;
   /** One plain line saying what the update is about. Null on updates made before summaries existed. */
   proposed_summary?: string | null;
+  pilot_change?: PilotChange | null;
   unconfirmed?: boolean;
   authority: KnowledgeAuthority;
   status: KnowledgeUpdateStatus;
@@ -267,7 +275,7 @@ export async function listUpdates(locationId: string, filters: KnowledgeUpdateFi
   return studioDb.rows(Prisma.sql`
     SELECT id,subject_id,topic_id,action,target_insight_id,target_version,proposed_statement,proposed_kind,proposed_lens,
       proposed_topic_path,proposed_entities,evidence_refs,reasoning,proposed_summary,unconfirmed,authority,status,decided_by,decided_at,produced_by_job_id,
-      model,idempotency_key,created_at,undone_by,undone_at,decision
+      model,idempotency_key,created_at,undone_by,undone_at,decision,pilot_change
     FROM studio.studio_knowledge_updates WHERE location_id=${access.locationId}
       ${subjectId ? Prisma.sql`AND subject_id=${subjectId}::uuid` : Prisma.empty}
       ${status ? Prisma.sql`AND status=${status}` : Prisma.empty}

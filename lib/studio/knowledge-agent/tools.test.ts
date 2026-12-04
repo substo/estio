@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import { readFile, readdir } from "node:fs/promises";
+import { test } from "node:test";
+import { createLocalTextAdapter, type LocalProvider } from "../companion/providers";
+import { readDeviceCommand, safeDeviceCapabilities } from "../devices-policy";
+import { knowledgeAgentMcpTools, knowledgeAgentPrompt, knowledgeAgentToolNames, knowledgeAgentVersion } from "./tools";
+
+const skill = readFile(new URL("./skill.md", import.meta.url), "utf8");
+
+for (const provider of ["codex", "claude"] as const) {
+  test(`${provider} receives the versioned pilot skill and replicated MCP inventory in an empty workspace`, async () => {
+    await capture(provider, false);
+  });
+}
+test("Claude's live inventory check fails closed if a file tool is declared", async () => {
+  await assert.rejects(capture("claude", true), /invalid_provider_result/);
+});
+
+async function capture(provider: LocalProvider, ambient: boolean) {
+  const pilot = { command: "/fixture/shim", args: ["/fixture/socket"], tools: knowledgeAgentToolNames, skill: knowledgeAgentPrompt(await skill) };
+  const expected = knowledgeAgentToolNames.map(name => `mcp__knowledge__${name}`);
+  const native = createLocalTextAdapter(provider, async ({ args, cwd, input }) => {
+    const reply = (stdout: string) => ({ stdout, stderr: "" });
+    if (args.includes("--version")) return reply(provider === "claude" ? "2.1.334" : "0.172.0");
+    if (args.includes("--help")) return reply("--ignore-user-config --ignore-rules --ephemeral --output-schema --json --safe-mode --restricted --tools --strict-mcp-config --json-schema --no-session-persistence");
+    if (args.includes("status")) return reply(provider === "claude" ? '{"loggedIn":true,"authMethod":"claude.ai"}' : "Logged in using ChatGPT");
+    assert.deepEqual(await readdir(cwd), []);
+    assert.equal(input, "fixture only");
+    const prompt = provider === "claude" ? args[args.indexOf("--system-prompt") + 1]
+      : JSON.parse(args.find(arg => arg.startsWith("developer_instructions="))!.slice("developer_instructions=".length));
+    assert.ok(prompt.includes(knowledgeAgentVersion));
+    for (const { name, inputSchema } of knowledgeAgentMcpTools) {
+      assert.ok(prompt.includes(name));
+      assert.ok(prompt.includes(JSON.stringify(inputSchema)));
+    }
+    if (provider === "claude") {
+      assert.equal(args[args.indexOf("--tools") + 1], "");
+      assert.equal(args[args.indexOf("--permission-mode") + 1], "dontAsk");
+      assert.deepEqual(args[args.indexOf("--allowedTools") + 1].split(","), expected);
+      assert.deepEqual(Object.keys(JSON.parse(args[args.indexOf("--mcp-config") + 1]).mcpServers), ["knowledge"]);
+      return reply([
+        { type: "system", subtype: "init", tools: ambient ? [...expected, "Read"] : expected,
+          skills: [], mcp_servers: [{ name: "knowledge", status: "connected" }] },
+        { type: "result", subtype: "success", is_error: false, result: "Done." },
+      ].map(value => JSON.stringify(value)).join("\n"));
+    }
+    for (const arg of ["--ignore-user-config", "--ignore-rules", "--ephemeral", "read-only", 'approval_policy="never"',
+      'web_search="disabled"', "features.shell_tool=false", "features.view_image=false", "features.hooks=false",
+      "features.plugins=false", "features.skip_host_skill_discovery=true"]) assert.ok(args.includes(arg), arg);
+    assert.ok(args.includes(`mcp_servers.knowledge.enabled_tools=${JSON.stringify(knowledgeAgentToolNames)}`));
+    return reply('{"type":"item.completed","item":{"type":"agent_message","text":"Done."}}\n{"type":"turn.completed"}');
+  });
+  assert.equal(await native.generate({ prompt: "fixture only", knowledgeAgent: pilot, signal: new AbortController().signal,
+    jsonSchema: {}, validate: value => value }), "Done.");
+}
+
+test("Device capabilities and transport preserve only registered pilot tools", () => {
+  assert.deepEqual(safeDeviceCapabilities({ knowledgeAgentVersion: 1, handlers: ["studio.knowledge_agent", "read_code"] }),
+    { knowledgeAgentVersion: 1, handlers: ["studio.knowledge_agent"] });
+  const id = "72627b67-3bb2-4298-ba88-4ef41ca25c40";
+  const request = { workerId: "kb-unit", jobId: id, leaseToken: id, capability: id, tool: "read_section", input: { id } };
+  assert.deepEqual(readDeviceCommand("knowledge_agent_tool", request), request);
+  assert.throws(() => readDeviceCommand("knowledge_agent_tool", { ...request, tool: "read_code" }));
+  assert.throws(() => readDeviceCommand("knowledge_agent_tool", { ...request, input: { id, locationId: "other" } }));
+});

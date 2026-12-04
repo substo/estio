@@ -78,7 +78,7 @@ export function InlineUpdateCard({ update, locationId, canDecide, active, positi
   const text = editing ? draft.trim() : after;
   const parts = inlineUpdateChangesText(update.action) ? diffWords(before, text) : [];
   const conflict = update.action === "contradict";
-  const adding = update.action === "add";
+  const adding = update.action === "add" && update.operation !== "create_topic";
   const context = update.context.map(presentKnowledgeStatement);
   const comparable = adding ? !!after : update.action === "retire" || (inlineUpdateChangesText(update.action) && hasChanges(parts) && !!before);
 
@@ -146,6 +146,10 @@ export function InlineUpdateCard({ update, locationId, canDecide, active, positi
     </form> : <>
       {adding && after ? <AddPreview context={context} added={after} view={comparable ? view : "result"} />
         : changesText ? <DiffText parts={parts} view={comparable ? view : "result"} /> : <p className="knowledge-diff" data-view="result">{before || after}</p>}
+      {update.retiring?.length ? <div className="space-y-1">
+        <p className="text-[length:var(--studio-text-label)] font-medium text-[color:var(--studio-muted)]">Takeaways replaced by this merge</p>
+        <ul className="list-disc space-y-1 pl-4">{update.retiring.map((text, index) => <li key={index}>{presentKnowledgeStatement(text)}</li>)}</ul>
+      </div> : null}
       {update.action === "retire" && comparable && view === "result" && <p className="text-[length:var(--studio-text-compact)] text-[color:var(--studio-muted)]">The takeaway is removed from the text.</p>}
       {conflict && canDecide && !done && <ConflictChoice winner={winner} onChange={setWinner} disabled={pending} />}
     </>}

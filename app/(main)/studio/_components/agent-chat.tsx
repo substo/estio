@@ -570,13 +570,13 @@ function SubjectReply({ turn }: { turn: AgentTurnView }) {
 /** What the Curator did with the statement this message sent: progress while it works, then a link to the first update in place. */
 function KnowledgeUpdatesNote({ updates }: { updates: NonNullable<AgentTurnView["knowledgeUpdates"]> }) {
   return <p role="status" className="flex flex-wrap items-center gap-2 rounded-md border bg-background p-2 text-xs text-muted-foreground">
-    {updates.state === "preparing" ? <><Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />{updates.thread ? "Reading thread…" : "Preparing updates…"}</>
+    {updates.state === "preparing" ? <><Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />{updates.thread ? "Reading thread…" : updates.pilot ? "Comparing with Knowledge…" : "Preparing updates…"}</>
       : updates.state === "ready" ? <Link href={updates.href} className="font-medium text-primary underline">Review {updates.proposed} {updates.proposed === 1 ? "update" : "updates"}</Link>
-      : updates.state === "stopped" ? updates.thread ? "The paired Mac couldn’t finish learning from this thread." : "The Curator stopped before preparing updates."
+      : updates.state === "stopped" ? updates.thread ? "The paired Mac couldn’t finish learning from this thread." : updates.pilot ? "The paired Mac stopped before finishing Knowledge comparison." : "The Curator stopped before preparing updates."
       : updates.state === "missing" ? "No matching thread was found on the paired Mac."
       : updates.state === "ambiguous" ? <span>Several threads matched. Send one of these IDs to choose it:
         {updates.choices?.map(choice => <span className="block break-all" key={choice.ref}>{choice.title} · <code>{choice.ref}</code></span>)}</span>
-      : updates.thread ? "No new updates from this thread." : "The Curator found nothing to change."}
+      : updates.thread ? "No new updates from this thread." : updates.pilot ? <>Nothing to change{updates.reason ? <span className="basis-full">{updates.reason}</span> : null}</> : "The Curator found nothing to change."}
     {updates.read && <span className="basis-full">
       Read {updates.read.exchanges} {updates.read.exchanges === 1 ? "exchange" : "exchanges"} from 1 thread
       {updates.read.subagents > 0 && ` and ${updates.read.subagents} sub-agent ${updates.read.subagents === 1 ? "thread" : "threads"}`}.

@@ -1,0 +1,55 @@
+import { StudioDbError, type StudioDb } from "../db";
+import { redactEvidenceSecrets } from "../companion/knowledge-conversation-redaction";
+
+const errors: Record<string, [string, string]> = {
+  KA001: ["denied_scope", "The requested ID is unavailable in this run's subject or source scope."],
+  KA002: ["stale_revision", "A supplied base version changed or is missing. Read the current section and retry."],
+  KA003: ["invalid_evidence", "Read the cited part and copy an exact quote or use an available approved citation."],
+  KA004: ["invalid_input", "Check the cursor, target count, destination, change fields or request key for this operation."],
+  KA005: ["unavailable", "The pinned source revision or requested part is unavailable."],
+  KA006: ["budget_exhausted", "The staged proposal limit has been reached."],
+  KA007: ["incomplete_coverage", "Use staged receipts and include all source parts, with a reason for each uncovered part."],
+  KA008: ["lease_lost", "The run capability or job lease is no longer active."],
+  "42501": ["denied_scope", "The device or authorizing Account no longer has access."],
+  "22007": ["invalid_input", "The provided date is not a valid calendar date."],
+};
+
+const proseKeys = new Set(["text", "reason", "name", "quote", "query", "headline", "snippet", "title", "requestKey"]);
+function visitProse(input: unknown, map: (text: string) => string, prose = false): unknown {
+  if (typeof input === "string") return prose ? map(input) : input;
+  if (Array.isArray(input)) return input.map(value => visitProse(value, map, prose));
+  if (input && typeof input === "object") return Object.fromEntries(Object.entries(input)
+    .map(([key, value]) => [key, visitProse(value, map, prose || proseKeys.has(key) || key === "skipReasons")]));
+  return input;
+}
+
+export async function executeKnowledgeAgentTool(
+  db: StudioDb, tokenHash: string, app: "estio" | "substo", actor: string | null, body: Record<string, unknown>,
+) {
+  let secret = false;
+  visitProse(body.input, value => {
+    if (redactEvidenceSecrets(value) !== value) secret = true;
+    return value;
+  });
+  if (secret) return { error: "secret_material", message: "Remove credentials and personal contact details. Cite an exact passage free of redactions." };
+  try {
+    const result = await db.call<Record<string, unknown>>("studio_knowledge_agent_device_command", {
+      p_token_hash: tokenHash, p_app: app, p_operation: "knowledge_agent_tool", p_body: body, p_estio_authorized_by: actor,
+    });
+    const { scanText, startChar, ...response } = result;
+    if (typeof scanText === "string" && typeof startChar === "number" && typeof response.text === "string") {
+      // Scan the full source so credentials crossing a part boundary are masked before the broker sees either half.
+      const clean = Array.from(redactEvidenceSecrets(scanText, true));
+      response.text = clean.slice(startChar, startChar + Array.from(response.text).length).join("");
+    }
+    const clean = visitProse(response, redactEvidenceSecrets) as Record<string, unknown>;
+    if (body.tool === "search_knowledge" && Array.isArray(clean.items)) {
+      for (const item of clean.items) if (typeof item.snippet === "string") item.snippet = item.snippet.slice(0, 420);
+    }
+    return clean;
+  } catch (error) {
+    const known = error instanceof StudioDbError && error.code ? errors[error.code] : undefined;
+    if (known) return { error: known[0], message: known[1] };
+    throw error;
+  }
+}

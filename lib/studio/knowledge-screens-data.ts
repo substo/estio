@@ -191,7 +191,7 @@ async function readUpdateCards(locationId: string, updates: readonly KnowledgeUp
   return updates.map(update => {
     const target = insightById.get(update.target_insight_id ?? "") ?? null;
     const added = insightById.get(update.decision?.newInsightId ?? "") ?? null;
-    const before = snapshot.get(`${update.id}:${update.target_insight_id}`) ?? target?.statement ?? null;
+    const before = snapshot.get(`${update.id}:${update.target_insight_id}`) ?? update.pilot_change?.before?.text ?? target?.statement ?? null;
     const after = snapshot.get(`${update.id}:${update.decision?.newInsightId}`)
       ?? update.decision?.edits.statement ?? update.proposed_statement ?? added?.statement ?? null;
     const evidence = update.evidence_refs.flatMap(ref => {

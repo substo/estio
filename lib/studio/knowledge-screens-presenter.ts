@@ -78,7 +78,7 @@ export function updateGroup(action: KnowledgeUpdateAction) {
 }
 
 export function canEditUpdate(update: KnowledgeUpdate) {
-  return update.action === "add" || update.action === "revise" || update.action === "contradict";
+  return update.pilot_change?.input.operation !== "move" && (update.action === "add" || update.action === "revise" || update.action === "contradict");
 }
 
 export function undoDisabledReason({ update, target, added }: KnowledgeUpdateCard, canDecide: boolean) {

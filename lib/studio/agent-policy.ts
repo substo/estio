@@ -72,7 +72,7 @@ export type AgentObservation = { items: AgentItem[]; note?: string; error?: stri
   /** Set by the server when a reply missed the requested length and the model is asked once more with the measured gap. */
   lengthRevision?: true; summary?: string;
   /** The Knowledge evidence a record_owner_knowledge call saved, for the chat to link its proposed updates. */
-  recorded?: { recordId: string; subjectId: string; topicId: string } };
+  recorded?: { recordId: string; subjectId: string; topicId: string; pilotJobId?: string } };
 /** `replaces` (v4): the exact selected text a selection patch replaces; the proposal text is then only the replacement. */
 export type AgentProposal = { stage: CreationStage; text: string; rationale: string; evidenceIds: string[]; verify: string[]; replaces?: string | null };
 /** A typed research suggestion the owner can act on with one click; the agent never runs the search itself. */

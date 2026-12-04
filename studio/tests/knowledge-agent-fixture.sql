@@ -1,0 +1,124 @@
+create function public.test_knowledge_agent_pair(w text,actor text,code text,hash text) returns uuid language plpgsql as $$
+declare r jsonb; h text:=encode(sha256(convert_to(code,'UTF8')),'hex'); d uuid;
+begin
+ r:=studio.studio_device_pair_start('substo','Test Mac','macOS',h,code);
+ perform studio.studio_device_pairing_action(w,'substo',actor,'approve',code,gen_random_uuid());
+ r:=studio.studio_device_pair_poll('substo',(r->>'pairingId')::uuid,h,hash);d:=(r->>'deviceId')::uuid;
+ update studio.studio_devices set processing_enabled=true,desired_config='{"features":{"text":true},"textProvider":"codex","textModel":null}',config_version=2,applied_config_version=2,config_status='applied',seen_at=clock_timestamp(),report='{"handlers":["studio.text_run"],"codex":{"ready":true,"authenticated":true,"loginMethod":"chatgpt"},"capacity":{"codex":true}}' where id=d;
+ return d;
+end $$;
+
+CREATE FUNCTION public.test_knowledge_agent_paste(loc text, actor text, subject uuid, focus uuid, passage text)
+RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE turn_id uuid:=gen_random_uuid(); ver bigint; cmd jsonb;
+BEGIN
+ PERFORM studio.studio_prepare_knowledge_setup(loc,'substo',actor,subject);
+ SELECT version INTO ver FROM studio.studio_records WHERE location_id=loc AND id=subject;
+ PERFORM studio.studio_agent_begin_scoped_turn(loc,'substo',actor,subject,turn_id,
+   'Record this evidence in Knowledge.'||E'\n\n'||passage,'subscription',0,NULL,NULL,'internal');
+ cmd:=jsonb_build_object('requestId',gen_random_uuid(),'provider','subscription','confirmSubscription',true,'focus','',
+   'ideas',jsonb_build_array(jsonb_build_object('id',subject,'version',ver,'agent',jsonb_build_object('turnId',turn_id,'round',1))));
+ PERFORM studio.studio_enqueue_routed_text_run(loc,'substo',actor,'script_brief',cmd);
+ UPDATE studio.studio_idea_reviews SET prompt_version='studio.agent.v10' WHERE snapshot#>>'{operation,turnId}'=turn_id::text;
+ cmd:=studio.studio_record_owner_statement(loc,'substo',actor,turn_id,subject,focus,passage);
+ UPDATE studio.studio_agent_turns SET status='failed',error='Fixture only' WHERE id=turn_id;
+ UPDATE studio.studio_jobs SET status='cancelled',finished_at=clock_timestamp()
+ WHERE id IN (SELECT job_id FROM studio.studio_idea_reviews WHERE snapshot#>>'{operation,turnId}'=turn_id::text);
+ RETURN cmd;
+END $$;
+
+CREATE FUNCTION public.test_knowledge_agent_fixture(loc text, actor text, provider text, token text, code text)
+RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE subject uuid; alerts uuid; empty uuid; devices uuid; calendars uuid; takeaway uuid; device uuid;
+BEGIN
+ PERFORM studio.studio_create_substo_location(loc,'Orchard Guide fixture',actor);
+ subject:=(studio.studio_create_knowledge_subject(loc,'substo',actor,gen_random_uuid(),'Orchard Guide','product',ARRAY['feature'])->>'topicId')::uuid;
+ PERFORM studio.studio_create_knowledge_topic(loc,'substo',actor,gen_random_uuid(),subject,subject,'Account access');
+ PERFORM studio.studio_create_knowledge_topic(loc,'substo',actor,gen_random_uuid(),subject,subject,'Calendar subscriptions');
+ alerts:=(studio.studio_record_owner_knowledge(loc,'substo',actor,gen_random_uuid(),subject,'Frost alerts',
+   '[{"statement":"Orchard Guide sends frost alerts at 2°C by default. Growers can change the threshold in Alerts settings.","citations":[{"title":"Orchard Guide field handbook","quote":"The default frost alert threshold is 2°C. You can change it in Alerts settings."}]}]')->>'topicId')::uuid;
+ PERFORM studio.studio_record_owner_knowledge(loc,'substo',actor,gen_random_uuid(),subject,'Account access',
+   '[{"statement":"Growers invite orchard collaborators by email. Viewers can read logs and owners can change settings.","citations":[{"title":"Orchard Guide field handbook","quote":"Invite orchard collaborators by email. Viewers can read logs."}]}]');
+ PERFORM studio.studio_record_owner_knowledge(loc,'substo',actor,gen_random_uuid(),subject,'Calendar subscriptions',
+   '[{"statement":"Orchard Guide exports pruning events as iCalendar entries.","citations":[{"title":"Orchard Guide field handbook","quote":"Export pruning events as iCalendar entries."}]}]');
+ empty:=(studio.studio_create_knowledge_topic(loc,'substo',actor,gen_random_uuid(),subject,subject,'Soil tests')->>'topicId')::uuid;
+ SELECT id INTO STRICT takeaway FROM studio.studio_knowledge_insights WHERE location_id=loc AND topic_id=alerts;
+ device:=public.test_knowledge_agent_pair(loc,actor,code,token);
+ -- Codex readiness also supports seeding the Ask AI tool handoff for a Claude run. Research still selects Claude.
+ IF provider='claude' THEN
+   INSERT INTO public.settings_documents(scope_type,scope_id,domain,payload,version)
+   VALUES('LOCATION',loc,'location.ai','{"aiRouting":{"chain":[{"kind":"device_claude"},{"kind":"device_codex"}]}}',1)
+   ;
+ END IF;
+ UPDATE studio.studio_devices SET seen_at=statement_timestamp(),report=jsonb_build_object(
+   'knowledgeAgentVersion',1,'knowledgeAgentProviders',jsonb_build_array(provider),'deviceAiRouteVersion',1,'studioAgentVersion',4,'knowledgeChatVersion',1,'knowledgeOwnerVersion',1,
+   'knowledgeCodeVersion',1,'knowledgeDiscoveryVersion',1,'knowledgeConversationLearningVersion',1,
+   'handlers',jsonb_build_array('studio.text_run','studio.knowledge_agent'),
+   'capacity',jsonb_build_object(provider,true,'codex',true),provider,jsonb_build_object('ready',true,'authenticated',true,
+   'loginMethod',CASE provider WHEN 'claude' THEN 'claudeai' ELSE 'chatgpt' END))
+   ||CASE WHEN provider='claude' THEN '{"codex":{"ready":true,"authenticated":true,"loginMethod":"chatgpt"}}' ELSE '{}' END::jsonb
+ WHERE id=device;
+ INSERT INTO studio.studio_knowledge_agent_locations VALUES (loc);
+ RETURN jsonb_build_object('subject',subject,'alerts',alerts,'empty',empty,'takeaway',takeaway,'device',device);
+END $$;
+
+-- Stand-in agent checks authorization, replay, coverage, stale base and queue-atomic publication in PG17.
+DO $$
+DECLARE loc text:='knowledge-agent-sql'; actor text:='knowledge-agent-owner'; token text:=repeat('d9',32);
+ fixture jsonb; subject uuid; alerts uuid; empty uuid; target uuid; foreign_id uuid;
+ paste text:='The correct frost alert default is 3°C. Growers can change it in Alerts settings.';
+ saved jsonb; claim jsonb; body jsonb; args jsonb; response jsonb; part_id uuid; proposal_id uuid;
+BEGIN
+ fixture:=public.test_knowledge_agent_fixture(loc,actor,'codex',token,'KBPAABCD');
+ subject:=(fixture->>'subject')::uuid; alerts:=(fixture->>'alerts')::uuid; empty:=(fixture->>'empty')::uuid; target:=(fixture->>'takeaway')::uuid;
+ SELECT id INTO foreign_id FROM studio.studio_knowledge_topics WHERE location_id='discovery-foreign' AND id=subject_id;
+ saved:=public.test_knowledge_agent_paste(loc,actor,subject,alerts,paste);
+ ASSERT saved->>'pilot'='true', saved::text;
+ ASSERT public.test_knowledge_agent_paste(loc,actor,subject,alerts,paste)->>'jobId'=saved->>'jobId';
+ ASSERT (SELECT count(*)=1 FROM studio.studio_records WHERE location_id=loc AND payload->>'description'=paste);
+ claim:=studio.studio_knowledge_agent_device_command(token,'substo','claim',
+   '{"workerId":"kb-fixture","limit":1,"leaseSeconds":90,"knowledgeAgentReady":true}')->0;
+ ASSERT claim->>'id'=saved->>'jobId',claim::text;
+ body:=jsonb_build_object('workerId','kb-fixture','jobId',claim->'id','leaseToken',claim->'lease_token',
+   'capability',claim#>'{payload,capability}');
+ response:=studio.studio_knowledge_agent_device_command(token,'substo','knowledge_agent_tool',
+   body||jsonb_build_object('tool','list_outline','input',jsonb_build_object('rootId',empty)));
+ ASSERT response->>'approvedCount'='0' AND response->>'coverage'='complete',response::text;
+ response:=studio.studio_knowledge_agent_device_command(token,'substo','knowledge_agent_tool',
+   body||jsonb_build_object('tool','search_knowledge','input',jsonb_build_object('query','frost alerts')));
+ ASSERT response#>>'{items,0,id}'=target::text AND (response->>'eligibleCount')::int=3,response::text;
+ BEGIN
+   PERFORM studio.studio_knowledge_agent_device_command(token,'substo','knowledge_agent_tool',
+     body||jsonb_build_object('tool','read_section','input',jsonb_build_object('id',foreign_id)));
+   RAISE EXCEPTION 'Cross-Location section was reachable';
+ EXCEPTION WHEN SQLSTATE 'KA001' THEN NULL; END;
+ response:=studio.studio_knowledge_agent_device_command(token,'substo','knowledge_agent_tool',
+   body||jsonb_build_object('tool','read_source_chunk','input',jsonb_build_object('sourceRevisionId',claim#>'{payload,sourceRevisionId}')));
+ ASSERT response->>'text'=paste,response::text;
+ part_id:=(response->>'partId')::uuid;
+ args:=jsonb_build_object('requestKey','frost-threshold','operation','revise','targetTopicId',alerts,'targetIds',jsonb_build_array(target),
+   'baseVersions',jsonb_build_object(target,9999),'text','Orchard Guide sends frost alerts at 3°C by default. Growers can change the threshold in Alerts settings.',
+   'reason','The new field handbook corrects the threshold.',
+   'evidenceRefs',jsonb_build_array(jsonb_build_object('chunkId',part_id,'quote',paste)));
+ BEGIN
+   PERFORM studio.studio_knowledge_agent_device_command(token,'substo','knowledge_agent_tool',body||jsonb_build_object('tool','propose_change','input',args));
+   RAISE EXCEPTION 'Stale version accepted';
+ EXCEPTION WHEN SQLSTATE 'KA002' THEN NULL; END;
+ args:=args||jsonb_build_object('baseVersions',jsonb_build_object(target,(SELECT version FROM studio.studio_knowledge_insights WHERE location_id=loc AND id=target)));
+ response:=studio.studio_knowledge_agent_device_command(token,'substo','knowledge_agent_tool',body||jsonb_build_object('tool','propose_change','input',args));
+ proposal_id:=(response->>'proposalId')::uuid;
+ ASSERT NOT EXISTS (SELECT 1 FROM studio.studio_knowledge_updates WHERE location_id=loc AND id=proposal_id);
+ ASSERT studio.studio_knowledge_agent_device_command(token,'substo','knowledge_agent_tool',body||jsonb_build_object('tool','propose_change','input',args))=response;
+ response:=studio.studio_knowledge_agent_device_command(token,'substo','knowledge_agent_tool',
+   body||jsonb_build_object('tool','complete_intake','input',jsonb_build_object('processedPartIds',jsonb_build_array(part_id),'proposalIds',jsonb_build_array(proposal_id))));
+ ASSERT response->>'proposalCount'='1';
+ ASSERT NOT EXISTS (SELECT 1 FROM studio.studio_knowledge_updates WHERE location_id=loc AND id=proposal_id);
+ body:=body||jsonb_build_object('result',jsonb_build_object('capability',body->'capability','provider','codex','model','native-default',
+   'knowledgeAgent',true,'usage','{"input":0,"cached":0,"output":0}'::jsonb,'wallMs',0));
+ ASSERT studio.studio_knowledge_agent_device_command(token,'substo','complete',body||jsonb_build_object('leaseToken',gen_random_uuid()))='false';
+ ASSERT studio.studio_knowledge_agent_device_command(token,'substo','complete',body)='true';
+ ASSERT studio.studio_knowledge_agent_device_command(token,'substo','complete',body)='true';
+ ASSERT (SELECT count(*)=1 AND bool_and(action='revise' AND target_insight_id=target AND status='proposed')
+   FROM studio.studio_knowledge_updates WHERE location_id=loc AND id=proposal_id);
+ ASSERT studio.studio_apply_knowledge_update(loc,'substo',actor,gen_random_uuid(),proposal_id,'owner','{}')->>'status'='applied';
+END $$;

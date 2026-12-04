@@ -29,11 +29,14 @@ export async function listInlineUpdates(locationId: string, subjectId: string, t
   const items = result.items.map((card): InlineUpdate => {
     const { update, evidence, before, after } = card;
     const topicId = resolve(card);
+    const change = update.pilot_change;
     return {
-      id: update.id, action: update.action, topicId, topicName: byId.get(topicId)?.node.name || "Overview",
+      id: update.id, action: update.action, operation: change?.input.operation,
+      previousTopicName: change?.before ? byId.get(change.before.topicId)?.node.name : undefined,
+      retiring: change?.retiring?.map(section => section.text), topicId, topicName: byId.get(topicId)?.node.name || "Overview",
       path: byId.get(topicId)?.path ?? [], context: update.action === "add" ? (existing.get(topicId) ?? []) : [],
       summary: update.proposed_summary?.trim() || summarisePassage(after ?? before),
-      targetInsightId: update.target_insight_id, before, after, evidence, reasoning: update.reasoning,
+      targetInsightId: change?.input.operation === "move" ? null : update.target_insight_id, before, after, evidence, reasoning: update.reasoning,
       unconfirmed: Boolean(update.unconfirmed), authority: update.authority, lens: update.proposed_lens,
       canEdit: canEditUpdate(update), href: inlineUpdateHref(subjectId, topicId, update.id),
     };

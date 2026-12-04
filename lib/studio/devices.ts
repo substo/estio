@@ -1,3 +1,4 @@
+import { executeKnowledgeAgentTool } from "./knowledge-agent/device";
 import { readDiscoveryResult } from "./knowledge-discovery-policy";
 import { withCharacterSheetFiles, withCharacterSheetReferences } from "./character-sheets";
 import { withStoryboardPreviews } from "./storyboard";
@@ -129,8 +130,9 @@ export async function executeStudioDeviceCommand(token: string, brand: "estio" |
     try { body = { ...body, result: { ...readDiscoveryResult({ sources: discoverySources }), ...attribution } }; }
     catch { throw new StudioCommandError("Invalid Knowledge Discovery result."); }
   }
-  // Outermost device entry point: grounded feature cards, then triage, Discovery, repository work and the existing device chain.
-  const call = (observed?: unknown) => studioDb.call<unknown>("studio_learn_project_device_command", { p_token_hash: tokenHash, p_app: brand, p_operation: operation, p_body: body, p_estio_authorized_by: estioAuthorizedBy, p_observed: observed });
+  if (operation === "knowledge_agent_tool") return executeKnowledgeAgentTool(studioDb, tokenHash, brand, estioAuthorizedBy, body);
+  // The Knowledge agent fences its own run and delegates other operations to the existing device chain.
+  const call = (observed?: unknown) => studioDb.call<unknown>("studio_knowledge_agent_device_command", { p_token_hash: tokenHash, p_app: brand, p_operation: operation, p_body: body, p_estio_authorized_by: estioAuthorizedBy, p_observed: observed });
   if (operation === "video_meta") return studioDb.call<unknown>("studio_video_save_meta", { p_token_hash: tokenHash, p_app: brand, p_body: body, p_estio_authorized_by: estioAuthorizedBy });
   if (operation === "storyboard_progress") return studioDb.call<unknown>("studio_report_storyboard_progress", { p_token_hash: tokenHash, p_app: brand, p_body: body, p_estio_authorized_by: estioAuthorizedBy });
   if (operation === "video_progress") return studioDb.call<unknown>("studio_video_report_progress", { p_token_hash: tokenHash, p_app: brand, p_body: body, p_estio_authorized_by: estioAuthorizedBy });

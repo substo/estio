@@ -8,6 +8,13 @@ const patterns = [
   // Opaque keys can arrive alone. Preserve paths and hyphenated prose.
   /(?<![\w/.-])(?:[a-fA-F0-9]{32,}|[A-Za-z0-9+/_-]{32,}={1,2}|(?=[A-Za-z0-9_-]*[a-z])(?=[A-Za-z0-9_-]*[A-Z])(?=[A-Za-z0-9_-]*[0-9+/])[A-Za-z0-9+/_-]{28,}={0,2})(?![\w/.-])/g,
 ];
+/** Redact credentials while preserving Markdown and other evidence formatting. */
+export function redactEvidenceSecrets(text: string, preserveOffsets = false) {
+  const replacement = (match: string) => preserveOffsets ? "[redacted]".padEnd(Array.from(match).length, " ") : "[redacted]";
+  for (const pattern of patterns) text = text.replace(pattern, replacement);
+  return text.replace(/\bstudio_device_[A-Za-z0-9_-]{43}\b/g, replacement);
+}
+
 const phone = /(?<![\p{L}\p{N}])(?:\+?\d[\d(). -]{5,}\d)(?:\s*(?:x|ext\.?)\s*\d{1,6})?(?![\p{L}\p{N}])/giu;
 
 export function redactConversation(text: string) {

@@ -43,7 +43,7 @@ export type AgentTurnView = {
   webSources?: WebResearchSource[];
   knowledgeCitations?: Array<{ id: string; takeawayId: string; label: string }>;
   /** Set when this message sent the owner's statement to the Curator. `preparing` until its proposals exist. */
-  knowledgeUpdates?: ConversationLearningStatus & { thread?: boolean };
+  knowledgeUpdates?: ConversationLearningStatus & { thread?: boolean; pilot?: boolean; reason?: string };
   inputs: { reads: Array<{ tool: string; items: string[] }>; checks: string[]; context: string[] };
 };
 
@@ -143,7 +143,14 @@ async function views(access: StudioAccess, turns: TurnRow[], pending: Map<string
     const recorded = turn.rounds.find(round => round.tool?.name === "record_owner_knowledge" && round.observation?.recorded)?.observation?.recorded;
     if (recorded) sent.set(turn.id, recorded);
   }
-  const intake = new Map(await Promise.all([...new Set([...sent.values()].map(item => item.recordId))].map(async recordId =>
+  const pilotJobs = [...new Set([...sent.values()].flatMap(item => item.pilotJobId ? [item.pilotJobId] : []))];
+  const pilots = new Map((pilotJobs.length ? await studioDb.rows<{
+    id: string; status: string; proposed: number | null; reason: string | null;
+  }>(Prisma.sql`
+    SELECT id::text,status,(result->>'proposed')::integer AS proposed,result->>'skipReason' AS reason
+    FROM studio.studio_jobs WHERE location_id=${access.locationId} AND created_by_clerk_user_id=${access.userId}
+      AND id=ANY(${pilotJobs}::uuid[]) AND kind='studio.knowledge_agent'`) : []).map(row => [row.id, row]));
+  const intake = new Map(await Promise.all([...new Set([...sent.values()].filter(item => !item.pilotJobId).map(item => item.recordId))].map(async recordId =>
     [recordId, await listKnowledgeIntakeSources(access, { recordId }).catch(() => [])] as const)));
   const learning = await readConversationLearning(access, turns.filter(turn =>
     turn.rounds.some(round => round.tool?.name === "learn_from_conversation" && !round.observation?.error)).map(turn => turn.id));
@@ -152,6 +159,13 @@ async function views(access: StudioAccess, turns: TurnRow[], pending: Map<string
     if (thread) return { ...thread, thread: true };
     const item = sent.get(turnId);
     if (!item) return undefined;
+    if (item.pilotJobId) {
+      const row = pilots.get(item.pilotJobId);
+      const proposed = row?.proposed ?? 0;
+      const state = row?.status === "succeeded" ? proposed ? "ready" : "none"
+        : row?.status === "queued" || row?.status === "running" ? "preparing" : "stopped";
+      return { pilot: true, state, proposed, reason: row?.reason ?? undefined, subjectId: item.subjectId, href: subjectUpdatesHref(item.subjectId) };
+    }
     const row = intake.get(item.recordId)?.find(candidate => candidate.subjectId === item.subjectId);
     const proposed = row?.proposed ?? 0;
     const state = !row || row.status === "queued" || row.status === "running" ? "preparing" : row.status === "stopped" ? "stopped" : proposed ? "ready" : "none";
@@ -327,12 +341,12 @@ const OWNER_KNOWLEDGE_ERRORS: Record<string, string> = {
 /** Save a passage of the current message with internal authority and queue Curator intake. */
 async function recordOwnerKnowledge(access: StudioAccess, turn: TurnRow, tool: AgentToolCall): Promise<AgentObservation> {
   try {
-    const sent = await studioDb.call<{ recordId: string; jobId: string; subjectId: string; topicId: string }>("studio_record_owner_statement", {
+    const sent = await studioDb.call<{ recordId: string; jobId: string; subjectId: string; topicId: string; pilot?: boolean }>("studio_record_owner_statement", {
       p_location: access.locationId, p_app: access.app, p_actor: access.userId, p_turn: turn.id, p_subject: turn.record_id,
       p_topic: tool.topicId ?? null, p_statement: tool.statement ?? stripHighlights(turn.message).trim() });
     return { items: [{ id: `owner:${sent.recordId}`, label: "Sent to Knowledge", cite: false,
-      text: "The passage was saved as evidence and the Curator was queued. Proposed updates appear in the subject for the owner to review." }],
-      untrusted: true, recorded: { recordId: sent.recordId, subjectId: sent.subjectId, topicId: sent.topicId } };
+      text: sent.pilot ? "The passage was saved. Comparing with Knowledge on the paired Mac. Updates appear in the subject for review." : "The passage was saved as evidence and the Curator was queued. Proposed updates appear in the subject for the owner to review." }],
+      untrusted: true, recorded: { recordId: sent.recordId, subjectId: sent.subjectId, topicId: sent.topicId, ...(sent.pilot ? { pilotJobId: sent.jobId } : {}) } };
   } catch (error) {
     const message = error instanceof StudioDbError ? OWNER_KNOWLEDGE_ERRORS[error.code ?? ""] : undefined;
     return { items: [], untrusted: true, error: message ?? "The statement could not be sent. Nothing was changed." };

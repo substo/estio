@@ -1,3 +1,4 @@
+import { knowledgeAgentCompletion, knowledgeAgentToolNames, knowledgeAgentTools, type KnowledgeAgentTool } from "./knowledge-agent/tools";
 import { LEARN_RESULT_BYTES, LEARN_STAGES } from "./knowledge-learn-policy";
 import { LOCAL_PROJECT_RESULT_BYTES, localProjectResult } from "./knowledge-local-project-policy";
 import { codeResult } from "./knowledge-code-policy";
@@ -16,7 +17,7 @@ import { readDesiredModels, readReportedModels } from "./local-models";
 import { COMPANION_METRIC_FEATURES, COMPANION_METRIC_STAGES, COMPANION_METRIC_UNITS } from "./device-metrics";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const modelPattern = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/;
-export const deviceOperations = ["heartbeat", "claim", "extend", "complete", "fail", "command", "video_transcript_chunk", "video_frames_reserve", "video_frames_verify", "video_progress", "video_meta", "source_details_batch", "storyboard_progress", "video_export_reserve", "video_export_verify"] as const;
+export const deviceOperations = ["heartbeat", "claim", "extend", "complete", "fail", "command", "video_transcript_chunk", "video_frames_reserve", "video_frames_verify", "video_progress", "video_meta", "source_details_batch", "storyboard_progress", "knowledge_agent_tool", "video_export_reserve", "video_export_verify"] as const;
 export type DeviceOperation = typeof deviceOperations[number];
 export const devicePairingOperations = ["start", "poll"] as const;
 export type DevicePairingOperation = typeof devicePairingOperations[number];
@@ -24,12 +25,12 @@ export type DeviceProvider = "codex" | "claude";
 /** A device counts as running while its last heartbeat is this recent (same window as hosted workers). */
 export const DEVICE_ONLINE_SECONDS = 90;
 /** Work a paired computer may run. Mac checks are always allowed; the others are granted while processing is On. */
-export const DEVICE_WORK_KINDS = ["studio.diagnostic", "studio.library_summary", "studio.onboarding_research", "studio.text_run", "studio.video_transcribe", "studio.youtube_search", "studio.video_assemble", "studio.video_edit", "studio.open_editor", "studio.voice_preview", "studio.character_sheet", "studio.source_details", "studio.knowledge_repository", "studio.knowledge_discover", "studio.knowledge_triage", "studio.knowledge_feature_card"] as const;
+export const DEVICE_WORK_KINDS = ["studio.diagnostic", "studio.library_summary", "studio.onboarding_research", "studio.text_run", "studio.video_transcribe", "studio.youtube_search", "studio.video_assemble", "studio.video_edit", "studio.open_editor", "studio.voice_preview", "studio.character_sheet", "studio.source_details", "studio.knowledge_repository", "studio.knowledge_agent", "studio.knowledge_discover", "studio.knowledge_triage", "studio.knowledge_feature_card"] as const;
 export type DeviceWorkKind = typeof DEVICE_WORK_KINDS[number];
 export const ONBOARDING_RESEARCH_KIND: DeviceWorkKind = "studio.onboarding_research";
 export const deviceWorkLabels: Record<DeviceWorkKind, string> = {
   "studio.text_run": "Knowledge, idea reviews and script briefs", "studio.diagnostic": "Mac checks", "studio.library_summary": "Library summaries", "studio.onboarding_research": "Business research", "studio.video_transcribe": "Video transcription (YouTube audio, captions, slides)", "studio.youtube_search": "Related YouTube search in your Mac's browser", "studio.video_assemble": "Script to edited video",
-  "studio.video_edit": "Agent edits to a made video", "studio.open_editor": "Open the edit in Substo Video", "studio.voice_preview": "Voice previews", "studio.character_sheet": "Character sheets", "studio.source_details": "YouTube details and comments", "studio.knowledge_repository": "Read repository docs", "studio.knowledge_discover": "Find Knowledge sources", "studio.knowledge_triage": "Sort takeaways by your review preferences", "studio.knowledge_feature_card": "Build grounded Knowledge feature cards",
+  "studio.video_edit": "Agent edits to a made video", "studio.open_editor": "Open the edit in Substo Video", "studio.voice_preview": "Voice previews", "studio.character_sheet": "Character sheets", "studio.source_details": "YouTube details and comments", "studio.knowledge_repository": "Read repository docs", "studio.knowledge_agent": "Compare new sources with Knowledge", "studio.knowledge_discover": "Find Knowledge sources", "studio.knowledge_triage": "Sort takeaways by your review preferences", "studio.knowledge_feature_card": "Build grounded Knowledge feature cards",
 };
 /** Local reasons a running companion is holding processing back (reported in its heartbeat). */
 export const DEVICE_BLOCK_REASONS = {
@@ -204,6 +205,11 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
   }).slice(0, 30);
   if (v.knowledgeCodeVersion === 1) result.knowledgeCodeVersion = 1;
   if (v.knowledgeLearnProjectVersion === 1) result.knowledgeLearnProjectVersion = 1;
+  if (v.knowledgeAgentVersion === 1) {
+    result.knowledgeAgentVersion = 1;
+    const providers = v.knowledgeAgentProviders;
+    if (Array.isArray(providers)) result.knowledgeAgentProviders = (["codex", "claude"] as const).filter(provider => providers.includes(provider));
+  }
   if (v.knowledgeLocalProjectVersion === 1) result.knowledgeLocalProjectVersion = 1;
   if (v.knowledgeUpdatePrecisionVersion === 1) result.knowledgeUpdatePrecisionVersion = 1;
   if (v.knowledgeRepositoryVersion === 1) result.knowledgeRepositoryVersion = 1;
@@ -395,9 +401,21 @@ export function readDeviceCommand(operation: DeviceOperation, value: unknown): R
     valid(Number.isInteger(v.leaseSeconds) && Number(v.leaseSeconds) >= 10 && Number(v.leaseSeconds) <= 3600);
     out.leaseSeconds = v.leaseSeconds;
   }
-  if (operation === "claim") { valid(Number.isInteger(v.limit) && Number(v.limit) >= 1 && Number(v.limit) <= 50); return { ...out, limit: v.limit, textReady: v.textReady === true, summaryReady: v.summaryReady === true, researchReady: v.researchReady === true, videoReady: v.videoReady === true, youtubeReady: v.youtubeReady === true, assembleReady: v.assembleReady === true, previewReady: v.previewReady === true, sheetReady: v.sheetReady === true, sourceDetailsReady: v.sourceDetailsReady === true, ...(v.knowledgeDiscoveryReady === true ? { knowledgeDiscoveryReady: true } : {}), ...(v.knowledgeTriageReady === true ? { knowledgeTriageReady: true } : {}), ...(v.knowledgeRepositoryReady === true ? { knowledgeRepositoryReady: true } : {}) }; }
+  if (operation === "claim") { valid(Number.isInteger(v.limit) && Number(v.limit) >= 1 && Number(v.limit) <= 50); return { ...out, limit: v.limit, textReady: v.textReady === true, summaryReady: v.summaryReady === true, researchReady: v.researchReady === true, videoReady: v.videoReady === true, youtubeReady: v.youtubeReady === true, assembleReady: v.assembleReady === true, previewReady: v.previewReady === true, sheetReady: v.sheetReady === true, sourceDetailsReady: v.sourceDetailsReady === true, ...(v.knowledgeAgentReady === true ? { knowledgeAgentReady: true } : {}), ...(v.knowledgeDiscoveryReady === true ? { knowledgeDiscoveryReady: true } : {}), ...(v.knowledgeTriageReady === true ? { knowledgeTriageReady: true } : {}), ...(v.knowledgeRepositoryReady === true ? { knowledgeRepositoryReady: true } : {}) }; }
   valid(typeof v.jobId === "string" && uuid.test(v.jobId) && typeof v.leaseToken === "string" && uuid.test(v.leaseToken));
   Object.assign(out, { jobId: v.jobId, leaseToken: v.leaseToken });
+  if (operation === "knowledge_agent_tool") {
+    const tool = v.tool as KnowledgeAgentTool;
+    valid(knowledgeAgentToolNames.includes(tool) && typeof v.capability === "string" && uuid.test(v.capability));
+    const input = knowledgeAgentTools[tool].input.safeParse(v.input);
+    valid(input.success);
+    return { ...out, capability: v.capability, tool, input: input.data };
+  }
+  if (operation === "complete" && v.result && typeof v.result === "object" && "knowledgeAgent" in v.result) {
+    const result = knowledgeAgentCompletion.safeParse(v.result);
+    valid(result.success);
+    return { ...out, result: result.data };
+  }
   if (operation === "storyboard_progress") {
     valid(Number.isInteger(v.beat) && Number(v.beat) >= 1 && Number(v.beat) <= 40
       && ["drawing", "ready", "failed"].includes(String(v.phase))
