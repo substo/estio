@@ -206,7 +206,7 @@ async function main() {
               if (!evidence.ok || evidence.diffDigest !== c.evidence.diffDigest) throw new Error("Reviewed files changed; review them again before merging");
             }
             if (action.kind === "deploy") execFileSync("git", ["merge-base", "--is-ancestor", c.merge.sha, action.revision], { cwd: checkout });
-            const result = await runThreadAction({ action, command: t3Command, checkout, canonical: process.env.BUILD_CANONICAL_CHECKOUT ?? "/tmp/estio-combined-release-20261105", target: "release/studio-go-live",
+            const result = await runThreadAction({ action, command: t3Command, checkout, canonical: process.env.BUILD_CANONICAL_CHECKOUT ?? `${process.env.HOME}/Projects/Estio-release`, target: "release/studio-go-live",
               worktree: c.t3.worktreePath, threadId: c.t3.threadId, branch: c.t3.branch, title: job.spec.title, base: job.spec.baseRevision, files: c.evidence.files, profile: job.profile, dispatched: async () => { await call({ action: "thread-action-dispatched", workerId, id: job.id, actionId: action.id }); } });
             await call({ action: "thread-action-complete", workerId, id: job.id, actionId: action.id, ok: true, stopped: true, ...result });
           } catch (error) {

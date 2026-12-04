@@ -19,7 +19,7 @@ from uuid import uuid4
 GIB = 1024**3
 RELEASE_BRANCH = "refs/heads/release/studio-go-live"
 DEFAULT_MAC_HEADROOM = 20_000_000_000 + 12 * GIB
-CANONICAL = Path("/tmp/estio-combined-release-20261105")
+CANONICAL = Path.home() / "Projects/Estio-release"
 NEXT_ENTRIES = set("""
 BUILD_ID app-build-manifest.json app-path-routes-manifest.json build-manifest.json cache
 diagnostics export-marker.json images-manifest.json next-minimal-server.js.nft.json

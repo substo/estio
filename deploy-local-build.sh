@@ -63,6 +63,13 @@ if ! python3 scripts/deploy-local-space.py --limit 8 --reclaim-cache; then
     echo "⚠️ Local build-output inventory unavailable. Check local space and worktree closeout before building."
 fi
 
+# Task worktrees belong under ~/.t3/worktrees/Estio; ~/Projects holds only the shared root and this canonical checkout.
+STRAY_WORKTREES=$(git worktree list --porcelain | sed -n 's/^worktree //p' | grep -E "^$HOME/Projects/[^/]+$" | grep -vE "^$HOME/Projects/Estio(-release)?$" || true)
+if [ -n "$STRAY_WORKTREES" ]; then
+    echo "⚠️ Task worktrees found in ~/Projects (they belong under ~/.t3/worktrees/Estio). Close them out with the worktree closeout procedure:"
+    echo "$STRAY_WORKTREES" | sed 's/^/   /'
+fi
+
 # A single committed canonical tip and server identity are mandatory before any mutation.
 if [ "$PRISMA_SCHEMA_SYNC_MODE" != "migrate-only" ]; then
     echo "Only migrate-only is supported by the agent-owned release workflow." >&2; exit 1

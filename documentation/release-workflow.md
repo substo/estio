@@ -41,7 +41,7 @@ For route or menu consolidation, inventory affected pages and controls from both
 
 ## Release procedure
 
-Tasks run in their own worktrees. Merge reviewed work into `release/studio-go-live` using Build's existing merge flow or a reviewed Git merge; preserve both parents' behavior and migrations. This is the only deployable branch, and its candidate must equal the freshly fetched remote tip. The canonical clean checkout is `/tmp/estio-combined-release-20261105`; the shared root is a working checkout on `work/shared-root-20261105`, retaining SIMRelay. Never deploy a task branch or copy a sibling tree over production.
+Tasks run in their own worktrees under `~/.t3/worktrees/Estio/<branch>`, never as sibling folders in `~/Projects`; the deploy warns when it finds one. Merge reviewed work into `release/studio-go-live` using Build's existing merge flow or a reviewed Git merge; preserve both parents' behavior and migrations. This is the only deployable branch, and its candidate must equal the freshly fetched remote tip. The canonical clean checkout is `~/Projects/Estio-release` (it also runs the Mac Studio companion); the shared root is a working checkout on `work/shared-root-20261105`, retaining SIMRelay. Never deploy a task branch or copy a sibling tree over production.
 
 Run focused checks and commit/push all release inputs, then run `PRISMA_SCHEMA_SYNC_MODE=migrate-only ./deploy-local-build.sh` from the canonical checkout. The owned script builds once. No detached/background deploy or manual Caddy/PM2 cutover. Production authorization must cover the concrete release; existing explicit authorization persists. Do not interpret a test/build request as deployment approval.
 
