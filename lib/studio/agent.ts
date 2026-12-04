@@ -339,9 +339,9 @@ async function recordOwnerKnowledge(access: StudioAccess, turn: TurnRow, tool: A
   }
 }
 
-async function learnFromConversation(access: StudioAccess, turn: TurnRow, ref: string): Promise<AgentObservation> {
+async function learnFromConversation(access: StudioAccess, turn: TurnRow, ref: string, topicId: string | null): Promise<AgentObservation> {
   try {
-    await requestConversationLearning(access, turn.record_id, turn.id, { ref });
+    await requestConversationLearning(access, turn.record_id, turn.id, { ref, topicId });
     return { items: [], untrusted: true, note: "Reading thread on the paired Mac. The conversation card will show the result and proposed updates." };
   } catch (error) {
     return { items: [], untrusted: true, error: learningError(error) };
@@ -426,7 +426,7 @@ async function advanceStep(locationId: string, turnId: string): Promise<AgentTur
     const repeat = turn.rounds.some(r => r.tool && JSON.stringify(r.tool) === JSON.stringify(step.tool));
     observation = repeat ? { items: [], error: "Already read in this message.", untrusted: true }
       : step.tool.name === "record_owner_knowledge" ? await recordOwnerKnowledge(access, turn, step.tool)
-      : step.tool.name === "learn_from_conversation" ? await learnFromConversation(access, turn, step.tool.ref!)
+      : step.tool.name === "learn_from_conversation" ? await learnFromConversation(access, turn, step.tool.ref!, step.tool.topicId ?? null)
       : turn.evidence_choice != null && (["search_source", "read_source", "list_findings", "search_library"].includes(step.tool.name) || (!isLayeredAgent(review.prompt_version) && step.tool.name === "search_knowledge"))
         ? { items: [], error: "The owner restricted source evidence for this message. Use the passages already supplied, if any.", untrusted: true }
       : await runAgentTool(access, turn.record_id, step.tool, stage => stageDraft(state, stage as CreationStage).text, review.prompt_version, review.snapshot.knowledgeSetup ? turn.record_id : undefined).catch(() => ({ items: [], error: "That read failed. Continue without it.", untrusted: true as const }));

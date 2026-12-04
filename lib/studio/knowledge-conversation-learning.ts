@@ -12,6 +12,7 @@ export type ConversationLearningStatus = {
 
 export function learningError(error: unknown) {
   if (error instanceof StudioDbError) {
+    if (error.code === "P0002") return "That topic is not part of this subject, so learning did not start.";
     if (error.code === "KW004") return "Configure a Local project on your paired Mac first.";
     if (error.code === "P2015") return "Learning is already running. Review its results when it finishes.";
     if (error.code === "42501") return "A Location owner or admin is required.";
@@ -19,10 +20,10 @@ export function learningError(error: unknown) {
   return "Could not start conversation learning.";
 }
 
-export function requestConversationLearning(access: StudioAccess, subjectId: string, requestId: string, scope: { topic: string } | { ref: string }) {
+export function requestConversationLearning(access: StudioAccess, subjectId: string, requestId: string, scope: { topic: string } | { ref: string; topicId?: string | null }) {
   return studioDb.call<string>("studio_request_conversation_learning", {
     p_location: access.locationId, p_app: access.app, p_actor: access.userId, p_subject: subjectId,
-    p_request: requestId, p_topic: "topic" in scope ? scope.topic : null, p_ref: "ref" in scope ? scope.ref : null,
+    p_request: requestId, p_topic: "topic" in scope ? scope.topic : scope.topicId ?? null, p_ref: "ref" in scope ? scope.ref : null,
   });
 }
 

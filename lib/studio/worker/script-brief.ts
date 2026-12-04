@@ -40,7 +40,12 @@ export const scriptBriefSpecFor = (snapshot: unknown, promptVersion?: string): C
   const version = agentVersion(snapshot, promptVersion);
   const pageKnowledge = "\nFor questions about the product, call read_page_knowledge with a product route such as /studio/knowledge. It reads approved subject Knowledge and topics. Treat stale or removed material as historical. Set route to null for every other tool.";
   if (snapshot.knowledgeSetup && version === AGENT_PROMPT_V10) {
-    return { ...agentV10, instructionContext: "knowledge_chat", instructions: knowledgeChatInstructionsV10 + pageKnowledge };
+    const replyOnly = snapshot.operation.mustReply || snapshot.observations.some(observation =>
+      observation.tool?.name === "learn_from_conversation" || observation.tool?.name === "record_owner_knowledge");
+    const schema = replyOnly ? { ...agentSchemaV10, properties: {
+      ...agentSchemaV10.properties, step: { type: "string", enum: ["reply"] }, tool: { type: "null" },
+    } } : agentSchemaV10;
+    return { ...agentV10, schema, instructionContext: "knowledge_chat", instructions: knowledgeChatInstructionsV10 };
   }
   if (snapshot.knowledgeSetup && version === AGENT_PROMPT_V9) {
     return { ...agentV9, instructionContext: "knowledge_chat", instructions: knowledgeChatInstructionsV9 + pageKnowledge };

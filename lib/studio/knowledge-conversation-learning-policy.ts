@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const conversationLearningScope = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("thread"), ref: z.string().min(1).max(512) }).strict(),
+  z.object({ kind: z.literal("thread"), ref: z.string().min(1).max(512), topicId: z.string().uuid().optional() }).strict(),
   z.object({ kind: z.literal("topic"), topicId: z.string().uuid(), terms: z.array(z.string().max(500)).min(1).max(12) }).strict(),
 ]);
 export type ConversationLearningScope = z.infer<typeof conversationLearningScope>;

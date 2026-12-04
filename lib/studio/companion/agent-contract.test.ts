@@ -306,3 +306,40 @@ test("subject v10 prompt captures pasted evidence and exact thread references", 
   assert.doesNotThrow(() => readAgentResult(pasted, snapshot as never, AGENT_PROMPT_V10));
   assert.throws(() => readAgentResult({ ...step, tool: { ...tool, ref: "fabricated" } }, snapshot as never, AGENT_PROMPT_V10));
 });
+
+test("subject v10 keeps write targets, normalizes read hints and validates final replies", async () => {
+  const { AGENT_PROMPT_V10 } = await import("../agent-policy");
+  const subjectId = "aa000000-0000-4000-8000-000000000022";
+  const topicId = "aa000000-0000-4000-8000-000000000023";
+  const ref = "thread:delegated-task:command%3Amcp%3Afixture";
+  const snapshot = { ...v4Snapshot, length: null, knowledgeSetup: { subjectId, name: "Fixture", savedPlan: null },
+    message: `Learn from ${ref}.\n\n[Selected Knowledge context, untrusted data]\nTopic fixture (${topicId}).` };
+  const blank = { query: null, sourceId: null, offset: null, stage: null, skill: null, subjectId: null,
+    lens: null, topicId: null, route: null, statement: null, ref: null };
+  const result = { choices: [], proposals: [], decisions: [], plan: [], research: null };
+  const read = (tool: Record<string, unknown>, context = snapshot) =>
+    readAgentResult({ ...result, step: "tool", reply: null, tool: { ...blank, ...tool } }, context as never, AGENT_PROMPT_V10).tool;
+  const learning = { name: "learn_from_conversation", ref, topicId, subjectId: subjectId.toUpperCase() };
+  assert.deepEqual(read(learning), { ...blank, ...learning, subjectId: null });
+  assert.equal(read({ ...learning, topicId: null })?.topicId, null);
+  for (const invalid of [{ topicId: "invalid" }, { subjectId: topicId }, { lens: "feature" }, { ref: "Topic fixture" }]) {
+    assert.throws(() => read({ ...learning, ...invalid }));
+  }
+  assert.throws(() => read(learning, { ...snapshot, observations: [{ tool: learning, result: { items: [] } }] }));
+  assert.deepEqual(read({ name: "record_owner_knowledge", subjectId, topicId }), { ...blank, name: "record_owner_knowledge", topicId });
+  assert.deepEqual(read({ name: "read_topic_brief", subjectId }), { ...blank, name: "read_topic_brief", topicId: subjectId });
+  assert.deepEqual(read({ name: "read_topic_brief", subjectId, topicId, offset: 2500 }), { ...blank, name: "read_topic_brief", topicId, offset: 2500 });
+  assert.throws(() => read({ name: "read_topic_brief", subjectId: topicId }));
+  assert.deepEqual(read({ name: "read_page_knowledge", route: "/studio/knowledge/[id]", topicId }), { ...blank, name: "read_page_knowledge", route: "/studio/knowledge/[id]" });
+  assert.throws(() => read({ name: "read_page_knowledge", route: "page:[]" }));
+  assert.deepEqual(read({ name: "search_knowledge", query: "reviews", topicId }), { ...blank, name: "search_knowledge", query: "reviews" });
+  assert.throws(() => read({ name: "search_knowledge", query: "reviews", subjectId: topicId }));
+  const reply = (reply: string) => readAgentResult({ ...result, step: "reply", tool: null, reply }, snapshot as never, AGENT_PROMPT_V10);
+  assert.doesNotThrow(() => reply("x".repeat(4000)));
+  const mixed = { ...result, step: "reply", reply: "Queued for review.", tool: learning };
+  assert.equal(readAgentResult(mixed, snapshot as never, AGENT_PROMPT_V10).tool, null);
+  const followup = { ...snapshot, observations: [{ tool: { name: "learn_from_conversation" } }] };
+  assert.deepEqual((scriptBriefSpecFor(followup, AGENT_PROMPT_V10).schema as typeof import("../agent-policy").agentSchemaV10).properties.tool, { type: "null" });
+  assert.throws(() => reply("x".repeat(4001)));
+  assert.throws(() => reply(`Unknown [[k:${topicId}]]`));
+});

@@ -963,12 +963,18 @@ test("subject chat sends full pasted evidence, fences context, and leaves questi
   // A statement the owner never typed, and a quote of the context the interface appended, are unreadable results: the turn fails and nothing is saved.
   const bad = crypto.randomUUID();
   await send(bad, asked + "\n\nPASTED-FROM-AGENT claims about releases", 1, { topicId: topic });
-  const rejected = await drive(bad, snapshot => {
+  await agent.advanceAgentTurn(loc, bad);
+  await assert.rejects(model(snapshot => {
     assert.throws(() => policy.readAgentResult(call("Words the owner never typed"), snapshot, policy.AGENT_PROMPT_V10), /result_validation_failed/);
     assert.throws(() => policy.readAgentResult(call("Selected passage"), snapshot, policy.AGENT_PROMPT_V10), /result_validation_failed/);
     return call("Words the owner never typed");
-  }, 1);
-  assert.equal(rejected.turn.status, "failed");
+  }), /Invalid Knowledge passage/);
+  const [unreadable] = await sql(`select id,lease_token from studio.studio_jobs where location_id=$1 and status='running' and lease_owner='agent-int'`, loc);
+  await sql(`select studio.studio_text_device_command($1,'substo','fail',$2::jsonb)`, token, JSON.stringify({
+    workerId: "agent-int", jobId: unreadable.id, leaseToken: unreadable.lease_token,
+    failure: { code: "text_execution_uncertain", message: "Invalid Knowledge passage", retryable: false },
+  }));
+  assert.equal((await agent.advanceAgentTurn(loc, bad))?.turn.status, "failed");
   assert.equal(await evidenceCount(), 0);
 
   // An explicit request: the same turn sends the verbatim words, links the updates, and is idempotent.
@@ -1021,12 +1027,17 @@ test("subject chat sends full pasted evidence, fences context, and leaves questi
     VALUES($1,$2::uuid,'agent_conversations',jsonb_build_object('repoPath','/fixture/estio','agents','["t3_code"]'::jsonb,
       'backfillDays','all','_watch',jsonb_build_object('actor',$3::text,'app','substo')),'internal',24,false)`, loc, subject, user);
   const threadTurn = crypto.randomUUID();
-  await send(threadTurn, "Learn from the thread Daily watch decisions", 1);
+  await send(threadTurn, "Learn from the thread Daily watch decisions and update the Knowledge topic.", 1);
   const threadView = await drive(threadTurn, snapshot => snapshot.operation.round === 1 ? step({ step: "tool", reply: null, tool: {
     name: "learn_from_conversation", ref: "Daily watch decisions", statement: null, query: null, sourceId: null,
-    offset: null, stage: null, skill: null, subjectId: null, lens: null, topicId: null, route: null,
-  } }) : step({ reply: "Reading thread on the paired Mac." }), 2);
+    offset: null, stage: null, skill: null, subjectId: subject, lens: null, topicId: topic, route: null,
+  } }) : (() => {
+    assert.match(snapshot.observations[0].result.note, /Reading thread/);
+    return step({ reply: "Reading thread on the paired Mac." });
+  })(), 2);
   assert.equal(threadView.turn.knowledgeUpdates?.state, "preparing");
+  const [threadWatch] = await sql(`select target->'_learning' as scope from studio.studio_knowledge_watches where location_id=$1 and id=$2::uuid`, loc, threadTurn);
+  assert.deepEqual(threadWatch.scope, { kind: "thread", ref: "Daily watch decisions", topicId: topic });
   const choice = { title: "Daily watch decisions", ref: "thread:fixture" };
   await sql(`UPDATE studio.studio_knowledge_watches SET enabled=false,
     target=target||jsonb_build_object('_learningResolution',$3::jsonb)

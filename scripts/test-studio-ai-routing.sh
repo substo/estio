@@ -45,7 +45,9 @@ done
   --file=prisma/migrations/20261218350000_studio_owner_knowledge/migration.sql \
   --file=studio/tests/knowledge-owner-statement-assertions.sql \
   --file=prisma/migrations/20261218360000_studio_conversation_learning/migration.sql \
-  --file=studio/tests/knowledge-conversation-learning-assertions.sql
+  --file=studio/tests/knowledge-conversation-learning-assertions.sql \
+  --file=prisma/migrations/20261218370000_studio_subject_chat_tool_scope/migration.sql \
+  --file=studio/tests/knowledge-subject-chat-v10-assertions.sql
 STUDIO_TEST_CURATION=1 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx --test lib/studio/db.db.test.ts
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx --experimental-test-module-mocks --test lib/studio/agent.db.test.ts lib/studio/knowledge-intake.db.test.ts lib/studio/knowledge-triage-background.test.ts
 npx tsx --test lib/studio/knowledge-reading-levels-policy.test.ts lib/studio/knowledge-text-diff.test.ts

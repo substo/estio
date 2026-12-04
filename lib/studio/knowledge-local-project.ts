@@ -21,6 +21,7 @@ export async function runLocalKnowledgePart(db: StudioDb, input: {
   const turns = input.turns.filter(turn => turn.role !== "tool");
   if (!turns.length) return true;
   const scope = conversationLearningScope.safeParse(watch.target._learning).data;
+  const topicId = scope?.topicId ?? null;
   const topic = scope?.kind === "topic" ? scope : undefined;
   const failure = (message: string) => new StudioJobError("knowledge_local_project_unavailable", message, false);
   const key = `knowledge-local-project:${token}:${fingerprint}`;
@@ -79,7 +80,7 @@ export async function runLocalKnowledgePart(db: StudioDb, input: {
       SELECT i.id,left(i.statement,650) AS statement,i.version::text
       FROM matches m JOIN studio.studio_knowledge_insights i ON i.id=m.id
       WHERE i.location_id=${location} AND i.subject_id=${subject}::uuid AND i.status='approved'
-        AND (${topic?.topicId ?? null}::uuid IS NULL OR i.topic_id=${topic?.topicId ?? null}::uuid)
+        AND (${topicId}::uuid IS NULL OR i.topic_id=${topicId}::uuid)
       ORDER BY m.rank,i.id LIMIT 36`);
     comparison = await queue(extraction.id, current);
   }

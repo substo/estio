@@ -1,3 +1,4 @@
+import { conversationLearningScope } from "./knowledge-conversation-learning-policy";
 import { codeConversationEvidence } from "./knowledge-code-conversations";
 import { runLocalKnowledgePart } from "./knowledge-local-project";
 import { codeResult, readCodeTarget } from "./knowledge-code-policy";
@@ -210,6 +211,7 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
             partialError = "T3 Code could not be read on your paired Mac.";
           }
           const target = readConversationTarget(watch.target);
+          const learning = conversationLearningScope.safeParse(watch.target._learning).data;
           const earlier = conversationPositions.parse(state.frontier?.[0] ?? {});
           const groups = new Map<string, ConversationTurn[]>();
           for (const turn of result.turns) {
@@ -241,6 +243,7 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
             const record = await save({ key, title, text, url: "" }, fingerprint, {
               platform: "other", format: "post", description: text,
               importEvidence: { method: "knowledge_watch", sourceType: "agent_conversations", agent, conversation,
+                ...(learning?.topicId ? { subjectId: watch.subject_id, topicId: learning.topicId } : {}),
                 conversationTurns: passages.map(({ span }) => span) },
             });
             if (!await runLocalKnowledgePart(db, { fence, watch, actorId: state.actor, collectionId: device.id,
