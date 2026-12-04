@@ -50,6 +50,16 @@ BEGIN
  PERFORM studio.studio_request_conversation_learning(loc,'substo',actor,subject,scoped,topic,NULL);
  ASSERT (SELECT target#>'{_watch,frontier,0}'=baseline->'positions' FROM studio.studio_knowledge_watches WHERE location_id=loc AND id=scoped);
 
+ -- A pinned thread uses the ref-only Mac contract; the server keeps its explicit topic target.
+ UPDATE studio.studio_knowledge_watches SET target=jsonb_set(target,'{_learning}',
+   jsonb_build_object('kind','thread','ref','Fixture title','topicId',topic)) WHERE location_id=loc AND id=scoped;
+ SELECT (target#>>'{_watch,token}')::uuid INTO token FROM studio.studio_knowledge_watches WHERE location_id=loc AND id=scoped;
+ UPDATE studio.studio_jobs SET status='running',lease_token=lease,lease_owner='fixture-host',lease_expires_at=clock_timestamp()+interval '10 minutes'
+ WHERE location_id=loc AND idempotency_key='knowledge-watch:'||token;
+ payload:=studio.studio_knowledge_watch_companion_job(loc,scoped,token,lease,NULL,NULL)->'payload';
+ ASSERT payload->'conversationLearning'='{"kind":"thread","ref":"Fixture title"}'::jsonb;
+ ASSERT (SELECT target#>>'{_learning,topicId}'=topic::text FROM studio.studio_knowledge_watches WHERE location_id=loc AND id=scoped);
+
  ASSERT NOT has_function_privilege('authenticated','studio.studio_request_conversation_learning(text,text,text,uuid,uuid,uuid,text)','execute');
  BEGIN
    PERFORM studio.studio_request_conversation_learning(loc,'substo',actor,subject,gen_random_uuid(),NULL,'private fixture');

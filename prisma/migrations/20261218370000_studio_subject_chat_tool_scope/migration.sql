@@ -182,8 +182,8 @@ BEGIN
  patched:=replace(def,$sql$'conversationLearning',CASE WHEN w.target#>>'{_learningResolution,status}'='matched'
        THEN jsonb_set(w.target->'_learning','{ref}',w.target#>'{_learningResolution,choices,0,ref}') ELSE w.target->'_learning' END$sql$,
  $sql$'conversationLearning',CASE WHEN w.target#>>'{_learningResolution,status}'='matched'
-       THEN jsonb_set(w.target->'_learning'-'topicId','{ref}',w.target#>'{_learningResolution,choices,0,ref}')
-       WHEN w.target#>>'{_learning,kind}'='thread' THEN w.target->'_learning'-'topicId'
+       THEN jsonb_set((w.target->'_learning')-'topicId','{ref}',w.target#>'{_learningResolution,choices,0,ref}')
+       WHEN w.target#>>'{_learning,kind}'='thread' THEN (w.target->'_learning')-'topicId'
        ELSE w.target->'_learning' END$sql$);
  IF patched=def THEN RAISE EXCEPTION 'Missing conversation collection envelope'; END IF;
  EXECUTE patched;
