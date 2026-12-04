@@ -80,7 +80,7 @@ export type UpdateOutcome = { updateId: string; result: ScreenActionResult<Knowl
  */
 async function startCascade(locationId: string, updateId: string, result: KnowledgeUpdateResult): Promise<CascadeStart> {
   const [row] = await studioDb.rows<{ action: string }>(Prisma.sql`
-    SELECT action FROM studio.studio_knowledge_updates WHERE location_id=${locationId} AND id=${updateId}`);
+    SELECT action FROM studio.studio_knowledge_updates WHERE location_id=${locationId} AND id=${updateId}::uuid`);
   if (!row || row.action === "corroborate") return "none";
   try {
     if (row.action === "retire") {

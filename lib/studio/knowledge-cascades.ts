@@ -21,9 +21,9 @@ export async function listSubjectCascades(locationId: string, subjectId: string)
     LEFT JOIN studio.studio_knowledge_topics s ON s.location_id=c.location_id AND s.id=c.subject_id
     LEFT JOIN studio.studio_knowledge_reading_levels l ON l.location_id=c.location_id AND l.target_kind=c.target_kind AND l.target_id=c.target_id
     LEFT JOIN studio.studio_knowledge_insights i ON i.location_id=c.location_id AND i.id=c.insight_id
-    WHERE c.location_id=${locationId} AND c.subject_id=${subjectId} AND c.chain_id IN (
+    WHERE c.location_id=${locationId} AND c.subject_id=${subjectId}::uuid AND c.chain_id IN (
       SELECT chain_id FROM studio.studio_knowledge_cascades
-      WHERE location_id=${locationId} AND subject_id=${subjectId}
+      WHERE location_id=${locationId} AND subject_id=${subjectId}::uuid
       GROUP BY chain_id HAVING bool_or(status IN ('waiting','queued','review','failed')) OR max(updated_at)>clock_timestamp()-interval '15 minutes')
     ORDER BY c.created_at,c.chain_id,c.step`);
   const chains = new Map<string, CascadeChain>();
