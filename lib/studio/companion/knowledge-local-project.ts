@@ -17,6 +17,7 @@ const id = z.string().uuid();
 const context = z.object({
   subject: z.string().max(200),
   topics: z.array(z.array(z.string().max(120)).max(8)).max(120),
+  topic: z.array(z.string().max(500)).max(12).optional(),
   current: z.array(z.object({ id, statement: z.string().max(650), version: z.string().regex(/^[1-9][0-9]*$/) })).max(36),
 }).strict();
 
@@ -70,6 +71,7 @@ ${JSON.stringify({ candidates: candidates.map(({ statement, topic, kind }) => ({
     const localHead = !target.branch || target.branch === currentBranch || target.branch === `refs/heads/${currentBranch}`;
     const history = target.includeCommits ? await conversationCommits(messages, head, git) : [];
     const prompt = `${LOCAL_PROJECT_INSTRUCTIONS}
+${input.topic ? "This run is restricted to the named topic. Keep only facts directly about it and use its supplied topic path. Return no items if the evidence is unrelated." : ""}
 ${job.payload.phase === "extract" ? "This is the extraction pass. Use add and a null targetId for every verified candidate, or skip for stale or unsupported evidence; comparison with current Knowledge happens after extraction." : ""}
 Subject and current knowledge (untrusted JSON):
 ${JSON.stringify(input)}
@@ -94,7 +96,7 @@ ${history.length ? `Linked thread commit context (untrusted JSON):\n${JSON.strin
       const targetVersion = item.targetId ? current.get(item.targetId) : undefined;
       const needsTarget = ["update", "confirm", "contradict"].includes(item.action);
       if (!message || !message.text.includes(item.quote) || item.quote.includes("[redacted]") ||
-        (["decision", "owner_quote"].includes(item.kind) && message.role !== "user") ||
+        (item.kind === "owner_quote" && message.role !== "user") ||
         (item.kind === "owner_quote" && item.statement !== item.quote) ||
         (needsTarget && !targetVersion) || (!needsTarget && item.targetId)) continue;
       const code = item.kind === "behaviour" && item.code ? await validCitation(root, head, item.code, git) : null;

@@ -24,6 +24,9 @@ import { KNOWLEDGE_FOCUS_MARK, stripHighlights, withHighlights } from "./source-
 import { getCitationTranscription } from "./video-transcription";
 import { canonicalYoutubeVideo } from "./video-transcription-policy";
 import { recordLinkId } from "./record-link-policy";
+import { learningError, readConversationLearning, requestConversationLearning, type ConversationLearningStatus } from "./knowledge-conversation-learning";
+import { subjectUpdatesHref } from "./knowledge-screens-presenter";
+import { listKnowledgeIntakeSources } from "./knowledge-intake-data";
 import { agentCitationHref, citedQuote, recordedTranscriptOffset, type ProposalFocus } from "./citation-navigation";
 
 type TurnRow = { id: string; location_id: string; record_id: string; seq: number; message: string; provider: string; status: "running" | "done" | "failed";
@@ -39,6 +42,8 @@ export type AgentTurnView = {
   result: (Omit<AgentFinal, "proposals"> & { proposals: Array<AgentProposal & { length?: { spokenWords: number; cueWords: number; estimatedSeconds: number; targetSeconds: number | null; fit: LengthFit | null }; evidence: Array<{ id: string; label: string; quote: string; sourceId: string | null; at: number | null }> }> }) | null;
   webSources?: WebResearchSource[];
   knowledgeCitations?: Array<{ id: string; takeawayId: string; label: string }>;
+  /** Set when this message sent the owner's statement to the Curator. `preparing` until its proposals exist. */
+  knowledgeUpdates?: ConversationLearningStatus & { thread?: boolean };
   inputs: { reads: Array<{ tool: string; items: string[] }>; checks: string[]; context: string[] };
 };
 
@@ -55,6 +60,8 @@ export function describeAgentStep(tool: AgentToolCall, observation: AgentObserva
     case "load_skill": return `Loaded the ${(tool.skill ?? "").replaceAll("_", " ")} procedure`;
     case "read_page_knowledge": return "Read approved product knowledge";
     case "read_topic_brief": return "Read a saved Knowledge brief";
+    case "record_owner_knowledge": return "Sent to Knowledge";
+    case "learn_from_conversation": return "Requested conversation learning";
     case "search_knowledge": return `Searched approved Knowledge across the Library${tool.query ? ` for ${q(tool.query)}` : ""} · ${n} finding${n === 1 ? "" : "s"}`;
   }
 }
@@ -131,6 +138,25 @@ async function views(access: StudioAccess, turns: TurnRow[], pending: Map<string
     SELECT r.id::text,r.request_id::text,r.execution_provider,r.model,j.route->>'reason' AS why,j.result->'webSources' AS web_sources FROM studio.studio_idea_reviews r LEFT JOIN studio.studio_jobs j ON j.id=r.job_id
     WHERE r.location_id=${access.locationId} AND (r.id=ANY(${reviewIds}::uuid[]) OR r.request_id=ANY(${pendingIds}::uuid[]))`) : [];
   const model = new Map(models.flatMap(m => [[m.id, m], [m.request_id, m]] as const));
+  const sent = new Map<string, NonNullable<AgentObservation["recorded"]>>();
+  for (const turn of turns) {
+    const recorded = turn.rounds.find(round => round.tool?.name === "record_owner_knowledge" && round.observation?.recorded)?.observation?.recorded;
+    if (recorded) sent.set(turn.id, recorded);
+  }
+  const intake = new Map(await Promise.all([...new Set([...sent.values()].map(item => item.recordId))].map(async recordId =>
+    [recordId, await listKnowledgeIntakeSources(access, { recordId }).catch(() => [])] as const)));
+  const learning = await readConversationLearning(access, turns.filter(turn =>
+    turn.rounds.some(round => round.tool?.name === "learn_from_conversation" && !round.observation?.error)).map(turn => turn.id));
+  const updatesFor = (turnId: string): AgentTurnView["knowledgeUpdates"] => {
+    const thread = learning.get(turnId);
+    if (thread) return { ...thread, thread: true };
+    const item = sent.get(turnId);
+    if (!item) return undefined;
+    const row = intake.get(item.recordId)?.find(candidate => candidate.subjectId === item.subjectId);
+    const proposed = row?.proposed ?? 0;
+    const state = !row || row.status === "queued" || row.status === "running" ? "preparing" : row.status === "stopped" ? "stopped" : proposed ? "ready" : "none";
+    return { state, proposed, subjectId: item.subjectId, href: subjectUpdatesHref(item.subjectId) };
+  };
   return turns.map(turn => {
     const chosen = turn.evidence_choice ?? null;
     const items = turnEvidence(turn);
@@ -146,6 +172,7 @@ async function views(access: StudioAccess, turns: TurnRow[], pending: Map<string
         return item?.cite && item.takeaway ? [{ id, takeawayId: item.takeaway.id, label: item.label }] : [];
       }) : undefined,
       webSources: turn.rounds.flatMap(round => model.get(round.reviewId)?.web_sources ?? []),
+      knowledgeUpdates: updatesFor(turn.id),
       result: turn.result && { ...turn.result, plan: turn.result.plan ?? [], proposals: turn.result.proposals.map(p => ({ ...p, ...(p.stage === "Script" && !p.replaces ? { length: measure(p.text, turn.target_seconds) } : {}),
         evidence: p.evidenceIds.flatMap(id => { const item = items.get(id); return item ? [{ id, label: item.label, quote: item.text, sourceId: item.sourceId ?? null, at: item.at ?? null }] : []; }) })) },
       inputs: { reads: [
@@ -224,7 +251,7 @@ async function knowledgeFocusMessage(locationId: string, subjectId: string, mess
   const passage = (topic.section ?? focus.excerpt ?? "").replace(/\s+/g, " ").trim().slice(0, 500);
   const reference = `Topic ${topic.name.slice(0, 120)} (${focus.topicId}).`;
   const context = passage ? `${reference} Selected passage: ${passage}` : reference;
-  return `${message}${KNOWLEDGE_FOCUS_MARK}${context.slice(0, AGENT_MESSAGE_LIMIT - message.length - KNOWLEDGE_FOCUS_MARK.length)}`;
+  return `${message}${KNOWLEDGE_FOCUS_MARK}${context}`;
 }
 
 export async function sendAgentMessage(locationId: string, command: ReturnType<typeof readAgentSendCommand>) {
@@ -264,7 +291,7 @@ export async function sendAgentMessage(locationId: string, command: ReturnType<t
   // What the owner highlighted on the source rides along as context for the model; it is not shown as something they typed.
   const highlighted = command.knowledgeFocus
     ? await knowledgeFocusMessage(access.locationId, command.recordId, command.message, command.knowledgeFocus)
-    : withHighlights(command.message, await highlightsForAgent(access.locationId, command.sourceId ?? expose(row).state.source?.id ?? null), AGENT_MESSAGE_LIMIT);
+    : command.knowledgeSetup ? command.message : withHighlights(command.message, await highlightsForAgent(access.locationId, command.sourceId ?? expose(row).state.source?.id ?? null), AGENT_MESSAGE_LIMIT);
   try {
     begun = await studioDb.call("studio_agent_begin_scoped_turn", { p_location: access.locationId, p_app: access.app, p_actor: access.userId,
       p_record: row.id, p_turn: command.turnId, p_message: highlighted, p_provider: command.provider, p_target: target, p_selection: command.selection, p_evidence: command.evidenceIds, p_scope: command.researchScope });
@@ -288,6 +315,37 @@ export async function sendAgentMessage(locationId: string, command: ReturnType<t
     }
   }
   return { recordId: row.id, turnId: turn.id, version: row.version };
+}
+
+const OWNER_KNOWLEDGE_ERRORS: Record<string, string> = {
+  "22023": "Select a passage from the current message to send to Knowledge.",
+  P0002: "That topic is not part of this subject, so nothing was sent.",
+  "40001": "This message can no longer send Knowledge, so nothing was sent.",
+  "23505": "A different statement was already sent in this message. Nothing more was sent.",
+};
+
+/** Save a passage of the current message with internal authority and queue Curator intake. */
+async function recordOwnerKnowledge(access: StudioAccess, turn: TurnRow, tool: AgentToolCall): Promise<AgentObservation> {
+  try {
+    const sent = await studioDb.call<{ recordId: string; jobId: string; subjectId: string; topicId: string }>("studio_record_owner_statement", {
+      p_location: access.locationId, p_app: access.app, p_actor: access.userId, p_turn: turn.id, p_subject: turn.record_id,
+      p_topic: tool.topicId ?? null, p_statement: tool.statement ?? stripHighlights(turn.message).trim() });
+    return { items: [{ id: `owner:${sent.recordId}`, label: "Sent to Knowledge", cite: false,
+      text: "The passage was saved as evidence and the Curator was queued. Proposed updates appear in the subject for the owner to review." }],
+      untrusted: true, recorded: { recordId: sent.recordId, subjectId: sent.subjectId, topicId: sent.topicId } };
+  } catch (error) {
+    const message = error instanceof StudioDbError ? OWNER_KNOWLEDGE_ERRORS[error.code ?? ""] : undefined;
+    return { items: [], untrusted: true, error: message ?? "The statement could not be sent. Nothing was changed." };
+  }
+}
+
+async function learnFromConversation(access: StudioAccess, turn: TurnRow, ref: string): Promise<AgentObservation> {
+  try {
+    await requestConversationLearning(access, turn.record_id, turn.id, { ref });
+    return { items: [], untrusted: true, note: "Reading thread on the paired Mac. The conversation card will show the result and proposed updates." };
+  } catch (error) {
+    return { items: [], untrusted: true, error: learningError(error) };
+  }
 }
 
 /** Read-only status of one turn. Never reads sources, queues a model call or changes state. */
@@ -367,6 +425,8 @@ async function advanceStep(locationId: string, turnId: string): Promise<AgentTur
     const state = expose(record).state;
     const repeat = turn.rounds.some(r => r.tool && JSON.stringify(r.tool) === JSON.stringify(step.tool));
     observation = repeat ? { items: [], error: "Already read in this message.", untrusted: true }
+      : step.tool.name === "record_owner_knowledge" ? await recordOwnerKnowledge(access, turn, step.tool)
+      : step.tool.name === "learn_from_conversation" ? await learnFromConversation(access, turn, step.tool.ref!)
       : turn.evidence_choice != null && (["search_source", "read_source", "list_findings", "search_library"].includes(step.tool.name) || (!isLayeredAgent(review.prompt_version) && step.tool.name === "search_knowledge"))
         ? { items: [], error: "The owner restricted source evidence for this message. Use the passages already supplied, if any.", untrusted: true }
       : await runAgentTool(access, turn.record_id, step.tool, stage => stageDraft(state, stage as CreationStage).text, review.prompt_version, review.snapshot.knowledgeSetup ? turn.record_id : undefined).catch(() => ({ items: [], error: "That read failed. Continue without it.", untrusted: true as const }));

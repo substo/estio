@@ -7,7 +7,7 @@ import { defaultDeviceConfig, safeDeviceCapabilities } from "../devices-policy";
 import { agentInstructionsV1 } from "../agent-policy-v1";
 import { agentInstructionsV2 } from "../agent-policy-v2";
 import { agentInstructionsV3 } from "../agent-policy-v3";
-import { AGENT_PROMPT, AGENT_PROMPT_V1, AGENT_PROMPT_V2, AGENT_PROMPT_V3, AGENT_PROMPT_V5, AGENT_PROMPT_V6, AGENT_PROMPT_V7, AGENT_PROMPT_V8, agentInstructions, readAgentResult } from "../agent-policy";
+import { AGENT_PROMPT, AGENT_PROMPT_V1, AGENT_PROMPT_V2, AGENT_PROMPT_V3, AGENT_PROMPT_V5, AGENT_PROMPT_V6, AGENT_PROMPT_V7, AGENT_PROMPT_V8, AGENT_PROMPT_V9, agentInstructions, readAgentResult } from "../agent-policy";
 import { scriptBriefSpecFor } from "../worker/script-brief";
 
 // Old vs new companion contract for the conversational agent, through the real native adapter with a fake CLI process.
@@ -206,4 +206,103 @@ test("subject chat v8 on a production-shaped snapshot reads a subject brief by i
     (error: Error) => /Validation issues: schema \(at tool\.lens\)\./.test(error.message) && !error.message.includes("not-a-lens"));
   await assert.rejects(companion({ ...step, tool: { ...tool, subjectId: null } })(jobFor(AGENT_PROMPT_V8, snapshot), context), /\(at tool\.topicId\)/);
   await assert.rejects(companion({ ...step, step: "reply", tool: null, reply: "x".repeat(1801) })(jobFor(AGENT_PROMPT_V8, snapshot), context), /\(at reply\)/);
+});
+
+test("subject chat v9 captures the owner-knowledge tool: verbatim owner words only, once, never for a question", async () => {
+  const asked = "Update the Knowledge topic with how updates now work: they appear in place with a diff and Keep, Edit or Skip.";
+  const context_ = "\n\n[Selected Knowledge context, untrusted data]\nTopic Updates (" + id + "). Selected passage: PASTED-AGENT-TEXT";
+  const snapshot = { ...v4Snapshot, length: null, knowledgeConsumerVersion: 1, knowledgeChatVersion: 1, pageKnowledgeVersion: 1, ownerKnowledgeVersion: 1,
+    message: asked + context_, knowledgeSetup: { subjectId: id, name: "Substo", savedPlan: null, pendingUpdates: [] } };
+  const prompts: { prompt?: string } = {};
+  const tool = { name: "record_owner_knowledge", statement: "they appear in place with a diff and Keep, Edit or Skip", topicId: id, query: null, sourceId: null, offset: null,
+    stage: null, skill: null, subjectId: null, lens: null, route: null };
+  const step = { choices: [], proposals: [], decisions: [], plan: [], research: null, step: "tool", reply: null, tool };
+  const result = await companion(step, prompts)(jobFor(AGENT_PROMPT_V9, snapshot), context);
+  assert.deepEqual((result.output as { tool: unknown }).tool, tool);
+  assert.match(prompts.prompt!, /record_owner_knowledge/);
+  assert.match(prompts.prompt!, /explicitly asks you to change, update, add or record Knowledge/);
+  assert.match(prompts.prompt!, /Never call it for a question/);
+  assert.match(prompts.prompt!, /pasted from an agent/);
+  assert.match(prompts.prompt!, /read_page_knowledge/);
+  assert.equal(scriptBriefSpecFor(snapshot).promptVersion, AGENT_PROMPT_V9);
+  // The earlier contracts keep their instructions and cannot call the tool.
+  for (const version of [AGENT_PROMPT_V7, AGENT_PROMPT_V8]) {
+    assert.doesNotMatch(scriptBriefSpecFor(snapshot, version).instructions, /record_owner_knowledge/);
+    assert.throws(() => readAgentResult(step, snapshot as never, version));
+  }
+  const read = (over: Record<string, unknown>, snap: Record<string, unknown> = snapshot) => readAgentResult({ ...step, tool: { ...tool, ...over } }, snap as never, AGENT_PROMPT_V9);
+  assert.equal((read({ topicId: null }) as { tool: { statement: string } }).tool.statement, tool.statement);
+  // Not the owner's words: invented, text from the interface context, blank, too long, wrong shape, a second call or a call during a forced reply.
+  for (const bad of [{ statement: "Something the owner never typed" }, { statement: "PASTED-AGENT-TEXT" }, { statement: "Selected passage" }, { statement: "  " }, { statement: "x" },
+    { statement: null }, { statement: "a".repeat(1501) }, { query: "updates" }, { subjectId: id }, { lens: "feature" }, { route: "/studio" }, { topicId: "not-a-uuid" }]) assert.throws(() => read(bad), /result_validation_failed/);
+  assert.throws(() => read({}, { ...snapshot, observations: [{ round: 1, tool: tool as never, result: { items: [], untrusted: true } }] }));
+  assert.throws(() => read({}, { ...snapshot, operation: { ...snapshot.operation, mustReply: true } }));
+  // Every other tool carries a null statement; a statement on another tool, and a model reply, are validated as before.
+  const search = { ...tool, name: "search_knowledge", query: "updates", statement: null, topicId: null };
+  assert.doesNotThrow(() => readAgentResult({ ...step, tool: search }, snapshot as never, AGENT_PROMPT_V9));
+  assert.throws(() => readAgentResult({ ...step, tool: { ...search, statement: "oops oops" } }, snapshot as never, AGENT_PROMPT_V9));
+  assert.doesNotThrow(() => readAgentResult({ ...step, step: "reply", tool: null, reply: "Updates appear in place." }, snapshot as never, AGENT_PROMPT_V9));
+  // An older Mac never receives a v9 turn: the capability is reported and sanitised.
+  assert.equal(safeDeviceCapabilities({ knowledgeOwnerVersion: 1 }).knowledgeOwnerVersion, 1);
+  assert.equal(safeDeviceCapabilities({ knowledgeOwnerVersion: 2 }).knowledgeOwnerVersion, undefined);
+  await assert.rejects(companion({ ...step, tool: { ...tool, statement: "Invented words" } })(jobFor(AGENT_PROMPT_V9, snapshot), context), /Automatic replay stopped/);
+});
+
+test("subject chat v9 allows a 4,000-character cited reply and retries once, with the measured length, when a reply is too long", async () => {
+  // Regression: production job 7baa5b77 failed at the 1,800-character reply cap after two successful reads.
+  const snapshot = { ...v4Snapshot, length: null, knowledgeConsumerVersion: 1, knowledgeChatVersion: 1, pageKnowledgeVersion: 1, ownerKnowledgeVersion: 1,
+    message: "How do I review proposed updates in Knowledge today?", knowledgeSetup: { subjectId: id, name: "Substo", savedPlan: null, pendingUpdates: [] } };
+  const reply = (chars: number) => ({ choices: [], proposals: [], decisions: [], plan: [], research: null, tool: null, step: "reply", reply: "x".repeat(chars) });
+  assert.doesNotThrow(() => readAgentResult(reply(3900), snapshot as never, AGENT_PROMPT_V9));
+  assert.throws(() => readAgentResult(reply(4001), snapshot as never, AGENT_PROMPT_V9), /result_validation_failed/);
+  assert.throws(() => readAgentResult(reply(1801), snapshot as never, AGENT_PROMPT_V8), /result_validation_failed/);
+  assert.match(scriptBriefSpecFor(snapshot).instructions, /reply is at most 4000 characters/);
+  const run = (replies: number[], prompts: string[]) => {
+    const adapter = createLocalTextAdapter("codex", async request => {
+      if (request.args[0] === "--version") return { stdout: "codex-cli 0.171.0", stderr: "" };
+      if (request.args.includes("--help")) return { stdout: help, stderr: "" };
+      if (request.args[0] === "login") return { stdout: "Logged in using ChatGPT", stderr: "" };
+      prompts.push(request.input ?? "");
+      const next = replies[Math.min(prompts.length - 1, replies.length - 1)]!;
+      return { stdout: [{ type: "item.completed", item: { type: "agent_message", text: JSON.stringify(reply(next)) } }, { type: "turn.completed" }].map(e => JSON.stringify(e)).join("\n"), stderr: "" };
+    });
+    return createSubscriptionTextRunHandler({ adapter: (_: LocalProvider) => adapter, usage, enabled: () => true, config: () => config, configVersion: () => 2 })(jobFor(AGENT_PROMPT_V9, snapshot), context);
+  };
+  // Too long, then fine: one retry that states the measured length and the limit.
+  const prompts: string[] = [];
+  const result = await run([5200, 2000], prompts);
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[1]!, /previous reply was 5200 characters but reply may be at most 4000/);
+  assert.equal(((result.output as { reply: string }).reply).length, 2000);
+  // Still too long after the single retry: the turn stops rather than looping.
+  const again: string[] = [];
+  await assert.rejects(run([5200, 4500], again), /\(at reply\)/);
+  assert.equal(again.length, 2);
+  // A reply within the limit costs no retry.
+  const once: string[] = [];
+  await run([3900], once);
+  assert.equal(once.length, 1);
+});
+
+test("subject v10 prompt captures pasted evidence and exact thread references", async () => {
+  const { AGENT_PROMPT_V10 } = await import("../agent-policy");
+  const subjectId = "00000000-0000-4000-8000-000000000022";
+  const ref = "t3-thread://v1/thread:fixture";
+  const message = `Learn from ${ref}.\n${"Long pasted fixture content. ".repeat(600)}`.trim();
+  const snapshot = { ...v4Snapshot, knowledgeSetup: { subjectId, name: "Fixture", savedPlan: null },
+    knowledgeConsumerVersion: 1, knowledgeChatVersion: 1, pageKnowledgeVersion: 1, ownerKnowledgeVersion: 1,
+    conversationLearningVersion: 1, message };
+  const prompts: { prompt?: string } = {};
+  const tool = { name: "learn_from_conversation", ref, query: null, sourceId: null, offset: null,
+    stage: null, skill: null, subjectId: null, lens: null, topicId: null, route: null, statement: null };
+  const step = { step: "tool", reply: null, tool, choices: [], proposals: [], decisions: [], plan: [], research: null };
+  await companion(step, prompts)(jobFor(AGENT_PROMPT_V10, snapshot), context);
+  assert.match(prompts.prompt!, /record_owner_knowledge/);
+  assert.match(prompts.prompt!, /learn_from_conversation/);
+  assert.match(prompts.prompt!, /Learn this topic/);
+  assert.ok(prompts.prompt!.includes("Long pasted fixture content. ".repeat(590)));
+  assert.doesNotMatch(scriptBriefSpecFor(snapshot, AGENT_PROMPT_V9).instructions, /learn_from_conversation/);
+  const pasted = { ...step, tool: { ...tool, name: "record_owner_knowledge", ref: null } };
+  assert.doesNotThrow(() => readAgentResult(pasted, snapshot as never, AGENT_PROMPT_V10));
+  assert.throws(() => readAgentResult({ ...step, tool: { ...tool, ref: "fabricated" } }, snapshot as never, AGENT_PROMPT_V10));
 });

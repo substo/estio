@@ -202,6 +202,13 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
         if (!device) pending = true;
         else {
           const result = conversationResult.parse(device.result);
+          if ((result.resolution || result.heads?.length) &&
+            !await call<boolean>("studio_checkpoint_conversation_learning", { p_collection: device.id })) {
+            throw unavailable("The conversation source changed while it was being read.");
+          }
+          if (watch.target._learning && result.t3 === "unavailable" && result.resolution?.status !== "matched") {
+            partialError = "T3 Code could not be read on your paired Mac.";
+          }
           const target = readConversationTarget(watch.target);
           const earlier = conversationPositions.parse(state.frontier?.[0] ?? {});
           const groups = new Map<string, ConversationTurn[]>();
@@ -261,7 +268,7 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
             frontier = [Object.fromEntries(Object.entries(updated).slice(-2000)), ...(progress ? [progress] : [])];
             cursor = result.more ? "more" : "";
           }
-          if (target.agents.includes("t3_code") && result.t3 === "unavailable") {
+          if (target.agents.includes("t3_code") && result.t3 === "unavailable" && !watch.target._learning) {
             partialError = "T3 Code’s conversation database could not be read on the authorizing Mac (its schema may have changed). Claude Code and Codex were still collected.";
           }
         }

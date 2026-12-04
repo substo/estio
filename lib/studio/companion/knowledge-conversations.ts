@@ -14,8 +14,9 @@ import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
 import { conversationFilePath } from "./knowledge-conversation-redaction";
 import { ExchangeBuilder, MAX_BATCH_BYTES, MAX_BATCH_TURNS, MAX_RECORD_TURNS, RECORD_BUDGET_BYTES, TURN_OVERHEAD_BYTES, type Exchange, type RawTurn } from "./knowledge-conversation-exchanges";
 import { redactConversation } from "./knowledge-conversation-redaction";
-import { ExchangeShaper } from "./knowledge-conversation-shaping";
+import { ExchangeShaper, isTaskOrder } from "./knowledge-conversation-shaping";
 import { threadBranchFiles } from "./knowledge-conversation-branches";
+import { conversationLearningScope, exchangeHead, relevantExchange, type ConversationLearningScope } from "../knowledge-conversation-learning-policy";
 import { createCodeGit } from "./knowledge-code";
 
 const run = promisify(execFile);
@@ -182,9 +183,12 @@ export const T3_LABELS = {
 interface T3Thread { id: string; root: string | null; worktree: string | null; branch: string | null; parent: string | null; title: string | null; started: number }
 const text = (value: unknown) => typeof value === "string" && value ? value : null;
 
-async function t3Threads(path: string, since: string, signal?: AbortSignal): Promise<T3Thread[]> {
+async function t3Threads(path: string, since: string, signal?: AbortSignal, resolveTitle = false): Promise<T3Thread[]> {
+  const hasTitle = resolveTitle && (await t3Query(path, "PRAGMA table_info(orchestration_v2_projection_threads)", signal))
+    .some(column => column.name === "title");
+  const title = hasTitle ? "coalesce(t.title,json_extract(t.payload_json,'$.title'))" : "json_extract(t.payload_json,'$.title')";
   const rows = await t3Query(path, `SELECT t.thread_id AS id,p.workspace_root AS root,json_extract(t.payload_json,'$.worktreePath') AS worktree,json_extract(t.payload_json,'$.branch') AS branch,
-      json_extract(t.payload_json,'$.lineage.parentThreadId') AS parent,json_extract(t.payload_json,'$.title') AS title,
+      coalesce(json_extract(t.payload_json,'$.lineage.parentThreadId'),json_extract(t.payload_json,'$.parentThreadId')) AS parent,${title} AS title,
       coalesce(json_extract(t.payload_json,'$.createdAt'),t.updated_at) AS started
     FROM orchestration_v2_projection_threads t JOIN projection_projects p USING(project_id)
     WHERE t.deleted_at IS NULL AND p.deleted_at IS NULL AND t.updated_at>=${sqlString(since)} ORDER BY t.updated_at,t.thread_id`, signal);
@@ -259,7 +263,7 @@ async function t3Rows(path: string, thread: T3Thread, since: string, cursor: str
 
 /** The Mac stops reading a conversation at the end of an exchange. An unanswered owner message waits for its answer. */
 async function t3Exchanges(path: string, thread: T3Thread, id: string, since: string, saved: string | null, signal: AbortSignal | undefined,
-  place: (exchange: Exchange<string>) => boolean, touched: string[] = [], ownerExchangesOnly = false) {
+  place: (exchange: Exchange<string>) => boolean, touched: string[] = [], projectLoop = false) {
   const builder = new ExchangeBuilder<string>("t3_code", id, since);
   let cursor = saved ?? `${since}|`;
   let starting = true;
@@ -268,7 +272,7 @@ async function t3Exchanges(path: string, thread: T3Thread, id: string, since: st
     if (!rows) return "unavailable" as const;
     for (const { turn, position } of rows) {
       const brief = turn.role === "assistant" && (turn.text.startsWith(T3_LABELS.agentBrief) || turn.text.startsWith(T3_LABELS.childBrief));
-      const closed = builder.push(ownerExchangesOnly && brief ? null : turn, cursor, position);
+      const closed = builder.push(projectLoop && brief ? null : turn, cursor, position);
       cursor = position;
       if (closed && !place(closed)) return "full" as const;
       // Every exchange of a branch's thread carries the files the branch changed, so it can be linked to product areas without a model.
@@ -428,11 +432,131 @@ async function projectSessionFiles(input: { repoPath: string; agents: Conversati
   return files;
 }
 
+type SessionFile = Awaited<ReturnType<typeof projectSessionFiles>> extends Map<string, infer File> ? File : never;
+
+function referenceId(ref: string) {
+  const id = ref.trim().replace(/^t3-thread:\/\/v1\//i, "");
+  try { return decodeURIComponent(id); } catch { return id; }
+}
+
+async function codexSessionTitles(home: string) {
+  const file = await open(join(home, ".codex/session_index.jsonl"), constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => null);
+  const titles = new Map<string, string>();
+  if (!file) return titles;
+  try {
+    const { size } = await file.stat();
+    for await (const { line } of lines(file, Math.max(0, size - 4 * 1024 * 1024), size)) {
+      const row = parse(line);
+      if (typeof row.id === "string" && typeof row.thread_name === "string") titles.set(row.id.toLowerCase(), row.thread_name);
+    }
+  } finally { await file.close(); }
+  return titles;
+}
+
+async function sessionIdentity({ path, agent }: SessionFile, matches: (cwd: unknown) => boolean, signal?: AbortSignal, readTitle = false) {
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => null);
+  if (!file) return null;
+  try {
+    const info = await file.stat();
+    const id = sessionId(path);
+    let belongs = false;
+    let title: string | null = null;
+    // A Claude file is discovered under the checkout's project directory and still needs a matching cwd.
+    // Look for its custom title in a bounded window at either end of the session.
+    const windows = agent === "codex" ? [[0, Math.min(info.size, MAX_LINE)]]
+      : [[0, Math.min(info.size, MAX_LINE)], ...(readTitle && info.size > MAX_LINE ? [[Math.max(MAX_LINE, info.size - MAX_LINE), info.size]] : [])];
+    for (const [start, end] of windows) {
+      for await (const { line } of lines(file, start, end)) {
+        signal?.throwIfAborted();
+        const row = parse(line);
+        if (agent === "codex") {
+          const meta = object(row.payload);
+          if (row.type !== "session_meta" || !matches(meta.cwd)) return null;
+          return { id, title: text(meta.title), size: info.size, cursorId: digest(`${agent}:${basename(path)}:${info.birthtimeMs}`) };
+        }
+        belongs ||= matches(row.cwd);
+        if (row.type === "custom-title" && typeof row.customTitle === "string") title = row.customTitle;
+        if (!readTitle && belongs) break;
+      }
+    }
+    return belongs && id ? { id, title, size: info.size, cursorId: digest(`${agent}:${basename(path)}:${info.birthtimeMs}`) } : null;
+  } finally { await file.close(); }
+}
+
+async function resolveThread(ref: string, threads: T3Thread[], files: SessionFile[], home: string, matches: (cwd: unknown) => boolean, signal?: AbortSignal) {
+  const key = referenceId(ref).toLowerCase();
+  const exact = threads.find(thread => referenceId(thread.id).toLowerCase() === key);
+  const titles = exact ? [] : threads.filter(thread => thread.title?.trim().toLowerCase() === key);
+  const choices: Array<{ thread: T3Thread | null; file: SessionFile | null; ref: string; title: string }> =
+    (exact ? [exact] : titles).map(thread => ({ thread, file: null, ref: thread.id, title: thread.title ?? "T3 Code thread" }));
+  if (!exact) {
+    const direct = files.filter(file => sessionId(file.path) === key);
+    const codexTitles = direct.length ? new Map<string, string>() : await codexSessionTitles(home);
+    if (direct.length) choices.length = 0;
+    for (const file of direct.length ? direct : files) {
+      if (choices.length >= 3) break;
+      if (!direct.length && file.agent === "codex" && codexTitles.get(sessionId(file.path) ?? "")?.trim().toLowerCase() !== key) continue;
+      const identity = await sessionIdentity(file, matches, signal, !direct.length);
+      const title = identity?.title ?? codexTitles.get(identity?.id ?? "") ?? null;
+      if (identity?.id && (direct.length || title?.trim().toLowerCase() === key)) {
+        choices.push({ thread: null, file, ref: identity.id, title: title ?? file.agent });
+      }
+    }
+  }
+  const selected = choices.length === 1 ? choices[0] : null;
+  const ids = new Set(selected?.thread ? [selected.thread.id] : []);
+  for (let size = -1; size !== ids.size;) {
+    size = ids.size;
+    for (const thread of threads) if (thread.parent && ids.has(thread.parent)) ids.add(thread.id);
+  }
+  return {
+    threads: selected?.thread ? [selected.thread, ...threads.filter(thread => ids.has(thread.id) && thread.id !== selected.thread?.id)] : [],
+    files: selected?.file ? [selected.file] : [],
+    resolution: {
+      status: selected ? "matched" as const : choices.length ? "ambiguous" as const : "missing" as const,
+      choices: choices.slice(0, 3).map(choice => ({ ref: choice.ref, title: redactConversation(choice.title).text.trim().slice(0, 150) || "Coding conversation" })),
+    },
+  };
+}
+
+/** Capture offsets without exporting transcript contents. The timestamp also fences newly discovered sessions. */
+export async function knowledgeConversationEnds(repoPath: string, agents: ConversationAgent[], options: { home?: string; signal?: AbortSignal } = {}) {
+  const cutoff = new Date().toISOString();
+  const home = await realpath(options.home ?? homedir());
+  const roots = await checkoutPaths(repoPath, options.signal);
+  const matches = (cwd: unknown) => typeof cwd === "string" && isAbsolute(cwd) &&
+    roots.some(root => normalize(cwd) === root || normalize(cwd).startsWith(root + "/"));
+  const since = "1970-01-01T00:00:00.000Z";
+  const positions: ConversationBatch["positions"] = {};
+  const files = await projectSessionFiles({ repoPath, agents, since }, home, roots, matches, options.signal);
+  for (const file of files.values()) {
+    const identity = await sessionIdentity(file, matches, options.signal);
+    if (identity) positions[identity.cursorId] = identity.size;
+  }
+  if (agents.includes("t3_code")) {
+    const path = join(home, T3_DB);
+    if (await realpath(path) !== path) throw new Error("Unrecognized T3 database path");
+    const allowed = new Set((await t3Threads(path, since, options.signal))
+      .filter(thread => t3Belongs(thread, matches, repoPath, home)).map(thread => thread.id));
+    const ends = await t3Query(path, `SELECT m.thread_id AS id,
+      max(max(m.updated_at,coalesce(r.completed_at,m.updated_at))||'|'||printf('%012d',m.rowid)) AS position
+      FROM orchestration_v2_projection_messages m LEFT JOIN orchestration_v2_projection_runs r ON r.run_id=m.run_id
+      WHERE m.streaming=0 AND max(m.updated_at,coalesce(r.completed_at,m.updated_at))<=${sqlString(cutoff)}
+      GROUP BY m.thread_id`, options.signal);
+    for (const end of ends) if (allowed.has(String(end.id)) && typeof end.position === "string") {
+      positions[digest(`t3:${end.id}`)] = end.position;
+    }
+  }
+  return { cutoff, positions: conversationPositions.parse(positions) };
+}
+
 export async function collectKnowledgeConversations(input: {
   repoPath: string; agents: ConversationAgent[]; since: string; positions?: ConversationBatch["positions"];
   /** Read one recent owner-heavy conversation without moving the backfill. */
   quickTest?: boolean;
   projectLoop?: boolean;
+  learning?: ConversationLearningScope;
+  indexHeads?: boolean;
   /** Cumulative backfill progress from earlier runs. Absent when the backfill starts. */
   progress?: ConversationProgress | null;
 }, options: { home?: string; signal?: AbortSignal } = {}): Promise<ConversationBatch> {
@@ -445,6 +569,7 @@ export async function collectKnowledgeConversations(input: {
     const path = normalize(cwd);
     return roots.some(root => path === root || path.startsWith(root + "/"));
   })();
+  const heads: NonNullable<ConversationBatch["heads"]> = [];
   const batch: ConversationBatch = { turns: [], positions: {}, more: false, redactions: 0 };
   let bytes = 0;
   let scanned = 0;
@@ -453,6 +578,15 @@ export async function collectKnowledgeConversations(input: {
   const groups = new Map<string, { cost: number; turns: number }>();
   /** Adds one whole exchange. False when the batch is full, which leaves the cursor before this exchange. */
   const place = (agent: ConversationAgent, id: string, exchange: Exchange<string | number>) => {
+    if (input.projectLoop) {
+      exchange = { ...exchange, turns: exchange.turns.filter(turn => !isTaskOrder(turn.text)) };
+    }
+    const head = input.indexHeads || input.learning?.kind === "topic" ? exchangeHead(exchange.turns.map(turn => turn.text)) : "";
+    if (head && input.indexHeads && heads.length >= 100) { batch.more = true; return false; }
+    if (input.learning?.kind === "topic" && !relevantExchange(head, input.learning.terms)) {
+      batch.positions[id] = exchange.position;
+      return true;
+    }
     const group = groups.get(id) ?? { cost: 0, turns: 0 };
     // One record is one extraction call. An exchange that cannot be stored whole is skipped and counted, never cut.
     const tooBig = exchange.cost > RECORD_BUDGET_BYTES || exchange.turns.length > MAX_RECORD_TURNS;
@@ -463,6 +597,9 @@ export async function collectKnowledgeConversations(input: {
         || group.cost + exchange.cost > RECORD_BUDGET_BYTES || group.turns + exchange.turns.length > MAX_RECORD_TURNS)) { batch.more = true; return false; }
     } else oversized++;
     if (!tooBig && exchange.turns.length) {
+      if (head && input.indexHeads) heads.push({
+        id: digest(`${id}:${exchange.position}`), conversation: id, at: exchange.turns.at(-1)!.timestamp, text: head,
+      });
       batch.turns.push(...exchange.turns);
       bytes += exchange.cost;
       groups.set(id, { cost: group.cost + exchange.cost, turns: group.turns + exchange.turns.length });
@@ -517,19 +654,26 @@ export async function collectKnowledgeConversations(input: {
     }
     return conversationResult.parse({ ...batch, positions: {}, more: false, ...(oversized ? { oversized } : {}) });
   }
-  const startProgress = !input.progress?.complete && !Object.keys(positions).length && !input.progress;
+  const startProgress = !input.learning && !input.indexHeads && !input.progress?.complete && !Object.keys(positions).length && !input.progress;
   const countedTotal = startProgress ? await countTurns([...files.values()], matches, since, signal) : null;
 
-  const localSessions = [...files.values()];
+  let localSessions = [...files.values()];
   const t3Path = join(home, T3_DB);
   let t3Sessions: T3Thread[] = [];
   if (input.projectLoop && input.agents.includes("t3_code")) {
     try {
       if (await realpath(t3Path) !== t3Path) throw new Error("Unrecognized T3 database path");
-      t3Sessions = (await t3Threads(t3Path, since, signal)).filter(thread => t3Belongs(thread, matches, input.repoPath, home));
+      t3Sessions = (await t3Threads(t3Path, since, signal, input.learning?.kind === "thread")).filter(thread => t3Belongs(thread, matches, input.repoPath, home));
       batch.t3 = "readable";
     } catch { signal?.throwIfAborted(); batch.t3 = "unavailable"; }
   }
+  if (input.learning?.kind === "thread") {
+    const resolved = await resolveThread(input.learning.ref, t3Sessions, localSessions, home, matches, signal);
+    batch.resolution = resolved.resolution;
+    localSessions = resolved.files;
+    t3Sessions = resolved.threads;
+  }
+
   async function collectFile({ path, agent }: typeof localSessions[number]) {
     const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => null);
     if (!file) return;
@@ -594,7 +738,7 @@ export async function collectKnowledgeConversations(input: {
     batch.progress = conversationProgress.parse({ read, total: Math.max(previous.total, read), ...(previous.estimated || input.agents.includes("t3_code") ? { estimated: true } : {}),
       ...(batch.more ? {} : { complete: true }) });
   }
-  return conversationResult.parse({ ...batch, ...(oversized ? { oversized } : {}) });
+  return conversationResult.parse({ ...batch, ...(heads.length ? { heads } : {}), ...(oversized ? { oversized } : {}) });
 }
 
 /** Counts only. Used by the stats script; it reports sizes and never returns message text. */
@@ -752,6 +896,7 @@ export function createKnowledgeConversationsHandler(deps: { enabled: () => boole
     if (!since) throw unavailable();
     const progress = conversationProgress.safeParse(job.payload.progress);
     return collectKnowledgeConversations({ ...target, repoPath: root, since, positions: conversationPositions.parse(job.payload.positions ?? {}),
-      quickTest: job.payload.quickTest === true, projectLoop: job.payload.localProjectCollection === true, progress: progress.success ? progress.data : null }, { signal });
+      learning: job.payload.conversationLearning ? conversationLearningScope.parse(job.payload.conversationLearning) : undefined,
+      indexHeads: job.payload.conversationIndex === true, quickTest: job.payload.quickTest === true, projectLoop: job.payload.localProjectCollection === true, progress: progress.success ? progress.data : null }, { signal });
   };
 }

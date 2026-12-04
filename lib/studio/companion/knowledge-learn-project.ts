@@ -39,6 +39,7 @@ export async function generateLearnStage(adapter: LocalTextAdapter, stage: Model
 }
 
 export type LearnStageInput = {
+  overviewOnly?: boolean;
   seed?: LearnSeed; commit?: string; surface?: LearnSurface; core?: z.infer<typeof learnCore>;
   areas?: LearnArea[]; area?: LearnArea; exchanges?: LearnExchange[]; heads?: Array<{ id: string; date: string; head: string }>;
   extraction?: z.infer<typeof learnExtraction>; comparison?: z.infer<typeof learnComparison>;
@@ -57,7 +58,7 @@ export async function runLearnStage(stage: LearnStage, target: LearnTarget, inpu
   const root = target.repoPath;
   switch (stage) {
     case "preflight":
-      return learnPreflight(root, target.branch, signal);
+      return learnPreflight(root, target.branch, signal, input.overviewOnly);
     case "core": {
       const seed = requireValue(input.seed);
       const parsed = learnCore.parse(await model(stage, seed));

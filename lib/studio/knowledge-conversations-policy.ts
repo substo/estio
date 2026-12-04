@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { conversationMatch } from "./knowledge-conversation-learning-policy";
 
 export const CONVERSATION_AGENTS = ["claude_code", "codex", "t3_code"] as const;
 export type ConversationAgent = typeof CONVERSATION_AGENTS[number];
@@ -51,8 +52,11 @@ const position = z.union([z.number().int().nonnegative().safe(), z.string().max(
 export const CONVERSATION_RESULT_BYTES = 650_000;
 /** A model call's snapshot is bounded at 24 KB, except a saved whole conversation: one call carries the entire conversation (about 100k tokens at most). */
 export const CONVERSATION_SNAPSHOT_BYTES = 400_000;
-export const snapshotByteLimit = (snapshot: unknown) =>
-  snapshot && typeof snapshot === "object" && (snapshot as { knowledgeConversationsVersion?: unknown }).knowledgeConversationsVersion === 1 ? CONVERSATION_SNAPSHOT_BYTES : 24_000;
+export const snapshotByteLimit = (snapshot: unknown) => {
+  const versions = snapshot as { knowledgeConversationsVersion?: unknown; conversationLearningVersion?: unknown } | null;
+  if (versions?.knowledgeConversationsVersion === 1) return CONVERSATION_SNAPSHOT_BYTES;
+  return versions?.conversationLearningVersion === 1 ? 100_000 : 24_000;
+};
 export const conversationPositions = z.record(z.string().regex(positionKey), position);
 export const conversationResult = z.object({
   turns: z.array(z.object({
@@ -67,6 +71,9 @@ export const conversationResult = z.object({
   /** Exchanges too large to store whole. They are skipped, never cut. */
   oversized: z.number().int().nonnegative().optional(),
   redactions: z.number().int().nonnegative(),
+  resolution: z.object({ status: z.enum(["matched", "ambiguous", "missing"]), choices: z.array(conversationMatch).max(3) }).strict().optional(),
+  heads: z.array(z.object({ id: z.string().regex(positionKey), conversation: z.string().regex(positionKey),
+    at: time, text: z.string().max(1600) }).strict()).max(160).optional(),
 }).strict();
 
 export type ConversationBatch = z.infer<typeof conversationResult>;

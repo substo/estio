@@ -851,7 +851,7 @@ test("subject setup uses the existing chat, persists pasted sources, and only sa
     p_template: "platform", p_lenses: ["offer"],
   })).topicId;
   await sql(`update studio.studio_devices set seen_at=clock_timestamp(),
-    report=report||'{"knowledgeWebResearchVersion":1,"knowledgeDiscoveryVersion":1,"knowledgeChatVersion":1}' where token_hash=$1`, token);
+    report=report||'{"knowledgeWebResearchVersion":1,"knowledgeDiscoveryVersion":1,"knowledgeChatVersion":1,"knowledgeOwnerVersion":1,"knowledgeConversationLearningVersion":1,"knowledgeCodeVersion":1}' where token_hash=$1`, token);
   const turn = crypto.randomUUID();
   await agent.sendAgentMessage(loc, policy.readAgentSendCommand({
     recordId: subject, turnId: turn, version: 0, message: "I teach GoHighLevel in my membership. https://example.com/updates",
@@ -898,13 +898,13 @@ test("subject chat v7 stores a setup plan, scopes reads, and restores cited repl
   routeSubjectChat.add(subject);
   const sendSubject = (turnId: string, message: string, version: number, knowledgeFocus?: unknown) => agent.sendAgentMessage(loc, policy.readAgentSendCommand({
     recordId: subject, turnId, version, knowledgeSetup: true, knowledgeFocus, message, provider: "subscription", confirmSubscription: true }));
-  await sql(`update studio.studio_devices set seen_at=clock_timestamp(),report=(report-'knowledgeChatVersion')||'{"knowledgeDiscoveryVersion":1,"knowledgeWebResearchVersion":1}' where location_id=$1 and created_by=$2`, loc, user);
+  await sql(`update studio.studio_devices set seen_at=clock_timestamp(),report=(report-'knowledgeChatVersion'-'knowledgeOwnerVersion')||'{"knowledgeDiscoveryVersion":1,"knowledgeWebResearchVersion":1}' where location_id=$1 and created_by=$2`, loc, user);
   const old = crypto.randomUUID();
   await assert.rejects(sendSubject(old, "Track useful openings", 0));
-  await sql(`update studio.studio_devices set report=report||'{"knowledgeChatVersion":1}' where location_id=$1 and created_by=$2`, loc, user);
+  await sql(`update studio.studio_devices set report=report||'{"knowledgeChatVersion":1,"knowledgeOwnerVersion":1,"knowledgeConversationLearningVersion":1,"knowledgeCodeVersion":1}' where location_id=$1 and created_by=$2`, loc, user);
   const setup = crypto.randomUUID();
   await sendSubject(setup, "Track useful openings", 1);
-  assert.equal((await sql(`select prompt_version from studio.studio_idea_reviews where snapshot#>>'{operation,turnId}'=$1`, setup))[0].prompt_version, "studio.agent.v7");
+  assert.equal((await sql(`select prompt_version from studio.studio_idea_reviews where snapshot#>>'{operation,turnId}'=$1`, setup))[0].prompt_version, "studio.agent.v10");
   const plan = { goal: "Track opening promises", lenses: ["feature"], topics: ["Examples"] };
   await drive(setup, () => step({ proposals: [{ stage: "Concept", text: JSON.stringify(plan), rationale: "Good starting point.", evidenceIds: [], verify: [] }] }), 1);
   const { applyKnowledgeSetup } = await import("./knowledge-discovery");
@@ -919,11 +919,11 @@ test("subject chat v7 stores a setup plan, scopes reads, and restores cited repl
     if (round === 1) {
       assert.match(snapshot.message, /Selected Knowledge context/);
       assert.match(snapshot.message, /Selected passage: The opening sets the promise/);
-      return step({ step: "tool", reply: null, tool: { name: "read_topic_brief", query: null, sourceId: null, offset: null, stage: null, skill: null, subjectId: null, lens: null, topicId: other } });
+      return step({ step: "tool", reply: null, tool: { name: "read_topic_brief", query: null, sourceId: null, offset: null, stage: null, skill: null, subjectId: null, lens: null, topicId: other, route: null, statement: null, ref: null } });
     }
     if (round === 2) {
       assert.match(snapshot.observations[0].result.error, /No saved brief/);
-      return step({ step: "tool", reply: null, tool: { name: "search_knowledge", query: "opening promise", sourceId: null, offset: null, stage: null, skill: null, subjectId: null, lens: null, topicId: null } });
+      return step({ step: "tool", reply: null, tool: { name: "search_knowledge", query: "opening promise", sourceId: null, offset: null, stage: null, skill: null, subjectId: null, lens: null, topicId: null, route: null, statement: null, ref: null } });
     }
     const items = snapshot.observations[1].result.items;
     assert.equal(items.find((item: { cite: boolean }) => item.cite).subjectId, subject);
@@ -933,4 +933,105 @@ test("subject chat v7 stores a setup plan, scopes reads, and restores cited repl
   assert.equal(reply.record, null, "subject turns never expose their backing record as a draft");
   assert.equal(reply.turn.message, "What should the opening do?");
   assert.equal((await agent.getAgentConversation(loc, subject)).turns.at(-1)?.knowledgeCitations?.[0]?.takeawayId, takeaway);
+});
+
+test("subject chat sends full pasted evidence, fences context, and leaves questions read-only", async () => {
+  const subject = (await sql(`select studio.studio_create_knowledge_subject($1,'substo',$2,gen_random_uuid(),'Studio updates','product',ARRAY['feature'])->>'topicId' as id`, loc, user))[0].id;
+  const topic = (await sql(`select studio.studio_create_knowledge_topic($1,'substo',$2,gen_random_uuid(),$3::uuid,$3::uuid,'How updates work')->>'topicId' as id`, loc, user, subject))[0].id;
+  routeSubjectChat.add(subject);
+  await sql(`update studio.studio_devices set seen_at=clock_timestamp(),report=report||'{"knowledgeChatVersion":1,"knowledgeOwnerVersion":1,"knowledgeConversationLearningVersion":1,"knowledgeCodeVersion":1}' where location_id=$1 and created_by=$2`, loc, user);
+  const evidenceCount = async () => Number((await sql(`select count(*) as n from studio.studio_records where location_id=$1 and payload->>'origin'='owner_statement' and payload#>>'{importEvidence,subjectId}'=$2`, loc, subject))[0].n);
+  const send = (turnId: string, message: string, version: number, knowledgeFocus?: unknown) => agent.sendAgentMessage(loc, policy.readAgentSendCommand({
+    recordId: subject, turnId, version, knowledgeSetup: true, knowledgeFocus, message, provider: "subscription", confirmSubscription: true }));
+  const call = (statement: string | null, topicId: string | null = topic) => step({ step: "tool", reply: null, tool: { name: "record_owner_knowledge", query: null, sourceId: null, offset: null,
+    stage: null, skill: null, subjectId: null, lens: null, topicId, route: null, statement, ref: null } });
+    const asked = "Update the Knowledge topic with how updates now work: they appear in place with a diff and Keep, Edit or Skip.";
+
+  // A question is answered from Knowledge. It creates no evidence and queues no intake.
+  const q = crypto.randomUUID();
+  await send(q, "How do updates work today?", 0);
+  const answered = await drive(q, snapshot => {
+    assert.equal(snapshot.ownerKnowledgeVersion, 1);
+    assert.throws(() => policy.readAgentResult(call("how updates work today"), snapshot, policy.AGENT_PROMPT_V10), /result_validation_failed/);
+    return step({ reply: "Updates appear in place in the Full text view." });
+  }, 1);
+  assert.equal(answered.turn.status, "done");
+  assert.equal(answered.turn.knowledgeUpdates, undefined);
+  assert.equal(await evidenceCount(), 0);
+  assert.equal((await sql(`select count(*) as n from studio.studio_jobs where location_id=$1 and kind='studio.import_knowledge'`, loc))[0].n, BigInt(0));
+
+  // A statement the owner never typed, and a quote of the context the interface appended, are unreadable results: the turn fails and nothing is saved.
+  const bad = crypto.randomUUID();
+  await send(bad, asked + "\n\nPASTED-FROM-AGENT claims about releases", 1, { topicId: topic });
+  const rejected = await drive(bad, snapshot => {
+    assert.throws(() => policy.readAgentResult(call("Words the owner never typed"), snapshot, policy.AGENT_PROMPT_V10), /result_validation_failed/);
+    assert.throws(() => policy.readAgentResult(call("Selected passage"), snapshot, policy.AGENT_PROMPT_V10), /result_validation_failed/);
+    return call("Words the owner never typed");
+  }, 1);
+  assert.equal(rejected.turn.status, "failed");
+  assert.equal(await evidenceCount(), 0);
+
+  // An explicit request: the same turn sends the verbatim words, links the updates, and is idempotent.
+  const t = crypto.randomUUID();
+  const pasted = asked + "\n\n" + "A fixture records what was implemented and why. ".repeat(380);
+  await send(t, pasted, 1, { topicId: topic });
+  const view = await drive(t, snapshot => {
+    const round = snapshot.operation.round;
+    if (round === 1) {
+      assert.ok(snapshot.message.startsWith(pasted.trimEnd()));
+      assert.ok(snapshot.message.length > 15000);
+      return call(null);
+    }
+    assert.equal(snapshot.observations[0].result.recorded.subjectId, subject);
+    assert.equal(snapshot.observations[0].result.error, undefined);
+    return step({ reply: "I sent your statement about how updates work to the Curator." });
+  }, 2);
+  assert.equal(view.turn.status, "done", view.turn.error ?? undefined);
+  assert.equal(await evidenceCount(), 1);
+  const saved = (await sql(`select id::text as id,payload,title from studio.studio_records where location_id=$1 and payload->>'origin'='owner_statement' and payload#>>'{importEvidence,subjectId}'=$2`, loc, subject))[0];
+  assert.equal(saved.payload.description, pasted.trim());
+  assert.equal(saved.payload.importEvidence.authority, "internal");
+  assert.equal(saved.payload.importEvidence.topicId, topic);
+  const intake = await sql(`select payload from studio.studio_jobs where location_id=$1 and kind='studio.import_knowledge' and payload->>'recordId'=$2`, loc, saved.id);
+  assert.equal(intake.length, 1);
+  assert.equal(intake[0].payload.authority, "internal");
+  assert.equal(intake[0].payload.subjectId, subject);
+  assert.equal(view.turn.knowledgeUpdates?.state, "preparing");
+  assert.equal(view.turn.knowledgeUpdates?.href, `/studio/knowledge/subjects/${subject}?update=next`);
+  assert.ok(view.turn.activity.some(line => /Sent to Knowledge/.test(line)), view.turn.activity.join("|"));
+  const replayed = await sql(`select studio.studio_record_owner_statement($1,'substo',$2,$3::uuid,$4::uuid,$5::uuid,$6) as r`, loc, user, t, subject, topic, pasted.trim());
+  assert.equal(replayed[0].r.reused, true);
+  assert.equal(await evidenceCount(), 1);
+
+  // A topic of another subject is rejected by the server with an error the model sees; nothing is saved.
+  const other = (await sql(`select studio.studio_create_knowledge_subject($1,'substo',$2,gen_random_uuid(),'Other','product',ARRAY['feature'])->>'topicId' as id`, loc, user))[0].id;
+  const foreign = (await sql(`select studio.studio_create_knowledge_topic($1,'substo',$2,gen_random_uuid(),$3::uuid,$3::uuid,'Elsewhere')->>'topicId' as id`, loc, user, other))[0].id;
+  const wrong = crypto.randomUUID();
+  await send(wrong, "Record that exports now run in the background.", 1);
+  const refused = await drive(wrong, snapshot => snapshot.operation.round === 1 ? call("exports now run in the background", foreign) : (() => {
+    assert.match(snapshot.observations[0].result.error, /not part of this subject/);
+    return step({ reply: "Nothing was sent because that topic is not part of this subject." });
+  })(), 2);
+  assert.equal(refused.turn.status, "done");
+  assert.equal(refused.turn.knowledgeUpdates, undefined);
+  assert.equal(await evidenceCount(), 1);
+
+  // Ask AI queues the existing conversation watch and reports disambiguation from the Mac.
+  await sql(`INSERT INTO studio.studio_knowledge_watches(location_id,subject_id,source_type,target,authority,cadence_hours,enabled)
+    VALUES($1,$2::uuid,'agent_conversations',jsonb_build_object('repoPath','/fixture/estio','agents','["t3_code"]'::jsonb,
+      'backfillDays','all','_watch',jsonb_build_object('actor',$3::text,'app','substo')),'internal',24,false)`, loc, subject, user);
+  const threadTurn = crypto.randomUUID();
+  await send(threadTurn, "Learn from the thread Daily watch decisions", 1);
+  const threadView = await drive(threadTurn, snapshot => snapshot.operation.round === 1 ? step({ step: "tool", reply: null, tool: {
+    name: "learn_from_conversation", ref: "Daily watch decisions", statement: null, query: null, sourceId: null,
+    offset: null, stage: null, skill: null, subjectId: null, lens: null, topicId: null, route: null,
+  } }) : step({ reply: "Reading thread on the paired Mac." }), 2);
+  assert.equal(threadView.turn.knowledgeUpdates?.state, "preparing");
+  const choice = { title: "Daily watch decisions", ref: "thread:fixture" };
+  await sql(`UPDATE studio.studio_knowledge_watches SET enabled=false,
+    target=target||jsonb_build_object('_learningResolution',$3::jsonb)
+    WHERE location_id=$1 AND id=$2::uuid`, loc, threadTurn, JSON.stringify({ status: "ambiguous", choices: [choice] }));
+  const learning = (await agent.readAgentTurn(loc, threadTurn))?.knowledgeUpdates;
+  assert.equal(learning?.state, "ambiguous");
+  assert.deepEqual(learning?.choices, [choice]);
 });

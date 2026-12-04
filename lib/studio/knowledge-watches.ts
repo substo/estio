@@ -105,7 +105,7 @@ export async function listKnowledgeWatches(locationId: string, subjectId: string
       AND d.idempotency_key='knowledge-watch-device:'||(w.target#>>'{_watch,token}')||':repo'
       AND j.status='queued'
     LEFT JOIN proposals p ON p.watch_id=w.id::text
-    WHERE w.location_id=${access.locationId} AND w.subject_id=${subjectId}::uuid AND w.source_type<>'code_changes' ORDER BY w.enabled DESC,w.source_type,w.id`);
+    WHERE w.location_id=${access.locationId} AND w.subject_id=${subjectId}::uuid AND w.source_type<>'code_changes' AND NOT w.target ? '_learning' ORDER BY w.enabled DESC,w.source_type,w.id`);
 }
 
 export async function listConversationCheckouts(locationId: string): Promise<Array<{ path: string; t3: boolean }>> {

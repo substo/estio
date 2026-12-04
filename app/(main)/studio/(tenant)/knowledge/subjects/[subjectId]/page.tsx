@@ -40,6 +40,8 @@ import { ReadingLevelEditor, ReadingLevelPolicy, TakeawayLevels } from "./takeaw
 import { TopicTree } from "./topic-tree";
 import { readLearnProject, readOpenTopicQuestions } from "@/lib/studio/knowledge-learn-project";
 import { studioDb } from "@/lib/studio/studio-db";
+import { readTopicLearning } from "@/lib/studio/knowledge-conversation-learning";
+import { LearnTopicMenu } from "./learn-topic-menu";
 import { LearnProjectControl, QuestionCard } from "./learn-project";
 
 export const dynamic = "force-dynamic";
@@ -76,7 +78,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   const canChat = editable && canManageStudioAi(access);
   const isAdmin = access.role === "ADMIN";
   const canEditLevels = editable && isAdmin;
-  const [result, brief, records, conversation, scope, discovery, rootBrief, checkoutState, analysisRoute, publicDraft, learnProject, learnRoute, topicQuestions] = await Promise.all([
+  const [result, brief, records, conversation, scope, discovery, rootBrief, checkoutState, analysisRoute, publicDraft, learnProject, learnRoute, topicQuestions, learning] = await Promise.all([
     listSubjectTakeaways(locationId, subject.id, activeTopic, category, page, allTopics || activeTopic !== subjectId),
     getTopicLayers(locationId, activeTopic),
     listKnowledgeIntakeSources(access, { subjectId: subject.id }),
@@ -90,6 +92,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     readLearnProject(studioDb, access, subjectId, canChat),
     canChat ? describeKnowledgeAnalysisRoute(locationId, "learn") : null,
     canChat && !allTopics ? readOpenTopicQuestions(studioDb, locationId, subjectId, activeTopic) : [],
+    canChat ? readTopicLearning(access, subjectId, options.map(({ node }) => node)) : null,
   ]);
   if (!result) notFound();
   const triagePrefs = canChat ? await getTriagePreferences(locationId, subject.id) : null;
@@ -120,6 +123,8 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     const savedLevels = savedBrief?.outline;
     return {
       id: node.id, name: node.name || path.at(-1) || "Overview", route: node.route, kind: node.kind, href: subjectHref(subjectId, node.id),
+      learning: node.id !== subjectId && canChat ? <LearnTopicMenu key={node.id} locationId={locationId}
+        subjectId={subjectId} topicId={node.id} name={node.name} freshness={learning?.[node.id] ?? { lastLearned: null, newConversations: 0 }} /> : null,
       headline: savedLevels?.headline ?? card?.headline.text ?? savedBrief?.headline,
       bullets: savedLevels?.bullets ?? [],
       summary: card?.summary.text ?? savedBrief?.summary,

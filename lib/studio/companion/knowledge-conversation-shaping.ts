@@ -73,3 +73,9 @@ export class ExchangeShaper {
     return { text };
   }
 }
+
+export const isTaskOrder = (message: string) => {
+  const value = message.trim();
+  if (!value || /^(?:\[redacted\]|>\s|user attached|\/goal\b|act as the implementation sub-agent\b|implementation handoff\b)/i.test(value)) return true;
+  return /^(?:(?:please|ok(?:ay)?|yes|then|and)\b[\s,.:!-]*|(?:git\s+)?(?:commit|push|deploy|merge|ship|continue|proceed|resume|retry|go ahead|carry on|keep going|what(?:'s| is) (?:the )?status|any (?:progress|updates)|status(?: update)?|are you done|next (?:step|slice|phase)|implement the next (?:step|slice|phase)|check (?:the )?(?:status|checks)|wait|monitor)\b[\s,.;:!?-]*)+$/i.test(value);
+};
