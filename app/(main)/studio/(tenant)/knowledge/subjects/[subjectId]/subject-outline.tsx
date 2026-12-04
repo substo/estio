@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, type SyntheticEvent, type ReactNode } from "react";
 import { ChevronDown, CircleDashed, FileText, MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { readingBulletText, type ReadingLevelBullet } from "@/lib/studio/knowledge-reading-levels-policy";
 import type { LearnCoreView } from "@/lib/studio/knowledge-learn-project";
 import type { KnowledgeScreenEvidence } from "@/lib/studio/knowledge-screens-data";
 import { EvidenceQuote, linkClass } from "../../screen-ui";
@@ -17,7 +18,7 @@ export type OutlineSection = {
   id: string;
   text: string;
   headline?: string;
-  bullets?: string[];
+  bullets?: ReadingLevelBullet[];
   editor?: ReactNode;
   status?: OutlineStatus;
   evidence?: KnowledgeScreenEvidence[];
@@ -31,19 +32,46 @@ export type OutlineTopic = {
   kind?: "page" | "aspect" | null;
   href: string;
   headline?: string;
-  bullets: string[];
+  bullets: ReadingLevelBullet[];
   status?: OutlineStatus;
   summary?: string;
   children?: OutlineTopic[];
   sections: OutlineSection[];
 };
 
+function bulletCitationNumbers(bullets: ReadingLevelBullet[]) {
+  const numbers = new Map<string, number>();
+  for (const bullet of bullets) {
+    if (typeof bullet === "string") continue;
+    for (const id of bullet.citations) {
+      if (!numbers.has(id)) numbers.set(id, numbers.size + 1);
+    }
+  }
+  return numbers;
+}
+
+function BulletCitationLinks({ bullet, numbers }: { bullet: ReadingLevelBullet; numbers: Map<string, number> }) {
+  if (typeof bullet === "string") return null;
+  return bullet.citations.map(id => <Link key={id} href={`/studio/knowledge/${id}#citations`}
+    className="studio-chip knowledge-bullet-citation" aria-label={`Takeaway ${numbers.get(id)}`}>
+    {numbers.get(id)}
+  </Link>);
+}
+
+function ReadingBullets({ bullets, numbers }: { bullets: ReadingLevelBullet[]; numbers?: Map<string, number> }) {
+  return <ul className="list-disc space-y-0.5 pl-[18px]">
+    {bullets.map((bullet, index) => <li key={index}>{readingBulletText(bullet)}
+      {numbers && <BulletCitationLinks bullet={bullet} numbers={numbers} />}
+    </li>)}
+  </ul>;
+}
+
 const levels = [[1, "Headlines"], [2, "Bullets"], [3, "Full text"]] as const;
 export function SubjectOutline({ subjectName, core, headline, overviewBullets, overviewSummary, topics, all, overviewId, targetId, fullBrief, briefControls, overviewEditor, refreshingLevels, pageLabel = "Pages", aspectLabel = "Across the app", questions, questionCount, filter, footer, emptyFilter }: {
   subjectName: string;
   core?: LearnCoreView;
   headline?: string;
-  overviewBullets: string[];
+  overviewBullets: ReadingLevelBullet[];
   topics: OutlineTopic[];
   all: boolean;
   overviewId?: string;
@@ -105,10 +133,21 @@ export function SubjectOutline({ subjectName, core, headline, overviewBullets, o
 
   const canExpand = level !== 3 || Object.values(overrides).some(current => current !== 3);
   const overviewText = headline || core?.oneLine.text;
-  const lines = overviewBullets.length ? overviewBullets.map(text => ({ text, status: null })) : core?.lines ?? [];
+  const lines = overviewBullets.length
+    ? overviewBullets.map(bullet => ({ text: readingBulletText(bullet), status: null, bullet }))
+    : core?.lines ?? [];
+  const overviewLineCount = overviewBullets.some(bullet => typeof bullet !== "string") ? 6 : 5;
   const hasOverview = Boolean(overviewId && (overviewText || lines.length));
   const visibleTopics = hasOverview && !all && !emptyFilter
     ? topics.filter(topic => topic.id !== overviewId || topic.sections.length > 0) : topics;
+  const citationNumbers = bulletCitationNumbers([
+    ...overviewBullets,
+    ...visibleTopics.flatMap(topic => [
+      ...topic.bullets,
+      ...topic.sections.flatMap(section => section.bullets ?? []),
+      ...(topic.children ?? []).flatMap(child => child.sections.flatMap(section => section.bullets ?? [])),
+    ]),
+  ]);
   const shownHighlight = highlight && topics.some(topic => topic.id === highlight.topic.id) ? highlight : null;
 
   function selectText(event: SyntheticEvent<HTMLElement>, topic: OutlineTopic) {
@@ -155,9 +194,7 @@ export function SubjectOutline({ subjectName, core, headline, overviewBullets, o
             {section.editor}
           </div>
           {current > 1 && <div className="knowledge-section-body space-y-2">
-            {current === 2 && Boolean(section.bullets?.length) && <ul className="list-disc space-y-0.5 pl-[18px]">
-              {section.bullets?.map((line, bulletIndex) => <li key={bulletIndex}>{line}</li>)}
-            </ul>}
+            {current === 2 && !!section.bullets?.length && <ReadingBullets bullets={section.bullets} numbers={citationNumbers} />}
             {(current === 3 || current === 2 && section.href && !section.bullets?.length) && section.text !== title &&
               <p className="whitespace-pre-wrap break-words">{section.text}</p>}
             {current === 3 && <>
@@ -197,9 +234,10 @@ export function SubjectOutline({ subjectName, core, headline, overviewBullets, o
           {core?.oneLine.status === "guess" && <StatusBadge status="Unconfirmed" />}
         </div>
         {level > 1 && lines.length > 0 && <ol className="knowledge-overview-lines">
-          {lines.slice(0, 5).map((line, index) => <li key={index} className="flex min-w-0 gap-2.5">
+          {lines.slice(0, overviewLineCount).map((line, index) => <li key={index} className="flex min-w-0 gap-2.5">
             <span className="knowledge-overview-number" aria-hidden="true">{index + 1}</span>
             <span className="min-w-0 break-words">{line.text}
+              {level === 2 && "bullet" in line && <BulletCitationLinks bullet={line.bullet} numbers={citationNumbers} />}
               {line.status === "guess" && <span className="ml-2"><StatusBadge status="Unconfirmed" /></span>}
             </span>
           </li>)}
@@ -261,9 +299,9 @@ export function SubjectOutline({ subjectName, core, headline, overviewBullets, o
                   </div>
                   {!overviewId && (briefControls || (!all && overviewEditor)) && <div className="flex flex-wrap items-center justify-end gap-2">{briefControls}{!all && overviewEditor}</div>}
                   {topic.headline && <p className="break-words text-[color:var(--studio-body)]">{topic.headline}</p>}
-                  {showTopicBody && level > 1 && topic.bullets.length > 0 && <ul className="list-disc space-y-0.5 pl-[18px] text-[color:var(--studio-body)]">
-                    {topic.bullets.map((bullet, index) => <li key={index}>{bullet}</li>)}
-                  </ul>}
+                  {showTopicBody && level > 1 && topic.bullets.length > 0 && <div className="text-[color:var(--studio-body)]">
+                    <ReadingBullets bullets={topic.bullets} numbers={level === 2 ? citationNumbers : undefined} />
+                  </div>}
                   {showTopicBody && level === 2 && !topic.bullets.length && topic.summary && <p className="break-words">{topic.summary}</p>}
                 </div>
 

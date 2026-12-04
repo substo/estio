@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Idempotent. Run after the levels-normalisation migration and Companion 38 are live (the Mac must be ready).
+# Idempotent. Run after the reading-level citations migration and Companion 40 are live (the Mac must be ready).
 # Display formats change; existing data is re-normalised: few categories, then every level regenerated from the current full text.
 set +x
 set -euo pipefail
@@ -37,8 +37,8 @@ SELECT studio.studio_regenerate_reading_levels(s.location_id,'substo',s.actor,
 
 CREATE TEMP TABLE normalise_outcome AS
 SELECT studio.studio_queue_reading_levels(s.location_id,'substo',s.actor,gen_random_uuid(),l.target_kind,l.target_id,NULL,false)->>'outcome' AS outcome
-FROM normalise_scope s JOIN studio.studio_knowledge_reading_levels l ON l.location_id=s.location_id AND l.regenerate
-  AND l.state='derive';
+FROM normalise_scope s
+CROSS JOIN LATERAL studio.studio_pending_subject_reading_levels(s.location_id,s.subject_id) l;
 SELECT outcome,count(*) FROM normalise_outcome GROUP BY outcome ORDER BY outcome;
 DO $$
 BEGIN

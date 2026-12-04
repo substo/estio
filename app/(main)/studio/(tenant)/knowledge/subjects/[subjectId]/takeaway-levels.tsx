@@ -9,7 +9,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { ReadingLevelCommand } from "@/lib/studio/knowledge-reading-levels";
-import { readingLevels, type ReadingLevels, type ReadingLevelReview } from "@/lib/studio/knowledge-reading-levels-policy";
+import { preserveReadingBulletCitations, readingBulletText, readingLevels, type ReadingLevels, type ReadingLevelReview } from "@/lib/studio/knowledge-reading-levels-policy";
 import type { KnowledgeTakeaway } from "@/lib/studio/knowledge-screens-data";
 import { useKnowledgeRequestIds } from "../../use-knowledge-request";
 import { submitReadingLevelCommand } from "../actions";
@@ -59,10 +59,11 @@ export function ReadingLevelEditor({ locationId, kind, targetId, text, version, 
     }
   }
 
-  function readLevels(form: FormData, prefix: string) {
+  function readLevels(form: FormData, prefix: string, previous: ReadingLevels | null | undefined, reviewing = false) {
+    const texts = String(form.get(prefix + "bullets") ?? "").split(/\r?\n/).map(line => line.trim()).filter(Boolean);
     return readingLevels.safeParse({
       headline: String(form.get(prefix + "headline") ?? ""),
-      bullets: String(form.get(prefix + "bullets") ?? "").split(/\r?\n/).map(line => line.trim()).filter(Boolean),
+      bullets: preserveReadingBulletCitations(texts, previous, reviewing && typeof previous?.bullets[0] === "object"),
     });
   }
 
@@ -74,7 +75,7 @@ export function ReadingLevelEditor({ locationId, kind, targetId, text, version, 
       if (changed === text.trim()) { setDialog(null); return; }
       if (await send("editText", { ...revision, text: changed })) setDialog(null);
     } else {
-      const parsed = readLevels(form, "");
+      const parsed = readLevels(form, "", levels);
       if (!parsed.success) { setError("Enter a headline and three to six bullets, one per line."); return; }
       if (await send("editLevels", { ...revision, levels: parsed.data })) setDialog(null);
     }
@@ -84,8 +85,8 @@ export function ReadingLevelEditor({ locationId, kind, targetId, text, version, 
     event.preventDefault();
     if (!proposal || !review?.jobId) return;
     const form = new FormData(event.currentTarget);
-    const own = proposal.levels ? readLevels(form, "") : null;
-    const parent = proposal.parent ? readLevels(form, "parent-") : null;
+    const own = proposal.levels ? readLevels(form, "", proposal.levels, true) : null;
+    const parent = proposal.parent ? readLevels(form, "parent-", proposal.parent, true) : null;
     if (own?.success === false || parent?.success === false) {
       setError("Enter a headline and three to six bullets for each set of levels.");
       return;
@@ -177,7 +178,7 @@ function LevelFields({ levels, prefix = "" }: { levels: ReadingLevels; prefix?: 
       <Input name={prefix + "headline"} maxLength={100} defaultValue={levels.headline} required />
     </label>
     <label className="grid gap-1 text-sm font-medium">Bullets
-      <Textarea name={prefix + "bullets"} rows={6} defaultValue={levels.bullets.join("\n")} required />
+      <Textarea name={prefix + "bullets"} rows={6} defaultValue={levels.bullets.map(readingBulletText).join("\n")} required />
     </label>
   </>;
 }
@@ -191,7 +192,7 @@ function TextField({ text, maxLength }: { text: string; maxLength: number }) {
 function LevelPreview({ levels }: { levels: ReadingLevels }) {
   return <>
     <p className="font-medium">{levels.headline}</p>
-    <ul className="list-disc space-y-0.5 pl-5">{levels.bullets.map((bullet, index) => <li key={index}>{bullet}</li>)}</ul>
+    <ul className="list-disc space-y-0.5 pl-5">{levels.bullets.map((bullet, index) => <li key={index}>{readingBulletText(bullet)}</li>)}</ul>
   </>;
 }
 

@@ -6,6 +6,7 @@ import { readDeviceCommand, defaultDeviceConfig } from "../devices-policy";
 import { readIdeaReviewRequest } from "../idea-review-policy";
 import { readKnowledgeExtractionCommand } from "../knowledge-extraction-policy";
 import { createLibrarySummaryHandler } from "./library-summary";
+import { READING_LEVELS_PROMPT, readingLevelSchema } from "../knowledge-reading-levels-policy";
 import { KNOWLEDGE_CURATOR_PROMPT } from "../knowledge-curator-policy";
 import { AI_WORKFLOW_CONTRACT_VERSION } from "../../ai/workflow-capabilities";
 const id = "ac000000-0000-4000-8000-000000000001";
@@ -264,4 +265,36 @@ test("the paired Mac captures the direct-statement prompt and returns exact anch
  }));
  const current = { ...job, payload: { ...job.payload, workflow: "knowledge_extract", snapshot, promptVersion: "studio.knowledge-extract.v5" } };
  assert.deepEqual((await run(current, context)).output, output);
+});
+
+test("reading levels send their structured citation instructions and capability contract to the native CLI", async () => {
+ const source = `Lead with the result [t:${id}]. Ground it in evidence. End with a test.`;
+ const reading = { ...job, payload: { ...job.payload, workflow: "brand_profile", promptVersion: READING_LEVELS_PROMPT,
+  snapshot: { mode: "knowledge_reading_levels", direction: "derive", targetKind: "topic", citationVersion: 1, text: source } } };
+ const output = { levels: { headline: "An evidence-led workflow", bullets: [
+  { text: "Start with the outcome.", citations: [id] },
+  { text: "Ground it in evidence.", citations: [] },
+  { text: "End with a test.", citations: [] },
+ ] }, parent: null, fullText: null };
+ const capture = handler(() => adapter(async request => {
+  assert.equal(request.workflowContext, "knowledge_reading_levels");
+  assert.deepEqual(request.jsonSchema, readingLevelSchema);
+  return request.validate(output);
+ }));
+ assert.deepEqual((await capture(reading, context)).output, output);
+ let input = "";
+ const native = createLocalTextAdapter("codex", async request => {
+  if (request.args[0] === "--version") return { stdout: "1.2.3", stderr: "" };
+  if (request.args.includes("--help")) return { stdout: "--ignore-user-config --ignore-rules --ephemeral --output-schema --json", stderr: "" };
+  if (request.args[0] === "login") return { stdout: "Logged in using ChatGPT", stderr: "" };
+  input = request.input!;
+  assert.ok(request.args.includes('web_search="disabled"'));
+  return { stdout: JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: JSON.stringify(output) } }) + '\n' +
+    JSON.stringify({ type: "turn.completed" }), stderr: "" };
+ });
+ assert.deepEqual((await handler(() => native, { usage: async () => ({}) })(reading, context)).output, output);
+ assert.match(input, /capability contract for knowledge_reading_levels/);
+ assert.match(input, /supporting takeaway IDs from the corresponding snapshot text/);
+ assert.match(input, /each bullet as \{text, citations\}/);
+ assert.ok(input.includes(source));
 });

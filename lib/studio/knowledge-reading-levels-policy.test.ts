@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readingLevelFidelityIssues, readingLevels, stripCitationTokens, validateReadingLevelResult } from "./knowledge-reading-levels-policy";
+import { cleanReadingLevels, preserveReadingBulletCitations, readingLevelFidelityIssues, readingLevels, stripCitationTokens, validateReadingLevelResult } from "./knowledge-reading-levels-policy";
 
 const brief = `Principles: serve the primary task in the first viewport. [t:0a081964-4d60-47c9-81a4-df18e0a2a005] [t:89b325fa-48a2-a140-9e0c3b2b1d35]
 The Knowledge palette, type scale and focus tokens are adopted and live on Knowledge. Planned: extend them to other app surfaces. [t:9a31a6db-d688-4aaf-8ca6-b2f54064ff40]
@@ -62,4 +62,35 @@ test("each status claim needs its own significant overlap", () => {
   assert.deepEqual(readingLevelFidelityIssues(levels, source), []);
   const wrong = { ...levels, bullets: ["The export is planned and these upcoming UI components are planned.", ...levels.bullets.slice(1)] };
   assert.equal(readingLevelFidelityIssues(wrong, source).length, 1);
+});
+
+test("structured bullets cite only markers in their own snapshot source", () => {
+  const first = "0a081964-4d60-47c9-81a4-df18e0a2a005";
+  const parentId = "9a31a6db-d688-4aaf-8ca6-b2f54064ff40";
+  const levels = { headline: "Design rules", bullets: [
+    { text: "Prioritize the primary task.", citations: [first] },
+    { text: "Use a consistent palette.", citations: [] },
+    { text: "Give each concept one name.", citations: [] },
+  ] };
+  const parent = { ...levels, bullets: [{ text: "Verify focus.", citations: [parentId] }, ...levels.bullets.slice(1)] };
+  const snapshot = { direction: "derive", citationVersion: 1, parentId, text: `Serve the primary task [t:${first.toUpperCase()}].`,
+    parent: { overview: { brief: `Verify keyboard focus [t:${parentId}].` } } };
+  const result = { levels, parent, fullText: null };
+
+  assert.deepEqual(validateReadingLevelResult(result, snapshot), result);
+  assert.deepEqual(cleanReadingLevels(levels), levels);
+  assert.throws(() => validateReadingLevelResult({ ...result, parent: levels }, snapshot), /result_validation_failed/);
+  assert.throws(() => validateReadingLevelResult({ ...result, levels: parent }, snapshot), /result_validation_failed/);
+  for (const bullet of [
+    { text: `Focus [t:${first}].`, citations: [first] },
+    { text: "Focus.", citations: [first, first] },
+    "Legacy bullet",
+  ]) {
+    assert.throws(() => validateReadingLevelResult({ ...result, levels: { ...levels, bullets: [bullet, ...levels.bullets.slice(1)] } }, snapshot));
+  }
+  assert.deepEqual(preserveReadingBulletCitations(["Use a consistent palette.", "Use clear names.", "Prioritize the primary task."], levels, true), [
+    levels.bullets[1], { text: "Use clear names.", citations: [] }, levels.bullets[0],
+  ]);
+  const legacy = { ...levels, bullets: [`One [t:${first}]`, "Two", "Three"] };
+  assert.deepEqual(cleanReadingLevels(legacy), { ...legacy, bullets: ["One", "Two", "Three"] });
 });

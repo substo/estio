@@ -83,7 +83,7 @@ Owner decision. Each Location orders its AI connections once, for example Codex 
 
 ## Runtime instructions: what actually reaches the AI
 
-The executable source is [`lib/ai/workflow-capabilities.ts`](../lib/ai/workflow-capabilities.ts), contract version `ai-workflows.2026-12-01.v8`. It is imported into the build; production does not need `documentation/`, which deployment excludes. This document is for people/contributors and is **not automatically read by a model**.
+The executable source is [`lib/ai/workflow-capabilities.ts`](../lib/ai/workflow-capabilities.ts), contract version `ai-workflows.2026-12-04.v17`. It is imported into the build; production does not need `documentation/`, which deployment excludes. This document is for people/contributors and is **not automatically read by a model**.
 
 Bounded operation-relevant instructions are explicitly prepended at:
 
@@ -294,4 +294,4 @@ The `knowledge_local_project` operation uses the authorizing account’s paired 
 
 The Learn map selects project type and navigation group labels in its existing call. Verification can link a cited current-code claim to an approved takeaway in the exact topic and ask about intended behaviour. The Curator opens the same question from a contradiction backed by committed code evidence. Resolution checks the prior version before recording the owner’s answer and superseding it.
 
-`knowledge_reading_levels` (prompt `studio.knowledge-reading-levels.v1`, contract `ai-workflows.2026-12-04.v16`) is a Research-family `knowledge_synthesis` route used for headline, bullets and parent-overview proposals. It runs only on the authorizing account's paired Mac subscription (`studio-companion-38`) and never uses a paid key. Input has citation markers removed; output must be plain text without markers and must keep status words such as Planned scoped to their clause. Both the Mac and `studio_validate_reading_level_result` reject marker or certainty violations. Regeneration for a topic branch (`studio_regenerate_reading_levels`) uses the same route and applies results without review.
+`knowledge_reading_levels` generates headline, bullets and parent-overview proposals. It uses the paired Mac candidates from Knowledge synthesis routing and runs only on the authorizing account's subscription. Derive jobs with takeaway markers use prompt `studio.knowledge-reading-levels.v2` and require `knowledgeReadingLevelsVersion: 2` from `studio-companion-40`. Each bullet has plain text and a separate array of supporting takeaway IDs. The companion and SQL check the IDs against the marked full text or parent brief in the immutable snapshot and reject inline markers or changes in certainty. Jobs without citation sources and full-text revisions keep prompt `studio.knowledge-reading-levels.v1`, and existing string bullets remain readable. Branch regeneration uses the same route and applies validated results without review.

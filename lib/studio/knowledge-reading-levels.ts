@@ -15,7 +15,7 @@ export const readingLevelReviewSql = Prisma.sql`CASE WHEN l.target_id IS NOT NUL
 export type ReadingLevelCommand = {
   requestId: string; kind: "takeaway" | "topic"; targetId: string;
 } & (
-  { action: "queue" | "regenerate" | "consolidateCategories" } |
+  { action: "queue" } | { action: "regenerate" } | { action: "consolidateCategories" } |
   { action: "editText" | "editLevels" | "accept" | "skip" | "policy"; input: Record<string, unknown> }
 );
 
@@ -49,7 +49,7 @@ export async function executeReadingLevelCommand(locationId: string, command: Re
   }
   if (action === "queue") {
     const result = await queue(studioDb, locationId, access.app, access.userId, requestId, kind, targetId);
-    if (result.outcome === "route_unavailable") throw new StudioCommandError("A ready paired Mac with Companion 37 or later is required.", 409);
+    if (result.outcome === "route_unavailable") throw new StudioCommandError("Connect a ready paired Mac. For cited reading levels, update it to Companion 40 or later.", 409);
     return result;
   }
   return studioDb.call<Outcome>("studio_change_reading_levels", {
