@@ -11,7 +11,7 @@ fi
 redact() { sed -E 's#postgres(ql)?://[^[:space:]]+#[redacted]#g'; }
 db() { psql -d "$DIRECT_URL" -X -qAt -v ON_ERROR_STOP=1 "$@" 2> >(redact >&2); }
 
-# The enablement is deliberately limited to one Substo subject with its existing authorized watch.
+# Seed only the existing automatic watch for the Substo subject. Explicit thread requests keep their own positions.
 target=$(db -v location="${STUDIO_SUBSTO_LOCATION_ID:-}" <<'SQL'
 SELECT jsonb_build_object('id',w.id,'locationId',w.location_id,'repoPath',w.target->'repoPath',
   'agents',w.target->'agents','enabledAlready',w.target ? '_conversationBaseline')

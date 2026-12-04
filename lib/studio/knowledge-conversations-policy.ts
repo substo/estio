@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { conversationMatch } from "./knowledge-conversation-learning-policy";
+import { conversationMatch, conversationThreadRead } from "./knowledge-conversation-learning-policy";
 
 export const CONVERSATION_AGENTS = ["claude_code", "codex", "t3_code"] as const;
 export type ConversationAgent = typeof CONVERSATION_AGENTS[number];
@@ -72,6 +72,7 @@ export const conversationResult = z.object({
   oversized: z.number().int().nonnegative().optional(),
   redactions: z.number().int().nonnegative(),
   resolution: z.object({ status: z.enum(["matched", "ambiguous", "missing"]), choices: z.array(conversationMatch).max(3) }).strict().optional(),
+  threadRead: conversationThreadRead.optional(),
   heads: z.array(z.object({ id: z.string().regex(positionKey), conversation: z.string().regex(positionKey),
     at: time, text: z.string().max(1600) }).strict()).max(160).optional(),
 }).strict();

@@ -312,32 +312,52 @@ test("T3 Code: maps threads by worktree, project root and T3 worktree folder, la
     const next = await collectKnowledgeConversations({ ...args, positions }, { home });
     assert.deepEqual(next.turns.map(turn => turn.text), ["Owner: a later decision.", "Final answer two."]);
 
+    const baseline = await knowledgeConversationEnds(repo, args.agents, { home });
+    assert.ok(Object.keys(baseline.positions).length >= 4);
+    assert.deepEqual((await collectKnowledgeConversations({ ...args, projectLoop: true, positions: baseline.positions }, { home })).turns, []);
+
+    // A named request gets its own empty cursor map even when the automatic watch was seeded at the end.
     const threadInput = { ...args, projectLoop: true, learning: { kind: "thread" as const, ref: "t3-thread://v1/root" } };
     const byId = await collectKnowledgeConversations(threadInput, { home });
     assert.equal(byId.resolution?.status, "matched");
+    assert.deepEqual(byId.threadRead, { exchanges: 2, subagents: 1, skipped: 0 });
+    assert.equal(byId.more, true);
+    assert.ok(byId.turns.some(turn => turn.text === "Owner: decide one thing."));
     assert.ok(byId.turns.some(turn => turn.text === "Final answer two."));
     assert.doesNotMatch(JSON.stringify(byId.turns), /deleted worktree/);
-    const byTitle = await collectKnowledgeConversations({ ...threadInput, learning: { kind: "thread", ref: "tItLe RoOt" } }, { home });
+    const byTitle = await collectKnowledgeConversations({ ...threadInput, learning: { kind: "thread", ref: "T3 Code thread called “tItLe   RoOt”" } }, { home });
     assert.deepEqual(byTitle.positions, byId.positions);
     const children = await collectKnowledgeConversations({ ...threadInput, positions: byId.positions }, { home });
+    assert.deepEqual(children.threadRead, { exchanges: 1, subagents: 1, skipped: 0 });
     assert.ok(children.turns.some(turn => turn.text.includes("Cache is safe to remove.")));
     assert.doesNotMatch(JSON.stringify(children.turns), /Please research|planted-sub|Final answer two/);
     const both = { ...byId.positions, ...children.positions };
     assert.deepEqual((await collectKnowledgeConversations({ ...threadInput, positions: both }, { home })).turns, []);
+
+    sql(t3File, Array.from({ length: 42 }, (_, i) =>
+      run(`fresh-r${i}`, "root", 10 + i) +
+      message(`fresh-u${i}`, "root", null, "user", 10 + i, { text: `Owner choice number ${i} after explicit learning.`, createdBy: "user" }) +
+      message(`fresh-a${i}`, "root", `fresh-r${i}`, "assistant", 10 + i, { text: `New completed exchange ${i}.` })
+    ).join(""));
+    const fresh = await collectKnowledgeConversations({ ...threadInput, positions: both }, { home });
+    assert.equal(fresh.threadRead?.exchanges, 40);
+    assert.equal(fresh.more, true);
+    assert.ok(fresh.turns.every(turn => /explicit learning|New completed exchange/.test(turn.text)));
+    const tail = await collectKnowledgeConversations({ ...threadInput, positions: { ...both, ...fresh.positions } }, { home });
+    assert.equal(tail.threadRead?.exchanges, 2);
+    assert.equal(tail.more, false);
+    assert.deepEqual(tail.turns.filter(turn => turn.role === "assistant").map(turn => turn.text),
+      ["New completed exchange 40.", "New completed exchange 41."]);
     const missing = await collectKnowledgeConversations({ ...threadInput, learning: { kind: "thread", ref: "Title elsewhere" } }, { home });
     assert.equal(missing.resolution?.status, "missing");
     sql(t3File, "UPDATE orchestration_v2_projection_threads SET title='Title root' WHERE thread_id='launched'");
     const ambiguous = await collectKnowledgeConversations({ ...threadInput, learning: { kind: "thread", ref: "Title root" } }, { home });
     assert.equal(ambiguous.resolution?.status, "ambiguous");
     assert.deepEqual(ambiguous.resolution.choices.map(choice => choice.ref).sort(), ["launched", "root"]);
-    const baseline = await knowledgeConversationEnds(repo, args.agents, { home });
-    assert.ok(Object.keys(baseline.positions).length >= 4);
-    assert.deepEqual((await collectKnowledgeConversations({ ...args, projectLoop: true, positions: baseline.positions }, { home })).turns, []);
-
     // Quick test includes T3 and returns the thread with the newest turn, without positions.
     const quick = await collectKnowledgeConversations({ ...args, quickTest: true }, { home });
     assert.ok(quick.turns.length > 0 && quick.turns.every(turn => turn.agent === "t3_code"));
-    assert.equal(quick.turns.at(-1)!.text, "Final answer two.");
+    assert.equal(quick.turns.at(-1)!.text, "New completed exchange 41.");
     assert.equal(quick.turns[0].text, "Owner: decide one thing.", "Quick test sends the whole conversation");
     assert.deepEqual(quick.positions, {});
 

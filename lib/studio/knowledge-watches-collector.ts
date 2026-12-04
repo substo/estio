@@ -1,4 +1,4 @@
-import { conversationLearningScope } from "./knowledge-conversation-learning-policy";
+import { conversationLearningScope, conversationThreadRead } from "./knowledge-conversation-learning-policy";
 import { codeConversationEvidence } from "./knowledge-code-conversations";
 import { runLocalKnowledgePart } from "./knowledge-local-project";
 import { codeResult, readCodeTarget } from "./knowledge-code-policy";
@@ -23,6 +23,8 @@ interface WatchState {
   items?: Record<string, string>;
   cursor?: string;
   frontier?: unknown[];
+  threadPositions?: unknown;
+  threadRead?: unknown;
   videos?: string[];
   order?: string[];
   quickTest?: boolean;
@@ -212,7 +214,8 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
           }
           const target = readConversationTarget(watch.target);
           const learning = conversationLearningScope.safeParse(watch.target._learning).data;
-          const earlier = conversationPositions.parse(state.frontier?.[0] ?? {});
+          const explicit = learning?.kind === "thread";
+          const earlier = conversationPositions.parse((explicit ? state.threadPositions : state.frontier?.[0]) ?? {});
           const groups = new Map<string, ConversationTurn[]>();
           for (const turn of result.turns) {
             if (!target.agents.includes(turn.agent)) throw unavailable("The Mac returned a conversation from an agent outside this source.");
@@ -259,8 +262,7 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
           }
           // Quick test reads one recent conversation. It keeps the saved evidence but never moves the backfill cursor or positions.
           if (!state.quickTest) {
-            const previous = conversationPositions.parse(state.frontier?.[0] ?? {});
-            const updated = { ...previous };
+            const updated = { ...earlier };
             for (const [id, position] of Object.entries(result.positions)) {
               delete updated[id];
               updated[id] = position;
@@ -268,7 +270,15 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
             const saved = conversationProgress.safeParse(state.frontier?.[1]).data;
             const reported = result.progress ?? saved;
             const progress = reported ? { ...reported, startedAt: saved?.startedAt ?? reported.startedAt ?? new Date().toISOString() } : undefined;
-            frontier = [Object.fromEntries(Object.entries(updated).slice(-2000)), ...(progress ? [progress] : [])];
+            const positions = Object.fromEntries(Object.entries(updated).slice(-2000));
+            if (explicit) {
+              const previous = conversationThreadRead.safeParse(state.threadRead).data;
+              const read = result.threadRead;
+              frontier = [positions, read ? { exchanges: (previous?.exchanges ?? 0) + read.exchanges,
+                subagents: read.subagents, skipped: (previous?.skipped ?? 0) + read.skipped } : previous ?? null];
+            } else {
+              frontier = [positions, ...(progress ? [progress] : [])];
+            }
             cursor = result.more ? "more" : "";
           }
           if (target.agents.includes("t3_code") && result.t3 === "unavailable" && !watch.target._learning) {

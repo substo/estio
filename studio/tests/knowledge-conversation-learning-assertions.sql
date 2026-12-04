@@ -58,6 +58,7 @@ BEGIN
  WHERE location_id=loc AND idempotency_key='knowledge-watch:'||token;
  payload:=studio.studio_knowledge_watch_companion_job(loc,scoped,token,lease,NULL,NULL)->'payload';
  ASSERT payload->'conversationLearning'='{"kind":"thread","ref":"Fixture title"}'::jsonb;
+ ASSERT payload->'positions'='{}'::jsonb, 'Topic and automatic frontiers cannot feed explicit learning';
  ASSERT (SELECT target#>>'{_learning,topicId}'=topic::text FROM studio.studio_knowledge_watches WHERE location_id=loc AND id=scoped);
 
  ASSERT NOT has_function_privilege('authenticated','studio.studio_request_conversation_learning(text,text,text,uuid,uuid,uuid,text)','execute');

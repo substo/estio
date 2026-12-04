@@ -1,4 +1,5 @@
 "use client";
+import { THREAD_EXCHANGES_PER_BATCH } from "@/lib/studio/knowledge-conversation-learning-policy";
 import { WebResearchSources } from "./web-research-sources";
 import { InternetResearchToggle, useInternetResearch } from "./internet-research-toggle";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -576,5 +577,11 @@ function KnowledgeUpdatesNote({ updates }: { updates: NonNullable<AgentTurnView[
       : updates.state === "ambiguous" ? <span>Several threads matched. Send one of these IDs to choose it:
         {updates.choices?.map(choice => <span className="block break-all" key={choice.ref}>{choice.title} · <code>{choice.ref}</code></span>)}</span>
       : updates.thread ? "No new updates from this thread." : "The Curator found nothing to change."}
+    {updates.read && <span className="basis-full">
+      Read {updates.read.exchanges} {updates.read.exchanges === 1 ? "exchange" : "exchanges"} from 1 thread
+      {updates.read.subagents > 0 && ` and ${updates.read.subagents} sub-agent ${updates.read.subagents === 1 ? "thread" : "threads"}`}.
+      {" "}Up to {THREAD_EXCHANGES_PER_BATCH} exchanges per batch.
+      {updates.read.skipped > 0 && ` Skipped ${updates.read.skipped} oversized ${updates.read.skipped === 1 ? "exchange" : "exchanges"}.`}
+    </span>}
   </p>;
 }

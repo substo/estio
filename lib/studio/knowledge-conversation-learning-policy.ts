@@ -11,6 +11,28 @@ export const conversationMatch = z.object({
   title: z.string().min(1).max(150),
 }).strict();
 
+/** Canonical spacing and quote characters for comparing an owner message with its lookup. */
+export const conversationReferenceText = (value: string) => value
+  .replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim();
+
+const stripReferenceQuotes = (value: string) => value.replace(/^["'`]+|["'`]+$/g, "").trim();
+export function normalizeConversationReference(value: string) {
+  let ref = stripReferenceQuotes(conversationReferenceText(value));
+  for (let previous = ""; ref !== previous;) {
+    previous = ref;
+    ref = stripReferenceQuotes(ref.replace(/^(?:t3 code )?thread(?: called| named)?(?: *: +| +)/i, ""));
+  }
+  return ref;
+}
+
+export const THREAD_EXCHANGES_PER_BATCH = 40;
+export const conversationThreadRead = z.object({
+  exchanges: z.number().int().nonnegative().safe(),
+  subagents: z.number().int().nonnegative().safe(),
+  skipped: z.number().int().nonnegative().safe(),
+}).strict();
+export type ConversationThreadRead = z.infer<typeof conversationThreadRead>;
+
 const stopWords = new Set("this that with from into when what where will about your their have been which does page studio learn topic project feature".split(" "));
 const words = (value: string) => value.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 export function exchangeHead(texts: string[]) {

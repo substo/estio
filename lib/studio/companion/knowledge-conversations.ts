@@ -16,7 +16,7 @@ import { ExchangeBuilder, MAX_BATCH_BYTES, MAX_BATCH_TURNS, MAX_RECORD_TURNS, RE
 import { redactConversation } from "./knowledge-conversation-redaction";
 import { ExchangeShaper, isTaskOrder } from "./knowledge-conversation-shaping";
 import { threadBranchFiles } from "./knowledge-conversation-branches";
-import { conversationLearningScope, exchangeHead, relevantExchange, type ConversationLearningScope } from "../knowledge-conversation-learning-policy";
+import { conversationLearningScope, exchangeHead, normalizeConversationReference, relevantExchange, THREAD_EXCHANGES_PER_BATCH, type ConversationLearningScope } from "../knowledge-conversation-learning-policy";
 import { createCodeGit } from "./knowledge-code";
 
 const run = promisify(execFile);
@@ -484,9 +484,9 @@ async function sessionIdentity({ path, agent }: SessionFile, matches: (cwd: unkn
 }
 
 async function resolveThread(ref: string, threads: T3Thread[], files: SessionFile[], home: string, matches: (cwd: unknown) => boolean, signal?: AbortSignal) {
-  const key = referenceId(ref).toLowerCase();
+  const key = referenceId(normalizeConversationReference(ref)).toLowerCase();
   const exact = threads.find(thread => referenceId(thread.id).toLowerCase() === key);
-  const titles = exact ? [] : threads.filter(thread => thread.title?.trim().toLowerCase() === key);
+  const titles = exact ? [] : threads.filter(thread => thread.title && normalizeConversationReference(thread.title).toLowerCase() === key);
   const choices: Array<{ thread: T3Thread | null; file: SessionFile | null; ref: string; title: string }> =
     (exact ? [exact] : titles).map(thread => ({ thread, file: null, ref: thread.id, title: thread.title ?? "T3 Code thread" }));
   if (!exact) {
@@ -495,10 +495,10 @@ async function resolveThread(ref: string, threads: T3Thread[], files: SessionFil
     if (direct.length) choices.length = 0;
     for (const file of direct.length ? direct : files) {
       if (choices.length >= 3) break;
-      if (!direct.length && file.agent === "codex" && codexTitles.get(sessionId(file.path) ?? "")?.trim().toLowerCase() !== key) continue;
+      if (!direct.length && file.agent === "codex" && normalizeConversationReference(codexTitles.get(sessionId(file.path) ?? "") ?? "").toLowerCase() !== key) continue;
       const identity = await sessionIdentity(file, matches, signal, !direct.length);
       const title = identity?.title ?? codexTitles.get(identity?.id ?? "") ?? null;
-      if (identity?.id && (direct.length || title?.trim().toLowerCase() === key)) {
+      if (identity?.id && (direct.length || title && normalizeConversationReference(title).toLowerCase() === key)) {
         choices.push({ thread: null, file, ref: identity.id, title: title ?? file.agent });
       }
     }
@@ -575,6 +575,8 @@ export async function collectKnowledgeConversations(input: {
   let scanned = 0;
   let consumed = 0;
   let oversized = 0;
+  let exchangesRead = 0;
+  const explicitThread = input.learning?.kind === "thread";
   const groups = new Map<string, { cost: number; turns: number }>();
   /** Adds one whole exchange. False when the batch is full, which leaves the cursor before this exchange. */
   const place = (agent: ConversationAgent, id: string, exchange: Exchange<string | number>) => {
@@ -590,6 +592,10 @@ export async function collectKnowledgeConversations(input: {
     const group = groups.get(id) ?? { cost: 0, turns: 0 };
     // One record is one extraction call. An exchange that cannot be stored whole is skipped and counted, never cut.
     const tooBig = exchange.cost > RECORD_BUDGET_BYTES || exchange.turns.length > MAX_RECORD_TURNS;
+    if (explicitThread && exchangesRead + oversized >= THREAD_EXCHANGES_PER_BATCH && exchange.turns.length) {
+      batch.more = true;
+      return false;
+    }
     if (!tooBig) {
       if (input.projectLoop && exchange.turns.length && groups.size > 0 && !groups.has(id)) { batch.more = true; return false; }
       if (!(id in batch.positions) && Object.keys(batch.positions).length >= 100) { batch.more = true; return false; }
@@ -600,6 +606,7 @@ export async function collectKnowledgeConversations(input: {
       if (head && input.indexHeads) heads.push({
         id: digest(`${id}:${exchange.position}`), conversation: id, at: exchange.turns.at(-1)!.timestamp, text: head,
       });
+      exchangesRead++;
       batch.turns.push(...exchange.turns);
       bytes += exchange.cost;
       groups.set(id, { cost: group.cost + exchange.cost, turns: group.turns + exchange.turns.length });
@@ -737,6 +744,9 @@ export async function collectKnowledgeConversations(input: {
     const read = previous.read + consumed;
     batch.progress = conversationProgress.parse({ read, total: Math.max(previous.total, read), ...(previous.estimated || input.agents.includes("t3_code") ? { estimated: true } : {}),
       ...(batch.more ? {} : { complete: true }) });
+  }
+  if (explicitThread && batch.resolution?.status === "matched") {
+    batch.threadRead = { exchanges: exchangesRead, subagents: Math.max(0, t3Sessions.length - 1), skipped: oversized };
   }
   return conversationResult.parse({ ...batch, ...(heads.length ? { heads } : {}), ...(oversized ? { oversized } : {}) });
 }

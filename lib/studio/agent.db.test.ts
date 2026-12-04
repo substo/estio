@@ -1022,22 +1022,52 @@ test("subject chat sends full pasted evidence, fences context, and leaves questi
   assert.equal(refused.turn.knowledgeUpdates, undefined);
   assert.equal(await evidenceCount(), 1);
 
-  // Ask AI queues the existing conversation watch and reports disambiguation from the Mac.
-  await sql(`INSERT INTO studio.studio_knowledge_watches(location_id,subject_id,source_type,target,authority,cadence_hours,enabled)
-    VALUES($1,$2::uuid,'agent_conversations',jsonb_build_object('repoPath','/fixture/estio','agents','["t3_code"]'::jsonb,
-      'backfillDays','all','_watch',jsonb_build_object('actor',$3::text,'app','substo')),'internal',24,false)`, loc, subject, user);
+  // Automatic watch and legacy thread frontiers must never mark an explicit thread as read.
+  const seeded = { ["a".repeat(32)]: 100 };
+  await sql(`INSERT INTO studio.studio_knowledge_watches(location_id,subject_id,source_type,target,authority,cadence_hours,enabled,last_checked_at)
+    SELECT $1,$2::uuid,'agent_conversations',jsonb_build_object('repoPath','/fixture/estio','agents','["t3_code"]'::jsonb,
+      'backfillDays','all','_watch',jsonb_build_object('actor',$3::text,'app','substo','frontier',jsonb_build_array($4::jsonb)))||extra,
+      'internal',24,false,clock_timestamp()
+    FROM (VALUES (jsonb_build_object('_conversationBaseline','2026-12-04T10:00:00.000Z')),
+      (jsonb_build_object('_learning',jsonb_build_object('kind','thread','ref','Daily watch decisions','topicId',$5::uuid)))) t(extra)`,
+    loc, subject, user, JSON.stringify(seeded), topic);
+  const title = "Daily watch decisions";
+  const learn = async (id: string, message: string, ref: string) => {
+    await send(id, message, 1);
+    return drive(id, snapshot => snapshot.operation.round === 1 ? step({ step: "tool", reply: null, tool: {
+      name: "learn_from_conversation", ref, statement: null, query: "harmless echo", sourceId: null,
+      offset: null, stage: null, skill: null, subjectId: subject, lens: null, topicId: topic, route: null,
+    } }) : (() => {
+      assert.match(snapshot.observations[0].result.note, /Reading thread/);
+      return step({ reply: "Reading thread on the paired Mac." });
+    })(), 2);
+  };
+  const lookup = (id: string) => sql(`select target->'_learning' as scope, target#>'{_watch,threadPositions}' AS positions,
+    target#>>'{_watch,token}' AS token from studio.studio_knowledge_watches where location_id=$1 and id=$2::uuid`, loc, id);
   const threadTurn = crypto.randomUUID();
-  await send(threadTurn, "Learn from the thread Daily watch decisions and update the Knowledge topic.", 1);
-  const threadView = await drive(threadTurn, snapshot => snapshot.operation.round === 1 ? step({ step: "tool", reply: null, tool: {
-    name: "learn_from_conversation", ref: "Daily watch decisions", statement: null, query: null, sourceId: null,
-    offset: null, stage: null, skill: null, subjectId: subject, lens: null, topicId: topic, route: null,
-  } }) : (() => {
-    assert.match(snapshot.observations[0].result.note, /Reading thread/);
-    return step({ reply: "Reading thread on the paired Mac." });
-  })(), 2);
+  const threadView = await learn(threadTurn, "Learn from the thread called “Daily  watch decisions” and update the Knowledge topic.",
+    "  T3 Code thread called `Daily watch decisions`  ");
   assert.equal(threadView.turn.knowledgeUpdates?.state, "preparing");
-  const [threadWatch] = await sql(`select target->'_learning' as scope from studio.studio_knowledge_watches where location_id=$1 and id=$2::uuid`, loc, threadTurn);
-  assert.deepEqual(threadWatch.scope, { kind: "thread", ref: "Daily watch decisions", topicId: topic });
+  const [threadWatch] = await lookup(threadTurn);
+  assert.deepEqual(threadWatch.scope, { kind: "thread", ref: title, topicId: topic });
+  assert.deepEqual(threadWatch.positions, {});
+
+  const read = { exchanges: 6, subagents: 3, skipped: 0 };
+  const positions = { ["a".repeat(32)]: "2026-12-04T09:34:27.000Z|000000000003" };
+  const lease = crypto.randomUUID();
+  await sql(`UPDATE studio.studio_jobs SET status='running',lease_token=$3::uuid,lease_owner='fixture-host',
+    lease_expires_at=clock_timestamp()+interval '10 minutes'
+    WHERE location_id=$1 AND idempotency_key='knowledge-watch:'||$2::text`, loc, threadWatch.token, lease);
+  const [checkpoint] = await sql(`SELECT studio.studio_record_knowledge_watch_check($1,$2::uuid,$3::uuid,$4::uuid,
+    repeat('a',64),NULL,'',$5::jsonb) AS result`, loc, threadTurn, threadWatch.token, lease, JSON.stringify([positions, read]));
+  assert.equal(checkpoint.result.accepted, true);
+  assert.deepEqual((await agent.readAgentTurn(loc, threadTurn))?.knowledgeUpdates?.read, read);
+
+  const repeated = crypto.randomUUID();
+  const link = "t3-thread://v1/thread:fixture";
+  await learn(repeated, `Learn from "${link}" and update the Knowledge topic.`, link);
+  const [resumed] = await lookup(repeated);
+  assert.deepEqual(resumed.positions, positions, "the owner can resume the same thread by link instead of by title");
   const choice = { title: "Daily watch decisions", ref: "thread:fixture" };
   await sql(`UPDATE studio.studio_knowledge_watches SET enabled=false,
     target=target||jsonb_build_object('_learningResolution',$3::jsonb)

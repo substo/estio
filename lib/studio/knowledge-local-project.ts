@@ -33,7 +33,7 @@ export async function runLocalKnowledgePart(db: StudioDb, input: {
     const decision = await resolveLocationAiRoute(location, "knowledge_local_project", { background: true, actorId, authorizedBackgroundMac: true });
     if (!decision.candidates.length) throw failure(decision.stopReason ?? "Choose a ready Mac subscription in the Research AI order.");
     const route = toStudioTextRoute(decision);
-    const topics = await db.one<{ name: string; paths: string[][] }>(Prisma.sql`
+    const topics = await db.one<{ name: string; paths: string[][]; focused_name: string | null }>(Prisma.sql`
       WITH RECURSIVE tree AS (
         SELECT id, payload->>'name' AS name, ARRAY[]::text[] AS path FROM studio.studio_knowledge_topics
         WHERE id=${subject}::uuid AND location_id=${location}
@@ -44,14 +44,17 @@ export async function runLocalKnowledgePart(db: StudioDb, input: {
           AND t.subject_id=${subject}::uuid
           AND coalesce(t.payload->>'name','') !~* '^(api|implementation|history)$'
       )
-      SELECT max(name) AS name, coalesce(jsonb_agg(path ORDER BY path) FILTER (WHERE cardinality(path)>0),'[]') AS paths
+      SELECT max(name) AS name, coalesce(jsonb_agg(path ORDER BY path) FILTER (WHERE cardinality(path)>0),'[]') AS paths,
+        (SELECT payload->>'name' FROM studio.studio_knowledge_topics
+         WHERE location_id=${location} AND subject_id=${subject}::uuid AND id=${topicId}::uuid) AS focused_name
       FROM (SELECT * FROM tree ORDER BY path LIMIT 121) topics`);
+    const topicTerms = topic?.terms ?? (topics?.focused_name ? [topics.focused_name.slice(0, 500)] : undefined);
     return db.call<ProjectJob | null>("studio_knowledge_local_project_job", {
       ...fence, p_collection: collectionId, p_record: recordId, p_extraction: extraction, p_part: fingerprint,
       p_turns: extraction ? null : turns,
       p_context: { subject: (topics?.name ?? "Knowledge").slice(0, 200),
-        topics: topic ? [[topic.terms[0].slice(0, 120)]] : (topics?.paths ?? []).map(path => path.map(label => label.slice(0, 120))),
-        ...(topic ? { topic: topic.terms } : {}), current },
+        topics: topicTerms ? [[topicTerms[0].slice(0, 120)]] : (topics?.paths ?? []).map(path => path.map(label => label.slice(0, 120))),
+        ...(topicTerms ? { topic: topicTerms } : {}), current },
       p_route: route,
     });
   };

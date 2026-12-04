@@ -12,6 +12,7 @@ import { agentInstructionsV2 } from "./agent-policy-v2";
 import { agentInstructionsV3 } from "./agent-policy-v3";
 import { MAX_SCRIPT_CHARS, MAX_SCRIPT_WORDS, MAX_SINGLE_SCRIPT_SECONDS, SPEAKING_WPM } from "./script-length";
 import { hasStudioTextConsent, readStudioTextProvider } from "./text-provider";
+import { conversationReferenceText, normalizeConversationReference } from "./knowledge-conversation-learning-policy";
 import { stripHighlights } from "./source-highlights";
 
 /**
@@ -220,6 +221,20 @@ export function readAgentResult(value: unknown, snapshot: AgentSnapshot, version
         }
       }
     }
+    if (v10 && tool.name === "learn_from_conversation") {
+      if (typeof tool.ref !== "string" || tool.ref.includes("\0") || [...tool.ref].length > 512) return fail("tool.ref.format");
+      const ref = normalizeConversationReference(tool.ref);
+      if (!ref) return fail("tool.ref.format");
+      if (!conversationReferenceText(stripHighlights(snapshot.message)).toLowerCase().includes(ref.toLowerCase())) {
+        return fail("tool.ref.not_in_message");
+      }
+      for (const key of ["sourceId", "offset", "stage", "skill", "lens", "route", "statement"]) {
+        if (tool[key] !== null) return fail(`tool.extra.${key}`);
+      }
+      if (snapshot.observations.some(o => o.tool?.name === "learn_from_conversation")) return fail("tool.ref.already_requested");
+      tool.query = null;
+      tool.ref = ref;
+    }
     const filters = v5 ? readKnowledgeToolFilters(tool, fail, v10 ? (subjectChat || undefined)?.subjectId : undefined) : {};
     if (v8 && (tool.name === "read_page_knowledge"
       ? typeof tool.route !== "string" || !validCodeLookup(tool.route) || v10 && !tool.route.replace(/^(page|api):|[\[\]]/g, "") || ["query", "sourceId", "offset", "stage", "skill"].some(key => tool[key] !== null)
@@ -236,12 +251,7 @@ export function readAgentResult(value: unknown, snapshot: AgentSnapshot, version
           || snapshot.observations.some(o => o.tool?.name === "record_owner_knowledge")) return fail();
       } else if (tool.statement !== null) return fail();
     }
-    if (v10 && (tool.name === "learn_from_conversation"
-      ? typeof tool.ref !== "string" || tool.ref.includes("\0") || tool.ref.trim().length < 1 || tool.ref.length > 512
-        || !stripHighlights(snapshot.message).toLowerCase().includes(tool.ref.trim().toLowerCase())
-        || ["query", "sourceId", "offset", "stage", "skill"].some(key => tool[key] !== null)
-        || snapshot.observations.some(o => o.tool?.name === "learn_from_conversation")
-      : tool.ref !== null)) return fail("tool.ref");
+    if (v10 && tool.name !== "learn_from_conversation" && tool.ref !== null) return fail("tool.ref");
     at = "tool.name";
     if (subjectChat && !(tool.name === "search_knowledge" && (tool.subjectId === null || (v10 ? (tool.subjectId as string).toLowerCase() : tool.subjectId) === subjectChat.subjectId)
       || tool.name === "read_topic_brief" || v8 && tool.name === "read_page_knowledge" || v9 && tool.name === "record_owner_knowledge" || v10 && tool.name === "learn_from_conversation")) return fail();

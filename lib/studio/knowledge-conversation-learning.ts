@@ -1,12 +1,13 @@
 import { Prisma } from "@prisma/client";
 import type { StudioAccess } from "./access";
 import { StudioDbError } from "./db";
-import { conversationMatch, relevantExchange } from "./knowledge-conversation-learning-policy";
+import { conversationMatch, conversationThreadRead, relevantExchange, type ConversationThreadRead } from "./knowledge-conversation-learning-policy";
 import { studioDb } from "./studio-db";
 
 export type TopicLearningStatus = { lastLearned: string | null; newConversations: number };
 export type ConversationLearningStatus = {
   state: "preparing" | "ready" | "none" | "stopped" | "missing" | "ambiguous";
+  read?: ConversationThreadRead;
   proposed: number; subjectId: string; href: string; choices?: Array<{ title: string; ref: string }>;
 };
 
@@ -30,9 +31,9 @@ export function requestConversationLearning(access: StudioAccess, subjectId: str
 export async function readConversationLearning(access: StudioAccess, requests: string[]) {
   if (!requests.length) return new Map<string, ConversationLearningStatus>();
   const rows = await studioDb.rows<{ id: string; subject_id: string; enabled: boolean; last_error: string | null;
-    proposed: number; first: string | null; resolution: { status?: string; choices?: unknown[] } | null }>(Prisma.sql`
+    proposed: number; first: string | null; thread_read: unknown; resolution: { status?: string; choices?: unknown[] } | null }>(Prisma.sql`
     SELECT w.id::text, w.subject_id::text, w.enabled,w.last_error,w.target->'_learningResolution' AS resolution,
-      u.proposed,u.first
+      u.proposed,u.first,w.target#>'{_watch,threadRead}' AS thread_read
     FROM studio.studio_knowledge_watches w
     CROSS JOIN LATERAL (
       SELECT count(*)::int AS proposed, min(x.id::text) AS first FROM studio.studio_knowledge_updates x
@@ -48,7 +49,8 @@ export async function readConversationLearning(access: StudioAccess, requests: s
     });
     const state = row.enabled ? "preparing" : row.last_error ? "stopped"
       : row.resolution?.status === "missing" ? "missing" : row.resolution?.status === "ambiguous" ? "ambiguous" : row.proposed ? "ready" : "none";
-    return [row.id, { state, proposed: row.proposed, subjectId: row.subject_id, choices,
+    const read = conversationThreadRead.safeParse(row.thread_read).data;
+    return [row.id, { state, read, proposed: row.proposed, subjectId: row.subject_id, choices,
       href: `/studio/knowledge/subjects/${row.subject_id}?update=${row.first ?? "next"}` }] as const;
   }));
 }

@@ -25,6 +25,19 @@ BEGIN
    PERFORM studio.studio_validate_text_run_result('script_brief',jsonb_set(step,'{tool}',fields||call),snap);
  END LOOP;
  call:=fields||jsonb_build_object('name','learn_from_conversation','ref',ref,'topicId',topic);
+ PERFORM studio.studio_validate_text_run_result('script_brief',jsonb_set(step,'{tool}',
+    call||jsonb_build_object('ref','  T3 Code thread called “Fixture   title”  ','query','harmless echo')),
+    jsonb_set(snap,'{message}',to_jsonb(E'Learn from the thread called `Fixture\n title`.'::text)));
+ ASSERT studio.studio_normalize_conversation_reference(E'\t"Thread: `Fixture\u00a0title`"')='Fixture title';
+ BEGIN
+   PERFORM studio.studio_validate_text_run_result('script_brief',jsonb_set(step,'{tool}',call||'{"ref":"fabricated"}'),snap);
+   RAISE EXCEPTION 'Accepted reference absent from message';
+ EXCEPTION WHEN invalid_parameter_value THEN ASSERT SQLERRM='tool.ref.not_in_message'; END;
+ BEGIN
+   PERFORM studio.studio_validate_text_run_result('script_brief',jsonb_set(step,'{tool}',call||'{"offset":2}'),snap);
+   RAISE EXCEPTION 'Accepted a non-lookup argument';
+ EXCEPTION WHEN invalid_parameter_value THEN ASSERT SQLERRM='tool.extra.offset'; END;
+
  FOR invalid IN SELECT value FROM jsonb_array_elements(jsonb_build_array(
    call||'{"topicId":"not-a-uuid"}',call||jsonb_build_object('subjectId',topic),call||'{"lens":"feature"}',
    call||'{"ref":"fabricated"}',call||'{"ref":"Topic fixture"}',

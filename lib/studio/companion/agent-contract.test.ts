@@ -322,6 +322,12 @@ test("subject v10 keeps write targets, normalizes read hints and validates final
   const learning = { name: "learn_from_conversation", ref, topicId, subjectId: subjectId.toUpperCase() };
   assert.deepEqual(read(learning), { ...blank, ...learning, subjectId: null });
   assert.equal(read({ ...learning, topicId: null })?.topicId, null);
+  assert.deepEqual(read({ ...learning, ref: "  T3 Code thread called ‘Fixture   title’  ", query: "harmless echo" },
+    { ...snapshot, message: "Learn from the thread called `Fixture\n title`." }),
+  { ...blank, ...learning, ref: "Fixture title", subjectId: null });
+  assert.throws(() => read({ ...learning, offset: 2 }), { paths: ["tool.extra.offset"] });
+  assert.throws(() => read({ ...learning, ref: "fabricated" }), { paths: ["tool.ref.not_in_message"] });
+
   for (const invalid of [{ topicId: "invalid" }, { subjectId: topicId }, { lens: "feature" }, { ref: "Topic fixture" }]) {
     assert.throws(() => read({ ...learning, ...invalid }));
   }
