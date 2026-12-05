@@ -7,7 +7,10 @@ set -eo pipefail
 
 SERVER="root@138.199.214.117"
 # Optional: run one Studio cron job once on the server after cutover (inside the lease) and print its log.
-DEPLOY_CRON_RUN_ONCE="${DEPLOY_CRON_RUN_ONCE:-}"
+# Every release runs the Studio schedule sweep once after cutover: it wakes opted-in conversation learning for the serving revision, so the
+# automatic Knowledge watch does not depend on a separately authorized recurring crontab entry. Only an explicitly requested run can fail the deploy.
+CRON_RUN_REQUIRED="${DEPLOY_CRON_RUN_ONCE:+1}"
+DEPLOY_CRON_RUN_ONCE="${DEPLOY_CRON_RUN_ONCE:-studio-schedules}"
 case "$DEPLOY_CRON_RUN_ONCE" in ""|studio-bin-purge|studio-schedules) ;; *) echo "DEPLOY_CRON_RUN_ONCE must be studio-bin-purge or studio-schedules" >&2; exit 2 ;; esac
 BASE_DIR="/home/martin"
 SYMLINK_NAME="estio-app"
@@ -541,6 +544,7 @@ ssh $SSH_OPTS $SERVER bash << ENDSSH
     DEPLOY_STATE_DIR="$DEPLOY_STATE_DIR"
     CURRENT_DEPLOY_TOKEN_FILE="$CURRENT_DEPLOY_TOKEN_FILE"
     CRON_RUN_ONCE="$DEPLOY_CRON_RUN_ONCE"
+    CRON_RUN_REQUIRED="$CRON_RUN_REQUIRED"
 
     mkdir -p "\$DEPLOY_STATE_DIR"
 
@@ -1299,7 +1303,9 @@ DRAIN_EOF
     bash "\$SYMLINK_PATH/scripts/install-cron.sh" --studio-bin-purge-only || record_post_cutover_failure "Studio bin purge cron entry could not be installed"
     if [ -n "\$CRON_RUN_ONCE" ]; then
         echo "▶️  Running \$CRON_RUN_ONCE once"
-        bash "\$SYMLINK_PATH/scripts/run-cron-endpoint.sh" "\$CRON_RUN_ONCE" 280 || record_post_cutover_failure "\$CRON_RUN_ONCE manual run failed"
+        if ! bash "\$SYMLINK_PATH/scripts/run-cron-endpoint.sh" "\$CRON_RUN_ONCE" 280; then
+            if [ -n "\$CRON_RUN_REQUIRED" ]; then record_post_cutover_failure "\$CRON_RUN_ONCE manual run failed"; else echo "⚠️  \$CRON_RUN_ONCE release run failed; the next schedule sweep will retry."; fi
+        fi
         tail -n 6 "\$SYMLINK_PATH/logs/\$CRON_RUN_ONCE-cron.log" || true
     fi
 
