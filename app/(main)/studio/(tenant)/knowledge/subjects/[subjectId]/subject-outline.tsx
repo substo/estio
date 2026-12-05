@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition, type SyntheticEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useTransition, type SyntheticEvent, type ReactNode } from "react";
 import { ChevronDown, CircleDashed, FileText, MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { readingBulletText, type ReadingLevelBullet } from "@/lib/studio/knowledge-reading-levels-policy";
 import type { LearnCoreView } from "@/lib/studio/knowledge-learn-project";
 import type { KnowledgeScreenEvidence } from "@/lib/studio/knowledge-screens-data";
 import { EvidenceQuote, linkClass } from "../../screen-ui";
+import { ReadingBulletText } from "../../reading-bullet";
 import { useOptionalKnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel";
 import { ASK_AI } from "@/lib/branding/ask-ai";
 import type { InlineUpdate } from "@/lib/studio/knowledge-inline-updates-policy";
@@ -66,7 +67,7 @@ function BulletCitationLinks({ bullet, numbers }: { bullet: ReadingLevelBullet; 
 
 function ReadingBullets({ bullets, numbers }: { bullets: ReadingLevelBullet[]; numbers?: Map<string, number> }) {
   return <ul className="list-disc space-y-0.5 pl-[18px]">
-    {bullets.map((bullet, index) => <li key={index}>{readingBulletText(bullet)}
+    {bullets.map((bullet, index) => <li key={index}><ReadingBulletText text={readingBulletText(bullet)} />
       {numbers && <BulletCitationLinks bullet={bullet} numbers={numbers} />}
     </li>)}
   </ul>;
@@ -126,9 +127,33 @@ export function SubjectOutline({ locationId, canDecide, updates = [], totalUpdat
   const shown = new Set(topics.flatMap(topic => [topic, ...topic.children ?? []]).flatMap(topic => topic.sections.flatMap(section => section.updates?.map(item => item.id) ?? [])));
   const activeIndex = updates.findIndex(item => item.id === activeId);
 
+  // Keeping or skipping must not move the page. The card's topic is the stable anchor: its screen position is noted now and put
+  // back once the refreshed page has rendered, then the view glides to the next update. With none left it stays where it is.
+  const hold = useRef<{ topicId: string | null; top: number; scrollY: number; nextId: string | null } | null>(null);
+  function decided(id: string) {
+    const card = document.getElementById(`knowledge-update-${id}`);
+    const topic = card?.closest("article[data-topic-id]") as HTMLElement | null;
+    const next = updates[activeIndex >= 0 && updates[activeIndex]?.id === id ? activeIndex + 1 : updates.findIndex(item => item.id === id) + 1];
+    hold.current = { topicId: topic?.dataset.topicId ?? null, top: topic?.getBoundingClientRect().top ?? 0, scrollY: window.scrollY, nextId: next?.id ?? null };
+    if (next) setActiveId(next.id);
+  }
+  useLayoutEffect(() => {
+    const kept = hold.current;
+    if (!kept) return;
+    const topic = kept.topicId ? document.querySelector<HTMLElement>(`article[data-topic-id="${kept.topicId}"]`) : null;
+    if (topic) window.scrollBy(0, topic.getBoundingClientRect().top - kept.top);
+    else window.scrollTo(0, kept.scrollY);
+    hold.current = null;
+    if (!kept.nextId) return;
+    const next = document.getElementById(`knowledge-update-${kept.nextId}`);
+    if (!next) return;
+    next.focus({ preventScroll: true });
+    next.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }, [topics, updates]);
+
   function showUpdate(id: string) {
     setActiveId(id);
-    setLevel(3);
+    setLevel(current => current === 1 ? 3 : current);
     setOverrides({});
     setFocusId(id);
   }
@@ -279,7 +304,7 @@ export function SubjectOutline({ locationId, canDecide, updates = [], totalUpdat
               <span className="min-w-0 break-words">{title}</span>
             </button>
             {section.status && <span className="mt-2"><StatusBadge status={section.status} /></span>}
-            {pendingUpdates.length > 0 && current < 3 && <Button type="button" variant={null} size={null} className="studio-action studio-action-compact mt-1.5"
+            {pendingUpdates.length > 0 && current < 2 && <Button type="button" variant={null} size={null} className="studio-action studio-action-compact mt-1.5"
               onClick={() => showUpdate(pendingUpdates[0].id)}>Update pending · Review</Button>}
             {panel && <Button variant="ghost" size="icon" className="size-9 shrink-0 hover:bg-[var(--studio-soft)]" aria-label={`${ASK_AI} about ${section.headline ?? topic.name}`}
               onClick={event => {
@@ -289,10 +314,11 @@ export function SubjectOutline({ locationId, canDecide, updates = [], totalUpdat
             {section.editor}
           </div>
           {current > 1 && <div className="knowledge-section-body space-y-2">
-            {current === 2 && !!bullets?.length && <ReadingBullets bullets={bullets} numbers={citationNumbers} />}
+            {current === 2 && !!bullets?.length && !pendingUpdates.some(item => item.levels?.state === "ready") && <ReadingBullets bullets={bullets} numbers={citationNumbers} />}
             {(current === 3 || current === 2 && section.href && !bullets?.length) && section.text !== title && !(current === 3 && pendingUpdates.length) &&
               <p className="whitespace-pre-wrap break-words">{section.text}</p>}
-            {current === 3 && pendingUpdates.map(item => <InlineUpdateCard key={item.id} update={item} locationId={locationId} canDecide={canDecide} subjectName={subjectName}
+            {pendingUpdates.map(item => <InlineUpdateCard key={item.id} update={item} locationId={locationId} canDecide={canDecide} subjectName={subjectName}
+              mode={current === 3 ? "full" : "bullets"} onMode={mode => setOverrides(previous => ({ ...previous, [section.id]: mode === "full" ? 3 : 2 }))} onDecided={decided}
               onCascadeChanged={checkCascade} active={item.id === activeId} position={updates.length > 1 ? `Update ${updates.findIndex(entry => entry.id === item.id) + 1} of ${updates.length}` : ""} />)}
             {current === 3 && <>
               {section.evidence?.length ? <ul className="knowledge-evidence space-y-1.5">{section.evidence.map((evidence, evidenceIndex) =>
@@ -335,7 +361,7 @@ export function SubjectOutline({ locationId, canDecide, updates = [], totalUpdat
         {level > 1 && lines.length > 0 && <ol className="knowledge-overview-lines">
           {lines.slice(0, overviewLineCount).map((line, index) => <li key={index} className="flex min-w-0 gap-2.5">
             <span className="knowledge-overview-number" aria-hidden="true">{index + 1}</span>
-            <span className="min-w-0 break-words">{line.text}
+            <span className="min-w-0 break-words"><ReadingBulletText text={line.text} />
               {level === 2 && "bullet" in line && <BulletCitationLinks bullet={line.bullet} numbers={citationNumbers} />}
               {line.status === "guess" && <span className="ml-2"><StatusBadge status="Unconfirmed" /></span>}
             </span>
@@ -375,7 +401,7 @@ export function SubjectOutline({ locationId, canDecide, updates = [], totalUpdat
             ? topic.kind === "page" ? pageLabel : aspectLabel : null;
           return <div className="space-y-2" key={topic.id}>
             {group && <p className="knowledge-group-label knowledge-rule-label">{group}</p>}
-            <article aria-label={title} className="knowledge-topic" data-kind={topic.kind ?? undefined}
+            <article aria-label={title} className="knowledge-topic" data-kind={topic.kind ?? undefined} data-topic-id={topic.id}
                 onMouseUp={event => selectText(event, topic)} onKeyUp={event => {
                   if (!event.shiftKey || !event.key.startsWith("Arrow")) return;
                   selectText(event, topic);

@@ -9,6 +9,7 @@ import { StudioDbError } from "./db";
 import { Prisma } from "@prisma/client";
 import { studioDb } from "./studio-db";
 import { executeReadingLevelCommand, startRetireCascade } from "./knowledge-reading-levels";
+import { requireOwnStudioCommandLocation } from "./paid-workspace";
 import { editTopicBrief, requestSynthesis, type SynthesisRequestResult } from "./knowledge-synthesis";
 import { subjectTemplates } from "./knowledge-subject-templates";
 import type { ScreenActionResult, SubjectCommand, UpdateCommand } from "./knowledge-screen-commands";
@@ -72,28 +73,39 @@ export async function executeSubjectCommand(locationId: string, command: Subject
 
 /** What happened to the cascade that follows a kept update: the takeaway's bullets, then the overviews above it. */
 export type CascadeStart = "none" | "started" | "waiting";
-export type UpdateOutcome = { updateId: string; result: ScreenActionResult<KnowledgeUpdateResult & { cascade?: CascadeStart }> };
+/** `prepared` is set when the bullets prepared with the proposal were applied at once; `chainId` names the cascade to show. */
+export type CascadeInfo = { cascade: CascadeStart; chainId?: string | null; prepared?: boolean };
+export type UpdateOutcome = { updateId: string; result: ScreenActionResult<KnowledgeUpdateResult & { cascade?: CascadeStart; chainId?: string | null; prepared?: boolean }> };
 
 /**
  * Saving a changed full text starts the cascade. The first step is queued now; SQL queues each later step only after the
  * one before it is applied or unchanged. A missing Mac never blocks the save: the step waits and the schedule sweep retries it.
  */
-async function startCascade(locationId: string, updateId: string, result: KnowledgeUpdateResult): Promise<CascadeStart> {
+async function startCascade(locationId: string, updateId: string, result: KnowledgeUpdateResult): Promise<CascadeInfo> {
   const [row] = await studioDb.rows<{ action: string }>(Prisma.sql`
     SELECT action FROM studio.studio_knowledge_updates WHERE location_id=${locationId} AND id=${updateId}::uuid`);
-  if (!row || row.action === "corroborate") return "none";
+  if (!row || row.action === "corroborate") return { cascade: "none" };
   try {
     if (row.action === "retire") {
       const started = await startRetireCascade(locationId, updateId);
-      return started.outcome === "queued" && !("waiting" in started) ? "started" : "waiting";
+      return { cascade: started.outcome === "queued" && !("waiting" in started) ? "started" : "waiting", chainId: started.cascadeId ?? null };
     }
-    if (!result.newInsightId) return "none";
+    if (!result.newInsightId) return { cascade: "none" };
+    // Kept as written: the bullets and headline were prepared with the proposal, so apply them now and start at the overviews.
+    // Edited text, or levels that are not ready, fall through to the ordinary first step.
+    const access = await requireOwnStudioCommandLocation(locationId);
+    const prepared = await studioDb.call<{ outcome: string; chainId?: string | null; advanced?: string }>("studio_apply_prepared_update_levels", {
+      p_location: locationId, p_app: access.app, p_user: access.userId, p_update: updateId, p_insight: result.newInsightId, p_route: null,
+    }).catch(() => null);
+    if (prepared?.outcome === "prepared") {
+      return { cascade: prepared.advanced === "queued" || prepared.advanced === "complete" ? "started" : "waiting", chainId: prepared.chainId ?? null, prepared: true };
+    }
     const queued = await executeReadingLevelCommand(locationId, {
       action: "queue", requestId: crypto.randomUUID(), kind: "takeaway", targetId: result.newInsightId,
     });
-    return queued.outcome === "queued" ? "started" : "waiting";
+    return { cascade: queued.outcome === "queued" ? "started" : "waiting" };
   } catch {
-    return "waiting";
+    return { cascade: "waiting" };
   }
 }
 
@@ -102,7 +114,7 @@ export async function executeUpdateCommand(locationId: string, command: UpdateCo
     screenActionResult(() => {
       switch (item.action) {
         case "apply": return applyKnowledgeUpdate(locationId, item.requestId, item.updateId, "owner", item.edits)
-          .then(async applied => ({ ...applied, cascade: await startCascade(locationId, item.updateId, applied) }));
+          .then(async applied => ({ ...applied, ...await startCascade(locationId, item.updateId, applied) }));
         case "dismiss": return dismissKnowledgeUpdate(locationId, item.requestId, item.updateId);
         case "undo": return undoKnowledgeUpdate(locationId, item.requestId, item.updateId);
       }

@@ -3,7 +3,8 @@ import { Prisma } from "@prisma/client";
 import type { KnowledgeTopicNode } from "./knowledge-base";
 import { listKnowledgeUpdateCards } from "./knowledge-screens-data";
 import { canEditUpdate, topicOptions } from "./knowledge-screens-presenter";
-import { inlineUpdateHref, summarisePassage, type InlineUpdate } from "./knowledge-inline-updates-policy";
+import { inlineUpdateHref, summarisePassage, type InlineUpdate, type UpdateLevels } from "./knowledge-inline-updates-policy";
+import { cleanReadingLevels } from "./knowledge-reading-levels-policy";
 import { studioDb } from "./studio-db";
 
 /** Pending updates of one subject, ordered by where they sit in the topic tree. */
@@ -26,6 +27,16 @@ export async function listInlineUpdates(locationId: string, subjectId: string, t
     ORDER BY valid_from DESC NULLS LAST,id`) : [];
   const existing = new Map<string, string[]>();
   for (const row of saved) existing.set(row.topicId, [...existing.get(row.topicId) ?? [], row.statement]);
+  const prepared = new Map<string, UpdateLevels>();
+  const levelRows = result.items.length ? await studioDb.rows<{ id: string; written: unknown; current: unknown }>(Prisma.sql`
+    SELECT u.id,u.pilot_change#>'{input,levels}' AS written,l.levels AS current
+    FROM studio.studio_knowledge_updates u
+    LEFT JOIN studio.studio_knowledge_reading_levels l ON l.location_id=u.location_id AND l.target_kind='takeaway' AND l.target_id=u.target_insight_id
+    WHERE u.location_id=${locationId} AND u.id=ANY(${result.items.map(card => card.update.id)}::uuid[])`) : [];
+  for (const row of levelRows) {
+    const before = cleanReadingLevels(row.current), proposed = cleanReadingLevels(row.written);
+    prepared.set(row.id, proposed ? { state: "ready", proposed, before, reason: null } : { state: "none", proposed: null, before, reason: null });
+  }
   const items = result.items.map((card): InlineUpdate => {
     const { update, evidence, before, after } = card;
     const topicId = resolve(card);
@@ -39,6 +50,7 @@ export async function listInlineUpdates(locationId: string, subjectId: string, t
       targetInsightId: change?.input.operation === "move" ? null : update.target_insight_id, before, after, evidence, reasoning: update.reasoning,
       unconfirmed: Boolean(update.unconfirmed), authority: update.authority, lens: update.proposed_lens,
       canEdit: canEditUpdate(update), href: inlineUpdateHref(subjectId, topicId, update.id),
+      ...(prepared.has(update.id) && (update.action === "add" || update.action === "revise") ? { levels: prepared.get(update.id) } : {}),
     };
   });
   items.sort((a, b) => (order.get(a.topicId) ?? 0) - (order.get(b.topicId) ?? 0));

@@ -1,4 +1,4 @@
-import type { ReadingLevels } from "./knowledge-reading-levels-policy";
+import { splitReadingBullet, type ReadingLevels } from "./knowledge-reading-levels-policy";
 
 export type CascadeStatus = "waiting" | "queued" | "review" | "applied" | "unchanged" | "skipped" | "failed";
 export type CascadeKind = "levels" | "parent" | "subject";
@@ -47,5 +47,8 @@ export function cascadeStepLabel(step: Pick<CascadeStep, "kind" | "status" | "na
 /** A headline and bullets as one block of text, so the same word diff shows what a step would change. */
 export function levelsText(levels: ReadingLevels | null | undefined): string {
   if (!levels) return "";
-  return [levels.headline, ...levels.bullets.map(bullet => `• ${typeof bullet === "string" ? bullet : bullet.text}`)].join("\n");
+  return [levels.headline, ...levels.bullets.flatMap(bullet => {
+    const { main, subs } = splitReadingBullet(typeof bullet === "string" ? bullet : bullet.text);
+    return [`• ${main}`, ...subs.map(sub => `    – ${sub}`)];
+  })].join("\n");
 }

@@ -10,9 +10,10 @@ import type { KnowledgeUpdateEdits } from "@/lib/studio/knowledge-base";
 import { cascadeStepLabel, levelsText, type CascadeChain, type CascadeStep } from "@/lib/studio/knowledge-cascades-policy";
 import { inlineUpdateChangesText, updateTitle, type InlineUpdate } from "@/lib/studio/knowledge-inline-updates-policy";
 import { diffWords, hasChanges, type DiffPart } from "@/lib/studio/knowledge-text-diff";
-import { preserveReadingBulletCitations, readingLevels } from "@/lib/studio/knowledge-reading-levels-policy";
+import { preserveReadingBulletCitations, readingBulletLines, readingBulletsFromLines, readingLevels } from "@/lib/studio/knowledge-reading-levels-policy";
 import { presentKnowledgeStatement } from "@/lib/studio/knowledge-screens-presenter";
 import { AuthorityBadge, EvidenceQuote } from "../../screen-ui";
+import { boldText } from "../../reading-bullet";
 import { useKnowledgeRequestIds } from "../../use-knowledge-request";
 import { submitUpdateCommand } from "../../updates/actions";
 import { ConflictChoice } from "../../updates/update-edit";
@@ -25,12 +26,15 @@ type View = "changes" | "result";
  * Removed text is struck through on a red tint and added text sits on a green tint. Both stay in the markup: the Result view
  * hides removed text and the tint with CSS, so switching views never re-renders the passage.
  */
-export function DiffText({ parts, view }: { parts: DiffPart[]; view: View }) {
-  return <p className="knowledge-diff" data-view={view}>
+/** `marked` reads **bold** in bullets; a paragraph of full text is shown exactly as written. */
+export function DiffText({ parts, view, marked = false }: { parts: DiffPart[]; view: View; marked?: boolean }) {
+  // Bold markers can sit on either side of a change, so each side keeps its own bold state across the parts.
+  const added = { bold: false }, removed = { bold: false };
+  return <p className="knowledge-diff whitespace-pre-wrap" data-view={view}>
     {parts.map((part, index) => {
-      if (part.type === "same") return <span key={index}>{part.text}</span>;
-      if (part.type === "removed") return <del key={index}><span className="sr-only">Removed: </span>{part.text}</del>;
-      return <ins key={index}><span className="sr-only">Added: </span>{part.text}</ins>;
+      if (part.type === "same") { const nodes = marked ? boldText(part.text, added) : part.text; removed.bold = added.bold; return <span key={index}>{nodes}</span>; }
+      if (part.type === "removed") return <del key={index}><span className="sr-only">Removed: </span>{marked ? boldText(part.text, removed) : part.text}</del>;
+      return <ins key={index}><span className="sr-only">Added: </span>{marked ? boldText(part.text, added) : part.text}</ins>;
     })}
   </p>;
 }
@@ -61,8 +65,12 @@ export function AddPreview({ context, added, view }: { context: string[]; added:
  * One pending update, shown where it lands: the changed passage in its own text, as it was and as it would read.
  * Keep saves it and starts the cascade. Edit changes the new wording first. Skip dismisses it.
  */
-export function InlineUpdateCard({ update, locationId, canDecide, active, position, subjectName = "the subject", onCascadeChanged }: {
+export function InlineUpdateCard({ update, locationId, canDecide, active, position, subjectName = "the subject", onCascadeChanged, mode = "full", onMode, onDecided }: {
   update: InlineUpdate; locationId: string; canDecide: boolean; active: boolean; position: string; subjectName?: string; onCascadeChanged?: () => void;
+  /** Which reading the owner is reviewing: the bullets and headline, or the full text. Keep, Edit and Skip work in both. */
+  mode?: "bullets" | "full"; onMode?: (mode: "bullets" | "full") => void;
+  /** Called once the decision is saved and before the page refreshes, so the page can hold its position. */
+  onDecided?: (id: string, kind: "kept" | "skipped") => void;
 }) {
   const router = useRouter();
   const ids = useKnowledgeRequestIds();
@@ -80,7 +88,10 @@ export function InlineUpdateCard({ update, locationId, canDecide, active, positi
   const conflict = update.action === "contradict";
   const adding = update.action === "add" && update.operation !== "create_topic";
   const context = update.context.map(presentKnowledgeStatement);
-  const comparable = adding ? !!after : update.action === "retire" || (inlineUpdateChangesText(update.action) && hasChanges(parts) && !!before);
+  const levels = update.levels?.state === "ready" ? update.levels : null;
+  const levelsView = mode === "bullets" && !editing && !!levels;
+  const levelParts = levels ? diffWords(levelsText(levels.before), levelsText(levels.proposed)) : [];
+  const comparable = levelsView ? hasChanges(levelParts) || !levels?.before : adding ? !!after : update.action === "retire" || (inlineUpdateChangesText(update.action) && hasChanges(parts) && !!before);
 
   async function decide(action: "apply" | "dismiss", edits?: KnowledgeUpdateEdits) {
     if (pending) return;
@@ -97,9 +108,12 @@ export function InlineUpdateCard({ update, locationId, canDecide, active, positi
       }
       ids.complete(key);
       const cascade = "cascade" in outcome.data ? outcome.data.cascade : undefined;
-      setDone(action === "dismiss" ? "Skipped." : cascade === "started" ? "Saved. Updating bullets…" : cascade === "waiting" ? "Saved. Bullets update when your Mac is ready." : "Saved.");
+      const prepared = "prepared" in outcome.data && outcome.data.prepared === true;
+      setDone(action === "dismiss" ? "Skipped." : prepared ? "Saved. Bullets and headline updated. Checking the overviews…"
+        : cascade === "started" ? "Saved. Updating bullets…" : cascade === "waiting" ? "Saved. Bullets update when your Mac is ready." : "Saved.");
       setEditing(false);
       if (cascade === "started" || cascade === "waiting") onCascadeChanged?.();
+      onDecided?.(update.id, action === "dismiss" ? "skipped" : "kept");
       router.refresh();
     } catch {
       setError("The result could not be confirmed. Retry to check the same request.");
@@ -127,7 +141,13 @@ export function InlineUpdateCard({ update, locationId, canDecide, active, positi
           {position && <span className="text-[length:var(--studio-text-label)] text-[color:var(--studio-muted)]">{position}</span>}
         </div>
       </div>
-      {comparable && !editing && <ViewToggle view={view} onChange={setView} label="Show changes or the resulting text" />}
+      <div className="flex flex-wrap items-center gap-2">
+        {onMode && !editing && <div role="group" aria-label="Review the bullets or the full text" className="knowledge-levels">
+          {([["bullets", "Bullets"], ["full", "Full text"]] as const).map(([value, name]) =>
+            <button key={value} type="button" aria-pressed={mode === value} onClick={() => onMode(value)}>{name}</button>)}
+        </div>}
+        {comparable && !editing && <ViewToggle view={view} onChange={setView} label="Show changes or the resulting text" />}
+      </div>
     </div>
     {update.reasoning && <div data-testid="update-why"><p className="text-[length:var(--studio-text-label)] font-medium text-[color:var(--studio-muted)]">Why this was proposed</p>
       <p className="whitespace-pre-wrap break-words text-[length:var(--studio-text-compact)]">{update.reasoning}</p></div>}
@@ -144,7 +164,12 @@ export function InlineUpdateCard({ update, locationId, canDecide, active, positi
           {pending ? "Saving…" : "Keep edited"}</Button>
         <Button size={null} variant={null} className={buttonClass} type="button" disabled={pending} onClick={() => { setEditing(false); setDraft(after); }}>Cancel edit</Button>
       </div>
-    </form> : <>
+    </form> : levelsView && levels ? <>
+      <p className="text-[length:var(--studio-text-label)] text-[color:var(--studio-muted)]">Bullets and headline written with this proposal. Keeping it as written applies them at once.</p>
+      <DiffText marked parts={levelParts.length || levels.before ? levelParts : [{ type: "added", text: levelsText(levels.proposed) }]} view={comparable ? view : "result"} />
+    </> : <>
+      {mode === "bullets" && !levels && !editing && <p className="text-[length:var(--studio-text-compact)] text-[color:var(--studio-muted)]" data-testid="levels-not-prepared">
+        {update.action === "add" || update.action === "revise" ? "No bullets were written with this proposal. They are written after you keep it." : "This update does not change the bullets."}</p>}
       {adding && after ? <AddPreview context={context} added={after} view={comparable ? view : "result"} />
         : changesText ? <DiffText parts={parts} view={comparable ? view : "result"} /> : <p className="knowledge-diff" data-view="result">{before || after}</p>}
       {update.linked && <div className="space-y-1">
@@ -219,7 +244,7 @@ function StepProposal({ step, locationId, onChanged }: { step: CascadeStep; loca
     event.preventDefault();
     if (!proposal) return;
     const form = new FormData(event.currentTarget);
-    const texts = String(form.get("bullets") ?? "").split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    const texts = readingBulletsFromLines(String(form.get("bullets") ?? ""));
     const parsed = readingLevels.safeParse({
       headline: String(form.get("headline") ?? ""),
       bullets: preserveReadingBulletCitations(texts, proposal, typeof proposal.bullets[0] === "object"),
@@ -234,7 +259,7 @@ function StepProposal({ step, locationId, onChanged }: { step: CascadeStep; loca
         <Input name="headline" maxLength={100} defaultValue={proposal.headline} required />
       </label>
       <label className="grid gap-1 text-[length:var(--studio-text-control)] font-medium">Bullets, one per line
-        <Textarea name="bullets" rows={6} defaultValue={proposal.bullets.map(bullet => typeof bullet === "string" ? bullet : bullet.text).join("\n")} required />
+        <Textarea name="bullets" rows={6} defaultValue={readingBulletLines(proposal.bullets.map(bullet => typeof bullet === "string" ? bullet : bullet.text))} required />
       </label>
       <div className="flex flex-wrap gap-1.5">
         <Button size={null} variant={null} className={`${buttonClass} studio-action-primary`} type="submit" disabled={pending}>Keep edited</Button>
@@ -244,7 +269,7 @@ function StepProposal({ step, locationId, onChanged }: { step: CascadeStep; loca
       <div className="flex flex-wrap items-center justify-between gap-2">
         <ViewToggle view={view} onChange={setView} label={`Show changes or result for ${cascadeStepLabel(step)}`} />
       </div>
-      <DiffText parts={hasChanges(parts) || before ? parts : [{ type: "added", text: levelsText(proposal) }]} view={view} />
+      <DiffText marked parts={hasChanges(parts) || before ? parts : [{ type: "added", text: levelsText(proposal) }]} view={view} />
       <div className="flex flex-wrap gap-1.5">
         <Button size={null} variant={null} className={`${buttonClass} studio-action-primary`} disabled={pending} onClick={() => void send("accept")}>Keep</Button>
         <Button size={null} variant={null} className={buttonClass} disabled={pending} onClick={() => setEditing(true)}>Edit</Button>

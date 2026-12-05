@@ -8,6 +8,8 @@ const cursor = z.string().regex(/^[A-Za-z0-9_-]+$/).max(2048).optional();
 const revision = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const text = (max: number) => z.string().trim().min(1).max(max);
+const levelBullet = z.string().trim().min(1).max(1200).regex(/^[^\r\n]+(\n- [^\r\n]+){0,3}$/);
+const levels = z.object({ headline: z.string().trim().min(1).max(100).regex(/^[^\r\n]+$/), bullets: z.array(levelBullet).min(3).max(6) }).strict();
 const tool = <T extends z.ZodRawShape>(description: string, fields: T) => ({ description, input: z.object(fields).strict() });
 
 export const knowledgeAgentTools = {
@@ -25,7 +27,7 @@ export const knowledgeAgentTools = {
     sourceRevisionId: id, chunkId: id.optional(), cursor,
   }),
   read_thread: tool("Read the next page of the selected conversation delta, in chronological order. Read to the end before proposing. Each part ID can anchor an exact quote.", { cursor }),
-  propose_change: tool("Stage one review card and get its receipt. Base versions map target IDs to versions from reads. Cite a direct quote from at least one part of the selected source.", {
+  propose_change: tool("Stage one review card and get its receipt. Base versions map target IDs to versions from reads. Cite a direct quote from at least one part of the selected source. For insert and revise, also give levels: a headline and 3 to 6 bullets that summarise exactly the text you propose, each bullet \"**Bold label:** one plain outcome sentence\" with optional \"\\n- sub-point\" lines.", {
     requestKey: text(100), operation: z.enum(["insert", "revise", "corroborate", "merge", "move", "flag_conflict", "create_topic"]),
     targetTopicId: id, targetIds: z.array(id).max(8).optional(), baseVersions: z.record(id, revision).optional(),
     text: text(4000).optional(), evidenceRefs: z.array(z.union([
@@ -33,6 +35,7 @@ export const knowledgeAgentTools = {
       z.object({ evidenceId: id }).strict(),
     ])).min(1).max(8), reason: text(600), effectiveDate: date.optional(),
     structure: z.object({ name: text(100).optional() }).strict().optional(),
+    levels: levels.optional(),
   }),
   link: tool("Propose a cited relationship between two existing takeaways. Include both current versions. Keep is required before the link appears in Knowledge.", {
     requestKey: text(100), targetTopicId: id, targetIds: z.tuple([id, id]), baseVersions: z.record(id, revision),

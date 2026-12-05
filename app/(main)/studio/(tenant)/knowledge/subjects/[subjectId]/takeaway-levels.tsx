@@ -9,7 +9,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { ReadingLevelCommand } from "@/lib/studio/knowledge-reading-levels";
-import { preserveReadingBulletCitations, readingBulletText, readingLevels, type ReadingLevels, type ReadingLevelReview } from "@/lib/studio/knowledge-reading-levels-policy";
+import { ReadingBulletText } from "../../reading-bullet";
+import { preserveReadingBulletCitations, readingBulletLines, readingBulletsFromLines, readingBulletText, readingLevels, type ReadingLevels, type ReadingLevelReview } from "@/lib/studio/knowledge-reading-levels-policy";
 import type { KnowledgeTakeaway } from "@/lib/studio/knowledge-screens-data";
 import { useKnowledgeRequestIds } from "../../use-knowledge-request";
 import { submitReadingLevelCommand } from "../actions";
@@ -60,7 +61,7 @@ export function ReadingLevelEditor({ locationId, kind, targetId, text, version, 
   }
 
   function readLevels(form: FormData, prefix: string, previous: ReadingLevels | null | undefined, reviewing = false) {
-    const texts = String(form.get(prefix + "bullets") ?? "").split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    const texts = readingBulletsFromLines(String(form.get(prefix + "bullets") ?? ""));
     return readingLevels.safeParse({
       headline: String(form.get(prefix + "headline") ?? ""),
       bullets: preserveReadingBulletCitations(texts, previous, reviewing && typeof previous?.bullets[0] === "object"),
@@ -178,7 +179,7 @@ function LevelFields({ levels, prefix = "" }: { levels: ReadingLevels; prefix?: 
       <Input name={prefix + "headline"} maxLength={100} defaultValue={levels.headline} required />
     </label>
     <label className="grid gap-1 text-sm font-medium">Bullets
-      <Textarea name={prefix + "bullets"} rows={6} defaultValue={levels.bullets.map(readingBulletText).join("\n")} required />
+      <Textarea name={prefix + "bullets"} rows={6} defaultValue={readingBulletLines(levels.bullets.map(readingBulletText))} required />
     </label>
   </>;
 }
@@ -192,7 +193,7 @@ function TextField({ text, maxLength }: { text: string; maxLength: number }) {
 function LevelPreview({ levels }: { levels: ReadingLevels }) {
   return <>
     <p className="font-medium">{levels.headline}</p>
-    <ul className="list-disc space-y-0.5 pl-5">{levels.bullets.map((bullet, index) => <li key={index}>{readingBulletText(bullet)}</li>)}</ul>
+    <ul className="list-disc space-y-0.5 pl-5">{levels.bullets.map((bullet, index) => <li key={index}><ReadingBulletText text={readingBulletText(bullet)} /></li>)}</ul>
   </>;
 }
 

@@ -65,3 +65,12 @@ test("Device capabilities and transport preserve only registered pilot tools", (
   assert.throws(() => readDeviceCommand("knowledge_agent_tool", { ...request, tool: "read_code" }));
   assert.throws(() => readDeviceCommand("knowledge_agent_tool", { ...request, input: { id, locationId: "other" } }));
 });
+
+test("propose_change accepts levels in the bullet format and rejects a malformed set", async () => {
+  const { knowledgeAgentTools } = await import("./tools");
+  const base = { requestKey: "k", operation: "revise", targetTopicId: "0d8f01cc-5813-4e91-8d5d-6e2f2f8e0c11", evidenceRefs: [{ evidenceId: "0d8f01cc-5813-4e91-8d5d-6e2f2f8e0c12" }], reason: "r", text: "t" };
+  const good = { headline: "Reviewing updates", bullets: ["**Keep is instant:** it applies at once.\n- Edited text regenerates.", "**Skip:** dismisses it.", "**Order:** overviews follow."] };
+  assert.ok(knowledgeAgentTools.propose_change.input.safeParse({ ...base, levels: good }).success);
+  assert.equal(knowledgeAgentTools.propose_change.input.safeParse({ ...base, levels: { ...good, bullets: ["one"] } }).success, false);
+  assert.equal(knowledgeAgentTools.propose_change.input.safeParse({ ...base, levels: { ...good, extra: 1 } }).success, false);
+});

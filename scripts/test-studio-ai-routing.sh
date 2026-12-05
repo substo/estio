@@ -54,6 +54,8 @@ done
   --file=prisma/migrations/20261218400000_studio_knowledge_agent_pilot/migration.sql \
   --file=prisma/migrations/20261218410000_studio_knowledge_agent_duplicate_guard/migration.sql \
   --file=prisma/migrations/20261218420000_studio_knowledge_agent_conversations/migration.sql \
+  --file=prisma/migrations/20261218430000_studio_knowledge_review_levels/migration.sql \
+  --file=studio/tests/knowledge-review-levels-assertions.sql \
   --file=studio/tests/knowledge-agent-fixture.sql \
   --file=studio/tests/knowledge-thread-agent-fixture.sql
 STUDIO_TEST_CURATION=1 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx --test lib/studio/db.db.test.ts

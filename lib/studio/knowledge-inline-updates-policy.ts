@@ -1,6 +1,16 @@
 import type { PilotChange } from "./knowledge-base";
 import type { KnowledgeAuthority, KnowledgeLens, KnowledgeUpdateAction } from "./knowledge-base-policy";
 import type { KnowledgeUpdateEvidence } from "./knowledge-screens-data";
+import type { ReadingLevels } from "./knowledge-reading-levels-policy";
+
+/** The headline and bullets prepared with a proposal, against the ones saved for the takeaway it changes. */
+export type UpdateLevels = {
+  /** none: the agent wrote none (older proposal). ready: written with the proposal. */
+  state: "none" | "ready";
+  proposed: ReadingLevels | null;
+  before: ReadingLevels | null;
+  reason: string | null;
+};
 
 /** One pending update, placed on the takeaway or topic it changes. */
 export type InlineUpdate = {
@@ -29,6 +39,8 @@ export type InlineUpdate = {
   lens: KnowledgeLens | null;
   canEdit: boolean;
   href: string;
+  /** Prepared bullets. Absent for updates that never change a takeaway's text. */
+  levels?: UpdateLevels;
 };
 
 export function inlineUpdateHref(subjectId: string, topicId: string | null | undefined, updateId: string) {

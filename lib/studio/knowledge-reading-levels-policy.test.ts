@@ -143,3 +143,13 @@ test("cascade instructions ask for a decision, a reason and a sequential, single
   assert.match(cascadeReadingLevelInstructions, /one step at a time/);
   assert.deepEqual(cascadeReadingLevelSchema.required, ["decision", "reason", "levels", "parent", "fullText"]);
 });
+
+test("bullets accept a bold label and up to three sub-bullets, and old single-line bullets stay valid", async () => {
+  const { splitReadingBullet, readingBulletLines, readingBulletsFromLines } = await import("./knowledge-reading-levels-policy");
+  const labelled = "**Discuss with AI:** opens the Ask AI panel with the update attached.\n- Ask what it means.\n- Ask it to narrow the update.";
+  assert.ok(readingLevels.safeParse({ headline: "Reviewing updates", bullets: [labelled, "Plain old bullet.", "**Keep is instant:** it applies at once."] }).success);
+  assert.equal(readingLevels.safeParse({ headline: "H", bullets: ["a\n- 1\n- 2\n- 3\n- 4", "b", "c"] }).success, false);
+  assert.equal(readingLevels.safeParse({ headline: "H", bullets: ["a\r\n- 1", "b", "c"] }).success, false);
+  assert.deepEqual(splitReadingBullet(labelled).subs, ["Ask what it means.", "Ask it to narrow the update."]);
+  assert.deepEqual(readingBulletsFromLines(readingBulletLines([labelled, "Plain"])), [labelled, "Plain"]);
+});
