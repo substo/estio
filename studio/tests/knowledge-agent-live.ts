@@ -119,8 +119,8 @@ async function run(provider: LocalProvider) {
       const result = await handler(job, { workerId, signal: controller.signal });
       assert.equal(result.provider, provider);
       assert.equal(await queue.complete(job.id, workerId, result, job.lease_token), true);
-      const proposals = await db.rows<{ operation: string; target: string | null; topic: string; before: string | null; after: string; reason: string; quote: string }>(Prisma.sql`
-        SELECT u.pilot_change#>>'{input,operation}' AS operation,u.target_insight_id::text AS target,t.payload->>'name' AS topic,
+      const proposals = await db.rows<{ operation: string; target: string | null; topic: string; before: string | null; after: string; reason: string; quote: string; levels: unknown }>(Prisma.sql`
+        SELECT u.pilot_change#>'{input,levels}' AS levels,u.pilot_change#>>'{input,operation}' AS operation,u.target_insight_id::text AS target,t.payload->>'name' AS topic,
           u.pilot_change#>>'{before,text}' AS before,u.proposed_statement AS after,u.reasoning AS reason,
           u.evidence_refs#>>'{0,citation,quote}' AS quote
         FROM studio.studio_knowledge_updates u JOIN studio.studio_knowledge_topics t ON t.location_id=u.location_id AND t.id=u.topic_id
