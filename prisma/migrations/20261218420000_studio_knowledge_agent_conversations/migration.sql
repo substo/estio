@@ -396,3 +396,16 @@ BEGIN
  IF patched=def THEN RAISE EXCEPTION 'Missing takeaway model admission'; END IF;
  EXECUTE patched;
 END $migration$;
+
+DO $migration$
+DECLARE def text; patched text;
+BEGIN
+ def:=pg_get_functiondef('studio.studio_knowledge_agent_device_command(text,text,text,jsonb,text,jsonb)'::regprocedure);
+ patched:=replace(def,$old$AND status='queued' AND run_after<=clock_timestamp()
+       ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED$old$,$new$
+         AND status='queued' AND run_after<=clock_timestamp()
+         AND (NOT payload ? 'sourceKind' OR d.report->>'knowledgeAgentConversationVersion'='1')
+       ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED$new$);
+ IF patched=def THEN RAISE EXCEPTION 'Missing conversation companion claim fence'; END IF;
+ EXECUTE patched;
+END $migration$;
