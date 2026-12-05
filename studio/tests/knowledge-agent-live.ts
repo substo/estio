@@ -47,7 +47,7 @@ const adapters = { codex: createLocalTextAdapter("codex"), claude: createLocalTe
 async function run(provider: LocalProvider) {
   const token = "studio_device_" + randomBytes(32).toString("base64url");
   const tokenHash = createHash("sha256").update(token).digest("hex");
-  const actor = "pilot-test-owner";
+  const actor = "pilot-test-owner-" + provider;
   const location = "knowledge-agent-" + provider;
   const code = provider === "claude" ? "KBCAADAA" : "KBCDXXAA";
   const [{ fixture }] = await client.$queryRaw<{ fixture: {
