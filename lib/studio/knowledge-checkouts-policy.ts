@@ -1,7 +1,7 @@
 import { CONFIG_REPOSITORY_PATH_MAX, type StudioDeviceConfig } from "./devices-policy";
 
 export const MAX_ALLOWED_CHECKOUTS = 20;
-export interface ProjectCandidateView { path: string; name: string; lastActiveAt: string }
+export interface ProjectCandidateView { path: string; name: string; lastActiveAt: string; githubRepo?: string }
 export type CheckoutAvailability = "ready" | "no_mac" | "offline" | "update_needed";
 
 /** Next allowlist for the saved Mac setup. Reported checkouts are kept so a hand-edited repositories.json is never silently dropped. */

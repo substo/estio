@@ -24,7 +24,7 @@ test("Knowledge Base splits by route segment into a parent and sub-areas", () =>
   assert.equal(area("/studio/knowledge"), "studio/knowledge");
   assert.equal(area("/api/studio/knowledge/context"), "studio/knowledge");
   assert.equal(area("/studio/knowledge/subjects/[subjectId]"), "studio/knowledge/subjects");
-  assert.equal(area("/studio/knowledge/subjects/[subjectId]/sources"), "studio/knowledge/sources");
+  assert.equal(area("/studio/knowledge/subjects/[subjectId]/settings"), "studio/knowledge/sources");
   assert.equal(area("/studio/knowledge/updates"), "studio/knowledge/updates");
   assert.equal(area("/studio/knowledge/extractions/[reviewId]"), "studio/knowledge/library");
   assert.equal(area("/studio/records/[recordId]/extract"), "studio/knowledge/library");

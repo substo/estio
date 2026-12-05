@@ -149,7 +149,7 @@ export function KnowledgeChatPanel({ contextKey, description, initialFocus, init
     <div className="relative min-w-0">
       {subjectAppearance ? <header className="knowledge-subject-header">
         {toolbar}
-        <div className="flex flex-wrap items-center gap-2">{trigger}{subjectActions}</div>
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">{trigger}{subjectActions}</div>
       </header> : <div className="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-2">{toolbar}{trigger}</div>}
       <div className={`grid min-w-0 ${!subjectAppearance ? "gap-4" : ""} ${open
         ? subjectAppearance ? "lg:grid-cols-[minmax(0,1fr)_minmax(19rem,21.25rem)] lg:items-start"

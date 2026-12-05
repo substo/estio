@@ -1,8 +1,11 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { open, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 
-export interface ProjectCandidate { path: string; name: string; lastActiveAt: string }
+export interface ProjectCandidate { path: string; name: string; lastActiveAt: string; githubRepo?: string }
+const git = promisify(execFile);
 export const MAX_PROJECT_CANDIDATES = 30;
 const COMMON_ROOTS = ["Projects", "Developer", "code", "src"];
 const SKIP = new Set(["node_modules", "Library", "Applications", "Movies", "Music", "Pictures", "Public", "Downloads", "Desktop", "Documents", ".Trash"]);
@@ -89,8 +92,15 @@ async function transcriptWorkdirs(home: string, budget: { until: number }) {
   return found;
 }
 
+/** Report only the GitHub owner and repository, never a remote URL or credentials. */
+async function githubOrigin(path: string) {
+  const result = await git("git", ["-C", path, "config", "--local", "--get", "remote.origin.url"], { timeout: 1000, maxBuffer: 4096 }).catch(() => null);
+  const remote = result?.stdout.trim() ?? "";
+  return /^(?:https:\/\/(?:[^/@\s]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([A-Za-z0-9-]{1,39}\/[A-Za-z0-9_.-]{1,100}?)(?:\.git)?$/i.exec(remote)?.[1];
+}
+
 /** Candidate Git checkout roots (main worktrees only). Bounded in directories visited and time, and never reads transcript content. */
-export async function discoverProjectCandidates(options: { home?: string; timeoutMs?: number } = {}): Promise<ProjectCandidate[]> {
+export async function discoverProjectCandidates(options: { home?: string; timeoutMs?: number; allowedCheckouts?: readonly string[] } = {}): Promise<ProjectCandidate[]> {
   const home = await realpath(options.home ?? homedir()).catch(() => null);
   if (!home) return [];
   const until = Date.now() + (options.timeoutMs ?? 2500);
@@ -112,7 +122,12 @@ export async function discoverProjectCandidates(options: { home?: string; timeou
       dir = parent;
     }
   }
-  return [...found].filter(([path]) => path !== home && path.length <= 120 && !/[\x00-\x1f\x7f]/.test(path))
+  const candidates = [...found].filter(([path]) => path !== home && path.length <= 120 && !/[\x00-\x1f\x7f]/.test(path))
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, MAX_PROJECT_CANDIDATES)
     .map(([path, at]) => ({ path, name: basename(path), lastActiveAt: new Date(at || 0).toISOString() }));
+  const allowed = new Set(options.allowedCheckouts?.map(path => path.replace(/\/+$/, "")));
+  return Promise.all(candidates.map(async candidate => {
+    const githubRepo = allowed.has(candidate.path) ? await githubOrigin(candidate.path) : undefined;
+    return githubRepo ? { ...candidate, githubRepo } : candidate;
+  }));
 }

@@ -1,6 +1,6 @@
 "use client";
 import { ASK_AI } from "@/lib/branding/ask-ai";
-import { AnalysisRouteNote } from "../(tenant)/knowledge/subjects/[subjectId]/sources/source-controls";
+import { AnalysisRouteNote } from "../(tenant)/knowledge/subjects/[subjectId]/settings/source-controls";
 import type { AnalysisRouteSummary } from "@/lib/studio/knowledge-analysis-route-policy";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";

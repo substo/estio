@@ -12,7 +12,38 @@ const client = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
 const db = createStudioDb(client);
 after(() => client.$disconnect());
 mock.module("server-only", { namedExports: {} });
+mock.module(new URL("../db.ts", import.meta.url).href, { defaultExport: client });
 mock.module(new URL("./studio-db.ts", import.meta.url).href, { namedExports: { studioDb: db } });
+
+mock.module(new URL("./access.ts", import.meta.url).href, { namedExports: {
+  getStudioAccess: async (locationId: string) => ({ locationId, app: "substo", role: "ADMIN", userId: "discovery-owner" }),
+} });
+
+test("subject settings identify accepted sources and distinguish a finished discovery run from a queued job", async () => {
+  const { getKnowledgeDiscovery } = await import("./knowledge-discovery");
+  const { listKnowledgeWatches, listSubjectProjectPaths } = await import("./knowledge-watches");
+  const locationId = "discovery-fixture";
+  const subject = await db.one<{ id: string }>(Prisma.sql`
+    SELECT id FROM studio.studio_knowledge_topics WHERE location_id=${locationId} AND id=subject_id
+    AND payload->>'name'='Discovery subject'`);
+  assert.ok(subject);
+  const subjectId = subject.id;
+  const watches = await listKnowledgeWatches(locationId, subjectId);
+  assert.ok(watches?.some(watch => watch.source_type === "youtube_channel" && watch.source_name === "Updates"));
+  const path = "/fixture/learned-project";
+  await client.$executeRaw`INSERT INTO studio.studio_knowledge_learn_projects(location_id,subject_id,run_id,app,actor_id,target,status,started_at)
+    VALUES (${locationId},${subjectId}::uuid,gen_random_uuid(),'substo','discovery-owner',jsonb_build_object('repoPath',${path}::text),'complete',now())`;
+  assert.deepEqual(await listSubjectProjectPaths(locationId, subjectId), [path]);
+  assert.deepEqual(await listSubjectProjectPaths("discovery-foreign", subjectId), []);
+
+  await client.$executeRaw`SELECT studio.studio_enqueue_job(${locationId},'studio.knowledge_discover',
+    jsonb_build_object('subjectId',${subjectId}::uuid),'settings-fixture:discovery','discovery-owner',1)`;
+  const discovery = await getKnowledgeDiscovery(locationId, subjectId);
+  assert.equal(discovery?.job?.status, "queued");
+  assert.equal(discovery?.lastRun?.status, "succeeded");
+  assert.ok(Number.isFinite(Date.parse(discovery?.lastRun?.finishedAt ?? "")));
+  assert.ok(discovery?.references.some(source => source.platform === "forum"));
+});
 
 test("the Library and subject agree on intake stages and applied evidence", async () => {
   const { listKnowledgeIntakeSources } = await import("./knowledge-intake-data");

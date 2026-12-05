@@ -9,14 +9,14 @@ Object.assign(globalThis, { React });
 const root = new URL("../", import.meta.url).href;
 mock.module("server-only", { namedExports: {} });
 const noop = async () => ({});
-mock.module(new URL("app/(main)/studio/(tenant)/knowledge/subjects/[subjectId]/sources/actions.ts", root).href,
+mock.module(new URL("app/(main)/studio/(tenant)/knowledge/subjects/[subjectId]/settings/actions.ts", root).href,
   { namedExports: { changeCheckoutAction: noop, changeSourceAction: noop, quickTestSourceAction: noop, saveSourceAction: noop } });
 
 const router = { push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} } as never;
 const renderToStaticMarkup = (node: React.ReactElement) => render(<AppRouterContext.Provider value={router}>{node}</AppRouterContext.Provider>);
 
 async function main() {
-  const { SourcesView } = await import("../app/(main)/studio/(tenant)/knowledge/subjects/[subjectId]/sources/sources-view");
+  const { SourcesView } = await import("../app/(main)/studio/(tenant)/knowledge/subjects/[subjectId]/settings/sources-view");
   const { CONVERSATION_AGENTS, CONVERSATION_AGENT_LABELS } = await import("../lib/studio/knowledge-conversations-policy");
   const subject = "72627b67-3bb2-4298-ba88-4ef41ca25c40";
   const started = new Date(Date.now() - 24 * 60_000).toISOString();

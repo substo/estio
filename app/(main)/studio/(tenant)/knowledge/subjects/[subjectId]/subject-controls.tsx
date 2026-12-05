@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { Check } from "lucide-react";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -19,30 +21,24 @@ const refreshMessages: Record<SynthesisRequestResult["outcome"], string> = {
   route_unavailable: "No summary model is available for this workspace. Check AI settings.",
 };
 
-export function SubjectControl({ locationId, topicId, business }: { locationId: string; topicId: string; business?: boolean }) {
+export function SubjectControl({ locationId, topicId }: { locationId: string; topicId: string }) {
   const router = useRouter();
   const ids = useKnowledgeRequestIds();
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<{ text: string; error: boolean }>();
-  const isToggle = business !== undefined;
-  // Show the current state once (the header badge) and offer only the inverse action here.
-  const label = isToggle ? business ? "Unmark as our business" : "Mark as our business" : "Refresh summary";
-
   async function submit() {
     if (pending) return;
-    const key = JSON.stringify([topicId, business]);
+    const key = topicId;
     setPending(true);
     setMessage(undefined);
     try {
       const requestId = ids.idFor(key);
-      const result = await submitSubjectCommand(locationId, isToggle
-        ? { action: "ourBusiness", requestId, subjectId: business ? null : topicId }
-        : { action: "refresh", requestId, topicId });
+      const result = await submitSubjectCommand(locationId, { action: "refresh", requestId, topicId });
       if (result.ok) {
         ids.complete(key);
         const outcome = result.data.synthesis;
         setMessage({
-          text: outcome ? refreshMessages[outcome] : business ? "No longer marked as our business." : "Marked as our business.",
+          text: outcome ? refreshMessages[outcome] : "Summary refresh requested.",
           error: outcome === "route_unavailable",
         });
         router.refresh();
@@ -58,9 +54,53 @@ export function SubjectControl({ locationId, topicId, business }: { locationId: 
 
   return <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
     <Button type="button" className="min-h-11" variant="outline"
-      disabled={pending} onClick={submit}>{pending ? "Saving…" : label}</Button>
+      disabled={pending} onClick={submit}>{pending ? "Refreshing…" : "Refresh summary"}</Button>
     {message ? <p role={message.error ? "alert" : "status"} className={`text-sm ${message.error ? "text-destructive" : "text-muted-foreground"}`}>{message.text}</p> : null}
   </div>;
+}
+
+export function OurBusinessToggle({ locationId, subjectId, marked }: { locationId: string; subjectId: string; marked: boolean }) {
+  const router = useRouter();
+  const ids = useKnowledgeRequestIds();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+
+  async function toggle() {
+    if (pending) return;
+    const key = JSON.stringify([subjectId, !marked]);
+    setPending(true);
+    setError("");
+    try {
+      const result = await submitSubjectCommand(locationId, {
+        action: "ourBusiness", requestId: ids.idFor(key), subjectId: marked ? null : subjectId,
+      });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      ids.complete(key);
+      router.refresh();
+    } catch {
+      setError("The change could not be confirmed. Try again.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return <>
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button type="button" className="studio-chip min-h-9 hover:bg-muted" aria-pressed={marked}
+            aria-label="Our business" aria-disabled={pending} aria-busy={pending} onClick={() => void toggle()}>
+            {marked ? <><Check aria-hidden className="size-4 text-emerald-600 dark:text-emerald-400" />Our business</> : "Mark as our business"}
+          </button>
+        </TooltipTrigger>
+        {marked && <TooltipContent>Mark as not our business</TooltipContent>}
+      </Tooltip>
+    </TooltipProvider>
+    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+  </>;
 }
 
 export function BriefEditor({ locationId, topicId, brief, proposal }: {

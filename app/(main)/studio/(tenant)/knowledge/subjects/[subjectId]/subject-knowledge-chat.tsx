@@ -9,11 +9,11 @@ import { AgentChat } from "../../../../_components/agent-chat";
 import { AgentDraftProvider } from "../../../../_components/agent-workspace";
 import { useKnowledgeRequestIds } from "../../use-knowledge-request";
 import { submitDiscoveryCommand } from "../discovery-actions";
-import { AnalysisRouteNote, SourceDialog } from "./sources/source-controls";
+import { AnalysisRouteNote, SourceDialog } from "./settings/source-controls";
 import type { KnowledgeCheckoutState } from "@/lib/studio/knowledge-watches";
 import type { AnalysisRouteSummary } from "@/lib/studio/knowledge-analysis-route-policy";
 import type { WATCH_SOURCE_LABELS } from "@/lib/studio/knowledge-watches-policy";
-import { SuggestedSources } from "./sources/suggested-sources";
+import { SuggestedSources } from "./settings/suggested-sources";
 import type { TopicLayers } from "@/lib/studio/knowledge-synthesis";
 import { BriefEditor } from "./subject-controls";
 import { LearnProjectChat } from "./learn-project";
@@ -24,7 +24,7 @@ export function SubjectKnowledgeChat({ locationId, subjectId, name, appliedTurnI
   preferenceScopes?: PreferenceScope[];
   learnProject?: LearnProjectView | null;
   locationId: string; subjectId: string; name: string; appliedTurnId: string | null; turns: AgentTurnView[]; scope: string;
-  discovery: NonNullable<Awaited<ReturnType<typeof getKnowledgeDiscovery>>>;
+  discovery: Pick<NonNullable<Awaited<ReturnType<typeof getKnowledgeDiscovery>>>, "suggestions" | "job">;
   brief: TopicLayers | null; canDecide: boolean;
   checkoutState?: KnowledgeCheckoutState; route?: AnalysisRouteSummary | null; sourceLabels: typeof WATCH_SOURCE_LABELS;
 }) {

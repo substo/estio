@@ -48,7 +48,7 @@ export async function saveSourceAction(
     if (watchId) await updateKnowledgeWatch(locationId, { ...input, watchId });
     else savedId = (await createKnowledgeWatch(locationId, input)).id;
     revalidatePath(`/studio/knowledge/subjects/${subjectId}`);
-    revalidatePath(`/studio/knowledge/subjects/${subjectId}/sources`);
+    revalidatePath(`/studio/knowledge/subjects/${subjectId}/settings`);
     return { success: watchId ? "Source updated." : "Source added.", requestId, watchId: savedId ?? undefined };
   } catch (error) {
     return { error: error instanceof StudioCommandError ? error.message : "The source couldn’t be saved. Try again.", requestId };
@@ -72,7 +72,7 @@ export async function changeSourceAction(
     if (action === "quick_test") await quickTestKnowledgeWatch(locationId, input);
     if (action === "delete") await deleteKnowledgeWatch(locationId, input);
     revalidatePath(`/studio/knowledge/subjects/${subjectId}`);
-    revalidatePath(`/studio/knowledge/subjects/${subjectId}/sources`);
+    revalidatePath(`/studio/knowledge/subjects/${subjectId}/settings`);
     return { success: action === "quick_test" ? "Quick test queued. Its proposals will appear in Updates." : action === "run" ? "Check queued." : action === "pause" ? "Source paused." : "Source updated.", requestId };
   } catch (error) {
     return { error: error instanceof StudioCommandError ? error.message : "The source couldn’t be updated. Try again.", requestId };

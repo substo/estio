@@ -18,10 +18,20 @@ test("finds main checkouts, ignores linked worktrees, and uses transcript cwds",
     await mkdir(claude, { recursive: true });
     await writeFile(join(claude, "s.jsonl"), JSON.stringify({ cwd: join(home, "elsewhere", "gamma", "sub"), type: "user" }) + "\n");
     await utimes(join(claude, "s.jsonl"), new Date(Date.now() + 5000), new Date(Date.now() + 5000));
-    const found = await discoverProjectCandidates({ home });
+    const alpha = join(home, "Projects", "alpha");
+    const beta = join(home, "work", "beta");
+    for (const [path, remote] of [[alpha, "https://fixture-token@github.com/example/alpha.git"], [beta, "git@github.com:example/beta.git"]]) {
+      await writeFile(join(path, ".git", "HEAD"), "ref: refs/heads/main\n");
+      await mkdir(join(path, ".git", "objects"));
+      await mkdir(join(path, ".git", "refs"));
+      await writeFile(join(path, ".git", "config"), `[remote "origin"]\n  url = ${remote}\n`);
+    }
+    const found = await discoverProjectCandidates({ home, allowedCheckouts: [alpha] });
     const names = found.map(item => item.name);
     assert.deepEqual([...names].sort(), ["alpha", "beta", "gamma"]);
     assert.equal(names[0], "gamma");
+    assert.equal(found.find(item => item.name === "alpha")?.githubRepo, "example/alpha");
+    assert.equal(found.find(item => item.name === "beta")?.githubRepo, undefined);
     assert.ok(found.every(item => item.path.startsWith(home) && !item.path.includes("node_modules")));
   } finally { await rm(home, { recursive: true, force: true }); }
 });

@@ -37,7 +37,7 @@ async function watchCommand(locationId: string, request: WatchRequest & { watchI
     if (code === "KW006") throw new StudioCommandError("Choose a checkout allowlisted on your paired Mac.");
     if (code === "KW007") throw new StudioCommandError("A check is already running. Try again in a minute.", 409);
     if (code === "KW002") throw new StudioCommandError("Enable this source before checking it.", 409);
-    if (code === "23505") throw new StudioCommandError("This request was already used. Reload Sources and try again.", 409);
+    if (code === "23505") throw new StudioCommandError("This request was already used. Reload Knowledge settings and try again.", 409);
     if (code === "22023") throw new StudioCommandError("This source configuration is invalid or the Location has reached its source limit.");
     throw error;
   }
@@ -87,6 +87,7 @@ export async function listKnowledgeWatches(locationId: string, subjectId: string
       GROUP BY ref->>'watchId'
     )
     SELECT w.id,w.subject_id,w.source_type,w.target-'_watch' AS target,w.authority,w.cadence_hours,
+      coalesce(s.title,c.label,nullif(w.target->>'title','')) AS source_name,s.platform AS source_platform,
       w.trust_auto_apply,w.enabled,w.last_checked_at,w.last_fingerprint,w.next_run_at,w.last_error,
       CASE WHEN w.source_type IN ('agent_conversations','code_changes') THEN w.target#>'{_watch,frontier,1}' END AS progress,
       CASE WHEN w.source_type='code_changes' THEN w.target#>'{_watch,frontier,4}' END AS verified,
@@ -105,7 +106,29 @@ export async function listKnowledgeWatches(locationId: string, subjectId: string
       AND d.idempotency_key='knowledge-watch-device:'||(w.target#>>'{_watch,token}')||':repo'
       AND j.status='queued'
     LEFT JOIN proposals p ON p.watch_id=w.id::text
+    LEFT JOIN studio.studio_youtube_channels c ON c.location_id=w.location_id AND c.channel_id=w.target->>'channelId'
+    LEFT JOIN LATERAL (
+      SELECT title,platform FROM studio.studio_knowledge_source_suggestions s
+      WHERE s.location_id=w.location_id AND s.subject_id=w.subject_id AND s.created_watch_id=w.id
+        AND s.status='accepted' AND s.url=w.target->>'url'
+      ORDER BY s.decided_at DESC NULLS LAST,s.id LIMIT 1
+    ) s ON true
     WHERE w.location_id=${access.locationId} AND w.subject_id=${subjectId}::uuid AND w.source_type<>'code_changes' AND NOT w.target ? '_learning' ORDER BY w.enabled DESC,w.source_type,w.id`);
+}
+
+/** Local checkouts used for a learned project or a code check, without exposing internal watch controls. */
+export async function listSubjectProjectPaths(locationId: string, subjectId: string): Promise<string[]> {
+  const access = await getStudioAccess(locationId);
+  if (!access || !isKnowledgeId(subjectId)) return [];
+  const sources = await studioDb.rows<{ path: string }>(Prisma.sql`
+    SELECT target->>'repoPath' AS path FROM studio.studio_knowledge_learn_projects
+    WHERE location_id=${access.locationId} AND subject_id=${subjectId}::uuid AND started_at IS NOT NULL AND target ? 'repoPath'
+    UNION
+    SELECT target->>'repoPath' AS path FROM studio.studio_knowledge_watches
+    WHERE location_id=${access.locationId} AND subject_id=${subjectId}::uuid
+      AND source_type='code_changes' AND target ? 'repoPath'
+    ORDER BY path`);
+  return sources.map(source => source.path).filter(Boolean);
 }
 
 export async function listConversationCheckouts(locationId: string): Promise<Array<{ path: string; t3: boolean }>> {
@@ -125,6 +148,7 @@ export interface KnowledgeCheckoutState {
   mac: { id: string; name: string } | null;
   checkouts: Array<{ path: string; t3: boolean }>;
   candidates: ProjectCandidateView[];
+  githubRepos?: Record<string, string>;
   canManage: boolean;
 }
 interface OwnDevice { id: string; name: string; seen_at: string | null; report: Record<string, unknown>; desired_config: unknown; config_version: number }
@@ -148,10 +172,12 @@ export async function getKnowledgeCheckoutState(locationId: string): Promise<Kno
   const reported = Array.isArray(caps.knowledgeConversationCheckouts) ? caps.knowledgeConversationCheckouts as string[] : [];
   const allowed = new Set(reported);
   const t3 = caps.knowledgeT3Conversations === "readable" || caps.knowledgeT3Conversations === "immutable_snapshot";
-  const candidates = (Array.isArray(caps.knowledgeProjectCandidates) ? caps.knowledgeProjectCandidates as ProjectCandidateView[] : []).filter(item => !allowed.has(item.path));
+  const projects = Array.isArray(caps.knowledgeProjectCandidates) ? caps.knowledgeProjectCandidates as ProjectCandidateView[] : [];
+  const candidates = projects.filter(item => !allowed.has(item.path));
+  const githubRepos = Object.fromEntries(projects.flatMap(item => allowed.has(item.path) && item.githubRepo ? [[item.path, item.githubRepo]] : []));
   return {
     availability: checkoutAvailability({ online, manageVersion: caps.knowledgeRepositoryManageVersion === 1 }),
-    mac: { id: device.id, name: device.name }, checkouts: reported.map(path => ({ path, t3 })), candidates,
+    mac: { id: device.id, name: device.name }, checkouts: reported.map(path => ({ path, t3 })), candidates, githubRepos,
     canManage: canManageStudioAi(access) && !(await auth()).actor,
   };
 }

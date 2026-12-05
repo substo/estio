@@ -201,7 +201,9 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
     const c = item && typeof item === "object" ? item as Record<string, unknown> : {};
     return typeof c.path === "string" && c.path.startsWith("/") && c.path.length <= CONFIG_REPOSITORY_PATH_MAX && !/[\x00-\x1f\x7f]/.test(c.path) && !c.path.split("/").includes("..")
       && typeof c.name === "string" && /^[^\x00-\x1f\x7f/]{1,100}$/.test(c.name) && typeof c.lastActiveAt === "string" && Number.isFinite(Date.parse(c.lastActiveAt))
-      ? [{ path: c.path, name: c.name, lastActiveAt: new Date(c.lastActiveAt).toISOString() }] : [];
+      ? [{ path: c.path, name: c.name, lastActiveAt: new Date(c.lastActiveAt).toISOString(),
+        ...(typeof c.githubRepo === "string" && /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9_.-]{1,100}$/.test(c.githubRepo)
+          && !c.githubRepo.endsWith("/.") && !c.githubRepo.endsWith("/..") ? { githubRepo: c.githubRepo } : {}) }] : [];
   }).slice(0, 30);
   if (v.knowledgeCodeVersion === 1) result.knowledgeCodeVersion = 1;
   if (v.knowledgeLearnProjectVersion === 1) result.knowledgeLearnProjectVersion = 1;

@@ -10,8 +10,8 @@ import type { SourceSuggestion } from "@/lib/studio/knowledge-discovery-policy";
 import { useKnowledgeRequestIds } from "../../../use-knowledge-request";
 import { submitDiscoveryCommand } from "../../discovery-actions";
 
-export function SuggestedSources({ locationId, subjectId, suggestions, references = [], job, canEdit, setup = false }: {
-  locationId: string; subjectId: string; suggestions: SourceSuggestion[]; references?: SourceSuggestion[];
+export function SuggestedSources({ locationId, subjectId, suggestions, job, canEdit, setup = false }: {
+  locationId: string; subjectId: string; suggestions: SourceSuggestion[];
   job?: { id: string; status: string } | null; canEdit: boolean; setup?: boolean;
 }) {
   const router = useRouter();
@@ -63,7 +63,7 @@ export function SuggestedSources({ locationId, subjectId, suggestions, reference
     {message && <p role="status" className="text-sm text-muted-foreground">{message}</p>}
     {!suggestions.length && !running && <p className="text-sm text-muted-foreground">No new suggestions.</p>}
     {setup && suggestions.length > 0 && <p className="text-sm text-muted-foreground">How should Studio handle this source? {suggestions.length > 1 ? `${suggestions.length} suggestions to review.` : ""}</p>}
-    {Object.entries(discoveryPlatforms).map(([platform, label]) => {
+    {Object.entries(discoveryPlatforms).map(([platform, { group: label }]) => {
       const group = visible.filter(source => source.platform === platform);
       if (!group.length) return null;
       return <section key={platform} className="space-y-2">
@@ -96,11 +96,5 @@ export function SuggestedSources({ locationId, subjectId, suggestions, reference
         </li>)}</ul>
       </section>;
     })}
-    {references.length > 0 && <details className="text-sm">
-      <summary className="cursor-pointer font-medium">Saved references ({references.length})</summary>
-      <ul className="mt-2 space-y-2">{references.map(source => <li key={source.id} className="[overflow-wrap:anywhere]">
-        <a className="text-primary underline" href={source.url} title={source.url} target="_blank" rel="noreferrer">{source.title}</a> <span className="text-muted-foreground">· {discoveryPlatforms[source.platform]}</span>
-      </li>)}</ul>
-    </details>}
   </section>;
 }

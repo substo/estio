@@ -151,7 +151,7 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
         if (!savedWatch || watch) return;
         event.preventDefault();
         if (onSourceAdded) onSourceAdded(savedWatch);
-        else router.push(`/studio/knowledge/subjects/${subjectId}/sources?added=${encodeURIComponent(savedWatch)}`);
+        else router.push(`/studio/knowledge/subjects/${subjectId}/settings?added=${encodeURIComponent(savedWatch)}`);
       }}>
       <DialogHeader className="shrink-0 px-4 pb-4 pr-11 pt-5 text-left sm:pl-6">
         <DialogTitle>{watch ? (editingPart ? "Edit local project" : "Edit source") : "Add source"}</DialogTitle>

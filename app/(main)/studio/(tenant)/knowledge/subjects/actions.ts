@@ -15,16 +15,6 @@ export async function submitSubjectCommand(expectedLocationId: string, input: Su
   });
 }
 
-export async function publicPageDraftAction(locationId: string, subjectId: string, input: { version: number; content: string } | null) {
-  try {
-    const { saveKnowledgePublicDraft } = await import("@/lib/studio/knowledge-public-draft");
-    const draft = await saveKnowledgePublicDraft(locationId, subjectId, input);
-    return { draft };
-  } catch (error) {
-    return { error: error instanceof StudioCommandError ? error.message : "The public page draft could not be saved." };
-  }
-}
-
 export async function submitReadingLevelCommand(expectedLocationId: string, input: import("@/lib/studio/knowledge-reading-levels").ReadingLevelCommand) {
   const { locationId } = await studioRouteParams(Promise.resolve({}));
   return screenActionResult(async () => {

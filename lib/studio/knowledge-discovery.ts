@@ -15,7 +15,7 @@ export type DiscoveryAction = "auto" | "ask" | "dismiss" | "reference";
 export async function getKnowledgeDiscovery(locationId: string, subjectId: string) {
   const access = await getStudioAccess(locationId);
   if (!access || !isKnowledgeId(subjectId)) return null;
-  const [suggestions, job] = await Promise.all([
+  const [suggestions, job, lastRun] = await Promise.all([
     studioDb.rows<SourceSuggestion & { status: "new" | "saved_reference" }>(Prisma.sql`
       SELECT id,platform,url,handle,title,why_relevant,sample_evidence,activity_hint,authority,watchable,status
       FROM studio.studio_knowledge_source_suggestions WHERE location_id=${access.locationId} AND subject_id=${subjectId}::uuid
@@ -24,8 +24,13 @@ export async function getKnowledgeDiscovery(locationId: string, subjectId: strin
       SELECT id,CASE WHEN status='queued' AND created_at<clock_timestamp()-interval '1 day' THEN 'cancelled' ELSE status END AS status
       FROM studio.studio_jobs WHERE location_id=${access.locationId} AND kind='studio.knowledge_discover'
       AND payload->>'subjectId'=${subjectId} ORDER BY created_at DESC LIMIT 1`),
+    studioDb.one<{ finishedAt: string; status: "succeeded" | "failed" }>(Prisma.sql`
+      SELECT finished_at AS "finishedAt",status FROM studio.studio_jobs WHERE location_id=${access.locationId}
+      AND kind='studio.knowledge_discover' AND payload->>'subjectId'=${subjectId}
+      AND status IN ('succeeded','failed') AND finished_at IS NOT NULL AND attempts>0
+      ORDER BY finished_at DESC LIMIT 1`),
   ]);
-  return { suggestions: suggestions.filter(s => s.status === "new"), references: suggestions.filter(s => s.status === "saved_reference"), job };
+  return { suggestions: suggestions.filter(s => s.status === "new"), references: suggestions.filter(s => s.status === "saved_reference"), job, lastRun };
 }
 
 async function discoveryCommand<T>(fn: string, locationId: string, subjectId: string, requestId: string, args = {}) {

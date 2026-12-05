@@ -1,0 +1,58 @@
+import { auth } from "@clerk/nextjs/server";
+import { getKnowledgeDiscovery } from "@/lib/studio/knowledge-discovery";
+import { notFound } from "next/navigation";
+import { getStudioAccess } from "@/lib/studio/access";
+import { canManageStudioAi } from "@/lib/studio/ai-settings-policy";
+import { getSubject } from "@/lib/studio/knowledge-base";
+import { describeKnowledgeAnalysisRoute } from "@/lib/studio/knowledge-analysis-route";
+import { getKnowledgeCheckoutState, listKnowledgeWatches, listSubjectProjectPaths } from "@/lib/studio/knowledge-watches";
+import { WATCH_SOURCE_LABELS } from "@/lib/studio/knowledge-watches-policy";
+import { studioRouteParams } from "@/lib/studio/route-context";
+import { getTriagePreferences } from "@/lib/studio/knowledge-triage";
+import { ReviewPreferences } from "../../../review-preferences";
+import { ReadingLevelPolicy } from "./reading-level-policy";
+import { WeeklyDiscovery } from "./weekly-discovery";
+import { SourcesView } from "./sources-view";
+
+export const dynamic = "force-dynamic";
+
+const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "long", timeZone: "UTC" });
+
+export default async function KnowledgeSubjectSettingsPage({ params, searchParams }: {
+  params: Promise<{ subjectId: string }>; searchParams: Promise<{ added?: string }>;
+}) {
+  const { locationId, subjectId } = await studioRouteParams(params);
+  const [access, subject, watches, discovery, session, projectPaths] = await Promise.all([
+    getStudioAccess(locationId), getSubject(locationId, subjectId), listKnowledgeWatches(locationId, subjectId),
+    getKnowledgeDiscovery(locationId, subjectId), auth(), listSubjectProjectPaths(locationId, subjectId),
+  ]);
+  if (!access || !subject || !watches || !discovery) notFound();
+  const { added } = await searchParams;
+  const canEdit = canManageStudioAi(access) && !session.actor;
+  const [checkoutState, route, preferences] = canEdit ? await Promise.all([
+    getKnowledgeCheckoutState(locationId), describeKnowledgeAnalysisRoute(locationId, true), getTriagePreferences(locationId, subjectId),
+  ]) : [undefined, null, null];
+  const last = discovery.lastRun;
+  return <SourcesView locationId={locationId} subjectId={subjectId} subjectName={subject.name}
+    initialAddedId={watches.find(watch => watch.id === added)?.id} watches={watches} labels={WATCH_SOURCE_LABELS} canEdit={canEdit}
+    checkoutState={checkoutState} route={route} discovery={discovery} projectPaths={projectPaths} githubRepos={checkoutState?.githubRepos}>
+    <section aria-labelledby="weekly-discovery" className="space-y-1 rounded-lg border p-4">
+      <h2 id="weekly-discovery" className="font-semibold">Weekly source discovery</h2>
+      <p className="text-sm text-muted-foreground">When your paired Mac is ready, it looks for public sources to suggest once a week.</p>
+      <WeeklyDiscovery locationId={locationId} subjectId={subjectId} enabled={subject.discoveryEnabled} canEdit={canEdit} />
+      <p className="text-sm text-muted-foreground">Last search (manual or weekly) {last
+        ? <><time dateTime={last.finishedAt}>{dateFormat.format(new Date(last.finishedAt))}</time>{last.status === "failed" && " (failed)"}</>
+        : "— Never"}</p>
+    </section>
+    <section aria-labelledby="reading-levels" className="space-y-1 rounded-lg border p-4">
+      <h2 id="reading-levels" className="font-semibold">Reading levels</h2>
+      {access.role === "ADMIN" && !session.actor
+        ? <ReadingLevelPolicy locationId={locationId} subjectId={subjectId} autoApply={subject.subject.outlineAutoApply === true} />
+        : <p className="text-sm text-muted-foreground">Automatic reading level updates are {subject.subject.outlineAutoApply === true ? "on" : "off"}.</p>}
+    </section>
+    {preferences?.subject && <ReviewPreferences locationId={locationId} scopes={[
+      { id: subjectId, label: subject.name, prefs: preferences.subject },
+      { id: null, label: "Whole Location", prefs: preferences.location },
+    ]} />}
+  </SourcesView>;
+}

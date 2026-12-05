@@ -140,6 +140,8 @@ export interface KnowledgeWatch {
   id: string;
   subject_id: string;
   source_type: KnowledgeWatchSource;
+  source_name?: string | null;
+  source_platform?: string | null;
   target: { url?: string; channelId?: string; repoPath?: string; includeGlobs?: string[] } & Record<string, unknown>;
   authority: KnowledgeAuthority;
   cadence_hours: number;

@@ -3,11 +3,10 @@ import { agentRouteScope, getAgentConversation } from "@/lib/studio/agent";
 import { getKnowledgeDiscovery } from "@/lib/studio/knowledge-discovery";
 import { SubjectKnowledgeChat } from "./subject-knowledge-chat";
 import { canManageStudioAi } from "@/lib/studio/ai-settings-policy";
-import { DiscoveryMenu } from "./discovery-menu";
 import { auth } from "@clerk/nextjs/server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Check, Settings } from "lucide-react";
 import { getStudioAccess } from "@/lib/studio/access";
 import { getSubject } from "@/lib/studio/knowledge-base";
 import { isKnowledgeLens, normalizeKnowledgeCategory } from "@/lib/studio/knowledge-base-policy";
@@ -15,9 +14,6 @@ import { knowledgePage, knowledgeTopic } from "@/lib/studio/knowledge-policy";
 import { getKnowledgeCheckoutState } from "@/lib/studio/knowledge-watches";
 import { WATCH_SOURCE_LABELS } from "@/lib/studio/knowledge-watches-policy";
 import { getTopicLayers } from "@/lib/studio/knowledge-synthesis";
-import { listKnowledgeIntakeSources } from "@/lib/studio/knowledge-intake-data";
-import { KnowledgeIntakeSources } from "../../knowledge-intake-sources";
-import { RefreshKnowledgeIntake } from "../../extractions/source-subject-intake";
 import { listSubjectTakeaways } from "@/lib/studio/knowledge-screens-data";
 import { listInlineUpdates } from "@/lib/studio/knowledge-inline-updates";
 import { listSubjectCascades } from "@/lib/studio/knowledge-cascades";
@@ -26,17 +22,13 @@ import { updateHeadline, type InlineUpdate } from "@/lib/studio/knowledge-inline
 import { lensLabels, presentKnowledgeStatement, subjectHref, topicOptions } from "@/lib/studio/knowledge-screens-presenter";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import { KnowledgePagination } from "../../screen-ui";
-import { getKnowledgePublicDraft } from "@/lib/studio/knowledge-public-draft";
-import { PublicPageDraft } from "./public-page-draft";
 import { KnowledgeBriefPanel } from "./brief";
-import { SourcesSummary } from "./sources/sources-summary";
 import { describeKnowledgeAnalysisRoute } from "@/lib/studio/knowledge-analysis-route";
 import { getTriagePreferences } from "@/lib/studio/knowledge-triage";
-import { ReviewPreferences } from "../../review-preferences";
-import { BriefEditor, SubjectControl } from "./subject-controls";
+import { BriefEditor, OurBusinessToggle, SubjectControl } from "./subject-controls";
 import { SubjectOutline, type OutlineTopic } from "./subject-outline";
 
-import { ReadingLevelEditor, ReadingLevelPolicy, TakeawayLevels } from "./takeaway-levels";
+import { ReadingLevelEditor, TakeawayLevels } from "./takeaway-levels";
 import { TopicTree } from "./topic-tree";
 import { readLearnProject, readOpenTopicQuestions } from "@/lib/studio/knowledge-learn-project";
 import { studioDb } from "@/lib/studio/studio-db";
@@ -78,17 +70,15 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   const canChat = editable && canManageStudioAi(access);
   const isAdmin = access.role === "ADMIN";
   const canEditLevels = editable && isAdmin;
-  const [result, brief, records, conversation, scope, discovery, rootBrief, checkoutState, analysisRoute, publicDraft, learnProject, learnRoute, topicQuestions, learning] = await Promise.all([
+  const [result, brief, conversation, scope, discovery, rootBrief, checkoutState, analysisRoute, learnProject, learnRoute, topicQuestions, learning] = await Promise.all([
     listSubjectTakeaways(locationId, subject.id, activeTopic, category, page, allTopics || activeTopic !== subjectId),
     getTopicLayers(locationId, activeTopic),
-    listKnowledgeIntakeSources(access, { subjectId: subject.id }),
     canChat ? getAgentConversation(locationId, subjectId) : null,
     canChat ? agentRouteScope(locationId) : null,
     canChat ? getKnowledgeDiscovery(locationId, subjectId) : null,
     activeTopic !== subjectId ? getTopicLayers(locationId, subjectId) : null,
     canChat ? getKnowledgeCheckoutState(locationId) : null,
     canChat ? describeKnowledgeAnalysisRoute(locationId, true) : null,
-    canChat ? getKnowledgePublicDraft(locationId, subjectId) : null,
     readLearnProject(studioDb, access, subjectId, canChat),
     canChat ? describeKnowledgeAnalysisRoute(locationId, "learn") : null,
     canChat && !allTopics ? readOpenTopicQuestions(studioDb, locationId, subjectId, activeTopic) : [],
@@ -166,13 +156,15 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
       <ArrowLeft className="size-3.5" aria-hidden="true" /> Subjects
     </Link>
     <h1 className="min-w-0">{subject.name}</h1>
-    {subject.subject.is_our_business && <span className="studio-chip">Our business</span>}
+    {canDecide
+      ? <OurBusinessToggle locationId={locationId} subjectId={subjectId} marked={subject.subject.is_our_business} />
+      : subject.subject.is_our_business && <span className="studio-chip"><Check aria-hidden className="size-4 text-emerald-600 dark:text-emerald-400" />Our business</span>}
   </div>;
   const actions = <>
     {canChat && learnRoute && <LearnProjectControl locationId={locationId} subjectId={subjectId} project={learnProject}
       checkoutState={checkoutState ?? undefined} route={learnRoute} initiallyOpen={query.learn === "1"} />}
-    {canChat && <PublicPageDraft locationId={locationId} subjectId={subjectId} initial={publicDraft} />}
-    {canChat && <DiscoveryMenu locationId={locationId} subjectId={subject.id} enabled={subject.discoveryEnabled} />}
+    <Link href={`/studio/knowledge/subjects/${subjectId}/settings`} className="studio-action px-2.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+      aria-label="Knowledge settings" title="Knowledge settings"><Settings aria-hidden className="size-4" /></Link>
   </>;
   const briefControls = !allTopics && editable ? <div className="flex flex-wrap gap-2" key={activeTopic}>
       {!brief?.pinned && <SubjectControl locationId={locationId} topicId={activeTopic} />}
@@ -207,22 +199,14 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
         </nav> : null}
         footer={<KnowledgePagination page={page} hasNext={result.hasNext} href={next => subjectHref(subject.id, topicParam, undefined, next, category)} />} />
     </div>
-    <div className="grid gap-3 border-t border-[var(--studio-line)] p-4 sm:grid-cols-2 md:p-6">
-      <SourcesSummary locationId={locationId} subjectId={subject.id} />
-      <KnowledgeIntakeSources items={records} bySubject />
-      <RefreshKnowledgeIntake active={records.some(item => item.status === "queued" || item.status === "running")} />
-      {editable && access.role === "ADMIN" && <ReadingLevelPolicy locationId={locationId} subjectId={subjectId} autoApply={subject.subject.outlineAutoApply === true} />}
-      {preferenceScopes ? <ReviewPreferences locationId={locationId} scopes={preferenceScopes} /> : null}
-      {editable && access.role === "ADMIN" ? <SubjectControl locationId={locationId} topicId={subject.id} business={subject.subject.is_our_business} /> : null}
-    </div>
   </div>;
   return <main className="studio-visual knowledge-subject">
     {conversation && scope && discovery ? <KnowledgeChatPanel key={`${scope}:${subjectId}`} contextKey={`${scope}:subject:${subjectId}`}
       description={subject.name} initialFocus={!allTopics ? { topicId: selectedTopic, label: topic.path.join(" › ") || "Overview" } : undefined} initiallyOpen={query.chat === "setup"} toolbar={heading} subjectActions={actions}
       chat={<SubjectKnowledgeChat locationId={locationId} subjectId={subjectId} name={subject.name} appliedTurnId={subject.setupTurnId}
-        turns={conversation.turns} scope={scope} discovery={discovery}
+        turns={conversation.turns} scope={scope} discovery={{ suggestions: discovery.suggestions, job: discovery.job }}
         checkoutState={checkoutState ?? undefined} route={analysisRoute} learnProject={learnProject} sourceLabels={WATCH_SOURCE_LABELS} preferenceScopes={preferenceScopes} brief={activeTopic === subjectId ? brief : rootBrief} canDecide={access.role === "ADMIN"} />}>
       {content}
-    </KnowledgeChatPanel> : <><header className="knowledge-subject-header">{heading}<div className="flex flex-wrap items-center gap-2">{actions}</div></header>{content}</>}
+    </KnowledgeChatPanel> : <><header className="knowledge-subject-header">{heading}<div className="ml-auto flex flex-wrap items-center justify-end gap-2">{actions}</div></header>{content}</>}
   </main>;
 }

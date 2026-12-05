@@ -131,7 +131,7 @@ export function ReviewPreferences({ locationId, scopes, outlineId, defaultOpen =
   return <details open={defaultOpen} className="rounded-lg border px-3 open:pb-3">
     <summary className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium"><Bot aria-hidden className="size-4" />Review preferences{total ? ` (${total})` : ""}</summary>
     <div className="space-y-3">
-      <p className="text-sm text-muted-foreground">Tell the agent what you find relevant or not. It sorts takeaways by this as a recommendation. You still decide, and nothing is approved for you.</p>
+      <p className="text-sm text-muted-foreground">Save standing rules for what the agent should recommend keeping or skipping in takeaways and proposed updates. You still approve each change.</p>
       {scopes.length > 1 ? <label className="grid gap-1 text-sm font-medium" htmlFor={`${id}-scope`}>Applies to
         <select id={`${id}-scope`} className="min-h-11 rounded-md border bg-background px-2 text-sm font-normal" value={String(scope.id)} onChange={event => setScopeId(event.target.value === "null" ? null : event.target.value)}>
           {scopes.map(item => <option key={String(item.id)} value={String(item.id)}>{item.label}</option>)}
@@ -182,7 +182,7 @@ export function PreferenceProposalCard({ locationId, rules, scopes }: { location
         {scopes.map(item => <option key={String(item.id)} value={String(item.id)}>{item.label}</option>)}
       </select></label> : null}
     <Button type="button" className="min-h-11" disabled={state !== "idle"} onClick={() => void save()}>
-      {state === "saved" ? "Saved. Edit it under Review preferences" : state === "saving" ? "Saving…" : "Save as review preference"}</Button>
+      {state === "saved" ? "Saved. Edit it in Knowledge settings" : state === "saving" ? "Saving…" : "Save as review preference"}</Button>
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
   </div>;
 }
