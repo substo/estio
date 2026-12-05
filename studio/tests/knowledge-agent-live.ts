@@ -55,7 +55,7 @@ async function run(provider: LocalProvider) {
   } }[]>`SELECT public.test_knowledge_agent_fixture(${location},${actor},${provider},${tokenHash},${code}) AS fixture`;
   const workerId = "kb-live-" + provider;
   const calls: Array<{ tool: string; error?: string; args?: string }> = [];
-  const fetcher: typeof fetch = async (input, init) => {
+  const rawFetcher: typeof fetch = async (input, init) => {
     assert.equal(new Headers(init?.headers).get("authorization"), `Bearer ${token}`);
     const operation = new URL(String(input)).pathname.split("/").at(-1) as DeviceOperation;
     const body = readDeviceCommand(operation, JSON.parse(String(init?.body)));
@@ -72,6 +72,8 @@ async function run(provider: LocalProvider) {
     }
     return Response.json({ ok: true, data });
   };
+  const fetcher: typeof fetch = async (input, init) => { try { return await rawFetcher(input, init); } catch (e) {
+    console.log(JSON.stringify({ diag: "fetch", op: String(input).split("/").at(-1), err: String(e instanceof Error ? e.stack : e).slice(0, 700) })); throw e; } };
   const credentials = { origin: "https://substo.com", token };
   const queue = createDeviceStudioQueue(credentials, { knowledgeAgentReady: () => true, fetcher });
   const handler = createKnowledgeAgentHandler({ credentials, deviceId: fixture.device, enabled: () => true,

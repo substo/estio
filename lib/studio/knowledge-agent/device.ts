@@ -32,6 +32,12 @@ export async function executeKnowledgeAgentTool(
     return value;
   });
   if (secret) return { error: "secret_material", message: "Remove credentials and personal contact details. Cite an exact passage free of redactions." };
+  // An empty supersede list means nothing to supersede; the server accepts that key only on named-thread runs, so a paste run must not carry it.
+  const input = body.input as Record<string, unknown> | undefined;
+  if (body.tool === "complete_intake" && Array.isArray(input?.supersededProposalIds) && input.supersededProposalIds.length === 0) {
+    const { supersededProposalIds: _empty, ...rest } = input;
+    body = { ...body, input: rest };
+  }
   try {
     const result = await db.call<Record<string, unknown>>("studio_knowledge_agent_device_command", {
       p_token_hash: tokenHash, p_app: app, p_operation: "knowledge_agent_tool", p_body: body, p_estio_authorized_by: actor,
