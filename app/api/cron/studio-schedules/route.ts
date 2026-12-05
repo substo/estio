@@ -23,13 +23,13 @@ export async function GET(request: Request) {
       return { queued: reading.queued + synthesis.queued, unconfirmed: reading.unconfirmed + synthesis.unconfirmed };
     } });
     const revision = await readServingRelease(await getRuntimeBuildId());
-    if (revision) await studioDb.call("studio_wake_conversation_learning", { p_revision: revision });
+    const woken = revision ? await studioDb.call<number>("studio_wake_conversation_learning", { p_revision: revision }) : null;
     await studioDb.call("studio_claim_due_knowledge_watches", { p_limit: 25 });
     const discovery = await dispatchKnowledgeDiscovery(studioDb);
     // Triage is recommendation-only housekeeping. A failure there must not mark the whole sweep unconfirmed.
     const triage = await dispatchKnowledgeTriage(studioDb).catch(() => ({ sorted: 0, queued: 0, unconfirmed: 1 }));
     const learning = await dispatchLearnProjects(studioDb).catch(() => ({ advanced: 0, unconfirmed: 1 }));
-    return Response.json({ ...result, discovery, triage, learning }, { status: result.outcomes.unconfirmed || discovery.unconfirmed ? 503 : 200, headers: { "Cache-Control": "no-store" } });
+    return Response.json({ ...result, discovery, triage, learning, conversationWake: { serving: Boolean(revision), woken } }, { status: result.outcomes.unconfirmed || discovery.unconfirmed ? 503 : 200, headers: { "Cache-Control": "no-store" } });
   } catch {
     return Response.json({ error: "Studio schedule dispatch could not be confirmed." }, { status: 503, headers: { "Cache-Control": "no-store" } });
   }
