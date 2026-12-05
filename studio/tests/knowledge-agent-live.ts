@@ -269,6 +269,21 @@ async function runThreads(
         batch => assert.ok(batch.turns.length === 2 && /After the release/.test(batch.turns[0].text)));
     }
 
+    async function contradictionCase() {
+      // Pin the fixture's approved claim to a date before the conversation. Fixture
+      // creation uses the test clock but does not change the claim's effective date.
+      await client.$executeRaw`UPDATE studio.studio_knowledge_insights SET valid_from='2026-11-30'
+        WHERE location_id=${location} AND topic_id=${fixture.alerts}::uuid AND statement LIKE '%2°C%'`;
+      local.thread("threshold", "Frost threshold");
+      local.exchange("threshold", 11, "Provisional decision for Frost alerts: try a default of 4°C.", "That is the provisional threshold.");
+      local.exchange("threshold", 13, "Final decision for Frost alerts: the default frost alert threshold is 3°C, not 4°C. Growers can still change it in Alerts settings.",
+        "The provisional 4°C setting was dropped. The accepted default is 3°C.");
+      await perform("later messages supersede earlier ones", await named("threshold"),
+        proposals => proposals.length === 1 && proposals[0].operation === "revise" && proposals[0].after.includes("3°C")
+          && !proposals[0].after.includes("4°C") && proposals[0].topic === "Frost alerts");
+    }
+
+    if (only === "later messages supersede earlier ones") { await contradictionCase(); return; }
     if (only === "forward watch after deploy") { await watchCase(); return; }
     const message = 'Learn from the thread "Frost decisions"';
     const snapshot = {
@@ -312,13 +327,7 @@ async function runThreads(
         assert.doesNotMatch(batch.turns[0].text, /24.hour/);
       });
 
-    local.thread("threshold", "Frost threshold");
-    local.exchange("threshold", 11, "Provisional decision for Frost alerts: try a default of 4°C.", "That is the provisional threshold.");
-    local.exchange("threshold", 13, "Final decision for Frost alerts: the default frost alert threshold is 3°C, not 4°C. Growers can still change it in Alerts settings.",
-      "The provisional 4°C setting was dropped. The accepted default is 3°C.");
-    await perform("later messages supersede earlier ones", await named("threshold"),
-      proposals => proposals.length === 1 && proposals[0].operation === "revise" && proposals[0].after.includes("3°C")
-        && !proposals[0].after.includes("4°C") && proposals[0].topic === "Frost alerts");
+    await contradictionCase();
 
     local.thread("soil", "Soil display");
     local.exchange("soil", 15, "Decision for Soil tests: each new soil pH result should show the previous measurement beside it so growers can compare changes.",
