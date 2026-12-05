@@ -1,6 +1,5 @@
-import { readFile } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { getRuntimeBuildId } from "@/lib/runtime/build-id";
+import { readServingRelease } from "@/lib/runtime/serving-release";
 import { verifyCronAuthorization } from "@/lib/cron/auth";
 import { hasStudioDatabaseConfig } from "@/lib/studio/config";
 import { studioDb } from "@/lib/studio/studio-db";
@@ -23,11 +22,8 @@ export async function GET(request: Request) {
       const synthesis = await dispatchKnowledgeSynthesis(studioDb);
       return { queued: reading.queued + synthesis.queued, unconfirmed: reading.unconfirmed + synthesis.unconfirmed };
     } });
-    const manifest = await readFile(join(homedir(), ".deploy-state", "current-release.json"), "utf8")
-      .then(body => JSON.parse(body) as { revision?: unknown }).catch(() => null);
-    if (typeof manifest?.revision === "string") {
-      await studioDb.call("studio_wake_conversation_learning", { p_revision: manifest.revision });
-    }
+    const revision = await readServingRelease(await getRuntimeBuildId());
+    if (revision) await studioDb.call("studio_wake_conversation_learning", { p_revision: revision });
     await studioDb.call("studio_claim_due_knowledge_watches", { p_limit: 25 });
     const discovery = await dispatchKnowledgeDiscovery(studioDb);
     // Triage is recommendation-only housekeeping. A failure there must not mark the whole sweep unconfirmed.
