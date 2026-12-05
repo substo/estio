@@ -40,6 +40,7 @@ export interface ProcessRequest {
   timeoutMs?: number; maxOutputBytes?: number; env?: NodeJS.ProcessEnv;
   /** Interactive servers (Codex app-server): keep stdin open and stop the process once stdout satisfies this. */
   until?: (stdout: string) => boolean;
+  onStdout?: (chunk: Buffer) => void;
 }
 export type ProcessRunner = (request: ProcessRequest) => Promise<{ stdout: string; stderr: string }>;
 /** Allowlist only local runtime/login locations. No API keys, endpoint overrides, inherited
@@ -82,7 +83,10 @@ export const runNativeProcess: ProcessRunner = request => new Promise((resolve, 
     stream.on("data", (chunk: Buffer) => {
       size += chunk.length;
       if (size > (request.maxOutputBytes ?? 256 * 1024)) { stop("cli_output_limit"); return; }
-      if (isOut) stdout += chunk.toString("utf8"); else stderr += chunk.toString("utf8");
+      if (isOut) {
+        stdout += chunk.toString("utf8");
+        request.onStdout?.(chunk);
+      } else stderr += chunk.toString("utf8");
       if (isOut && request.until && !satisfied && !failure && request.until(stdout)) { satisfied = true; child.stdin.end(); killGroup("SIGTERM"); }
     });
   }

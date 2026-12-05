@@ -54,8 +54,9 @@ export async function runStudioJob(job: StudioJob, options: Pick<StudioWorkerOpt
     if (!handler) throw new StudioJobError("unknown_job_kind", "This job type is not supported by the worker.", false);
     const result = await handler(job, { signal: controller.signal, workerId });
     if (controller.signal.aborted) { log({ event: "job_lease_lost", jobId: job.id, kind: job.kind }); return; }
+    const completingAt = performance.now();
     const recorded = await queue.complete(job.id, workerId, result, job.lease_token);
-    log({ event: recorded ? "job_succeeded" : "job_lease_lost", jobId: job.id, kind: job.kind });
+    log({ event: recorded ? "job_succeeded" : "job_lease_lost", jobId: job.id, kind: job.kind, completionMs: Math.round(performance.now() - completingAt) });
   } catch (error) {
     if (controller.signal.aborted) { log({ event: "job_lease_lost", jobId: job.id, kind: job.kind }); return; }
     const failure = error instanceof StudioJobError
@@ -130,7 +131,7 @@ export async function runStudioWorker(options: StudioWorkerOptions): Promise<voi
           running.add(task);
         }
       }
-      if (running.size >= concurrency) await sleep(pollMs, signal);
+      if (running.size >= concurrency) await Promise.race([...running, sleep(pollMs, signal)]);
       else if (!claimed.length) await sleep(failureStreak ? pollDelay(failureStreak, pollMs, failurePollMaxMs) : pollDelay(idleStreak - 1, pollMs, idlePollMaxMs), signal);
     }
   } finally {

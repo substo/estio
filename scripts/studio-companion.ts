@@ -59,7 +59,7 @@ import { detectModel, hubDirectory, ModelManager, modelVenv } from "../lib/studi
 import { createPlaywrightYoutubeBrowser, createYoutubeSearchHandler, findChrome, openYoutubeLogin, youtubeBrowserProfile } from "../lib/studio/companion/youtube-search";
 import { CompanionMetrics, featureForStudioJob } from "../lib/studio/companion/metrics";
 
-const version = "studio-companion-51";
+const version = "studio-companion-52";
 const rediscoverMs = 10 * 60_000;
 const usage = "Usage: npm run start:studio-companion -- pair --origin <https origin> [--name 'My Mac'] | start [--once] | readiness | youtube-login\nRun in the background: bash scripts/studio-companion-launchagent.sh install";
 const messages: Record<string, string> = {
@@ -214,7 +214,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     // Research needs processing On (its grant), not the text-feature setup; web search is enabled only inside this handler.
     const research = createOnboardingResearchHandler({ adapter: p => adapters[p], enabled: () => gate().processing, usage: usageNow, deviceId: config.deviceId, reportRoute });
     const withShutdown = (handler: StudioJobHandler): StudioJobHandler => (job, context) => handler(job, { ...context, signal: AbortSignal.any([context.signal, controller.signal]) });
-    const textRun = createSubscriptionTextRunHandler({ adapter: p => adapters[p], usage: usageNow, enabled: () => gate().processing, config: () => settings.config, configVersion: () => settings.appliedVersion });
+    const textRun = createSubscriptionTextRunHandler({ log, adapter: p => adapters[p], usage: usageNow, enabled: () => gate().processing, config: () => settings.config, configVersion: () => settings.appliedVersion });
     const youtubePacing = createYoutubePacing();
     const sourceDetails = createSourceDetailsHandler({ pacing: youtubePacing, enabled: () => gate().processing,
       tools: discoverVideoTools, chrome: findChrome, save: sourceDetailsWriter(credentials) });
@@ -277,8 +277,8 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     const modelTick = setInterval(() => { void reconcileModels(); }, 60_000);
     const quick = setInterval(() => { if (!refreshing) void Promise.all([discoverPowerAndDisk().then(v => { discovery = { ...discovery, hardware: { ...discovery.hardware, ...v } }; }), tracker.usage(), metrics.refreshMemory()]).then(() => pulse()).catch(() => {}); }, 60_000);
     try { await runStudioWorker({ queue, handlers, workerId, release: version, report, concurrency: 1,
-      // Sign-in commands ride on heartbeats, so they stay at 30s; an idle Mac claims at most once a minute.
-      heartbeatMs: 30_000, idlePollMaxMs: 60_000, signal: controller.signal, log }); }
+      // Sign-in commands still ride on the 30s heartbeat. Idle claims stay responsive to interactive work.
+      heartbeatMs: 30_000, pollMs: 2000, idlePollMaxMs: 3000, signal: controller.signal, log }); }
     finally { clearInterval(refresh); clearInterval(quick); clearInterval(modelTick); await Promise.allSettled(active.values()); }
   } finally { process.off("SIGINT", shutdown); process.off("SIGTERM", shutdown); }
 }

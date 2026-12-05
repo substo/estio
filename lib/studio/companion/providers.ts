@@ -36,6 +36,8 @@ export interface TextRequest<T> {
   repositoryRoot?: string;
   /** A closed, per-run MCP inventory for the Knowledge comparison pilot. */
   knowledgeAgent?: { command: string; args: string[]; tools: readonly string[]; skill: string };
+  quickDerivation?: boolean;
+  onTiming?: (timing: { startupMs: number | null; generationMs: number; validationMs: number; providerMs: number | null }) => void;
   onUsage?: (usage: { input: number; cached: number; output: number }) => void;
 }
 /** Read-only web tools Claude may use for research; nothing that runs code, edits files or reaches MCP servers. */
@@ -130,6 +132,7 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
             ...(request.model ? ["--model", request.model] : []), "--json", ...(pilot ? [] : ["--output-schema", schemaPath]),
             "-c", 'model_provider="openai"', "-c", 'forced_login_method="chatgpt"', "-c", 'approval_policy="never"',
             "-c", webSearch ? 'web_search="live"' : 'web_search="disabled"',
+            ...(request.quickDerivation ? ["-c", 'model_reasoning_effort="low"'] : []),
             ...(request.repositoryRoot ? [] : ["-c", "features.shell_tool=false", "-c", "features.unified_exec=false"]),
             "-c", "features.apps=false", "-c", "features.plugins=false", "-c", "features.hooks=false", "-c", "features.multi_agent=false",
             "-c", "features.code_mode=false", "-c", "features.skill_search=false", "-c", "features.skip_host_skill_discovery=true",
@@ -144,18 +147,22 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
         } else {
           const repositoryTools = request.workflowContext === "knowledge_local_project" ? "Read,Grep,Glob" : "Read,Grep,Glob,Bash(git log:*),Bash(git show:*)";
           args = ["-p", "--output-format", "stream-json", "--verbose", ...(request.model ? ["--model", request.model] : []),
-            ...(pilot ? [] : ["--safe-mode"]), "--restricted", "--tools", request.repositoryRoot ? repositoryTools : webSearch ? claudeResearchTools : "", ...(pilot ? ["--allowedTools", pilot.tools.map(name => `mcp__knowledge__${name}`).join(",")] : (request.repositoryRoot || webSearch) ? ["--allowedTools", request.repositoryRoot ? repositoryTools : claudeResearchTools] : []), "--permission-mode", "dontAsk", "--permission-prompts", "none",
+            ...(pilot ? [] : ["--safe-mode"]), ...(request.quickDerivation ? ["--effort", "low"] : []), "--restricted", "--tools", request.repositoryRoot ? repositoryTools : webSearch ? claudeResearchTools : "", ...(pilot ? ["--allowedTools", pilot.tools.map(name => `mcp__knowledge__${name}`).join(",")] : (request.repositoryRoot || webSearch) ? ["--allowedTools", request.repositoryRoot ? repositoryTools : claudeResearchTools] : []), "--permission-mode", "dontAsk", "--permission-prompts", "none",
             "--strict-mcp-config", "--mcp-config", JSON.stringify({ mcpServers: pilot ? { knowledge: { command: pilot.command, args: pilot.args } } : {} }),
             "--setting-sources", "", "--no-session-persistence", "--disable-slash-commands", "--no-chrome",
             ...(pilot ? ["--settings", '{"disableAllHooks":true,"autoMemoryEnabled":false}', "--system-prompt", pilot.skill]
               : ["--json-schema", JSON.stringify(request.jsonSchema)])];
         }
         // Web search adds tool events to the stream, so research allows a larger (still bounded) output.
-        const { stdout } = await run({ command: provider, args, cwd, input: request.workflowContext ? withAiWorkflowInstructions(request.prompt, request.workflowContext) : request.prompt, signal: request.signal, timeoutMs, maxOutputBytes: pilot || webSearch || request.workflowContext === "knowledge_local_project" ? 4 * 1024 * 1024 : 256 * 1024, subscriptionGeneration: provider }).catch(error => {
+        const startedAt = performance.now();
+        let firstOutputAt: number | undefined;
+        const { stdout } = await run({ command: provider, args, cwd, onStdout: request.onTiming ? () => { firstOutputAt ??= performance.now(); } : undefined, input: request.workflowContext ? withAiWorkflowInstructions(request.prompt, request.workflowContext) : request.prompt, signal: request.signal, timeoutMs, maxOutputBytes: pilot || webSearch || request.workflowContext === "knowledge_local_project" ? 4 * 1024 * 1024 : 256 * 1024, subscriptionGeneration: provider }).catch(error => {
           if (error instanceof StudioProviderRejectedError && error.code === "rate_limited" && error.stage === "before_generation")
             quotaRetryAt = Date.now() + NATIVE_REJECTION_BACKOFF_MS;
           throw error;
         });
+        const exitedAt = performance.now();
+        let providerMs: number | null = null;
         let value: unknown;
         try {
           const events = stdout.trim().split("\n").filter(Boolean).map(line => object.parse(JSON.parse(line)));
@@ -202,6 +209,8 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
                 || !Array.isArray(init.mcp_servers) || init.mcp_servers.length !== 1
                 || init.mcp_servers[0]?.name !== "knowledge" || init.mcp_servers[0]?.status !== "connected") throw new Error();
             }
+            const duration = results[0].duration_api_ms;
+            if (typeof duration === "number") providerMs = duration;
             value = pilot ? results[0].result : results[0].structured_output;
           }
           if (value === undefined || Buffer.byteLength(JSON.stringify(value)) > maxResultBytes) throw new Error();
@@ -209,6 +218,12 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
         try { return request.validate(value); } catch (error) {
           if (error instanceof ResultValidationError) throw error;
           throw new ResultValidationError(["schema"]);
+        } finally {
+          request.onTiming?.({
+            startupMs: firstOutputAt === undefined ? null : Math.round(firstOutputAt - startedAt),
+            generationMs: Math.round(exitedAt - (firstOutputAt ?? startedAt)),
+            validationMs: Math.round(performance.now() - exitedAt), providerMs,
+          });
         }
       });
     },

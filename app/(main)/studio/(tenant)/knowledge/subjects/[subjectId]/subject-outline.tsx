@@ -149,7 +149,7 @@ export function SubjectOutline({ locationId, canDecide, updates = [], totalUpdat
     if (!refreshingLevels) return;
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") router.refresh();
-    }, 5000);
+    }, 1500);
     return () => window.clearInterval(timer);
   }, [refreshingLevels, router]);
 

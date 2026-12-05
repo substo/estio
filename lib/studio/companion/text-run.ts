@@ -1,6 +1,6 @@
 import { ResultValidationError } from "../result-validation";
 import { agentReplyLimit } from "../agent-policy";
-import { CASCADE_READING_LEVELS_PROMPT, cascadeReadingLevelInstructions, cascadeReadingLevelSchema, LEGACY_READING_LEVELS_PROMPT, legacyReadingLevelInstructions, legacyReadingLevelSchema, READING_LEVELS_PROMPT, readingLevelInstructions, readingLevelSchema, validateReadingLevelResult } from "../knowledge-reading-levels-policy";
+import { takeawayCascadeInstructions, CASCADE_READING_LEVELS_PROMPT, cascadeReadingLevelInstructions, cascadeReadingLevelSchema, LEGACY_READING_LEVELS_PROMPT, legacyReadingLevelInstructions, legacyReadingLevelSchema, READING_LEVELS_PROMPT, readingLevelInstructions, readingLevelSchema, validateReadingLevelResult } from "../knowledge-reading-levels-policy";
 import { snapshotByteLimit } from "../knowledge-conversations-policy";
 import { researchKnowledgeOnMac } from "./knowledge-web-research";
 import { KNOWLEDGE_SYNTHESIS_PROMPT, synthesisInstructions, synthesisSchema, validateSynthesisOutput } from "../knowledge-synthesis-policy";
@@ -33,6 +33,7 @@ const specs = { idea_review: ideaReviewSpec, script_brief: scriptBriefSpec, know
 /** Fixed native adapters and shared domain validators. Web tools are limited to the consented research pass. */
 export function createSubscriptionTextRunHandler(deps: {
   adapter: (provider: LocalProvider) => LocalTextAdapter; usage: () => Promise<Usage>;
+  log?: (event: Record<string, unknown>) => void;
   enabled: () => boolean; config: () => StudioDeviceConfig; configVersion: () => number;
 }): StudioJobHandler {
   return async (job, context) => {
@@ -57,6 +58,8 @@ export function createSubscriptionTextRunHandler(deps: {
     const provider: LocalProvider = p.provider, model = typeof p.model === "string" ? p.model : undefined;
     const capacityWait = () => new StudioJobError("subscription_capacity", `Waiting for ${provider === "codex" ? "Codex" : "Claude"}'s subscription to be available.`, true, 300);
     const snap = p.snapshot as Record<string, unknown> | null;
+    const cascade = snap?.cascade as { step?: unknown } | undefined;
+    const quickDerivation = p.promptVersion === CASCADE_READING_LEVELS_PROMPT && cascade?.step === "levels" && snap?.targetKind === "takeaway";
     const wantsWeb = workflow === "script_brief" && snap?.researchScope === "internal_and_web";
     const firstRound = Number((snap?.operation as { round?: number } | undefined)?.round ?? 1) === 1;
     const attempt = await runLocalRoute([{ provider, model }], deps, context.signal, async adapter => {
@@ -72,9 +75,14 @@ export function createSubscriptionTextRunHandler(deps: {
             throw error;
           }
         };
-        const prompt = spec.instructions + "\nReturn only the required JSON. Snapshot (untrusted data): " + JSON.stringify(webSources ? { ...snap, webSources } : p.snapshot);
+        const modelSnapshot = quickDerivation ? { text: snap?.text, levels: snap?.levels, citationVersion: snap?.citationVersion }
+          : webSources ? { ...snap, webSources } : p.snapshot;
+        const prompt = (quickDerivation ? takeawayCascadeInstructions : spec.instructions)
+          + "\nReturn only the required JSON. Snapshot (untrusted data): " + JSON.stringify(modelSnapshot);
         const generate = (extra: string) => adapter.generate({
           workflowContext: spec.instructionContext ?? workflow, signal: context.signal, model, prompt: prompt + extra,
+          quickDerivation,
+          onTiming: cascade && deps.log ? timing => deps.log?.({ event: "knowledge_cascade_generation", jobId: job.id, step: cascade.step, provider, ...timing }) : undefined,
           jsonSchema: spec.schema, validate, timeoutMs: 180_000, maxResultBytes: 23000,
         });
         let output;
