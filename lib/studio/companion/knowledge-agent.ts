@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { withKnowledgeAgentMcp } from "../knowledge-agent/broker";
-import { knowledgeAgentPrompt, knowledgeAgentToolNames, knowledgeAgentVersion } from "../knowledge-agent/tools";
+import { knowledgeAgentPrompt, knowledgeAgentToolsFor, knowledgeAgentVersion } from "../knowledge-agent/tools";
 import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
 import type { DeviceCredentials } from "./config";
 import { deviceCall } from "./http-queue";
@@ -9,6 +9,7 @@ import { localRoute, runLocalRoute, type LocalRouteDeps } from "./route";
 
 const payload = z.object({
   subjectId: z.string().uuid(), topicId: z.string().uuid(),
+  sourceKind: z.enum(["thread", "topic", "watch"]).optional(),
   sourceRevisionId: z.string().uuid(), capability: z.string().uuid(), promptVersion: z.literal(knowledgeAgentVersion),
 });
 
@@ -25,8 +26,9 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     const route = localRoute(job, { deviceId: deps.deviceId });
     if (!input.success || !route) throw new StudioJobError("invalid_job_payload", "Invalid Knowledge comparison job.", false);
     if (!deps.enabled()) throw new StudioJobError("processing_paused", "Knowledge comparison is paused on the paired Mac.", false);
-    const { subjectId, topicId, sourceRevisionId, capability } = input.data;
-    const skill = knowledgeAgentPrompt(await readFile(new URL("../knowledge-agent/skill.md", import.meta.url), "utf8"));
+    const { subjectId, topicId, sourceRevisionId, capability, sourceKind } = input.data;
+    const tools = knowledgeAgentToolsFor(Boolean(sourceKind));
+    const skill = knowledgeAgentPrompt(await readFile(new URL("../knowledge-agent/skill.md", import.meta.url), "utf8"), tools);
     const request = { jobId: job.id, workerId: context.workerId, leaseToken: job.lease_token, capability };
     let completed = false;
     const calls: Array<{ tool: string; operation?: string; error?: string }> = [];
@@ -43,13 +45,15 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
         return response;
       }, connection => adapter.generate({
         model: step.model, signal: context.signal, timeoutMs: 300_000, maxResultBytes: 4000,
-        prompt: JSON.stringify({ goal: "Compare this pasted source with approved Knowledge and propose the smallest durable changes.",
-          subjectId, focusTopicId: topicId, sourceRevisionId, review: "Owner review required" }),
-        knowledgeAgent: { ...connection, tools: knowledgeAgentToolNames, skill },
+        prompt: JSON.stringify({ goal: sourceKind === "topic" ? "Learn only durable information about the focused topic from its selected new conversation material."
+          : sourceKind ? "Learn durable changes from the selected new conversation material."
+            : "Compare this pasted source with approved Knowledge and propose the smallest durable changes.",
+          sourceKind: sourceKind ?? "pasted_text", subjectId, focusTopicId: topicId, sourceRevisionId, review: "Owner review required" }),
+        knowledgeAgent: { ...connection, tools, skill },
         jsonSchema: {},
         validate: value => z.string().parse(value),
         onUsage: value => Object.assign(usage, value),
-      }));
+      }), tools);
       return usage;
     }, () => { throw new StudioJobError("knowledge_comparison_failed", "The paired Mac stopped before finishing Knowledge comparison.", false); });
     } finally { deps.trace?.({ jobId: job.id, calls }); }

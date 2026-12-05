@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type SyntheticEvent, type ReactNode } from "react";
+import { useEffect, useState, useTransition, type SyntheticEvent, type ReactNode } from "react";
 import { ChevronDown, CircleDashed, FileText, MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { readingBulletText, type ReadingLevelBullet } from "@/lib/studio/knowledge-reading-levels-policy";
@@ -12,7 +12,7 @@ import { EvidenceQuote, linkClass } from "../../screen-ui";
 import { useOptionalKnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel";
 import { ASK_AI } from "@/lib/branding/ask-ai";
 import type { InlineUpdate } from "@/lib/studio/knowledge-inline-updates-policy";
-import type { CascadeChain } from "@/lib/studio/knowledge-cascades-policy";
+import { isCascadeActive, type CascadeChain } from "@/lib/studio/knowledge-cascades-policy";
 import { CascadeSteps, InlineUpdateCard, UpdateNav } from "./inline-updates";
 
 type Level = 1 | 2 | 3;
@@ -29,8 +29,6 @@ export type OutlineSection = {
   href?: string;
   /** Pending updates that change, retire, support or add this takeaway. They show in the Full text view. */
   updates?: InlineUpdate[];
-  /** The steps that follow a saved change to this takeaway. */
-  cascade?: CascadeChain;
 };
 export type OutlineTopic = {
   id: string;
@@ -75,15 +73,15 @@ function ReadingBullets({ bullets, numbers }: { bullets: ReadingLevelBullet[]; n
 }
 
 const levels = [[1, "Headlines"], [2, "Bullets"], [3, "Full text"]] as const;
-export function SubjectOutline({ locationId, canDecide, updates = [], totalUpdates = 0, activeUpdateId, looseCascades = [], subjectName, core, headline, overviewBullets, overviewSummary, topics, all, overviewId, targetId, fullBrief, briefControls, overviewEditor, refreshingLevels, pageLabel = "Pages", aspectLabel = "Across the app", questions, questionCount, filter, footer, emptyFilter }: {
+export function SubjectOutline({ locationId, canDecide, updates = [], totalUpdates = 0, activeUpdateId, subjectId, initialCascades, subjectName, core, headline, overviewBullets, overviewSummary, topics, all, overviewId, targetId, fullBrief, briefControls, overviewEditor, refreshingLevels, pageLabel = "Pages", aspectLabel = "Across the app", questions, questionCount, filter, footer, emptyFilter }: {
   locationId: string;
   canDecide: boolean;
   /** Every pending update of the subject in tree order, for Previous and Next. */
   updates?: InlineUpdate[];
   totalUpdates?: number;
   activeUpdateId?: string;
-  /** Cascades whose takeaway is not on screen, such as after a removal. */
-  looseCascades?: CascadeChain[];
+  subjectId: string;
+  initialCascades: CascadeChain[];
   subjectName: string;
   core?: LearnCoreView;
   headline?: string;
@@ -107,6 +105,15 @@ export function SubjectOutline({ locationId, canDecide, updates = [], totalUpdat
 }) {
   const router = useRouter();
   const panel = useOptionalKnowledgeChatPanel();
+  const [cascadeRead, setCascadeRead] = useState<{ subjectId: string; chains: CascadeChain[] } | null>(null);
+  const [cascadeCheck, setCascadeCheck] = useState(0);
+  const [pageRefreshing, refreshPage] = useTransition();
+  const cascades = cascadeRead?.subjectId === subjectId ? cascadeRead.chains : initialCascades;
+  const activeCascades = cascades.some(isCascadeActive);
+  const visibleTakeawayIds = new Set(topics.flatMap(topic => [topic, ...topic.children ?? []]).flatMap(topic => topic.sections.map(section => section.id)));
+  const byTakeaway = new Map(cascades.flatMap(chain => chain.insightId && visibleTakeawayIds.has(chain.insightId) ? [[chain.insightId, chain] as const] : []));
+  const looseCascades = cascades.filter(chain => !chain.insightId || !byTakeaway.has(chain.insightId));
+  const checkCascade = () => setCascadeCheck(value => value + 1);
   const hasShownUpdate = Boolean(activeUpdateId && topics.some(topic => [topic, ...topic.children ?? []]
     .some(entry => entry.sections.some(section => section.updates?.some(item => item.id === activeUpdateId)))));
   // Opening a specific update starts at Full text, so the first paint already shows the diff.
@@ -146,12 +153,39 @@ export function SubjectOutline({ locationId, canDecide, updates = [], totalUpdat
   }, [targetId, topics[0]?.id]);
 
   useEffect(() => {
-    if (!refreshingLevels) return;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") router.refresh();
-    }, 1500);
-    return () => window.clearInterval(timer);
-  }, [refreshingLevels, router]);
+    if (!initialCascades.some(isCascadeActive) && cascadeCheck === 0) return;
+    const controller = new AbortController();
+    const query = new URLSearchParams({ locationId, subjectId });
+    let timer: number | undefined;
+    async function read() {
+      if (controller.signal.aborted) return;
+      if (document.visibilityState === "visible") {
+        try {
+          const response = await fetch(`/api/studio/knowledge/cascades?${query}`, { signal: controller.signal, cache: "no-store" });
+          if (response.status === 401 || response.status === 403 || response.status === 404) return;
+          if (response.ok) {
+            const chains: CascadeChain[] = await response.json();
+            if (controller.signal.aborted) return;
+            setCascadeRead({ subjectId, chains });
+            if (!chains.some(isCascadeActive)) return;
+          }
+        } catch {
+          if (controller.signal.aborted) return;
+        }
+      }
+      timer = window.setTimeout(read, 1000);
+    }
+    void read();
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [locationId, subjectId, initialCascades, cascadeCheck]);
+
+  useEffect(() => {
+    if (!refreshingLevels || activeCascades || pageRefreshing) return;
+    const timer = window.setTimeout(() => {
+      if (document.visibilityState === "visible") refreshPage(() => router.refresh());
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [refreshingLevels, activeCascades, pageRefreshing, router]);
 
   useEffect(() => choose(all ? 1 : 2), [all]);
   useEffect(() => {
@@ -196,6 +230,7 @@ export function SubjectOutline({ locationId, canDecide, updates = [], totalUpdat
     ? topics.filter(topic => topic.id !== overviewId || topic.sections.length > 0) : topics;
   const citationNumbers = bulletCitationNumbers([
     ...overviewBullets,
+    ...cascades.flatMap(chain => chain.steps.flatMap(step => step.before?.bullets ?? [])),
     ...visibleTopics.flatMap(topic => [
       ...topic.bullets,
       ...topic.sections.flatMap(section => section.bullets ?? []),
@@ -229,7 +264,10 @@ export function SubjectOutline({ locationId, canDecide, updates = [], totalUpdat
     return <ol className={nested ? "pb-1" : "mx-3.5 pb-2.5"}>
       {topic.sections.map((section, index) => {
         const current = overrides[section.id] ?? level;
-        const title = section.headline ?? (section.href ? "Headline not generated yet" : section.text);
+        const chain = byTakeaway.get(section.id);
+        const savedLevels = chain?.steps.find(step => step.kind === "levels" && step.status === "applied")?.before;
+        const bullets = savedLevels?.bullets ?? section.bullets;
+        const title = savedLevels?.headline ?? section.headline ?? (section.href ? "Headline not generated yet" : section.text);
         const pendingUpdates = section.updates ?? [];
         return <li className={`min-w-0 ${nested && index === 0 ? "" : "knowledge-section"}`} key={section.id}>
           <div className="flex min-w-0 flex-wrap items-start gap-x-1">
@@ -251,11 +289,11 @@ export function SubjectOutline({ locationId, canDecide, updates = [], totalUpdat
             {section.editor}
           </div>
           {current > 1 && <div className="knowledge-section-body space-y-2">
-            {current === 2 && !!section.bullets?.length && <ReadingBullets bullets={section.bullets} numbers={citationNumbers} />}
-            {(current === 3 || current === 2 && section.href && !section.bullets?.length) && section.text !== title && !(current === 3 && pendingUpdates.length) &&
+            {current === 2 && !!bullets?.length && <ReadingBullets bullets={bullets} numbers={citationNumbers} />}
+            {(current === 3 || current === 2 && section.href && !bullets?.length) && section.text !== title && !(current === 3 && pendingUpdates.length) &&
               <p className="whitespace-pre-wrap break-words">{section.text}</p>}
             {current === 3 && pendingUpdates.map(item => <InlineUpdateCard key={item.id} update={item} locationId={locationId} canDecide={canDecide} subjectName={subjectName}
-              active={item.id === activeId} position={updates.length > 1 ? `Update ${updates.findIndex(entry => entry.id === item.id) + 1} of ${updates.length}` : ""} />)}
+              onCascadeChanged={checkCascade} active={item.id === activeId} position={updates.length > 1 ? `Update ${updates.findIndex(entry => entry.id === item.id) + 1} of ${updates.length}` : ""} />)}
             {current === 3 && <>
               {section.evidence?.length ? <ul className="knowledge-evidence space-y-1.5">{section.evidence.map((evidence, evidenceIndex) =>
                 <EvidenceQuote key={evidence.id ?? evidenceIndex} evidence={evidence} statement={section.text} />)}</ul> : null}
@@ -264,7 +302,7 @@ export function SubjectOutline({ locationId, canDecide, updates = [], totalUpdat
               {section.href && <Link className={linkClass} href={section.href}>Open takeaway</Link>}
             </>}
           </div>}
-          {section.cascade && <div className="knowledge-section-body"><CascadeSteps chain={section.cascade} locationId={locationId} canDecide={canDecide} /></div>}
+          {chain && <div className="knowledge-section-body"><CascadeSteps chain={chain} locationId={locationId} canDecide={canDecide} onChanged={checkCascade} /></div>}
         </li>;
       })}
     </ol>;
@@ -314,7 +352,7 @@ export function SubjectOutline({ locationId, canDecide, updates = [], totalUpdat
         panel.show(event.currentTarget);
       }}><MessageSquare className="size-4" aria-hidden="true" />{ASK_AI} about selection</Button>}
 
-      {looseCascades.map(chain => <CascadeSteps key={chain.id} chain={chain} locationId={locationId} canDecide={canDecide} />)}
+      {looseCascades.map(chain => <CascadeSteps key={chain.id} chain={chain} locationId={locationId} canDecide={canDecide} onChanged={checkCascade} />)}
       {overviewId && questionCards}
       {all && topics.length === 0 && <p className="knowledge-empty">{emptyFilter ? `No topics in ${emptyFilter}` : "No topics yet"}</p>}
       <div className="space-y-3">

@@ -42,6 +42,12 @@ export async function executeKnowledgeAgentTool(
       const clean = Array.from(redactEvidenceSecrets(scanText, true));
       response.text = clean.slice(startChar, startChar + Array.from(response.text).length).join("");
     }
+    if (typeof scanText === "string" && Array.isArray(response.parts)) {
+      const cleaned = Array.from(redactEvidenceSecrets(scanText, true));
+      response.parts = response.parts.map(({ startChar, text, ...part }) => ({
+        ...part, text: cleaned.slice(startChar, startChar + Array.from(text).length).join(""),
+      }));
+    }
     const clean = visitProse(response, redactEvidenceSecrets) as Record<string, unknown>;
     if (body.tool === "search_knowledge" && Array.isArray(clean.items)) {
       for (const item of clean.items) if (typeof item.snippet === "string") item.snippet = item.snippet.slice(0, 420);

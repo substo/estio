@@ -10,6 +10,7 @@ import { redactConversation } from "./knowledge-conversation-redaction";
 import { readWatchConfiguration } from "../knowledge-watches-policy";
 import type { StudioJob } from "../worker/queue";
 import type { StudioJobContext } from "../worker/handlers";
+import { t3ConversationSchema } from "../../../studio/tests/knowledge-thread-fixture";
 
 const now = "2026-12-01T10:00:00.000Z";
 const later = "2026-12-01T10:04:00.000Z";
@@ -239,17 +240,6 @@ test("backfills from the first conversation with progress, and Quick test reads 
   } finally { await rm(home, { recursive: true, force: true }); }
 });
 
-/** The real T3 Code schema shape (columns copied from statev2.sqlite, no content). */
-const T3_SCHEMA = `
-  CREATE TABLE projection_projects(project_id TEXT PRIMARY KEY,title TEXT NOT NULL,workspace_root TEXT NOT NULL,scripts_json TEXT NOT NULL DEFAULT '[]',
-    created_at TEXT NOT NULL,updated_at TEXT NOT NULL,deleted_at TEXT,default_model_selection_json TEXT,default_thread_env_mode TEXT,favicon_path TEXT,auto_pull INTEGER NOT NULL DEFAULT 0,project_icon_json TEXT);
-  CREATE TABLE orchestration_v2_projection_threads(thread_id TEXT PRIMARY KEY,project_id TEXT NOT NULL,title TEXT NOT NULL,default_provider TEXT NOT NULL,
-    runtime_mode TEXT NOT NULL,interaction_mode TEXT NOT NULL,active_provider_thread_id TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,archived_at TEXT,deleted_at TEXT,payload_json TEXT NOT NULL,provider_instance_id TEXT);
-  CREATE TABLE orchestration_v2_projection_messages(message_id TEXT PRIMARY KEY,thread_id TEXT NOT NULL,run_id TEXT,node_id TEXT,role TEXT NOT NULL,
-    streaming INTEGER NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,payload_json TEXT NOT NULL);
-  CREATE TABLE orchestration_v2_projection_runs(run_id TEXT PRIMARY KEY,thread_id TEXT NOT NULL,ordinal INTEGER NOT NULL,provider TEXT NOT NULL,provider_thread_id TEXT,
-    status TEXT NOT NULL,requested_at TEXT NOT NULL,completed_at TEXT,payload_json TEXT NOT NULL,provider_instance_id TEXT);`;
-
 test("T3 Code: maps threads by worktree, project root and T3 worktree folder, labels sub-agent threads, resumes by cursor and reports an unreadable schema", async () => {
   const home = await realpath(await mkdtemp(join(tmpdir(), "studio-t3-")));
   const repo = join(home, "Proj");
@@ -266,7 +256,7 @@ test("T3 Code: maps threads by worktree, project root and T3 worktree folder, la
     execFileSync("/usr/bin/git", ["-C", repo, "init"], { stdio: "ignore" });
     await mkdir(dirname(t3File), { recursive: true });
     const stale = join(home, ".t3/worktrees/Proj/old-branch"); // deleted worktree: no longer Git-registered
-    sql(t3File, `${T3_SCHEMA}
+    sql(t3File, `${t3ConversationSchema}
       INSERT INTO projection_projects(project_id,title,workspace_root,created_at,updated_at) VALUES('p','P','${repo}','${t(0)}','${t(0)}'),('o','Other','${home}/Other','${t(0)}','${t(0)}');
       ${thread("root", "p", t(9), { lineage: { parentThreadId: null } })}
       ${thread("gone", "o", t(9), { worktreePath: stale, lineage: { parentThreadId: null } })}
@@ -344,6 +334,10 @@ test("T3 Code: maps threads by worktree, project root and T3 worktree folder, la
     assert.equal(fresh.more, false);
     assert.equal(fresh.turns[0].text, "Owner choice number 2 after explicit learning.");
     assert.equal(fresh.turns.at(-1)?.text, "New completed exchange 41.");
+    const complete = await collectKnowledgeConversations({ ...threadInput, positions: both, conversationAgent: true }, { home });
+    assert.deepEqual(complete.threadRead, { exchanges: 42, subagents: 1, skipped: 0 });
+    assert.equal(complete.turns[0].text, "Owner choice number 0 after explicit learning.");
+    assert.equal(complete.turns.at(-1)?.text, "New completed exchange 41.");
     const missing = await collectKnowledgeConversations({ ...threadInput, learning: { kind: "thread", ref: "Title elsewhere" } }, { home });
     assert.equal(missing.resolution?.status, "missing");
     sql(t3File, "UPDATE orchestration_v2_projection_threads SET title='Title root' WHERE thread_id='launched'");
@@ -382,7 +376,7 @@ test("T3 Code owns the Claude Code and Codex sessions it started, so each exchan
     const exchange = (name: string) => encoded([claude("user", repo, `${name} owner message`), claude("assistant", repo, [{ type: "text", text: `${name} final answer` }], "end_turn")]);
     await writeFile(join(dir, owned + ".jsonl"), exchange("Built through T3"));
     await writeFile(join(dir, own + ".jsonl"), exchange("Written in the terminal"));
-    sql(t3File, `${T3_SCHEMA}
+    sql(t3File, `${t3ConversationSchema}
       CREATE TABLE orchestration_v2_projection_provider_threads(provider_thread_id TEXT PRIMARY KEY,thread_id TEXT NOT NULL,payload_json TEXT NOT NULL);
       INSERT INTO projection_projects(project_id,title,workspace_root,created_at,updated_at) VALUES('p','P','${repo}','${t(0)}','${t(0)}');
       INSERT INTO orchestration_v2_projection_threads VALUES('th','p','Title','claudeAgent','full-access','default',NULL,'${t(0)}','${t(9)}',NULL,NULL,'{}',NULL);

@@ -205,8 +205,10 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
   }).slice(0, 30);
   if (v.knowledgeCodeVersion === 1) result.knowledgeCodeVersion = 1;
   if (v.knowledgeLearnProjectVersion === 1) result.knowledgeLearnProjectVersion = 1;
+  if (v.knowledgeTakeawayModelVersion === 1) result.knowledgeTakeawayModelVersion = 1;
   if (v.knowledgeAgentVersion === 1) {
     result.knowledgeAgentVersion = 1;
+    if (v.knowledgeAgentConversationVersion === 1) result.knowledgeAgentConversationVersion = 1;
     const providers = v.knowledgeAgentProviders;
     if (Array.isArray(providers)) result.knowledgeAgentProviders = (["codex", "claude"] as const).filter(provider => providers.includes(provider));
   }

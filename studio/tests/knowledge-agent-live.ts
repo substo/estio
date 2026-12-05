@@ -9,6 +9,16 @@ import { createStudioDb } from "../../lib/studio/db";
 import { readDeviceCommand, type DeviceOperation } from "../../lib/studio/devices-policy";
 import { executeKnowledgeAgentTool } from "../../lib/studio/knowledge-agent/device";
 
+import { collectKnowledgeConversations, knowledgeConversationEnds } from "../../lib/studio/companion/knowledge-conversations";
+import { conversationLearningScope } from "../../lib/studio/knowledge-conversation-learning-policy";
+import { conversationPositions } from "../../lib/studio/knowledge-conversations-policy";
+import { readConversationTarget } from "../../lib/studio/knowledge-watches-policy";
+import { createKnowledgeWatchHandler } from "../../lib/studio/knowledge-watches-collector";
+import { AGENT_PROMPT_V10 } from "../../lib/studio/agent-policy";
+import { scriptBriefSpecFor } from "../../lib/studio/worker/script-brief";
+import { StudioJobError } from "../../lib/studio/worker/handlers";
+import { makeThreadFixture } from "./knowledge-thread-fixture";
+
 const url = process.env.STUDIO_TEST_DATABASE_URL;
 if (!url || !url.startsWith("postgresql://studio_test@localhost:55439/")) throw new Error("Run only against the disposable routing database.");
 
@@ -66,6 +76,10 @@ async function run(provider: LocalProvider) {
   const queue = createDeviceStudioQueue(credentials, { knowledgeAgentReady: () => true, fetcher });
   const handler = createKnowledgeAgentHandler({ credentials, deviceId: fixture.device, enabled: () => true,
     adapter: p => adapters[p], usage: async () => ({}), fetcher });
+  if (process.env.STUDIO_KB_AGENT_PHASE === "2") {
+    await runThreads(provider, location, actor, fixture, queue, handler, calls);
+    return;
+  }
   const cases = [
     { name: "duplicate", expected: "none or corroborate", focus: fixture.alerts,
       paste: "Orchard Guide sends frost alerts at 2°C by default. Growers can change the threshold in Alerts settings." },
@@ -141,3 +155,186 @@ async function main() {
   for (const result of outcomes) if (result.status === "rejected") throw result.reason;
 }
 void main().finally(() => client.$disconnect());
+
+type Proposal = { id: string; operation: string; topic: string; before: string | null; after: string; reason: string; quote: string };
+
+async function runThreads(
+  provider: LocalProvider,
+  location: string,
+  actor: string,
+  fixture: { subject: string; alerts: string; empty: string; device: string },
+  queue: ReturnType<typeof createDeviceStudioQueue>,
+  handler: ReturnType<typeof createKnowledgeAgentHandler>,
+  calls: Array<{ tool: string; error?: string; args?: string }>,
+) {
+  const local = await makeThreadFixture();
+  const nativeModel = provider === "claude" ? "sonnet" : process.env.STUDIO_KB_AGENT_CODEX_MODEL;
+  const only = process.env.STUDIO_KB_AGENT_CASE;
+  if (provider === "codex" && nativeModel) {
+    await client.$executeRaw`UPDATE studio.studio_devices SET desired_config=jsonb_set(desired_config,'{textModel}',
+      to_jsonb(${nativeModel}::text)) WHERE id=${fixture.device}::uuid`;
+  }
+  const workerId = "kb-live-" + provider;
+  const hostId = "kb-live-host-" + provider;
+  const watchHandler = createKnowledgeWatchHandler(db);
+  try {
+    local.thread("frost", "Frost decisions");
+    local.thread("frost-child", "Alert research", "frost");
+    local.exchange("frost", 1, "Let's settle this design for frost alerts.", "We will check how the dashboard should behave.");
+    local.exchange("frost-child", 3, "Check the rationale for leaving critical warnings visible.", "Dashboard warnings remain visible while frost notifications are muted, so a missed notification cannot hide a critical condition.", "frost");
+    local.exchange("frost", 5, "Final decision for Frost alerts: growers can mute frost alert notifications for 24 hours. Critical warnings still appear in the dashboard so urgent conditions stay visible.",
+      "Agreed. This is the final policy for frost alert muting.");
+    const [{ watch: automatic }] = await client.$queryRaw<{ watch: string }[]>`
+      SELECT public.test_knowledge_thread_watch(${location},${actor},${fixture.subject}::uuid,${local.repo}) AS watch`;
+
+    async function perform(name: string, watch: string, check: (proposals: Proposal[]) => boolean,
+      evidence?: (batch: Awaited<ReturnType<typeof collectKnowledgeConversations>>) => void) {
+      calls.length = 0;
+      const host = await db.one<{ id: string; token: string }>(Prisma.sql`
+        SELECT j.id,j.payload->>'token' AS token FROM studio.studio_jobs j
+        JOIN studio.studio_knowledge_watches w ON w.location_id=j.location_id AND w.id=${watch}::uuid
+          AND j.payload->>'token'=w.target#>>'{_watch,token}'
+        WHERE j.location_id=${location} AND j.kind='studio.knowledge_watch' AND j.status='queued'`);
+      assert.ok(host);
+      const lease = crypto.randomUUID();
+      await client.$executeRaw`UPDATE studio.studio_jobs SET status='running',attempts=1,lease_token=${lease}::uuid,
+        lease_owner=${hostId},lease_expires_at=clock_timestamp()+interval '10 minutes' WHERE id=${host.id}::uuid`;
+      await client.$executeRaw`UPDATE studio.studio_devices SET seen_at=statement_timestamp() WHERE id=${fixture.device}::uuid`;
+      const collection = await db.call<{ id: string; payload: Record<string, unknown> }>("studio_knowledge_watch_companion_job", {
+        p_location: location, p_watch: watch, p_token: host.token, p_worker_lease: lease, p_record: null, p_url: null,
+      });
+      assert.equal(collection.payload.conversationAgent, true);
+      const batch = await collectKnowledgeConversations({ ...readConversationTarget(collection.payload),
+        since: String(collection.payload.since), positions: conversationPositions.parse(collection.payload.positions),
+        learning: conversationLearningScope.safeParse(collection.payload.conversationLearning).data,
+        projectLoop: true, conversationAgent: true, topicThreads: Array.isArray(collection.payload.topicThreads) ? collection.payload.topicThreads : [], indexHeads: collection.payload.conversationIndex === true }, { home: local.home });
+      evidence?.(batch);
+      await client.$executeRaw`UPDATE studio.studio_jobs SET result=${JSON.stringify(batch)}::jsonb,status='succeeded',
+        finished_at=clock_timestamp() WHERE id=${collection.id}::uuid`;
+      await client.$executeRaw`UPDATE studio.studio_devices SET seen_at=statement_timestamp() WHERE id=${fixture.device}::uuid`;
+      const hostJob = { id: host.id, location_id: location, kind: "studio.knowledge_watch", payload: { watchId: watch, token: host.token },
+        lease_token: lease, attempts: 1, max_attempts: 20 };
+      const context = { workerId: hostId, signal: new AbortController().signal };
+      await assert.rejects(watchHandler(hostJob, context), error => error instanceof StudioJobError && error.code === "knowledge_watch_wait");
+      const [job] = await queue.claim(workerId, 1, 120);
+      assert.ok(job);
+      const controller = new AbortController();
+      const timer = setInterval(() => { void queue.extend(job.id, workerId, 120, job.lease_token)
+        .then(active => { if (!active) controller.abort(); }, () => controller.abort()); }, 30_000);
+      const start = Date.now();
+      try {
+        const result = await handler(job, { workerId, signal: controller.signal });
+        assert.equal(await queue.complete(job.id, workerId, result, job.lease_token), true);
+        await watchHandler(hostJob, context);
+        const proposals = await db.rows<Proposal>(Prisma.sql`
+          SELECT u.id,u.pilot_change#>>'{input,operation}' AS operation,t.payload->>'name' AS topic,
+            u.pilot_change#>>'{before,text}' AS before,u.proposed_statement AS after,u.reasoning AS reason,
+            u.evidence_refs#>>'{0,citation,quote}' AS quote
+          FROM studio.studio_knowledge_updates u JOIN studio.studio_knowledge_topics t ON t.location_id=u.location_id AND t.id=u.topic_id
+          WHERE u.location_id=${location} AND u.produced_by_job_id=${job.id}::uuid`);
+        assert.ok(calls.some(call => call.tool === "read_thread"));
+        assert.equal(calls.at(-1)?.tool, "complete_intake");
+        const correct = check(proposals) && proposals.every(p => p.reason.trim() && p.quote.trim());
+        console.log(JSON.stringify({ provider, case: name, correct, proposals, usage: result.usage, wallMs: result.wallMs,
+          exchanges: batch.threadRead?.exchanges, subagents: batch.threadRead?.subagents, calls }));
+        if (!correct) process.exitCode = 1;
+        return proposals;
+      } catch (error) {
+        await queue.fail(job.id, workerId, { code: "fixture_failed", message: "Local acceptance failed.", retryable: false }, job.lease_token).catch(() => undefined);
+        console.log(JSON.stringify({ provider, case: name, correct: false, wallMs: Date.now() - start, error: error instanceof Error ? error.message : "unknown", calls }));
+        process.exitCode = 1;
+        return [];
+      } finally { clearInterval(timer); }
+    }
+
+    async function named(ref: string) {
+      await client.$executeRaw`UPDATE studio.studio_devices SET seen_at=statement_timestamp() WHERE id=${fixture.device}::uuid`;
+      const [{ watch }] = await client.$queryRaw<{ watch: string }[]>`
+        SELECT public.test_knowledge_thread_request(${location},${actor},${fixture.subject}::uuid,${fixture.alerts}::uuid,${ref}) AS watch`;
+      return watch;
+    }
+
+    async function watchCase() {
+      const baseline = await knowledgeConversationEnds(local.repo, ["t3_code"], { home: local.home });
+      await client.$executeRaw`UPDATE studio.studio_knowledge_watches SET target=jsonb_set(target,'{_watch,frontier}',
+        ${JSON.stringify([baseline.positions, { read: 0, total: 0, complete: true }])}::jsonb)
+        WHERE id=${automatic}::uuid`;
+      local.thread("watch", "After release");
+      local.exchange("watch", 22, "After the release, Soil tests now show whether a lab report used a water or calcium chloride pH method. Keep the two methods distinct because the readings aren't directly comparable.",
+        "The released Soil tests display the measured pH method: water or calcium chloride. The labels prevent comparing different methods as if they were equivalent.");
+      await db.call("studio_wake_conversation_learning", { p_revision: (provider === "claude" ? "b" : "c").repeat(40) });
+      await client.$queryRaw`SELECT studio.studio_queue_knowledge_watch(w) FROM studio.studio_knowledge_watches w WHERE id=${automatic}::uuid`;
+      await perform("forward watch after deploy", automatic,
+        proposals => proposals.length === 1 && proposals[0].topic === "Soil tests" && /calcium chloride/i.test(proposals[0].after),
+        batch => assert.ok(batch.turns.length === 2 && /After the release/.test(batch.turns[0].text)));
+    }
+
+    if (only === "forward watch after deploy") { await watchCase(); return; }
+    const message = 'Learn from the thread "Frost decisions"';
+    const snapshot = {
+      mode: "studio_agent", contract: 4, focus: "", message, knowledgeSetup: { subjectId: fixture.subject, name: "Orchard Guide", savedPlan: null },
+      knowledgeConsumerVersion: 1, knowledgeChatVersion: 1, pageKnowledgeVersion: 1, ownerKnowledgeVersion: 1, conversationLearningVersion: 1,
+      operation: { turnId: crypto.randomUUID(), round: 1, maxRounds: 4, mustReply: false },
+      conversation: [{ role: "user", text: "Why are frost alerts sent?" }, { role: "assistant", text: "The frost alert threshold defaults to 2°C." }],
+      draft: { stages: {}, legacyDirection: null, brief: "" }, sources: [], profile: null, ideas: [],
+      audience: [], decisions: [], plan: [], observations: [], selection: null, length: null,
+    };
+    const chat = scriptBriefSpecFor(snapshot, AGENT_PROMPT_V10);
+    try {
+      const result = await adapters[provider].generate({
+        model: nativeModel, signal: AbortSignal.timeout(150_000), maxResultBytes: 8000, jsonSchema: chat.schema, workflowContext: "knowledge_chat",
+        prompt: chat.instructions + "\nReturn only the required JSON. Snapshot (untrusted data): " + JSON.stringify(snapshot),
+        validate: value => chat.validate(value, snapshot) as { tool?: { name?: string; ref?: string } },
+      });
+      const correct = result.tool?.name === "learn_from_conversation" && result.tool.ref === "Frost decisions";
+      console.log(JSON.stringify({ provider, case: "named thread after a question", correct, tool: result.tool?.name }));
+      if (!correct) process.exitCode = 1;
+    } catch (error) {
+      console.log(JSON.stringify({ provider, case: "named thread after a question", correct: false, error: error instanceof Error ? error.message : "unknown" }));
+      process.exitCode = 1;
+    }
+    if (only === "named thread after a question") return;
+    const first = await perform("first read with child", await named("Frost decisions"),
+      proposals => proposals.length === 1 && proposals[0].topic === "Frost alerts" && /24.hour/i.test(proposals[0].after) && /critical/i.test(proposals[0].after),
+      batch => {
+        assert.equal(batch.threadRead?.subagents, 1);
+        assert.equal(batch.threadRead?.exchanges, 3);
+        assert.match(batch.turns.map(turn => turn.text).join(" "), /missed notification/);
+      });
+    if (first.length === 1) await db.call("studio_apply_knowledge_update", { p_location: location, p_app: "substo", p_user: actor,
+      p_request: crypto.randomUUID(), p_update: first[0].id, p_mode: "owner", p_edits: {} });
+    local.exchange("frost", 8, "Change the Frost alerts mute window to 12 hours. Critical dashboard warnings still appear while notifications are muted.",
+      "The 12-hour window replaces the earlier 24-hour window.");
+    await perform("incremental re-read", await named("t3-thread://v1/frost-child"),
+      proposals => proposals.length === 1 && proposals[0].operation === "revise" && /12.hour/i.test(proposals[0].after) && !/24.hour/i.test(proposals[0].after),
+      batch => {
+        assert.equal(batch.threadRead?.exchanges, 1);
+        assert.doesNotMatch(batch.turns[0].text, /24.hour/);
+      });
+
+    local.thread("threshold", "Frost threshold");
+    local.exchange("threshold", 11, "Provisional decision for Frost alerts: try a default of 4°C.", "That is the provisional threshold.");
+    local.exchange("threshold", 13, "Final decision for Frost alerts: the default frost alert threshold is 3°C, not 4°C. Growers can still change it in Alerts settings.",
+      "The provisional 4°C setting was dropped. The accepted default is 3°C.");
+    await perform("later messages supersede earlier ones", await named("threshold"),
+      proposals => proposals.length === 1 && proposals[0].operation === "revise" && proposals[0].after.includes("3°C")
+        && !proposals[0].after.includes("4°C") && proposals[0].topic === "Frost alerts");
+
+    local.thread("soil", "Soil display");
+    local.exchange("soil", 15, "Decision for Soil tests: each new soil pH result should show the previous measurement beside it so growers can compare changes.",
+      "Soil tests display the previous pH measurement beside the new result for comparison.");
+    const topic = crypto.randomUUID();
+    await db.call("studio_request_conversation_learning", {
+      p_location: location, p_app: "substo", p_actor: actor, p_subject: fixture.subject, p_request: topic, p_topic: fixture.empty, p_ref: null,
+    });
+    await perform("learn this topic", topic,
+      proposals => proposals.length === 1 && proposals[0].topic === "Soil tests" && /previous/i.test(proposals[0].after),
+      batch => assert.ok(batch.turns.every(turn => /soil/i.test(turn.text))));
+
+    local.thread("repeat", "Pruning exports");
+    local.exchange("repeat", 18, "Orchard Guide exports pruning events as iCalendar entries.", "Orchard Guide exports pruning events as iCalendar entries.");
+    await perform("repeated approved knowledge", await named("Pruning exports"), proposals => proposals.length === 0);
+
+    await watchCase();
+  } finally { await local.close(); }
+}

@@ -3,22 +3,24 @@ import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
 import { createLocalTextAdapter, type LocalProvider } from "../companion/providers";
 import { readDeviceCommand, safeDeviceCapabilities } from "../devices-policy";
-import { knowledgeAgentMcpTools, knowledgeAgentPrompt, knowledgeAgentToolNames, knowledgeAgentVersion } from "./tools";
+import { knowledgeAgentMcpTools, knowledgeAgentPrompt, knowledgeAgentToolsFor, knowledgeAgentVersion } from "./tools";
 
 const skill = readFile(new URL("./skill.md", import.meta.url), "utf8");
 
 for (const provider of ["codex", "claude"] as const) {
   test(`${provider} receives the versioned pilot skill and replicated MCP inventory in an empty workspace`, async () => {
-    await capture(provider, false);
+    await capture(provider, false, false);
+    await capture(provider, false, true);
   });
 }
 test("Claude's live inventory check fails closed if a file tool is declared", async () => {
   await assert.rejects(capture("claude", true), /invalid_provider_result/);
 });
 
-async function capture(provider: LocalProvider, ambient: boolean) {
-  const pilot = { command: "/fixture/shim", args: ["/fixture/socket"], tools: knowledgeAgentToolNames, skill: knowledgeAgentPrompt(await skill) };
-  const expected = knowledgeAgentToolNames.map(name => `mcp__knowledge__${name}`);
+async function capture(provider: LocalProvider, ambient: boolean, conversation = false) {
+  const names = knowledgeAgentToolsFor(conversation);
+  const pilot = { command: "/fixture/shim", args: ["/fixture/socket"], tools: names, skill: knowledgeAgentPrompt(await skill, names) };
+  const expected = names.map(name => `mcp__knowledge__${name}`);
   const native = createLocalTextAdapter(provider, async ({ args, cwd, input }) => {
     const reply = (stdout: string) => ({ stdout, stderr: "" });
     if (args.includes("--version")) return reply(provider === "claude" ? "2.1.334" : "0.172.0");
@@ -29,7 +31,7 @@ async function capture(provider: LocalProvider, ambient: boolean) {
     const prompt = provider === "claude" ? args[args.indexOf("--system-prompt") + 1]
       : JSON.parse(args.find(arg => arg.startsWith("developer_instructions="))!.slice("developer_instructions=".length));
     assert.ok(prompt.includes(knowledgeAgentVersion));
-    for (const { name, inputSchema } of knowledgeAgentMcpTools) {
+    for (const { name, inputSchema } of knowledgeAgentMcpTools.filter(tool => names.includes(tool.name))) {
       assert.ok(prompt.includes(name));
       assert.ok(prompt.includes(JSON.stringify(inputSchema)));
     }
@@ -47,7 +49,7 @@ async function capture(provider: LocalProvider, ambient: boolean) {
     for (const arg of ["--ignore-user-config", "--ignore-rules", "--ephemeral", "read-only", 'approval_policy="never"',
       'web_search="disabled"', "features.shell_tool=false", "features.view_image=false", "features.hooks=false",
       "features.plugins=false", "features.skip_host_skill_discovery=true"]) assert.ok(args.includes(arg), arg);
-    assert.ok(args.includes(`mcp_servers.knowledge.enabled_tools=${JSON.stringify(knowledgeAgentToolNames)}`));
+    assert.ok(args.includes(`mcp_servers.knowledge.enabled_tools=${JSON.stringify(names)}`));
     return reply('{"type":"item.completed","item":{"type":"agent_message","text":"Done."}}\n{"type":"turn.completed"}');
   });
   assert.equal(await native.generate({ prompt: "fixture only", knowledgeAgent: pilot, signal: new AbortController().signal,

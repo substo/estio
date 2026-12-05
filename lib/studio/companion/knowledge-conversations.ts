@@ -7,7 +7,7 @@ import { homedir } from "node:os";
 import { basename, isAbsolute, join, normalize, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { conversationPositions, conversationProgress, conversationResult, type ConversationAgent, type ConversationBatch, type ConversationProgress, type ConversationTurn } from "../knowledge-conversations-policy";
+import { conversationPositions, conversationThreadMatches, conversationProgress, conversationResult, type ConversationAgent, type ConversationBatch, type ConversationProgress, type ConversationTurn } from "../knowledge-conversations-policy";
 import { configuredKnowledgeRepositories } from "../knowledge-watches-repository";
 import { readConversationTarget } from "../knowledge-watches-policy";
 import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
@@ -563,6 +563,8 @@ export async function collectKnowledgeConversations(input: {
   quickTest?: boolean;
   projectLoop?: boolean;
   learning?: ConversationLearningScope;
+  conversationAgent?: boolean;
+  topicThreads?: string[];
   indexHeads?: boolean;
   /** Cumulative backfill progress from earlier runs. Absent when the backfill starts. */
   progress?: ConversationProgress | null;
@@ -585,6 +587,7 @@ export async function collectKnowledgeConversations(input: {
   let exchangesRead = 0;
   const explicitThread = input.learning?.kind === "thread";
   const groups = new Map<string, { cost: number; turns: number }>();
+  const matchedThreads = new Set(input.topicThreads);
   /** Adds one whole exchange. False when the batch is full, which leaves the cursor before this exchange. */
   const place = (agent: ConversationAgent, id: string, exchange: Exchange<string | number>) => {
     if (input.projectLoop) {
@@ -592,17 +595,21 @@ export async function collectKnowledgeConversations(input: {
     }
     const head = input.indexHeads || input.learning?.kind === "topic" ? exchangeHead(exchange.turns.map(turn => turn.text)) : "";
     if (head && input.indexHeads && heads.length >= 100) { batch.more = true; return false; }
-    if (input.learning?.kind === "topic" && !relevantExchange(head, input.learning.terms)) {
-      batch.positions[id] = exchange.position;
-      return true;
+    if (input.learning?.kind === "topic") {
+      const match = relevantExchange(head, input.learning.terms);
+      if (!match && !(input.conversationAgent && matchedThreads.has(id))) {
+        batch.positions[id] = exchange.position;
+        return true;
+      }
     }
     const group = groups.get(id) ?? { cost: 0, turns: 0 };
     // One record is one extraction call. An exchange that cannot be stored whole is skipped and counted, never cut.
     const tooBig = exchange.cost > RECORD_BUDGET_BYTES || exchange.turns.length > MAX_RECORD_TURNS;
-    if (explicitThread && exchangesRead + oversized >= THREAD_EXCHANGES_PER_BATCH && exchange.turns.length) {
+    if (explicitThread && !input.conversationAgent && exchangesRead + oversized >= THREAD_EXCHANGES_PER_BATCH && exchange.turns.length) {
       batch.more = true;
       return false;
     }
+    if (tooBig && input.conversationAgent) throw new Error("A complete conversation exchange exceeds the Knowledge evidence limit.");
     if (!tooBig) {
       if (input.projectLoop && exchange.turns.length && groups.size > 0 && !groups.has(id)) { batch.more = true; return false; }
       if (!(id in batch.positions) && Object.keys(batch.positions).length >= 100) { batch.more = true; return false; }
@@ -614,6 +621,10 @@ export async function collectKnowledgeConversations(input: {
         id: digest(`${id}:${exchange.position}`), conversation: id, at: exchange.turns.at(-1)!.timestamp, text: head,
       });
       exchangesRead++;
+      if (input.conversationAgent && input.learning?.kind === "topic") {
+        matchedThreads.delete(id);
+        matchedThreads.add(id);
+      }
       batch.turns.push(...exchange.turns);
       bytes += exchange.cost;
       groups.set(id, { cost: group.cost + exchange.cost, turns: group.turns + exchange.turns.length });
@@ -686,6 +697,47 @@ export async function collectKnowledgeConversations(input: {
     batch.resolution = resolved.resolution;
     localSessions = resolved.files;
     t3Sessions = resolved.threads;
+  }
+
+  if (explicitThread && input.conversationAgent && t3Sessions.length > 1) {
+    // Merge the oldest unread exchanges across the family. Leave every omitted exchange at its
+    // old position so the next bounded collection reads it, including branches discovered later.
+    if (t3Sessions.length > 120) throw new Error("The T3 Code thread family exceeds the supported number of threads.");
+    const selected: Array<{ id: string; exchange: Exchange<string>; at: number }> = [];
+    let cost = 0;
+    let count = 0;
+    for (const thread of t3Sessions) {
+      const id = digest(`t3:${thread.id}`);
+      const saved = typeof positions[id] === "string" ? positions[id] : null;
+      const outcome = await t3Exchanges(t3Path, thread, id, since, saved, signal, exchange => {
+        exchange.turns = exchange.turns.filter(turn => !isTaskOrder(turn.text));
+        const at = Date.parse(exchange.turns.at(-1)?.timestamp ?? exchange.position.split("|", 1)[0]);
+        if (exchange.cost > RECORD_BUDGET_BYTES || exchange.turns.length > MAX_RECORD_TURNS) {
+          throw new Error("A complete thread exchange exceeds the Knowledge evidence limit.");
+        }
+        selected.push({ id, exchange, at });
+        selected.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id) || a.exchange.position.localeCompare(b.exchange.position));
+        cost += exchange.cost;
+        count += exchange.turns.length;
+        while (cost > RECORD_BUDGET_BYTES || count > MAX_RECORD_TURNS) {
+          const omitted = selected.pop()!;
+          cost -= omitted.exchange.cost;
+          count -= omitted.exchange.turns.length;
+          batch.more = true;
+        }
+        return selected.some(item => item.exchange === exchange);
+      }, [], true);
+      if (outcome === "unavailable") throw new Error("The T3 Code thread family could not be read completely.");
+    }
+    for (const { id, exchange } of selected) {
+      batch.positions[id] = exchange.position;
+      batch.turns.push(...exchange.turns);
+      batch.redactions += exchange.redactions;
+    }
+    batch.turns.sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+    batch.threadRead = { exchanges: selected.filter(item => item.exchange.turns.length > 0).length,
+      subagents: t3Sessions.length - 1, skipped: 0 };
+    return conversationResult.parse(batch);
   }
 
   if (explicitThread && t3Sessions.length > 1) {
@@ -796,6 +848,7 @@ export async function collectKnowledgeConversations(input: {
   if (explicitThread && batch.resolution?.status === "matched") {
     batch.threadRead = { exchanges: exchangesRead, subagents: Math.max(0, t3Sessions.length - 1), skipped: oversized };
   }
+  if (input.conversationAgent && input.learning?.kind === "topic") batch.matchedThreads = [...matchedThreads].slice(-2000);
   return conversationResult.parse({ ...batch, ...(heads.length ? { heads } : {}), ...(oversized ? { oversized } : {}) });
 }
 
@@ -955,6 +1008,6 @@ export function createKnowledgeConversationsHandler(deps: { enabled: () => boole
     const progress = conversationProgress.safeParse(job.payload.progress);
     return collectKnowledgeConversations({ ...target, repoPath: root, since, positions: conversationPositions.parse(job.payload.positions ?? {}),
       learning: job.payload.conversationLearning ? conversationLearningScope.parse(job.payload.conversationLearning) : undefined,
-      indexHeads: job.payload.conversationIndex === true, quickTest: job.payload.quickTest === true, projectLoop: job.payload.localProjectCollection === true, progress: progress.success ? progress.data : null }, { signal });
+      conversationAgent: job.payload.conversationAgent === true, topicThreads: conversationThreadMatches.parse(job.payload.topicThreads ?? []), indexHeads: job.payload.conversationIndex === true, quickTest: job.payload.quickTest === true, projectLoop: job.payload.localProjectCollection === true, progress: progress.success ? progress.data : null }, { signal });
   };
 }

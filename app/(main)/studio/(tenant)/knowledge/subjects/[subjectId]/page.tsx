@@ -21,7 +21,7 @@ import { RefreshKnowledgeIntake } from "../../extractions/source-subject-intake"
 import { listSubjectTakeaways } from "@/lib/studio/knowledge-screens-data";
 import { listInlineUpdates } from "@/lib/studio/knowledge-inline-updates";
 import { listSubjectCascades } from "@/lib/studio/knowledge-cascades";
-import { isCascadeActive, type CascadeChain } from "@/lib/studio/knowledge-cascades-policy";
+import { type CascadeChain } from "@/lib/studio/knowledge-cascades-policy";
 import { updateHeadline, type InlineUpdate } from "@/lib/studio/knowledge-inline-updates-policy";
 import { lensLabels, presentKnowledgeStatement, subjectHref, topicOptions } from "@/lib/studio/knowledge-screens-presenter";
 import { studioRouteParams } from "@/lib/studio/route-context";
@@ -113,8 +113,6 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     updatesByTarget.set(item.targetInsightId, [...updatesByTarget.get(item.targetInsightId) ?? [], item]);
   }
   const takeawayIds = new Set(result.takeaways.map(item => item.id));
-  const cascadeByInsight = new Map(cascades.flatMap(chain => chain.insightId && takeawayIds.has(chain.insightId) ? [[chain.insightId, chain] as const] : []));
-  const looseCascades = cascades.filter(chain => !chain.insightId || !cascadeByInsight.has(chain.insightId));
   function outlineFor({ node, path }: (typeof options)[number]): OutlineTopic {
     const area = savedAreas.get(node.id);
     const card = area?.result.card;
@@ -141,7 +139,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
             : item.codeVerification?.state === "verified" ? "Verified" as const : undefined,
           href: `/studio/knowledge/${item.id}#citations`,
           editor: canEditLevels ? <TakeawayLevels key={item.id} locationId={locationId} item={item} /> : null,
-          updates: updatesByTarget.get(item.id), cascade: cascadeByInsight.get(item.id),
+          updates: updatesByTarget.get(item.id),
         })),
         // New takeaways, and changes to takeaways that are not on this page, appear under their topic.
         ...(!category ? pendingUpdates.filter(item => item.topicId === node.id && !(item.targetInsightId && takeawayIds.has(item.targetInsightId))).map(item => ({
@@ -183,14 +181,14 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   const overviewEditor = !allTopics && editable && isAdmin && brief?.brief ?
     <ReadingLevelEditor key={activeTopic} menu locationId={locationId} kind="topic" targetId={activeTopic} text={brief.brief}
       headline={brief.headline} version={brief.version} levels={brief.outline} review={brief.levelReview} /> : null;
-  const refreshingLevels = cascades.some(isCascadeActive) || [brief?.levelReview, ...result.takeaways.map(item => item.levelReview)].some(
+  const refreshingLevels = [brief?.levelReview, ...result.takeaways.map(item => item.levelReview)].some(
     review => review?.state === "derive" && !review.jobId || review?.jobStatus === "queued" || review?.jobStatus === "running");
   const fullBrief = !allTopics && brief?.brief ? <KnowledgeBriefPanel embedded brief={brief} controls={null} /> : null;
   const content = <div className="knowledge-subject-grid">
     <div className="knowledge-subject-body">
       <TopicTree locationId={locationId} tree={{ ...subject.tree, ...learnProject?.structure }} selected={topicParam} editable={editable} />
       <SubjectOutline locationId={locationId} canDecide={canDecide} updates={pendingUpdates} totalUpdates={subject.pendingUpdates}
-        activeUpdateId={activeUpdate?.id} looseCascades={looseCascades} subjectName={subject.name} core={learnProject?.core} headline={overview?.outline?.headline ?? overview?.headline} overviewSummary={overview?.summary} overviewBullets={overviewBullets}
+        activeUpdateId={activeUpdate?.id} subjectId={subjectId} initialCascades={cascades} subjectName={subject.name} core={learnProject?.core} headline={overview?.outline?.headline ?? overview?.headline} overviewSummary={overview?.summary} overviewBullets={overviewBullets}
         topics={outlines} all={allTopics} targetId={selectedTopic !== activeTopic ? selectedTopic : undefined} overviewId={activeTopic === subjectId ? subjectId : undefined}
         fullBrief={fullBrief} briefControls={briefControls} overviewEditor={overviewEditor} refreshingLevels={refreshingLevels} pageLabel={learnProject?.structure?.pageLabel ?? subject.tree.pageLabel}
         aspectLabel={learnProject?.structure?.aspectLabel ?? subject.tree.aspectLabel} emptyFilter={selectedCategory?.label ?? category}

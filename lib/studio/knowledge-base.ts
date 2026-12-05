@@ -89,10 +89,11 @@ export interface KnowledgeUpdateEdits {
 
 export type KnowledgeUpdateStatus = "proposed" | "applied" | "auto_applied" | "dismissed";
 export type PilotChange = {
-  input: { operation: "insert" | "revise" | "corroborate" | "merge" | "move" | "flag_conflict" | "create_topic" };
+  input: { operation: "insert" | "revise" | "corroborate" | "merge" | "move" | "flag_conflict" | "create_topic" | "link"; relation?: "related_to" | "implements" | "contrasts_with" };
   before: { text: string; topicId: string; version: number } | null;
   after: string | null;
   retiring: Array<{ id: string; text: string }>;
+  linked?: { id: string; text: string };
 };
 
 export interface KnowledgeUpdate {
@@ -276,7 +277,7 @@ export async function listUpdates(locationId: string, filters: KnowledgeUpdateFi
     SELECT id,subject_id,topic_id,action,target_insight_id,target_version,proposed_statement,proposed_kind,proposed_lens,
       proposed_topic_path,proposed_entities,evidence_refs,reasoning,proposed_summary,unconfirmed,authority,status,decided_by,decided_at,produced_by_job_id,
       model,idempotency_key,created_at,undone_by,undone_at,decision,pilot_change
-    FROM studio.studio_knowledge_updates WHERE location_id=${access.locationId}
+    FROM studio.studio_knowledge_updates WHERE location_id=${access.locationId} AND status NOT IN ('staged','superseded')
       ${subjectId ? Prisma.sql`AND subject_id=${subjectId}::uuid` : Prisma.empty}
       ${status ? Prisma.sql`AND status=${status}` : Prisma.empty}
       ${timeline ? Prisma.sql`AND status IN ('applied','auto_applied')` : Prisma.empty}

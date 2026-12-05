@@ -9,6 +9,7 @@ export type InlineUpdate = {
   operation?: PilotChange["input"]["operation"];
   previousTopicName?: string;
   retiring?: string[];
+  linked?: PilotChange["linked"];
   topicId: string;
   topicName: string;
   /** The takeaway this update changes, retires or supports. Null for a new takeaway. */
@@ -71,6 +72,7 @@ const paragraphLabel = (numbers: number[]) =>
 /** The card title: what the update does and to which part of Knowledge, never a clipped copy of the new text. */
 export function updateTitle(update: Pick<InlineUpdate, "action" | "path" | "before" | "after" | "topicName" | "operation" | "previousTopicName">, subjectName: string): string {
   const place = updatePlace(update, subjectName);
+  if (update.operation === "link") return `Links two takeaways in ${place}`;
   if (update.operation === "merge") return `Merges takeaways in ${place}`;
   if (update.operation === "move") return `Moves a takeaway${update.previousTopicName ? ` from ${update.previousTopicName}` : ""} to ${place}`;
   if (update.operation === "create_topic") return `Creates a topic under ${place}`;

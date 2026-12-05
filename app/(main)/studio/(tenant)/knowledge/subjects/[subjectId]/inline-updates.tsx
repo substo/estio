@@ -61,8 +61,8 @@ export function AddPreview({ context, added, view }: { context: string[]; added:
  * One pending update, shown where it lands: the changed passage in its own text, as it was and as it would read.
  * Keep saves it and starts the cascade. Edit changes the new wording first. Skip dismisses it.
  */
-export function InlineUpdateCard({ update, locationId, canDecide, active, position, subjectName = "the subject" }: {
-  update: InlineUpdate; locationId: string; canDecide: boolean; active: boolean; position: string; subjectName?: string;
+export function InlineUpdateCard({ update, locationId, canDecide, active, position, subjectName = "the subject", onCascadeChanged }: {
+  update: InlineUpdate; locationId: string; canDecide: boolean; active: boolean; position: string; subjectName?: string; onCascadeChanged?: () => void;
 }) {
   const router = useRouter();
   const ids = useKnowledgeRequestIds();
@@ -99,6 +99,7 @@ export function InlineUpdateCard({ update, locationId, canDecide, active, positi
       const cascade = "cascade" in outcome.data ? outcome.data.cascade : undefined;
       setDone(action === "dismiss" ? "Skipped." : cascade === "started" ? "Saved. Updating bullets…" : cascade === "waiting" ? "Saved. Bullets update when your Mac is ready." : "Saved.");
       setEditing(false);
+      if (cascade === "started" || cascade === "waiting") onCascadeChanged?.();
       router.refresh();
     } catch {
       setError("The result could not be confirmed. Retry to check the same request.");
@@ -146,6 +147,10 @@ export function InlineUpdateCard({ update, locationId, canDecide, active, positi
     </form> : <>
       {adding && after ? <AddPreview context={context} added={after} view={comparable ? view : "result"} />
         : changesText ? <DiffText parts={parts} view={comparable ? view : "result"} /> : <p className="knowledge-diff" data-view="result">{before || after}</p>}
+      {update.linked && <div className="space-y-1">
+        <p className="text-[length:var(--studio-text-label)] font-medium text-[color:var(--studio-muted)]">Links to</p>
+        <p>{presentKnowledgeStatement(update.linked.text)}</p>
+      </div>}
       {update.retiring?.length ? <div className="space-y-1">
         <p className="text-[length:var(--studio-text-label)] font-medium text-[color:var(--studio-muted)]">Takeaways replaced by this merge</p>
         <ul className="list-disc space-y-1 pl-4">{update.retiring.map((text, index) => <li key={index}>{presentKnowledgeStatement(text)}</li>)}</ul>
@@ -176,7 +181,7 @@ function StepIcon({ status }: { status: CascadeStep["status"] }) {
 }
 
 /** The levels a step would save, against the ones saved now. Same diff, same Keep, Edit and Skip. */
-function StepProposal({ step, locationId }: { step: CascadeStep; locationId: string }) {
+function StepProposal({ step, locationId, onChanged }: { step: CascadeStep; locationId: string; onChanged?: () => void }) {
   const router = useRouter();
   const ids = useKnowledgeRequestIds();
   const [view, setView] = useState<View>("changes");
@@ -201,6 +206,7 @@ function StepProposal({ step, locationId }: { step: CascadeStep; locationId: str
       if (!result.ok) { setError(result.error); return; }
       ids.complete(key);
       setEditing(false);
+      onChanged?.();
       router.refresh();
     } catch {
       setError("The change could not be confirmed. Retry to check the same request.");
@@ -253,7 +259,7 @@ function StepProposal({ step, locationId }: { step: CascadeStep; locationId: str
  * The cascade under a changed takeaway: full text, then its bullets, then the overview above it, then the subject overview.
  * A later step starts only after the one before it is kept or unchanged.
  */
-export function CascadeSteps({ chain, locationId, canDecide }: { chain: CascadeChain; locationId: string; canDecide: boolean }) {
+export function CascadeSteps({ chain, locationId, canDecide, onChanged }: { chain: CascadeChain; locationId: string; canDecide: boolean; onChanged?: () => void }) {
   const router = useRouter();
   const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState("");
@@ -264,7 +270,7 @@ export function CascadeSteps({ chain, locationId, canDecide }: { chain: CascadeC
     try {
       const result = await retryCascadeStep(locationId, chain.id);
       if (!result.ok) setError(result.error);
-      else router.refresh();
+      else { onChanged?.(); router.refresh(); }
     } catch {
       setError("The retry could not be confirmed. Try again.");
     } finally {
@@ -284,7 +290,7 @@ export function CascadeSteps({ chain, locationId, canDecide }: { chain: CascadeC
           {step.status === "failed" && canDecide && <Button size={null} variant={null} className={buttonClass} disabled={retrying} onClick={() => void retry()}>
             {retrying ? "Retrying…" : "Retry"}</Button>}
         </div>
-        {step.status === "review" && canDecide && <div className="pl-7"><StepProposal step={step} locationId={locationId} /></div>}
+        {step.status === "review" && canDecide && <div className="pl-7"><StepProposal step={step} locationId={locationId} onChanged={onChanged} /></div>}
         {step.status === "review" && !canDecide && <p className="pl-7 text-[length:var(--studio-text-compact)] text-[color:var(--studio-muted)]">An owner or admin can review this update.</p>}
       </li>)}
     </ol>

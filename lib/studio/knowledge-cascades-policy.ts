@@ -25,7 +25,10 @@ export type CascadeStep = {
 
 export type CascadeChain = { id: string; insightId: string | null; source: string | null; steps: CascadeStep[] };
 
-export const isCascadeActive = (chain: CascadeChain) => chain.steps.some(step => step.status === "waiting" || step.status === "queued");
+export const isCascadeActive = (chain: CascadeChain) => {
+  const next = chain.steps.find(step => !["applied", "unchanged", "skipped"].includes(step.status));
+  return next?.status === "waiting" || next?.status === "queued";
+};
 
 /** The status line shown for a step. The wording follows the owner's request: what is happening, then what happened. */
 export function cascadeStepLabel(step: Pick<CascadeStep, "kind" | "status" | "name">): string {

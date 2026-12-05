@@ -10,7 +10,9 @@ type Row = Omit<CascadeStep, "before" | "proposal"> & { chainId: string; current
 export async function listSubjectCascades(locationId: string, subjectId: string): Promise<CascadeChain[]> {
   const rows = await studioDb.rows<Row>(Prisma.sql`
     SELECT c.id,c.chain_id AS "chainId",c.step,c.step_kind AS kind,c.target_kind AS "targetKind",c.target_id AS "targetId",
-      c.status,c.decision,c.reason,c.job_id AS "jobId",j.status AS "jobStatus",c.insight_id AS "insightId",c.updated_at::text AS "updatedAt",
+      CASE WHEN c.status='queued' AND j.status IN ('failed','cancelled') THEN 'failed' ELSE c.status END AS status,
+      c.decision,CASE WHEN c.status='queued' AND j.status IN ('failed','cancelled') THEN 'The Mac could not finish this step.' ELSE c.reason END AS reason,
+      c.job_id AS "jobId",j.status AS "jobStatus",c.insight_id AS "insightId",c.updated_at::text AS "updatedAt",
       CASE WHEN c.step_kind='subject' THEN s.payload->>'name' WHEN c.target_kind='topic' THEN t.payload->>'name' END AS name,
       l.levels AS current,l.updated_at::text AS revision,
       CASE WHEN c.status='review' THEN j.result->'output' END AS proposal,

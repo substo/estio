@@ -24,7 +24,8 @@ export const knowledgeAgentTools = {
   read_source_chunk: tool("Read exact redacted source text and stable part IDs. Follow nextCursor to cover the full paste.", {
     sourceRevisionId: id, chunkId: id.optional(), cursor,
   }),
-  propose_change: tool("Stage one review card and get its receipt. Base versions map target IDs to versions from reads. Cite a direct quote from at least one pasted part.", {
+  read_thread: tool("Read the next page of the selected conversation delta, in chronological order. Read to the end before proposing. Each part ID can anchor an exact quote.", { cursor }),
+  propose_change: tool("Stage one review card and get its receipt. Base versions map target IDs to versions from reads. Cite a direct quote from at least one part of the selected source.", {
     requestKey: text(100), operation: z.enum(["insert", "revise", "corroborate", "merge", "move", "flag_conflict", "create_topic"]),
     targetTopicId: id, targetIds: z.array(id).max(8).optional(), baseVersions: z.record(id, revision).optional(),
     text: text(4000).optional(), evidenceRefs: z.array(z.union([
@@ -33,23 +34,31 @@ export const knowledgeAgentTools = {
     ])).min(1).max(8), reason: text(600), effectiveDate: date.optional(),
     structure: z.object({ name: text(100).optional() }).strict().optional(),
   }),
+  link: tool("Propose a cited relationship between two existing takeaways. Include both current versions. Keep is required before the link appears in Knowledge.", {
+    requestKey: text(100), targetTopicId: id, targetIds: z.tuple([id, id]), baseVersions: z.record(id, revision),
+    relation: z.enum(["related_to", "implements", "contrasts_with"]),
+    evidenceRefs: z.array(z.object({ chunkId: id, quote: text(1200) }).strict()).min(1).max(8), reason: text(600),
+  }),
   complete_intake: tool("Request finalization. Include all processed part IDs and all receipts to commit. Give a plain reason for each part skipped without a change.", {
-    processedPartIds: z.array(id).min(1).max(50), proposalIds: z.array(id).max(20),
-    skipReasons: z.record(id, text(400)).optional(),
+    processedPartIds: z.array(id).min(1).max(220), proposalIds: z.array(id).max(20),
+    skipReasons: z.record(id, text(400)).optional(), skipReason: text(400).optional(),
+    supersededProposalIds: z.array(id).max(64).optional(),
   }),
 } as const;
 
 export type KnowledgeAgentTool = keyof typeof knowledgeAgentTools;
 export const knowledgeAgentToolNames = Object.keys(knowledgeAgentTools) as KnowledgeAgentTool[];
+export const knowledgeAgentToolsFor = (conversation: boolean) => knowledgeAgentToolNames.filter(name =>
+  conversation ? name !== "read_source_chunk" : name !== "read_thread" && name !== "link");
 export const knowledgeAgentMcpTools = knowledgeAgentToolNames.map(name => ({
   name,
   description: knowledgeAgentTools[name].description,
   inputSchema: zodToJsonSchema(knowledgeAgentTools[name].input, { $refStrategy: "none" }),
-  annotations: { readOnlyHint: name !== "propose_change" && name !== "complete_intake", destructiveHint: false },
+  annotations: { readOnlyHint: name !== "propose_change" && name !== "complete_intake" && name !== "link", destructiveHint: false },
 }));
 
-export function knowledgeAgentPrompt(skill: string) {
-  return `${knowledgeAgentVersion}\n\n${skill.trim()}\n\n## Available tools\n\n${knowledgeAgentMcpTools
+export function knowledgeAgentPrompt(skill: string, names = knowledgeAgentToolsFor(false)) {
+  return `${knowledgeAgentVersion}\n\n${skill.trim()}\n\n## Available tools\n\n${knowledgeAgentMcpTools.filter(tool => names.includes(tool.name))
     .map(({ name, description, inputSchema }) => `${name}\n${description}\n${JSON.stringify(inputSchema)}`).join("\n\n")}`;
 }
 

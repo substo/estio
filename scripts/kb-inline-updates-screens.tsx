@@ -54,23 +54,23 @@ async function main() {
   const section = (n: number, text: string, extra = {}) => ({ id: ids[n], text, headline: text.split(".")[0], bullets: [text.split(". ")[0] + "."], status: "Verified" as const, ...extra });
   const topicOutline = (sections: unknown[]) => ({ id: topic, name: "Irrigation", kind: "page" as const, route: null, href: `/studio/knowledge/subjects/${subject}?topic=${topic}`,
     headline: "How to water an orchard", bullets: [], sections } as never);
-  const view = (sections: unknown[], props: Record<string, unknown>) => markup(<SubjectOutline locationId="loc" canDecide subjectName="Orchard" overviewBullets={[]} topics={[topicOutline(sections)]}
+  const view = (sections: unknown[], props: Record<string, unknown>) => markup(<SubjectOutline locationId="loc" subjectId={subject} initialCascades={[done, running, review]} canDecide subjectName="Orchard" overviewBullets={[]} topics={[topicOutline(sections)]}
     all={false} questionCount={0} {...props} />);
   const base = [
     section(5, "Use drip irrigation at the roots. Water less after rain.", { updates: [revise], evidence: [] }),
     section(6, "Sprinkle the leaves every evening.", { updates: [retire] }),
-    section(2, "Water in the early morning. Avoid midday.", { cascade: done }),
-    section(3, "Record rainfall once a week.", { cascade: running }),
-    section(4, "Check soil moisture before every watering.", { cascade: review }),
+    section(2, "Water in the early morning. Avoid midday.", {}),
+    section(3, "Record rainfall once a week.", {}),
+    section(4, "Check soil moisture before every watering.", {}),
     { id: `update:${add.id}`, text: add.after, headline: `New takeaway: ${add.after.slice(0, 90)}`, updates: [add] },
   ];
   const p = { updates: all, totalUpdates: 3 };
   const full = view(base, { ...p, activeUpdateId: revise.id });
-  writeFileSync(`${outDir}/toolbar-indicator.html`, page(view(base.map(entry => ({ ...(entry as object), cascade: undefined })), p), "Toolbar indicator"));
+  writeFileSync(`${outDir}/toolbar-indicator.html`, page(view(base, { ...p, initialCascades: [] }), "Toolbar indicator"));
   writeFileSync(`${outDir}/diff-changes.html`, page(full, "In-place diff, Changes"));
   writeFileSync(`${outDir}/diff-result.html`, page(resultView(full), "In-place diff, Result"));
-  writeFileSync(`${outDir}/cascade-steps.html`, page(view([section(3, "Record rainfall once a week.", { cascade: running }), section(4, "Check soil moisture before every watering.", { cascade: review }),
-    section(2, "Water in the early morning. Avoid midday.", { cascade: done })], { updates: [], totalUpdates: 0, activeUpdateId: undefined, }).replace("level=2", ""), "Cascade steps"));
-  writeFileSync(`${outDir}/empty.html`, page(view([section(2, "Water in the early morning. Avoid midday.")], { updates: [], totalUpdates: 0 }), "No updates"));
+  writeFileSync(`${outDir}/cascade-steps.html`, page(view([section(3, "Record rainfall once a week.", {}), section(4, "Check soil moisture before every watering.", {}),
+    section(2, "Water in the early morning. Avoid midday.", {})], { updates: [], totalUpdates: 0, activeUpdateId: undefined, }).replace("level=2", ""), "Cascade steps"));
+  writeFileSync(`${outDir}/empty.html`, page(view([section(2, "Water in the early morning. Avoid midday.")], { updates: [], totalUpdates: 0, initialCascades: [] }), "No updates"));
 }
 main().catch(error => { console.error(error); process.exit(1); });

@@ -57,6 +57,7 @@ export const snapshotByteLimit = (snapshot: unknown) => {
   if (versions?.knowledgeConversationsVersion === 1) return CONVERSATION_SNAPSHOT_BYTES;
   return versions?.conversationLearningVersion === 1 ? 100_000 : 24_000;
 };
+export const conversationThreadMatches = z.array(z.string().regex(positionKey)).max(2000);
 export const conversationPositions = z.record(z.string().regex(positionKey), position);
 export const conversationResult = z.object({
   turns: z.array(z.object({
@@ -64,6 +65,7 @@ export const conversationResult = z.object({
     branch: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/).optional(),
     timestamp: time, role: z.enum(["user", "assistant", "tool"]), text: z.string().min(1).max(250_000),
   }).strict()).max(1000),
+  matchedThreads: conversationThreadMatches.optional(),
   positions: conversationPositions.refine(value => Object.keys(value).length <= 120),
   t3: z.enum(["unavailable", "immutable_snapshot", "readable"]).optional(),
   progress: conversationProgress.optional(),

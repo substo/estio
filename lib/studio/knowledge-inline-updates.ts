@@ -33,7 +33,7 @@ export async function listInlineUpdates(locationId: string, subjectId: string, t
     return {
       id: update.id, action: update.action, operation: change?.input.operation,
       previousTopicName: change?.before ? byId.get(change.before.topicId)?.node.name : undefined,
-      retiring: change?.retiring?.map(section => section.text), topicId, topicName: byId.get(topicId)?.node.name || "Overview",
+      retiring: change?.retiring?.map(section => section.text), linked: change?.linked, topicId, topicName: byId.get(topicId)?.node.name || "Overview",
       path: byId.get(topicId)?.path ?? [], context: update.action === "add" ? (existing.get(topicId) ?? []) : [],
       summary: update.proposed_summary?.trim() || summarisePassage(after ?? before),
       targetInsightId: change?.input.operation === "move" ? null : update.target_insight_id, before, after, evidence, reasoning: update.reasoning,

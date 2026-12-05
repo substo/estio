@@ -31,7 +31,7 @@ interface WatchState {
 }
 interface ActiveWatch extends KnowledgeWatch { target: KnowledgeWatch["target"] & { _watch: WatchState } }
 interface SavedEvidence { id: string; version: number }
-interface CompanionJob { id: string; status: string; result: { outcome?: string } }
+interface CompanionJob { id: string; status: string; result: { outcome?: string }; payload?: { conversationAgent?: boolean } }
 
 const unavailable = (message: string) => new StudioJobError("knowledge_watch_collection", message, false);
 const YOUTUBE_VIDEO = (id: string) => `https://www.youtube.com/watch?v=${id}`;
@@ -205,6 +205,11 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
         if (!device) pending = true;
         else {
           const result = conversationResult.parse(device.result);
+          const target = readConversationTarget(watch.target);
+          const useAgent = device.payload?.conversationAgent === true;
+          if (useAgent && target.agents.includes("t3_code") && result.t3 === "unavailable" && result.resolution?.status !== "matched") {
+            throw unavailable("T3 Code could not be read. The saved position did not advance.");
+          }
           if ((result.resolution || result.heads?.length) &&
             !await call<boolean>("studio_checkpoint_conversation_learning", { p_collection: device.id })) {
             throw unavailable("The conversation source changed while it was being read.");
@@ -212,7 +217,6 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
           if (watch.target._learning && result.t3 === "unavailable" && result.resolution?.status !== "matched") {
             partialError = "T3 Code could not be read on your paired Mac.";
           }
-          const target = readConversationTarget(watch.target);
           const learning = conversationLearningScope.safeParse(watch.target._learning).data;
           const explicit = learning?.kind === "thread";
           const earlier = conversationPositions.parse((explicit ? state.threadPositions : state.frontier?.[0]) ?? {});
@@ -230,7 +234,7 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
             // A conversation larger than one call is split between exchanges, never inside a message. Later parts say so.
             const continued = earlier[conversation] !== undefined;
             const title = `${source} conversation · ${conversation.slice(0, 8)} · ${turns[0].timestamp.slice(0, 10)}${continued ? " · continued" : ""}`;
-            const lead = continued ? "[This continues an earlier part of the same conversation. Earlier exchanges were analysed in the previous part.]" : "";
+            const lead = continued && !useAgent ? "[This continues an earlier part of the same conversation. Earlier exchanges were analysed in the previous part.]" : "";
             let offset = 0;
             const passages = turns.map((turn, index) => {
               const header = `[${source} · ${turn.conversation.slice(0, 8)} · ${turn.timestamp} · ${turn.role === "user" ? "User" : turn.role === "assistant" ? "Assistant final" : "Tool summary"}]`;
@@ -248,10 +252,25 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
               platform: "other", format: "post", description: text,
               importEvidence: { method: "knowledge_watch", sourceType: "agent_conversations", agent, conversation,
                 ...(learning?.topicId ? { subjectId: watch.subject_id, topicId: learning.topicId } : {}),
-                conversationTurns: passages.map(({ span }) => span) },
+                conversationTurns: passages.map(({ span }) => span),
+                ...(useAgent ? { conversationReadHead: Object.fromEntries([...new Set(turns.map(turn => turn.conversation))]
+                  .map(id => [id, { from: earlier[id] ?? null, through: result.positions[id] ?? null }])) } : {}) },
+
             });
-            if (!await runLocalKnowledgePart(db, { fence, watch, actorId: state.actor, collectionId: device.id,
-              recordId: record.id, fingerprint, turns })) {
+            let done: boolean;
+            if (useAgent) {
+              const agent = await call<{ id: string; status: string } | null>("studio_queue_knowledge_thread_agent", {
+                p_collection: device.id, p_source: record.id,
+              });
+              if (agent && !["queued", "running", "succeeded"].includes(agent.status)) {
+                throw unavailable("The Knowledge agent stopped before finishing this conversation. The saved position did not advance.");
+              }
+              done = agent?.status === "succeeded";
+            } else {
+              done = await runLocalKnowledgePart(db, { fence, watch, actorId: state.actor, collectionId: device.id,
+                recordId: record.id, fingerprint, turns });
+            }
+            if (!done) {
               pending = true;
               break;
             }
@@ -278,7 +297,8 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
               frontier = [positions, read ? { exchanges: (previous?.exchanges ?? 0) + read.exchanges,
                 subagents: read.subagents, skipped: (previous?.skipped ?? 0) + read.skipped } : previous ?? null];
             } else {
-              frontier = [positions, ...(progress ? [progress] : [])];
+              frontier = useAgent && learning?.kind === "topic" ? [positions, progress ?? null, result.matchedThreads ?? []]
+                : [positions, ...(progress ? [progress] : [])];
             }
             cursor = result.more ? "more" : "";
           }
