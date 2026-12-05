@@ -149,4 +149,18 @@ BEGIN
  ASSERT studio.studio_apply_knowledge_update(loc,'substo',actor,gen_random_uuid(),linked,'owner','{}')->>'status'='applied';
  ASSERT EXISTS (SELECT 1 FROM studio.studio_knowledge_takeaway_links WHERE location_id=loc AND to_id=related);
  ASSERT (SELECT NOT enabled AND target#>>ARRAY['_watch','threadPositions',repeat('b',32)]='42' FROM studio.studio_knowledge_watches WHERE id=watch);
+ -- Small Codex defaults are resolved only when the device advertises support and
+ -- the operator has left the admitted model unset.
+ UPDATE studio.studio_devices SET report=report||'{"knowledgeReadingLevelsVersion":3,"knowledgeTakeawayModelVersion":1,"textRouteVersion":1}'
+   WHERE id=(fixture->>'device')::uuid;
+ UPDATE studio.studio_devices SET report=jsonb_set(report,'{codex,models}','["gpt-6-luna","gpt-6.2-sol"]')
+   WHERE id=(fixture->>'device')::uuid;
+ queued:=studio.studio_queue_reading_levels(loc,'substo',actor,gen_random_uuid(),'takeaway',(fixture->>'takeaway')::uuid,
+   '{"candidates":[{"kind":"device_codex"}]}',false);
+ ASSERT (SELECT payload->>'model'='gpt-6-luna' AND payload#>>'{snapshot,cascade,step}'='levels'
+   FROM studio.studio_jobs WHERE id=(queued->>'jobId')::uuid),queued::text;
+ queued:=studio.studio_queue_reading_levels(loc,'substo',actor,gen_random_uuid(),'takeaway',related,
+   '{"candidates":[{"kind":"device_codex","model":"gpt-6.2-sol"}]}',false);
+ ASSERT (SELECT payload->>'model'='gpt-6.2-sol' FROM studio.studio_jobs WHERE id=(queued->>'jobId')::uuid),queued::text;
+
 END $$;
