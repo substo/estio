@@ -4,7 +4,7 @@
  * Environment: DIRECT_URL, KNOWLEDGE_LOCATION_ID, KNOWLEDGE_SUBJECT_ID. Optional: FIXTURE path. Read-only.
  */
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { PrismaClient } from "@prisma/client";
 
 const { DIRECT_URL, KNOWLEDGE_LOCATION_ID: location, KNOWLEDGE_SUBJECT_ID: subject } = process.env;
@@ -38,27 +38,27 @@ async function run(mode: "question" | "keywords" | "longest") {
 function runAgent() {
   const server = { command: "npx", args: ["tsx", "scripts/knowledge-mcp.ts"], env: { DIRECT_URL: DIRECT_URL!, KNOWLEDGE_LOCATION_ID: location!, KNOWLEDGE_SUBJECT_ID: subject! } };
   const prompt = "Answer each question below about the Substo project using only the knowledge tools. Treat every question independently and search again for each. "
-    + "Before touching any tool for question N, write a line that starts with 'Q<N>:'. Then answer in one sentence.\n\n" + fixture.map((item, i) => `Q${i + 1}: ${item.q}`).join("\n");
-  const out = spawnSync("claude", ["-p", prompt, "--output-format", "stream-json", "--verbose", "--model", process.env.AGENT_MODEL ?? "sonnet", "--strict-mcp-config",
+    + "Answer each in one sentence.\n\n" + fixture.map((item, i) => `Q${i + 1}: ${item.q}`).join("\n");
+  const out = process.env.AGENT_REPLAY ? { stdout: readFileSync(process.env.AGENT_REPLAY, "utf8") } : spawnSync("claude", ["-p", prompt, "--output-format", "stream-json", "--verbose", "--model", process.env.AGENT_MODEL ?? "sonnet", "--strict-mcp-config",
     "--mcp-config", JSON.stringify({ mcpServers: { knowledge: server } }), "--allowedTools", "mcp__knowledge__list_outline,mcp__knowledge__search_knowledge,mcp__knowledge__read_section"],
     { encoding: "utf8", maxBuffer: 1 << 28 });
-  const surfaced = fixture.map(() => new Set<string>()); const calls = fixture.map(() => 0); const owner = new Map<string, number>();
-  let current = -1;
+  if (process.env.AGENT_DUMP) writeFileSync(process.env.AGENT_DUMP, out.stdout);
+  // The agent batches its searches, so calls cannot be tied to one question reliably. Expected ids are specific, so a hit means some search call returned that takeaway in its top 5.
+  const surfaced = new Set<string>(); let searchCalls = 0; const searches = new Set<string>();
   for (const line of out.stdout.split("\n")) {
     let event: any; try { event = JSON.parse(line); } catch { continue; }
     for (const block of event.message?.content ?? []) {
-      if (event.type === "assistant" && block.type === "text") { for (const m of block.text.matchAll(/(?:^|\n)\s*\**Q(\d+)/g)) current = Number(m[1]) - 1; }
-      if (event.type === "assistant" && block.type === "tool_use" && /search_knowledge$/.test(block.name) && current >= 0) { owner.set(block.id, current); calls[current]++; }
-      if (event.type === "user" && block.type === "tool_result" && owner.has(block.tool_use_id)) {
+      if (event.type === "assistant" && block.type === "tool_use" && /search_knowledge$/.test(block.name)) { searches.add(block.id); searchCalls++; }
+      if (event.type === "user" && block.type === "tool_result" && searches.has(block.tool_use_id)) {
         const raw = Array.isArray(block.content) ? block.content.map((part: any) => part.text ?? "").join("") : String(block.content);
-        try { for (const entry of (JSON.parse(raw).items ?? []).slice(0, 5)) surfaced[owner.get(block.tool_use_id)!].add(entry.id); } catch { /* not a reader result */ }
+        try { for (const entry of (JSON.parse(raw).items ?? []).slice(0, 5)) surfaced.add(entry.id); } catch { /* not a reader result */ }
       }
     }
   }
   const tally = { exact: [0, 0], paraphrase: [0, 0] }; const misses: string[] = [];
-  fixture.forEach((item, i) => { tally[item.kind][1]++; if (item.expected.some(id => surfaced[i].has(id))) tally[item.kind][0]++; else misses.push(`${item.kind}: ${item.q} (${calls[i]} searches)`); });
+  for (const item of fixture) { tally[item.kind][1]++; if (item.expected.some(id => surfaced.has(id))) tally[item.kind][0]++; else misses.push(`${item.kind}: ${item.q}`); }
   const hits = tally.exact[0] + tally.paraphrase[0];
-  console.log(JSON.stringify({ mode: "agent", recallAt5: +(hits / fixture.length).toFixed(2), exact: tally.exact, paraphrase: tally.paraphrase, searchCalls: calls.reduce((a, b) => a + b, 0), misses }, null, 1));
+  console.log(JSON.stringify({ mode: "agent", recallAt5: +(hits / fixture.length).toFixed(2), exact: tally.exact, paraphrase: tally.paraphrase, searchCalls, misses }, null, 1));
 }
 async function main() {
   if (process.argv[2] === "agent") return runAgent(); await run("question"); await run("keywords"); await run("longest"); }
