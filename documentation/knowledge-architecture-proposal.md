@@ -2,6 +2,18 @@
 
 Keep the curated wiki in Studio Postgres. Give one agent on the paired Mac access to the relevant approved Knowledge and the selected evidence in the same run. The agent proposes small, cited edits. Studio owns approval, history, publication and the reading-level cascade. Use Cerebro as the closest design reference, gbrain for tool ergonomics and temporal history, and Postgres for retrieval. Export Markdown from approved revisions when portability helps.
 
+## Implementation status
+
+- **Phase 1, pasted text pilot:** built (b8b29d34, with the duplicate guard b0adeee7). One Claude agent on the paired Mac reads the outline, searches and proposes cited edits; Updates, apply and the cascade are reused. Not built: the proposal-only shadow comparison.
+- **Phase 2, threads and topics:** built (8c76fc86 and 768e3adb for opted-in conversation learning and named threads; c7675a3e for placement rules, `read_code` and topic paths). Not built: the full set of connector kinds as agent runs; those still use the old extraction pipeline.
+- **Phase 3, shared reader and vectors:** the shared approved reader is built (074fe7df) and serves Ask AI, video context and coding agents through MCP. Search ranks on any matching word with the trigram fallback (38f61450, 30d1f8ff). Not built: the embedding worker and hybrid ranking.
+- **Phase 4, cutover:** agent mode is the default for every Location (96e1262f), and one chat answers questions, takes pasted text and starts thread or topic learning (d1cf57cc, a56020d5). Not done: retiring the old extract, triage and curator stages and the old Ask AI tool-routing contract; subject setup and project-overview learning still run on the old path.
+- **Deviation, synonym list:** a hand-written SQL synonym dictionary (38f61450) was a mistake. It was brittle, tied to one subject and unnecessary, because ranking on any matching word reached the same recall. It was removed by a forward migration (30d1f8ff).
+- **Deviation, aliases:** aliases belong in per-Location entity rows, as §2 Canonical store says, not in a SQL dictionary. Search already matches entity names; maintaining aliases there is still to do.
+- **Deviation, query rephrasing:** the agent rephrases its own searches (2-3 tries) before concluding Knowledge does not cover a question. The rule is in the skill and in the `search_knowledge` tool description. `scripts/knowledge-search-quality.ts agent` measures it; results are in [knowledge-reader.md](knowledge-reader.md).
+- **Deviation, embeddings:** deferred. If agent recall stays clearly below 0.9, add local embeddings and fuse them with the lexical ranking by reciprocal rank fusion (RRF) rather than a tuned weighted score.
+- **Remaining work, in order:** (1) record agent recall and decide on embeddings; (2) maintain entity aliases per Location; (3) embeddings with RRF only if agent recall is below 0.9; (4) move subject setup and project-overview learning onto the agent; (5) switch the remaining connectors over, then retire the old stages and Ask AI routing with forward migrations.
+
 ## 1. What the reference projects do
 
 The comparisons describe the inspected source revisions. Maturity describes the upstream project, with SaaS fit assessed against Studio's Location, role and review requirements.
