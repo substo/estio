@@ -9,6 +9,6 @@ Every consumer reads approved Knowledge through one reader, `studio.studio_knowl
   `claude mcp add estio-knowledge -e DIRECT_URL=… -e KNOWLEDGE_LOCATION_ID=… -e KNOWLEDGE_SUBJECT_ID=… -- npx tsx scripts/knowledge-mcp.ts`
   (take `DIRECT_URL` from `.env.prod`; do not commit it). For Codex add the same command under `[mcp_servers.estio-knowledge]` in `~/.codex/config.toml`.
 
-## Next step: local embeddings
+## Search quality and local embeddings
 
-Not built. Add the revision-safe local embedding worker and hybrid ranking only after retrieval quality has been measured against approved recall fixtures with the current full-text and trigram search.
+`scripts/knowledge-search-quality.ts` replays 20 owner questions (9 exact wording, 11 paraphrases; ids only, no private text) through `search_knowledge` and reports recall@5. Measured on production on 2026-12-06: whole questions 0.40 (4/9 exact, 4/11 paraphrase, so 7 paraphrase misses); content words only 0.40; the single longest word 0.60 (8/11 paraphrase). Most misses return no results at all, because the search needs every word to match, not because the right takeaway is out of reach. **Recommendation:** do not add embeddings yet. First rank on any matching word (OR with `ts_rank`) and add aliases or synonyms for the vocabulary gaps (viewport/screen, font size/type scale, banned/never say, release/deploy), then rerun the script. Build the local embedding worker only if paraphrase recall stays clearly below exact-wording recall after that.

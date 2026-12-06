@@ -1,0 +1,142 @@
+[
+ {
+  "q": "How do I keep, edit or skip a proposed change?",
+  "kind": "paraphrase",
+  "expected": [
+   "077af595-bd8f-4f06-916f-708f1954e5c3"
+  ]
+ },
+ {
+  "q": "What goes in the first viewport of a screen?",
+  "kind": "exact",
+  "expected": [
+   "0a081964-4d60-47c9-81a4-df18e0a2a005"
+  ]
+ },
+ {
+  "q": "Does pasting the same note twice create a duplicate?",
+  "kind": "exact",
+  "expected": [
+   "17ca201b-c51c-44d4-bdba-0936c6cf8e78"
+  ]
+ },
+ {
+  "q": "What colour is the browser theme?",
+  "kind": "paraphrase",
+  "expected": [
+   "1fdd8b4e-484e-45f8-afba-db29bab9958c"
+  ]
+ },
+ {
+  "q": "What should not be recorded as Knowledge?",
+  "kind": "exact",
+  "expected": [
+   "402db152-8bbf-4c4c-8b94-5a0062a1b9ff"
+  ]
+ },
+ {
+  "q": "What font size is body text?",
+  "kind": "exact",
+  "expected": [
+   "4d083596-3b0e-45e6-b300-7e154904a4eb"
+  ]
+ },
+ {
+  "q": "Should a panel button show both Open and Close?",
+  "kind": "paraphrase",
+  "expected": [
+   "5eb04725-3aa5-412d-8264-ac280eabc61e"
+  ]
+ },
+ {
+  "q": "How long can a pasted source be in Ask AI?",
+  "kind": "exact",
+  "expected": [
+   "66b3c3e6-7b6e-4cb9-aec2-7af6cf3a4643"
+  ]
+ },
+ {
+  "q": "What happens when I name a thread that was never learned?",
+  "kind": "exact",
+  "expected": [
+   "68735c30-dbfc-4948-b4df-b0489fe7c84f"
+  ]
+ },
+ {
+  "q": "Where is Knowledge used when something is made?",
+  "kind": "paraphrase",
+  "expected": [
+   "6bf6ef00-c117-4131-99f8-915a84870930"
+  ]
+ },
+ {
+  "q": "Which phrases are banned in marketing copy?",
+  "kind": "paraphrase",
+  "expected": [
+   "70ee81c5-20b0-4976-9af6-4a78e0e8c413"
+  ]
+ },
+ {
+  "q": "When does the learning watch run after a release?",
+  "kind": "paraphrase",
+  "expected": [
+   "73b76934-bf13-44dc-bb47-25f7985865d8"
+  ]
+ },
+ {
+  "q": "What tone of voice do we write in?",
+  "kind": "paraphrase",
+  "expected": [
+   "77014d59-ad8f-4bc7-a2c7-b6ffe0656e42"
+  ]
+ },
+ {
+  "q": "How does the learning loop start?",
+  "kind": "exact",
+  "expected": [
+   "782baa41-fc8a-4df1-bdab-87781f2008b9"
+  ]
+ },
+ {
+  "q": "How wide is the reading column?",
+  "kind": "exact",
+  "expected": [
+   "79216a3a-0474-438c-8c34-1c3e10a8eda2"
+  ]
+ },
+ {
+  "q": "Why does one agent do the learning instead of several steps?",
+  "kind": "paraphrase",
+  "expected": [
+   "80a2556b-7784-41cb-b122-00cb37abe38f"
+  ]
+ },
+ {
+  "q": "Where do I change a subject's settings?",
+  "kind": "paraphrase",
+  "expected": [
+   "af6785df-ca0c-4bd3-8970-32c4e32202c7"
+  ]
+ },
+ {
+  "q": "What sources can a subject learn from?",
+  "kind": "exact",
+  "expected": [
+   "cc713647-481b-4f7a-8a15-4eebd2069ed5"
+  ]
+ },
+ {
+  "q": "Can the agent add something Knowledge already says?",
+  "kind": "paraphrase",
+  "expected": [
+   "cecf33d5-149f-434d-89bd-661af50de2ee"
+  ]
+ },
+ {
+  "q": "What is the assistant called in the interface?",
+  "kind": "paraphrase",
+  "expected": [
+   "9e7d8c36-b473-4f19-990c-098be5d0f183"
+  ]
+ }
+]
