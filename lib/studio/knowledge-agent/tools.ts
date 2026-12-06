@@ -16,7 +16,7 @@ export const knowledgeAgentTools = {
   list_outline: tool("Read the approved outline, paths and coverage. Defaults to the entire subject.", {
     rootId: id.optional(), depth: z.number().int().min(0).max(10).optional(), cursor,
   }),
-  search_knowledge: tool("Search approved takeaways, topic names and aliases. Defaults to the entire subject. Try short distinct queries.", {
+  search_knowledge: tool("Search approved takeaways, topic names and aliases. Defaults to the entire subject. Try short distinct queries. If little or nothing relevant comes back, search again with your own rephrasings and synonyms (2-3 tries) before concluding Knowledge does not cover it.", {
     query: text(120), rootId: id.optional(), includeDescendants: z.boolean().optional(), asOf: date.optional(),
     relatedTo: id.optional(), limit: z.number().int().min(1).max(15).optional(), cursor,
   }),
