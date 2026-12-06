@@ -9,6 +9,10 @@ BEGIN
  ASSERT (res->>'topicCount')::int>=2 AND (res->>'approvedCount')::int=1,res::text;
  res:=studio.studio_knowledge_read(loc,subject,'search_knowledge','{"query":"frost alerts"}');
  ASSERT res#>>'{items,0,id}'=t1::text,res::text;
+ res:=studio.studio_knowledge_read(loc,subject,'search_knowledge','{"query":"What notifications warn about frost on the farm?"}');
+ ASSERT res#>>'{items,0,id}'=t1::text,res::text;
+ res:=studio.studio_knowledge_read(loc,subject,'search_knowledge','{"query":"zebra unrelated words"}');
+ ASSERT jsonb_array_length(res->'items')=0,res::text;
  res:=studio.studio_knowledge_read(loc,subject,'read_section',jsonb_build_object('id',t1),'public');
  ASSERT res->>'text' LIKE 'Frost alerts%' AND NOT res ? 'evidenceRefs' AND res->>'revision' IS NOT NULL,res::text;
  res:=studio.studio_knowledge_read(loc,subject,'read_section',jsonb_build_object('id',t1),'owner');

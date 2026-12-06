@@ -57,6 +57,7 @@ done
   --file=prisma/migrations/20261218430000_studio_knowledge_review_levels/migration.sql \
   --file=studio/tests/knowledge-review-levels-assertions.sql \
   --file=prisma/migrations/20261218450000_studio_knowledge_update_discussion/migration.sql \
+  --file=prisma/migrations/20261218490000_studio_knowledge_search_ranking/migration.sql \
   --file=prisma/migrations/20261218460000_studio_knowledge_shared_reader/migration.sql \
   --file=studio/tests/knowledge-shared-reader-assertions.sql \
   --file=prisma/migrations/20261218470000_studio_knowledge_single_chat/migration.sql \
