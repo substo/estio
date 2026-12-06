@@ -113,12 +113,15 @@ async function run(provider: LocalProvider) {
     return result;
   };
   if (only === "ask") {
-    const [{ r }] = await client.$queryRaw<{ r: { outcome: string; jobId: string } }[]>`
-      SELECT studio.studio_ask_knowledge(${location},'substo',${actor},gen_random_uuid(),${fixture.subject}::uuid,${fixture.alerts}::uuid,'What is the default frost alert threshold, and can growers change it?') AS r`;
-    assert.equal(r.outcome, "queued");
-    await runJob(r.jobId);
-    const [{ out }] = await client.$queryRaw<{ out: unknown }[]>`SELECT studio.studio_read_knowledge_answer(${location},'substo',${actor},${r.jobId}::uuid) AS out`;
-    console.log(JSON.stringify({ provider, case: "ask", out }));
+    for (const message of ["What is the default frost alert threshold, and can growers change it?",
+      "In Orchard Guide, growers can mute frost alert notifications for 24 hours from Alerts settings."]) {
+      const [{ r }] = await client.$queryRaw<{ r: { outcome: string; jobId: string } }[]>`
+        SELECT studio.studio_ask_knowledge(${location},'substo',${actor},gen_random_uuid(),${fixture.subject}::uuid,${fixture.alerts}::uuid,${message}) AS r`;
+      assert.equal(r.outcome, "queued");
+      await runJob(r.jobId);
+      const [{ out }] = await client.$queryRaw<{ out: unknown }[]>`SELECT studio.studio_read_knowledge_answer(${location},'substo',${actor},${r.jobId}::uuid) AS out`;
+      console.log(JSON.stringify({ provider, case: "ask", message, out }));
+    }
     return;
   }
   if (only === "discuss") {

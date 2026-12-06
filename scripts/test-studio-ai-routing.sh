@@ -59,6 +59,7 @@ done
   --file=prisma/migrations/20261218450000_studio_knowledge_update_discussion/migration.sql \
   --file=prisma/migrations/20261218460000_studio_knowledge_shared_reader/migration.sql \
   --file=studio/tests/knowledge-shared-reader-assertions.sql \
+  --file=prisma/migrations/20261218470000_studio_knowledge_single_chat/migration.sql \
   --file=studio/tests/knowledge-agent-fixture.sql \
   --file=studio/tests/knowledge-thread-agent-fixture.sql
 "${routing_psql[@]}" --quiet --file=prisma/migrations/20261218440000_studio_remove_knowledge_public_draft/migration.sql

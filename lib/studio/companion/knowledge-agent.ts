@@ -52,7 +52,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
         return response;
       }, connection => adapter.generate({
         model: step.model, signal: context.signal, timeoutMs: 300_000, maxResultBytes: 4000,
-        prompt: JSON.stringify({ goal: answerOnly ? "Answer the owner's question from approved Knowledge and the code, citing section ids. Finish with a short plain answer."
+        prompt: JSON.stringify({ goal: answerOnly ? "Handle the owner's chat message in the source: answer a question from approved Knowledge and the code with section ids, or propose changes from pasted text. Finish with a short plain answer."
           : discussUpdateId ? "Answer the owner's message about the pending update described in the source. Finish with a short plain answer."
           : sourceKind === "topic" ? "Learn only durable information about the focused topic from its selected new conversation material."
           : sourceKind ? "Learn durable changes from the selected new conversation material."

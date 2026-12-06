@@ -46,7 +46,7 @@ export async function readUpdateDiscussion(expectedLocationId: string, input: un
 }
 
 const ask = z.object({ requestId: z.string().uuid(), subjectId: z.string().uuid(), topicId: z.string().uuid().nullable().optional(), question: z.string().trim().min(1).max(2000) }).strict();
-export type KnowledgeAnswer = { status: "working" | "done" | "failed"; reply?: string | null; citations?: Array<{ id: string; text: string; path: string | null }> };
+export type KnowledgeAnswer = { status: "working" | "done" | "failed"; reply?: string | null; proposed?: number; firstUpdateId?: string | null; citations?: Array<{ id: string; text: string; path: string | null }> };
 
 /** A question about a subject, answered by the Knowledge agent from approved Knowledge with citations. */
 export async function askKnowledge(expectedLocationId: string, input: unknown) {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
 import { useRouter } from "next/navigation";
 import type { AgentTurnView } from "@/lib/studio/agent";
 import type { getKnowledgeDiscovery } from "@/lib/studio/knowledge-discovery";
@@ -73,14 +74,13 @@ function SubjectKnowledgeTools({ locationId, subjectId, name, appliedTurnId, tur
 
 type ChatProps = Parameters<typeof SubjectKnowledgeTools>[0];
 
-/** Questions go to the Knowledge agent and its approved reader. Pasting a source and setup still use the conversation below. */
+/** One conversation with the Knowledge agent. Subject setup (sources, preferences, brief) still runs on the earlier chat and opens from the link. */
 export function SubjectKnowledgeChat(props: ChatProps) {
-  const [mode, setMode] = useState<"ask" | "tools">("ask");
+  const [setup, setSetup] = useState(false);
   return <div className="flex min-h-0 flex-1 flex-col">
-    <div role="group" aria-label="Ask AI mode" className="knowledge-levels m-3 mb-0 self-start">
-      {([["ask", "Ask"], ["tools", "Paste & setup"]] as const).map(([value, name]) =>
-        <button key={value} type="button" aria-pressed={mode === value} onClick={() => setMode(value)}>{name}</button>)}
+    <div className="flex justify-end px-3 pt-2">
+      <Button type="button" size={null} variant={null} className="studio-action studio-action-compact" onClick={() => setSetup(value => !value)}>{setup ? "Back to Ask AI" : "Subject setup"}</Button>
     </div>
-    {mode === "ask" ? <KnowledgeAsk locationId={props.locationId} subjectId={props.subjectId} /> : <SubjectKnowledgeTools {...props} />}
+    {setup ? <SubjectKnowledgeTools {...props} /> : <KnowledgeAsk locationId={props.locationId} subjectId={props.subjectId} />}
   </div>;
 }
