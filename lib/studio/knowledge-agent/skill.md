@@ -10,4 +10,4 @@
    - **Many places:** file it under Across the app, for example "settings never sit on reading pages" in Across the app › Design & brand › Principles.
    - **One page's decision that follows a general rule:** file it on that page and link it to the rule with the link tool.
    - **Something that moved between pages:** each side gets its own fact. "Draft public page removed" goes on Knowledge, and "Public pages are created from the Website area" goes on Website.
-   - If no topic exists for the home, propose a create_topic subtopic with a one-line reason. Never park an item at a topic root.
+   - A topic that already names the page or feature is a valid home for its own facts: insert there. Propose a create_topic subtopic only when no existing topic can hold the fact, and state the fact itself in the reason, because create_topic does not carry it. Never park an item at the subject root.

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { boldText } from "../../reading-bullet";
-import { askKnowledge, readKnowledgeAnswer, type KnowledgeAnswer } from "../../updates/discussion-actions";
+import { askKnowledge, readKnowledgeAnswer, readKnowledgeLearning, type KnowledgeAnswer } from "../../updates/discussion-actions";
 import { useOptionalKnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel";
 
 type Turn = { from: "owner" | "agent"; text: string; citations?: NonNullable<KnowledgeAnswer["citations"]>; proposed?: number; firstUpdateId?: string | null };
@@ -51,9 +51,27 @@ export function KnowledgeAsk({ locationId, subjectId }: { locationId: string; su
     try {
       const started = await askKnowledge(locationId, { requestId: crypto.randomUUID(), subjectId, topicId: panel?.knowledgeFocus?.topicId ?? null, question });
       if (!started.ok) { setError(started.error); return; }
+      if ("learningRequestId" in started.data) {
+        for (let attempt = 0; attempt < 120 && alive.current; attempt++) {
+          await new Promise(resolve => setTimeout(resolve, 5000));
+          const read = await readKnowledgeLearning(locationId, { requestId: started.data.learningRequestId });
+          if (!read.ok) { setError(read.error); return; }
+          const status = read.data;
+          if (!status || status.state === "preparing") continue;
+          const text = status.state === "ready" ? `Read ${started.data.what}. ${status.proposed === 1 ? "1 update" : `${status.proposed} updates`} proposed.`
+            : status.state === "none" ? `Read ${started.data.what}. Nothing new to record.`
+            : status.state === "missing" ? "I could not find that thread." : status.state === "ambiguous" ? "More than one thread matches. Name it more exactly."
+            : "Learning stopped. Try again.";
+          setTurns(previous => [...previous, { from: "agent", text, proposed: status.proposed, firstUpdateId: status.href.split("update=")[1] }]);
+          if (status.proposed) router.refresh();
+          return;
+        }
+        if (alive.current) setError("Reading is taking longer than expected. Check Updates later.");
+        return;
+      }
       for (let attempt = 0; attempt < 170 && alive.current; attempt++) {
         await new Promise(resolve => setTimeout(resolve, 2500));
-        const read = await readKnowledgeAnswer(locationId, { jobId: started.data.jobId });
+        const read = await readKnowledgeAnswer(locationId, { jobId: (started.data as { jobId: string }).jobId });
         if (!read.ok) { setError(read.error); return; }
         if (read.data.status === "working") continue;
         if (read.data.status === "failed") { setError("The agent could not answer. Try again."); return; }
@@ -67,7 +85,7 @@ export function KnowledgeAsk({ locationId, subjectId }: { locationId: string; su
 
   return <div className="flex min-h-0 flex-1 flex-col gap-2 p-3" data-testid="knowledge-ask">
     <ul className="space-y-2 overflow-y-auto" aria-live="polite">
-      {turns.length === 0 && <li className="text-[length:var(--studio-text-compact)] text-[color:var(--studio-muted)]">Ask a question, paste text to record, or describe a change. Answers come from approved Knowledge with numbered citations, and pasted text becomes updates to review.</li>}
+      {turns.length === 0 && <li className="text-[length:var(--studio-text-compact)] text-[color:var(--studio-muted)]">Ask a question, paste text to record, describe a change, or say “learn this topic” or “learn thread” and its name. Answers come from approved Knowledge with numbered citations, and pasted text becomes updates to review.</li>}
       {turns.map((turn, index) => <li key={index} className={turn.from === "owner" ? "text-right" : ""}>
         <span className={`inline-block max-w-full whitespace-pre-wrap break-words rounded-md px-2.5 py-1.5 text-left text-[length:var(--studio-text-control)] ${turn.from === "owner" ? "bg-[var(--studio-soft)]" : "border border-[var(--studio-line)]"}`}>
           {turn.from === "agent" ? <Answer turn={turn} subjectId={subjectId} /> : turn.text}</span>

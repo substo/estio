@@ -6,6 +6,8 @@ import { StudioCommandError } from "@/lib/studio/command-error";
 import { requireOwnStudioCommandLocation } from "@/lib/studio/paid-workspace";
 import { screenActionResult } from "@/lib/studio/knowledge-screen-mutations";
 import { studioDb } from "@/lib/studio/studio-db";
+import { canManageStudioAi } from "@/lib/studio/ai-settings-policy";
+import { learningError, readConversationLearning, requestConversationLearning } from "@/lib/studio/knowledge-conversation-learning";
 
 const start = z.object({ requestId: z.string().uuid(), updateId: z.string().uuid(), message: z.string().trim().min(1).max(2000) }).strict();
 const read = z.object({ updateId: z.string().uuid(), jobId: z.string().uuid() }).strict();
@@ -50,9 +52,21 @@ export type KnowledgeAnswer = { status: "working" | "done" | "failed"; reply?: s
 
 /** A question about a subject, answered by the Knowledge agent from approved Knowledge with citations. */
 export async function askKnowledge(expectedLocationId: string, input: unknown) {
-  return screenActionResult(async () => {
+  return screenActionResult(async (): Promise<{ jobId: string } | { learningRequestId: string; what: string }> => {
     const command = ask.parse(input);
     const { locationId, access } = await scoped(expectedLocationId);
+    // A message that asks to learn a thread or the focused topic starts the existing conversation-learning job.
+    const thread = /^\s*learn\s+(?:from\s+)?(t3-thread:\/\/\S+)\s*$/i.exec(command.question) ?? /^\s*learn\b[\s\S]{0,30}?\bthread\b[\s:]*([\s\S]+?)\s*$/i.exec(command.question);
+    const topic = /^\s*learn\b[\s\S]{0,20}?\b(this|the (?:selected|focused)) topic\b/i.test(command.question);
+    if (thread || topic) {
+      if (!canManageStudioAi(access)) throw new StudioCommandError("A Location owner or admin is required.", 403);
+      const ref = thread?.[1].replace(/^["“'`]+|["”'`.]+$/g, "").trim();
+      if (!ref && !command.topicId) throw new StudioCommandError("Focus a topic first, or name the thread to learn.", 400);
+      try {
+        await requestConversationLearning(access, command.subjectId, command.requestId, ref ? { ref, topicId: command.topicId ?? null } : { topic: command.topicId! });
+      } catch (error) { throw new StudioCommandError(learningError(error), 409); }
+      return { learningRequestId: command.requestId, what: ref ? `thread “${ref}”` : "this topic" };
+    }
     const result = await studioDb.call<{ outcome: "queued" | "unavailable"; jobId?: string }>("studio_ask_knowledge", {
       p_location: locationId, p_app: access.app, p_user: access.userId, p_request: command.requestId, p_subject: command.subjectId,
       p_topic: command.topicId ?? null, p_question: command.question,
@@ -67,5 +81,13 @@ export async function readKnowledgeAnswer(expectedLocationId: string, input: unk
     const command = z.object({ jobId: z.string().uuid() }).strict().parse(input);
     const { locationId, access } = await scoped(expectedLocationId);
     return studioDb.call<KnowledgeAnswer>("studio_read_knowledge_answer", { p_location: locationId, p_app: access.app, p_user: access.userId, p_job: command.jobId });
+  });
+}
+
+export async function readKnowledgeLearning(expectedLocationId: string, input: unknown) {
+  return screenActionResult(async () => {
+    const command = z.object({ requestId: z.string().uuid() }).strict().parse(input);
+    const { access } = await scoped(expectedLocationId);
+    return (await readConversationLearning(access, [command.requestId])).get(command.requestId) ?? null;
   });
 }
