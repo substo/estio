@@ -9,7 +9,7 @@ import { readingBulletText, type ReadingLevelBullet } from "@/lib/studio/knowled
 import type { LearnCoreView } from "@/lib/studio/knowledge-learn-project";
 import type { KnowledgeScreenEvidence } from "@/lib/studio/knowledge-screens-data";
 import { EvidenceQuote, linkClass } from "../../screen-ui";
-import { ReadingBulletText } from "../../reading-bullet";
+import { ReadingBulletText, TopicPath } from "../../reading-bullet";
 import { useOptionalKnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel";
 import { ASK_AI } from "@/lib/branding/ask-ai";
 import type { InlineUpdate } from "@/lib/studio/knowledge-inline-updates-policy";
@@ -74,7 +74,9 @@ function ReadingBullets({ bullets, numbers }: { bullets: ReadingLevelBullet[]; n
 }
 
 const levels = [[1, "Headlines"], [2, "Bullets"], [3, "Full text"]] as const;
-export function SubjectOutline({ locationId, canDecide, updates = [], totalUpdates = 0, activeUpdateId, subjectId, initialCascades, subjectName, core, headline, overviewBullets, overviewSummary, topics, all, overviewId, targetId, fullBrief, briefControls, overviewEditor, refreshingLevels, pageLabel = "Pages", aspectLabel = "Across the app", questions, questionCount, filter, footer, emptyFilter }: {
+export function SubjectOutline({ topicPaths, locationId, canDecide, updates = [], totalUpdates = 0, activeUpdateId, subjectId, initialCascades, subjectName, core, headline, overviewBullets, overviewSummary, topics, all, overviewId, targetId, fullBrief, briefControls, overviewEditor, refreshingLevels, pageLabel = "Pages", aspectLabel = "Across the app", questions, questionCount, filter, footer, emptyFilter }: {
+  /** Topic names from the subject root to each topic, read from the topic tree. */
+  topicPaths?: Record<string, string[]>;
   locationId: string;
   canDecide: boolean;
   /** Every pending update of the subject in tree order, for Previous and Next. */
@@ -314,11 +316,12 @@ export function SubjectOutline({ locationId, canDecide, updates = [], totalUpdat
             {section.editor}
           </div>
           {current > 1 && <div className="knowledge-section-body space-y-2">
+            {current === 2 && <TopicPath path={topicPaths?.[topic.id]} />}
             {current === 2 && !!bullets?.length && !pendingUpdates.some(item => item.levels?.state === "ready") && <ReadingBullets bullets={bullets} numbers={citationNumbers} />}
             {(current === 3 || current === 2 && section.href && !bullets?.length) && section.text !== title && !(current === 3 && pendingUpdates.length) &&
               <p className="whitespace-pre-wrap break-words">{section.text}</p>}
             {pendingUpdates.map(item => <InlineUpdateCard key={item.id} update={item} locationId={locationId} canDecide={canDecide} subjectName={subjectName}
-              mode={current === 3 ? "full" : "bullets"} onMode={mode => setOverrides(previous => ({ ...previous, [section.id]: mode === "full" ? 3 : 2 }))} onDecided={decided}
+              path={topicPaths?.[item.topicId]} mode={current === 3 ? "full" : "bullets"} onMode={mode => setOverrides(previous => ({ ...previous, [section.id]: mode === "full" ? 3 : 2 }))} onDecided={decided}
               onCascadeChanged={checkCascade} active={item.id === activeId} position={updates.length > 1 ? `Update ${updates.findIndex(entry => entry.id === item.id) + 1} of ${updates.length}` : ""} />)}
             {current === 3 && <>
               {section.evidence?.length ? <ul className="knowledge-evidence space-y-1.5">{section.evidence.map((evidence, evidenceIndex) =>

@@ -37,6 +37,9 @@ export const knowledgeAgentTools = {
     structure: z.object({ name: text(100).optional() }).strict().optional(),
     levels: levels.optional(),
   }),
+  read_code: tool("Find where something is rendered in the product's code. Give a query to search file names and code, or a path with from and to line numbers to read a short span. The code is the authority for where things are now.", {
+    query: text(120).optional(), path: text(300).optional(), from: z.number().int().min(1).max(1_000_000).optional(), to: z.number().int().min(1).max(1_000_000).optional(),
+  }),
   link: tool("Propose a cited relationship between two existing takeaways. Include both current versions. Keep is required before the link appears in Knowledge.", {
     requestKey: text(100), targetTopicId: id, targetIds: z.tuple([id, id]), baseVersions: z.record(id, revision),
     relation: z.enum(["related_to", "implements", "contrasts_with"]),
@@ -72,4 +75,6 @@ export const knowledgeAgentCompletion = z.object({
   model: text(100),
   usage: z.object({ input: z.number().int().nonnegative(), cached: z.number().int().nonnegative(), output: z.number().int().nonnegative() }),
   wallMs: z.number().int().min(0).max(900_000),
+  /** The agent's plain-words answer when the owner is discussing a pending update. */
+  reply: z.string().trim().min(1).max(1500).optional(),
 }).strict();

@@ -19,3 +19,9 @@ export function ReadingBulletText({ text }: { text: string }) {
     {subs.length > 0 && <ul className="mt-0.5 list-[circle] space-y-0.5 pl-[18px]" data-testid="bullet-subs">{subs.map((sub, index) => <li key={index}>{boldText(sub)}</li>)}</ul>}
   </>;
 }
+
+/** Where a piece of Knowledge lives, read from the topic tree. */
+export function TopicPath({ path }: { path?: string[] }) {
+  if (!path?.length) return null;
+  return <p className="text-[length:var(--studio-text-label)] text-[color:var(--studio-muted)]" data-testid="topic-path" aria-label={`Located in ${path.join(", ")}`}>{path.join(" › ")}</p>;
+}

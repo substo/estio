@@ -179,7 +179,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   const content = <div className="knowledge-subject-grid">
     <div className="knowledge-subject-body">
       <TopicTree locationId={locationId} tree={{ ...subject.tree, ...learnProject?.structure }} selected={topicParam} editable={editable} />
-      <SubjectOutline locationId={locationId} canDecide={canDecide} updates={pendingUpdates} totalUpdates={subject.pendingUpdates}
+      <SubjectOutline topicPaths={Object.fromEntries(options.map(option => [option.node.id, option.path]))} locationId={locationId} canDecide={canDecide} updates={pendingUpdates} totalUpdates={subject.pendingUpdates}
         activeUpdateId={activeUpdate?.id} subjectId={subjectId} initialCascades={cascades} subjectName={subject.name} core={learnProject?.core} headline={overview?.outline?.headline ?? overview?.headline} overviewSummary={overview?.summary} overviewBullets={overviewBullets}
         topics={outlines} all={allTopics} targetId={selectedTopic !== activeTopic ? selectedTopic : undefined} overviewId={activeTopic === subjectId ? subjectId : undefined}
         fullBrief={fullBrief} briefControls={briefControls} overviewEditor={overviewEditor} refreshingLevels={refreshingLevels} pageLabel={learnProject?.structure?.pageLabel ?? subject.tree.pageLabel}

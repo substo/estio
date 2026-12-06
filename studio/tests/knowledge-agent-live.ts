@@ -104,6 +104,33 @@ async function run(provider: LocalProvider) {
     assert.equal(saved.pilot, true, "the Ask AI tool handoff selected the pilot");
     return saved;
   };
+  const runJob = async (jobId: string) => {
+    await client.$executeRaw`UPDATE studio.studio_devices SET seen_at=clock_timestamp() WHERE id=${fixture.device}::uuid`;
+    const [job] = await queue.claim(workerId, 1, 120);
+    assert.equal(job?.id, jobId);
+    const result = await handler(job, { workerId, signal: new AbortController().signal });
+    assert.equal(await queue.complete(job.id, workerId, result, job.lease_token), true);
+    return result;
+  };
+  if (only === "discuss") {
+    const saved = await paste(fixture.alerts, "In Orchard Guide, growers can mute frost alert notifications for 24 hours from Alerts settings.");
+    await runJob(saved.jobId);
+    const [pending] = await db.rows<{ id: string }>(Prisma.sql`SELECT id FROM studio.studio_knowledge_updates WHERE location_id=${location} AND status='proposed' ORDER BY created_at LIMIT 1`);
+    for (const message of ["Why was this proposed, and where in the app does the mute live?", "Narrow this: the mute must apply to frost alerts only, not pruning alerts."]) {
+      const [{ r }] = await client.$queryRaw<{ r: { outcome: string; jobId: string } }[]>`
+        SELECT studio.studio_discuss_knowledge_update(${location},'substo',${actor},gen_random_uuid(),${pending.id}::uuid,${message}) AS r`;
+      assert.equal(r.outcome, "queued");
+      await client.$executeRaw`UPDATE studio.studio_devices SET seen_at=clock_timestamp() WHERE id=${fixture.device}::uuid`;
+      const started = Date.now();
+      try { await runJob(r.jobId); } catch (error) { console.log(JSON.stringify({ provider, case: "discuss", error: String(error), calls })); continue; }
+      const [{ out }] = await client.$queryRaw<{ out: unknown }[]>`SELECT studio.studio_read_knowledge_discussion(${location},'substo',${actor},${pending.id}::uuid,${r.jobId}::uuid) AS out`;
+      console.log(JSON.stringify({ provider, case: "discuss", message, wallMs: Date.now() - started, out, calls: calls.map(c => c.tool) }));
+      calls.length = 0;
+      const [{ status }] = await client.$queryRaw<{ status: string }[]>`SELECT status FROM studio.studio_knowledge_updates WHERE id=${pending.id}::uuid`;
+      if (status === "superseded") break;
+    }
+    return;
+  }
   for (const test of cases.filter(c => !only || c.name === only)) {
     calls.length = 0;
     const saved = await paste(test.focus, test.paste);

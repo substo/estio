@@ -13,9 +13,11 @@ import { diffWords, hasChanges, type DiffPart } from "@/lib/studio/knowledge-tex
 import { preserveReadingBulletCitations, readingBulletLines, readingBulletsFromLines, readingLevels } from "@/lib/studio/knowledge-reading-levels-policy";
 import { presentKnowledgeStatement } from "@/lib/studio/knowledge-screens-presenter";
 import { AuthorityBadge, EvidenceQuote } from "../../screen-ui";
-import { boldText } from "../../reading-bullet";
+import { boldText, TopicPath } from "../../reading-bullet";
 import { useKnowledgeRequestIds } from "../../use-knowledge-request";
 import { submitUpdateCommand } from "../../updates/actions";
+import { useOptionalKnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel";
+import { UpdateDiscussion } from "./update-discussion";
 import { ConflictChoice } from "../../updates/update-edit";
 import { retryCascadeStep, submitReadingLevelCommand } from "../actions";
 
@@ -65,7 +67,9 @@ export function AddPreview({ context, added, view }: { context: string[]; added:
  * One pending update, shown where it lands: the changed passage in its own text, as it was and as it would read.
  * Keep saves it and starts the cascade. Edit changes the new wording first. Skip dismisses it.
  */
-export function InlineUpdateCard({ update, locationId, canDecide, active, position, subjectName = "the subject", onCascadeChanged, mode = "full", onMode, onDecided }: {
+export function InlineUpdateCard({ update, locationId, canDecide, active, position, subjectName = "the subject", onCascadeChanged, mode = "full", onMode, onDecided, path }: {
+  /** Where this update lands, from the topic tree. */
+  path?: string[];
   update: InlineUpdate; locationId: string; canDecide: boolean; active: boolean; position: string; subjectName?: string; onCascadeChanged?: () => void;
   /** Which reading the owner is reviewing: the bullets and headline, or the full text. Keep, Edit and Skip work in both. */
   mode?: "bullets" | "full"; onMode?: (mode: "bullets" | "full") => void;
@@ -73,6 +77,7 @@ export function InlineUpdateCard({ update, locationId, canDecide, active, positi
   onDecided?: (id: string, kind: "kept" | "skipped") => void;
 }) {
   const router = useRouter();
+  const panel = useOptionalKnowledgeChatPanel();
   const ids = useKnowledgeRequestIds();
   const [view, setView] = useState<View>("changes");
   const [editing, setEditing] = useState(false);
@@ -133,6 +138,7 @@ export function InlineUpdateCard({ update, locationId, canDecide, active, positi
     aria-label={`${title}${position ? `, ${position}` : ""}`}>
     <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
       <div className="min-w-0 space-y-1">
+        <TopicPath path={path} />
         <h3 className="break-words text-[length:var(--studio-text-control)] font-semibold">{title}</h3>
         {update.summary && <p className="break-words text-[length:var(--studio-text-control)]" data-testid="update-summary">{update.summary}</p>}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -196,6 +202,9 @@ export function InlineUpdateCard({ update, locationId, canDecide, active, positi
           onClick={() => void decide("apply", conflict ? { winner } : undefined)}>{pending ? "Saving…" : "Keep"}</Button>
         {update.canEdit && <Button size={null} variant={null} className={buttonClass} disabled={pending} onClick={() => { setDraft(after); setEditing(true); }}>Edit</Button>}
         <Button size={null} variant={null} className={buttonClass} disabled={pending} onClick={() => void decide("dismiss")}>Skip</Button>
+        {panel && <Button size={null} variant={null} className={buttonClass} disabled={pending}
+          onClick={event => panel.discuss(<UpdateDiscussion locationId={locationId} updateId={update.id} title={title} onClose={() => panel.discuss(null)}
+            diff={(was, now) => <DiffText parts={diffWords(was, now)} view="changes" />} />, event.currentTarget)}>Discuss</Button>}
       </div> : !canDecide ? <p className="text-[length:var(--studio-text-compact)] text-[color:var(--studio-muted)]">An owner or admin can review this update.</p> : null}
   </section>;
 }

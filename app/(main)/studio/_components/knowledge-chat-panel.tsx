@@ -17,6 +17,8 @@ const PanelContext = createContext<{
   knowledgeFocus: KnowledgePanelFocus | null;
   setKnowledgeFocus: (value: KnowledgePanelFocus | null) => void;
   reveal: (action: () => void) => void;
+  /** Host a conversation about one pending update in the panel instead of the general chat. Pass null to return to the chat. */
+  discuss: (node: ReactNode | null, from?: HTMLElement) => void;
 } | null>(null);
 
 export const useOptionalKnowledgeChatPanel = () => useContext(PanelContext);
@@ -46,6 +48,7 @@ export function KnowledgeChatPanel({ contextKey, description, initialFocus, init
   const afterClose = useRef<(() => void) | null>(null);
   const desktopSlot = useRef<HTMLDivElement>(null);
   const mobileSlot = useRef<HTMLDivElement>(null);
+  const [discussion, setDiscussion] = useState<ReactNode | null>(null);
   const focusOnOpen = useRef(false);
   const mobileTitle = useRef<HTMLHeadingElement>(null);
 
@@ -112,6 +115,10 @@ export function KnowledgeChatPanel({ contextKey, description, initialFocus, init
       }
       focusOnOpen.current = true;
       remember(true);
+    },
+    discuss(node: ReactNode | null, from?: HTMLElement) {
+      setDiscussion(node);
+      if (node && !open) { origin.current = from ?? opener.current; focusOnOpen.current = true; remember(true); }
     },
     reveal(action: () => void) {
       if (desktop || !open) action();
@@ -192,7 +199,7 @@ export function KnowledgeChatPanel({ contextKey, description, initialFocus, init
       </SheetContent>
     </Sheet>
     {/* Library actions can request the composer before the mobile sheet has been opened. */}
-    {host && (openedOnce || openOnDesktop) ? createPortal(<div className="flex min-h-0 flex-1 flex-col overflow-y-auto" onKeyDown={onEscape}>{chat}</div>, host) : null}
+    {host && (openedOnce || openOnDesktop) ? createPortal(<div className="flex min-h-0 flex-1 flex-col overflow-y-auto" onKeyDown={onEscape}>{discussion ?? chat}</div>, host) : null}
   </PanelContext.Provider>;
 }
 
