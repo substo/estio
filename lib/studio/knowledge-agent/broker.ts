@@ -53,7 +53,7 @@ export async function withKnowledgeAgentMcp<T>(dispatch: Dispatch, run: (connect
 }
 
 const rpc = z.object({ jsonrpc: z.literal("2.0"), id: z.union([z.string(), z.number()]).optional(), method: z.string(), params: z.record(z.unknown()).optional() });
-async function mcpReply(line: string, names: KnowledgeAgentTool[], dispatch: Dispatch) {
+export async function mcpReply(line: string, names: KnowledgeAgentTool[], dispatch: Dispatch) {
   const request = rpc.safeParse(JSON.parse(line));
   if (!request.success) return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid request" } };
   const { id, method, params } = request.data;

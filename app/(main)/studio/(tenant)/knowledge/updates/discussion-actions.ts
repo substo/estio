@@ -44,3 +44,28 @@ export async function readUpdateDiscussion(expectedLocationId: string, input: un
     });
   });
 }
+
+const ask = z.object({ requestId: z.string().uuid(), subjectId: z.string().uuid(), topicId: z.string().uuid().nullable().optional(), question: z.string().trim().min(1).max(2000) }).strict();
+export type KnowledgeAnswer = { status: "working" | "done" | "failed"; reply?: string | null; citations?: Array<{ id: string; text: string; path: string | null }> };
+
+/** A question about a subject, answered by the Knowledge agent from approved Knowledge with citations. */
+export async function askKnowledge(expectedLocationId: string, input: unknown) {
+  return screenActionResult(async () => {
+    const command = ask.parse(input);
+    const { locationId, access } = await scoped(expectedLocationId);
+    const result = await studioDb.call<{ outcome: "queued" | "unavailable"; jobId?: string }>("studio_ask_knowledge", {
+      p_location: locationId, p_app: access.app, p_user: access.userId, p_request: command.requestId, p_subject: command.subjectId,
+      p_topic: command.topicId ?? null, p_question: command.question,
+    });
+    if (result.outcome !== "queued" || !result.jobId) throw new StudioCommandError("Your Mac is not ready to answer. Open Studio on the Mac and try again.", 409);
+    return { jobId: result.jobId };
+  });
+}
+
+export async function readKnowledgeAnswer(expectedLocationId: string, input: unknown) {
+  return screenActionResult(async (): Promise<KnowledgeAnswer> => {
+    const command = z.object({ jobId: z.string().uuid() }).strict().parse(input);
+    const { locationId, access } = await scoped(expectedLocationId);
+    return studioDb.call<KnowledgeAnswer>("studio_read_knowledge_answer", { p_location: locationId, p_app: access.app, p_user: access.userId, p_job: command.jobId });
+  });
+}

@@ -18,9 +18,10 @@ import type { TopicLayers } from "@/lib/studio/knowledge-synthesis";
 import { BriefEditor } from "./subject-controls";
 import { LearnProjectChat } from "./learn-project";
 import type { LearnProjectView } from "@/lib/studio/knowledge-learn-project";
+import { KnowledgeAsk } from "./knowledge-ask";
 import { PreferenceProposalCard, type PreferenceScope } from "../../review-preferences";
 
-export function SubjectKnowledgeChat({ locationId, subjectId, name, appliedTurnId, turns, scope, discovery, brief, canDecide, checkoutState, route, sourceLabels, preferenceScopes, learnProject }: {
+function SubjectKnowledgeTools({ locationId, subjectId, name, appliedTurnId, turns, scope, discovery, brief, canDecide, checkoutState, route, sourceLabels, preferenceScopes, learnProject }: {
   preferenceScopes?: PreferenceScope[];
   learnProject?: LearnProjectView | null;
   locationId: string; subjectId: string; name: string; appliedTurnId: string | null; turns: AgentTurnView[]; scope: string;
@@ -68,4 +69,18 @@ export function SubjectKnowledgeChat({ locationId, subjectId, name, appliedTurnI
         </>,
       }} />
   </AgentDraftProvider>;
+}
+
+type ChatProps = Parameters<typeof SubjectKnowledgeTools>[0];
+
+/** Questions go to the Knowledge agent and its approved reader. Pasting a source and setup still use the conversation below. */
+export function SubjectKnowledgeChat(props: ChatProps) {
+  const [mode, setMode] = useState<"ask" | "tools">("ask");
+  return <div className="flex min-h-0 flex-1 flex-col">
+    <div role="group" aria-label="Ask AI mode" className="knowledge-levels m-3 mb-0 self-start">
+      {([["ask", "Ask"], ["tools", "Paste & setup"]] as const).map(([value, name]) =>
+        <button key={value} type="button" aria-pressed={mode === value} onClick={() => setMode(value)}>{name}</button>)}
+    </div>
+    {mode === "ask" ? <KnowledgeAsk locationId={props.locationId} subjectId={props.subjectId} /> : <SubjectKnowledgeTools {...props} />}
+  </div>;
 }

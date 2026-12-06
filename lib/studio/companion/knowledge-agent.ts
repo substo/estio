@@ -10,7 +10,7 @@ import { localRoute, runLocalRoute, type LocalRouteDeps } from "./route";
 
 const payload = z.object({
   subjectId: z.string().uuid(), topicId: z.string().uuid(),
-  sourceKind: z.enum(["thread", "topic", "watch"]).optional(), discussUpdateId: z.string().uuid().optional(),
+  sourceKind: z.enum(["thread", "topic", "watch"]).optional(), discussUpdateId: z.string().uuid().optional(), answerOnly: z.boolean().optional(),
   sourceRevisionId: z.string().uuid(), capability: z.string().uuid(), promptVersion: z.literal(knowledgeAgentVersion),
 });
 
@@ -27,7 +27,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     const route = localRoute(job, { deviceId: deps.deviceId });
     if (!input.success || !route) throw new StudioJobError("invalid_job_payload", "Invalid Knowledge comparison job.", false);
     if (!deps.enabled()) throw new StudioJobError("processing_paused", "Knowledge comparison is paused on the paired Mac.", false);
-    const { subjectId, topicId, sourceRevisionId, capability, sourceKind, discussUpdateId } = input.data;
+    const { subjectId, topicId, sourceRevisionId, capability, sourceKind, discussUpdateId, answerOnly } = input.data;
     let reply = "";
     const tools = knowledgeAgentToolsFor(Boolean(sourceKind));
     const skill = knowledgeAgentPrompt(await readFile(new URL("../knowledge-agent/skill.md", import.meta.url), "utf8"), tools);
@@ -52,7 +52,8 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
         return response;
       }, connection => adapter.generate({
         model: step.model, signal: context.signal, timeoutMs: 300_000, maxResultBytes: 4000,
-        prompt: JSON.stringify({ goal: discussUpdateId ? "Answer the owner's message about the pending update described in the source. Finish with a short plain answer."
+        prompt: JSON.stringify({ goal: answerOnly ? "Answer the owner's question from approved Knowledge and the code, citing section ids. Finish with a short plain answer."
+          : discussUpdateId ? "Answer the owner's message about the pending update described in the source. Finish with a short plain answer."
           : sourceKind === "topic" ? "Learn only durable information about the focused topic from its selected new conversation material."
           : sourceKind ? "Learn durable changes from the selected new conversation material."
             : "Compare this pasted source with approved Knowledge and propose the smallest durable changes.",
@@ -69,6 +70,6 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     if (!completed) throw new StudioJobError("knowledge_comparison_incomplete", "The pilot did not complete source coverage.", false);
     return { knowledgeAgent: true, capability, provider: result.provider, model: result.model ?? "native-default",
       usage: result.value, wallMs: Date.now() - started,
-      ...discussUpdateId && reply.trim() ? { reply: reply.trim().slice(0, 1500) } : {} };
+      ...(discussUpdateId || answerOnly) && reply.trim() ? { reply: reply.trim().slice(0, 3000) } : {} };
   };
 }

@@ -76,5 +76,5 @@ export const knowledgeAgentCompletion = z.object({
   usage: z.object({ input: z.number().int().nonnegative(), cached: z.number().int().nonnegative(), output: z.number().int().nonnegative() }),
   wallMs: z.number().int().min(0).max(900_000),
   /** The agent's plain-words answer when the owner is discussing a pending update. */
-  reply: z.string().trim().min(1).max(1500).optional(),
+  reply: z.string().trim().min(1).max(3000).optional(),
 }).strict();
