@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, BookOpenText, ChevronDown } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { knowledgeCitationHref, youtubeCitationHref } from "@/lib/studio/citation-navigation";
+import { excerptHref } from "@/lib/studio/knowledge-subject-sources-policy";
 import { safeStudioSourceUrl } from "@/lib/studio/library-policy";
 import { canonicalYoutubeVideo, formatTimestamp } from "@/lib/studio/video-transcription-policy";
 import type { KnowledgeAuthority } from "@/lib/studio/knowledge-base-policy";
@@ -69,7 +70,8 @@ export function EvidenceQuote({ evidence, sourceDetails, statement }: {
   const url = safeStudioSourceUrl(citation.source_url) ?? safeStudioSourceUrl(evidence.sourceUrl);
   const video = canonicalYoutubeVideo(url);
   const timedUrl = start !== null && video ? youtubeCitationHref(video.url, start) : null;
-  const savedHref = savedSource ? id ? knowledgeCitationHref(sourceId, id) : `/studio/library/${sourceId}` : null;
+  // A Library item opens its record; Knowledge evidence opens the excerpt the citation points at.
+  const savedHref = savedSource ? id ? knowledgeCitationHref(sourceId, id) : `/studio/library/${sourceId}` : excerptHref(sourceId);
   const normalizedStatement = statement ? normalizeQuote(statement) : "";
   if (quote && normalizedStatement && normalizeQuote(quote).includes(normalizedStatement)) {
     const label = `${title} · ${authority ? authority[0].toUpperCase() + authority.slice(1) : "Unclassified"}`;

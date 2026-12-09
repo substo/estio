@@ -21,6 +21,7 @@ import { validatedYoutubeCreator } from "@/lib/studio/library-import-metadata";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import { listPendingStudioUploads } from "@/lib/studio/uploads";
 import { getImportedKnowledgeState, getKnowledgeExtractionInputs, getKnowledgeOutline, getLatestKnowledgeOutline } from "@/lib/studio/knowledge-extraction";
+import { countKnowledgeCitations } from "@/lib/studio/knowledge-subject-sources";
 import { listSubjects } from "@/lib/studio/knowledge-base";
 import { listKnowledgeIntakeSources } from "@/lib/studio/knowledge-intake-data";
 import { presentKnowledgeStatement } from "@/lib/studio/knowledge-screens-presenter";
@@ -65,6 +66,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   const result = await getStudioLibraryRecord(locationId, recordId);
   if (!result) notFound();
   const { access, record, links, files, uploads, findings, hasMoreFindings } = result;
+  const citedInKnowledge = await countKnowledgeCitations(locationId, recordId);
   const view = libraryPresentation(record);
   const creator = validatedYoutubeCreator(record.payload.channelUrl);
   const value = (key: string) => typeof record.payload[key] === 'string' ? record.payload[key] as string : '';
@@ -140,6 +142,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   const breadcrumb = <nav aria-label="Breadcrumb" className="flex gap-2 text-sm text-muted-foreground"><Link href="/studio/library" className="hover:underline">Research library</Link><span aria-hidden="true">/</span><span className="truncate">{isSource ? "Source" : "Channel"}</span></nav>;
   const footer = <>
     {record.payload.discovery ? <details className={card}><summary className="cursor-pointer font-medium">Recorded discovery provenance</summary><p className="mt-2 text-sm text-muted-foreground">Historical source information, preserved for review.</p><pre className="mt-2 overflow-auto whitespace-pre-wrap rounded-lg border p-4 text-xs">{JSON.stringify(record.payload.discovery, null, 2)}</pre></details> : null}
+    {citedInKnowledge > 0 ? <p className="text-sm text-muted-foreground">Cited in Knowledge · {citedInKnowledge === 1 ? "1 takeaway" : `${citedInKnowledge} takeaways`}</p> : null}
     <section aria-label="Linked records and files" className={card}>
       <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-medium">Linked records</h2><Link href={`/studio/records/${recordId}/links`} className="text-sm font-medium text-primary hover:underline">Manage linked records</Link></div>
       {otherLinks.length ? <ul className="space-y-1 text-sm">{otherLinks.map(linked => <li key={linked.id}><Link className="text-primary hover:underline" href={`/studio/library/${linked.id}`}>{linked.title}</Link></li>)}</ul> : <p className="text-sm text-muted-foreground">No other linked records.</p>}

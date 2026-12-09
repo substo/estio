@@ -104,3 +104,38 @@ test("route states announce loading and give the error state a retry action", ()
   assert.match(error, /role="alert"/);
   assert.match(error, /<button[^>]*>Try again<\/button>/);
 });
+
+test("Sources list shows pasted notes and Library items by name without schedule controls", async () => {
+  const { SubjectSourcesList } = await import("./subjects/[subjectId]/settings/subject-sources-list");
+  const base = { enabled: true, watchId: null, libraryRecordId: null, lastReadAt: null };
+  const html = renderToStaticMarkup(<SubjectSourcesList sources={[
+    { ...base, id, kind: "pasted_notes", name: "Pasted notes", excerptCount: 3, lastExcerptAt: "2026-12-01T10:00:00Z" },
+    { ...base, id: sourceId, kind: "library_item", name: "Creator walkthrough", libraryRecordId: sourceId, excerptCount: 1, lastExcerptAt: null },
+    { ...base, id: "w", kind: "website", name: "Docs site", watchId: id, excerptCount: 9, lastExcerptAt: null },
+  ]} />);
+  assert.match(html, /Pasted notes/);
+  assert.match(html, /3 excerpts · Last paste/);
+  assert.match(html, new RegExp(`href="/studio/library/${sourceId}"[^>]*>Creator walkthrough`));
+  assert.match(html, /1 excerpt</);
+  assert.doesNotMatch(html, /Docs site|Check|Every/);
+  assert.equal(renderToStaticMarkup(<SubjectSourcesList sources={[]} />), "");
+});
+
+test("A citation to Knowledge evidence opens the excerpt; a Library item opens its record", async () => {
+  const { EvidenceQuote } = await import("./screen-ui");
+  const knowledge = renderToStaticMarkup(<ul><EvidenceQuote evidence={{ ...evidence, savedSource: false, id: null, title: "Pasted notes" }} /></ul>);
+  assert.match(knowledge, new RegExp(`href="/studio/knowledge/excerpts/${sourceId}"`));
+  assert.doesNotMatch(knowledge, /\/studio\/library\//);
+  const library = renderToStaticMarkup(<ul><EvidenceQuote evidence={{ ...evidence, id: null }} /></ul>);
+  assert.match(library, new RegExp(`href="/studio/library/${sourceId}"`));
+});
+
+test("Excerpt view shows the content, position and source name", async () => {
+  const { ExcerptDetail } = await import("./excerpts/[excerptId]/excerpt-detail");
+  const html = renderToStaticMarkup(<ExcerptDetail excerpt={{ id, content: "We chose Postgres.", position: { path: "docs/db.md", line_start: 4, line_end: 9 },
+    createdAt: "2026-12-01T10:00:00Z", sourceName: "Estio repo docs", sourceKind: "local_project", subjectId: id, libraryRecordId: null, url: null }} />);
+  assert.match(html, /Estio repo docs/);
+  assert.match(html, /docs\/db\.md · Lines 4-9/);
+  assert.match(html, /<blockquote[^>]*>We chose Postgres\./);
+  assert.doesNotMatch(html, /Open in Library/);
+});

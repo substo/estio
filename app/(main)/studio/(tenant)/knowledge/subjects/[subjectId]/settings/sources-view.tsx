@@ -13,6 +13,8 @@ import type { KnowledgeWatch } from "@/lib/studio/knowledge-base";
 import { backfillEta, CONVERSATION_AGENT_LABELS, isLocalProjectType, LOCAL_PROJECT_LABEL, localProjectName, type ConversationAgent } from "@/lib/studio/knowledge-conversations-policy";
 import type { KnowledgeCheckoutState } from "@/lib/studio/knowledge-watches";
 import type { AnalysisRouteSummary } from "@/lib/studio/knowledge-analysis-route-policy";
+import type { SubjectSource } from "@/lib/studio/knowledge-subject-sources-policy";
+import { SubjectSourcesList } from "./subject-sources-list";
 import { SourceButtons, SourceDialog, SourceTypeIcon } from "./source-controls";
 
 type Labels = Record<KnowledgeWatch["source_type"], string>;
@@ -22,10 +24,10 @@ const dateFormat = new Intl.DateTimeFormat("en", {
 });
 const time = (value: string | null) => value ? <time dateTime={value}>{dateFormat.format(new Date(value))}</time> : "Never";
 
-export function SourcesView({ locationId, subjectId, subjectName, watches, labels, canEdit, discovery, checkouts, checkoutState, route, initialAddedId, projectPaths = [], githubRepos = {}, children }: {
+export function SourcesView({ locationId, subjectId, subjectName, watches, labels, canEdit, discovery, checkouts, checkoutState, route, initialAddedId, subjectSources = [], projectPaths = [], githubRepos = {}, children }: {
   locationId: string; subjectId: string; subjectName: string; watches: KnowledgeWatch[]; labels: Labels; canEdit: boolean;
   checkouts?: Array<{ path: string; t3: boolean }>; checkoutState?: KnowledgeCheckoutState; route?: AnalysisRouteSummary | null;
-  initialAddedId?: string;
+  initialAddedId?: string; subjectSources?: SubjectSource[];
   projectPaths?: string[]; githubRepos?: Record<string, string>; children?: ReactNode;
   discovery?: NonNullable<Awaited<ReturnType<typeof getKnowledgeDiscovery>>>;
 }) {
@@ -57,6 +59,7 @@ export function SourcesView({ locationId, subjectId, subjectName, watches, label
   const monitoredProjects = new Set(watches.filter(watch => (isLocalProjectType(watch.source_type) || watch.source_type === "repository_docs")).map(watch => watch.target.repoPath));
   const otherProjects = projectPaths.filter(path => !monitoredProjects.has(path));
   const references = discovery?.references ?? [];
+  const unwatchedSources = subjectSources.filter(source => source.watchId === null);
   return <main className="mx-auto w-full min-w-0 max-w-5xl space-y-4 p-4 sm:p-6 md:p-8">
     <nav aria-label="Breadcrumb" className="flex flex-wrap gap-2 text-sm text-muted-foreground">
       <Link href="/studio/knowledge" className="hover:underline">Knowledge</Link>
@@ -76,12 +79,13 @@ export function SourcesView({ locationId, subjectId, subjectName, watches, label
         </p>
         <p className="text-sm text-muted-foreground">{LOCAL_PROJECT_LABEL} <ProjectRepository repo={githubRepos[path]} /></p>
       </li>)}</ul>}
+      <SubjectSourcesList sources={subjectSources} />
       {references.length > 0 && <ul className="space-y-2">{references.map(source => <li key={source.id} className="space-y-1 rounded-lg border bg-card p-4">
         <a className="text-sm font-medium text-primary underline-offset-2 [overflow-wrap:anywhere] hover:underline" href={source.url}
           target="_blank" rel="noreferrer">{source.title}</a>
         <p className="text-sm text-muted-foreground">{discoveryPlatforms[source.platform].kind}</p>
       </li>)}</ul>}
-      {watches.length === 0 && otherProjects.length === 0 && references.length === 0
+      {watches.length === 0 && otherProjects.length === 0 && references.length === 0 && unwatchedSources.length === 0
         ? <p className="rounded-lg border border-dashed px-4 py-6 text-sm text-muted-foreground">This subject has no accepted sources yet.</p>
         : watches.length > 0 && <ul className="space-y-2">
           {orderedWatches.map(watch => {

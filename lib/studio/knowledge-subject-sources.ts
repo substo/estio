@@ -1,0 +1,47 @@
+import "server-only";
+import { Prisma } from "@prisma/client";
+import { getStudioAccess } from "./access";
+import { studioDb } from "./studio-db";
+import type { ExcerptView, SubjectSource, SubjectSourceKind } from "./knowledge-subject-sources-policy";
+
+const iso = (value: unknown) => value instanceof Date ? value.toISOString() : typeof value === "string" ? value : null;
+
+/** The subject's typed, named sources with their excerpt counts. Watch-backed sources keep their controls on the watch rows. */
+export async function listSubjectSources(locationId: string, subjectId: string): Promise<SubjectSource[]> {
+  const rows = await studioDb.rows<{ id: string; kind: SubjectSourceKind; name: string; enabled: boolean; watch_id: string | null;
+    library_record_id: string | null; excerpts: number; last_excerpt: Date | string | null; cursor: Record<string, unknown> | null }>(Prisma.sql`
+    SELECT s.id,s.kind,s.name,s.enabled,s.watch_id,s.library_record_id,s.cursor,
+      (SELECT count(*)::int FROM studio.studio_knowledge_excerpts x WHERE x.location_id=s.location_id AND x.source_id=s.id) AS excerpts,
+      (SELECT max(x.created_at) FROM studio.studio_knowledge_excerpts x WHERE x.location_id=s.location_id AND x.source_id=s.id) AS last_excerpt
+    FROM studio.studio_knowledge_subject_sources s
+    WHERE s.location_id=${locationId} AND s.subject_id=${subjectId}::uuid
+    ORDER BY s.enabled DESC,lower(s.name),s.id`);
+  return rows.map(row => {
+    const read = row.cursor?.checkedAt;
+    return { id: row.id, kind: row.kind, name: row.name, enabled: row.enabled, watchId: row.watch_id, libraryRecordId: row.library_record_id,
+      excerptCount: row.excerpts, lastExcerptAt: iso(row.last_excerpt), lastReadAt: typeof read === "string" ? read : null };
+  });
+}
+
+export async function getExcerpt(locationId: string, excerptId: string): Promise<ExcerptView | null> {
+  const access = await getStudioAccess(locationId);
+  if (!access) return null;
+  const row = await studioDb.one<{ id: string; content: string; position: Record<string, unknown>; created_at: Date | string; subject_id: string | null;
+    name: string; kind: SubjectSourceKind; library_record_id: string | null; url: string | null }>(Prisma.sql`
+    SELECT x.id,x.content,x.position,x.created_at,x.subject_id,s.name,s.kind,s.library_record_id,
+      coalesce(x.meta->>'_sourceUrl',x.meta->>'url') AS url
+    FROM studio.studio_knowledge_excerpts x
+    JOIN studio.studio_knowledge_subject_sources s ON s.location_id=x.location_id AND s.id=x.source_id
+    WHERE x.location_id=${locationId} AND x.id=${excerptId}::uuid`);
+  if (!row) return null;
+  return { id: row.id, content: row.content, position: row.position ?? {}, createdAt: iso(row.created_at) ?? "", sourceName: row.name, sourceKind: row.kind,
+    subjectId: row.subject_id, libraryRecordId: row.library_record_id, url: row.url };
+}
+
+/** Takeaways that cite an imported Library item. */
+export async function countKnowledgeCitations(locationId: string, recordId: string): Promise<number> {
+  const row = await studioDb.one<{ count: number }>(Prisma.sql`
+    SELECT count(DISTINCT insight_id)::int AS count FROM studio.studio_knowledge_evidence
+    WHERE location_id=${locationId} AND source_id=${recordId}::uuid`);
+  return row?.count ?? 0;
+}

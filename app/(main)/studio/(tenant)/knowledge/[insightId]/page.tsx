@@ -1,6 +1,7 @@
 import { studioRouteParams } from "@/lib/studio/route-context";
 import Link from "next/link";
 import { knowledgeCitationHref, proposalFocusQuery } from "@/lib/studio/citation-navigation";
+import { excerptHref } from "@/lib/studio/knowledge-subject-sources-policy";
 import { findStudioKnowledgeTopics } from "@/lib/studio/knowledge-commands";
 import { auth } from "@clerk/nextjs/server";
 import { notFound } from "next/navigation";
@@ -74,6 +75,8 @@ export default async function StudioKnowledgeInsightPage({ params, searchParams 
             {entry.payload.origin === "hosted_extraction" ? <p className="text-sm text-muted-foreground">Saved source version {numberText(entry.payload.source_version)} · {rangeEnd ? "units" : "unit"} {text(entry.payload.unit_id)}{rangeEnd ? `–${rangeEnd}` : ""}{numberText(entry.payload.char_start)!==null ? ` · characters ${numberText(entry.payload.char_start)}–${numberText(entry.payload.char_end)} (end exclusive)` : rangeEnd ? " · playback covers the cited units" : " · time range refers to the whole cited unit"}{extractionId ? <Link href={`${root}/knowledge/extractions/${extractionId}`} className="ml-2 text-primary hover:underline">Extraction provenance</Link> : null}</p> : null}
             {quote && entry.record_kind === "reference" ? <Link href={knowledgeCitationHref(entry.source_id, entry.id)}
               className="mr-3 text-sm text-primary hover:underline">Open cited passage</Link> : null}
+            {quote && entry.record_kind !== "reference" ? <Link href={excerptHref(entry.source_id)}
+              className="mr-3 text-sm text-primary hover:underline">Open excerpt</Link> : null}
             {citationUrl ? <a href={citationUrl} target="_blank" rel="noopener noreferrer" className="text-sm text-primary hover:underline">Open citation URL</a> : null}
             {frame && result.verifiedFrames.evidence.has(entry.id)
               // eslint-disable-next-line @next/next/no-img-element
