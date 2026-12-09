@@ -115,6 +115,31 @@ assert_release_input() {
     /usr/bin/ssh "$SERVER" "$GUARD_REMOTE check $DEPLOY_TOKEN $LIVE_REVISION"
 }
 assert_release_input
+# Read-only production diagnostics, captured while this release holds the lease (opt out with DEPLOY_DIAGNOSTICS=0). Never fails the deploy.
+if [ "${DEPLOY_DIAGNOSTICS:-1}" != "0" ]; then
+    echo "🩺 Capturing production diagnostics (PM2, app error log, cron, kernel, Caddy)..."
+    ssh $SSH_OPTS $SERVER /bin/bash -s <<'DIAGNOSTICS' 2>&1 | tee "/tmp/deploy-diagnostics-$RELEASE_REVISION.log" || true
+redact() { grep -viE 'token|secret|passw|api[_-]?key|authorization|bearer|cookie|DATABASE_URL|DIRECT_URL' | cut -c1-400; }
+echo "== uptime/memory"; uptime; free -m | head -2
+echo "== pm2 (name status restarts uptimeMin memMB)"
+pm2 jlist 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{for(const p of JSON.parse(s))console.log(p.name,p.pm2_env.status,"restarts="+p.pm2_env.restart_time,"unstable="+p.pm2_env.unstable_restarts,"upMin="+Math.round((Date.now()-p.pm2_env.pm_uptime)/60000),"memMB="+Math.round((p.monit?.memory||0)/1048576))}catch(e){console.log("pm2 unreadable")}})'
+echo "== live app error log tails (last 200 lines each, filtered)"
+for log in $(pm2 jlist 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{for(const p of JSON.parse(s))if(/^estio-app/.test(p.name)&&p.pm2_env.status==="online")console.log(p.pm2_env.pm_err_log_path)}catch(e){}})'); do
+  echo "-- $(basename "$log")"; tail -n 200 "$log" 2>/dev/null | redact
+done
+echo "== matching error signatures in app logs (last 40)"
+for log in $(ls -t "$HOME"/.pm2/logs/estio-app*-error*.log /home/martin/.pm2/logs/estio-app*-error*.log 2>/dev/null | head -2); do
+  grep -nE 'ECONN|ETIMEDOUT|EADDR|ERR_|out of memory|heap|SIGKILL|SIGTERM|uncaught|unhandled|\[process\]|loopLag|Command outcome|timeout' "$log" | tail -40 | redact
+done
+echo "== process log lines (event-loop lag / memory), last 30"
+grep -h "\[process\] pid=" /home/martin/.pm2/logs/estio-app*-out*.log 2>/dev/null | tail -30
+echo "== kernel OOM / kills"; dmesg -T 2>/dev/null | grep -iE 'out of memory|oom-kill|killed process' | tail -5
+echo "== Caddy errors, last 10h (last 40)"; journalctl -u caddy --since "10 hours ago" --no-pager 2>/dev/null | grep -iE '"level":"error"|502|dial tcp|timeout|no healthy' | tail -40 | cut -c1-300
+echo "== cron entries (root, martin; schedule lines only)"
+for user in root martin; do echo "-- $user"; crontab -l -u $user 2>/dev/null | grep -vE '^\s*(#|$)' | grep -E '^[0-9*/,-]+ ' | redact; done
+ls /etc/cron.d 2>/dev/null | head -20
+DIAGNOSTICS
+fi
 ./scripts/backup.sh
 
 # Check the root filesystem again just before replacing the inactive slot.

@@ -19,7 +19,7 @@ export async function screenActionResult<T>(run: () => Promise<T>): Promise<Scre
     return { ok: true, data: await run() };
   } catch (error) {
     if (error instanceof StudioCommandError) return { ok: false, error: error.message, status: error.status };
-    console.error("[studio-knowledge-screens] Command outcome unconfirmed", { type: error instanceof Error ? error.name : "unknown" });
+    console.error("[studio-knowledge-screens] Command outcome unconfirmed", { type: error instanceof Error ? error.name : "unknown", message: error instanceof Error ? error.message.split("\n")[0].slice(0, 300) : String(error).slice(0, 300) });
     return { ok: false, error: "The result could not be confirmed. Retry to check the same request.", status: 503 };
   }
 }

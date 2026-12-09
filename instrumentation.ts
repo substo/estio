@@ -8,6 +8,8 @@ function resolveProcessRole(): 'web' | 'scrape-worker' | 'all' {
 
 export async function register() {
     if (process.env.NEXT_RUNTIME === 'nodejs') {
+        const { installProcessDiagnostics } = await import('@/lib/ops/process-diagnostics');
+        installProcessDiagnostics();
         const processRole = resolveProcessRole();
         console.log(`[QueueBootstrap] Initializing workers for role=${processRole}`);
 
