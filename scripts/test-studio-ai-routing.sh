@@ -66,7 +66,7 @@ done
   --file=studio/tests/knowledge-thread-agent-fixture.sql \
   --file=studio/tests/knowledge-evidence-store-seed.sql
 "${routing_psql[@]}" --quiet --file=prisma/migrations/20261218440000_studio_remove_knowledge_public_draft/migration.sql
-"${routing_psql[@]}" --file=prisma/migrations/20261218510000_studio_knowledge_evidence_store/migration.sql --file=studio/tests/knowledge-evidence-store-assertions.sql --file=studio/tests/knowledge-evidence-store-agent.sql
+"${routing_psql[@]}" --file=prisma/migrations/20261218510000_studio_knowledge_evidence_store/migration.sql --file=studio/tests/knowledge-evidence-store-assertions.sql --file=studio/tests/knowledge-evidence-store-agent.sql  --file=prisma/migrations/20261218520000_studio_knowledge_agent_setup/migration.sql --file=studio/tests/knowledge-agent-setup-assertions.sql
 STUDIO_TEST_CURATION=1 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx --test lib/studio/db.db.test.ts
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx --experimental-test-module-mocks --test lib/studio/agent.db.test.ts lib/studio/knowledge-intake.db.test.ts lib/studio/knowledge-local-project.db.test.ts lib/studio/knowledge-triage-background.test.ts
 npx tsx --test lib/studio/knowledge-reading-levels-policy.test.ts lib/studio/knowledge-text-diff.test.ts

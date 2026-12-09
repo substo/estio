@@ -27,15 +27,17 @@ export async function getExcerpt(locationId: string, excerptId: string): Promise
   const access = await getStudioAccess(locationId);
   if (!access) return null;
   const row = await studioDb.one<{ id: string; content: string; position: Record<string, unknown>; created_at: Date | string; subject_id: string | null;
-    name: string; kind: SubjectSourceKind; library_record_id: string | null; url: string | null }>(Prisma.sql`
+    name: string; kind: SubjectSourceKind; library_record_id: string | null; url: string | null; removed: boolean }>(Prisma.sql`
     SELECT x.id,x.content,x.position,x.created_at,x.subject_id,s.name,s.kind,s.library_record_id,
-      coalesce(x.meta->>'_sourceUrl',x.meta->>'url') AS url
+      coalesce(x.meta->>'_sourceUrl',x.meta->>'url') AS url,
+      (s.kind='library_item' AND (r.id IS NULL OR r.deleted_at IS NOT NULL)) AS removed
     FROM studio.studio_knowledge_excerpts x
     JOIN studio.studio_knowledge_subject_sources s ON s.location_id=x.location_id AND s.id=x.source_id
+    LEFT JOIN studio.studio_records r ON r.location_id=s.location_id AND r.id=s.library_record_id
     WHERE x.location_id=${locationId} AND x.id=${excerptId}::uuid`);
   if (!row) return null;
   return { id: row.id, content: row.content, position: row.position ?? {}, createdAt: iso(row.created_at) ?? "", sourceName: row.name, sourceKind: row.kind,
-    subjectId: row.subject_id, libraryRecordId: row.library_record_id, url: row.url };
+    subjectId: row.subject_id, libraryRecordId: row.removed ? null : row.library_record_id, url: row.url, sourceRemoved: row.removed };
 }
 
 /** Takeaways that cite an imported Library item. */

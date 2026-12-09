@@ -21,6 +21,8 @@ export interface KnowledgeScreenEvidence {
   sourceId: string;
   title: string;
   savedSource: boolean;
+  /** The Knowledge excerpt the citation points at; it keeps the quote when the imported item was removed. */
+  excerptId?: string | null;
   authority: KnowledgeAuthority | null;
   citation: Record<string, unknown>;
   sourceUrl: string | null;
@@ -51,7 +53,7 @@ export const takeawaysPageSize = 30;
 // exists only for imported items, so a saved source is a record the owner can open.
 const sourcePresentation = Prisma.sql`
   coalesce(nullif(r.title,''),nullif(x.meta->>'_title',''),nullif(ss.name,''),'Saved source') AS title,
-  coalesce(r.kind='reference' AND r.deleted_at IS NULL,false) AS "savedSource",
+  coalesce(r.kind='reference' AND r.deleted_at IS NULL,false) AS "savedSource",x.id AS "excerptId",
   coalesce(r.source_url,r.payload->>'url',x.meta->>'_sourceUrl',x.meta->>'url') AS "sourceUrl"`;
 const evidenceSourceJoins = Prisma.sql`
   LEFT JOIN studio.studio_records r ON r.location_id=e.location_id AND r.id=e.source_id

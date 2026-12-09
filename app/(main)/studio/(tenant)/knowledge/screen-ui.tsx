@@ -62,7 +62,7 @@ const normalizeQuote = (value: string) => value.normalize("NFKC").toLowerCase()
 export function EvidenceQuote({ evidence, sourceDetails, statement }: {
   evidence: KnowledgeScreenEvidence; sourceDetails?: ReactNode; statement?: string;
 }) {
-  const { citation, title, authority, savedSource, sourceId, id } = evidence;
+  const { citation, title, authority, savedSource, sourceId, id, excerptId } = evidence;
   const quote = typeof citation.quote === "string" ? citation.quote : null;
   const rawTime = citation.start_sec;
   const time = typeof rawTime === "number" || (typeof rawTime === "string" && rawTime.trim()) ? Number(rawTime) : NaN;
@@ -71,7 +71,7 @@ export function EvidenceQuote({ evidence, sourceDetails, statement }: {
   const video = canonicalYoutubeVideo(url);
   const timedUrl = start !== null && video ? youtubeCitationHref(video.url, start) : null;
   // A Library item opens its record; Knowledge evidence opens the excerpt the citation points at.
-  const savedHref = savedSource ? id ? knowledgeCitationHref(sourceId, id) : `/studio/library/${sourceId}` : excerptHref(sourceId);
+  const savedHref = savedSource ? id ? knowledgeCitationHref(sourceId, id) : `/studio/library/${sourceId}` : excerptHref(excerptId ?? sourceId);
   const normalizedStatement = statement ? normalizeQuote(statement) : "";
   if (quote && normalizedStatement && normalizeQuote(quote).includes(normalizedStatement)) {
     const label = `${title} · ${authority ? authority[0].toUpperCase() + authority.slice(1) : "Unclassified"}`;

@@ -22,7 +22,8 @@ import type { LearnProjectView } from "@/lib/studio/knowledge-learn-project";
 import { KnowledgeAsk } from "./knowledge-ask";
 import { PreferenceProposalCard, type PreferenceScope } from "../../review-preferences";
 
-function SubjectKnowledgeTools({ locationId, subjectId, name, appliedTurnId, turns, scope, discovery, brief, canDecide, checkoutState, route, sourceLabels, preferenceScopes, learnProject }: {
+/** The earlier Ask AI contract chat. Subject setup no longer opens it; it stays until that contract is removed. */
+export function SubjectKnowledgeTools({ locationId, subjectId, name, appliedTurnId, turns, scope, discovery, brief, canDecide, checkoutState, route, sourceLabels, preferenceScopes, learnProject }: {
   preferenceScopes?: PreferenceScope[];
   learnProject?: LearnProjectView | null;
   locationId: string; subjectId: string; name: string; appliedTurnId: string | null; turns: AgentTurnView[]; scope: string;
@@ -74,13 +75,13 @@ function SubjectKnowledgeTools({ locationId, subjectId, name, appliedTurnId, tur
 
 type ChatProps = Parameters<typeof SubjectKnowledgeTools>[0];
 
-/** One conversation with the Knowledge agent. Subject setup (sources, preferences, brief) still runs on the earlier chat and opens from the link. */
+/** One conversation with the Knowledge agent. Subject setup is a message to it: the button sends "Set up this subject". */
 export function SubjectKnowledgeChat(props: ChatProps) {
-  const [setup, setSetup] = useState(false);
+  const [setup, setSetup] = useState<{ id: number; text: string } | undefined>();
   return <div className="flex min-h-0 flex-1 flex-col">
     <div className="flex justify-end px-3 pt-2">
-      <Button type="button" size={null} variant={null} className="studio-action studio-action-compact" onClick={() => setSetup(value => !value)}>{setup ? "Back to Ask AI" : "Subject setup"}</Button>
+      <Button type="button" size={null} variant={null} className="studio-action studio-action-compact" onClick={() => setSetup(value => ({ id: (value?.id ?? 0) + 1, text: "Set up this subject" }))}>Subject setup</Button>
     </div>
-    {setup ? <SubjectKnowledgeTools {...props} /> : <KnowledgeAsk locationId={props.locationId} subjectId={props.subjectId} />}
+    <KnowledgeAsk locationId={props.locationId} subjectId={props.subjectId} autoSend={setup} />
   </div>;
 }

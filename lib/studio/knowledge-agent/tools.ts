@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
+import { KNOWLEDGE_LENSES } from "../knowledge-base-policy";
 
 export const knowledgeAgentVersion = "studio.knowledge-agent.v1";
 export const knowledgeAgentCliVersions = { codex: "0.172.0", claude: "2.1.334" } as const;
@@ -45,6 +46,18 @@ export const knowledgeAgentTools = {
     relation: z.enum(["related_to", "implements", "contrasts_with"]),
     evidenceRefs: z.array(z.object({ chunkId: id, quote: text(1200) }).strict()).min(1).max(8), reason: text(600),
   }),
+  propose_setup: tool("Setup runs only. Propose the subject's goal and lenses for the owner to keep or skip. The goal says what the subject is for in one or two plain sentences; reason says why this goal and these lenses fit. Record what and why, never who said it.", {
+    goal: text(400), lenses: z.array(z.enum(KNOWLEDGE_LENSES)).min(1).max(8), reason: text(600),
+  }),
+  suggest_sources: tool("Setup runs only. Suggest up to 10 public sources worth following for the subject. Each needs its real public URL, a title and why it is relevant to the subject's goal. The owner accepts or dismisses each suggestion. Use sourceType only for a plain public page, section or feed; leave it null for social platforms.", {
+    sources: z.array(z.object({
+      platform: z.enum(["youtube", "website", "docs", "blog", "changelog", "podcast", "forum", "community", "facebook", "x", "instagram", "tiktok", "linkedin", "reddit", "other"]),
+      url: z.string().max(2048).regex(/^https?:\/\/\S+$/), title: text(180), whyRelevant: text(600),
+      authority: z.enum(["official", "internal", "expert", "community"]),
+      handle: z.string().trim().min(1).max(120).nullable().optional(),
+      sourceType: z.enum(["web_page", "web_section", "rss"]).nullable().optional(),
+    }).strict()).min(1).max(10),
+  }),
   complete_intake: tool("Request finalization. Include all processed part IDs and all receipts to commit. Give a plain reason for each part skipped without a change.", {
     processedPartIds: z.array(id).min(1).max(220), proposalIds: z.array(id).max(20),
     skipReasons: z.record(id, text(400)).optional(), skipReason: text(400).optional(),
@@ -54,13 +67,16 @@ export const knowledgeAgentTools = {
 
 export type KnowledgeAgentTool = keyof typeof knowledgeAgentTools;
 export const knowledgeAgentToolNames = Object.keys(knowledgeAgentTools) as KnowledgeAgentTool[];
-export const knowledgeAgentToolsFor = (conversation: boolean) => knowledgeAgentToolNames.filter(name =>
-  conversation ? name !== "read_source_chunk" : name !== "read_thread" && name !== "link");
+const setupOnly = new Set<KnowledgeAgentTool>(["propose_setup", "suggest_sources"]);
+export const knowledgeAgentToolsFor = (conversation: boolean, setup = false) => knowledgeAgentToolNames.filter(name =>
+  (setup || !setupOnly.has(name)) && (conversation ? name !== "read_source_chunk" : name !== "read_thread" && name !== "link"));
+/** Tools that write; every other tool only reads. */
+export const knowledgeAgentWriteTools = new Set<KnowledgeAgentTool>(["propose_change", "complete_intake", "link", "propose_setup", "suggest_sources"]);
 export const knowledgeAgentMcpTools = knowledgeAgentToolNames.map(name => ({
   name,
   description: knowledgeAgentTools[name].description,
   inputSchema: zodToJsonSchema(knowledgeAgentTools[name].input, { $refStrategy: "none" }),
-  annotations: { readOnlyHint: name !== "propose_change" && name !== "complete_intake" && name !== "link", destructiveHint: false },
+  annotations: { readOnlyHint: !knowledgeAgentWriteTools.has(name), destructiveHint: false },
 }));
 
 export function knowledgeAgentPrompt(skill: string, names = knowledgeAgentToolsFor(false)) {

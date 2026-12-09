@@ -3,7 +3,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
 import { createLocalTextAdapter, type LocalProvider } from "../companion/providers";
 import { readDeviceCommand, safeDeviceCapabilities } from "../devices-policy";
-import { knowledgeAgentMcpTools, knowledgeAgentPrompt, knowledgeAgentToolsFor, knowledgeAgentVersion } from "./tools";
+import { knowledgeAgentMcpTools, knowledgeAgentPrompt, knowledgeAgentTools, knowledgeAgentToolsFor, knowledgeAgentVersion } from "./tools";
 
 const skill = readFile(new URL("./skill.md", import.meta.url), "utf8");
 
@@ -73,4 +73,18 @@ test("propose_change accepts levels in the bullet format and rejects a malformed
   assert.ok(knowledgeAgentTools.propose_change.input.safeParse({ ...base, levels: good }).success);
   assert.equal(knowledgeAgentTools.propose_change.input.safeParse({ ...base, levels: { ...good, bullets: ["one"] } }).success, false);
   assert.equal(knowledgeAgentTools.propose_change.input.safeParse({ ...base, levels: { ...good, extra: 1 } }).success, false);
+});
+
+test("setup tools are offered only to setup runs and validate lenses and URLs", () => {
+  for (const conversation of [false, true]) {
+    assert.ok(!knowledgeAgentToolsFor(conversation).includes("propose_setup"));
+    assert.ok(!knowledgeAgentToolsFor(conversation).includes("suggest_sources"));
+  }
+  assert.ok(knowledgeAgentToolsFor(false, true).includes("propose_setup") && knowledgeAgentToolsFor(false, true).includes("suggest_sources"));
+  assert.ok(knowledgeAgentTools.propose_setup.input.safeParse({ goal: "Teach orchard care", lenses: ["how_to"], reason: "Fits." }).success);
+  assert.equal(knowledgeAgentTools.propose_setup.input.safeParse({ goal: "x", lenses: ["nonsense"], reason: "y" }).success, false);
+  const source = { platform: "website", url: "https://example.com/a", title: "A", whyRelevant: "B", authority: "official" };
+  assert.ok(knowledgeAgentTools.suggest_sources.input.safeParse({ sources: [source] }).success);
+  assert.equal(knowledgeAgentTools.suggest_sources.input.safeParse({ sources: [{ ...source, url: "file:///etc/passwd" }] }).success, false);
+  assert.match(knowledgeAgentPrompt("skill", knowledgeAgentToolsFor(false, true)), /propose_setup/);
 });

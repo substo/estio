@@ -124,6 +124,34 @@ async function run(provider: LocalProvider) {
     }
     return;
   }
+  if (only === "setup") {
+    const [{ r }] = await client.$queryRaw<{ r: { outcome: string; jobId: string } }[]>`
+      SELECT studio.studio_start_knowledge_setup(${location},'substo',${actor},gen_random_uuid(),${fixture.subject}::uuid,
+        'Help growers understand how Orchard Guide keeps an orchard healthy through the year.') AS r`;
+    assert.equal(r.outcome, "queued");
+    calls.length = 0;
+    const started = Date.now();
+    try { await runJob(r.jobId); } catch (error) { console.log(JSON.stringify({ provider, case: "setup", correct: false, error: String(error), calls })); return; }
+    const goal = await db.rows<{ goal: string; lenses: string[]; reason: string; status: string }>(Prisma.sql`
+      SELECT goal,lenses,reason,status FROM studio.studio_knowledge_setup_proposals WHERE location_id=${location} AND produced_by_job_id=${r.jobId}::uuid`);
+    const topics = await db.rows<{ name: string; reason: string }>(Prisma.sql`
+      SELECT pilot_change#>>'{input,structure,name}' AS name,reasoning AS reason FROM studio.studio_knowledge_updates
+      WHERE location_id=${location} AND produced_by_job_id=${r.jobId}::uuid AND pilot_change#>>'{input,operation}'='create_topic'`);
+    const others = await db.one<{ count: number }>(Prisma.sql`
+      SELECT count(*)::int AS count FROM studio.studio_knowledge_updates WHERE location_id=${location} AND produced_by_job_id=${r.jobId}::uuid
+        AND coalesce(pilot_change#>>'{input,operation}','')<>'create_topic'`);
+    const suggestions = await db.rows<{ platform: string; url: string; why: string; watchable: boolean }>(Prisma.sql`
+      SELECT platform,url,why_relevant AS why,watchable FROM studio.studio_knowledge_source_suggestions
+      WHERE location_id=${location} AND subject_id=${fixture.subject}::uuid AND discovered_by_job_id IS NULL AND status='new'`);
+    const [{ out }] = await client.$queryRaw<{ out: { reply?: string; proposed?: number } }[]>`SELECT studio.studio_read_knowledge_answer(${location},'substo',${actor},${r.jobId}::uuid) AS out`;
+    const stored = [...goal.flatMap(g => [g.goal, g.reason]), ...topics.map(t => t.reason), ...suggestions.map(s => s.why)].join(" ");
+    const attributed = /\b(the owner|owner said|you said|you asked|asked by|user said)\b/i.test(stored);
+    console.log(JSON.stringify({ provider, case: "setup", correct: goal.length === 1 && goal[0].status === "proposed" && topics.length >= 1 && topics.length <= 5
+      && others?.count === 0 && !attributed, wallMs: Date.now() - started,
+      goal: goal.map(g => ({ goal: g.goal, lenses: g.lenses })), topics: topics.map(t => t.name), topicCount: topics.length, otherProposals: others?.count,
+      suggestions: suggestions.map(s => ({ platform: s.platform, url: s.url, watchable: s.watchable })), attributed, replyChars: out.reply?.length ?? 0, calls: calls.map(c => c.tool + (c.error ? ":" + c.error : "")) }));
+    return;
+  }
   if (only === "discuss") {
     const saved = await paste(fixture.alerts, "In Orchard Guide, growers can mute frost alert notifications for 24 hours from Alerts settings.");
     await runJob(saved.jobId);

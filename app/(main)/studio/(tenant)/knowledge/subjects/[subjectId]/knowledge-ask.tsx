@@ -6,10 +6,10 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { boldText } from "../../reading-bullet";
-import { askKnowledge, readKnowledgeAnswer, readKnowledgeLearning, type KnowledgeAnswer } from "../../updates/discussion-actions";
+import { askKnowledge, decideKnowledgeSetupProposal, readKnowledgeAnswer, readKnowledgeLearning, readKnowledgeSetupProposal, type KnowledgeAnswer, type SetupProposal } from "../../updates/discussion-actions";
 import { useOptionalKnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel";
 
-type Turn = { from: "owner" | "agent"; text: string; citations?: NonNullable<KnowledgeAnswer["citations"]>; proposed?: number; firstUpdateId?: string | null };
+type Turn = { from: "owner" | "agent"; text: string; citations?: NonNullable<KnowledgeAnswer["citations"]>; proposed?: number; firstUpdateId?: string | null; setup?: boolean };
 const uuid = /\[?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\]?/g;
 
 /** The reply with each cited approved section shown as a numbered link; ids that are not cited sections are removed. */
@@ -27,12 +27,38 @@ function Answer({ turn, subjectId }: { turn: Turn; subjectId: string }) {
   return <>{parts.map((part, index) => typeof part === "string" ? <span key={index}>{boldText(part, { bold: false })}</span> : part)}
     {turn.proposed ? <p className="mt-1.5 text-[length:var(--studio-text-label)]" data-testid="ask-proposed">{turn.proposed === 1 ? "1 update proposed." : `${turn.proposed} updates proposed.`}{" "}
       <Link className="underline" href={`/studio/knowledge/subjects/${subjectId}?update=${turn.firstUpdateId}`}>Review</Link></p> : null}
+    {turn.setup && <p className="mt-1.5 text-[length:var(--studio-text-label)]">
+      <Link className="underline" href={`/studio/knowledge/subjects/${subjectId}/settings`}>Review suggested sources</Link></p>}
     {cited.length > 0 && <ol className="mt-1.5 space-y-0.5 border-t border-[var(--studio-line)] pt-1.5 text-[length:var(--studio-text-label)] text-[color:var(--studio-muted)]">
       {cited.map((item, index) => <li key={item.id}><Link href={`/studio/knowledge/${item.id}`} className="underline">{index + 1}. {item.path ? `${item.path}: ` : ""}{item.text}</Link></li>)}
     </ol>}</>;
 }
 
-export function KnowledgeAsk({ locationId, subjectId }: { locationId: string; subjectId: string }) {
+/** The goal and lenses the agent proposed in a setup run. Keep applies them to the subject; Skip leaves it unchanged. */
+function SetupProposalCard({ locationId, subjectId, proposal, onDone }: { locationId: string; subjectId: string; proposal: SetupProposal; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function decide(decision: "keep" | "skip") {
+    setBusy(true); setError("");
+    const result = await decideKnowledgeSetupProposal(locationId, { requestId: crypto.randomUUID(), subjectId, proposalId: proposal.id, decision });
+    setBusy(false);
+    if (!result.ok) { setError(result.error); return; }
+    onDone();
+  }
+  return <section aria-label="Proposed goal and lenses" className="space-y-1.5 rounded-md border border-[var(--studio-line)] p-2.5 text-[length:var(--studio-text-control)]">
+    <h3 className="font-medium">Proposed goal</h3>
+    <p className="break-words">{proposal.goal}</p>
+    <p className="text-[length:var(--studio-text-label)] text-[color:var(--studio-muted)]">Lenses: {proposal.lenses.join(", ")}</p>
+    <p className="break-words text-[length:var(--studio-text-label)] text-[color:var(--studio-muted)]">{proposal.reason}</p>
+    {error && <p role="alert" className="text-destructive">{error}</p>}
+    <div className="flex gap-2">
+      <Button type="button" size={null} variant={null} className="studio-action studio-action-compact studio-action-primary" disabled={busy} onClick={() => void decide("keep")}>Keep</Button>
+      <Button type="button" size={null} variant={null} className="studio-action studio-action-compact" disabled={busy} onClick={() => void decide("skip")}>Skip</Button>
+    </div>
+  </section>;
+}
+
+export function KnowledgeAsk({ locationId, subjectId, autoSend }: { locationId: string; subjectId: string; autoSend?: { id: number; text: string } }) {
   const router = useRouter();
   const panel = useOptionalKnowledgeChatPanel();
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -40,13 +66,23 @@ export function KnowledgeAsk({ locationId, subjectId }: { locationId: string; su
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const alive = useRef(true);
-  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const [proposal, setProposal] = useState<SetupProposal | null>(null);
+  const sent = useRef(0);
+  const loadProposal = async () => { const read = await readKnowledgeSetupProposal(locationId, { subjectId }); if (read.ok && alive.current) setProposal(read.data); };
+  useEffect(() => { alive.current = true; void loadProposal(); return () => { alive.current = false; }; }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (autoSend && autoSend.id !== sent.current && !busy) { sent.current = autoSend.id; void submit(autoSend.text); }
+  }); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function send(event: FormEvent) {
     event.preventDefault();
-    const question = draft.trim();
+    await submit(draft.trim(), true);
+  }
+
+  async function submit(question: string, fromDraft = false) {
     if (!question || busy) return;
-    setDraft(""); setBusy(true); setError("");
+    if (fromDraft) setDraft("");
+    setBusy(true); setError("");
     setTurns(previous => [...previous, { from: "owner", text: question }]);
     try {
       const started = await askKnowledge(locationId, { requestId: crypto.randomUUID(), subjectId, topicId: panel?.knowledgeFocus?.topicId ?? null, question });
@@ -75,8 +111,10 @@ export function KnowledgeAsk({ locationId, subjectId }: { locationId: string; su
         if (!read.ok) { setError(read.error); return; }
         if (read.data.status === "working") continue;
         if (read.data.status === "failed") { setError("The agent could not answer. Try again."); return; }
-        setTurns(previous => [...previous, { from: "agent", text: read.data.reply ?? "Approved Knowledge does not cover this.", citations: read.data.citations, proposed: read.data.proposed, firstUpdateId: read.data.firstUpdateId }]);
-        if (read.data.proposed) router.refresh();
+        const setup = "setup" in started.data;
+        setTurns(previous => [...previous, { from: "agent", text: read.data.reply ?? (setup ? "Setup finished." : "Approved Knowledge does not cover this."), citations: read.data.citations, proposed: read.data.proposed, firstUpdateId: read.data.firstUpdateId, setup }]);
+        if (setup) await loadProposal();
+        if (read.data.proposed || setup) router.refresh();
         return;
       }
       if (alive.current) setError("The agent is taking longer than expected. Try again later.");
@@ -84,6 +122,7 @@ export function KnowledgeAsk({ locationId, subjectId }: { locationId: string; su
   }
 
   return <div className="flex min-h-0 flex-1 flex-col gap-2 p-3" data-testid="knowledge-ask">
+    {proposal && <SetupProposalCard locationId={locationId} subjectId={subjectId} proposal={proposal} onDone={() => { setProposal(null); router.refresh(); }} />}
     <ul className="space-y-2 overflow-y-auto" aria-live="polite">
       {turns.length === 0 && <li className="text-[length:var(--studio-text-compact)] text-[color:var(--studio-muted)]">Ask a question, paste text to record, describe a change, or say “learn this topic” or “learn thread” and its name. Answers come from approved Knowledge with numbered citations, and pasted text becomes updates to review.</li>}
       {turns.map((turn, index) => <li key={index} className={turn.from === "owner" ? "text-right" : ""}>

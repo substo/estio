@@ -10,7 +10,8 @@ export function ExcerptDetail({ excerpt }: { excerpt: ExcerptView }) {
   const url = safeStudioSourceUrl(excerpt.url);
   return <article aria-label="Cited excerpt" className="space-y-3">
     <header className="space-y-1">
-      <p className="text-sm text-muted-foreground">{SUBJECT_SOURCE_LABELS[excerpt.sourceKind]}</p>
+      <p className="text-sm text-muted-foreground">{SUBJECT_SOURCE_LABELS[excerpt.sourceKind]}
+        {excerpt.sourceRemoved && <><span aria-hidden> · </span><span role="status" className="studio-chip">Source removed</span></>}</p>
       <h1 className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">{excerpt.sourceName}</h1>
       <p className="text-sm text-muted-foreground">{position && <>{position}<span aria-hidden> · </span></>}
         Saved <time dateTime={excerpt.createdAt}>{dateFormat.format(new Date(excerpt.createdAt))}</time></p>

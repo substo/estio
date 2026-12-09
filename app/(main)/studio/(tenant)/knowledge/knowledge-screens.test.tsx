@@ -139,3 +139,17 @@ test("Excerpt view shows the content, position and source name", async () => {
   assert.match(html, /<blockquote[^>]*>We chose Postgres\./);
   assert.doesNotMatch(html, /Open in Library/);
 });
+
+test("A citation to a deleted Library item opens its saved excerpt and says the source was removed", async () => {
+  const { EvidenceQuote } = await import("./screen-ui");
+  const { ExcerptDetail } = await import("./excerpts/[excerptId]/excerpt-detail");
+  const excerptId = "11111111-1111-4111-8111-111111111111";
+  const gone = renderToStaticMarkup(<ul><EvidenceQuote evidence={{ ...evidence, savedSource: false, id: null, excerptId, title: "Old video" }} /></ul>);
+  assert.match(gone, new RegExp(`href="/studio/knowledge/excerpts/${excerptId}"`));
+  assert.doesNotMatch(gone, /\/studio\/library\//);
+  const html = renderToStaticMarkup(<ExcerptDetail excerpt={{ id: excerptId, content: "The quoted passage.", position: {}, createdAt: "2026-12-01T10:00:00Z",
+    sourceName: "Old video", sourceKind: "library_item", subjectId: id, libraryRecordId: null, url: null, sourceRemoved: true }} />);
+  assert.match(html, /Source removed/);
+  assert.match(html, /The quoted passage\./);
+  assert.doesNotMatch(html, /Open in Library/);
+});

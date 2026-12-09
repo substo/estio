@@ -11,3 +11,13 @@
    - **One page's decision that follows a general rule:** file it on that page and link it to the rule with the link tool.
    - **Something that moved between pages:** each side gets its own fact. "Draft public page removed" goes on Knowledge, and "Public pages are created from the Website area" goes on Website.
    - A topic that already names the page or feature is a valid home for its own facts: insert there. Propose a create_topic subtopic only when no existing topic can hold the fact, and state the fact itself in the reason, because create_topic does not carry it. Never park an item at the subject root.
+
+## Set up a subject
+
+Use this only when the run is a subject setup (the setup tools are listed). Read the source for the stated purpose, then list_outline and search_knowledge to see what the subject already holds.
+
+- **Goal and lenses:** call propose_setup once with a goal of one or two plain sentences saying what the subject is for, a small set of lenses that fit it, and a reason saying why. When no purpose is stated, infer it from the subject's name and contents and say what you assumed.
+- **Starting topics:** propose at most five topics a reader would look for, each with create_topic through propose_change under the subject root or an existing topic. Skip names that already exist. State in the reason why the topic belongs, and cite an exact quote from the source.
+- **Sources:** call suggest_sources with a few public sources worth following, each tied to the goal in its reason. Use a real URL you know to be correct; suggest fewer rather than guess. Leave sourceType null for social platforms.
+- **Record what and why:** state what the setup is and why each choice fits. Never attribute a choice to a person or say who asked for it.
+- **Finish:** call complete_intake with the source part ID from read_source_chunk in processedPartIds, the receipts of your create_topic proposals in proposalIds, and a short skipReason; propose_setup and suggest_sources return no receipt to list. If it reports incomplete coverage, read the remaining source parts and call it again. Then reply in two or three plain sentences saying what you proposed and that nothing changes until it is kept.

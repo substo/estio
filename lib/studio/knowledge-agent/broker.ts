@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { z } from "zod";
-import { knowledgeAgentMcpTools, knowledgeAgentToolsFor, knowledgeAgentTools, type KnowledgeAgentTool } from "./tools";
+import { knowledgeAgentMcpTools, knowledgeAgentToolsFor, knowledgeAgentTools, knowledgeAgentWriteTools, type KnowledgeAgentTool } from "./tools";
 
 type Dispatch = (name: KnowledgeAgentTool, input: unknown) => Promise<Record<string, unknown>>;
 
@@ -27,7 +27,7 @@ export async function withKnowledgeAgentMcp<T>(dispatch: Dispatch, run: (connect
       pending = pending.then(async () => {
         if (socket.destroyed) return;
         const reply = await mcpReply(line, names, async (name, args) => {
-          const reading = name !== "propose_change" && name !== "complete_intake" && name !== "link";
+          const reading = !knowledgeAgentWriteTools.has(name);
           if (reading && responseBytes >= readBudget) return { error: "budget_exhausted", message: "The read budget is exhausted. Report remaining coverage." };
           const result = await dispatch(name, args);
           if (reading) responseBytes += Buffer.byteLength(JSON.stringify(result));

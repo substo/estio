@@ -36,6 +36,8 @@ export interface ExcerptView {
   subjectId: string | null;
   libraryRecordId: string | null;
   url: string | null;
+  /** The imported Library item this excerpt came from was deleted. The saved quote remains. */
+  sourceRemoved?: boolean;
 }
 
 /** A readable position such as "Lines 12-30", "Page 3" or "1:05" from the collector's position object. */
