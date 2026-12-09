@@ -47,10 +47,16 @@ export interface KnowledgeTakeaway {
 
 export const takeawaysPageSize = 30;
 
+// A citation points at an excerpt (Knowledge evidence, or the reference excerpt of an imported Library item). A Library record
+// exists only for imported items, so a saved source is a record the owner can open.
 const sourcePresentation = Prisma.sql`
-  coalesce(nullif(r.title,''),nullif(s.payload->>'title',''),'Saved source') AS title,
+  coalesce(nullif(r.title,''),nullif(x.meta->>'_title',''),nullif(ss.name,''),'Saved source') AS title,
   coalesce(r.kind='reference' AND r.deleted_at IS NULL,false) AS "savedSource",
-  coalesce(r.source_url,r.payload->>'url',s.payload->>'source_url',s.payload->>'url') AS "sourceUrl"`;
+  coalesce(r.source_url,r.payload->>'url',x.meta->>'_sourceUrl',x.meta->>'url') AS "sourceUrl"`;
+const evidenceSourceJoins = Prisma.sql`
+  LEFT JOIN studio.studio_records r ON r.location_id=e.location_id AND r.id=e.source_id
+  LEFT JOIN studio.studio_knowledge_excerpts x ON x.location_id=e.location_id AND x.id=e.excerpt_id
+  LEFT JOIN studio.studio_knowledge_subject_sources ss ON ss.location_id=x.location_id AND ss.id=x.source_id`;
 
 export async function listSubjectTakeaways(locationId: string, subjectId: string, topicId: string, category: string | undefined, page: number, includeDescendants = true) {
   const access = await getStudioAccess(locationId);
@@ -98,14 +104,13 @@ export async function listSubjectTakeaways(locationId: string, subjectId: string
     LEFT JOIN LATERAL (
       WITH ranked AS (
         SELECT e.id,e.source_id AS "sourceId",
-          e.payload || CASE WHEN r.payload#>>'{importEvidence,sourceType}'='repository_docs' OR EXISTS (
+          e.payload || CASE WHEN x.meta#>>'{importEvidence,sourceType}'='repository_docs' OR EXISTS (
             SELECT 1 FROM studio.studio_knowledge_watches w WHERE w.location_id=e.location_id
-              AND w.source_type='repository_docs' AND w.id::text=r.payload#>>'{knowledgeWatch,id}'
+              AND w.source_type='repository_docs' AND w.id::text=x.meta#>>'{knowledgeWatch,id}'
           ) THEN '{"unverified_by_code":true}'::jsonb ELSE '{}'::jsonb END AS citation,e.authority,${sourcePresentation},
           row_number() OVER (ORDER BY e.id) AS position
         FROM studio.studio_knowledge_evidence e
-        JOIN studio.studio_knowledge_sources s ON s.location_id=e.location_id AND s.id=e.source_id
-        LEFT JOIN studio.studio_records r ON r.location_id=e.location_id AND r.id=e.source_id
+        ${evidenceSourceJoins}
         WHERE e.location_id=i.location_id AND e.insight_id=i.id
       )
       SELECT count(*) AS total,
@@ -167,13 +172,14 @@ async function readUpdateCards(locationId: string, updates: readonly KnowledgeUp
     evidenceIds.length ? studioDb.rows<KnowledgeScreenEvidence>(Prisma.sql`
       SELECT e.id,e.source_id AS "sourceId",e.payload AS citation,e.authority,${sourcePresentation}
       FROM studio.studio_knowledge_evidence e
-      JOIN studio.studio_knowledge_sources s ON s.location_id=e.location_id AND s.id=e.source_id
-      LEFT JOIN studio.studio_records r ON r.location_id=e.location_id AND r.id=e.source_id
+      ${evidenceSourceJoins}
       WHERE e.location_id=${locationId} AND e.id=ANY(${evidenceIds}::uuid[])`) : [],
     sourceIds.length ? studioDb.rows<Pick<KnowledgeScreenEvidence, "sourceId" | "title" | "savedSource" | "sourceUrl">>(Prisma.sql`
-      SELECT s.id AS "sourceId",${sourcePresentation} FROM studio.studio_knowledge_sources s
-      LEFT JOIN studio.studio_records r ON r.location_id=s.location_id AND r.id=s.id
-      WHERE s.location_id=${locationId} AND s.id=ANY(${sourceIds}::uuid[])`) : [],
+      SELECT ids.id AS "sourceId",${sourcePresentation} FROM unnest(${sourceIds}::uuid[]) ids(id)
+      LEFT JOIN studio.studio_records r ON r.location_id=${locationId} AND r.id=ids.id
+      LEFT JOIN studio.studio_knowledge_excerpts x ON x.location_id=${locationId} AND x.id=ids.id
+      LEFT JOIN studio.studio_knowledge_subject_sources ss ON ss.location_id=${locationId} AND ss.id=coalesce(x.source_id,ids.id)
+      WHERE r.id IS NOT NULL OR x.id IS NOT NULL OR ss.id IS NOT NULL`) : [],
     updates.some(update => update.decision) && insightIds.length ? studioDb.rows<{ updateId: string; insightId: string; statement: string }>(Prisma.sql`
       SELECT payload->>'update_id' AS "updateId",insight_id AS "insightId",payload->>'new_statement' AS statement
       FROM studio.studio_knowledge_reviews

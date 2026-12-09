@@ -93,11 +93,11 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
         const fingerprint = watchFingerprint(evidence.text);
         if (known[evidence.key] === fingerprint) return;
         const old = await db.one<{ text: string | null; diff: ReturnType<typeof watchDiffHint>; fingerprint: string }>(Prisma.sql`
-          SELECT payload->>'description' AS text,payload#>'{importEvidence,diff}' AS diff,
-            payload#>>'{knowledgeWatch,fingerprint}' AS fingerprint FROM studio.studio_records
-          WHERE location_id=${job.location_id} AND kind='reference'
-            AND payload#>>'{knowledgeWatch,id}'=${watch.id} AND payload#>>'{knowledgeWatch,key}'=${evidence.key}
-          ORDER BY archived,created_at,id LIMIT 1`);
+          SELECT content AS text,meta#>'{importEvidence,diff}' AS diff,
+            meta#>>'{knowledgeWatch,fingerprint}' AS fingerprint FROM studio.studio_knowledge_excerpts
+          WHERE location_id=${job.location_id}
+            AND meta#>>'{knowledgeWatch,id}'=${watch.id} AND meta#>>'{knowledgeWatch,key}'=${evidence.key}
+          ORDER BY created_at DESC,id LIMIT 1`);
         const diff = old?.fingerprint === fingerprint ? old.diff : old?.text ? watchDiffHint(old.text, evidence.text) : null;
         const record = await save(evidence, fingerprint, {
           ...(evidence.url ? { url: evidence.url } : {}), platform: "other", format: "post",

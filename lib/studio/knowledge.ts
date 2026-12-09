@@ -53,7 +53,11 @@ async function labelsForPage(locationId: string, rows: KnowledgeInsightSummary[]
   const topicIds = [...new Set(rows.map((row) => row.topic_id).filter((id): id is string => Boolean(id)))];
   const [sources, topics] = await Promise.all([
     sourceIds.length ? studioDb.rows<{ id: string; title: string | null }>(Prisma.sql`
-      select id, payload->>'title' as title from studio.studio_knowledge_sources where location_id = ${locationId} and id = any(${sourceIds}::uuid[])`) : Promise.resolve([]),
+      select id, payload->>'title' as title from studio.studio_knowledge_sources where location_id = ${locationId} and id = any(${sourceIds}::uuid[])
+      union all
+      select x.id, coalesce(nullif(x.meta->>'_title',''), s.name) as title from studio.studio_knowledge_excerpts x
+      join studio.studio_knowledge_subject_sources s on s.location_id = x.location_id and s.id = x.source_id
+      where x.location_id = ${locationId} and x.id = any(${sourceIds}::uuid[])`) : Promise.resolve([]),
     topicIds.length ? studioDb.rows<{ id: string; name: string | null }>(Prisma.sql`
       select id, payload->>'name' as name from studio.studio_knowledge_topics where location_id = ${locationId} and id = any(${topicIds}::uuid[])`) : Promise.resolve([]),
   ]);

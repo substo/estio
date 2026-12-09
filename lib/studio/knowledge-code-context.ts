@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import type { StudioDb } from "./db";
+import { evidenceAsRecords } from "./knowledge-evidence-sql";
 import { CODE_LAYER_LENS, CODE_LAYERS, formatVerified, shortSha, validCodeLookup, type CodeFeature, type CodeFreshness } from "./knowledge-code-policy";
 import { redactConversation } from "./companion/knowledge-conversation-redaction";
 
@@ -48,7 +49,7 @@ export async function getPageKnowledge(db: StudioDb, locationId: string, lookup:
       WHERE b.depth<6
     )
     SELECT coalesce((SELECT jsonb_agg(link) FROM (
-      SELECT DISTINCT link FROM studio.studio_records r
+      SELECT DISTINCT link FROM ${evidenceAsRecords} r
       CROSS JOIN LATERAL jsonb_array_elements(r.payload#>'{importEvidence,code,conversationLinks}') link
       WHERE r.location_id=t.location_id AND NOT r.archived AND r.deleted_at IS NULL
         AND r.payload#>>'{knowledgeWatch,id}'=t.watch_id::text AND r.payload#>>'{importEvidence,code,key}'=t.feature_key

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { StudioCommandError } from "./command-error";
 import { StudioDbError, type StudioDb } from "./db";
+import { evidenceAsRecords } from "./knowledge-evidence-sql";
 import { areaLinkPaths, selectLinkedExchanges, toolSummaryTouchesPaths } from "./knowledge-feature-card-policy";
 
 interface FeatureRow { feature_key: string; feature: Record<string, unknown>; commit_sha: string; committed_at: string }
@@ -66,7 +67,7 @@ export async function buildKnowledgeFeatureCardContext(db: StudioDb, locationId:
     WHERE location_id=${locationId} AND subject_id=${topic.subject_id}::uuid AND payload#>>'{featureArea,key}' LIKE ${topic.key + "/%"} ORDER BY 2 LIMIT 8`);
   const conversations = await db.rows<ConversationRow>(Prisma.sql`
     SELECT r.id::text,r.payload->>'description' AS description,r.payload#>'{importEvidence,conversationTurns}' AS turns
-    FROM studio.studio_records r JOIN studio.studio_knowledge_watches w ON w.location_id=r.location_id AND w.id::text=r.payload#>>'{knowledgeWatch,id}'
+    FROM ${evidenceAsRecords} r JOIN studio.studio_knowledge_watches w ON w.location_id=r.location_id AND w.id::text=r.payload#>>'{knowledgeWatch,id}'
     WHERE r.location_id=${locationId} AND w.subject_id=${topic.subject_id}::uuid AND w.source_type='agent_conversations'
       AND NOT r.archived AND r.deleted_at IS NULL AND r.payload->>'description' LIKE '%Tool summary]%'
     ORDER BY r.created_at DESC LIMIT 150`);

@@ -940,7 +940,7 @@ test("subject chat sends full pasted evidence, fences context, and leaves questi
   const topic = (await sql(`select studio.studio_create_knowledge_topic($1,'substo',$2,gen_random_uuid(),$3::uuid,$3::uuid,'How updates work')->>'topicId' as id`, loc, user, subject))[0].id;
   routeSubjectChat.add(subject);
   await sql(`update studio.studio_devices set seen_at=clock_timestamp(),report=report||'{"knowledgeChatVersion":1,"knowledgeOwnerVersion":1,"knowledgeConversationLearningVersion":1,"knowledgeCodeVersion":1}' where location_id=$1 and created_by=$2`, loc, user);
-  const evidenceCount = async () => Number((await sql(`select count(*) as n from studio.studio_records where location_id=$1 and payload->>'origin'='owner_statement' and payload#>>'{importEvidence,subjectId}'=$2`, loc, subject))[0].n);
+  const evidenceCount = async () => Number((await sql(`select count(*) as n from studio.studio_knowledge_excerpts where location_id=$1 and meta->>'origin'='owner_statement' and subject_id::text=$2`, loc, subject))[0].n);
   const send = (turnId: string, message: string, version: number, knowledgeFocus?: unknown) => agent.sendAgentMessage(loc, policy.readAgentSendCommand({
     recordId: subject, turnId, version, knowledgeSetup: true, knowledgeFocus, message, provider: "subscription", confirmSubscription: true }));
   const call = (statement: string | null, topicId: string | null = topic) => step({ step: "tool", reply: null, tool: { name: "record_owner_knowledge", query: null, sourceId: null, offset: null,
@@ -994,10 +994,18 @@ test("subject chat sends full pasted evidence, fences context, and leaves questi
   }, 2);
   assert.equal(view.turn.status, "done", view.turn.error ?? undefined);
   assert.equal(await evidenceCount(), 1);
-  const saved = (await sql(`select id::text as id,payload,title from studio.studio_records where location_id=$1 and payload->>'origin'='owner_statement' and payload#>>'{importEvidence,subjectId}'=$2`, loc, subject))[0];
-  assert.equal(saved.payload.description, pasted.trim());
-  assert.equal(saved.payload.importEvidence.authority, "internal");
-  assert.equal(saved.payload.importEvidence.topicId, topic);
+  // Evidence is a Knowledge excerpt under the subject's Pasted notes source. It never becomes a Library record or a Library summary.
+  const saved = (await sql(`select x.id::text as id,x.content,x.meta,x.position,s.name as source,s.kind as source_kind from studio.studio_knowledge_excerpts x
+    join studio.studio_knowledge_subject_sources s on s.location_id=x.location_id and s.id=x.source_id
+    where x.location_id=$1 and x.meta->>'origin'='owner_statement' and x.subject_id::text=$2`, loc, subject))[0];
+  assert.equal(saved.content, pasted.trim());
+  assert.equal(saved.meta.importEvidence.authority, "internal");
+  assert.equal(saved.meta.importEvidence.topicId, topic);
+  assert.equal(saved.source, "Pasted notes");
+  assert.equal(saved.source_kind, "pasted_notes");
+  assert.ok(saved.position.pastedAt);
+  assert.equal(Number((await sql(`select count(*) as n from studio.studio_records where location_id=$1 and (id::text=$2 or payload->>'origin'='owner_statement')`, loc, saved.id))[0].n), 0);
+  assert.equal(Number((await sql(`select count(*) as n from studio.studio_jobs where location_id=$1 and kind='studio.library_summary' and payload->>'recordId'=$2`, loc, saved.id))[0].n), 0);
   const intake = await sql(`select payload from studio.studio_jobs where location_id=$1 and kind='studio.import_knowledge' and payload->>'recordId'=$2`, loc, saved.id);
   assert.equal(intake.length, 1);
   assert.equal(intake[0].payload.authority, "internal");

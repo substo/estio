@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import type { StudioDb } from "./db";
+import { evidenceAsRecords } from "./knowledge-evidence-sql";
 import { shortSha, type CodeCommit, type CodeTarget } from "./knowledge-code-policy";
 import { redactConversation } from "./companion/knowledge-conversation-redaction";
 
@@ -13,7 +14,7 @@ export async function codeConversationEvidence(db: StudioDb, location: string, s
     SELECT r.id,r.title,(w.target->>'repoPath'=${target.repoPath}) AS "sameCheckout",
       ARRAY(SELECT DISTINCT turn->>'branch' FROM jsonb_array_elements(r.payload#>'{importEvidence,conversationTurns}') turn WHERE turn ? 'branch') AS branches,
       left(r.payload->>'description',4500) AS text
-    FROM studio.studio_records r JOIN studio.studio_knowledge_watches w
+    FROM ${evidenceAsRecords} r JOIN studio.studio_knowledge_watches w
       ON w.location_id=r.location_id AND w.id::text=r.payload#>>'{knowledgeWatch,id}'
     WHERE r.location_id=${location} AND w.subject_id=${subject}::uuid AND w.source_type='agent_conversations'
       AND NOT r.archived AND r.deleted_at IS NULL
@@ -32,7 +33,7 @@ export async function codeConversationEvidence(db: StudioDb, location: string, s
       }).slice(0, 2).map(excerpt => redactConversation(excerpt).text.slice(0, 250));
       if (excerpts.length) {
         const title = redactConversation(row.title).text.slice(0, 160);
-        linked.push(`${shortSha(change.sha)} · ${title} (Library record ${row.id})\n${excerpts.join("\n")}`);
+        linked.push(`${shortSha(change.sha)} · ${title} (Knowledge evidence ${row.id})\n${excerpts.join("\n")}`);
         links.push({ sha: change.sha, id: row.id, title });
       }
       if (linked.length >= 2) break;
