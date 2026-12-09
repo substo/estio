@@ -3,7 +3,10 @@ import { zodToJsonSchema } from "zod-to-json-schema";
 import { KNOWLEDGE_LENSES } from "../knowledge-base-policy";
 
 export const knowledgeAgentVersion = "studio.knowledge-agent.v1";
-export const knowledgeAgentCliVersions = { codex: "0.172.0", claude: "2.1.334" } as const;
+/** CLI builds whose restricted-mode flags were verified against the agent contract. A newer build is admitted only after a live run. */
+export const knowledgeAgentCliVersions = { codex: ["0.172.0"], claude: ["2.1.334", "2.1.340"] } as const;
+export const isAdmittedKnowledgeAgentCli = (provider: keyof typeof knowledgeAgentCliVersions, version: string | null | undefined) =>
+  (knowledgeAgentCliVersions[provider] as readonly string[]).includes(version ?? "");
 const id = z.string().uuid();
 const cursor = z.string().regex(/^[A-Za-z0-9_-]+$/).max(2048).optional();
 const revision = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);

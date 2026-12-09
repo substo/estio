@@ -88,3 +88,11 @@ test("setup tools are offered only to setup runs and validate lenses and URLs", 
   assert.equal(knowledgeAgentTools.suggest_sources.input.safeParse({ sources: [{ ...source, url: "file:///etc/passwd" }] }).success, false);
   assert.match(knowledgeAgentPrompt("skill", knowledgeAgentToolsFor(false, true)), /propose_setup/);
 });
+
+test("Knowledge agent admits only verified CLI builds", () => {
+  assert.equal(isAdmittedKnowledgeAgentCli("claude", "2.1.334"), true);
+  assert.equal(isAdmittedKnowledgeAgentCli("claude", "2.1.340"), true);
+  assert.equal(isAdmittedKnowledgeAgentCli("claude", "2.1.341"), false);
+  assert.equal(isAdmittedKnowledgeAgentCli("codex", "0.172.0"), true);
+  assert.equal(isAdmittedKnowledgeAgentCli("codex", null), false);
+});

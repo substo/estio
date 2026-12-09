@@ -8,7 +8,7 @@ import { NATIVE_REJECTION_BACKOFF_MS } from "../subscription-readiness";
 import { ResultValidationError } from "../result-validation";
 import { StudioProviderRejectedError } from "../worker/handlers";
 import { runNativeProcess, type ProcessRunner } from "./process";
-import { knowledgeAgentCliVersions } from "../knowledge-agent/tools";
+import { isAdmittedKnowledgeAgentCli } from "../knowledge-agent/tools";
 import { observeCompanionMetricUnits } from "./metrics";
 
 export type LocalProvider = "codex" | "claude";
@@ -120,7 +120,7 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
       const maxResultBytes = Math.min(Math.max(request.maxResultBytes ?? 4096, 1), 64 * 1024);
       const timeoutMs = Math.min(Math.max(request.timeoutMs ?? 90_000, 1000), 15 * 60_000);
       const status = await readiness(request.signal);
-      if (!status.ready || pilot && status.version !== knowledgeAgentCliVersions[provider]) throw new Error("provider_not_ready");
+      if (!status.ready || pilot && !isAdmittedKnowledgeAgentCli(provider, status.version)) throw new Error("provider_not_ready");
       return isolated(async temp => {
         const cwd = pilot ? join(temp, "workspace") : request.repositoryRoot ?? temp;
         if (pilot) await mkdir(cwd);
