@@ -96,3 +96,27 @@ test("Knowledge agent admits only verified CLI builds", () => {
   assert.equal(isAdmittedKnowledgeAgentCli("codex", "0.172.0"), true);
   assert.equal(isAdmittedKnowledgeAgentCli("codex", null), false);
 });
+
+test("project tools are offered only to learn runs and validate areas and code citations", () => {
+  for (const [conversation, setup] of [[false, false], [true, false], [false, true]] as const) {
+    assert.ok(!knowledgeAgentToolsFor(conversation, setup).includes("read_project_map"));
+    assert.ok(!knowledgeAgentToolsFor(conversation, setup).includes("save_project_progress"));
+  }
+  const names = knowledgeAgentToolsFor(false, false, true);
+  assert.ok(names.includes("read_project_map") && names.includes("save_project_progress") && names.includes("read_code"));
+  assert.ok(knowledgeAgentTools.save_project_progress.input.safeParse({ areas: { "app/(main)": "0123456789abcdef" }, commit: "abcdef1" }).success);
+  for (const areas of [{}, { "a/../b": "zz" }, { a: "ZZZ" }, Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`a${index}`, "0123456789abcdef"]))]) {
+    assert.equal(knowledgeAgentTools.save_project_progress.input.safeParse({ areas }).success, false);
+  }
+  const base = { requestKey: "k", operation: "insert", targetTopicId: "7b0c1d4e-2f3a-4b5c-8d6e-9f0a1b2c3d4e", text: "x", reason: "y", levels: undefined };
+  const code = { codePath: "app/page.tsx", from: 1, to: 10, quote: "export default function Page" };
+  assert.ok(knowledgeAgentTools.propose_change.input.safeParse({ ...base, evidenceRefs: [code] }).success);
+  assert.equal(knowledgeAgentTools.propose_change.input.safeParse({ ...base, evidenceRefs: [{ ...code, extra: 1 }] }).success, false);
+  assert.match(knowledgeAgentPrompt("skill", names), /read_project_map/);
+});
+
+test("the skill teaches a generic project overview run", async () => {
+  const text = await skill;
+  assert.match(text, /## Learn a project overview/);
+  assert.doesNotMatch(text.slice(text.indexOf("## Learn a project overview")), /substo|estio/i);
+});

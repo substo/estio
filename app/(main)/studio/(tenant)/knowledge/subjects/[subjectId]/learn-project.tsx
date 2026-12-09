@@ -1,120 +1,46 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
+import { useRef, useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { LearnProjectView, LearnQuestionView } from "@/lib/studio/knowledge-learn-project";
 import type { KnowledgeCheckoutState } from "@/lib/studio/knowledge-watches";
-import type { AnalysisRouteSummary } from "@/lib/studio/knowledge-analysis-route-policy";
 import { useOptionalKnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel";
 import { changeLearnProject } from "./learn-project-actions";
 
-export function LearnProjectControl({ locationId, subjectId, project, checkoutState, route, initiallyOpen = false }: {
-  locationId: string; subjectId: string; project: LearnProjectView | null;
-  checkoutState?: KnowledgeCheckoutState; route: AnalysisRouteSummary; initiallyOpen?: boolean;
-}) {
+const folderName = (path: string) => path.replace(/\/+$/, "").split("/").pop() ?? path;
+
+/** Starts learning the project overview on the Knowledge agent by sending it a chat message for the chosen allowed folder. */
+export function LearnProjectControl({ checkoutState, initiallyOpen = false }: { checkoutState?: KnowledgeCheckoutState; initiallyOpen?: boolean }) {
   const panel = useOptionalKnowledgeChatPanel();
-  const router = useRouter();
-  const paths = checkoutState?.checkouts.map(checkout => checkout.path) ?? [];
+  const names = [...new Set(checkoutState?.checkouts.map(checkout => folderName(checkout.path)) ?? [])];
   const [open, setOpen] = useState(initiallyOpen);
-  const [pending, transition] = useTransition();
-  const [error, setError] = useState("");
-  const [folder, setFolder] = useState(project?.target.repoPath ?? paths[0] ?? "");
-  const [branch, setBranch] = useState(project?.target.branch ?? "");
-  const [history, setHistory] = useState(project?.target.includeCommits ?? false);
-  const [continued, setContinued] = useState(false);
-  const focusChat = useRef(false);
+  const [folder, setFolder] = useState(names[0] ?? "");
   const trigger = useRef<HTMLButtonElement>(null);
-  const request = useRef<{ key: string; id: string } | null>(null);
-  const estimating = project?.status === "estimating";
-  const running = project?.status === "running";
-  const paused = project?.status === "paused";
-  const estimate = project?.status === "estimated" && project.target.repoPath === folder &&
-    project.target.branch === branch && project.target.includeCommits === history ? project.estimate : undefined;
+  const start = (name: string) => { setOpen(false); panel?.send(`Learn the project overview of ${name}`, trigger.current ?? undefined); };
 
-  useEffect(() => {
-    if (!estimating && !running && !continued) return;
-    const timer = window.setInterval(() => { if (document.visibilityState === "visible") router.refresh(); }, 4000);
-    return () => window.clearInterval(timer);
-  }, [router, estimating, running, continued]);
-  useEffect(() => {
-    if (project?.status) setContinued(false);
-  }, [project?.status]);
-
-  function submit(action: "prepare" | "start" | "resume" | "cancel") {
-    setError("");
-    transition(async () => {
-      const target = { repoPath: folder, branch: branch.trim(), includeCommits: history };
-      const key = JSON.stringify(target);
-      if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID() };
-      const result = await changeLearnProject(locationId, subjectId,
-        action === "prepare" ? { action, target, requestId: request.current.id } : { action });
-      if (result.error) { setError(result.error); return; }
-      request.current = null;
-      if (action === "start") { focusChat.current = true; setOpen(false); }
-      if (action !== "cancel") setContinued(true);
-      router.refresh();
-    });
-  }
-
-  if ((running || paused || estimating) && !open) return <div className="flex flex-wrap items-center gap-2">
-    <span role="status" className="text-sm text-muted-foreground">{paused ? "Learning paused" : estimating ? "Estimating" : "Learning project"}</span>
-    {project?.canControl && paused && <Button variant="outline" disabled={pending} onClick={() => submit("resume")}>Resume</Button>}
-    {project?.canControl && <Button variant="outline" disabled={pending} onClick={() => submit("cancel")}>Cancel</Button>}
-    {error && <span role="alert" className="text-sm text-destructive">{error}</span>}
-  </div>;
-
-  return <Dialog open={open} onOpenChange={next => { setOpen(next); setError(""); }}>
+  if (!names.length) return <Link href="/settings/computer" className="studio-action">Allow a project folder to learn</Link>;
+  if (names.length === 1) return <Button ref={trigger} type="button" variant={null} size={null} className="studio-action studio-action-primary"
+    disabled={!panel} onClick={() => start(names[0])}>Learn project overview</Button>;
+  return <Dialog open={open} onOpenChange={setOpen}>
     <DialogTrigger asChild><Button ref={trigger} variant={null} size={null} className="studio-action studio-action-primary">Learn project overview</Button></DialogTrigger>
-    <DialogContent className="studio-visual-dialog max-h-[90dvh] overflow-y-auto" onCloseAutoFocus={event => {
-      if (!focusChat.current || !panel) return;
-      event.preventDefault();
-      focusChat.current = false;
-      panel.show(trigger.current ?? undefined);
-    }}>
+    <DialogContent className="studio-visual-dialog max-h-[90dvh] overflow-y-auto">
       <DialogHeader>
         <DialogTitle>Learn project overview</DialogTitle>
-        <DialogDescription>Build the high-level map and overview from the selected Git branch using your Mac subscription. To read coding conversations for a page or topic, use Learn this topic.</DialogDescription>
+        <DialogDescription>The Knowledge agent reads this folder on your Mac, then proposes cited takeaways for you to review. A later run learns only what changed.</DialogDescription>
       </DialogHeader>
-      <form className="space-y-4" onSubmit={(event: FormEvent) => { event.preventDefault(); submit(estimate ? "start" : "prepare"); }}>
+      <form className="space-y-4" onSubmit={(event: FormEvent) => { event.preventDefault(); if (folder) start(folder); }}>
         <div className="grid gap-1">
           <Label htmlFor="learn-folder">Project folder</Label>
-          <select id="learn-folder" className="min-h-11 w-full rounded-md border bg-background px-2 text-sm" required
-            value={folder} disabled={pending || estimating} onChange={event => setFolder(event.target.value)}>
-            <option value="">Choose an allowed folder</option>
-            {paths.map(path => <option key={path} value={path}>{path}</option>)}
+          <select id="learn-folder" className="min-h-11 w-full rounded-md border bg-background px-2 text-sm" required value={folder} onChange={event => setFolder(event.target.value)}>
+            {names.map(name => <option key={name} value={name}>{name}</option>)}
           </select>
-          {!paths.length && <Link href="/settings/computer" className="text-sm text-primary underline">Manage allowed folders</Link>}
         </div>
-        <div className="grid gap-1">
-          <Label htmlFor="learn-branch">Branch</Label>
-          <Input id="learn-branch" value={branch} placeholder={estimate?.branch || "Checked-out branch"} maxLength={100}
-            disabled={pending || estimating} onChange={event => setBranch(event.target.value)} />
-        </div>
-        <label className="flex min-h-11 items-center gap-2 text-sm">
-          <input type="checkbox" className="size-4" checked={history} disabled={pending || estimating}
-            onChange={event => setHistory(event.target.checked)} />
-          Include commit history
-        </label>
-        <p className="text-sm">{route.text} <Link href={route.changeHref} className="text-primary underline">Change</Link></p>
-        {estimating && <p role="status" className="text-sm text-muted-foreground">Estimating the project map on your Mac…</p>}
-        {estimate && <div role="status" className="space-y-1 rounded-lg border p-3 text-sm">
-          <p>About {estimate.areas} areas</p>
-          <p>{estimate.minutes[0]}–{estimate.minutes[1]} minutes · {estimate.tokens.map(tokens => tokens.toLocaleString()).join("–")} tokens</p>
-          <p className="text-muted-foreground">Branch {estimate.branch || "at the current revision"}</p>
-        </div>}
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        {paused && <p role="status" className="text-sm">The estimate paused. Close this dialog to resume or cancel.</p>}
-        <DialogFooter>
-          <Button type="submit" disabled={!paths.includes(folder) || !route.ready || pending || estimating || paused}>
-            {pending ? "Sending…" : estimate ? "Learn map and overview" : "Get estimate"}
-          </Button>
-        </DialogFooter>
+        <DialogFooter><Button type="submit" disabled={!folder}>Learn project overview</Button></DialogFooter>
       </form>
     </DialogContent>
   </Dialog>;

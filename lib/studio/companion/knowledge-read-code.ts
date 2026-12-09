@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { readFile, realpath } from "node:fs/promises";
-import { isAbsolute, join, relative } from "node:path";
+import { createHash } from "node:crypto";
+import { basename, isAbsolute, join, relative } from "node:path";
 import { promisify } from "node:util";
 import { repositoryAllowlistFile } from "./repositories-file";
 
@@ -51,4 +52,50 @@ export async function readCode(input: { query?: string; path?: string; from?: nu
     }
   }
   return { results: results.slice(0, 30), note: results.length ? "Read a path with from and to to see the component." : "No match." };
+}
+
+const deepAreas = new Set(["app", "pages", "src", "lib", "components"]);
+const testPath = /\.test\./;
+
+/** The area a tracked file belongs to: its top folder, or two or three levels under the usual source folders. */
+export function projectArea(path: string): string {
+  const parts = path.split("/");
+  if (parts.length === 1) return "(root files)";
+  if (!deepAreas.has(parts[0]) || parts.length === 2) return parts[0];
+  const depth = /^\(.*\)$/.test(parts[1]) && parts.length > 3 ? 3 : 2;
+  return parts.slice(0, depth).join("/");
+}
+
+/**
+ * Read-only map of one allow-listed checkout: its areas with file counts and a fingerprint of their tracked content
+ * (blob hashes), so a later run can learn only the areas that changed. Saved fingerprints come from the Knowledge cursor.
+ */
+export async function readProjectMap(roots: string[], projectName: string, saved: Record<string, { fingerprint?: string } | undefined>): Promise<Record<string, unknown>> {
+  const root = roots.find(candidate => basename(candidate) === projectName);
+  if (!root) return { error: "no_repository", message: "That project folder is not an allowed repository on this Mac." };
+  const files = new Map<string, Array<{ path: string; blob: string }>>();
+  for (const line of (await git(root, ["ls-files", "-s"])).split("\n")) {
+    const match = /^\d+ ([a-f0-9]{40,64}) \d\t(.+)$/.exec(line);
+    if (!match || !codePath.test(match[2]) || secretPath.test(match[2]) || testPath.test(match[2])) continue;
+    const area = projectArea(match[2]);
+    files.set(area, [...files.get(area) ?? [], { path: match[2], blob: match[1] }]);
+  }
+  const all = [...files].map(([area, list]) => {
+    const fingerprint = createHash("sha256").update(list.map(file => `${file.path} ${file.blob}`).sort().join("\n")).digest("hex").slice(0, 16);
+    return { area, files: list.length, fingerprint, changed: saved[area]?.fingerprint !== fingerprint, sample: list.map(file => file.path).sort().slice(0, 5) };
+  }).sort((a, b) => b.files - a.files || a.area.localeCompare(b.area));
+  const commit = (await git(root, ["rev-parse", "HEAD"])).trim();
+  return { projectName, commit: /^[a-f0-9]{7,64}$/.test(commit) ? commit : null, areas: all.slice(0, 60), omittedAreas: Math.max(0, all.length - 60),
+    changedAreas: all.filter(item => item.changed).length };
+}
+
+/** True when the quote appears within the cited lines of a tracked file, so a code citation cannot be invented. */
+export async function codeQuoteMatches(roots: string[], projectName: string, ref: { codePath: string; from: number; to: number; quote: string }): Promise<boolean> {
+  const root = roots.find(candidate => basename(candidate) === projectName);
+  if (!root) return false;
+  const result = await readCode({ path: ref.codePath, from: ref.from, to: Math.min(ref.to, ref.from + 149) }, [root]);
+  if (typeof result.text !== "string") return false;
+  const lines = result.text.split("\n").map(line => line.replace(/^\d+: /, ""));
+  const haystack = lines.join("\n").replace(/\s+/g, " ");
+  return haystack.includes(ref.quote.replace(/\s+/g, " ").trim());
 }

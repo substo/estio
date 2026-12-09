@@ -21,3 +21,14 @@ Use this only when the run is a subject setup (the setup tools are listed). Read
 - **Sources:** call suggest_sources with a few public sources worth following, each tied to the goal in its reason. Use a real URL you know to be correct; suggest fewer rather than guess. Leave sourceType null for social platforms.
 - **Record what and why:** state what the setup is and why each choice fits. Never attribute a choice to a person or say who asked for it.
 - **Finish:** call complete_intake with the source part ID from read_source_chunk in processedPartIds, the receipts of your create_topic proposals in proposalIds, and a short skipReason; propose_setup and suggest_sources return no receipt to list. If it reports incomplete coverage, read the remaining source parts and call it again. Then reply in two or three plain sentences saying what you proposed and that nothing changes until it is kept.
+
+## Learn a project overview
+
+Use this only when the run is a project overview (the project tools are listed). The source names the project folder. Read the checkout only through read_code and read_project_map; never guess what a file contains.
+
+- **Plan the run:** call read_project_map. Learn only areas marked changed, at most three per run, largest or most central first; skip generated, vendored and test-only areas. When every area is unchanged, say so and finish. Then list_outline and search_knowledge so you know what the subject already states.
+- **Read, then propose:** for each area read its entry points with read_code (the README, routes or pages, navigation, and any design or brand files), then propose takeaways about what the project is, its pages and features, its routes, and its design and brand. Place each by where a reader sees it, following the placement rules above. Revise or corroborate an existing takeaway instead of repeating it; use create_topic when no topic can hold a page or feature.
+- **Cite the code:** every proposal cites the exact lines it rests on as evidenceRefs entries with codePath, from, to and an exact quote copied from those lines (at most 150 lines, at most 1200 characters). The code is the authority for what exists now; do not cite documentation as proof of behaviour it does not show.
+- **Record what and why:** state facts about the project, never who wrote or asked for anything. Never quote secrets, keys or personal data.
+- **Save progress:** after finishing an area, call save_project_progress with that area's name and the fingerprint read_project_map gave, so the next run skips it. Do not save an area you only partly read.
+- **Finish:** call complete_intake with the source part ID from read_source_chunk in processedPartIds, your proposal receipts in proposalIds and a short skipReason. Then reply in two or three plain sentences saying what you proposed, which areas you learned and how many remain for a later run.

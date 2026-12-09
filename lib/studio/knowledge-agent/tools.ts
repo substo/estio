@@ -37,6 +37,7 @@ export const knowledgeAgentTools = {
     text: text(4000).optional(), evidenceRefs: z.array(z.union([
       z.object({ chunkId: id, quote: text(1200) }).strict(),
       z.object({ evidenceId: id }).strict(),
+      z.object({ codePath: z.string().min(1).max(255), from: z.number().int().min(1), to: z.number().int().min(1), quote: text(1200) }).strict(),
     ])).min(1).max(8), reason: text(600), effectiveDate: date.optional(),
     structure: z.object({ name: text(100).optional() }).strict().optional(),
     levels: levels.optional(),
@@ -61,6 +62,11 @@ export const knowledgeAgentTools = {
       sourceType: z.enum(["web_page", "web_section", "rss"]).nullable().optional(),
     }).strict()).min(1).max(10),
   }),
+  read_project_map: tool("Project learning runs only. List the project's areas with the number of files, a fingerprint of their current content and whether each changed since it was last learned. Learn changed areas only; save each finished area with save_project_progress.", {}),
+  save_project_progress: tool("Project learning runs only. Record the areas you finished learning, as area name to the fingerprint read_project_map gave. At most 8 areas per call. A later run skips an area whose fingerprint is unchanged.", {
+    areas: z.record(z.string().regex(/^[A-Za-z0-9_./()\[\]@+ -]{1,120}$/), z.string().regex(/^[a-f0-9]{8,64}$/)).refine(value => Object.keys(value).length >= 1 && Object.keys(value).length <= 8 && Object.keys(value).every(key => !key.includes("..") && !key.startsWith("/"))),
+    commit: z.string().regex(/^[a-f0-9]{7,64}$/).optional(),
+  }),
   complete_intake: tool("Request finalization. Include all processed part IDs and all receipts to commit. Give a plain reason for each part skipped without a change.", {
     processedPartIds: z.array(id).min(1).max(220), proposalIds: z.array(id).max(20),
     skipReasons: z.record(id, text(400)).optional(), skipReason: text(400).optional(),
@@ -71,10 +77,11 @@ export const knowledgeAgentTools = {
 export type KnowledgeAgentTool = keyof typeof knowledgeAgentTools;
 export const knowledgeAgentToolNames = Object.keys(knowledgeAgentTools) as KnowledgeAgentTool[];
 const setupOnly = new Set<KnowledgeAgentTool>(["propose_setup", "suggest_sources"]);
-export const knowledgeAgentToolsFor = (conversation: boolean, setup = false) => knowledgeAgentToolNames.filter(name =>
-  (setup || !setupOnly.has(name)) && (conversation ? name !== "read_source_chunk" : name !== "read_thread" && name !== "link"));
+const learnOnly = new Set<KnowledgeAgentTool>(["read_project_map", "save_project_progress"]);
+export const knowledgeAgentToolsFor = (conversation: boolean, setup = false, learn = false) => knowledgeAgentToolNames.filter(name =>
+  (setup || !setupOnly.has(name)) && (learn || !learnOnly.has(name)) && (conversation ? name !== "read_source_chunk" : name !== "read_thread" && name !== "link"));
 /** Tools that write; every other tool only reads. */
-export const knowledgeAgentWriteTools = new Set<KnowledgeAgentTool>(["propose_change", "complete_intake", "link", "propose_setup", "suggest_sources"]);
+export const knowledgeAgentWriteTools = new Set<KnowledgeAgentTool>(["propose_change", "complete_intake", "link", "propose_setup", "suggest_sources", "save_project_progress"]);
 export const knowledgeAgentMcpTools = knowledgeAgentToolNames.map(name => ({
   name,
   description: knowledgeAgentTools[name].description,

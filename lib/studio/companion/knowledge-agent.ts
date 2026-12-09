@@ -1,16 +1,18 @@
 import { readFile } from "node:fs/promises";
+import { basename } from "node:path";
 import { z } from "zod";
 import { withKnowledgeAgentMcp } from "../knowledge-agent/broker";
 import { knowledgeAgentPrompt, knowledgeAgentToolsFor, knowledgeAgentVersion } from "../knowledge-agent/tools";
 import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
 import type { DeviceCredentials } from "./config";
-import { allowedRepositories, readCode } from "./knowledge-read-code";
+import { allowedRepositories, codeQuoteMatches, readCode, readProjectMap } from "./knowledge-read-code";
 import { deviceCall } from "./http-queue";
 import { localRoute, runLocalRoute, type LocalRouteDeps } from "./route";
 
 const payload = z.object({
   subjectId: z.string().uuid(), topicId: z.string().uuid(),
   sourceKind: z.enum(["thread", "topic", "watch"]).optional(), discussUpdateId: z.string().uuid().optional(), answerOnly: z.boolean().optional(), setup: z.boolean().optional(),
+  learn: z.boolean().optional(), projectName: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._ -]{0,119}$/).optional(),
   sourceRevisionId: z.string().uuid(), capability: z.string().uuid(), promptVersion: z.literal(knowledgeAgentVersion),
 });
 
@@ -18,6 +20,8 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
   credentials: DeviceCredentials;
   deviceId: string;
   enabled: () => boolean;
+  /** The allow-listed repositories. Defaults to the Mac's repositories file; tests pass a fixture checkout. */
+  repositories?: () => Promise<string[]>;
   fetcher?: typeof fetch;
   /** Content-free call summary (tool, operation, error code) so a run can be diagnosed without storing source text. */
   trace?: (summary: { jobId: string; calls: Array<{ tool: string; operation?: string; error?: string }> }) => void;
@@ -27,9 +31,11 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     const route = localRoute(job, { deviceId: deps.deviceId });
     if (!input.success || !route) throw new StudioJobError("invalid_job_payload", "Invalid Knowledge comparison job.", false);
     if (!deps.enabled()) throw new StudioJobError("processing_paused", "Knowledge comparison is paused on the paired Mac.", false);
-    const { subjectId, topicId, sourceRevisionId, capability, sourceKind, discussUpdateId, answerOnly, setup } = input.data;
+    const { subjectId, topicId, sourceRevisionId, capability, sourceKind, discussUpdateId, answerOnly, setup, learn, projectName } = input.data;
+    if (learn && !projectName) throw new StudioJobError("invalid_job_payload", "Invalid Knowledge comparison job.", false);
+    const repositories = deps.repositories ?? (() => allowedRepositories());
     let reply = "";
-    const tools = knowledgeAgentToolsFor(Boolean(sourceKind), Boolean(setup));
+    const tools = knowledgeAgentToolsFor(Boolean(sourceKind), Boolean(setup), Boolean(learn));
     const skill = knowledgeAgentPrompt(await readFile(new URL("../knowledge-agent/skill.md", import.meta.url), "utf8"), tools);
     const request = { jobId: job.id, workerId: context.workerId, leaseToken: job.lease_token, capability };
     let completed = false;
@@ -41,18 +47,38 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       reply = await withKnowledgeAgentMcp(async (tool, args) => {
         context.signal.throwIfAborted();
         if (tool === "read_code") {
-          const local = await readCode(args as { query?: string; path?: string; from?: number; to?: number }, await allowedRepositories());
+          const roots = await repositories();
+          const local = await readCode(args as { query?: string; path?: string; from?: number; to?: number },
+            learn && projectName ? roots.filter(root => basename(root) === projectName) : roots);
           calls.push({ tool, ...(typeof local.error === "string" ? { error: local.error } : {}) });
           return local;
         }
+        if (learn && projectName && tool === "propose_change") {
+          // A code citation must quote the cited lines of the checkout; the server stores the excerpt under the Local project source.
+          const given = (args as Record<string, unknown>).evidenceRefs;
+          const refs = Array.isArray(given) ? given as Array<Record<string, unknown>> : [];
+          for (const ref of refs) {
+            if (typeof ref.codePath !== "string") continue;
+            if (!await codeQuoteMatches(await repositories(), projectName, ref as { codePath: string; from: number; to: number; quote: string })) {
+              calls.push({ tool, error: "quote_not_in_file" });
+              return { error: "quote_not_in_file", message: "The quote is not in those lines of that file. Read the lines with read_code and copy the quote exactly." };
+            }
+          }
+        }
         const response = await deviceCall(deps.credentials.origin, deps.credentials.token, "knowledge_agent_tool",
           { ...request, tool, input: args }, z.record(z.unknown()), { fetcher: deps.fetcher });
+        if (tool === "read_project_map" && learn && projectName) {
+          const saved = response.savedAreas && typeof response.savedAreas === "object" ? response.savedAreas as Record<string, { fingerprint?: string }> : {};
+          const map = await readProjectMap(await repositories(), projectName, saved);
+          calls.push({ tool, ...(typeof map.error === "string" ? { error: map.error } : {}) });
+          return map;
+        }
         if (tool === "complete_intake" && response.completeRequested === true) completed = true;
         calls.push({ tool, ...(typeof args.operation === "string" ? { operation: args.operation } : {}), ...(typeof response.error === "string" ? { error: response.error } : {}) });
         return response;
       }, connection => adapter.generate({
         model: step.model, signal: context.signal, timeoutMs: 300_000, maxResultBytes: 4000,
-        prompt: JSON.stringify({ goal: setup ? "Set up this subject from the source: follow the Set up a subject steps, propose its goal and lenses, starting topics and sources, then finish with a short plain answer saying what you proposed."
+        prompt: JSON.stringify({ goal: learn ? "Learn the project overview from the source: follow the Learn a project overview steps, propose cited takeaways for the changed areas, save progress, then finish with a short plain answer saying what you proposed and what remains." : setup ? "Set up this subject from the source: follow the Set up a subject steps, propose its goal and lenses, starting topics and sources, then finish with a short plain answer saying what you proposed."
           : answerOnly ? "Handle the owner's chat message in the source: answer a question from approved Knowledge and the code with section ids, or propose changes from pasted text. Finish with a short plain answer."
           : discussUpdateId ? "Answer the owner's message about the pending update described in the source. Finish with a short plain answer."
           : sourceKind === "topic" ? "Learn only durable information about the focused topic from its selected new conversation material."

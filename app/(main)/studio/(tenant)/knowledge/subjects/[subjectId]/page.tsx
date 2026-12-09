@@ -70,7 +70,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   const canChat = editable && canManageStudioAi(access);
   const isAdmin = access.role === "ADMIN";
   const canEditLevels = editable && isAdmin;
-  const [result, brief, conversation, scope, discovery, rootBrief, checkoutState, analysisRoute, learnProject, learnRoute, topicQuestions, learning] = await Promise.all([
+  const [result, brief, conversation, scope, discovery, rootBrief, checkoutState, analysisRoute, learnProject, topicQuestions, learning] = await Promise.all([
     listSubjectTakeaways(locationId, subject.id, activeTopic, category, page, allTopics || activeTopic !== subjectId),
     getTopicLayers(locationId, activeTopic),
     canChat ? getAgentConversation(locationId, subjectId) : null,
@@ -80,7 +80,6 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     canChat ? getKnowledgeCheckoutState(locationId) : null,
     canChat ? describeKnowledgeAnalysisRoute(locationId, true) : null,
     readLearnProject(studioDb, access, subjectId, canChat),
-    canChat ? describeKnowledgeAnalysisRoute(locationId, "learn") : null,
     canChat && !allTopics ? readOpenTopicQuestions(studioDb, locationId, subjectId, activeTopic) : [],
     canChat ? readTopicLearning(access, subjectId, options.map(({ node }) => node)) : null,
   ]);
@@ -161,8 +160,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
       : subject.subject.is_our_business && <span className="studio-chip"><Check aria-hidden className="size-4 text-emerald-600 dark:text-emerald-400" />Our business</span>}
   </div>;
   const actions = <>
-    {canChat && learnRoute && <LearnProjectControl locationId={locationId} subjectId={subjectId} project={learnProject}
-      checkoutState={checkoutState ?? undefined} route={learnRoute} initiallyOpen={query.learn === "1"} />}
+    {canChat && <LearnProjectControl checkoutState={checkoutState ?? undefined} initiallyOpen={query.learn === "1"} />}
     <Link href={`/studio/knowledge/subjects/${subjectId}/settings`} className="studio-action px-2.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
       aria-label="Knowledge settings" title="Knowledge settings"><Settings aria-hidden className="size-4" /></Link>
   </>;

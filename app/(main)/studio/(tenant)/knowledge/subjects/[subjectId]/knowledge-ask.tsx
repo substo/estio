@@ -10,6 +10,7 @@ import { askKnowledge, decideKnowledgeSetupProposal, readKnowledgeAnswer, readKn
 import { useOptionalKnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel";
 
 type Turn = { from: "owner" | "agent"; text: string; citations?: NonNullable<KnowledgeAnswer["citations"]>; proposed?: number; firstUpdateId?: string | null; setup?: boolean };
+const sentMessages = new WeakSet<object>();
 const uuid = /\[?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\]?/g;
 
 /** The reply with each cited approved section shown as a numbered link; ids that are not cited sections are removed. */
@@ -67,11 +68,11 @@ export function KnowledgeAsk({ locationId, subjectId, autoSend }: { locationId: 
   const [error, setError] = useState("");
   const alive = useRef(true);
   const [proposal, setProposal] = useState<SetupProposal | null>(null);
-  const sent = useRef(0);
   const loadProposal = async () => { const read = await readKnowledgeSetupProposal(locationId, { subjectId }); if (read.ok && alive.current) setProposal(read.data); };
   useEffect(() => { alive.current = true; void loadProposal(); return () => { alive.current = false; }; }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (autoSend && autoSend.id !== sent.current && !busy) { sent.current = autoSend.id; void submit(autoSend.text); }
+    // Each message object is sent once, even if the chat remounts while the panel opens or closes.
+    if (autoSend && !sentMessages.has(autoSend) && !busy) { sentMessages.add(autoSend); void submit(autoSend.text); }
   }); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function send(event: FormEvent) {
@@ -112,7 +113,8 @@ export function KnowledgeAsk({ locationId, subjectId, autoSend }: { locationId: 
         if (read.data.status === "working") continue;
         if (read.data.status === "failed") { setError("The agent could not answer. Try again."); return; }
         const setup = "setup" in started.data;
-        setTurns(previous => [...previous, { from: "agent", text: read.data.reply ?? (setup ? "Setup finished." : "Approved Knowledge does not cover this."), citations: read.data.citations, proposed: read.data.proposed, firstUpdateId: read.data.firstUpdateId, setup }]);
+        const learn = "learn" in started.data;
+        setTurns(previous => [...previous, { from: "agent", text: read.data.reply ?? (setup ? "Setup finished." : learn ? "Project learning finished." : "Approved Knowledge does not cover this."), citations: read.data.citations, proposed: read.data.proposed, firstUpdateId: read.data.firstUpdateId, setup }]);
         if (setup) await loadProposal();
         if (read.data.proposed || setup) router.refresh();
         return;
@@ -124,7 +126,7 @@ export function KnowledgeAsk({ locationId, subjectId, autoSend }: { locationId: 
   return <div className="flex min-h-0 flex-1 flex-col gap-2 p-3" data-testid="knowledge-ask">
     {proposal && <SetupProposalCard locationId={locationId} subjectId={subjectId} proposal={proposal} onDone={() => { setProposal(null); router.refresh(); }} />}
     <ul className="space-y-2 overflow-y-auto" aria-live="polite">
-      {turns.length === 0 && <li className="text-[length:var(--studio-text-compact)] text-[color:var(--studio-muted)]">Ask a question, paste text to record, describe a change, or say “learn this topic” or “learn thread” and its name. Answers come from approved Knowledge with numbered citations, and pasted text becomes updates to review.</li>}
+      {turns.length === 0 && <li className="text-[length:var(--studio-text-compact)] text-[color:var(--studio-muted)]">Ask a question, paste text to record, describe a change, say “learn the project overview”, or say “learn this topic” or “learn thread” and its name. Answers come from approved Knowledge with numbered citations, and pasted text becomes updates to review.</li>}
       {turns.map((turn, index) => <li key={index} className={turn.from === "owner" ? "text-right" : ""}>
         <span className={`inline-block max-w-full whitespace-pre-wrap break-words rounded-md px-2.5 py-1.5 text-left text-[length:var(--studio-text-control)] ${turn.from === "owner" ? "bg-[var(--studio-soft)]" : "border border-[var(--studio-line)]"}`}>
           {turn.from === "agent" ? <Answer turn={turn} subjectId={subjectId} /> : turn.text}</span>

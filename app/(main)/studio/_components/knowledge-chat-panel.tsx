@@ -19,6 +19,9 @@ const PanelContext = createContext<{
   reveal: (action: () => void) => void;
   /** Host a conversation about one pending update in the panel instead of the general chat. Pass null to return to the chat. */
   discuss: (node: ReactNode | null, from?: HTMLElement) => void;
+  /** Open the chat and send this message to the agent, as if the owner had typed it. */
+  send: (text: string, from?: HTMLElement) => void;
+  outbox: { id: number; text: string } | null;
 } | null>(null);
 
 export const useOptionalKnowledgeChatPanel = () => useContext(PanelContext);
@@ -49,6 +52,7 @@ export function KnowledgeChatPanel({ contextKey, description, initialFocus, init
   const desktopSlot = useRef<HTMLDivElement>(null);
   const mobileSlot = useRef<HTMLDivElement>(null);
   const [discussion, setDiscussion] = useState<ReactNode | null>(null);
+  const [outbox, setOutbox] = useState<{ id: number; text: string } | null>(null);
   const focusOnOpen = useRef(false);
   const mobileTitle = useRef<HTMLHeadingElement>(null);
 
@@ -116,6 +120,12 @@ export function KnowledgeChatPanel({ contextKey, description, initialFocus, init
       focusOnOpen.current = true;
       remember(true);
     },
+    outbox,
+    send(text: string, from?: HTMLElement) {
+      setDiscussion(null);
+      setOutbox(previous => ({ id: (previous?.id ?? 0) + 1, text }));
+      origin.current = from ?? opener.current; focusOnOpen.current = true; remember(true);
+    },
     discuss(node: ReactNode | null, from?: HTMLElement) {
       setDiscussion(node);
       if (node && !open) { origin.current = from ?? opener.current; focusOnOpen.current = true; remember(true); }
@@ -127,7 +137,7 @@ export function KnowledgeChatPanel({ contextKey, description, initialFocus, init
         remember(false);
       }
     },
-  }), [desktop, host, open, remember, knowledgeFocus, setKnowledgeFocus]);
+  }), [desktop, host, open, remember, knowledgeFocus, setKnowledgeFocus, outbox]);
 
   function onEscape(event: KeyboardEvent) {
     if (!desktop || event.defaultPrevented || event.key !== "Escape") return;
