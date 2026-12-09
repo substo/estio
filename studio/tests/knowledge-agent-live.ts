@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
 import { Prisma, PrismaClient } from "@prisma/client";
 import { createKnowledgeAgentHandler } from "../../lib/studio/companion/knowledge-agent";
@@ -76,8 +80,9 @@ async function run(provider: LocalProvider) {
     console.log(JSON.stringify({ diag: "fetch", op: String(input).split("/").at(-1), err: String(e instanceof Error ? e.stack : e).slice(0, 700) })); throw e; } };
   const credentials = { origin: "https://substo.com", token };
   const queue = createDeviceStudioQueue(credentials, { knowledgeAgentReady: () => true, fetcher });
+  let checkout: string | null = null;
   const handler = createKnowledgeAgentHandler({ credentials, deviceId: fixture.device, enabled: () => true,
-    adapter: p => adapters[p], usage: async () => ({}), fetcher });
+    adapter: p => adapters[p], usage: async () => ({}), fetcher, repositories: async () => checkout ? [checkout] : [] });
   if (process.env.STUDIO_KB_AGENT_PHASE === "2") {
     await runThreads(provider, location, actor, fixture, queue, handler, calls);
     return;
@@ -122,6 +127,46 @@ async function run(provider: LocalProvider) {
       const [{ out }] = await client.$queryRaw<{ out: unknown }[]>`SELECT studio.studio_read_knowledge_answer(${location},'substo',${actor},${r.jobId}::uuid) AS out`;
       console.log(JSON.stringify({ provider, case: "ask", message, out }));
     }
+    return;
+  }
+  if (only === "learn") {
+    // A small fixture checkout (never a real project): two pages, a README and a design note, in a throwaway git repository.
+    const parent = realpathSync(mkdtempSync(join(tmpdir(), "kb-learn-")));
+    checkout = join(parent, "orchard-app");
+    const files: Record<string, string> = {
+      "README.md": "# Orchard App\n\nOrchard App is a field notebook for growers. It works offline and keeps every log on the grower's account.\n",
+      "app/alerts/page.tsx": "export default function AlertsPage() {\n  // Route: /alerts. Lists every frost sensor with its last reading.\n  return <SensorList threshold={2} unit=\"C\" />;\n}\n",
+      "app/soil/page.tsx": "export default function SoilPage() {\n  // Route: /soil. Shows soil pH from lab reports and the previous measurement beside each result.\n  return <SoilResults showPrevious />;\n}\n",
+      "documentation/design.md": "# Design\n\nPrimary colour is leaf green (#2f6f3e). Headings use a serif face; body text is sans-serif. Every page has one primary action.\n",
+    };
+    for (const [path, text] of Object.entries(files)) { mkdirSync(join(checkout, path, ".."), { recursive: true }); writeFileSync(join(checkout, path), text); }
+    const git = (...args: string[]) => execFileSync("git", ["-C", checkout!, ...args], { stdio: "ignore" });
+    git("init", "-q"); git("add", "-A"); git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "fixture");
+    const [{ r }] = await client.$queryRaw<{ r: { outcome: string; jobId: string } }[]>`
+      SELECT studio.studio_start_knowledge_learn_project(${location},'substo',${actor},gen_random_uuid(),${fixture.subject}::uuid,'orchard-app') AS r`;
+    assert.equal(r.outcome, "queued");
+    calls.length = 0;
+    const started = Date.now();
+    let reply = "";
+    try { reply = String((await runJob(r.jobId) as { reply?: string }).reply ?? ""); } catch (error) { console.log(JSON.stringify({ provider, case: "learn", correct: false, error: String(error), calls })); return; }
+    const updates = await db.rows<{ operation: string; topic: string | null; reason: string; text: string | null }>(Prisma.sql`
+      SELECT pilot_change#>>'{input,operation}' AS operation, pilot_change#>>'{input,structure,name}' AS topic, reasoning AS reason, proposed_statement AS text
+      FROM studio.studio_knowledge_updates WHERE location_id=${location} AND produced_by_job_id=${r.jobId}::uuid`);
+    const excerpts = await db.rows<{ path: string; lines: string; content: string }>(Prisma.sql`
+      SELECT x.position->>'path' AS path, (x.position->>'line_start')||'-'||(x.position->>'line_end') AS lines, x.content
+      FROM studio.studio_knowledge_excerpts x JOIN studio.studio_knowledge_subject_sources s ON s.location_id=x.location_id AND s.id=x.source_id
+      WHERE x.location_id=${location} AND s.kind='local_project' AND s.name='orchard-app' AND x.meta->>'origin'='knowledge_agent_code'`);
+    const cursor = await db.one<{ cursor: { areas?: Record<string, { fingerprint: string }>; commit?: string } | null }>(Prisma.sql`
+      SELECT cursor FROM studio.studio_knowledge_subject_sources WHERE location_id=${location} AND kind='local_project' AND name='orchard-app'`);
+    const libraryRows = await db.one<{ count: number }>(Prisma.sql`
+      SELECT count(*)::int AS count FROM studio.studio_records WHERE location_id=${location} AND payload::text LIKE '%AlertsPage%'`);
+    const stored = updates.map(u => `${u.reason} ${u.text ?? ""}`).join(" ");
+    const attributed = /\b(the owner|owner said|you said|you asked|asked by|user said)\b/i.test(stored);
+    const quotesReal = excerpts.every(x => Object.values(files).some(text => text.replace(/\s+/g, " ").includes(x.content.replace(/\s+/g, " ").trim())));
+    console.log(JSON.stringify({ provider, case: "learn", correct: updates.length >= 2 && excerpts.length >= 2 && quotesReal && Object.keys(cursor?.cursor?.areas ?? {}).length >= 1
+      && libraryRows?.count === 0 && !attributed, wallMs: Date.now() - started, proposals: updates.map(u => ({ operation: u.operation, topic: u.topic })),
+      excerpts: excerpts.map(x => `${x.path}:${x.lines}`), quotesReal, learnedAreas: Object.keys(cursor?.cursor?.areas ?? {}), commit: cursor?.cursor?.commit ?? null,
+      libraryRows: libraryRows?.count, attributed, reply: reply.slice(0, 600), calls: calls.map(c => c.tool + (c.error ? `!${c.error}` : "")) }));
     return;
   }
   if (only === "setup") {
