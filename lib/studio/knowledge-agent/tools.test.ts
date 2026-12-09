@@ -3,7 +3,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
 import { createLocalTextAdapter, type LocalProvider } from "../companion/providers";
 import { readDeviceCommand, safeDeviceCapabilities } from "../devices-policy";
-import { knowledgeAgentMcpTools, knowledgeAgentPrompt, knowledgeAgentTools, knowledgeAgentToolsFor, knowledgeAgentVersion } from "./tools";
+import { isAdmittedKnowledgeAgentCli, knowledgeAgentMcpTools, knowledgeAgentPrompt, knowledgeAgentTools, knowledgeAgentToolsFor, knowledgeAgentVersion } from "./tools";
 
 const skill = readFile(new URL("./skill.md", import.meta.url), "utf8");
 
