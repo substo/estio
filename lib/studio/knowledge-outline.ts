@@ -50,8 +50,11 @@ export function readKnowledgeOutlineCommand(body: Record<string, unknown>) {
   if (body.action === "confirmAgent" || body.action === "clearAgent") {
     const keys = body.keys === undefined || body.keys === null ? null : body.keys;
     if (keys !== null && (!Array.isArray(keys) || keys.length > 200 || keys.some(key => typeof key !== "string" || !/^finding:[a-f0-9-]{36}:[0-9]$/.test(key)))) return invalid("Choose takeaways from this review.");
-    if (body.action === "confirmAgent" && (!keys || !keys.length)) return invalid("Choose takeaways to confirm.");
-    return { action: body.action, requestId, outlineId, keys: keys as string[] | null };
+    if (body.action === "confirmAgent") {
+      if (!keys || !keys.length) return invalid("Choose takeaways to confirm.");
+      return { action: "confirmAgent" as const, requestId, outlineId, keys: keys as string[] };
+    }
+    return { action: "clearAgent" as const, requestId, outlineId, keys: keys as string[] | null };
   }
   if (body.action === "agentTriage") {
     return { action: "agentTriage" as const, requestId, outlineId, subjectId: body.subjectId ? readId(body.subjectId) : null };

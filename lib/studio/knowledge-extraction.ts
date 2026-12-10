@@ -47,7 +47,7 @@ export async function executeKnowledgeExtraction(locationId:string,command:Retur
      throw error;
    }
  }
- if (command.action === "confirmAgent") return confirmAgentTriage(access.locationId, command.requestId, command.outlineId, command.keys!);
+ if (command.action === "confirmAgent") return confirmAgentTriage(access.locationId, command.requestId, command.outlineId, command.keys);
  if (command.action === "clearAgent") return clearAgentTriage(access.locationId, command.outlineId, command.keys);
  if (command.action === "agentTriage") return runAgentTriage(access.locationId, command.outlineId, command.subjectId);
  if (command.action === "curate") {

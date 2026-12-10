@@ -63,6 +63,8 @@ Build's merge target remains `release/studio-go-live`. Its merger preserves a di
 
 The local lease client keeps its heartbeat independent of remote Git checks. Git probes have a 10-second timeout, one retry and a 20-second maximum verification age. It announces readiness only after the canonical tip matches; changed local/remote identity, lost parent/holder or expired verification terminates deployment. Timed-out Git/SSH probe process groups are cleaned up. The server's 15-second lease TTL, synchronous stage-boundary checks, forced-command gate and immutable-input checks are unchanged. Verified with four local lease-client tests and 11 server-guard tests; this fixes the upload interruption caused by a blocking GitHub lookup, without allowing an unverifiable release to continue indefinitely.
 
+On December 10, two deployments of the verified `808b977e` prebuild reached the soak, then the local `git rev-parse HEAD` probe timed out after two seconds. The guard restored blue traffic and retained the applied forward migration. A retry used macOS Git (`/usr/bin/git`) on the deployment process's PATH and `caffeinate -is`. The same artifact passed the full soak and published to green through the owned workflow.
+
 ### Settings KMS credential and verification
 
 Set `GCP_KMS_KEY_PATH` and `GCP_KMS_CREDENTIALS_FILE` in the canonical checkout's ignored `.env.prod`. The deploy checks that both settings survive the server overlay merge. The separate credential setting keeps settings KMS independent of the WhatsApp session-auth overlay's `GOOGLE_APPLICATION_CREDENTIALS`. See [production KMS environment](site-settings-platform.md#production-kms-environment-variables).

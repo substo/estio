@@ -37,7 +37,7 @@ export function completedRateLimit(stdout: string, exitCode: number | null, prov
 export interface ProcessRequest {
   subscriptionGeneration?: "codex" | "claude";
   command: string; args: string[]; cwd: string; input?: string; signal?: AbortSignal;
-  timeoutMs?: number; maxOutputBytes?: number; env?: NodeJS.ProcessEnv;
+  timeoutMs?: number; maxOutputBytes?: number; env?: NodeJS.Dict<string>;
   /** Interactive servers (Codex app-server): keep stdin open and stop the process once stdout satisfies this. */
   until?: (stdout: string) => boolean;
   onStdout?: (chunk: Buffer) => void;
@@ -45,7 +45,7 @@ export interface ProcessRequest {
 export type ProcessRunner = (request: ProcessRequest) => Promise<{ stdout: string; stderr: string }>;
 /** Allowlist only local runtime/login locations. No API keys, endpoint overrides, inherited
  * NODE_OPTIONS, proxy, cloud or Studio credentials can select another billing/auth path. */
-export function nativeLoginEnvironment(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+export function nativeLoginEnvironment(source: NodeJS.Dict<string> = process.env): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { NODE_ENV: "production" };
   for (const key of ["HOME", "PATH", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "CODEX_HOME", "CLAUDE_CONFIG_DIR",
     // Local transcription only: private model cache, offline switches and the resolved tool paths. No credentials.

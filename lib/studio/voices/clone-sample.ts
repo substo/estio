@@ -42,7 +42,7 @@ export function resampleMono(input: Float32Array, from: number, to: number): Flo
   return out;
 }
 /** 16-bit PCM mono WAV. Accepted by Fish and ElevenLabs and by the on-device model; MediaRecorder's WebM/Opus is not reliably accepted. */
-export function encodeWav16(samples: Float32Array, sampleRate: number): Uint8Array {
+export function encodeWav16(samples: Float32Array, sampleRate: number): Uint8Array<ArrayBuffer> {
   const bytes = samples.length * 2, out = new Uint8Array(44 + bytes), view = new DataView(out.buffer);
   const text = (o: number, s: string) => { for (let i = 0; i < s.length; i++) view.setUint8(o + i, s.charCodeAt(i)); };
   text(0, "RIFF"); view.setUint32(4, 36 + bytes, true); text(8, "WAVE"); text(12, "fmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);

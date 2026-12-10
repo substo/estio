@@ -100,7 +100,7 @@ export function normalizeSegments(raw: unknown, maxSeconds: number = VIDEO_LIMIT
 // ---- Device boundary (mirrors the SQL validators; SQL stays authoritative) ----
 const uuidish = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const invalid = () => new StudioCommandError("Invalid command.");
-const valid = (ok: boolean) => { if (!ok) throw invalid(); };
+function valid(ok: boolean): asserts ok { if (!ok) throw invalid(); }
 const obj = (v: unknown) => { valid(Boolean(v) && typeof v === "object" && !Array.isArray(v)); return v as Record<string, unknown>; };
 export const frameSelection = /^[a-z][a-z0-9-]{0,39}$/;
 export function readVideoResult(value: unknown): Record<string, unknown> {
@@ -138,7 +138,7 @@ export function readSlideOccurrences(value: unknown, time: number): SlideOccurre
   valid(Array.isArray(value) && value.length >= 1 && value.length <= 3600);
   let previous = -1;
   let containsTime = false;
-  const ranges = value.map(item => {
+  const ranges = value.map((item: unknown) => {
     const range = obj(item);
     const { start, end } = range;
     valid(Object.keys(range).length === 2 && typeof start === "number" && typeof end === "number"
