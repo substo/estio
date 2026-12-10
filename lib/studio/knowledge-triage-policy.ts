@@ -73,11 +73,3 @@ export function readRulesResult(value: unknown): string[] {
   const parsed = z.object({ rules: z.array(text).max(MAX_TRIAGE_RULES) }).strict().parse(value);
   return [...new Set(parsed.rules)];
 }
-
-/** A chat proposal: raw JSON {"reviewPreferences":["…"]}. The owner saves it with the card; the chat never saves anything. */
-export function readReviewPreferenceProposal(value: string): string[] | null {
-  try {
-    const parsed = z.object({ reviewPreferences: z.array(z.string().trim().min(3).max(300)).min(1).max(5) }).strict().safeParse(JSON.parse(value));
-    return parsed.success ? [...new Set(parsed.data.reviewPreferences)] : null;
-  } catch { return null; }
-}

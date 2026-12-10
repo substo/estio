@@ -6,7 +6,7 @@ import { Bot, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { TriagePreferences, TriageRule } from "@/lib/studio/knowledge-triage-policy";
 import { useStudioCommand } from "../../_components/use-studio-command";
-import { autoTriageAction, describePreferencesAction, savePreferencesAction, sortUpdatesAction, triageStatusAction } from "./triage-actions";
+import { autoTriageAction, describePreferencesAction, savePreferencesAction, triageStatusAction } from "./triage-actions";
 
 /** Polls until the paired Mac has finished sorting (about three minutes at most). */
 async function waitForMac(locationId: string, outlineId: string | null) {
@@ -45,25 +45,6 @@ export function AutoTriage({ locationId, outlineId, subjectId = null }: { locati
   }, [locationId, outlineId, subjectId, router]);
   if (working) return <p role="status" className="text-sm text-muted-foreground">Your Mac is sorting these by your review preferences. Nothing is approved for you.</p>;
   return more ? <p role="status" className="text-sm text-muted-foreground">The agent keeps sorting the rest in the background. Nothing is approved for you.</p> : null;
-}
-
-/** Updates inbox: sort the proposed updates now. */
-export function SortUpdatesButton({ locationId }: { locationId: string }) {
-  const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  async function sort() {
-    setBusy(true); setMessage("");
-    const result = await sortUpdatesAction(locationId);
-    if ("error" in result) setMessage(result.error);
-    else if (result.queued) { setMessage("Your Mac is sorting the updates."); await waitForMac(locationId, null); setMessage("Sorted. Use the filters to review the agent's recommendations."); router.refresh(); }
-    else { setMessage(result.saved ? `The agent sorted ${result.saved} updates.` : "Nothing new to sort."); router.refresh(); }
-    setBusy(false);
-  }
-  return <div className="flex flex-wrap items-center gap-2">
-    <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => void sort()}>{busy ? "Sorting…" : "Sort updates with the agent"}</Button>
-    {message ? <p role="status" className="text-sm text-muted-foreground">{message}</p> : null}
-  </div>;
 }
 
 export interface PreferenceScope { id: string | null; label: string; prefs: TriagePreferences }

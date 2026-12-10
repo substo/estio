@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { StudioCommandError } from "@/lib/studio/command-error";
-import { clearUpdateAgentTriage, getTriageStatus, interpretTriageDescription, newRule, runAgentTriage, runUpdatesTriage, saveTriagePreferences, type TriageRunResult } from "@/lib/studio/knowledge-triage";
+import { getTriageStatus, interpretTriageDescription, newRule, runAgentTriage, saveTriagePreferences, type TriageRunResult } from "@/lib/studio/knowledge-triage";
 import { triageRulesInput, type TriageRule } from "@/lib/studio/knowledge-triage-policy";
 
 export type TriagePreferenceResult = { ok: true; rules: TriageRule[] } | { ok: false; error: string };
@@ -36,7 +36,7 @@ export type AutoTriageResult = TriageRunResult | { error: string };
 /** Runs on its own when preferences exist: the paired Mac or hosted Location ChatGPT only, never a paid API key. */
 export async function autoTriageAction(locationId: string, outlineId: string | null, subjectId: string | null): Promise<AutoTriageResult> {
   try {
-    const result = outlineId ? await runAgentTriage(locationId, outlineId, subjectId, true) : await runUpdatesTriage(locationId, true);
+    const result = outlineId ? await runAgentTriage(locationId, outlineId, subjectId, true) : { saved: 0, remaining: 0, skipped: "nothing_to_sort" as const };
     if (result.saved) revalidatePath("/studio/knowledge", "layout");
     return result;
   } catch (error) {
@@ -46,24 +46,4 @@ export async function autoTriageAction(locationId: string, outlineId: string | n
 
 export async function triageStatusAction(locationId: string, outlineId: string | null) {
   try { return await getTriageStatus(locationId, outlineId); } catch { return { pending: false }; }
-}
-
-export async function sortUpdatesAction(locationId: string): Promise<AutoTriageResult> {
-  try {
-    const result = await runUpdatesTriage(locationId, false);
-    if (result.saved) revalidatePath("/studio/knowledge", "layout");
-    return result;
-  } catch (error) {
-    return { error: error instanceof StudioCommandError ? error.message : "Sorting could not run. Try again." };
-  }
-}
-
-export async function clearUpdateTriageAction(locationId: string, updateIds: string[]): Promise<{ ok: boolean; error?: string }> {
-  try {
-    await clearUpdateAgentTriage(locationId, updateIds);
-    revalidatePath("/studio/knowledge", "layout");
-    return { ok: true };
-  } catch (error) {
-    return { ok: false, error: error instanceof StudioCommandError ? error.message : "The agent decision could not be removed." };
-  }
 }

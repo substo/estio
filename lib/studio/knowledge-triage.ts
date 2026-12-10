@@ -69,7 +69,7 @@ export interface TriageRunResult {
   /** The paired Mac was asked; recommendations arrive when it finishes. */
   queued?: boolean; via?: "mac" | "hosted"; skipped?: "no_preferences" | "nothing_to_sort" | "no_route" | "already_attempted";
 }
-type TriageTarget = { target: "outline"; outlineId: string } | { target: "updates" };
+type TriageTarget = { target: "outline"; outlineId: string };
 interface TriageItem { key: string; statement: string }
 type Access = TriageActor;
 
@@ -142,7 +142,6 @@ async function runTriage(locationId: string, target: TriageTarget, subjectId: st
 async function runTriageFor(access: Access, target: TriageTarget, subjectId: string | null, auto: boolean, background: boolean): Promise<TriageRunResult> {
   let items: TriageItem[] = [];
   let remaining = 0;
-  let subjectIds: string[] = [];
   if (target.target === "outline") {
     const outline = await studioDb.call<(KnowledgeOutline & { agentTriage?: Record<string, { decision: string }> }) | null>("studio_get_knowledge_outline", {
       p_location: access.locationId, p_app: access.app, p_actor: access.userId, p_outline: target.outlineId });
@@ -152,19 +151,8 @@ async function runTriageFor(access: Access, target: TriageTarget, subjectId: str
     const todo = allTakeaways.filter(item => !decided.has(item.key));
     remaining = todo.length;
     items = todo.slice(0, 100).map(item => ({ key: item.key, statement: item.statement }));
-  } else {
-    const rows = await studioDb.rows<{ id: string; subject_id: string; action: string; statement: string | null; target_statement: string | null }>(Prisma.sql`
-      SELECT u.id,u.subject_id,u.action,u.proposed_statement AS statement,i.statement AS target_statement
-      FROM studio.studio_knowledge_updates u
-      LEFT JOIN studio.studio_knowledge_update_triage t ON t.location_id=u.location_id AND t.update_id=u.id
-      LEFT JOIN studio.studio_knowledge_insights i ON i.location_id=u.location_id AND i.id=u.target_insight_id
-      WHERE u.location_id=${access.locationId} AND u.status='proposed' AND t.update_id IS NULL AND u.action<>'contradict'
-      ORDER BY u.created_at DESC,u.id LIMIT 60`);
-    remaining = rows.length;
-    subjectIds = [...new Set(rows.map(row => row.subject_id))].slice(0, 12);
-    items = rows.map(row => ({ key: row.id, statement: `${row.action}: ${(row.statement ?? row.target_statement ?? "").slice(0, 380)}` }));
   }
-  const prefs = await collectRules(access, target.target === "outline" ? subjectId : null, subjectIds);
+  const prefs = await collectRules(access, subjectId);
   if (!prefs?.rules.length) {
     if (auto) return { saved: 0, remaining, skipped: "no_preferences" };
     throw new StudioCommandError("Add a review preference first.");
@@ -184,17 +172,10 @@ async function runTriageFor(access: Access, target: TriageTarget, subjectId: str
   }
   const { decisions, model } = await hostedDecisions(access, items, prefs.rules, background);
   if (decisions.length) {
-    if (target.target === "outline") {
-      await studioDb.call("studio_record_knowledge_agent_triage", {
+    await studioDb.call("studio_record_knowledge_agent_triage", {
         p_location: access.locationId, p_app: access.app, p_actor: access.userId, p_outline: target.outlineId,
         p_scope: prefs.scope, p_rules_version: prefs.version, p_model: model || null, p_decisions: decisions,
       });
-    } else {
-      await studioDb.call("studio_record_knowledge_update_triage", {
-        p_location: access.locationId, p_app: access.app, p_actor: access.userId, p_scope: prefs.scope,
-        p_rules_version: prefs.version, p_model: model || null, p_decisions: decisions,
-      });
-    }
   }
   return { saved: decisions.length, remaining: Math.max(0, remaining - decisions.length), via: "hosted" };
 }
@@ -203,7 +184,6 @@ export const runAgentTriage = (locationId: string, outlineId: string, subjectId:
   if (!isKnowledgeId(outlineId) || (subjectId !== null && !isKnowledgeId(subjectId))) throw new StudioCommandError("Reload before continuing.");
   return runTriage(locationId, { target: "outline", outlineId }, subjectId, auto);
 };
-export const runUpdatesTriage = (locationId: string, auto = false) => runTriage(locationId, { target: "updates" }, null, auto);
 
 /** Whether the paired Mac is still sorting this review or the Updates inbox. */
 export async function getTriageStatus(locationId: string, outlineId: string | null) {
@@ -212,37 +192,12 @@ export async function getTriageStatus(locationId: string, outlineId: string | nu
   const row = await studioDb.one<{ pending: boolean }>(Prisma.sql`
     SELECT true AS pending FROM studio.studio_jobs WHERE location_id=${access.locationId} AND kind='studio.knowledge_triage'
       AND created_by_clerk_user_id=${access.userId} AND status IN ('queued','running') AND created_at>clock_timestamp()-interval '1 day'
-      AND payload->>'target'=${outlineId ? "outline" : "updates"} AND coalesce(payload->>'outlineId','')=${outlineId ?? ""} LIMIT 1`);
+      AND payload->>'target'='outline' AND coalesce(payload->>'outlineId','')=${outlineId ?? ""} LIMIT 1`);
   return { pending: Boolean(row?.pending) };
 }
 
 /** True when any scope in this Location has saved review preferences. */
-export async function hasTriagePreferences(locationId: string) {
-  const access = await getStudioAccess(locationId);
-  if (!access) return false;
-  const row = await studioDb.one<{ found: boolean }>(Prisma.sql`
-    SELECT true AS found FROM studio.studio_knowledge_triage_preferences WHERE location_id=${access.locationId} AND jsonb_array_length(rules)>0 LIMIT 1`);
-  return Boolean(row?.found);
-}
-
-export async function clearUpdateAgentTriage(locationId: string, updateIds: string[] | null) {
-  const access = await requireOwnStudioCommandLocation(locationId);
-  if (updateIds && !updateIds.every(isKnowledgeId)) throw new StudioCommandError("Reload before continuing.");
-  return studioDb.call<number>("studio_clear_knowledge_update_triage", {
-    p_location: access.locationId, p_app: access.app, p_actor: access.userId, p_ids: updateIds,
-  });
-}
-
 /** The agent's recommendations for proposed updates, keyed by update id. */
-export async function listUpdateAgentTriage(locationId: string, updateIds: string[]) {
-  const access = await getStudioAccess(locationId);
-  if (!access || !updateIds.length) return {} as AgentTriageMap;
-  const rows = await studioDb.rows<{ update_id: string; decision: "keep" | "skip"; reason: string; model: string | null }>(Prisma.sql`
-    SELECT update_id,decision,reason,model FROM studio.studio_knowledge_update_triage
-    WHERE location_id=${access.locationId} AND update_id=ANY(${updateIds}::uuid[])`);
-  return Object.fromEntries(rows.map(row => [row.update_id, { decision: row.decision, reason: row.reason, confirmed: false, model: row.model }])) as AgentTriageMap;
-}
-
 export async function confirmAgentTriage(locationId: string, requestId: string, outlineId: string, keys: string[]) {
   const access = await requireOwnStudioCommandLocation(locationId);
   return studioDb.call<{ confirmed: number }>("studio_confirm_knowledge_agent_triage", {
@@ -260,7 +215,7 @@ export async function clearAgentTriage(locationId: string, outlineId: string, ke
 export const newRule = (text: string): TriageRule => ({ id: randomUUID(), text: text.trim().slice(0, 300) });
 export { MAX_TRIAGE_RULES };
 
-interface DueTriage { location_id: string; target: "updates" | "outline"; outline_id: string | null; app: "estio" | "substo" | null; actor: string | null; subject_id: string | null }
+interface DueTriage { location_id: string; target: "outline"; outline_id: string | null; app: "estio" | "substo" | null; actor: string | null; subject_id: string | null }
 const MAX_BACKGROUND_ROUNDS = 8;
 
 /**
@@ -277,7 +232,7 @@ export async function dispatchKnowledgeTriage(db: StudioDb, budgetMs = 15_000) {
     db.call("studio_mark_knowledge_triage_sweep", { p_location: location, p_scope: scope, p_state: state, p_retry_seconds: seconds });
   for (const scope of due) {
     if (Date.now() >= deadline) break;
-    const scopeId = scope.target === "updates" ? "updates" : scope.outline_id ?? "";
+    const scopeId = scope.outline_id ?? "";
     try {
       if (!scope.actor || !scope.app) { await mark(scope.location_id, scopeId, "retry"); continue; }
       if (scope.app === "estio") {
@@ -286,7 +241,7 @@ export async function dispatchKnowledgeTriage(db: StudioDb, budgetMs = 15_000) {
         if (!await authority.get(key)) { await mark(scope.location_id, scopeId, "retry"); continue; }
       }
       const access: Access = { locationId: scope.location_id, app: scope.app, userId: scope.actor };
-      const target: TriageTarget = scope.target === "updates" ? { target: "updates" } : { target: "outline", outlineId: scope.outline_id! };
+      const target: TriageTarget = { target: "outline", outlineId: scope.outline_id! };
       let finished = false;
       for (let round = 0; round < MAX_BACKGROUND_ROUNDS && Date.now() < deadline; round++) {
         const run = await runTriageFor(access, target, scope.subject_id, true, true);
