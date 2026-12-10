@@ -18,7 +18,7 @@ export interface KnowledgeIntakeActor {
   actorId: string;
 }
 
-export async function enqueueKnowledgeIntake(input: KnowledgeIntake, actor?: KnowledgeIntakeActor): Promise<string> {
+export async function enqueueKnowledgeIntake(input: KnowledgeIntake, actor?: KnowledgeIntakeActor): Promise<string | null> {
   const { locationId, recordId, subjectId, watchId, authority } = input;
   if (!isKnowledgeId(recordId) || !isKnowledgeId(subjectId) || (watchId !== undefined && !isKnowledgeId(watchId))
     || !isKnowledgeAuthority(authority)) throw new StudioCommandError("Invalid Knowledge intake.");

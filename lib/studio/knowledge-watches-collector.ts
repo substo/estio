@@ -70,10 +70,18 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
         if (!record) throw unavailable("The source changed while it was being checked.");
         return record;
       };
+      // An item that could not start an agent run (no ready Mac, or too many unread updates) is not checkpointed, so the next
+      // attempt reads it again.
+      const queue = async (recordId: string) => {
+        const started = await enqueueKnowledgeIntake({ locationId: job.location_id, recordId, subjectId: watch.subject_id, watchId: watch.id, authority: watch.authority },
+          { db, app: state.app, actorId: state.actor });
+        if (started) return;
+        if (job.attempts < job.max_attempts) throw new StudioJobError("knowledge_watch_wait", "Waiting for your Mac to read earlier updates.", true, 300);
+        throw unavailable("Your paired Mac is not ready to read this update. The next check will retry.");
+      };
       const intake = async (key: string, id: string, fingerprint: string) => {
         if (!await check()) throw unavailable("The source changed while it was being checked.");
-        await enqueueKnowledgeIntake({ locationId: job.location_id, recordId: id, subjectId: watch.subject_id, watchId: watch.id, authority: watch.authority },
-          { db, app: state.app, actorId: state.actor });
+        await queue(id);
         await checkpoint(key, fingerprint);
       };
       const checkpoint = async (key: string, fingerprint: string) => {
@@ -186,8 +194,7 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
               importEvidence: { method: "knowledge_watch", sourceType: "code_changes",
                 code: { key: feature.key, commit: result.commit, committedAt: result.committedAt, anchors: feature.files, conversationLinks: context?.links } },
             });
-            await enqueueKnowledgeIntake({ locationId: job.location_id, recordId: record.id, subjectId: watch.subject_id, watchId: watch.id, authority: watch.authority },
-              { db, app: state.app, actorId: state.actor });
+            await queue(record.id);
           }
           if (!state.quickTest) {
             const positions = { ...(state.frontier?.[0] as Record<string, string> | undefined), ...result.positions };

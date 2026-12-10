@@ -38,6 +38,7 @@ export async function executeKnowledgeExtraction(locationId:string,command:Retur
      const jobId = await enqueueKnowledgeIntake({
        locationId: access.locationId, recordId: command.sourceId, subjectId: command.subjectId, authority: "community",
      }, { db: studioDb, app: access.app, actorId: access.userId });
+     if (!jobId) throw new StudioCommandError("Your paired Mac is not ready to read this source. Open Studio on the Mac and try again.", 409);
      return { jobId };
    } catch (error) {
      if (error instanceof StudioDbError && error.code === "P0002") {

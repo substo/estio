@@ -147,6 +147,40 @@ test("an unchanged page bypasses both Library save and intake", async () => {
   assert.deepEqual(intake, [recordId]);
 });
 
+test("an item that could not start an agent run is not checkpointed and is retried", async () => {
+  const url = `${base}/docs`;
+  const calls: string[] = [];
+  const watchId = randomUUID();
+  const db: StudioDb = {
+    one: async () => null,
+    rows: async () => [],
+    call: async <T>(name: string) => {
+      calls.push(name);
+      switch (name) {
+        case "studio_begin_knowledge_watch": return {
+          id: watchId, subject_id: randomUUID(), source_type: "web_page", authority: "official",
+          target: { url, _watch: { app: "substo", actor: "watch-owner", items: {} } },
+        } as T;
+        case "studio_save_knowledge_watch_evidence": return { id: randomUUID(), version: 1 } as T;
+        case "studio_queue_knowledge_intake": return null as T;
+        case "studio_record_knowledge_watch_check": return { accepted: true } as T;
+        default: throw new Error(name);
+      }
+    },
+  };
+  const handler = createKnowledgeWatchHandler(db, {
+    web: () => ({ robots: async () => watchRobots(""), read: async address => page(address, "<main><p>New edition</p></main>") }),
+  });
+  await assert.rejects(handler(fixtureJob("studio.knowledge_watch", { watchId, token: randomUUID() }), context), /Waiting for your Mac/);
+  assert.ok(!calls.includes("studio_checkpoint_knowledge_watch"));
+  const last = fixtureJob("studio.knowledge_watch", { watchId, token: randomUUID() });
+  last.attempts = last.max_attempts;
+  calls.length = 0;
+  await assert.rejects(handler(last, context), /not ready to read this update/);
+  assert.ok(!calls.includes("studio_checkpoint_knowledge_watch"));
+  assert.ok(calls.includes("studio_record_knowledge_watch_check"));
+});
+
 function fixtureJob(kind: string, payload: Record<string, unknown>): StudioJob {
   return { id: randomUUID(), location_id: "fixture", kind, payload, lease_token: randomUUID(),
     attempts: 1, max_attempts: 20, lease_expires_at: new Date().toISOString() };
