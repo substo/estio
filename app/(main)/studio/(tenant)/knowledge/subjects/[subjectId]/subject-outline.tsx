@@ -6,7 +6,6 @@ import { useEffect, useLayoutEffect, useRef, useState, useTransition, type Synth
 import { ChevronDown, CircleDashed, FileText, MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { readingBulletText, type ReadingLevelBullet } from "@/lib/studio/knowledge-reading-levels-policy";
-import type { LearnCoreView } from "@/lib/studio/knowledge-learn-project";
 import type { KnowledgeScreenEvidence } from "@/lib/studio/knowledge-screens-data";
 import { EvidenceQuote, linkClass } from "../../screen-ui";
 import { ReadingBulletText, TopicPath } from "../../reading-bullet";
@@ -74,7 +73,7 @@ function ReadingBullets({ bullets, numbers }: { bullets: ReadingLevelBullet[]; n
 }
 
 const levels = [[1, "Headlines"], [2, "Bullets"], [3, "Full text"]] as const;
-export function SubjectOutline({ topicPaths, locationId, canDecide, updates = [], totalUpdates = 0, activeUpdateId, subjectId, initialCascades, subjectName, core, headline, overviewBullets, overviewSummary, topics, all, overviewId, targetId, fullBrief, briefControls, overviewEditor, refreshingLevels, pageLabel = "Pages", aspectLabel = "Across the app", questions, questionCount, filter, footer, emptyFilter }: {
+export function SubjectOutline({ topicPaths, locationId, canDecide, updates = [], totalUpdates = 0, activeUpdateId, subjectId, initialCascades, subjectName, headline, overviewBullets, overviewSummary, topics, all, overviewId, targetId, fullBrief, briefControls, overviewEditor, refreshingLevels, pageLabel = "Pages", aspectLabel = "Across the app", filter, footer, emptyFilter }: {
   /** Topic names from the subject root to each topic, read from the topic tree. */
   topicPaths?: Record<string, string[]>;
   locationId: string;
@@ -86,7 +85,6 @@ export function SubjectOutline({ topicPaths, locationId, canDecide, updates = []
   subjectId: string;
   initialCascades: CascadeChain[];
   subjectName: string;
-  core?: LearnCoreView;
   headline?: string;
   overviewBullets: ReadingLevelBullet[];
   topics: OutlineTopic[];
@@ -100,8 +98,6 @@ export function SubjectOutline({ topicPaths, locationId, canDecide, updates = []
   fullBrief?: ReactNode;
   pageLabel?: string;
   aspectLabel?: string;
-  questions?: ReactNode;
-  questionCount: number;
   filter?: ReactNode;
   footer?: ReactNode;
   emptyFilter?: string;
@@ -247,10 +243,10 @@ export function SubjectOutline({ topicPaths, locationId, canDecide, updates = []
   }, [updates, activeId, topics]);
 
   const canExpand = level !== 3 || Object.values(overrides).some(current => current !== 3);
-  const overviewText = headline || core?.oneLine.text;
+  const overviewText = headline;
   const lines = overviewBullets.length
     ? overviewBullets.map(bullet => ({ text: readingBulletText(bullet), status: null, bullet }))
-    : core?.lines ?? [];
+    : [];
   const overviewLineCount = overviewBullets.some(bullet => typeof bullet !== "string") ? 6 : 5;
   const hasOverview = Boolean(overviewId && (overviewText || lines.length));
   const visibleTopics = hasOverview && !all && !emptyFilter
@@ -277,14 +273,6 @@ export function SubjectOutline({ topicPaths, locationId, canDecide, updates = []
     setHighlight({ topic, text });
     panel?.setKnowledgeFocus({ topicId: topic.id, label: topic.name, excerpt: text });
   }
-
-  const questionCards = questions && (level === 1 ? <details className="studio-question py-0 open:pb-3">
-    <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">Open questions ({questionCount})</summary>
-    {questions}
-  </details> : <section aria-label="Open questions" className="space-y-2">
-    <h2 className="knowledge-group-label knowledge-rule-label">Open questions</h2>
-    {questions}
-  </section>);
 
   function renderSections(topic: OutlineTopic, nested = false) {
     if (!topic.sections.length) return null;
@@ -359,7 +347,6 @@ export function SubjectOutline({ topicPaths, locationId, canDecide, updates = []
       {hasOverview && <section aria-label="Subject overview" className="knowledge-overview">
         <div className="flex flex-wrap items-baseline gap-2">
           <h2 className="min-w-0 break-words">{overviewText || subjectName}</h2>
-          {core?.oneLine.status === "guess" && <StatusBadge status="Unconfirmed" />}
         </div>
         {level > 1 && lines.length > 0 && <ol className="knowledge-overview-lines">
           {lines.slice(0, overviewLineCount).map((line, index) => <li key={index} className="flex min-w-0 gap-2.5">
@@ -382,7 +369,6 @@ export function SubjectOutline({ topicPaths, locationId, canDecide, updates = []
       }}><MessageSquare className="size-4" aria-hidden="true" />{ASK_AI} about selection</Button>}
 
       {looseCascades.map(chain => <CascadeSteps key={chain.id} chain={chain} locationId={locationId} canDecide={canDecide} onChanged={checkCascade} />)}
-      {overviewId && questionCards}
       {all && topics.length === 0 && <p className="knowledge-empty">{emptyFilter ? `No topics in ${emptyFilter}` : "No topics yet"}</p>}
       <div className="space-y-3">
         {visibleTopics.map((topic, index) => {
@@ -393,7 +379,7 @@ export function SubjectOutline({ topicPaths, locationId, canDecide, updates = []
           if (isRoot && hasOverview && !topic.sections.length) {
             return <p className="knowledge-empty" key={topic.id}>No takeaways in {emptyFilter}</p>;
           }
-          if (!all && !hasOverview && !topic.children?.length && !topic.sections.length && !topic.headline && !topic.bullets.length && !questions && !briefControls) {
+          if (!all && !hasOverview && !topic.children?.length && !topic.sections.length && !topic.headline && !topic.bullets.length && !briefControls) {
             return <div key={topic.id} className="space-y-3">
               {topic.learning}
               <p className="knowledge-empty">{emptyFilter ? `No takeaways in ${emptyFilter}` : isRoot ? "No overview yet" : "No takeaways here yet"}</p>
@@ -436,7 +422,6 @@ export function SubjectOutline({ topicPaths, locationId, canDecide, updates = []
                   {showTopicBody && level === 2 && !topic.bullets.length && topic.summary && <p className="break-words">{topic.summary}</p>}
                 </div>
 
-                {!all && !overviewId && questionCards && <div className="mx-3.5 mb-2">{questionCards}</div>}
                 {!all && !hasOverview && level === 3 && fullBrief && <div className="mx-3.5 border-t border-[var(--studio-soft)] py-2">{fullBrief}</div>}
                 {showTopicBody && renderSections(topic)}
                 {showTopicBody && Boolean(topic.children?.length) && <ol className="mx-3.5 pb-2.5">

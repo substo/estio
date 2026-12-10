@@ -15,8 +15,6 @@ const studioDb = createStudioDb(db);
 
 export async function getAiConnections(locationId: string, operation?: AiRoutedOperation): Promise<AiConnections> {
   const requiredCapability = operation === "knowledge_code" ? "knowledgeCodeVersion"
-    : operation === "knowledge_learn_project" ? "knowledgeLearnProjectVersion"
-    : operation === "knowledge_local_project" ? "knowledgeUpdatePrecisionVersion"
     : operation === "knowledge_curate" ? "knowledgeCuratorVersion"
     : operation === "knowledge_synthesis" ? "knowledgeSynthesisVersion"
     : operation === "knowledge_web_research" ? "knowledgeWebResearchVersion"

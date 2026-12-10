@@ -1,6 +1,5 @@
 import { conversationLearningScope, conversationThreadRead } from "./knowledge-conversation-learning-policy";
 import { codeConversationEvidence } from "./knowledge-code-conversations";
-import { runLocalKnowledgePart } from "./knowledge-local-project";
 import { codeResult, readCodeTarget } from "./knowledge-code-policy";
 import { CONVERSATION_AGENT_LABELS, conversationPositions, conversationProgress, conversationResult, type ConversationTurn } from "./knowledge-conversations-policy";
 import { Prisma } from "@prisma/client";
@@ -274,8 +273,7 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
               }
               done = agent?.status === "succeeded";
             } else {
-              done = await runLocalKnowledgePart(db, { fence, watch, actorId: state.actor, collectionId: device.id,
-                recordId: record.id, fingerprint, turns });
+              throw unavailable("Coding conversations are read by the Knowledge agent, which is not enabled for this Location.");
             }
             if (!done) {
               pending = true;

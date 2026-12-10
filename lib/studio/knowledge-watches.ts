@@ -121,9 +121,6 @@ export async function listSubjectProjectPaths(locationId: string, subjectId: str
   const access = await getStudioAccess(locationId);
   if (!access || !isKnowledgeId(subjectId)) return [];
   const sources = await studioDb.rows<{ path: string }>(Prisma.sql`
-    SELECT target->>'repoPath' AS path FROM studio.studio_knowledge_learn_projects
-    WHERE location_id=${access.locationId} AND subject_id=${subjectId}::uuid AND started_at IS NOT NULL AND target ? 'repoPath'
-    UNION
     SELECT target->>'repoPath' AS path FROM studio.studio_knowledge_watches
     WHERE location_id=${access.locationId} AND subject_id=${subjectId}::uuid
       AND source_type='code_changes' AND target ? 'repoPath'

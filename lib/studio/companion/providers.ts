@@ -26,7 +26,7 @@ export function claudeLoginMethod(status: Record<string, unknown>): LoginMethod 
   return method === "claude.ai" ? "claudeai" : method === "console" ? "console" : /api.?key/i.test(method) ? "api_key" : "unknown";
 }
 export interface TextRequest<T> {
-  workflowContext?: "knowledge_discovery" | "knowledge_web_research" | "knowledge_code" | "knowledge_reading_levels" | "knowledge_synthesis" | "knowledge_curate" | "knowledge_triage" | "knowledge_feature_card" | "knowledge_local_project" | "knowledge_learn_project" | "knowledge_extract" | "idea_review" | "script_brief" | "library_summary" | "onboarding_research" | "video_relevance" | "video_template" | "source_assist" | "studio_agent" | "related_video_search";
+  workflowContext?: "knowledge_discovery" | "knowledge_web_research" | "knowledge_code" | "knowledge_reading_levels" | "knowledge_synthesis" | "knowledge_curate" | "knowledge_triage" | "knowledge_feature_card" | "knowledge_extract" | "idea_review" | "script_brief" | "library_summary" | "onboarding_research" | "video_relevance" | "video_template" | "source_assist" | "studio_agent" | "related_video_search";
   model?: string; prompt: string; jsonSchema: Record<string, unknown>; validate: (value: unknown) => T; signal: AbortSignal;
   /** Live web search (Codex `web_search="live"`, Claude WebSearch/WebFetch). Used by onboarding and explicit Knowledge research. */
   webSearch?: boolean;
@@ -113,7 +113,7 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
   let quotaRetryAt = 0;
   return { provider, readiness, quotaRetryAt: () => quotaRetryAt,
     async generate<T>(request: TextRequest<T>): Promise<T> {
-      if (request.model !== undefined && !modelPattern.test(request.model) || !request.prompt || Buffer.byteLength(request.prompt) > (request.workflowContext === "knowledge_local_project" ? 600_000 : 64 * 1024)) throw new Error("invalid_text_request");
+      if (request.model !== undefined && !modelPattern.test(request.model) || !request.prompt || Buffer.byteLength(request.prompt) > (64 * 1024)) throw new Error("invalid_text_request");
       const pilot = request.knowledgeAgent;
       if (pilot && (request.repositoryRoot || request.webSearch)) throw new Error("invalid_text_request");
       const webSearch = request.webSearch === true;
@@ -145,7 +145,7 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
               "-c", `mcp_servers.knowledge.enabled_tools=${JSON.stringify(pilot.tools)}`,
               "-c", 'mcp_servers.knowledge.default_tools_approval_mode="approve"', "-c", "mcp_servers.knowledge.required=true"] : []), "-"];
         } else {
-          const repositoryTools = request.workflowContext === "knowledge_local_project" ? "Read,Grep,Glob" : "Read,Grep,Glob,Bash(git log:*),Bash(git show:*)";
+          const repositoryTools = "Read,Grep,Glob,Bash(git log:*),Bash(git show:*)";
           args = ["-p", "--output-format", "stream-json", "--verbose", ...(request.model ? ["--model", request.model] : []),
             ...(pilot ? [] : ["--safe-mode"]), ...(request.quickDerivation ? ["--effort", "low"] : []), "--restricted", "--tools", request.repositoryRoot ? repositoryTools : webSearch ? claudeResearchTools : "", ...(pilot ? ["--allowedTools", pilot.tools.map(name => `mcp__knowledge__${name}`).join(",")] : (request.repositoryRoot || webSearch) ? ["--allowedTools", request.repositoryRoot ? repositoryTools : claudeResearchTools] : []), "--permission-mode", "dontAsk", "--permission-prompts", "none",
             "--strict-mcp-config", "--mcp-config", JSON.stringify({ mcpServers: pilot ? { knowledge: { command: pilot.command, args: pilot.args } } : {} }),

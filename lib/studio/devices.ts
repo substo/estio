@@ -138,16 +138,6 @@ export async function executeStudioDeviceCommand(token: string, brand: "estio" |
   if (operation === "video_progress") return studioDb.call<unknown>("studio_video_report_progress", { p_token_hash: tokenHash, p_app: brand, p_body: body, p_estio_authorized_by: estioAuthorizedBy });
   if (operation === "video_frames_reserve" || operation === "video_frames_verify") return executeVideoFrameOperation(operation, call);
   if (operation === "video_export_reserve" || operation === "video_export_verify") return executeExportOperation(operation, call);
-  if ((operation === "complete" && body.result && typeof body.result === "object" && "knowledgeLearnProject" in body.result)
-    || (operation === "fail" && body.failure && typeof body.failure === "object" && "code" in body.failure
-      && ["subscription_capacity", "learn_stage_failed"].includes(String(body.failure.code)))) {
-    const result = await call();
-    if (typeof body.jobId === "string") {
-      const { nudgeLearnProjectForJob } = await import("./knowledge-learn-project");
-      await nudgeLearnProjectForJob(studioDb, body.jobId).catch(() => undefined);
-    }
-    return result;
-  }
   return operation === "claim" ? withCharacterSheetFiles(await withCharacterSheetReferences(await withStoryboardAvatar(await withStoryboardPreviews(await withVoiceReferences(await withAssemblyDownloads(await call())))))) : call();
 }
 
