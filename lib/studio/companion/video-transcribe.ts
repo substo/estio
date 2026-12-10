@@ -61,6 +61,17 @@ export interface VideoTranscribeDeps {
   youtubePacing?: ReturnType<typeof createYoutubePacing>;
 }
 const MB = 1024 * 1024;
+/** Prefer up to 4K on the short edge: enough for small slide text without prioritizing rare 8K or high-FPS renditions. */
+const SLIDE_FORMAT_SORT = "res:2160,hdr:sdr,fps:30,vcodec";
+
+function slideMediaDetail(stdout: string): string {
+  const { streams } = JSON.parse(stdout) as { streams?: Array<{ width?: number; height?: number; codec_name?: string }> };
+  const stream = streams?.[0];
+  const resolution = Math.min(stream?.width ?? 0, stream?.height ?? 0);
+  const codec = stream?.codec_name;
+  if (!Number.isSafeInteger(resolution) || resolution < 1 || !codec || !/^[a-z0-9_]{1,24}$/.test(codec)) throw new Error("video_stream_missing");
+  return `yt-dlp, ${resolution}p ${codec === "h264" ? "H.264" : codec === "hevc" ? "H.265" : codec.toUpperCase()}`;
+}
 /** YouTube player clients, tried in order after yt-dlp's own default (null). Public videos only: no cookies or sign-in are ever used. */
 export const YOUTUBE_CLIENT_ORDER: ReadonlyArray<string | null> = [null, "tv", "web_safari", "mweb", "tv_simply"];
 /** After YouTube rate-limits or bot-checks this Mac, no YouTube request is made for this long. */
@@ -73,7 +84,7 @@ export const MEDIA_CACHE_DAYS = 14;
 /** Keep the newest few downloaded videos for a limited time; anything older goes. Best effort. */
 export async function pruneMediaCache(dir: string, nowMs = Date.now()) {
   const names = await readdir(dir).catch(() => [] as string[]);
-  const files = (await Promise.all(names.filter(n => /^[A-Za-z0-9_-]{11}\.(mp4|mkv|webm)$/.test(n)).map(async name => ({ name, at: (await stat(join(dir, name)).catch(() => null))?.mtimeMs ?? 0 })))).sort((a, b) => b.at - a.at);
+  const files = (await Promise.all(names.filter(n => /^[A-Za-z0-9_-]{11}(?:\.ocr)?\.(mp4|mkv|webm)$/.test(n)).map(async name => ({ name, at: (await stat(join(dir, name)).catch(() => null))?.mtimeMs ?? 0 })))).sort((a, b) => b.at - a.at);
   await Promise.all(files.filter((f, i) => i >= MEDIA_CACHE_KEEP || nowMs - f.at > MEDIA_CACHE_DAYS * 86_400_000).map(f => rm(join(dir, f.name), { force: true })));
 }
 export const baseYtDlp = (tools: VideoTools, client: string | null = null, youtubeArgs: string[] = []) => ["--ignore-config", "--no-playlist", "--no-cache-dir", "--quiet", "--no-progress", "--socket-timeout", "30", "--retries", "3",
@@ -187,7 +198,11 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
       const send = (retriesLeft: number): void => {
         void deps.api.progress!(lease, body).catch(error => {
           deps.log?.({ event: "video_progress_failed", jobId: job.id, phase, code: describeError(error).code });
-          if (retriesLeft > 0 && !finished && lastKey === key && !context.signal.aborted) (deps.setTimer ?? setTimeout)(() => send(retriesLeft - 1), 3000);
+          if (retriesLeft > 0 && !finished && lastKey === key && !context.signal.aborted) {
+            (deps.setTimer ?? setTimeout)(() => {
+              if (!finished && lastKey === key && !context.signal.aborted) send(retriesLeft - 1);
+            }, 3000);
+          }
         });
       };
       send(4);
@@ -203,15 +218,21 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
     const env = videoProcessEnvironment(tools);
     const slidesOnly = payload.pass === "slides";
     if (slidesOnly && !payload.saved) fail("invalid_job_payload", "This slides job has no saved transcript to build on.");
+    const slidesController = new AbortController();
+    const slidesSignal = AbortSignal.any([signal, slidesController.signal]);
+    const visualToolsReady = Boolean(tools.paths.ffmpeg && tools.paths.ffprobe && tools.paths.tesseract);
+    const maxMediaMb = payload.limits.maxMediaMb;
+    const maxMediaBytes = maxMediaMb * MB;
     const mediaCached = async (): Promise<string | null> => {
       if (!deps.mediaCacheDir) return null;
       for (const ext of ["mp4", "mkv", "webm"]) {
-        const path = join(deps.mediaCacheDir, `${video.videoId}.${ext}`);
-        if (((await stat(path).catch(() => null))?.size ?? 0) > 0) return path;
+        const path = join(deps.mediaCacheDir, `${video.videoId}.ocr.${ext}`);
+        const file = await stat(path).catch(() => null);
+        if (file?.isFile() && file.size > 0 && file.size <= maxMediaBytes && Date.now() - file.mtimeMs <= MEDIA_CACHE_DAYS * 86_400_000) return path;
       }
       return null;
     };
-    const cachedMedia = await mediaCached();
+    const cachedMedia = visualToolsReady ? await mediaCached() : null;
     const cacheFile = cachePath(video.videoId);
     let cached: { meta: { title: string; description: string; channel: string; duration: number; live: boolean }; captions: { segments: TranscriptSegment[]; language?: string }; source?: SourceMeta } | null = null;
     if (cacheFile && !slidesOnly) cached = await readFile(cacheFile, "utf8").then(text => { const c = JSON.parse(String(text)); return Array.isArray(c?.captions?.segments) && c?.meta?.duration > 0 ? c : null; }).catch(() => null);
@@ -223,13 +244,14 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
     /** Runs a script that writes {phase,percent,detail} to a progress file, and forwards it while the script works. */
     const withProgress = async <T,>(run: (progressFile: string) => Promise<T>): Promise<T> => {
       const file = join(work, `progress-${Math.random().toString(36).slice(2)}.json`);
+      let active = true;
       const timer = setInterval(() => { void read(file, "utf8").then(text => { const p = JSON.parse(String(text)) as { phase?: string; percent?: number; detail?: string };
-        if (p.phase && (VIDEO_PHASES as readonly string[]).includes(p.phase)) report(p.phase as VideoPhase, typeof p.percent === "number" ? p.percent : undefined, p.detail); }).catch(() => undefined); }, 2000);
-      try { return await run(file); } finally { clearInterval(timer); }
+        if (active && p.phase && (VIDEO_PHASES as readonly string[]).includes(p.phase)) report(p.phase as VideoPhase, typeof p.percent === "number" ? p.percent : undefined, p.detail); }).catch(() => undefined); }, 2000);
+      try { return await run(file); } finally { active = false; clearInterval(timer); }
     };
-    const exec = async (command: string, args: string[], timeoutMs: number, maxOutputBytes = 64 * 1024, withEnv = false, extraEnv: Record<string, string> = {}) => {
+    const exec = async (command: string, args: string[], timeoutMs: number, maxOutputBytes = 64 * 1024, withEnv = false, extraEnv: Record<string, string> = {}, processSignal = signal) => {
       if (signal.aborted) fail("worker_lease_lost", "The Mac lost its job lease.", true);
-      try { return await run({ command, args, cwd: work, signal, timeoutMs, maxOutputBytes, ...(withEnv ? { env: { ...process.env, ...env, ...extraEnv } } : {}) }); }
+      try { return await run({ command, args, cwd: work, signal: processSignal, timeoutMs, maxOutputBytes, ...(withEnv ? { env: { ...process.env, ...env, ...extraEnv } } : {}) }); }
       catch (error) {
         if (signal.aborted) fail("worker_lease_lost", "The Mac lost its job lease.", true);
         throw error instanceof CompanionProcessError ? error : new Error("process_failed");
@@ -237,13 +259,13 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
     };
     /** yt-dlp through the player-client ladder. A 429 stops everything and starts the cool-down; a bot check is tried on the other clients first. */
     const session = { counted: false };
-    const ytdlp = async (args: string[], timeoutMs: number, maxOutputBytes = 64 * 1024, youtubeArgs: string[] = []) => {
+    const ytdlp = async (args: string[], timeoutMs: number, maxOutputBytes = 64 * 1024, youtubeArgs: string[] = [], processSignal = signal) => {
       if (coolingDown() > 0) throw youtubeFailureError("rate_limited", coolingDown());
       const order = workingClient === undefined ? YOUTUBE_CLIENT_ORDER : [workingClient, ...YOUTUBE_CLIENT_ORDER.filter(client => client !== workingClient)];
       let last: unknown; let botChecked = false;
       for (const [index, client] of order.entries()) {
         try {
-          const out = await pace(() => exec(tools.paths.ytDlp!, [...baseYtDlp(tools, client, youtubeArgs), ...args], timeoutMs, maxOutputBytes), session);
+          const out = await pace(() => exec(tools.paths.ytDlp!, [...baseYtDlp(tools, client, youtubeArgs), ...args], timeoutMs, maxOutputBytes, false, {}, processSignal), session);
           workingClient = client;
           return out;
         } catch (error) {
@@ -278,26 +300,48 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
       if (found && cacheFile) await mkdir(dirname(cacheFile), { recursive: true }).then(() => writeFile(cacheFile, JSON.stringify({ meta, captions: found, ...(source ? { source } : {}) }))).catch(() => {});
       return found;
     })();
-    /** One YouTube download of the video (480p with its audio) feeds both the transcript and the slides. */
-    let mediaMemo: Promise<string> | undefined;
+    const mediaLimits = ["--match-filter", `duration < ${VIDEO_LIMITS.maxSeconds}`, "--max-filesize", `${maxMediaMb}M`];
+    const boundedFile = async (prefix: string, extension: RegExp) => {
+      for (const name of await readdir(work)) {
+        if (!name.startsWith(`${prefix}.`) || !extension.test(name.slice(prefix.length + 1))) continue;
+        const path = join(work, name);
+        const { size } = await stat(path);
+        if (size > maxMediaBytes) throw new Error("video_media_too_large");
+        if (size > 0) return path;
+      }
+      throw new Error("video_media_missing");
+    };
+    const downloadAudio = async () => {
+      report("download", undefined, "Downloading audio for transcription");
+      await ytdlp([...mediaLimits, "-f", "ba/b", "-o", join(work, "audio.%(ext)s"), "--", video.url], 40 * 60_000);
+      return boundedFile("audio", /^(m4a|webm|mp4|ogg|opus|aac|mp3)$/);
+    };
+    let mediaMemo: Promise<{ path: string; detail: string }> | undefined;
     const media = () => mediaMemo ??= (async () => {
-      const kept = await mediaCached();
-      if (kept) { report("download", undefined, "Using the video already on this Mac"); await utimes(kept, new Date(), new Date()).catch(() => undefined); return kept; }
-      report("download", undefined, "Downloading the video from YouTube");
-      await ytdlp(["--match-filter", `duration < ${VIDEO_LIMITS.maxSeconds}`, "--max-filesize", `${payload.limits.maxMediaMb}M`, "-f", "bv*[height<=480]+ba/b[height<=480]",
-        "--merge-output-format", "mp4", "-o", join(work, "video.%(ext)s"), "--", video.url], 40 * 60_000, 256 * 1024);
-      const file = (await readdir(work)).find(name => /^video\.(mp4|mkv|webm)$/.test(name));
-      if (!file) throw new Error("video_missing");
-      const downloaded = join(work, file);
-      if (!deps.mediaCacheDir) return downloaded;
-      // Keep it for a later redo of one stage; if the copy fails the job simply uses the temporary file.
-      const target = join(deps.mediaCacheDir, `${video.videoId}${file.slice(file.lastIndexOf("."))}`);
-      try {
-        await mkdir(deps.mediaCacheDir, { recursive: true });
-        await copyFile(downloaded, `${target}.part`); await rename(`${target}.part`, target);
-        await pruneMediaCache(deps.mediaCacheDir);
-        return target;
-      } catch { await rm(`${target}.part`, { force: true }).catch(() => undefined); return downloaded; }
+      let path = cachedMedia;
+      if (!path) {
+        // Skip known oversized renditions before selecting one. The downloader and file check also enforce the budget.
+        const sizeFilter = `[filesize<=?${maxMediaMb}M][filesize_approx<=?${maxMediaMb}M]`;
+        await ytdlp([...mediaLimits, "-f", `bv*${sizeFilter}`, "--format-sort-force", "-S", SLIDE_FORMAT_SORT,
+          "-o", join(work, "video.%(ext)s"), "--", video.url], 40 * 60_000, 256 * 1024, [], slidesSignal);
+        path = await boundedFile("video", /^(mp4|mkv|webm)$/);
+      }
+      const probe = await exec(tools.paths.ffprobe!, ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,codec_name", "-of", "json", path], 30_000);
+      const detail = slideMediaDetail(probe.stdout);
+      if (cachedMedia) {
+        await utimes(path, new Date(), new Date()).catch(() => undefined);
+      } else if (deps.mediaCacheDir) {
+        const ext = path.slice(path.lastIndexOf("."));
+        const target = join(deps.mediaCacheDir, `${video.videoId}.ocr${ext}`);
+        const partial = `${target}.${basename(work)}.part`;
+        try {
+          await mkdir(deps.mediaCacheDir, { recursive: true });
+          await copyFile(path, partial);
+          await rename(partial, target);
+          await pruneMediaCache(deps.mediaCacheDir);
+        } catch { await rm(partial, { force: true }).catch(() => undefined); }
+      }
+      return { path, detail };
     })();
     let meta!: { title: string; description: string; channel: string; duration: number; live: boolean };
     let source: SourceMeta | undefined;
@@ -305,7 +349,7 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
       if (slidesOnly) {
         // Only the slide/frame stage runs: the transcript is already saved on the server, and the video comes from this Mac's cache when it is there.
         const saved = payload.saved!;
-        const visual = await visualPass({ exec, media, report, withProgress, tools, video: video.url, work, segments: [], lease, api: deps.api, signal, scriptsDir: deps.scriptsDir, payload, read, log: deps.log, sleep: deps.sleep ?? ((ms: number) => new Promise<void>(done => setTimeout(done, ms))) })
+        const visual = await visualPass({ exec, media, report, withProgress, tools, work, segments: [], lease, api: deps.api, signal, scriptsDir: deps.scriptsDir, payload, read, log: deps.log, sleep: deps.sleep ?? ((ms: number) => new Promise<void>(done => setTimeout(done, ms))) })
           .then(frames => ({ status: "ready" as const, frames }), (error: unknown) => {
             if (signal.aborted) fail("worker_lease_lost", "The Mac lost its job lease.", true);
             if (error instanceof StudioJobError && error.retryable) throw error;
@@ -385,7 +429,9 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
       let segments: TranscriptSegment[] = []; let method: "local-parakeet-tdt-v3-4bit" | "youtube-captions-fallback" = "local-parakeet-tdt-v3-4bit"; let language: string | undefined;
       let audioFailure: unknown; let captionFailure: StudioJobError | undefined;
       try {
-        const file = await media();
+        const file = await downloadAudio();
+        // Keep YouTube requests paced, but overlap the video transfer with local Parakeet.
+        if (visualToolsReady) void media().catch(() => undefined);
         report("transcribe", 0, "Transcribing on your Mac");
         const resultFile = join(work, "transcript.json");
         await withProgress(progressFile => exec(tools.paths.python!, ["-I", resolve(deps.scriptsDir, "transcribe-local.py"), file, resultFile], 40 * 60_000, 64 * 1024, true, { STUDIO_PROGRESS_FILE: progressFile }));
@@ -408,7 +454,7 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
         if (captionFailure) throw captionFailure;
         if (audioFailure instanceof StudioJobError) throw audioFailure;
         const network = audioFailure instanceof CompanionProcessError && ["cli_timeout"].includes(audioFailure.code);
-        fail(network ? "video_network" : "video_no_transcript", network ? (relevance ? "Downloading the video timed out after scoring relevance." : "Downloading the video timed out. It will be retried.") : "The transcript could not be made on this Mac and YouTube has no captions for this video. You can paste a transcript instead.", network && !relevance, 600);
+        fail(network ? "video_network" : "video_no_transcript", network ? (relevance ? "Downloading the audio timed out after scoring relevance." : "Downloading the audio timed out. It will be retried.") : "The transcript could not be made on this Mac and YouTube has no captions for this video. You can paste a transcript instead.", network && !relevance, 600);
       }
 
       // 4. Save the timestamped transcript on the server first: it must survive any visual failure.
@@ -421,7 +467,7 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
       }
 
       // 5. Slides: scene detection + Tesseract with ±15s transcript context. Any failure here leaves a usable transcript (partial).
-      const visual = await visualPass({ exec, media, report, withProgress, tools, video: video.url, work, segments, lease, api: deps.api, signal, scriptsDir: deps.scriptsDir, payload, read, log: deps.log, sleep: deps.sleep ?? ((ms: number) => new Promise<void>(done => setTimeout(done, ms))) })
+      const visual = await visualPass({ exec, media, report, withProgress, tools, work, segments, lease, api: deps.api, signal, scriptsDir: deps.scriptsDir, payload, read, log: deps.log, sleep: deps.sleep ?? ((ms: number) => new Promise<void>(done => setTimeout(done, ms))) })
         .then(frames => ({ status: "ready" as const, frames }), (error: unknown) => {
           if (signal.aborted) fail("worker_lease_lost", "The Mac lost its job lease.", true);
           deps.log?.({ event: "video_slides_failed", jobId: job.id, ...describeError(error) });
@@ -429,14 +475,19 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
         });
       return { outcome: "transcribed", ...(routeActual ? { routeActual } : {}), ...(relevance ? { relevance: stripBand(relevance) } : {}), method, ...(language ? { language } : {}), durationSeconds: Math.round(meta.duration * 100) / 100,
         transcript: { chunks: chunks.length, segments: segments.length }, visual };
-    } finally { finished = true; await rm(work, { recursive: true, force: true }); }
+    } finally {
+      finished = true;
+      slidesController.abort();
+      await mediaMemo?.catch(() => undefined);
+      await rm(work, { recursive: true, force: true });
+    }
   };
 }
 const stripBand = (r: RelevanceResult & { band?: RelevanceBand }): RelevanceResult => ({ relevant: r.relevant, score: r.score, reason: r.reason, matches: r.matches });
 function visualMessage(error: unknown) {
   if (error instanceof StudioJobError) return error.message.slice(0, 280);
   const code = error instanceof CompanionProcessError ? error.code : error instanceof Error ? error.message : "failed";
-  const known: Record<string, string> = { missing_visual_tools: "Slides were skipped: ffmpeg, ffprobe and tesseract are needed.", cli_timeout: "The slide scan timed out.", cli_output_limit: "The slide scan produced too much output.", video_upload_failed: "Frame upload failed.", video_upload_refused: "Frame upload was refused.", frames_unverified: "Frames could not be verified in private storage." };
+  const known: Record<string, string> = { missing_visual_tools: "Slides were skipped: ffmpeg, ffprobe and tesseract are needed.", cli_timeout: "The slide scan timed out.", cli_output_limit: "The slide scan produced too much output.", video_media_missing: "YouTube didn’t provide a video within the Mac’s download limit.", video_media_too_large: "The video exceeded the Mac’s download limit.", video_upload_failed: "Frame upload failed.", video_upload_refused: "Frame upload was refused.", frames_unverified: "Frames could not be verified in private storage." };
   return known[code] ?? `The slide and frame pass failed (${code.replace(/[^A-Za-z0-9_ .:-]/g, "").slice(0, 60) || "unknown"}).`;
 }
 /** Full detail for the companion log only: where it stopped and the tail of the tool's error output. */
@@ -445,18 +496,19 @@ function describeError(error: unknown) {
     : error instanceof Error ? { code: error.message.slice(0, 120), stack: String(error.stack ?? "").split("\n").slice(0, 4).join(" | ").slice(0, 500) } : { code: "unknown" };
 }
 async function visualPass(input: {
-  exec: (c: string, a: string[], t: number, m?: number, e?: boolean, x?: Record<string, string>) => Promise<{ stdout: string; stderr: string }>; tools: VideoTools; video: string; work: string; segments: TranscriptSegment[]; lease: VideoLease; api: VideoDeviceApi;
-  media: () => Promise<string>; report: (phase: VideoPhase, percent?: number, detail?: string) => void;
+  exec: (c: string, a: string[], t: number, m?: number, e?: boolean, x?: Record<string, string>) => Promise<{ stdout: string; stderr: string }>; tools: VideoTools; work: string; segments: TranscriptSegment[]; lease: VideoLease; api: VideoDeviceApi;
+  media: () => Promise<{ path: string; detail: string }>; report: (phase: VideoPhase, percent?: number, detail?: string) => void;
   withProgress: <T>(run: (progressFile: string) => Promise<T>) => Promise<T>;
   signal: AbortSignal; scriptsDir: string; payload: z.infer<typeof payloadSchema>; read: typeof readFile; log?: (event: Record<string, unknown>) => void; sleep: (ms: number) => Promise<void>;
 }): Promise<number> {
   const { exec, tools, work, signal } = input;
   if (!tools.paths.ffmpeg || !tools.paths.ffprobe || !tools.paths.tesseract || !tools.paths.python) throw new Error("missing_visual_tools");
-  const videoPath = await input.media();
-  input.report("slides_scan", 0, "Looking for slide changes");
+  input.report("slides_scan", undefined, "Preparing the video for slide OCR");
+  const { path: videoPath, detail } = await input.media();
+  input.report("slides_scan", undefined, `Looking for slide changes · ${detail}`);
   const framesDir = join(work, "frames"); await mkdir(framesDir, { recursive: true });
   const resultFile = join(work, "frames.json");
-  await input.withProgress(progressFile => exec(tools.paths.python!, ["-I", resolve(input.scriptsDir, "extract-frames.py"), videoPath, framesDir, resultFile], 20 * 60_000, 64 * 1024, true, { STUDIO_PROGRESS_FILE: progressFile }));
+  await input.withProgress(progressFile => exec(tools.paths.python!, ["-I", resolve(input.scriptsDir, "extract-frames.py"), videoPath, framesDir, resultFile], 20 * 60_000, 64 * 1024, true, { STUDIO_PROGRESS_FILE: progressFile, STUDIO_SLIDE_MEDIA: detail }));
   if ((await stat(resultFile)).size > 4 * MB) throw new Error("frames_result_too_large");
   const raw = (JSON.parse(String(await input.read(resultFile, "utf8"))) as { frames?: unknown }).frames;
   const found = Array.isArray(raw) ? raw.slice(0, Math.min(input.payload.limits.maxFrames, VIDEO_LIMITS.maxFrames)) : [];
@@ -473,7 +525,7 @@ async function visualPass(input: {
       selection: /^[a-z][a-z0-9-]{0,39}$/.test(String(f.selection)) ? String(f.selection) : "settled-visual-change", sha256: createHash("sha256").update(bytes).digest("hex"), byteSize: size, path });
   }
   for (let i = 0; i < declared.length; i += VIDEO_LIMITS.framesPerCall) {
-    input.report("slides_save", (i / declared.length) * 100, `Saving slides (${Math.min(i + VIDEO_LIMITS.framesPerCall, declared.length)} of ${declared.length})`);
+    input.report("slides_save", (i / declared.length) * 100, `Saving slides (${Math.min(i + VIDEO_LIMITS.framesPerCall, declared.length)} of ${declared.length}) · ${detail}`);
     if (signal.aborted) throw new Error("aborted");
     const batch = declared.slice(i, i + VIDEO_LIMITS.framesPerCall);
     // One flaky request must not throw away a whole pass: each batch is retried (reserve and verify are idempotent; verified frames are skipped).

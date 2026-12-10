@@ -42,13 +42,13 @@ test("source navigation only accepts known transcription setup reasons", () => {
   assert.equal(readVideoNotQueuedReason(["tools_missing"]), null);
 });
 
-test("stage states: only a saved transcript with failed slides offers a slides-only redo", async () => {
+test("stage states: a saved transcript allows failed or successful slides to be redone", async () => {
   const { videoStageStates } = await import("./video-state-text");
   const partial = { status: "partial", segment_count: 189, visual_status: "failed", frame_count: 0 };
   const out = videoStageStates(partial, false);
   assert.equal(out.redo, "slides");
   assert.deepEqual(out.stages.map(s => `${s.key}:${s.state}`), ["transcript:done", "slides:failed", "details:todo"]);
-  assert.equal(videoStageStates({ ...partial, status: "ready", visual_status: "ready", frame_count: 5 }, true).redo, null);
+  assert.equal(videoStageStates({ ...partial, status: "ready", visual_status: "ready", frame_count: 5 }, true).redo, "slides");
   assert.equal(videoStageStates({ ...partial, status: "failed", segment_count: 0 }, false).redo, null);
   assert.equal(videoStageStates(null, false).redo, null);
 });

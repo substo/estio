@@ -57,3 +57,20 @@ begin
  claim:=studio.studio_video_device_command(hash,'substo','claim',jsonb_build_object('workerId','mac:2','limit',1,'leaseSeconds',120,'videoReady',true));
  if (claim->0->>'id')::uuid is distinct from owner then raise exception 'Video claim ordering favoured the older background run: %',claim; end if;
 end $$;
+
+do $$
+declare w text:='ad100000-0000-4000-8000-000000000001'; parent uuid; rec uuid; redo uuid; saved jsonb;
+begin
+ select id,record_id into strict parent,rec from studio.studio_video_transcriptions where location_id=w and request_key='owner-first';
+ update studio.studio_jobs set status='succeeded',lease_owner=null,lease_expires_at=null,finished_at=clock_timestamp()
+  where id=(select job_id from studio.studio_video_transcriptions where id=parent);
+ update studio.studio_video_transcriptions set status='ready',visual_status='ready',method='local-parakeet-tdt-v3-4bit',
+  duration_seconds=10,segment_count=1,transcript_chars=20,transcript_applied=true,frame_count=1 where id=parent;
+ saved:='[{"start":0,"end":10,"text":"Previously saved text"}]';
+ insert into studio.studio_video_transcript_chunks(location_id,transcription_id,chunk_index,segments) values(w,parent,0,saved);
+ redo:=(studio.studio_enqueue_video_pass(w,'substo','pr-owner',jsonb_build_object('requestKey','redo-ready','recordId',rec,'pass','slides'))->>'transcriptionId')::uuid;
+ if not exists(select 1 from studio.studio_video_transcriptions where id=redo and id<>parent and status='queued' and pass='slides' and transcript_applied)
+  or not exists(select 1 from studio.studio_video_transcript_chunks where transcription_id=redo and segments=saved)
+  or not exists(select 1 from studio.studio_video_transcriptions where id=parent and status='ready' and frame_count=1)
+ then raise exception 'Ready slide rerun must preserve the prior run and copy its transcript'; end if;
+end $$;
