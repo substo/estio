@@ -8,7 +8,7 @@ interface Run {
 /** The stages a Mac transcription goes through, in order, with where each sits on the overall bar. */
 export const videoStages = [
   { phase: "info", label: "Check the video on YouTube", from: 0, to: 5 },
-  { phase: "download", label: "Download the video", from: 5, to: 20 },
+  { phase: "download", label: "Download source media", from: 5, to: 20 },
   { phase: "transcribe", label: "Transcribe the speech on your Mac", from: 20, to: 55 },
   { phase: "save", label: "Save the transcript with timestamps", from: 55, to: 60 },
   { phase: "slides_scan", label: "Find the slide changes", from: 60, to: 70 },
@@ -53,7 +53,7 @@ export function videoStageStates(run: { status: string; segment_count: number; v
       { key: "slides", label: "Slides and the text on them", state: slides },
       { key: "details", label: "Video details and comments", state: hasDetails ? "done" : "todo" },
     ],
-    redo: transcript && slides === "failed" ? "slides" : null,
+    redo: transcript && (slides === "failed" || slides === "done") ? "slides" : null,
   };
 }
 export const isWorking = (run: { status: string } | null) => run?.status === "queued" || run?.status === "running";
@@ -85,7 +85,7 @@ export const videoNotQueuedMessages: Record<VideoNotQueuedReason, string> = {
   transcription_off: "Turn on Video transcription in your Mac's Setup, then transcribe again.",
   tools_missing: "Your Mac is missing transcription tools. Follow the Mac Setup guide, then transcribe again.",
   companion_outdated: "Update the Studio companion on your Mac (it does not support video transcription yet).",
-  nothing_to_redo: "Nothing is left to redo for this source: the transcript and slides are already saved.",
+  nothing_to_redo: "Save a transcript with timestamps on your Mac before redoing slides.",
   service_error: "Studio couldn’t request transcription. Try again from this source.",
   no_authority: "Only a Business admin with a paired Mac can run Mac transcription.",
 };

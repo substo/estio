@@ -88,13 +88,14 @@ export function buildImportSteps(input: ImportStepsInput): ImportStep[] {
   const currentIndex = current ? ORDER.indexOf(current as typeof ORDER[number]) : -1;
   const trail = new Map<string, number>();
   for (const item of run.progress?.trail ?? []) { const key = PHASE_STEP[item.phase]; const s = secondsBetween(item.from, item.to); if (key && s !== null) trail.set(key, (trail.get(key) ?? 0) + s); }
+  const slideMedia = current === "slides" ? run.progress?.detail?.match(/ · (yt-dlp, \d+p [A-Z0-9._]+)$/)?.[1] : undefined;
   const fallback = run.progress?.phase === "captions" || run.method === "youtube-captions-fallback";
   const defs: Array<{ key: typeof ORDER[number]; label: string; tool: string }> = [
     { key: "info", label: "Check the video on YouTube", tool: "yt-dlp" },
-    { key: "download", label: "Download the video", tool: "yt-dlp, 480p" },
+    { key: "download", label: "Download source media", tool: "yt-dlp" },
     { key: "transcribe", label: fallback ? "Use YouTube's captions" : "Transcribe the speech", tool: fallback ? "YouTube captions (the Mac transcript could not run)" : "Parakeet TDT v3 (4-bit), on this Mac" },
     { key: "save", label: "Save the transcript with timestamps", tool: "Studio" },
-    { key: "slides", label: "Find and read the slides", tool: "ffmpeg and Tesseract, on this Mac" },
+    { key: "slides", label: "Find and read the slides", tool: ["ffmpeg and Tesseract, on this Mac", slideMedia].filter(Boolean).join(" · ") },
   ];
   for (const def of defs) {
     if (slidesOnly && def.key !== "slides") continue;
@@ -117,9 +118,15 @@ export function buildImportSteps(input: ImportStepsInput): ImportStep[] {
     } else {
       state = index < currentIndex ? "done" : index === currentIndex ? "running" : "waiting";
       if (state === "running") {
-        detail = run.progress.detail || undefined; seconds = secondsBetween(run.progress.since, now);
+        detail = (slideMedia ? run.progress.detail.slice(0, -(` · ${slideMedia}`).length) : run.progress.detail) || undefined;
+        seconds = secondsBetween(run.progress.since, now);
+        if (seconds !== null) seconds += trail.get(def.key) ?? 0;
         if (run.progress.percent !== null && run.progress.percent !== undefined) percent = Math.round(run.progress.percent);
       }
+    }
+    if (finished && current === def.key && run.completed_at) {
+      const elapsed = secondsBetween(run.progress?.since, run.completed_at);
+      if (elapsed !== null) seconds = (seconds ?? 0) + elapsed;
     }
     steps.push({ key: def.key, label: def.label, tool: def.tool, state, seconds, ...(detail ? { detail } : {}), ...(percent !== undefined ? { percent } : {}) });
   }

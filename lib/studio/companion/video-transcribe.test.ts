@@ -26,6 +26,8 @@ const allTools = (): VideoTools => ({
 const gate = { thresholds: { auto: 70, review: 40 }, context: { approvedTitles: ["Pricing talks"], pinnedKnowledge: ["Offer clarity"], profile: { summary: "Acme sells pricing courses" } } };
 const payload = (extra: Record<string, unknown> = {}) => ({ transcriptionId: id, recordId: id, videoId: "aaaaaaaaaaa", url, origin: "paste", gate: null, limits: { maxSeconds: 7200, maxMediaMb: 500, maxFrames: 120 }, ...extra });
 const job = (extra: Record<string, unknown> = {}) => ({ id, location_id: "tenant", kind: "studio.video_transcribe", payload: payload(extra), lease_token: id, attempts: 1, max_attempts: 3 });
+const isAudioDownload = (r: ProcessRequest) => r.args.some(arg => arg.endsWith("/audio.%(ext)s"));
+const isSlideDownload = (r: ProcessRequest) => r.args.some(arg => arg.endsWith("/video.%(ext)s"));
 const segments = [{ start: 0, end: 4, text: "Welcome to pricing." }, { start: 5, end: 9, text: "Tier one is free." }, { start: 70, end: 75, text: "Now the slide." }];
 const jpeg = Buffer.from("\xff\xd8fakejpeg-bytes\xff\xd9", "binary");
 const meta = { title: "Pricing tiers", description: "All about tiers", channel: "Acme", duration: 120, is_live: false };
@@ -62,11 +64,15 @@ function fixture(options: Options = {}) {
           await writeFile(join(request.cwd, "captions.en-orig.json3"), JSON.stringify({ events: [{ tStartMs: 1000, dDurationMs: 2000, segs: [{ utf8: "Caption words from YouTube" }] }] }));
           return { stdout: "", stderr: "" };
         }
-        // One download of the video (with its audio) feeds the transcript and the slides.
-        if (options.failAudio) throw new CompanionProcessError(options.failAudio === "timeout" ? "cli_timeout" : "cli_failed");
+        if (isAudioDownload(request)) {
+          if (options.failAudio) throw new CompanionProcessError(options.failAudio === "timeout" ? "cli_timeout" : "cli_failed");
+          await writeFile(join(request.cwd, "audio.m4a"), "audio");
+          return { stdout: "", stderr: "" };
+        }
         if (options.videoFails) throw new CompanionProcessError("cli_failed");
         await writeFile(join(request.cwd, "video.mp4"), "video"); return { stdout: "", stderr: "" };
       }
+      if (command === "/tools/ffprobe") return { stdout: JSON.stringify({ streams: [{ width: 1920, height: 1080, codec_name: "av1" }] }), stderr: "" };
       if (command === "/venv/bin/python" && args[1].endsWith("transcribe-local.py")) {
         if (options.parakeetFails) throw new CompanionProcessError("cli_failed");
         await writeFile(args[3], JSON.stringify({ text: "x", language: "", segments })); return { stdout: "", stderr: "" };
@@ -111,7 +117,7 @@ test("every subprocess is an argv array with fixed tools, the URL after --, size
     assert.ok(Array.isArray(run.args)); assert.ok(run.command.startsWith("/")); assert.ok(run.timeoutMs && run.timeoutMs <= 40 * 60_000); assert.ok(run.maxOutputBytes && run.maxOutputBytes <= 4 * 1024 * 1024);
     if (run.command === "/tools/yt-dlp") {
       assert.ok(run.args.includes("--ignore-config")); assert.ok(run.args.includes("--no-playlist")); assert.equal(run.args.at(-2), "--"); assert.equal(run.args.at(-1), url);
-      if (run.args.includes("-x")) { assert.ok(run.args.includes("--max-filesize")); assert.ok(run.args.includes("duration < 7200")); assert.equal(run.args[run.args.indexOf("--max-filesize") + 1], "500M"); }
+      if (isAudioDownload(run) || isSlideDownload(run)) { assert.ok(run.args.includes("--max-filesize")); assert.ok(run.args.includes("duration < 7200")); assert.equal(run.args[run.args.indexOf("--max-filesize") + 1], "500M"); }
     }
     if (run.command === "/venv/bin/python") { assert.equal(run.args[0], "-I"); assert.equal(run.env?.HF_HUB_OFFLINE, "1"); assert.match(String(run.env?.HF_HOME), /hf-cache$/); assert.equal(run.env?.STUDIO_TESSERACT, "/tools/tesseract"); }
   }
@@ -161,14 +167,14 @@ test("long, live and unreadable videos are refused before any media download", a
   for (const [override, code] of [[{ duration: 7201 }, "video_too_long"], [{ is_live: true }, "video_unavailable"], [{ duration: 0 }, "video_unavailable"]] as const) {
     const f = fixture({ metaOverride: override });
     await assert.rejects(createVideoTranscribeHandler(f.deps())(job(), context()), (e: unknown) => e instanceof StudioJobError && e.code === code);
-    assert.ok(!f.runs.some(r => r.args.includes("-x")));
+    assert.ok(!f.runs.some(r => isAudioDownload(r) || isSlideDownload(r)));
   }
 });
 
 test("lease loss aborts subprocesses and cleans the work folder", async () => {
   const controller = new AbortController(); const f = fixture({ controller });
   const deps = f.deps(); const original = deps.run!;
-  deps.run = async request => { if (request.args.includes("--merge-output-format")) controller.abort(); return original(request); };
+  deps.run = async request => { if (isAudioDownload(request)) controller.abort(); return original(request); };
   await assert.rejects(createVideoTranscribeHandler(deps)(job(), context(controller)), (e: unknown) => e instanceof StudioJobError && e.code === "worker_lease_lost" && e.retryable);
   await assert.rejects(readdir(f.workdir()), { code: "ENOENT" });
 });
@@ -180,8 +186,8 @@ test("relevance gate: high transcribes; borderline and low never download audio;
   };
   const high = await run(88); assert.equal(high.result.outcome, "transcribed"); assert.deepEqual(high.result.relevance, { relevant: true, score: 88, reason: "Because", matches: ["Pricing talks"] });
   assert.ok(readDeviceCommand("complete", { workerId: "mac", jobId: id, leaseToken: id, result: high.result }));
-  const review = await run(55); assert.equal(review.result.outcome, "relevance_review"); assert.ok(!review.f.runs.some(r => r.args.includes("-x")), "borderline downloads nothing");
-  const low = await run(12); assert.equal(low.result.outcome, "relevance_skipped"); assert.ok(!low.f.runs.some(r => r.args.includes("-x")));
+  const review = await run(55); assert.equal(review.result.outcome, "relevance_review"); assert.ok(!review.f.runs.some(r => isAudioDownload(r) || isSlideDownload(r)), "borderline downloads nothing");
+  const low = await run(12); assert.equal(low.result.outcome, "relevance_skipped"); assert.ok(!low.f.runs.some(r => isAudioDownload(r) || isSlideDownload(r)));
   const contradiction = await run(95, false); assert.equal(contradiction.result.outcome, "relevance_review");
   const edge = await run(70); assert.equal(edge.result.outcome, "transcribed"); assert.equal((await run(40)).result.outcome, "relevance_review"); assert.equal((await run(39.9)).result.outcome, "relevance_skipped");
   for (const r of [review, low, contradiction]) assert.ok(readDeviceCommand("complete", { workerId: "mac", jobId: id, leaseToken: id, result: r.result }));
@@ -194,7 +200,7 @@ test("relevance waits for subscription capacity and fails visibly (no replay, no
   await assert.rejects(createVideoTranscribeHandler({ ...f.deps(), usage: async () => ({ codex: { remaining: 0, windows: [], at: new Date().toISOString() } }) })(job({ gate }), context()), (e: unknown) => e instanceof StudioJobError && e.code === "video_provider_waiting" && e.retryable);
   const bad = fixture();
   await assert.rejects(createVideoTranscribeHandler(bad.deps(async request => request.validate({ relevant: "yes", score: 500 })))(job({ gate }), context()), (e: unknown) => e instanceof StudioJobError && e.code === "video_relevance_failed" && !e.retryable);
-  assert.ok(!bad.runs.some(r => r.args.includes("-x")));
+  assert.ok(!bad.runs.some(r => isAudioDownload(r) || isSlideDownload(r)));
   const noProvider = fixture();
   await assert.rejects(createVideoTranscribeHandler({ ...noProvider.deps(), config: () => ({ ...config, textProvider: null }) })(job({ gate }), context()), (e: unknown) => e instanceof StudioJobError && e.code === "local_policy");
 });
@@ -297,9 +303,13 @@ test("the Mac transcript is primary: Parakeet runs and YouTube captions are neve
   const result = await createVideoTranscribeHandler(f.deps())(job(), context()) as { method: string };
   assert.equal(result.method, "local-parakeet-tdt-v3-4bit");
   assert.ok(!f.runs.some(r => r.args.includes("--write-subs")), "no captions requested");
-  const order = f.runs.map(r => r.args.includes("--print") ? "meta" : r.args.includes("--merge-output-format") ? "video" : r.args[1]?.endsWith("transcribe-local.py") ? "parakeet" : "other");
-  assert.deepEqual(order.slice(0, 3), ["meta", "video", "parakeet"]);
-  assert.equal(f.runs.filter(r => r.args.includes("--merge-output-format")).length, 1, "the video is downloaded once for transcript and slides");
+  const audio = f.runs.find(isAudioDownload)!;
+  const video = f.runs.find(isSlideDownload)!;
+  assert.ok(audio.args.includes("ba/b"));
+  assert.ok(video.args.includes("bv*[filesize<=?500M][filesize_approx<=?500M]"));
+  assert.ok(video.args.includes("res:2160,hdr:sdr,fps:30,vcodec"));
+  assert.ok(f.runs.find(r => r.args[1]?.endsWith("transcribe-local.py"))?.args[2].endsWith("/audio.m4a"));
+  assert.ok(f.runs.find(r => r.args[1]?.endsWith("extract-frames.py"))?.args[2].endsWith("/video.mp4"));
   assert.ok(cookieFree(f.runs));
 });
 
@@ -464,7 +474,7 @@ test("redo slides only: no metadata, captions, Parakeet or transcript saves; the
   const mediaCacheDir = await mkdtemp(join(tmpdir(), "media-cache-"));
   const first = fixture();
   await createVideoTranscribeHandler({ ...first.deps(), mediaCacheDir })(job(), context());
-  assert.deepEqual(await readdir(mediaCacheDir), ["aaaaaaaaaaa.mp4"], "the downloaded video is kept for a later redo");
+  assert.deepEqual(await readdir(mediaCacheDir), ["aaaaaaaaaaa.ocr.mp4"], "the downloaded video is kept for a later redo");
   const f = fixture();
   const result = await createVideoTranscribeHandler({ ...f.deps(), mediaCacheDir })(slidesJob(), context()) as { transcript: unknown; visual: { status: string; frames: number } };
   assert.deepEqual(result, { outcome: "transcribed", method: "local-parakeet-tdt-v3-4bit", language: "en", durationSeconds: 120, transcript: { chunks: 1, segments: 3 }, visual: { status: "ready", frames: 2 } });
@@ -477,14 +487,15 @@ test("redo slides only: no metadata, captions, Parakeet or transcript saves; the
 
 test("redo slides only: a missing cached video downloads once under the pacing rules; a cool-down with a cached video still works; a failure reports its cause", async () => {
   const mediaCacheDir = await mkdtemp(join(tmpdir(), "media-cache-"));
+  await writeFile(join(mediaCacheDir, "aaaaaaaaaaa.mp4"), "legacy 480p file");
   const clock = { t: 1_000_000 };
   const f = fixture({ clock });
   const handler = createVideoTranscribeHandler({ ...f.deps(), mediaCacheDir });
   await handler(slidesJob(), context());
-  const downloads = ytRuns(f).filter(r => r.args.includes("--merge-output-format"));
+  const downloads = ytRuns(f).filter(isSlideDownload);
   assert.equal(downloads.length, 1); assert.ok(!ytRuns(f).some(r => r.args.includes("--print") || r.args.includes("--write-subs")));
   await handler(slidesJob(), context());
-  assert.equal(ytRuns(f).filter(r => r.args.includes("--merge-output-format")).length, 1, "the second redo reuses the cached file");
+  assert.equal(ytRuns(f).filter(isSlideDownload).length, 1, "the second redo reuses the cached file");
   const limited = fixture({ clock, failAll: "HTTP Error 429: Too Many Requests" });
   const emptyCache = await mkdtemp(join(tmpdir(), "media-cache-"));
   await assert.rejects(createVideoTranscribeHandler({ ...limited.deps(), mediaCacheDir: emptyCache })(slidesJob(), context()), (e: unknown) => e instanceof StudioJobError && e.code === "video_rate_limited");
@@ -512,4 +523,33 @@ test("the first progress report is made before the tools are looked at, and a re
   await createVideoTranscribeHandler(deps)(job(), context());
   assert.deepEqual(order.slice(0, 3), ["progress:info", "tools", "progress:info"], "reported first, the missed report was sent again");
   assert.equal(seen[0].detail, "Picked up by your Mac");
+});
+
+test("the slide transfer overlaps Parakeet and its actual codec is reported after the transcript saves", async () => {
+  const f = fixture();
+  const deps = f.deps();
+  const run = deps.run!;
+  const progress: Array<{ phase: string; detail?: string }> = [];
+  deps.api.progress = async (_lease, p) => { progress.push(p); };
+  let releaseVideo!: () => void;
+  const waitForTranscript = new Promise<void>(resolve => { releaseVideo = resolve; });
+  let videoStarted!: () => void;
+  const waitForVideo = new Promise<void>(resolve => { videoStarted = resolve; });
+  deps.run = async request => {
+    if (isSlideDownload(request)) {
+      videoStarted();
+      await waitForTranscript;
+    }
+    if (request.args[1]?.endsWith("transcribe-local.py")) await waitForVideo;
+    return run(request);
+  };
+  const chunk = deps.api.chunk;
+  deps.api.chunk = async (...args) => {
+    await chunk(...args);
+    assert.ok(!progress.some(p => p.phase.startsWith("slides_")));
+    releaseVideo();
+  };
+  await createVideoTranscribeHandler(deps)(job(), context());
+  assert.equal(f.chunks.length, 1);
+  assert.match(progress.at(-1)?.detail ?? "", /yt-dlp, 1080p AV1/);
 });

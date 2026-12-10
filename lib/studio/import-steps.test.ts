@@ -38,7 +38,7 @@ test("the running phase shows its tool, percent and live seconds; finished phase
 test("a failure marks the exact step", () => {
   const steps = byKey(buildImportSteps(input({ claimedAt: at(1), run: run({ status: "failed", error_message: "YouTube is rate-limiting this Mac.", progress: { phase: "download", percent: null, detail: "", at: at(9), since: at(5), trail: [] } }) })));
   assert.equal(steps.info.state, "done"); assert.equal(steps.download.state, "failed"); assert.match(steps.download.detail!, /rate-limiting/); assert.equal(steps.transcribe.state, "waiting");
-  assert.equal(importHeadline(Object.values(steps)), "Download the video: stopped");
+  assert.equal(importHeadline(Object.values(steps)), "Download source media: stopped");
 });
 
 test("captions fallback is named, and a finished run is all done with the slide result", () => {
@@ -61,3 +61,15 @@ test("Knowledge extraction follows the transcript and explains a missing AI conn
 });
 
 test("time formatting", () => { assert.equal(formatSeconds(9), "9s"); assert.equal(formatSeconds(125), "2m 05s"); assert.equal(formatSeconds(null), ""); });
+
+test("a slide-only rerun keeps the actual format and time after completion", () => {
+  const steps = buildImportSteps(input({ run: run({
+    status: "ready", pass: "slides", completed_at: at(40), visual_status: "ready", frame_count: 7,
+    progress: { phase: "slides_save", percent: 0, detail: "Saving slides · yt-dlp, 1080p AV1", at: at(30), since: at(30),
+      trail: [{ phase: "slides_scan", from: at(5), to: at(12) }, { phase: "slides_read", from: at(12), to: at(30) }] },
+  }) }));
+  assert.deepEqual(steps.map(step => step.key), ["claim", "slides"]);
+  assert.match(steps[1].tool ?? "", /yt-dlp, 1080p AV1/);
+  assert.equal(steps[1].seconds, 35);
+  assert.equal(steps[1].detail, "7 slides saved");
+});

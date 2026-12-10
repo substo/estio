@@ -27,6 +27,7 @@ MAX_FRAMES = 120
 
 
 PROGRESS_FILE = os.environ.get("STUDIO_PROGRESS_FILE")
+SLIDE_MEDIA = os.environ.get("STUDIO_SLIDE_MEDIA")
 WORKERS = 4
 
 
@@ -34,6 +35,8 @@ def progress(phase, percent, detail):
     """Best effort: the companion reads this file to show a real percentage."""
     if not PROGRESS_FILE:
         return
+    if SLIDE_MEDIA:
+        detail = f"{detail} · {SLIDE_MEDIA}"
     try:
         Path(PROGRESS_FILE).write_text(json.dumps({"phase": phase, "percent": int(percent), "detail": detail}), encoding="utf-8")
     except Exception:
@@ -213,11 +216,15 @@ def extract(video, output):
         index, moment = pair
         second = moment["time"]
         image = output / f"candidate-{index:05d}.jpg"
+        native = image.with_suffix(".png")
         try:
+            # Seek to the settled frame and OCR the original pixels. Keep the small JPEG for upload.
             run([FFMPEG, "-loglevel", "error", "-nostdin", "-ss", str(second), "-i", str(video),
-                 "-frames:v", "1", "-vf", "scale='min(960,iw)':-2", "-q:v", "4", "-y", str(image)], timeout=60)
+                 "-frames:v", "1", "-compression_level", "1", "-y", str(native)], timeout=60)
+            ocr = run([TESSERACT, str(native), "stdout", "-l", "eng", "--psm", "11"], timeout=30).stdout.decode("utf-8", "replace")
+            run([FFMPEG, "-loglevel", "error", "-nostdin", "-i", str(native), "-frames:v", "1",
+                 "-vf", "scale='min(960,iw)':-2", "-q:v", "4", "-y", str(image)], timeout=30)
             fingerprint = visual_hash(image)
-            ocr = run([TESSERACT, str(image), "stdout", "-l", "eng", "--psm", "11"], timeout=30).stdout.decode("utf-8", "replace")
             ocr = re.sub(r"\s+", " ", ocr).strip()[:1200]
             following = next((other["start"] for other in moments if other["start"] > second), length)
             item = {"time": second, "sceneStart": moment["start"], "sceneEnd": following,
@@ -226,6 +233,8 @@ def extract(video, output):
         except (subprocess.SubprocessError, ValueError):
             image.unlink(missing_ok=True)
             item = None
+        finally:
+            native.unlink(missing_ok=True)
         with lock:
             done[0] += 1
             progress("slides_read", 100 * done[0] / max(1, total), f"Reading slide text ({done[0]} of {total})")
