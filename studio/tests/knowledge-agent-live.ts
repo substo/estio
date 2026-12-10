@@ -395,7 +395,7 @@ async function runThreads(
       SELECT public.test_knowledge_thread_watch(${location},${actor},${fixture.subject}::uuid,${local.repo}) AS watch`;
 
     async function perform(name: string, watch: string, check: (proposals: Proposal[]) => boolean,
-      evidence?: (batch: Awaited<ReturnType<typeof collectKnowledgeConversations>>) => void) {
+      evidence?: (batch: Awaited<ReturnType<typeof collectKnowledgeConversations>>) => void, since?: string) {
       calls.length = 0;
       const host = await db.one<{ id: string; token: string }>(Prisma.sql`
         SELECT j.id,j.payload->>'token' AS token FROM studio.studio_jobs j
@@ -411,8 +411,9 @@ async function runThreads(
         p_location: location, p_watch: watch, p_token: host.token, p_worker_lease: lease, p_record: null, p_url: null,
       });
       assert.equal(collection.payload.conversationAgent, true);
+      if (process.env.STUDIO_KB_AGENT_DEBUG === "1") console.log(JSON.stringify({ debug: { ...collection.payload, positions: Object.keys((collection.payload.positions ?? {}) as object).length } }));
       const batch = await collectKnowledgeConversations({ ...readConversationTarget(collection.payload),
-        since: String(collection.payload.since), positions: conversationPositions.parse(collection.payload.positions),
+        since: since ?? String(collection.payload.since), positions: conversationPositions.parse(collection.payload.positions),
         learning: conversationLearningScope.safeParse(collection.payload.conversationLearning).data,
         projectLoop: true, conversationAgent: true, topicThreads: Array.isArray(collection.payload.topicThreads) ? collection.payload.topicThreads : [], indexHeads: collection.payload.conversationIndex === true }, { home: local.home });
       evidence?.(batch);
@@ -476,6 +477,23 @@ async function runThreads(
         batch => assert.ok(batch.turns.length === 2 && /After the release/.test(batch.turns[0].text)));
     }
 
+    async function plainWatchCase() {
+      // A plain conversation watch (no learning scope, no baseline) now reads through the agent too.
+      const baseline = await knowledgeConversationEnds(local.repo, ["t3_code"], { home: local.home });
+      await client.$executeRaw`UPDATE studio.studio_knowledge_watches SET target=(jsonb_set(target,'{_watch,frontier}',
+        ${JSON.stringify([baseline.positions, { read: 0, total: 0, complete: true }])}::jsonb))-'_conversationBaseline'-'_conversationRelease'
+        WHERE id=${automatic}::uuid`;
+      local.thread("plain", "Soil methods");
+      local.exchange("plain", 24, "After the release, Soil tests now show the lab name beside every pH result, so growers know which lab measured it. Keep it next to the value.",
+        "The released Soil tests display the lab name beside each pH result so readers can tell which lab measured it.");
+      await client.$queryRaw`SELECT studio.studio_queue_knowledge_watch(w) FROM studio.studio_knowledge_watches w WHERE id=${automatic}::uuid`;
+      await perform("plain conversation watch", automatic,
+        proposals => proposals.length === 1 && proposals[0].topic === "Soil tests" && /lab/i.test(proposals[0].after),
+        batch => assert.ok(batch.turns.some(turn => /lab name/.test(turn.text)), JSON.stringify({ turns: batch.turns.length })),
+        // The fixture's conversations are dated in early December; the plain watch's default window is the last seven days.
+        "2026-12-01T00:00:00.000Z");
+    }
+
     async function contradictionCase() {
       // Pin the fixture's approved claim to a date before the conversation. Fixture
       // creation uses the test clock but does not change the claim's effective date.
@@ -492,6 +510,7 @@ async function runThreads(
 
     if (only === "later messages supersede earlier ones") { await contradictionCase(); return; }
     if (only === "forward watch after deploy") { await watchCase(); return; }
+    if (only === "plain conversation watch") { await plainWatchCase(); return; }
     const first = await perform("first read with child", await named("Frost decisions"),
       proposals => proposals.length === 1 && proposals[0].topic === "Frost alerts" && /24.hour/i.test(proposals[0].after) && /critical/i.test(proposals[0].after),
       batch => {
