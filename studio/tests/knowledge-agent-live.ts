@@ -241,11 +241,11 @@ async function run(provider: LocalProvider) {
       assert.deepEqual(replay, saved);
       const replayCount = await db.one<{ count: number }>(Prisma.sql`
         SELECT count(*)::int AS count FROM studio.studio_knowledge_excerpts
-        WHERE location_id=${location} AND content=${test.paste}`);
+        WHERE location_id=${location} AND position(${test.paste} in content)>0`);
       assert.equal(replayCount?.count, 1);
       const libraryCopies = await db.one<{ count: number }>(Prisma.sql`
         SELECT count(*)::int AS count FROM studio.studio_records
-        WHERE location_id=${location} AND payload->>'description'=${test.paste}`);
+        WHERE location_id=${location} AND position(${test.paste} in coalesce(payload->>'description',''))>0`);
       assert.equal(libraryCopies?.count, 0);
       const sms = (p: { after: string }) => /sms/i.test(p.after);
       const correct = test.name === "repeat only" ? proposals.every(p => p.operation === "corroborate")

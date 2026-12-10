@@ -14,7 +14,7 @@ RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE r jsonb;
 BEGIN
  r:=studio.studio_ask_knowledge(loc,'substo',actor,md5('fixture-paste:'||loc||':'||passage)::uuid,subject,focus,passage);
- RETURN r||jsonb_build_object('pilot',r->>'outcome'='queued');
+ RETURN (r-'reused')||jsonb_build_object('pilot',r->>'outcome'='queued');
 END $$;
 
 -- A chat message becomes several source parts (the message, the focus line and the instructions). The agent must read them all.

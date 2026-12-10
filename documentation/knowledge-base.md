@@ -1,5 +1,7 @@
 # Living Knowledge Base
 
+> **Update 2026-12:** the turn-keyed Ask AI Knowledge contract (`studio.agent.v6` to `v10`, `knowledge_chat` and `knowledge_setup`, `read_page_knowledge`, `record_owner_knowledge`, `learn_from_conversation`, the Studio agent chat setup mode) described in the phase notes below was removed by migration `20261218540000`. The Knowledge chat is the single Knowledge agent; see [knowledge-architecture-proposal.md](knowledge-architecture-proposal.md) and [ai-workflows.md](ai-workflows.md).
+
 Design decided 2026-12-01 (owner brief + orchestrator design). This page is the contract for every Knowledge Base task. It **extends Studio Knowledge** (`documentation/studio-source-knowledge.md`); it does not add a parallel store. Read `how-the-app-works.md` and `ai-workflows.md` first.
 
 ## Goal
