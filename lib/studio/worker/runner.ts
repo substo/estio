@@ -6,6 +6,8 @@ export interface StudioWorkerOptions {
   queue: StudioQueue; handlers: Record<string, StudioJobHandler>; workerId: string; release?: string | null;
   report?: { instanceId: string; handlers: string[] };
   concurrency?: number; leaseSeconds?: number; pollMs?: number; idlePollMaxMs?: number; failurePollMaxMs?: number; heartbeatMs?: number;
+  /** Only the device runner opts in, for resource-light jobs. */
+  ownerVideoAlongside?: (job: StudioJob) => boolean;
   signal: AbortSignal; log?: (event: Record<string, unknown>) => void; sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   /** Test seam for the short final-report retry loop. */ reportSleep?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
@@ -96,7 +98,7 @@ export async function runStudioWorker(options: StudioWorkerOptions): Promise<voi
   const heartbeatMs = options.heartbeatMs ?? 45_000;
   const sleep = options.sleep ?? defaultSleep;
   const startedAt = new Date();
-  const running = new Set<Promise<void>>();
+  const running = new Map<Promise<void>, StudioJob>();
   let heartbeatConfirmed = false;
   let claimHealthy = false;
   let pulse: Promise<void> | null = null;
@@ -115,9 +117,10 @@ export async function runStudioWorker(options: StudioWorkerOptions): Promise<voi
   try {
     while (!signal.aborted) {
       let claimed: StudioJob[] = [];
-      if (heartbeatConfirmed && running.size < concurrency) {
+      const ownerVideoOnly = running.size === 1 && options.ownerVideoAlongside?.(running.values().next().value!) === true;
+      if (heartbeatConfirmed && (running.size < concurrency || ownerVideoOnly)) {
         let claimSucceeded = false;
-        claimed = await queue.claim(workerId, concurrency - running.size, leaseSeconds).then(jobs => { claimSucceeded = true; return jobs; }, () => {
+        claimed = await queue.claim(workerId, ownerVideoOnly ? 1 : concurrency - running.size, leaseSeconds, ownerVideoOnly || undefined).then(jobs => { claimSucceeded = true; return jobs; }, () => {
           log({ event: "claim_failed" }); return [];
         });
         if (!claimSucceeded) failureStreak += 1;
@@ -128,10 +131,10 @@ export async function runStudioWorker(options: StudioWorkerOptions): Promise<voi
         // Drain an already-confirmed claim even if shutdown arrived while its response was in flight.
         for (const job of claimed) {
           const task = runStudioJob(job, { ...options, leaseSeconds }).finally(() => running.delete(task));
-          running.add(task);
+          running.set(task, job);
         }
       }
-      if (running.size >= concurrency) await Promise.race([...running, sleep(pollMs, signal)]);
+      if (running.size >= concurrency) await Promise.race([...running.keys(), sleep(pollMs, signal)]);
       else if (!claimed.length) await sleep(failureStreak ? pollDelay(failureStreak, pollMs, failurePollMaxMs) : pollDelay(idleStreak - 1, pollMs, idlePollMaxMs), signal);
     }
   } finally {
@@ -140,6 +143,6 @@ export async function runStudioWorker(options: StudioWorkerOptions): Promise<voi
     if (pulse) await pulse;
     await heartbeat(true);
     log({ event: "worker_draining", running: running.size });
-    await Promise.allSettled(running);
+    await Promise.allSettled(running.keys());
   }
 }

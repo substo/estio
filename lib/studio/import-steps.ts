@@ -62,7 +62,7 @@ export function queuedWaitDetail(waiting: VideoWaiting, mac: ImportStepsInput["m
     case "processing_off": return { detail: `Mac processing is off in Setup for ${mac.name}.`, fix: FIX_MAC };
     case "tools_missing": return { detail: `${mac.name} is missing transcription tools. Follow the Setup guide.`, fix: FIX_MAC };
     case "mac_busy": return { detail: `${mac.name} is busy${busyWith ? ` ${busyWith}` : " with another job"}; this starts next.` };
-    default: return { detail: `${mac.name} is online and checks for work every few seconds.` };
+    default: return { detail: `${mac.name} is online and waiting for the import.` };
   }
 }
 
@@ -78,7 +78,7 @@ export function buildImportSteps(input: ImportStepsInput): ImportStep[] {
   if (claimed) steps.push({ key: "claim", label: "Picked up by your Mac", state: "done", ...(input.mac ? { tool: input.mac.name } : {}), seconds: queuedFor });
   else if (stopped) steps.push({ key: "claim", label: "Picked up by your Mac", state: "failed", seconds: queuedFor, detail: run.error_message ?? "The run stopped before your Mac picked it up." });
   else {
-    const wait = queuedWaitDetail(input.waiting, input.mac, input.busyWith, now);
+    const wait = !input.waiting && run.error_message ? { detail: run.error_message } : queuedWaitDetail(input.waiting, input.mac, input.busyWith, now);
     steps.push({ key: "claim", label: input.waiting === "mac_busy" ? "Waiting for your Mac to finish another job" : input.waiting ? "Waiting for your Mac" : "Waiting for your Mac to pick it up", state: "waiting", seconds: queuedFor, detail: wait.detail, ...(wait.fix ? { fix: wait.fix } : {}) });
   }
 

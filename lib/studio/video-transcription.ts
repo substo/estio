@@ -8,7 +8,8 @@ import { StudioDbError } from "./db";
 import { StudioCommandError } from "./command-error";
 import { createStudioR2Store, readStudioR2Config } from "./media-r2";
 import { deviceOnline } from "./devices-policy";
-import { canonicalYoutubeVideo } from "./video-transcription-policy";
+import { wakeOwnerVideoClaim } from "./owner-video-wake";
+import { canonicalYoutubeVideo, normalizeSegments, timestampedTranscript } from "./video-transcription-policy";
 import { runVideoFrameOperation } from "./video-frames";
 import { videoNotQueuedMessages, type VideoNotQueuedReason, type VideoWaiting } from "./video-state-text";
 import { readSourceMeta, type SourceMeta } from "./youtube-source-meta";
@@ -28,6 +29,7 @@ export async function enqueueVideoTranscription(locationId: string, command: { r
   try {
     const r = await studioDb.call<{ status: string; transcriptionId?: string; jobId?: string; reused?: boolean }>("studio_enqueue_video_transcription", {
       p_location_id: access.locationId, p_actor_app: access.app, p_clerk_user_id: access.userId, p_command: command });
+    if (r.status === "queued") wakeOwnerVideoClaim(access.app);
     const status = r.reused && r.status === "queued" ? "reused" : r.status;
     return { status: status as "queued", ...(r.transcriptionId ? { transcriptionId: r.transcriptionId } : {}), ...(r.jobId ? { jobId: r.jobId } : {}) };
   } catch (error) {
@@ -103,6 +105,7 @@ export interface VideoStatus {
   meta: SourceMeta | null;
   /** The exact steps of this import with state, time and tool; `stepsAt` is when they were read, so the page can keep the running clock moving between refreshes. */
   steps: ImportStep[]; stepsAt: number;
+  transcriptPreview?: string;
 }
 const busyLabel: Record<string, string> = { "studio.character_sheet": "drawing a character sheet", "studio.video_assemble": "building a video", "studio.video_edit": "editing a video", "studio.video_transcribe": "another transcription", "studio.library_summary": "summarising a source", "studio.text_run": "running a text task (summary or knowledge extraction)", "studio.source_details": "reading a source's details", "studio.knowledge_agent": "running the Knowledge agent", "studio.knowledge_repository": "reading a code repository", "studio.knowledge_discover": "finding Knowledge sources" };
 /** Read model for the Library source page. Scoped by the caller's active Location. */
@@ -134,8 +137,12 @@ export async function getVideoStatus(locationId: string, recordId: string): Prom
   }
   const stored = await studioDb.one<{ source_meta: unknown }>(Prisma.sql`select source_meta from studio.studio_video_transcriptions
     where location_id=${access.locationId} and record_id=${recordId}::uuid and source_meta is not null order by created_at desc limit 1`).catch(() => null);
-  const claimed = latest.status === "queued" ? null : await studioDb.one<{ at: string }>(Prisma.sql`
-    select e.at from studio.studio_job_events e join studio.studio_video_transcriptions t on t.job_id=e.job_id
+  const claimed = latest.status === "queued" ? null : await studioDb.one<{ at: string; preview: unknown }>(Prisma.sql`
+    select e.at, case when t.status='running' and t.progress->>'phase'='transcribe' and not t.gated then (
+      select c.segments from studio.studio_video_transcript_chunks c
+      where c.location_id=t.location_id and c.transcription_id=t.id and c.chunk_index=0
+    ) end as preview
+    from studio.studio_job_events e join studio.studio_video_transcriptions t on t.job_id=e.job_id
     where t.location_id=${access.locationId} and t.id=${latest.id}::uuid and e.event='started' order by e.at desc limit 1`).catch(() => null);
   const knowledge = await studioDb.one<ImportKnowledgeJob>(Prisma.sql`
     select j.status, j.created_at, j.finished_at, j.last_error_code as error_code, j.last_error_message as error_message, j.attempts,
@@ -144,7 +151,8 @@ export async function getVideoStatus(locationId: string, recordId: string): Prom
     order by j.created_at desc limit 1`).catch(() => null);
   const stepsAt = Date.now();
   const steps = buildImportSteps({ now: stepsAt, run: latest, claimedAt: claimed?.at ?? null, mac, waiting, busyWith, knowledge });
-  return { latest, history, frames, framesFrom, lastAttempt, waiting, busyWith, mac, meta: readSourceMeta(stored?.source_meta), steps, stepsAt };
+  return { latest, history, frames, framesFrom, lastAttempt, waiting, busyWith, mac, meta: readSourceMeta(stored?.source_meta), steps, stepsAt,
+    transcriptPreview: timestampedTranscript(normalizeSegments(claimed?.preview).slice(0, 30)) };
 }
 
 /** Device operations that need R2: the SQL function owns identity, lease and validation; this adds signed uploads and server-side byte checks. */

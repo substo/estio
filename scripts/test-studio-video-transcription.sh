@@ -17,5 +17,8 @@ run=(env -u PGSERVICE -u PGHOSTADDR -u PGOPTIONS psql --no-psqlrc --host="$test_
 for migration in 20261028190000_brand_profile 20261105100000_studio_ai_key_from_settings 20261105140000_studio_library_summary 20261106120000_studio_device_onboarding_research 20261118120000_studio_text_subscription 20261118130000_studio_video_transcription 20261118160000_studio_knowledge_outline; do
  "${run[@]}" --file="prisma/migrations/$migration/migration.sql" >>"$test_dir/setup.log"
 done
-"${run[@]}" --file=studio/tests/video-transcription-assertions.sql
+for migration in 20261211100000_studio_video_progress 20261218570000_studio_import_steps_and_priority 20261218580000_studio_import_latency; do
+ "${run[@]}" --file="prisma/migrations/$migration/migration.sql" >>"$test_dir/setup.log"
+done
+"${run[@]}" --file=studio/tests/video-transcription-assertions.sql --file=studio/tests/import-latency-assertions.sql
 echo 'Studio video transcription disposable PostgreSQL 17 tests passed.'
