@@ -191,11 +191,14 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     <SourceDetailsPanel key={`${locationId}:${recordId}:${view.url}`} locationId={locationId} recordId={recordId} initial={sourceDetails}
       canFetch={active && Boolean(youtube)} youtube={Boolean(youtube)} legacy={videoStatus?.meta ?? null} description={value('description')}
       channelUrl={creator?.channelUrl ?? null} channel={view.creator ?? null} />
-    <Section id="transcript" title="Transcript" defaultOpen={hasTranscript || citationRequested} count={hasTranscript ? "Saved" : undefined}>
+    <Section id="transcript" title="Transcript" defaultOpen={hasTranscript || Boolean(videoStatus?.transcriptPreview) || citationRequested} count={hasTranscript ? "Saved" : undefined}>
       <p className="text-xs text-muted-foreground">A transcript is what the video actually says. Check it against the original before relying on its claims.</p>
       {hasTranscript ? <><TranscriptLines text={value('transcript')} videoId={youtube?.videoId ?? null} />
           {value('previousTranscript').trim() ? <details className="rounded-lg border p-3 text-sm"><summary className="cursor-pointer font-medium">Earlier saved transcript (replaced by the Mac transcript)</summary><p className="mt-2 whitespace-pre-wrap break-words text-muted-foreground">{value('previousTranscript')}</p></details> : null}</>
-        : <details id="paste-source-transcript" className="rounded-lg border p-3 text-sm"><summary className="cursor-pointer font-medium">Paste a transcript instead</summary><div className="mt-3"><LibraryRecordForm locationId={locationId} recordId={recordId} version={record.version} kind={record.kind} title={record.title} payload={record.payload} transcriptOnly /></div></details>}
+        : videoStatus?.transcriptPreview ? <div className="space-y-2">
+          <p className="text-sm font-medium">Preview while your Mac transcribes</p>
+          <p className="whitespace-pre-wrap break-words text-sm">{videoStatus.transcriptPreview}</p>
+        </div> : <details id="paste-source-transcript" className="rounded-lg border p-3 text-sm"><summary className="cursor-pointer font-medium">Paste a transcript instead</summary><div className="mt-3"><LibraryRecordForm locationId={locationId} recordId={recordId} version={record.version} kind={record.kind} title={record.title} payload={record.payload} transcriptOnly /></div></details>}
     </Section>
     {videoStatus?.frames.length && videoStatus.framesFrom ? <VideoSlidesSection status={videoStatus} transcript={value('transcript')} videoId={youtube?.videoId} /> : <Section id="slides" title="Slides" defaultOpen={false}><p className="text-sm text-muted-foreground">No slides saved.</p></Section>}
   </div>;

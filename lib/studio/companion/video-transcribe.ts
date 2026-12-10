@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { StringDecoder } from "node:string_decoder";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { z } from "zod";
@@ -7,7 +8,7 @@ import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
 import type { StudioDeviceConfig } from "../devices-policy";
 import type { Usage } from "../../build/contract";
 import { localRoute, runLocalRoute, type ReportLocalRoute } from "./route";
-import { runNativeProcess, CompanionProcessError, type ProcessRunner } from "./process";
+import { runNativeProcess, CompanionProcessError, type ProcessRequest, type ProcessRunner } from "./process";
 import type { LocalProvider, LocalTextAdapter } from "./providers";
 import { commentExtractorArgs, parseYoutubeSourceMeta, youtubeSourceMetadataTemplate, type SourceMeta } from "../youtube-source-meta";
 import { videoProcessEnvironment, type VideoTools } from "./video-tools";
@@ -192,13 +193,25 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
     /** Live progress for the Source page. It never affects the job, but a report the server missed (the link to it is sometimes slow) is sent again a few times,
      * so a page never sits on "Starting" while the Mac is already working. The first report is made before any local check. */
     let lastKey = ""; let lastAt = 0; let finished = false;
+    let activePhase: VideoPhase | undefined;
+    let phaseStarted = performance.now();
+    const logPhase = (next?: VideoPhase) => {
+      if (next === activePhase) return;
+      const at = performance.now();
+      if (activePhase) deps.log?.({ event: "video_phase", jobId: job.id, phase: activePhase, elapsedMs: Math.round(at - phaseStarted) });
+      activePhase = next;
+      phaseStarted = at;
+    };
+    let progressWrites: Promise<void> | undefined;
     const report = (phase: VideoPhase, percent?: number, detail?: string) => {
+      logPhase(phase);
       const key = `${phase}:${percent ?? ""}:${detail ?? ""}`;
       if (!deps.api.progress || key === lastKey || (percent !== undefined && key.startsWith(lastKey.split(":")[0] + ":") && now() - lastAt < 1500)) return;
       lastKey = key; lastAt = now();
       const body = { phase, ...(percent === undefined ? {} : { percent: Math.max(0, Math.min(100, Math.round(percent))) }), ...(detail ? { detail: detail.slice(0, 160) } : {}) };
       const send = (retriesLeft: number): void => {
-        void deps.api.progress!(lease, body).catch(error => {
+        const post = () => deps.api.progress!(lease, body);
+        progressWrites = (progressWrites ? progressWrites.then(post) : post()).catch(error => {
           deps.log?.({ event: "video_progress_failed", jobId: job.id, phase, code: describeError(error).code });
           if (retriesLeft > 0 && !finished && lastKey === key && !context.signal.aborted) {
             (deps.setTimer ?? setTimeout)(() => {
@@ -251,9 +264,9 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
         if (active && p.phase && (VIDEO_PHASES as readonly string[]).includes(p.phase)) report(p.phase as VideoPhase, typeof p.percent === "number" ? p.percent : undefined, p.detail); }).catch(() => undefined); }, 2000);
       try { return await run(file); } finally { active = false; clearInterval(timer); }
     };
-    const exec = async (command: string, args: string[], timeoutMs: number, maxOutputBytes = 64 * 1024, withEnv = false, extraEnv: Record<string, string> = {}, processSignal = signal) => {
+    const exec = async (command: string, args: string[], timeoutMs: number, maxOutputBytes = 64 * 1024, withEnv = false, extraEnv: Record<string, string> = {}, processSignal = signal, onStdout?: ProcessRequest["onStdout"]) => {
       if (signal.aborted) fail("worker_lease_lost", "The Mac lost its job lease.", true);
-      try { return await run({ command, args, cwd: work, signal: processSignal, timeoutMs, maxOutputBytes, ...(withEnv ? { env: { ...process.env, ...env, ...extraEnv } } : {}) }); }
+      try { return await run({ command, args, cwd: work, signal: processSignal, timeoutMs, maxOutputBytes, onStdout, ...(withEnv ? { env: { ...process.env, ...env, ...extraEnv } } : {}) }); }
       catch (error) {
         if (signal.aborted) fail("worker_lease_lost", "The Mac lost its job lease.", true);
         throw error instanceof CompanionProcessError ? error : new Error("process_failed");
@@ -261,13 +274,13 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
     };
     /** yt-dlp through the player-client ladder. A 429 stops everything and starts the cool-down; a bot check is tried on the other clients first. */
     const session = { counted: false };
-    const ytdlp = async (args: string[], timeoutMs: number, maxOutputBytes = 64 * 1024, youtubeArgs: string[] = [], processSignal = signal) => {
+    const ytdlp = async (args: string[], timeoutMs: number, maxOutputBytes = 64 * 1024, youtubeArgs: string[] = [], processSignal = signal, onStdout?: ProcessRequest["onStdout"]) => {
       if (coolingDown() > 0) throw youtubeFailureError("rate_limited", coolingDown());
       const order = workingClient === undefined ? YOUTUBE_CLIENT_ORDER : [workingClient, ...YOUTUBE_CLIENT_ORDER.filter(client => client !== workingClient)];
       let last: unknown; let botChecked = false;
       for (const [index, client] of order.entries()) {
         try {
-          const out = await pace(() => exec(tools.paths.ytDlp!, [...baseYtDlp(tools, client, youtubeArgs), ...args], timeoutMs, maxOutputBytes, false, {}, processSignal), session);
+          const out = await pace(() => exec(tools.paths.ytDlp!, [...baseYtDlp(tools, client, youtubeArgs), ...(deps.cacheDir ? ["--cache-dir", join(deps.cacheDir, "yt-dlp")] : []), ...args], timeoutMs, maxOutputBytes, false, {}, processSignal, onStdout), session);
           workingClient = client;
           return out;
         } catch (error) {
@@ -313,9 +326,10 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
       }
       throw new Error("video_media_missing");
     };
+    const audioFormat = ["-N", "4", "-f", "ba[abr>=48]/ba", "--format-sort-force", "-S", "+abr", "-o", join(work, "audio.%(ext)s")];
     const downloadAudio = async () => {
       report("download", undefined, "Downloading audio for transcription");
-      await ytdlp([...mediaLimits, "-f", "ba/b", "-o", join(work, "audio.%(ext)s"), "--", video.url], 40 * 60_000);
+      await ytdlp([...mediaLimits, ...audioFormat, "--", video.url], 40 * 60_000);
       return boundedFile("audio", /^(m4a|webm|mp4|ogg|opus|aac|mp3)$/);
     };
     let mediaMemo: Promise<{ path: string; detail: string }> | undefined;
@@ -347,6 +361,12 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
     })();
     let meta!: { title: string; description: string; channel: string; duration: number; live: boolean };
     let source: SourceMeta | undefined;
+    let downloadedAudio: string | undefined;
+    let combinedAudioFailure: unknown;
+    const setMetadata = (json: Record<string, unknown>, stderr: string) => {
+      meta = { title: String(json.title ?? ""), description: String(json.description ?? ""), channel: String(json.channel ?? json.uploader ?? ""), duration: Number(json.duration ?? 0), live: json.is_live === true };
+      source = parseYoutubeSourceMeta(json, stderr);
+    };
     try {
       if (slidesOnly) {
         // Only the slide/frame stage runs: the transcript is already saved on the server, and the video comes from this Mac's cache when it is there.
@@ -362,8 +382,24 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
           transcript: { chunks: saved.chunks, segments: saved.segments }, visual };
       }
       report("info", undefined, "Checking the video on YouTube");
-      // 1. Bounded metadata: duration limit, title/description/channel for the relevance gate. No media is downloaded yet.
-      if (cached) { meta = cached.meta; source = cached.source; } else try {
+      // Owner imports can select and fetch audio in the same yt-dlp invocation.
+      // Discovery still checks metadata and relevance before it touches media.
+      if (cached) { meta = cached.meta; source = cached.source; }
+      else if (!payload.gate) {
+        try {
+          const limits = ["--match-filter", `!is_live & duration > 0 & duration <= ${Math.min(payload.limits.maxSeconds, VIDEO_LIMITS.maxSeconds)}`, "--max-filesize", `${maxMediaMb}M`];
+          const out = await ytdlp([...limits, ...audioFormat, "--no-simulate", "--print", `before_dl:${youtubeSourceMetadataTemplate}`, "--", video.url],
+            40 * 60_000, 4 * MB, [], signal, () => report("download", undefined, "Downloading audio for transcription"));
+          setMetadata(JSON.parse(out.stdout), out.stderr);
+          if (source && !source.comments.length) source.commentsError = "Use Fetch details to load YouTube comments.";
+          downloadedAudio = await boundedFile("audio", /^(m4a|webm|mp4|ogg|opus|aac|mp3)$/);
+          report("download", 100, "Audio downloaded");
+        } catch (error) {
+          if (signal.aborted || error instanceof StudioJobError) throw error;
+          combinedAudioFailure = error;
+        }
+      }
+      if (!meta) try {
         const args = ["--skip-download", "--print", youtubeSourceMetadataTemplate];
         const readMetadata = (withComments: boolean) => ytdlp(
           [...args, ...(withComments ? ["--write-comments"] : []), "--", video.url], 150_000, 4 * MB, withComments ? [commentExtractorArgs] : [],
@@ -375,13 +411,11 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
           commentsTooLarge = true;
           return readMetadata(false);
         });
-        const json = JSON.parse(out.stdout) as Record<string, unknown>;
-        meta = { title: String(json.title ?? ""), description: String(json.description ?? ""), channel: String(json.channel ?? json.uploader ?? ""), duration: Number(json.duration ?? 0), live: json.is_live === true };
-        source = parseYoutubeSourceMeta(json, out.stderr);
-        if (commentsTooLarge) source.commentsError = "Comments exceeded the safe size limit. Use Fetch details to load them separately.";
+        setMetadata(JSON.parse(out.stdout), out.stderr);
+        if (commentsTooLarge && source) source.commentsError = "Comments exceeded the safe size limit. Use Fetch details to load them separately.";
         if (classifyYtDlpFailure(out.stderr) === "rate_limited") {
           const error = block("rate_limited");
-          await deps.api.meta?.(lease, source).catch(() => undefined);
+          if (source) await deps.api.meta?.(lease, source).catch(() => undefined);
           throw error;
         }
       } catch (error) {
@@ -393,7 +427,7 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
         throw youtubeFailureError(failure);
       }
       // Best effort: what YouTube told us about the video (and its comments) is shown on the Source page; a failure here never affects the transcript.
-      if (source) await deps.api.meta?.(lease, source).catch(() => undefined);
+      const metadataSave = source ? deps.api.meta?.(lease, source).catch(() => undefined) : undefined;
       if (meta.live) fail("video_unavailable", "Live streams cannot be transcribed until they end.");
       if (!Number.isFinite(meta.duration) || meta.duration <= 0) fail("video_unavailable", "This video's length is unknown, so it was not downloaded.");
       if (meta.duration > Math.min(payload.limits.maxSeconds, VIDEO_LIMITS.maxSeconds)) fail("video_too_long", "Videos over 2 hours are not transcribed.");
@@ -430,13 +464,50 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
       // 3. The transcript is made on this Mac (Parakeet, accurate timestamps). YouTube's own captions are only the fallback when that cannot run. No paid service is ever called.
       let segments: TranscriptSegment[] = []; let method: "local-parakeet-tdt-v3-4bit" | "youtube-captions-fallback" = "local-parakeet-tdt-v3-4bit"; let language: string | undefined;
       let audioFailure: unknown; let captionFailure: StudioJobError | undefined;
+      const staged = new Map<number, string>();
+      let stagedWrites = Promise.resolve();
+      const uploadChunk = async (index: number, chunk: TranscriptSegment[]) => {
+        const version = JSON.stringify(chunk);
+        if (staged.get(index) === version) return;
+        if (signal.aborted) fail("worker_lease_lost", "The Mac lost its job lease.", true);
+        await deps.api.chunk(lease, index, chunk);
+        staged.set(index, version);
+      };
       try {
-        const file = await downloadAudio();
+        if (combinedAudioFailure) throw combinedAudioFailure;
+        const file = downloadedAudio ?? await downloadAudio();
         // Keep YouTube requests paced, but overlap the video transfer with local Parakeet.
         if (visualToolsReady) void media().catch(() => undefined);
         report("transcribe", 0, "Transcribing on your Mac");
         const resultFile = join(work, "transcript.json");
-        await withProgress(progressFile => exec(tools.paths.python!, ["-I", resolve(deps.scriptsDir, "transcribe-local.py"), file, resultFile], 40 * 60_000, 64 * 1024, true, { STUDIO_PROGRESS_FILE: progressFile }));
+        const decoder = new StringDecoder("utf8");
+        let buffer = "";
+        const partial: unknown[] = [];
+        const onAsrOutput = (data: Buffer) => {
+          buffer += decoder.write(data);
+          const lines = buffer.split("\n");
+          buffer = lines.pop() ?? "";
+          for (const line of lines) {
+            try {
+              const event = JSON.parse(line) as { phase: string; elapsedMs: number; audioSeconds?: number; gpuPeakMb?: number; device?: string; segments?: unknown[] };
+              if (Array.isArray(event.segments) && !payload.gate) {
+                for (const segment of event.segments) partial.push(segment);
+                const chunks = chunkSegments(normalizeSegments(partial, meta.duration + 60));
+                if (chunks.length > VIDEO_LIMITS.maxChunks) continue;
+                stagedWrites = stagedWrites.then(async () => {
+                  for (const [index, chunk] of chunks.entries()) await uploadChunk(index, chunk);
+                }).catch(() => undefined);
+              } else if (["model_load", "audio_conversion", "inference"].includes(event.phase) && Number.isFinite(event.elapsedMs)) {
+                deps.log?.({ event: "video_asr_timing", jobId: job.id, phase: event.phase, elapsedMs: event.elapsedMs,
+                  ...(Number.isFinite(event.audioSeconds) ? { audioSeconds: event.audioSeconds } : {}),
+                  ...(Number.isFinite(event.gpuPeakMb) ? { gpuPeakMb: event.gpuPeakMb } : {}),
+                  ...(event.device === "metal" ? { device: "metal" } : {}) });
+              }
+            } catch { /* diagnostic output cannot affect a finished transcript */ }
+          }
+        };
+        await withProgress(progressFile => exec(tools.paths.python!, ["-I", resolve(deps.scriptsDir, "transcribe-local.py"), file, resultFile],
+          40 * 60_000, 4 * MB, true, { STUDIO_PROGRESS_FILE: progressFile }, signal, onAsrOutput));
         const size = (await stat(resultFile)).size; if (size > 8 * MB) throw new Error("transcript_too_large");
         const result = JSON.parse(String(await read(resultFile, "utf8"))) as { segments?: unknown; language?: unknown };
         segments = normalizeSegments(result.segments, meta.duration + 60);
@@ -462,11 +533,14 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
       // 4. Save the timestamped transcript on the server first: it must survive any visual failure.
       const chunks = chunkSegments(segments);
       if (!chunks.length || chunks.length > VIDEO_LIMITS.maxChunks) fail("video_transcript_too_large", "The transcript is larger than a Library source can hold.");
+      await stagedWrites;
       for (const [index, chunk] of chunks.entries()) {
         report("save", (index / chunks.length) * 100, "Saving the transcript");
         if (signal.aborted) fail("worker_lease_lost", "The Mac lost its job lease.", true);
-        await deps.api.chunk(lease, index, chunk).catch(() => fail("video_network", "Could not reach Studio to save the transcript.", !relevance, 120));
+        await uploadChunk(index, chunk).catch(() => fail("video_network", "Could not reach Studio to save the transcript.", !relevance, 120));
       }
+
+      await metadataSave;
 
       // 5. Slides: scene detection + Tesseract with ±15s transcript context. Any failure here leaves a usable transcript (partial).
       const visual = await visualPass({ exec, media, report, withProgress, tools, work, segments, lease, api: deps.api, signal, scriptsDir: deps.scriptsDir, payload, read, log: deps.log, sleep: deps.sleep ?? ((ms: number) => new Promise<void>(done => setTimeout(done, ms))) })
@@ -479,6 +553,7 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
         transcript: { chunks: chunks.length, segments: segments.length }, visual };
     } finally {
       finished = true;
+      logPhase();
       slidesController.abort();
       await mediaMemo?.catch(() => undefined);
       await rm(work, { recursive: true, force: true });

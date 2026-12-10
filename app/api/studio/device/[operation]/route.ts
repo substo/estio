@@ -4,6 +4,7 @@ import { executeStudioDeviceCommand } from "@/lib/studio/devices";
 import { CONVERSATION_RESULT_BYTES } from "@/lib/studio/knowledge-conversations-policy";
 import { deviceError, deviceJson, readDeviceJson } from "@/lib/studio/devices-http";
 import { VIDEO_FRAME_RESERVE_BYTES } from "@/lib/studio/video-transcription-policy";
+import { ownerVideoWakeSignal, waitForOwnerVideo } from "@/lib/studio/owner-video-wake";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export async function POST(request: Request, { params }: { params: Promise<{ operation: string }> }) {
@@ -14,6 +15,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ ope
     const token = request.headers.get("authorization")?.match(/^Bearer (studio_device_[A-Za-z0-9_-]{43})$/)?.[1];
     if (!token || brand === "tenant") return deviceJson({ ok: false, error: "Device authentication required." }, 401);
     const body = readDeviceCommand(operation as DeviceOperation, await readDeviceJson(request, operation === "video_frames_reserve" ? VIDEO_FRAME_RESERVE_BYTES : operation === "source_details_batch" ? 60_000 : operation === "knowledge_agent_tool" ? 28_000 : operation === "complete" ? CONVERSATION_RESULT_BYTES + 5_000 : undefined));
-    return deviceJson({ ok: true, data: await executeStudioDeviceCommand(token, brand, operation as DeviceOperation, body) });
+    const claim = () => executeStudioDeviceCommand(token, brand, operation as DeviceOperation, body);
+    const wake = operation === "claim" && body.videoReady === true && body.waitForOwnerVideo === true ? ownerVideoWakeSignal(brand) : null;
+    const data = await claim();
+    if (wake && Array.isArray(data) && data.length === 0 && await waitForOwnerVideo(wake, request.signal)) {
+      return deviceJson({ ok: true, data: await claim() });
+    }
+    return deviceJson({ ok: true, data });
   } catch (error) { return deviceError(error); }
 }

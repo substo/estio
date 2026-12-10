@@ -14,7 +14,7 @@ test("a queued run names exactly what it waits for", () => {
   const busy = buildImportSteps(input({ waiting: "mac_busy", busyWith: "drawing a character sheet" }))[0];
   assert.equal(busy.label, "Waiting for your Mac to finish another job"); assert.match(busy.detail!, /busy drawing a character sheet; this starts next/);
   const off = buildImportSteps(input({ waiting: "processing_off" }))[0]; assert.equal(off.fix?.href, "/settings/computer?from=studio");
-  assert.match(buildImportSteps(input())[0].detail!, /checks for work every few seconds/);
+  assert.match(buildImportSteps(input())[0].detail!, /online and waiting for the import/);
   assert.equal(buildImportSteps(input({ mac: null }))[0].fix?.label, "Open Mac Setup");
 });
 

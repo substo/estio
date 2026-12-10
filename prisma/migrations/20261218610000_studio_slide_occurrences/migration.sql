@@ -59,10 +59,9 @@ $old$, '');
  IF patched = prior THEN RAISE EXCEPTION 'Missing verified frame comparison'; END IF;
 
  prior := patched;
- patched := replace(patched, $old$and status='queued' and run_after<=clock_timestamp() order by (jsonb_typeof(payload->'gate')='object'),created_at$old$,
-  $new$and status='queued' and run_after<=clock_timestamp()
-     and (payload->>'slidesVersion' is null or d.report->>'slidesVersion'=payload->>'slidesVersion')
-    order by (jsonb_typeof(payload->'gate')='object'),created_at$new$);
+ patched := replace(patched, $old$order by (jsonb_typeof(payload->'gate')='object'),created_at$old$,
+  $new$and (payload->>'slidesVersion' is null or d.report->>'slidesVersion'=payload->>'slidesVersion')
+     order by (jsonb_typeof(payload->'gate')='object'),created_at$new$);
  IF patched = prior THEN RAISE EXCEPTION 'Missing video claim order'; END IF;
 
  prior := patched;
