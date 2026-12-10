@@ -12,6 +12,7 @@ import { canonicalYoutubeVideo } from "./video-transcription-policy";
 import { runVideoFrameOperation } from "./video-frames";
 import { videoNotQueuedMessages, type VideoNotQueuedReason, type VideoWaiting } from "./video-state-text";
 import { readSourceMeta, type SourceMeta } from "./youtube-source-meta";
+import { buildImportSteps, type ImportKnowledgeJob, type ImportStep } from "./import-steps";
 
 export type VideoOrigin = "paste" | "search" | "suggestion";
 const codeReason: Record<string, VideoNotQueuedReason> = { VT001: "no_mac", VT002: "transcription_off", VT003: "tools_missing", VT004: "companion_outdated", VT005: "nothing_to_redo", "42501": "no_authority" };
@@ -83,7 +84,7 @@ export interface VideoTranscriptionView {
   method: string | null; language: string | null; duration_seconds: number | null; segment_count: number; transcript_chars: number; transcript_applied: boolean;
   visual_status: "pending" | "ready" | "failed" | "skipped"; visual_error: string | null; frame_count: number; error_code: string | null; error_message: string | null;
   created_at: string; updated_at: string; completed_at: string | null; device_id: string | null;
-  progress: { phase: string; percent: number | null; detail: string; at: string; since: string } | null;
+  progress: { phase: string; percent: number | null; detail: string; at: string; since: string; trail?: Array<{ phase: string; from: string; to: string }> } | null;
 }
 export interface VideoFrameView { frame_index: number; time_seconds: number; scene_start: number; scene_end: number; ocr_text: string; audio_context: string; selection: string; status: string }
 export interface VideoStatus {
@@ -100,6 +101,8 @@ export interface VideoStatus {
   mac: { name: string; online: boolean; lastSeenAt: string | null } | null;
   /** What YouTube reported on the newest run that kept it (details and top comments); null until a Mac run has fetched it. */
   meta: SourceMeta | null;
+  /** The exact steps of this import with state, time and tool; `stepsAt` is when they were read, so the page can keep the running clock moving between refreshes. */
+  steps: ImportStep[]; stepsAt: number;
 }
 const busyLabel: Record<string, string> = { "studio.character_sheet": "drawing a character sheet", "studio.video_assemble": "building a video", "studio.video_edit": "editing a video", "studio.video_transcribe": "another transcription", "studio.library_summary": "summarising a source" };
 /** Read model for the Library source page. Scoped by the caller's active Location. */
@@ -110,7 +113,7 @@ export async function getVideoStatus(locationId: string, recordId: string): Prom
     select id,status,origin,pass,gated,relevance,method,language,duration_seconds,segment_count,transcript_chars,transcript_applied,visual_status,visual_error,frame_count,error_code,error_message,created_at,updated_at,completed_at,device_id,progress
     from studio.studio_video_transcriptions where location_id=${access.locationId} and record_id=${recordId}::uuid order by created_at desc limit 15`);
   const { latest, lastAttempt, framesFrom } = pickVideoRuns(history);
-  if (!latest) return { latest: null, history: [], frames: [], framesFrom: null, lastAttempt: null, waiting: null, busyWith: null, mac: null, meta: null };
+  if (!latest) return { latest: null, history: [], frames: [], framesFrom: null, lastAttempt: null, waiting: null, busyWith: null, mac: null, meta: null, steps: [], stepsAt: Date.now() };
   const frames = framesFrom ? await studioDb.rows<VideoFrameView>(Prisma.sql`
     select frame_index,time_seconds,scene_start,scene_end,ocr_text,audio_context,selection,status from studio.studio_video_frames
     where location_id=${access.locationId} and transcription_id=${framesFrom}::uuid and status='verified' order by time_seconds,frame_index limit 200`) : [];
@@ -131,7 +134,17 @@ export async function getVideoStatus(locationId: string, recordId: string): Prom
   }
   const stored = await studioDb.one<{ source_meta: unknown }>(Prisma.sql`select source_meta from studio.studio_video_transcriptions
     where location_id=${access.locationId} and record_id=${recordId}::uuid and source_meta is not null order by created_at desc limit 1`).catch(() => null);
-  return { latest, history, frames, framesFrom, lastAttempt, waiting, busyWith, mac, meta: readSourceMeta(stored?.source_meta) };
+  const claimed = latest.status === "queued" ? null : await studioDb.one<{ at: string }>(Prisma.sql`
+    select e.at from studio.studio_job_events e join studio.studio_video_transcriptions t on t.job_id=e.job_id
+    where t.location_id=${access.locationId} and t.id=${latest.id}::uuid and e.event='started' order by e.at desc limit 1`).catch(() => null);
+  const knowledge = await studioDb.one<ImportKnowledgeJob>(Prisma.sql`
+    select j.status, j.created_at, j.finished_at, j.last_error_code as error_code, j.last_error_message as error_message, j.attempts,
+      (select max(e.at) from studio.studio_job_events e where e.job_id=j.id and e.event='started' and j.status in ('running','succeeded')) as started_at
+    from studio.studio_jobs j where j.location_id=${access.locationId} and j.kind='studio.import_knowledge' and j.payload->>'transcriptionId'=${latest.id}
+    order by j.created_at desc limit 1`).catch(() => null);
+  const stepsAt = Date.now();
+  const steps = buildImportSteps({ now: stepsAt, run: latest, claimedAt: claimed?.at ?? null, mac, waiting, busyWith, knowledge });
+  return { latest, history, frames, framesFrom, lastAttempt, waiting, busyWith, mac, meta: readSourceMeta(stored?.source_meta), steps, stepsAt };
 }
 
 /** Device operations that need R2: the SQL function owns identity, lease and validation; this adds signed uploads and server-side byte checks. */

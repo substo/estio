@@ -8,6 +8,7 @@ import type { VideoStatus } from "@/lib/studio/video-transcription";
 import { VideoSlideTimeline } from "./video-slide-timeline";
 import { jumpTo, Section } from "./source-sections";
 import { slideTerms } from "@/lib/studio/video-slide-terms";
+import { formatSeconds, importHeadline, type ImportStep } from "@/lib/studio/import-steps";
 import { describeVideoState, isWorking, readVideoNotQueuedReason, videoNotQueuedMessages, videoProgressView, videoStageStates, type VideoNotQueuedReason } from "@/lib/studio/video-state-text";
 
 export function VideoTranscriptionPanel({ locationId, recordId, status, hasTranscript, initialIssue }: {
@@ -20,7 +21,9 @@ export function VideoTranscriptionPanel({ locationId, recordId, status, hasTrans
   const [message, setMessage] = useState("");
   const [issue, setIssue] = useState(initialIssue ?? null);
   const latest = status.latest;
-  const working = isWorking(latest);
+  const extracting = status.steps.some(step => step.key === "knowledge" && (step.state === "running" || (step.state === "waiting" && !step.fix)));
+  const needsAttention = status.steps.some(step => step.state === "failed" || (step.state === "waiting" && step.fix));
+  const working = isWorking(latest) || extracting;
   const waitingForNewRun = Boolean(awaitingRun && awaitingRun !== latest?.id && awaitingRun !== status.lastAttempt?.id);
   const busy = working || pending || waitingForNewRun;
   const progress = latest ? videoProgressView(latest) : null;
@@ -34,6 +37,7 @@ export function VideoTranscriptionPanel({ locationId, recordId, status, hasTrans
   const { stages, redo } = videoStageStates(latest, status.meta !== null);
   const ready = latest?.status === "ready" || latest?.status === "partial";
   const label = pending ? "Requesting transcription…"
+    : busy && !waitingForNewRun && status.steps.length ? importHeadline(status.steps)
     : waitingForNewRun ? "Waiting for your Mac"
     : latest?.status === "queued" && !status.waiting && !latest.error_message ? "Waiting for your Mac"
     : currentStep?.label ?? (latest?.status === "running" ? "Starting on your Mac…" : working ? "Transcription queued"
@@ -95,7 +99,7 @@ export function VideoTranscriptionPanel({ locationId, recordId, status, hasTrans
         : ready ? <Check aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" /> : null}
       <div className="min-w-0">
         <h2 className="font-semibold">{label}</h2>
-        {busy && !pending ? <p className="mt-1 break-words text-muted-foreground">{currentStep?.detail || (latest?.status === "queued" && (status.waiting || latest.error_message) ? text
+        {busy && !pending && !status.steps.length ? <p className="mt-1 break-words text-muted-foreground">{currentStep?.detail || (latest?.status === "queued" && (status.waiting || latest.error_message) ? text
           : "You can stay here while Studio checks for updates.")}</p> : null}
         {progress && progress.stalledSeconds > 120 ? <p className="mt-1 text-muted-foreground">No recent update from your Mac. Studio is still checking.</p> : null}
         {!busy && recovery ? <p className="mt-1 break-words text-muted-foreground">{recovery}</p> : null}
@@ -111,14 +115,7 @@ export function VideoTranscriptionPanel({ locationId, recordId, status, hasTrans
     {!busy && ready && stages.some(stage => stage.state === "failed") ? <ul className="space-y-1 text-xs" aria-label="What is saved">{stages.map(stage => <li key={stage.key} className="flex items-center gap-2">
       {stage.state === "done" ? <Check aria-hidden="true" className="h-3.5 w-3.5 text-emerald-600" /> : stage.state === "failed" ? <TriangleAlert aria-hidden="true" className="h-3.5 w-3.5 text-amber-600" /> : <Circle aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground" />}
       <span>{stage.label}: {stage.state === "done" ? "saved" : stage.state === "failed" ? "not finished" : "not fetched"}</span></li>)}</ul> : null}
-    {progress ? <details>
-      <summary className="cursor-pointer font-medium text-primary">View transcription stages</summary>
-      <ol className="mt-2 space-y-1 text-xs">{progress.steps.map(step => <li key={step.label} aria-current={step.state === "active" ? "step" : undefined} className="flex items-start gap-2">
-        {step.state === "done" ? <Check aria-hidden="true" className="h-3.5 w-3.5 text-emerald-600" />
-          : step.state === "active" ? <Loader2 aria-hidden="true" className="h-3.5 w-3.5 motion-safe:animate-spin" /> : <Circle aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground" />}
-        <span>{step.label}<span className="sr-only">, {step.state === "done" ? "complete" : step.state === "active" ? "in progress" : "up next"}</span></span>
-      </li>)}</ol>
-    </details> : null}
+    <ImportStepList steps={status.steps} stepsAt={status.stepsAt} live={working} open={busy || Boolean(failure) || needsAttention} />
     {!busy || computerSetup ? <div className="flex flex-wrap items-center gap-2">
       {!busy && redo === "slides" ? <Button type="button" size="sm" className="min-h-10" onClick={() => void request("slides")}>Redo slides only</Button> : null}
       {!busy ? <Button type="button" size="sm" variant={ready ? "outline" : "default"} className="min-h-10" onClick={() => void request()}>{failure || recovery || ready ? "Retry transcription" : "Transcribe on my Mac"}</Button> : null}
@@ -127,6 +124,33 @@ export function VideoTranscriptionPanel({ locationId, recordId, status, hasTrans
       {!busy && !hasTranscript ? <Button type="button" size="sm" variant="ghost" className="min-h-10" onClick={() => openTranscript(true)}>Paste a transcript</Button> : null}
     </div> : null}
   </section>;
+}
+
+/** Every step of the import with its state, time and tool; the running clock keeps moving between page refreshes. */
+function ImportStepList({ steps, stepsAt, live, open }: { steps: ImportStep[]; stepsAt: number; live: boolean; open: boolean }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!live) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [live]);
+  if (steps.length < 2) return null;
+  const elapsed = (step: ImportStep) => step.seconds === null ? null : step.seconds + (live && (step.state === "running" || step.state === "waiting") ? Math.max(0, Math.floor((now - stepsAt) / 1000)) : 0);
+  const list = <ol className="mt-2 space-y-1.5 text-sm" aria-label="Import steps">{steps.map(step => <li key={step.key} aria-current={step.state === "running" ? "step" : undefined} className="flex items-start gap-2">
+    <span className="mt-0.5 shrink-0">{step.state === "done" ? <Check aria-hidden="true" className="h-4 w-4 text-emerald-600" />
+      : step.state === "running" ? <Loader2 aria-hidden="true" className="h-4 w-4 text-primary motion-safe:animate-spin" />
+      : step.state === "failed" ? <TriangleAlert aria-hidden="true" className="h-4 w-4 text-amber-600" /> : <Circle aria-hidden="true" className="h-4 w-4 text-muted-foreground" />}</span>
+    <div className="min-w-0 flex-1">
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <span className={step.state === "waiting" || step.state === "skipped" ? "text-muted-foreground" : "font-medium"}>{step.label}</span>
+        <span className="sr-only">{step.state === "done" ? ", done" : step.state === "running" ? ", in progress" : step.state === "failed" ? ", stopped" : step.state === "skipped" ? ", skipped" : ", waiting"}</span>
+        {step.percent !== undefined && step.state === "running" ? <span className="text-xs tabular-nums text-muted-foreground">{step.percent}%</span> : null}
+        {elapsed(step) !== null && (step.state !== "waiting" || step.key === "claim") ? <span className="ml-auto text-xs tabular-nums text-muted-foreground">{formatSeconds(elapsed(step))}</span> : null}
+      </div>
+      {step.tool ? <p className="text-xs text-muted-foreground">{step.tool}</p> : null}
+      {step.detail ? <p className="break-words text-xs text-muted-foreground">{step.detail}{step.fix ? <> <Link className="font-medium text-primary hover:underline" href={step.fix.href}>{step.fix.label}</Link></> : null}</p> : null}
+    </div></li>)}</ol>;
+  return open ? <div>{list}</div> : <details><summary className="cursor-pointer text-xs font-medium text-primary">How this was made</summary>{list}</details>;
 }
 
 /** The slides along the video, in a section of their own that can be hidden. */

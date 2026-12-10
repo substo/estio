@@ -216,7 +216,13 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     const youtubePacing = createYoutubePacing();
     const sourceDetails = createSourceDetailsHandler({ pacing: youtubePacing, enabled: () => gate().processing,
       tools: discoverVideoTools, chrome: findChrome, save: sourceDetailsWriter(credentials) });
-    const video = createVideoTranscribeHandler({ youtubePacing, cacheDir: join(os.homedir(), "Library", "Application Support", "Estio", "StudioCompanion", "youtube-cache"), mediaCacheDir: join(os.homedir(), "Library", "Application Support", "Estio", "StudioCompanion", "video-cache"), log, tools: async () => { videoTools = await discoverVideoTools(); return videoTools; }, api: createVideoDeviceApi(credentials), enabled: () => gate().processing, config: () => settings.config,
+    /** The tools were discovered when the Mac last refreshed (and a job is only claimed when they are ready), so a job starts at once; only a missing tool is looked for again. */
+    const freshVideoTools = async () => {
+      const known = videoTools;
+      if (known.report.ready && known.paths.ytDlp && known.paths.python && known.paths.ffmpeg) return known;
+      videoTools = await discoverVideoTools(); return videoTools;
+    };
+    const video = createVideoTranscribeHandler({ youtubePacing, cacheDir: join(os.homedir(), "Library", "Application Support", "Estio", "StudioCompanion", "youtube-cache"), mediaCacheDir: join(os.homedir(), "Library", "Application Support", "Estio", "StudioCompanion", "video-cache"), log, tools: freshVideoTools, api: createVideoDeviceApi(credentials), enabled: () => gate().processing, config: () => settings.config,
       adapter: p => adapters[p], usage: usageNow, deviceId: config.deviceId, reportRoute, scriptsDir: fileURLToPath(new URL("./studio-video", import.meta.url)) });
     const youtubeSearchInner = createYoutubeSearchHandler({ deviceId: config.deviceId, enabled: () => gate().processing, models: { adapter: p => adapters[p], usage: usageNow, config: () => settings.config }, browser: async () => {
       chromePath = await findChrome();

@@ -501,3 +501,15 @@ test("a flaky frame request is retried per batch instead of failing the whole sl
   const result = await createVideoTranscribeHandler(deps)(job(), context()) as { visual: { status: string } };
   assert.equal(result.visual.status, "ready"); assert.equal(calls, 2);
 });
+
+test("the first progress report is made before the tools are looked at, and a report the server missed is sent again", async () => {
+  const f = fixture(); const seen: Array<{ phase: string; detail?: string }> = []; let failures = 1;
+  const deps = f.deps();
+  const order: string[] = [];
+  const tools = deps.tools; deps.tools = async () => { order.push("tools"); return tools(); };
+  deps.setTimer = (run: () => void) => { queueMicrotask(run); return 0; };
+  deps.api.progress = async (_lease, p) => { order.push(`progress:${p.phase}`); if (failures-- > 0) throw new Error("timeout"); seen.push(p); };
+  await createVideoTranscribeHandler(deps)(job(), context());
+  assert.deepEqual(order.slice(0, 3), ["progress:info", "tools", "progress:info"], "reported first, the missed report was sent again");
+  assert.equal(seen[0].detail, "Picked up by your Mac");
+});

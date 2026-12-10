@@ -31,6 +31,8 @@ const payloadSchema = z.object({
 export const VIDEO_PHASES = ["info", "download", "transcribe", "captions", "save", "slides_scan", "slides_read", "slides_save"] as const;
 export type VideoPhase = typeof VIDEO_PHASES[number];
 export interface VideoTranscribeDeps {
+  /** Tests replace the timer that re-sends a progress report the server missed. */
+  setTimer?: (run: () => void, ms: number) => unknown;
   tools: () => Promise<VideoTools>;
   api: VideoDeviceApi;
   /** Processing On, unpaused, battery/hours/disk gates (the same local gate as every other processing kind). */
@@ -173,13 +175,30 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
     const video = parsed.success ? canonicalYoutubeVideo(parsed.data.url) : null;
     if (!parsed.success || !video || video.videoId !== parsed.data.videoId || video.url !== parsed.data.url) fail("invalid_job_payload", "This transcription job is invalid.");
     const payload = parsed.data;
+    const lease: VideoLease = { jobId: job.id, workerId: context.workerId, leaseToken: job.lease_token };
+    /** Live progress for the Source page. It never affects the job, but a report the server missed (the link to it is sometimes slow) is sent again a few times,
+     * so a page never sits on "Starting" while the Mac is already working. The first report is made before any local check. */
+    let lastKey = ""; let lastAt = 0; let finished = false;
+    const report = (phase: VideoPhase, percent?: number, detail?: string) => {
+      const key = `${phase}:${percent ?? ""}:${detail ?? ""}`;
+      if (!deps.api.progress || key === lastKey || (percent !== undefined && key.startsWith(lastKey.split(":")[0] + ":") && now() - lastAt < 1500)) return;
+      lastKey = key; lastAt = now();
+      const body = { phase, ...(percent === undefined ? {} : { percent: Math.max(0, Math.min(100, Math.round(percent))) }), ...(detail ? { detail: detail.slice(0, 160) } : {}) };
+      const send = (retriesLeft: number): void => {
+        void deps.api.progress!(lease, body).catch(error => {
+          deps.log?.({ event: "video_progress_failed", jobId: job.id, phase, code: describeError(error).code });
+          if (retriesLeft > 0 && !finished && lastKey === key && !context.signal.aborted) (deps.setTimer ?? setTimeout)(() => send(retriesLeft - 1), 3000);
+        });
+      };
+      send(4);
+    };
+    report("info", undefined, "Picked up by your Mac");
     if (!deps.enabled()) fail("local_policy", "Waiting for the Mac's processing settings (power, working hours or disk).", true, 300);
     const config = deps.config();
     if (!config.features.transcription) fail("video_mac_settings_changed", "Video transcription was turned off in Mac Setup. Transcribe again once it is on.");
     const tools = await deps.tools();
     const missing = VIDEO_REQUIRED_TOOLS.filter(name => !tools.report.tools[name]);
     if (missing.length || !tools.paths.ytDlp || !tools.paths.python || !tools.paths.ffmpeg) fail("video_tools_missing", `Mac transcription tools are missing: ${missing.map(name => videoToolLabels[name]).join(", ") || "tools"}. Run the Mac Setup guide.`, true, 900);
-    const lease: VideoLease = { jobId: job.id, workerId: context.workerId, leaseToken: job.lease_token };
     const signal = context.signal;
     const env = videoProcessEnvironment(tools);
     const slidesOnly = payload.pass === "slides";
@@ -201,14 +220,6 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
     if (cached && !cached.source && coolingDown() <= 0) cached = null;
     if (coolingDown() > 0 && !cached && !(slidesOnly && cachedMedia)) throw youtubeFailureError("rate_limited", coolingDown());
     const work = await mkdtemp(join(deps.tmpRoot ?? tmpdir(), "studio-video-"));
-    /** Live progress for the Source page. Best effort: a failed report never affects the job. */
-    let lastKey = ""; let lastAt = 0;
-    const report = (phase: VideoPhase, percent?: number, detail?: string) => {
-      const key = `${phase}:${percent ?? ""}:${detail ?? ""}`;
-      if (!deps.api.progress || key === lastKey || (percent !== undefined && key.startsWith(lastKey.split(":")[0] + ":") && now() - lastAt < 1500)) return;
-      lastKey = key; lastAt = now();
-      void deps.api.progress(lease, { phase, ...(percent === undefined ? {} : { percent: Math.max(0, Math.min(100, Math.round(percent))) }), ...(detail ? { detail: detail.slice(0, 160) } : {}) }).catch(() => undefined);
-    };
     /** Runs a script that writes {phase,percent,detail} to a progress file, and forwards it while the script works. */
     const withProgress = async <T,>(run: (progressFile: string) => Promise<T>): Promise<T> => {
       const file = join(work, `progress-${Math.random().toString(36).slice(2)}.json`);
@@ -418,7 +429,7 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
         });
       return { outcome: "transcribed", ...(routeActual ? { routeActual } : {}), ...(relevance ? { relevance: stripBand(relevance) } : {}), method, ...(language ? { language } : {}), durationSeconds: Math.round(meta.duration * 100) / 100,
         transcript: { chunks: chunks.length, segments: segments.length }, visual };
-    } finally { await rm(work, { recursive: true, force: true }); }
+    } finally { finished = true; await rm(work, { recursive: true, force: true }); }
   };
 }
 const stripBand = (r: RelevanceResult & { band?: RelevanceBand }): RelevanceResult => ({ relevant: r.relevant, score: r.score, reason: r.reason, matches: r.matches });
