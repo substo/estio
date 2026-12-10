@@ -96,9 +96,11 @@ Secrets use an **Enterprise Envelope Encryption** architecture powered by Google
 
 ### Production KMS Environment Variables
 
-- `GOOGLE_APPLICATION_CREDENTIALS`: Path to the service account JSON file.
-- `GCP_KMS_KEY_PATH`: Full resource name of the master CryptoKey.
-  - Required format: `projects/<project>/locations/<location>/keyRings/<ring>/cryptoKeys/<key>`
+- `GCP_KMS_KEY_PATH`: The production settings key is `projects/gen-lang-client-0081045346/locations/global/keyRings/estio-keyring/cryptoKeys/estio-settings-master-key`.
+  - Required format is `projects/<project>/locations/<location>/keyRings/<ring>/cryptoKeys/<key>`.
+- `GCP_KMS_CREDENTIALS_FILE`: The settings KMS service-account JSON on the server is `/root/gcp-kms-credentials.json`. This setting gives the settings KMS client explicit credentials because the WhatsApp session-auth overlay sets `GOOGLE_APPLICATION_CREDENTIALS` for its own client. Settings KMS uses Google Application Default Credentials when its explicit file is unset.
+
+On December 10, 2026, production settings KMS returned to its original key after Google restored the project. Existing envelopes remain readable under the original key. A temporary project key was used during the suspension.
 
 ### Runtime Guardrails
 
@@ -106,7 +108,7 @@ Secrets use an **Enterprise Envelope Encryption** architecture powered by Google
 - The DEK is generated locally with `crypto.randomBytes(32)` and only the wrapping/unwrapping step is delegated to Google Cloud KMS.
 - If the key path is missing, secret writes fall back to the legacy keyring path when configured.
 - If the key path is malformed, the application fails fast with a clear configuration error instead of sending an invalid resource name to KMS.
-- Moving KMS to another key/project: wrapped DEKs do not record which key wrapped them. After a key change, `getSecret` treats rows whose DEK the new key rejects (gRPC INVALID_ARGUMENT/NOT_FOUND) as not set (`UndecryptableSettingsSecretError`, logged without values) so the owner re-enters them in settings; auth/permission/network errors still fail loudly and the deploy preflight is unchanged. `hasSecret` still reports such rows as present until they are overwritten.
+- A wrapped DEK does not record its KMS key. When changing keys, verify existing envelopes and rewrap any DEKs that need to move while both keys are accessible. `getSecret` returns null for gRPC INVALID_ARGUMENT/NOT_FOUND and leaves the stored row intact. Auth, permission and network errors propagate. `hasSecret` checks row presence only.
 
 ### Legacy Keyring Fallback (AES-Only)
 

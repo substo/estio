@@ -451,19 +451,31 @@ rsync -avz --progress -e "python3 scripts/deploy-ssh.py $SSH_OPTS" \
 echo "🔧 Setting up environment variables..."
 # Upload the env file directly via SSH pipe (more robust with multiplexing)
 ssh $SSH_OPTS $SERVER "cat > $TARGET_DIR/.env" < .env.prod
-# Optional: install the KMS service-account credential at the server path .env.prod names
-# (GCP_KMS_CREDENTIALS_FILE), from a local file kept outside every repository.
-# Used when the settings KMS key moves; the file never enters rsync, logs or git.
-if [ -n "${ESTIO_KMS_CREDENTIALS_SOURCE:-}" ]; then
-    KMS_CREDENTIALS_TARGET=$(node -e 'const v=require("node:fs").readFileSync(".env.prod","utf8").split(/\r?\n/).map(l=>l.match(/^\s*(?:export\s+)?GCP_KMS_CREDENTIALS_FILE=(.*)$/)).filter(Boolean).pop()?.[1]?.trim().replace(/^[\x27"]|[\x27"]$/g,"");process.stdout.write(v||"")')
-    case "$KMS_CREDENTIALS_TARGET" in
-        /root/*.json) ;;
-        *) echo "❌ GCP_KMS_CREDENTIALS_FILE in .env.prod must be a /root/*.json path to install a KMS credential."; exit 1 ;;
-    esac
-    node -e 'const c=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8"));if(c.type!=="service_account"||!c.client_email)process.exit(1)' "$ESTIO_KMS_CREDENTIALS_SOURCE" \
-        || { echo "❌ ESTIO_KMS_CREDENTIALS_SOURCE is not a service-account credential file."; exit 1; }
-    echo "🔑 Installing the KMS service-account credential at $KMS_CREDENTIALS_TARGET..."
-    ssh $SSH_OPTS $SERVER "umask 077 && cat > '$KMS_CREDENTIALS_TARGET.tmp' && chown root:root '$KMS_CREDENTIALS_TARGET.tmp' && chmod 600 '$KMS_CREDENTIALS_TARGET.tmp' && mv '$KMS_CREDENTIALS_TARGET.tmp' '$KMS_CREDENTIALS_TARGET'" < "$ESTIO_KMS_CREDENTIALS_SOURCE"
+# Settings KMS uses its own credential so the WhatsApp overlay can own ADC.
+# A local source is needed only to install a credential. Normal deploys reuse the server file.
+KMS_CREDENTIALS_TARGET=$(node -e 'const v=require("node:fs").readFileSync(".env.prod","utf8").split(/\r?\n/).map(l=>l.match(/^\s*(?:export\s+)?GCP_KMS_CREDENTIALS_FILE=(.*)$/)).filter(Boolean).pop()?.[1]?.trim().replace(/^[\x27"]|[\x27"]$/g,"");process.stdout.write(v||"")')
+if [ -n "$KMS_CREDENTIALS_TARGET" ] || [ -n "${ESTIO_KMS_CREDENTIALS_SOURCE:-}" ]; then
+    if ! [[ "$KMS_CREDENTIALS_TARGET" =~ ^/root/[a-zA-Z0-9._-]+\.json$ ]]; then
+        echo "❌ GCP_KMS_CREDENTIALS_FILE in .env.prod must name a JSON file directly under /root."
+        exit 1
+    fi
+    KMS_CREDENTIAL_CHECK='try {
+        const { type, client_email, private_key } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+        if (type !== "service_account" || !client_email || !private_key) process.exit(1);
+    } catch { process.exit(1); }'
+    if [ -n "${ESTIO_KMS_CREDENTIALS_SOURCE:-}" ]; then
+        if ! node -e "$KMS_CREDENTIAL_CHECK" "$ESTIO_KMS_CREDENTIALS_SOURCE"; then
+            echo "❌ ESTIO_KMS_CREDENTIALS_SOURCE is not a readable service-account credential file."
+            exit 1
+        fi
+        echo "🔑 Installing the settings KMS service-account credential..."
+        ssh $SSH_OPTS $SERVER "set -e; umask 077; tmp=\$(mktemp '$KMS_CREDENTIALS_TARGET.XXXXXX'); trap 'rm -f -- \"\$tmp\"' EXIT; cat > \"\$tmp\"; chown root:root \"\$tmp\"; chmod 600 \"\$tmp\"; mv -- \"\$tmp\" '$KMS_CREDENTIALS_TARGET'" < "$ESTIO_KMS_CREDENTIALS_SOURCE"
+    fi
+    if ! ssh $SSH_OPTS $SERVER "test -f '$KMS_CREDENTIALS_TARGET' && node -e '$KMS_CREDENTIAL_CHECK' '$KMS_CREDENTIALS_TARGET'"; then
+        echo "❌ The server settings KMS credential is missing, unreadable, or not service-account JSON."
+        exit 1
+    fi
+    echo "✅ Server settings KMS credential verified."
 fi
 # One atomic merge; a key present in both overlays is rejected rather than overridden.
 ssh $SSH_OPTS $SERVER /bin/bash -s -- "$TARGET_DIR" "$SERVER_SECRET_ENV_FILE" "$STUDIO_SECRET_ENV_FILE" "$STUDIO_ACTIVATION" <<'MERGE_SECRET_ENV'
@@ -590,6 +602,7 @@ ssh $SSH_OPTS $SERVER bash << ENDSSH
     DEPLOY_TOKEN="$DEPLOY_TOKEN"
     DEPLOY_STATE_DIR="$DEPLOY_STATE_DIR"
     CURRENT_DEPLOY_TOKEN_FILE="$CURRENT_DEPLOY_TOKEN_FILE"
+    VERIFY_SAVED_SETTINGS="${DEPLOY_VERIFY_SAVED_SETTINGS:+1}"
     CRON_RUN_ONCE="$DEPLOY_CRON_RUN_ONCE"
     CRON_RUN_REQUIRED="$CRON_RUN_REQUIRED"
 
@@ -662,7 +675,11 @@ ssh $SSH_OPTS $SERVER bash << ENDSSH
     # The candidate must not start before the reviewed copy receipt exists.
     NODE_ENV=production "\$TARGET_DIR/node_modules/.bin/tsx" -e 'import { assertStudioMergeReady } from "./lib/studio/merge-gate"; assertStudioMergeReady()'
     echo "🔐 Verifying secure settings storage..."
-    npm run settings:kms-preflight
+    if [ -n "\$VERIFY_SAVED_SETTINGS" ]; then
+        npm run settings:kms-preflight -- --verify-saved
+    else
+        npm run settings:kms-preflight
+    fi
     PORT="\$TARGET_PORT" NODE_ENV=production PROCESS_ROLE=web pm2 start npm --name "\$TARGET_APP_NAME" -- start
 
     echo "🩺 Waiting for target health check..."

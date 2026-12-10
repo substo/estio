@@ -54,6 +54,8 @@ The server must have at least 3 GiB free both at preflight and immediately befor
 
 If the script fails, preserve the failure output and gather read-only evidence. Do not rerun, manually switch traffic, delete a slot, change Caddy, or repair production unless the user authorizes that separate action.
 
+For a settings KMS key change or recovery, follow [settings KMS credential and verification](../../../documentation/release-workflow.md#settings-kms-credential-and-verification). Set `DEPLOY_VERIFY_SAVED_SETTINGS=1` to verify existing production envelopes before cutover without exposing their values.
+
 ## Verify and report
 
 After a successful script exit, verify proportionately:

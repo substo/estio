@@ -35,12 +35,12 @@ type DecryptSecretParams = SecretParams & {
 
 /**
  * The stored DEK was wrapped by a KMS key that is not the configured one
- * (e.g. after moving KMS to another project). The value cannot be recovered
- * and the credential must be entered again. Transient or auth failures
+ * (e.g. after moving KMS to another project). Restoring the original key
+ * can make the stored value readable again. Transient or auth failures
  * (UNAUTHENTICATED, PERMISSION_DENIED, network) are NOT this error.
  */
 export class UndecryptableSettingsSecretError extends Error {
-    constructor(message = "Stored secret was encrypted with a different KMS key and must be entered again.") {
+    constructor(message = "The configured KMS key could not unwrap the stored secret.") {
         super(message);
         this.name = "UndecryptableSettingsSecretError";
     }

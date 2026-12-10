@@ -2,6 +2,8 @@
 
 Decided 2026-11-06. Every credential the app stores is in the encrypted settings store: `SettingsSecret` (table `settings_secrets`, AES-256-GCM, AAD bound to scope/scopeId/domain/key, optional KMS data keys; `lib/settings/{crypto,service}.ts`). Non-secret settings stay in `SettingsDocument`. Keys were not rotated (pre-launch).
 
+Production settings use the original Estio Google Cloud KMS key and the server credential selected by `GCP_KMS_CREDENTIALS_FILE`. See [production KMS environment](site-settings-platform.md#production-kms-environment-variables).
+
 | Credential | Home (scope, domain, key) | Helper |
 | --- | --- | --- |
 | Old CRM username (Estio only) | USER `user.crm` document, `crmUsername` | `lib/crm/credentials.ts` |

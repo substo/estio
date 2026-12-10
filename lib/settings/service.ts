@@ -364,10 +364,10 @@ export class SettingsService {
                 encryptedDek: secret.encryptedDek,
             });
         } catch (error) {
-            // Encrypted under a previous KMS key: behave as "not set" so the owner re-enters it.
+            // Preserve the saved value so it can be read if its wrapping key is restored.
             if (error instanceof UndecryptableSettingsSecretError) {
                 console.warn(
-                    `[settings] Secret ${input.domain}/${input.secretKey} (${input.scopeType}) was encrypted with a previous KMS key; treating as not set until re-entered.`
+                    `[settings] Secret ${input.domain}/${input.secretKey} (${input.scopeType}) could not be read with the configured KMS key.`
                 );
                 return null;
             }
