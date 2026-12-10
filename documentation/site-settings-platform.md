@@ -106,6 +106,7 @@ Secrets use an **Enterprise Envelope Encryption** architecture powered by Google
 - The DEK is generated locally with `crypto.randomBytes(32)` and only the wrapping/unwrapping step is delegated to Google Cloud KMS.
 - If the key path is missing, secret writes fall back to the legacy keyring path when configured.
 - If the key path is malformed, the application fails fast with a clear configuration error instead of sending an invalid resource name to KMS.
+- Moving KMS to another key/project: wrapped DEKs do not record which key wrapped them. After a key change, `getSecret` treats rows whose DEK the new key rejects (gRPC INVALID_ARGUMENT/NOT_FOUND) as not set (`UndecryptableSettingsSecretError`, logged without values) so the owner re-enters them in settings; auth/permission/network errors still fail loudly and the deploy preflight is unchanged. `hasSecret` still reports such rows as present until they are overwritten.
 
 ### Legacy Keyring Fallback (AES-Only)
 

@@ -33,6 +33,27 @@ type DecryptSecretParams = SecretParams & {
     encryptedDek?: string | null;
 };
 
+/**
+ * The stored DEK was wrapped by a KMS key that is not the configured one
+ * (e.g. after moving KMS to another project). The value cannot be recovered
+ * and the credential must be entered again. Transient or auth failures
+ * (UNAUTHENTICATED, PERMISSION_DENIED, network) are NOT this error.
+ */
+export class UndecryptableSettingsSecretError extends Error {
+    constructor(message = "Stored secret was encrypted with a different KMS key and must be entered again.") {
+        super(message);
+        this.name = "UndecryptableSettingsSecretError";
+    }
+}
+
+// gRPC INVALID_ARGUMENT (3): ciphertext is not valid for this key; NOT_FOUND (5): key/version missing.
+const KMS_WRONG_KEY_CODES = new Set([3, 5]);
+
+export function isKmsWrongKeyError(error: unknown): boolean {
+    const code = (error as { code?: unknown } | null)?.code;
+    return typeof code === "number" && KMS_WRONG_KEY_CODES.has(code);
+}
+
 function toAad({ scopeType, scopeId, domain, secretKey }: SecretParams): Buffer {
     return Buffer.from(`${scopeType}:${scopeId}:${domain}:${secretKey}`, "utf8");
 }
@@ -85,7 +106,13 @@ export async function decryptSettingsSecretValue(params: DecryptSecretParams): P
     let isKms = false;
 
     if (params.encryptedDek && process.env.GCP_KMS_KEY_PATH) {
-        const plainDek = await kmsClient.decryptDataKey(params.encryptedDek);
+        let plainDek: Buffer | null;
+        try {
+            plainDek = await kmsClient.decryptDataKey(params.encryptedDek);
+        } catch (error) {
+            if (isKmsWrongKeyError(error)) throw new UndecryptableSettingsSecretError();
+            throw error;
+        }
         if (plainDek) {
             key = Buffer.from(plainDek); // Copy into new buffer to safely zero
             isKms = true;

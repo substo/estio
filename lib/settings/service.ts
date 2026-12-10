@@ -6,6 +6,7 @@ import {
     decryptSettingsSecretValue,
     encryptSettingsSecretValue,
     reEncryptSettingsSecretValue,
+    UndecryptableSettingsSecretError,
     type SettingsScope,
 } from "./crypto";
 import { SettingsVersionConflictError } from "./errors";
@@ -350,17 +351,28 @@ export class SettingsService {
         });
         if (!secret) return null;
 
-        return await decryptSettingsSecretValue({
-            scopeType: input.scopeType,
-            scopeId: input.scopeId,
-            domain: input.domain,
-            secretKey: input.secretKey,
-            ciphertext: secret.ciphertext,
-            iv: secret.iv,
-            authTag: secret.authTag,
-            keyId: secret.keyId,
-            encryptedDek: secret.encryptedDek,
-        });
+        try {
+            return await decryptSettingsSecretValue({
+                scopeType: input.scopeType,
+                scopeId: input.scopeId,
+                domain: input.domain,
+                secretKey: input.secretKey,
+                ciphertext: secret.ciphertext,
+                iv: secret.iv,
+                authTag: secret.authTag,
+                keyId: secret.keyId,
+                encryptedDek: secret.encryptedDek,
+            });
+        } catch (error) {
+            // Encrypted under a previous KMS key: behave as "not set" so the owner re-enters it.
+            if (error instanceof UndecryptableSettingsSecretError) {
+                console.warn(
+                    `[settings] Secret ${input.domain}/${input.secretKey} (${input.scopeType}) was encrypted with a previous KMS key; treating as not set until re-entered.`
+                );
+                return null;
+            }
+            throw error;
+        }
     }
 
     async hasSecret(input: SecretInput): Promise<boolean> {
