@@ -349,7 +349,6 @@ test("cascade steps send the sequential update-or-unchanged instructions and sch
  assert.match(instructions, /One step of an edit cascade/);
  assert.match(instructions, /decision "unchanged"/);
  assert.match(aiWorkflowInstructions("knowledge_reading_levels"), /sequential cascade/);
- assert.match(aiWorkflowInstructions("knowledge_chat"), /reviewed in place/);
 });
 
 test("takeaway cascade runs once at low effort with only the saved levels and current text", async () => {

@@ -46,17 +46,6 @@ export function LearnProjectControl({ checkoutState, initiallyOpen = false }: { 
   </Dialog>;
 }
 
-export function LearnProjectChat({ project, locationId, subjectId }: { project: LearnProjectView; locationId: string; subjectId: string }) {
-  return <div className="space-y-2">
-    {(project.status === "running" || project.status === "paused" || project.narration.length > 0) && <details open={project.status === "running"} className="rounded-lg border px-3 open:pb-3">
-      <summary className="min-h-11 cursor-pointer py-3 font-medium">Project learning</summary>
-      <ul className="space-y-1 text-sm text-muted-foreground">{project.narration.map((line, index) => <li key={index}>{line}</li>)}</ul>
-      {project.status === "paused" && <p className="mt-2 text-sm">Learning paused. Completed stages are saved.</p>}
-    </details>}
-    {project.questions.map(question => <QuestionCard key={question.id} question={question} locationId={locationId} subjectId={subjectId} />)}
-  </div>;
-}
-
 export function QuestionCard({ question, locationId, subjectId }: { question: LearnQuestionView; locationId: string; subjectId: string }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { StudioCommandError } from "@/lib/studio/command-error";
-import { applyKnowledgeSetup, decideKnowledgeSuggestion, requestKnowledgeDiscovery, setWeeklyKnowledgeDiscovery } from "@/lib/studio/knowledge-discovery";
+import { decideKnowledgeSuggestion, requestKnowledgeDiscovery, setWeeklyKnowledgeDiscovery } from "@/lib/studio/knowledge-discovery";
 import { parseScreenCommand } from "@/lib/studio/knowledge-screen-commands";
 import { screenActionResult } from "@/lib/studio/knowledge-screen-mutations";
 import { studioRouteParams } from "@/lib/studio/route-context";
@@ -13,8 +13,6 @@ const command = z.discriminatedUnion("action", [
   z.object({ action: z.literal("weekly"), requestId: z.string(), enabled: z.boolean() }).strict(),
   z.object({ action: z.literal("decide"), requestId: z.string(), suggestionId: z.string(),
     decision: z.enum(["auto", "ask", "dismiss", "reference"]) }).strict(),
-  z.object({ action: z.literal("setup"), requestId: z.string(), turnId: z.string(),
-    undo: z.boolean(), discoveryRequestId: z.string() }).strict(),
 ]);
 
 export async function submitDiscoveryCommand(expectedLocationId: string, subjectId: string, input: z.input<typeof command>) {
@@ -32,14 +30,6 @@ export async function submitDiscoveryCommand(expectedLocationId: string, subject
     } else if (item.action === "decide") {
       await decideKnowledgeSuggestion(locationId, subjectId, item.requestId, item.suggestionId, item.decision);
       response = { message: item.decision === "dismiss" ? "Suggestion dismissed." : item.decision === "reference" ? "Reference saved." : "Watch added." };
-    } else {
-      await applyKnowledgeSetup(locationId, subjectId, item.requestId, item.turnId, item.undo);
-      if (!item.undo) {
-        try {
-          const result = await requestKnowledgeDiscovery(locationId, subjectId, item.discoveryRequestId);
-          if (result.outcome === "route_unavailable") response = { notice: "Plan saved. Connect your updated Mac to find sources." };
-        } catch { response = { notice: "Plan saved. Use Find more sources to confirm Discovery." }; }
-      }
     }
     revalidatePath(`/studio/knowledge/subjects/${subjectId}`, "layout");
     return response;

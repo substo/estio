@@ -12,11 +12,11 @@ BEGIN
  ASSERT saved->>'pilot'='true', saved::text;
  ASSERT public.test_knowledge_agent_paste(loc,actor,subject,alerts,paste)->>'jobId'=saved->>'jobId';
  -- The paste is one excerpt under Pasted notes. It is not a Library record and has no Library summary.
- ASSERT (SELECT count(*)=1 FROM studio.studio_knowledge_excerpts WHERE location_id=loc AND content=paste AND meta->>'origin'='owner_statement');
- ASSERT NOT EXISTS (SELECT 1 FROM studio.studio_records WHERE location_id=loc AND payload->>'description'=paste);
+ ASSERT (SELECT count(*)=1 FROM studio.studio_knowledge_excerpts WHERE location_id=loc AND position(paste in content)>0 AND meta->>'origin'='owner_statement');
+ ASSERT NOT EXISTS (SELECT 1 FROM studio.studio_records WHERE location_id=loc AND position(paste in payload->>'description')>0);
  ASSERT NOT EXISTS (SELECT 1 FROM studio.studio_records WHERE location_id=loc AND payload->>'origin'='owner_statement');
  ASSERT (SELECT count(*)=1 FROM studio.studio_knowledge_agent_intakes i JOIN studio.studio_knowledge_excerpts x ON x.location_id=i.location_id AND x.id=i.source_id
-   WHERE i.location_id=loc AND x.content=paste);
+   WHERE i.location_id=loc AND position(paste in x.content)>0);
  claim:=studio.studio_knowledge_agent_device_command(token,'substo','claim',
    '{"workerId":"kb-fixture","limit":1,"leaseSeconds":90,"knowledgeAgentReady":true}')->0;
  ASSERT claim->>'id'=saved->>'jobId',claim::text;
@@ -35,7 +35,7 @@ BEGIN
  EXCEPTION WHEN SQLSTATE 'KA001' THEN NULL; END;
  response:=studio.studio_knowledge_agent_device_command(token,'substo','knowledge_agent_tool',
    body||jsonb_build_object('tool','read_source_chunk','input',jsonb_build_object('sourceRevisionId',claim#>'{payload,sourceRevisionId}')));
- ASSERT response->>'text'=paste,response::text;
+ ASSERT position(paste in response->>'text')>0,response::text;
  part_id:=(response->>'partId')::uuid;
  args:=jsonb_build_object('requestKey','frost-threshold','operation','revise','targetTopicId',alerts,'targetIds',jsonb_build_array(target),
    'baseVersions',jsonb_build_object(target,9999),'text','Orchard Guide sends frost alerts at 3°C by default. Growers can change the threshold in Alerts settings.',
@@ -51,7 +51,7 @@ BEGIN
  ASSERT NOT EXISTS (SELECT 1 FROM studio.studio_knowledge_updates WHERE location_id=loc AND id=proposal_id);
  ASSERT studio.studio_knowledge_agent_device_command(token,'substo','knowledge_agent_tool',body||jsonb_build_object('tool','propose_change','input',args))=response;
  response:=studio.studio_knowledge_agent_device_command(token,'substo','knowledge_agent_tool',
-   body||jsonb_build_object('tool','complete_intake','input',jsonb_build_object('processedPartIds',jsonb_build_array(part_id),'proposalIds',jsonb_build_array(proposal_id))));
+   body||jsonb_build_object('tool','complete_intake','input',jsonb_build_object('processedPartIds',public.test_knowledge_agent_read_rest(token,body,(claim#>>'{payload,sourceRevisionId}')::uuid,part_id),'skipReason','Context lines of the chat message','proposalIds',jsonb_build_array(proposal_id))));
  ASSERT response->>'proposalCount'='1';
  ASSERT NOT EXISTS (SELECT 1 FROM studio.studio_knowledge_updates WHERE location_id=loc AND id=proposal_id);
  body:=body||jsonb_build_object('result',jsonb_build_object('capability',body->'capability','provider','codex','model','native-default',
@@ -64,7 +64,7 @@ BEGIN
  ASSERT studio.studio_apply_knowledge_update(loc,'substo',actor,gen_random_uuid(),proposal_id,'owner','{}')->>'status'='applied';
  -- The applied takeaway cites the pasted excerpt; no coverage mirror or Library record exists for it.
  ASSERT (SELECT count(*)=1 FROM studio.studio_knowledge_evidence e JOIN studio.studio_knowledge_excerpts x ON x.location_id=e.location_id AND x.id=e.excerpt_id
-   WHERE e.location_id=loc AND x.content=paste AND e.source_id=x.id AND e.payload->>'quote'=paste);
+   WHERE e.location_id=loc AND position(paste in x.content)>0 AND e.source_id=x.id AND e.payload->>'quote'=paste);
  ASSERT NOT EXISTS (SELECT 1 FROM studio.studio_knowledge_sources WHERE location_id=loc AND id IN (SELECT id FROM studio.studio_knowledge_excerpts WHERE location_id=loc));
  ASSERT (SELECT count(*)=0 FROM studio.studio_knowledge_excerpts x WHERE x.location_id=loc AND NOT EXISTS (SELECT 1 FROM studio.studio_knowledge_subject_sources s WHERE s.location_id=loc AND s.id=x.source_id));
  -- The shared reader serves the owner the cited text and never serves evidence to the public.

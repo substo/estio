@@ -1,8 +1,4 @@
-import { validCodeLookup } from "./knowledge-code-policy";
 import { ResultValidationError } from "./result-validation";
-import { readConversationSourceProposal } from "./knowledge-conversations-policy";
-import { readReviewPreferenceProposal } from "./knowledge-triage-policy";
-import { readKnowledgeSetupProposal } from "./knowledge-setup-policy";
 import { isKnowledgeLens, KNOWLEDGE_LENSES } from "./knowledge-base-policy";
 import { readResearchScope, type ResearchScope } from "./knowledge-consumer-policy";
 import { StudioCommandError } from "./command-error";
@@ -12,8 +8,6 @@ import { agentInstructionsV2 } from "./agent-policy-v2";
 import { agentInstructionsV3 } from "./agent-policy-v3";
 import { MAX_SCRIPT_CHARS, MAX_SCRIPT_WORDS, MAX_SINGLE_SCRIPT_SECONDS, SPEAKING_WPM } from "./script-length";
 import { hasStudioTextConsent, readStudioTextProvider } from "./text-provider";
-import { conversationReferenceText, normalizeConversationReference } from "./knowledge-conversation-learning-policy";
-import { stripHighlights } from "./source-highlights";
 
 /**
  * Conversational creation agent contract. Each model call returns ONE typed step: a read-only tool call or the reply.
@@ -28,31 +22,15 @@ export const AGENT_PROMPT_V3 = "studio.agent.v3";
 /** v4: cross-library Knowledge search, research suggestions, audience signals, selection patches and beat budgets. */
 export const AGENT_PROMPT = "studio.agent.v4";
 export const AGENT_PROMPT_V5 = "studio.agent.v5";
-export const AGENT_PROMPT_V6 = "studio.agent.v6";
-/** v7: v6 plus review-preference proposals (Phase 11). Earlier v6 turns keep their version and instructions. */
-export const AGENT_PROMPT_V7 = "studio.agent.v7";
-export const AGENT_PROMPT_V8 = "studio.agent.v8";
-/** v9: v8 plus record_owner_knowledge, which saves the owner's own words as evidence for the Curator. v7 and v8 turns keep their contract. */
-export const AGENT_PROMPT_V9 = "studio.agent.v9";
-export const AGENT_PROMPT_V10 = "studio.agent.v10";
-/** Subject chat answers cite many takeaways: v9 allows longer replies; every earlier contract keeps 1,800. */
-export const SUBJECT_REPLY_LIMIT = 4000;
-export const agentReplyLimit = (version: string) => (version === AGENT_PROMPT_V9 || version === AGENT_PROMPT_V10) ? SUBJECT_REPLY_LIMIT : 1800;
-export const OWNER_STATEMENT_MIN = 3;
-export const OWNER_STATEMENT_MAX = 1500;
-/** Subject Knowledge chat prompts. */
-export const isSubjectChatAgent = (version: string) => version === AGENT_PROMPT_V6 || version === AGENT_PROMPT_V7 || version === AGENT_PROMPT_V8 || version === AGENT_PROMPT_V9 || version === AGENT_PROMPT_V10;
-export const isLayeredAgent = (version: string) => version === AGENT_PROMPT_V5 || isSubjectChatAgent(version);
+export const agentReplyLimit = (_version: string) => 1800;
+export const isLayeredAgent = (version: string) => version === AGENT_PROMPT_V5;
 /** Companion capability (`studioAgentVersion`) a job of each prompt needs. A v2 job is never sent to a companion that only reports 1. */
 export const AGENT_CAPABILITY = 4;
 export const AGENT_MAX_ROUNDS = 4;
 export const AGENT_MESSAGE_LIMIT = 2000;
-export const KNOWLEDGE_AGENT_MESSAGE_LIMIT = 20_000;
-export const AGENT_TOOLS = ["search_source", "read_source", "list_findings", "read_stage", "search_library", "load_skill", "search_knowledge", "read_topic_brief", "read_page_knowledge", "record_owner_knowledge", "learn_from_conversation"] as const;
-/** Tools a round may call under each contract; v1-v3 never knew search_knowledge. */
-const SUBJECT_TOOLS = ["search_knowledge", "read_topic_brief"] as const;
-export const agentToolsFor = (version: string): readonly AgentToolName[] => version === AGENT_PROMPT_V10 ? [...SUBJECT_TOOLS, "read_page_knowledge", "record_owner_knowledge", "learn_from_conversation"] : version === AGENT_PROMPT_V9 ? [...SUBJECT_TOOLS, "read_page_knowledge", "record_owner_knowledge"] : version === AGENT_PROMPT_V8 ? [...SUBJECT_TOOLS, "read_page_knowledge"] : isSubjectChatAgent(version) ? SUBJECT_TOOLS : AGENT_TOOLS.filter(name => name !== "read_page_knowledge" && name !== "record_owner_knowledge" && name !== "learn_from_conversation").filter(name => name === "read_topic_brief" ? isLayeredAgent(version)
-  : name !== "search_knowledge" || version === AGENT_PROMPT || isLayeredAgent(version));
+export const AGENT_TOOLS = ["search_source", "read_source", "list_findings", "read_stage", "search_library", "load_skill", "search_knowledge", "read_topic_brief"] as const;
+/** Tools a round may call under each contract; v1-v3 never knew search_knowledge, and only v5 reads topic briefs. */
+export const agentToolsFor = (version: string): readonly AgentToolName[] => AGENT_TOOLS.filter(name => name === "read_topic_brief" ? isLayeredAgent(version) : name !== "search_knowledge" || version === AGENT_PROMPT || isLayeredAgent(version));
 export type AgentToolName = typeof AGENT_TOOLS[number];
 export const AGENT_DECISION_KEYS = ["publisher", "viewer", "goal", "angle", "style", "avoid", "format", "length"] as const;
 export type AgentDecisionKey = typeof AGENT_DECISION_KEYS[number];
@@ -63,16 +41,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Procedural skills the model loads on demand (name + one line is all the base prompt carries). */
 export const AGENT_SKILLS = ["check_claims", "develop_hook_script", "plan_shoot"] as const;
 export type AgentSkillName = typeof AGENT_SKILLS[number];
-export type AgentToolCall = { name: AgentToolName; query: string | null; sourceId: string | null; offset: number | null; stage: CreationStage | null; skill: AgentSkillName | null; subjectId?: string | null; lens?: string | null; topicId?: string | null; route?: string | null; statement?: string | null; ref?: string | null };
+export type AgentToolCall = { name: AgentToolName; query: string | null; sourceId: string | null; offset: number | null; stage: CreationStage | null; skill: AgentSkillName | null; subjectId?: string | null; lens?: string | null; topicId?: string | null };
 export type AgentItem = { id: string; label: string; text: string; sourceId?: string; subjectId?: string; at?: number | null; cite: boolean;
   takeaway?: { id: string; lens: string | null; authority: string | null; unverified: boolean; entities: Array<{ name: string; role: string }> };
 };
 /** What a tool returned. Always untrusted data to the model. */
 export type AgentObservation = { items: AgentItem[]; note?: string; error?: string; untrusted: true;
   /** Set by the server when a reply missed the requested length and the model is asked once more with the measured gap. */
-  lengthRevision?: true; summary?: string;
-  /** The Knowledge evidence a record_owner_knowledge call saved, for the chat to link its proposed updates. */
-  recorded?: { recordId: string; subjectId: string; topicId: string; pilotJobId?: string } };
+  lengthRevision?: true; summary?: string };
 /** `replaces` (v4): the exact selected text a selection patch replaces; the proposal text is then only the replacement. */
 export type AgentProposal = { stage: CreationStage; text: string; rationale: string; evidenceIds: string[]; verify: string[]; replaces?: string | null };
 /** A typed research suggestion the owner can act on with one click; the agent never runs the search itself. */
@@ -89,11 +65,6 @@ export type AgentSnapshot = {
   /** 3 for rounds stamped with the creative-priority contract; absent on v1 and v2 snapshots. */
   contract?: number;
   knowledgeConsumerVersion?: 1;
-  knowledgeSetup?: { subjectId: string; name: string; savedPlan: unknown; pendingUpdates?: unknown };
-  knowledgeChatVersion?: 1;
-  pageKnowledgeVersion?: 1;
-  ownerKnowledgeVersion?: 1;
-  conversationLearningVersion?: 1;
   researchScope?: ResearchScope;
   /** v4: the owner's own audience observations (never evidence) and the text selection this turn is about. */
   audience?: Array<{ kind: string; text: string; origin: string }>;
@@ -115,8 +86,6 @@ export const agentSessionKey = (draftId: string | null | undefined, freshNonce?:
 export function agentStageLimit(stage: CreationStage, version: string = AGENT_PROMPT) { return stage === "Title" ? 180 : stage === "Script" ? (version === AGENT_PROMPT_V1 ? AGENT_SCRIPT_LIMIT_V1 : MAX_SCRIPT_CHARS) : 1200; }
 export const agentInstructionsFor = (version: string) => version === AGENT_PROMPT_V1 ? agentInstructionsV1 : version === AGENT_PROMPT_V2 ? agentInstructionsV2 : version === AGENT_PROMPT_V3 ? agentInstructionsV3 : version === AGENT_PROMPT_V5 ? agentInstructionsV5 : agentInstructions;
 
-export type KnowledgeFocus = { topicId: string; section?: string; excerpt?: string };
-
 export function readAgentSendCommand(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new StudioCommandError("Invalid message.");
   const input = value as Record<string, unknown>;
@@ -129,8 +98,7 @@ export function readAgentSendCommand(value: unknown) {
   const version = input.version, sourceVersion = input.sourceVersion;
   if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 0) throw new StudioCommandError("Reload the draft and try again.");
   if (sourceId && (typeof sourceVersion !== "number" || !Number.isSafeInteger(sourceVersion) || sourceVersion < 1)) throw new StudioCommandError("Reload the source and try again.");
-  const knowledgeSetup = input.knowledgeSetup === true;
-  const messageLimit = knowledgeSetup ? KNOWLEDGE_AGENT_MESSAGE_LIMIT : AGENT_MESSAGE_LIMIT;
+  const messageLimit = AGENT_MESSAGE_LIMIT;
   if (typeof input.message !== "string" || input.message.includes("\0") || !input.message.trim() || input.message.length > messageLimit) {
     throw new StudioCommandError(`Write between 1 and ${messageLimit} characters.`);
   }
@@ -150,19 +118,7 @@ export function readAgentSendCommand(value: unknown) {
     evidenceIds = ids as string[];
   }
   const researchScope = readResearchScope(input.researchScope);
-  let knowledgeFocus: KnowledgeFocus | undefined;
-  if (input.knowledgeFocus != null) {
-    const focus = input.knowledgeFocus as Record<string, unknown>;
-    const topicId = typeof focus === "object" && id(focus.topicId);
-    if (!knowledgeSetup || !topicId
-      || (focus.section != null && !id(focus.section) && !(typeof focus.section === "string" && /^step:\d{1,2}$/.test(focus.section)))
-      || (focus.excerpt != null && (typeof focus.excerpt !== "string" || focus.excerpt.length > 500 || focus.excerpt.includes("\0")))) {
-      throw new StudioCommandError("Select the topic or passage again, or shorten the message.");
-    }
-    knowledgeFocus = { topicId, section: id(focus.section) ?? focus.section as string | undefined, excerpt: focus.excerpt as string | undefined };
-  }
-  if (knowledgeSetup && (sourceId || selection || evidenceIds || researchScope !== "internal")) throw new StudioCommandError("Subject setup uses its own conversation context.");
-  return { recordId, turnId, version, evidenceIds, knowledgeSetup, knowledgeFocus, researchScope, sourceId, sourceVersion: sourceId ? sourceVersion as number : null, message: input.message.trim(), provider, selection,
+  return { recordId, turnId, version, evidenceIds, researchScope, sourceId, sourceVersion: sourceId ? sourceVersion as number : null, message: input.message.trim(), provider, selection,
     confirmPaid: provider === "openai", confirmSubscription: provider === "subscription", confirmRoute: provider === "location_order" };
 }
 
@@ -189,72 +145,16 @@ export function readAgentResult(value: unknown, snapshot: AgentSnapshot, version
     return item as Record<string, unknown>;
   }
   const text = (item: unknown, max: number) => typeof item === "string" && item.trim() && item.length <= max && !item.includes("\0") ? item.trim() : fail();
-  const v10 = version === AGENT_PROMPT_V10;
   const v5 = isLayeredAgent(version);
-  const subjectChat = isSubjectChatAgent(version) && snapshot.knowledgeSetup;
-  if (isSubjectChatAgent(version) && !subjectChat) return fail();
   const v4 = v5 || version === AGENT_PROMPT;
   const r = object(value, v4 ? ["step", "tool", "reply", "choices", "proposals", "decisions", "plan", "research"] : ["step", "tool", "reply", "choices", "proposals", "decisions", "plan"]);
   if (!Array.isArray(r.choices) || !Array.isArray(r.proposals) || !Array.isArray(r.decisions) || !Array.isArray(r.plan)) return fail();
   if (r.step === "tool") {
-    if (snapshot.knowledgeSetup && !subjectChat) return fail();
     if (snapshot.operation.mustReply || r.reply !== null || r.choices.length || r.proposals.length || r.decisions.length || r.plan.length) return fail();
-    const v9 = version === AGENT_PROMPT_V9 || v10;
-    const v8 = version === AGENT_PROMPT_V8 || v9;
     at = "tool";
-    const tool = { ...object(r.tool, ["name", "query", "sourceId", "offset", "stage", "skill", ...(v5 ? ["subjectId", "lens", "topicId"] : []), ...(v8 ? ["route"] : []), ...(v9 ? ["statement"] : []), ...(v10 ? ["ref"] : [])]) };
-    if (v10) {
-      if (r.research !== null) return fail("research");
-      // Read tools ignore extra context hints. Write tools retain strict scope checks.
-      const fields: Record<string, string[]> = {
-        search_knowledge: ["query", "subjectId", "lens"],
-        read_topic_brief: ["topicId", "subjectId", "offset"],
-        read_page_knowledge: ["route"],
-      };
-      if (Object.hasOwn(fields, tool.name as string)) {
-        const used = fields[tool.name as string];
-        for (const key of Object.keys(tool)) if (key !== "name" && !used.includes(key)) tool[key] = null;
-        if (tool.name === "read_topic_brief" && typeof tool.subjectId === "string"
-          && tool.subjectId.toLowerCase() === (subjectChat || undefined)?.subjectId.toLowerCase()) {
-          tool.topicId ??= tool.subjectId;
-          tool.subjectId = null;
-        }
-      }
-    }
-    if (v10 && tool.name === "learn_from_conversation") {
-      if (typeof tool.ref !== "string" || tool.ref.includes("\0") || [...tool.ref].length > 512) return fail("tool.ref.format");
-      const ref = normalizeConversationReference(tool.ref);
-      if (!ref) return fail("tool.ref.format");
-      if (!conversationReferenceText(stripHighlights(snapshot.message)).toLowerCase().includes(ref.toLowerCase())) {
-        return fail("tool.ref.not_in_message");
-      }
-      for (const key of ["sourceId", "offset", "stage", "skill", "lens", "route", "statement"]) {
-        if (tool[key] !== null) return fail(`tool.extra.${key}`);
-      }
-      if (snapshot.observations.some(o => o.tool?.name === "learn_from_conversation")) return fail("tool.ref.already_requested");
-      tool.query = null;
-      tool.ref = ref;
-    }
-    const filters = v5 ? readKnowledgeToolFilters(tool, fail, v10 ? (subjectChat || undefined)?.subjectId : undefined) : {};
-    if (v8 && (tool.name === "read_page_knowledge"
-      ? typeof tool.route !== "string" || !validCodeLookup(tool.route) || v10 && !tool.route.replace(/^(page|api):|[\[\]]/g, "") || ["query", "sourceId", "offset", "stage", "skill"].some(key => tool[key] !== null)
-      : tool.route !== null)) return fail();
-    at = "tool.statement";
-    if (v9) {
-      if (tool.name === "record_owner_knowledge") {
-        const message = stripHighlights(snapshot.message);
-        const spoken = v10 && tool.statement === null ? message.trim() : typeof tool.statement === "string" ? tool.statement.trim() : "";
-        if (spoken.length < OWNER_STATEMENT_MIN || spoken.length > (v10 ? KNOWLEDGE_AGENT_MESSAGE_LIMIT : OWNER_STATEMENT_MAX) || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(spoken)
-          || !message.includes(spoken)) return fail();
-        at = "tool.scope";
-        if (["query", "sourceId", "offset", "stage", "skill", "route", ...(!v10 ? ["subjectId", "lens"] : [])].some(key => tool[key] !== null)
-          || snapshot.observations.some(o => o.tool?.name === "record_owner_knowledge")) return fail();
-      } else if (tool.statement !== null) return fail();
-    }
-    if (v10 && tool.name !== "learn_from_conversation" && tool.ref !== null) return fail("tool.ref");
+    const tool = { ...object(r.tool, ["name", "query", "sourceId", "offset", "stage", "skill", ...(v5 ? ["subjectId", "lens", "topicId"] : [])]) };
+    const filters = v5 ? readKnowledgeToolFilters(tool, fail) : {};
     at = "tool.name";
-    if (subjectChat && !(tool.name === "search_knowledge" && (tool.subjectId === null || (v10 ? (tool.subjectId as string).toLowerCase() : tool.subjectId) === subjectChat.subjectId)
-      || tool.name === "read_topic_brief" || v8 && tool.name === "read_page_knowledge" || v9 && tool.name === "record_owner_knowledge" || v10 && tool.name === "learn_from_conversation")) return fail();
     at = "tool.skill";
     if (tool.skill !== null && !AGENT_SKILLS.includes(tool.skill as AgentSkillName)) return fail();
     if (!agentToolsFor(version).includes(tool.name as AgentToolName)) return fail("tool.name");
@@ -268,13 +168,10 @@ export function readAgentResult(value: unknown, snapshot: AgentSnapshot, version
     if (tool.stage !== null && !CREATION_STAGES.includes(tool.stage as CreationStage)) return fail();
     return { step: "tool", reply: null, choices: [], proposals: [], decisions: [], plan: [], ...(v4 ? { research: null } : {}), tool: { name: tool.name as AgentToolName,
       query: tool.query === null ? null : (tool.query as string).trim(), sourceId: tool.sourceId === null ? null : (tool.sourceId as string).toLowerCase(),
-      offset: tool.offset as number | null, stage: tool.stage as CreationStage | null, skill: tool.skill as AgentSkillName | null, ...filters, ...(v8 ? { route: tool.route as string | null } : {}),
-      ...(v9 ? { statement: typeof tool.statement === "string" ? tool.statement.trim() : null } : {}),
-      ...(v10 ? { ref: typeof tool.ref === "string" ? tool.ref.trim() : null } : {}) } };
+      offset: tool.offset as number | null, stage: tool.stage as CreationStage | null, skill: tool.skill as AgentSkillName | null, ...filters } };
   }
   at = "reply";
-  // A v10 reply never dispatches a tool. Some structured outputs echo a tool beside the reply.
-  if (r.step !== "reply" || (!v10 && r.tool !== null) || r.choices.length > 3 || r.proposals.length > 3 || r.decisions.length > 4 || r.plan.length > 4) return fail();
+  if (r.step !== "reply" || r.tool !== null || r.choices.length > 3 || r.proposals.length > 3 || r.decisions.length > 4 || r.plan.length > 4) return fail();
   if (version !== AGENT_PROMPT_V1 && r.proposals.filter(p => (p as { stage?: unknown })?.stage === "Script").length > 1) return fail();
   at = "choices";
   const cited = new Set(snapshot.observations.flatMap(o => o.result.items.filter(i => i.cite).map(i => i.id)));
@@ -312,52 +209,10 @@ export function readAgentResult(value: unknown, snapshot: AgentSnapshot, version
     if (r.research === null) research = null;
     else { const q = object(r.research, ["query", "reason"]); research = { query: text(q.query, 120), reason: text(q.reason, 200) }; if (research.query.length < 3) return fail(); }
   }
-  at = "proposals.setup";
-  if (snapshot.knowledgeSetup) {
-    if (!v5 || research || decisions.length || plan.length || proposals.length > 1) return fail();
-    for (const proposal of proposals) {
-      if (proposal.replaces || proposal.verify.length) return fail();
-      if (proposal.stage === "Concept") {
-        if (proposal.evidenceIds.length) return fail();
-        const source = subjectChat && readConversationSourceProposal(proposal.text);
-        const preference = subjectChat && (version === AGENT_PROMPT_V7 || version === AGENT_PROMPT_V8 || version === AGENT_PROMPT_V9 || version === AGENT_PROMPT_V10) && !source && readReviewPreferenceProposal(proposal.text);
-        if (preference) { /* Saved only by the owner's explicit card action. */ }
-        else if (!source) readKnowledgeSetupProposal(proposal.text);
-        else if (source.repoPath && !snapshot.message.includes(source.repoPath)) return fail();
-      } else {
-        if (!subjectChat) return fail();
-        const limit = subjectBriefStages[proposal.stage];
-        if (!limit || proposal.text.length > limit.max || (limit.field !== "brief" && /[\r\n]/.test(proposal.text))) return fail();
-        if (limit.field === "brief") {
-          const supplied = new Set(snapshot.observations.flatMap(observation =>
-            observation.result.items.flatMap(item => item.takeaway && item.cite ? [item.takeaway.id] : [])));
-          // Saved layers may already cite other approved takeaways, explicitly supplied by the brief tool.
-          const rootLayer = snapshot.observations.flatMap(observation => observation.result.items)
-            .filter(item => item.id === `topic:${subjectChat.subjectId}` && item.label.startsWith("L2 brief"));
-          for (const layer of rootLayer) for (const id of briefCitationIds(layer.text)) supplied.add(id);
-          if (briefCitationIds(proposal.text).some(id => !supplied.has(id))) return fail();
-        }
-      }
-    }
-    if (subjectChat && subjectReplyEvidenceIds(String(r.reply)).some(id => !cited.has(id))) return fail("reply.citation");
-  }
   at = "reply";
   const result: AgentResult = { step: "reply", tool: null, reply: text(r.reply, agentReplyLimit(version)), choices, proposals, decisions, plan, ...(v4 ? { research } : {}) };
   if (new TextEncoder().encode(JSON.stringify(result)).byteLength > 21000) return fail("result.size");
   return result;
-}
-
-export const subjectBriefStages: Partial<Record<CreationStage, { field: "headline" | "summary" | "brief"; label: string; max: number }>> = {
-  Title: { field: "headline", label: "Headline (L4)", max: 120 },
-  Angle: { field: "summary", label: "Summary (L3)", max: 600 },
-  Script: { field: "brief", label: "Brief (L2)", max: MAX_SCRIPT_CHARS },
-};
-
-const briefCitationIds = (text: string) => [...text.matchAll(/\[t:([a-f0-9-]{36})\]/g)].map(match => match[1]!);
-
-export const subjectCitationPattern = /\[\[(k:[a-f0-9-]{36})\]\]/g;
-export function subjectReplyEvidenceIds(reply: string) {
-  return [...new Set([...reply.matchAll(subjectCitationPattern)].map(match => match[1]!))];
 }
 
 const string = { type: "string" };
@@ -421,22 +276,7 @@ const v5Tool = toolSchema(agentToolsFor(AGENT_PROMPT_V5));
 export const agentSchemaV5 = objectSchema({ ...agentSchema.properties,
   tool: { ...v5Tool, properties: { ...v5Tool.properties, ...knowledgeFields }, required: [...v5Tool.required, ...Object.keys(knowledgeFields)] },
 });
-/** v6 and v7 share one schema; only the instructions and the allowed Concept proposals differ. */
-export const agentSchemaV6 = objectSchema({
-  ...agentSchemaV5.properties,
-  tool: { ...agentSchemaV5.properties.tool, properties: {
-    ...agentSchemaV5.properties.tool.properties, name: { type: "string", enum: SUBJECT_TOOLS },
-  } },
-});
-
-const v8Tool = agentSchemaV6.properties.tool;
-export const agentSchemaV8 = objectSchema({ ...agentSchemaV6.properties, tool: {
-  ...v8Tool,
-  required: [...v8Tool.required, "route"],
-  properties: { ...v8Tool.properties, name: { type: "string", enum: agentToolsFor(AGENT_PROMPT_V8) }, route: nullable(string) },
-} });
-
-function readKnowledgeToolFilters(tool: Record<string, unknown>, fail: (path?: string) => never, activeSubjectId?: string) {
+function readKnowledgeToolFilters(tool: Record<string, unknown>, fail: (path?: string) => never) {
   const readId = (id: unknown, path: string) => id === null ? null : typeof id === "string" && UUID.test(id) ? id.toLowerCase() : fail(path);
   let subjectId = readId(tool.subjectId, "tool.subjectId"), topicId = readId(tool.topicId, "tool.topicId");
   const lens = tool.lens === null ? null : isKnowledgeLens(tool.lens) ? tool.lens : fail("tool.lens");
@@ -445,29 +285,10 @@ function readKnowledgeToolFilters(tool: Record<string, unknown>, fail: (path?: s
     if (typeof tool.query !== "string" || !tool.query.trim()) return fail("tool.query");
   } else if (tool.name === "read_topic_brief") {
     // A subject is its own root topic, and the prompt tells the model to read it by the subject's ID. Accept it in either field.
-    if (!topicId && subjectId && !activeSubjectId) { topicId = subjectId; subjectId = null; }
+    if (!topicId && subjectId) { topicId = subjectId; subjectId = null; }
     if (!topicId) return fail("tool.topicId");
     if (subjectId || lens) return fail(subjectId ? "tool.subjectId" : "tool.lens");
     if (tool.query !== null || tool.sourceId !== null || tool.stage !== null || tool.skill !== null) return fail("tool.unused");
-  } else if (tool.name === "record_owner_knowledge" || tool.name === "learn_from_conversation" && activeSubjectId) {
-    // The authenticated write checks topic membership. A matching subject hint is redundant.
-    if (subjectId !== null && subjectId !== activeSubjectId) return fail("tool.subjectId");
-    if (lens) return fail("tool.lens");
-    subjectId = null;
   } else if (topicId || subjectId || lens) return fail("tool.scope");
   return { subjectId, lens, topicId };
 }
-
-const v9Tool = agentSchemaV8.properties.tool;
-export const agentSchemaV9 = objectSchema({ ...agentSchemaV8.properties, tool: {
-  ...v9Tool,
-  required: [...v9Tool.required, "statement"],
-  properties: { ...v9Tool.properties, name: { type: "string", enum: agentToolsFor(AGENT_PROMPT_V9) }, statement: nullable(string) },
-} });
-
-const v10Tool = agentSchemaV9.properties.tool;
-export const agentSchemaV10 = objectSchema({ ...agentSchemaV9.properties, tool: {
-  ...v10Tool,
-  required: [...v10Tool.required, "ref"],
-  properties: { ...v10Tool.properties, name: { type: "string", enum: agentToolsFor(AGENT_PROMPT_V10) }, ref: nullable(string) },
-} });

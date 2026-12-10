@@ -1,6 +1,4 @@
 import { KnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel";
-import { agentRouteScope, getAgentConversation } from "@/lib/studio/agent";
-import { getKnowledgeDiscovery } from "@/lib/studio/knowledge-discovery";
 import { SubjectKnowledgeChat } from "./subject-knowledge-chat";
 import { canManageStudioAi } from "@/lib/studio/ai-settings-policy";
 import { auth } from "@clerk/nextjs/server";
@@ -12,7 +10,6 @@ import { getSubject } from "@/lib/studio/knowledge-base";
 import { isKnowledgeLens, normalizeKnowledgeCategory } from "@/lib/studio/knowledge-base-policy";
 import { knowledgePage, knowledgeTopic } from "@/lib/studio/knowledge-policy";
 import { getKnowledgeCheckoutState } from "@/lib/studio/knowledge-watches";
-import { WATCH_SOURCE_LABELS } from "@/lib/studio/knowledge-watches-policy";
 import { getTopicLayers } from "@/lib/studio/knowledge-synthesis";
 import { listSubjectTakeaways } from "@/lib/studio/knowledge-screens-data";
 import { listInlineUpdates } from "@/lib/studio/knowledge-inline-updates";
@@ -23,8 +20,6 @@ import { lensLabels, presentKnowledgeStatement, subjectHref, topicOptions } from
 import { studioRouteParams } from "@/lib/studio/route-context";
 import { KnowledgePagination } from "../../screen-ui";
 import { KnowledgeBriefPanel } from "./brief";
-import { describeKnowledgeAnalysisRoute } from "@/lib/studio/knowledge-analysis-route";
-import { getTriagePreferences } from "@/lib/studio/knowledge-triage";
 import { BriefEditor, OurBusinessToggle, SubjectControl } from "./subject-controls";
 import { SubjectOutline, type OutlineTopic } from "./subject-outline";
 
@@ -70,22 +65,15 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   const canChat = editable && canManageStudioAi(access);
   const isAdmin = access.role === "ADMIN";
   const canEditLevels = editable && isAdmin;
-  const [result, brief, conversation, scope, discovery, rootBrief, checkoutState, analysisRoute, learnProject, topicQuestions, learning] = await Promise.all([
+  const [result, brief, checkoutState, learnProject, topicQuestions, learning] = await Promise.all([
     listSubjectTakeaways(locationId, subject.id, activeTopic, category, page, allTopics || activeTopic !== subjectId),
     getTopicLayers(locationId, activeTopic),
-    canChat ? getAgentConversation(locationId, subjectId) : null,
-    canChat ? agentRouteScope(locationId) : null,
-    canChat ? getKnowledgeDiscovery(locationId, subjectId) : null,
-    activeTopic !== subjectId ? getTopicLayers(locationId, subjectId) : null,
     canChat ? getKnowledgeCheckoutState(locationId) : null,
-    canChat ? describeKnowledgeAnalysisRoute(locationId, true) : null,
     readLearnProject(studioDb, access, subjectId, canChat),
     canChat && !allTopics ? readOpenTopicQuestions(studioDb, locationId, subjectId, activeTopic) : [],
     canChat ? readTopicLearning(access, subjectId, options.map(({ node }) => node)) : null,
   ]);
   if (!result) notFound();
-  const triagePrefs = canChat ? await getTriagePreferences(locationId, subject.id) : null;
-  const preferenceScopes = triagePrefs?.subject ? [{ id: subject.id, label: `This subject: ${subject.name}`, prefs: triagePrefs.subject }, { id: null, label: "Whole Location", prefs: triagePrefs.location }] : undefined;
 
   const selectedCategory = result.categories.find(item => item.key === category);
   const overview = activeTopic === subjectId ? brief : null;
@@ -199,11 +187,9 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     </div>
   </div>;
   return <main className="studio-visual knowledge-subject">
-    {conversation && scope && discovery ? <KnowledgeChatPanel key={`${scope}:${subjectId}`} contextKey={`${scope}:subject:${subjectId}`}
+    {canChat ? <KnowledgeChatPanel key={subjectId} contextKey={`subject:${subjectId}`}
       description={subject.name} initialFocus={!allTopics ? { topicId: selectedTopic, label: topic.path.join(" › ") || "Overview" } : undefined} initiallyOpen={query.chat === "setup"} toolbar={heading} subjectActions={actions}
-      chat={<SubjectKnowledgeChat locationId={locationId} subjectId={subjectId} name={subject.name} appliedTurnId={subject.setupTurnId}
-        turns={conversation.turns} scope={scope} discovery={{ suggestions: discovery.suggestions, job: discovery.job }}
-        checkoutState={checkoutState ?? undefined} route={analysisRoute} learnProject={learnProject} sourceLabels={WATCH_SOURCE_LABELS} preferenceScopes={preferenceScopes} brief={activeTopic === subjectId ? brief : rootBrief} canDecide={access.role === "ADMIN"} />}>
+      chat={<SubjectKnowledgeChat locationId={locationId} subjectId={subjectId} />}>
       {content}
     </KnowledgeChatPanel> : <><header className="knowledge-subject-header">{heading}<div className="ml-auto flex flex-wrap items-center justify-end gap-2">{actions}</div></header>{content}</>}
   </main>;

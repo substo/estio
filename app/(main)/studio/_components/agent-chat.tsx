@@ -1,5 +1,4 @@
 "use client";
-import { THREAD_EXCHANGES_PER_BATCH } from "@/lib/studio/knowledge-conversation-learning-policy";
 import { WebResearchSources } from "./web-research-sources";
 import { InternetResearchToggle, useInternetResearch } from "./internet-research-toggle";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -10,12 +9,7 @@ import { parseA2ui } from "@/lib/studio/a2ui";
 import { A2uiView } from "./a2ui-view";
 import type { AgentTurnView } from "@/lib/studio/agent";
 import { agentCitationClipHref, agentCitationHref, citedQuote, proposalAnchor, type ProposalFocus } from "@/lib/studio/citation-navigation";
-import { subjectBriefStages, subjectCitationPattern } from "@/lib/studio/agent-policy";
-import { readReviewPreferenceProposal } from "@/lib/studio/knowledge-triage-policy";
-import { readConversationSourceProposal, type ConversationSourceProposal } from "@/lib/studio/knowledge-conversations-policy";
-import { readKnowledgeSetupProposal } from "@/lib/studio/knowledge-setup-policy";
-import { lensLabels } from "@/lib/studio/knowledge-screens-presenter";
-import { AGENT_MESSAGE_LIMIT, KNOWLEDGE_AGENT_MESSAGE_LIMIT, type AgentSelection } from "@/lib/studio/agent-policy";
+import { AGENT_MESSAGE_LIMIT, type AgentSelection } from "@/lib/studio/agent-policy";
 import { IDEA_CARD_FORMAT, ideaComparisonPrompt, ideaLabel, readIdeaCard } from "@/lib/studio/idea-cards";
 import { CREATION_STAGES, stageDraft, type CreationRecord, type CreationStage } from "@/lib/studio/creation-policy";
 import { isShotDirectionSpan } from "@/lib/studio/storyboard-edit";
@@ -25,7 +19,6 @@ import { studioTextConsent, type StudioTextProvider } from "@/lib/studio/text-pr
 import { StudioTextProviderChoice } from "./text-provider-choice";
 import { useStudioTenantHeaders } from "./studio-tenant-context";
 import { SectionFit, useAgentDraft } from "./agent-workspace";
-import { useOptionalKnowledgeChatPanel } from "./knowledge-chat-panel";
 import { OPEN_TAB_EVENT } from "./source-tabs";
 import { useOptionalSourceWorkspace } from "./source-workspace";
 import { AgentEvidenceChoice, type EvidenceMode, type EvidenceSourceFocus } from "./agent-evidence-choice";
@@ -46,20 +39,15 @@ const readRoute = (scope: string): StudioTextProvider | null => {
 };
 
 /** One conversation for a source or a blank draft. No fields to fill: say what you want, or tap a starter. */
-export function AgentChat({ locationId, source, initialTurns, provider, onProvider, newDraftHref, resume, scope, focus, scriptEditor, focusProposal, draftPrompt, setup }: {
+export function AgentChat({ locationId, source, initialTurns, provider, onProvider, newDraftHref, resume, scope, focus, scriptEditor, focusProposal, draftPrompt }: {
   locationId: string; source: AgentSource | null; initialTurns: AgentTurnView[]; provider: StudioTextProvider; onProvider: (value: StudioTextProvider) => void; newDraftHref?: string;
   resume?: AgentResume | null; scope: string;
   focusProposal?: ProposalFocus | null;
-  setup?: { subjectName: string; appliedTurnId: string | null; onProposal: (turnId: string, undo: boolean) => Promise<void>;
-    refreshSources: () => void; sources: ReactNode; reviewConversationSource?: (source: ConversationSourceProposal) => ReactNode; reviewPreference?: (rules: string[]) => ReactNode; reviewBrief?: (field: "headline" | "summary" | "brief", text: string) => ReactNode };
   draftPrompt?: { message: string; nonce: number } | null;
   focus?: { selection: AgentSelection; label: string } | null;
   scriptEditor?: { startApply: () => boolean; endApply: () => void; onApplied: (record: CreationRecord, stage: CreationStage) => void; clearFocus: () => void; onSent: () => void; onPlanClip?: () => void };
 }) {
-  const dock = useOptionalKnowledgeChatPanel();
-  const dockOpen = dock?.open ?? true;
-  const knowledgeFocus = setup ? dock?.knowledgeFocus : null;
-  const messageLimit = setup ? KNOWLEDGE_AGENT_MESSAGE_LIMIT : AGENT_MESSAGE_LIMIT;
+  const messageLimit = AGENT_MESSAGE_LIMIT;
   const tenant = useStudioTenantHeaders()["X-Studio-Tenant"];
   const { recordId, record, setRecord, setPlan, target, setTarget, sendRef, prepareMessage } = useAgentDraft();
   const [turns, setTurns] = useState(initialTurns);
@@ -76,7 +64,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
   const created = useRef(initialTurns.length > 0 || Boolean(record));
   const pendingKey = useRef<{ input: string; turnId: string } | null>(null);
   const [evidenceMode, setEvidenceMode] = useState<EvidenceMode>("automatic");
-  const webReady = useInternetResearch(locationId, "text", !setup);
+  const webReady = useInternetResearch(locationId, "text", true);
   const [internetResearch, setInternetResearch] = useState(false);
   const [evidenceIds, setEvidenceIds] = useState<string[]>([]);
   const [evidenceFocus, setEvidenceFocus] = useState<EvidenceSourceFocus | null>(null);
@@ -94,7 +82,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
   // An existing thread keeps the route its last message used; a new one uses the last unpaid route chosen here, never a paid one.
   useEffect(() => {
     const kept = initialTurns.at(-1)?.provider ?? null;
-    const next = kept ?? readRoute(scope) ?? (setup ? "subscription" : "location_order");
+    const next = kept ?? readRoute(scope) ?? "location_order";
     // The session starts on its own route, never inheriting one from a previously shown conversation.
     if ((next ?? "location_order") !== provider) onProvider(next ?? "location_order");
     if (kept === "openai") setRouteNote("Paid route kept from your last message in this draft. Change it below before sending if you prefer.");
@@ -107,7 +95,6 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
   const targetProposal = focusProposal ? proposalAnchor(focusProposal) : null;
   const focusedAnchor = useRef<string | null>(null);
   useEffect(() => {
-    if (!dockOpen) return;
     const log = endRef.current?.parentElement;
     if (targetProposal && focusedAnchor.current !== targetProposal) {
       const proposal = document.getElementById(targetProposal);
@@ -119,30 +106,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
       }
     }
     if (log) log.scrollTo({ top: log.scrollHeight, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-  }, [turns, targetProposal, dockOpen]);
-
-  // After the owner's statement is sent, the Curator prepares updates in the background: read the status until they are ready.
-  const preparingId = turns.find(turn => turn.status === "done" && turn.knowledgeUpdates?.state === "preparing")?.id;
-  useEffect(() => {
-    if (!preparingId) return;
-    let stop = false;
-    const started = Date.now();
-    (async () => {
-      while (!stop && Date.now() - started < 30 * 60_000) {
-        await new Promise(resolve => setTimeout(resolve, 4000));
-        if (stop) return;
-        try {
-          const response = await fetch(API, { method: "POST", headers, signal: AbortSignal.timeout(30_000), body: JSON.stringify({ action: "advance", turnId: preparingId }) });
-          const data = await response.json();
-          if (stop || !response.ok) { if (!response.ok) return; continue; }
-          upsert(data.turn);
-          if (data.turn.knowledgeUpdates?.state !== "preparing") return;
-        } catch { /* keep the last status; the next poll retries */ }
-      }
-    })();
-    return () => { stop = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [preparingId]);
+  }, [turns, targetProposal]);
 
   // Resume: a running turn (also after a reload) is advanced one step at a time by the origin-checked command.
   const runningId = running?.id;
@@ -182,20 +146,20 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
     const chosen = evidenceMode === "automatic" ? null : evidenceMode === "none" ? [] : evidenceIds;
     // A retry keeps its id only when the message, route, span and evidence choice are identical.
     const researchScope = internetResearch && webReady && provider !== "openai" ? "internal_and_web" : "internal";
-    const input = JSON.stringify([message, provider, selection ?? null, chosen, researchScope, knowledgeFocus]);
+    const input = JSON.stringify([message, provider, selection ?? null, chosen, researchScope]);
     if (pendingKey.current?.input !== input) pendingKey.current = { input, turnId: crypto.randomUUID() };
     setSending(true); setError(""); dictation.stop();
     try {
       const response = await fetch(API, { method: "POST", headers, signal: AbortSignal.timeout(30_000), body: JSON.stringify({ action: "send", recordId, turnId: pendingKey.current.turnId,
-        version: created.current ? 1 : 0, sourceId: created.current ? null : source?.id ?? null, sourceVersion: created.current ? null : source?.version ?? null, message, researchScope, ...(setup ? { knowledgeSetup: true, ...(knowledgeFocus ? { knowledgeFocus } : {}) } : {}), ...(chosen === null ? {} : { evidenceIds: chosen }), ...(selection ? { selection } : {}), ...studioTextConsent(provider, true) }) });
+        version: created.current ? 1 : 0, sourceId: created.current ? null : source?.id ?? null, sourceVersion: created.current ? null : source?.version ?? null, message, researchScope, ...(chosen === null ? {} : { evidenceIds: chosen }), ...(selection ? { selection } : {}), ...studioTextConsent(provider, true) }) });
       const data = await response.json();
       if (!response.ok) { if (response.status < 500) pendingKey.current = null; setError(data.error || "The message could not be sent."); return; }
-      created.current = true; pendingKey.current = null; setText(""); setInternetResearch(false); setEvidenceMode("automatic"); setEvidenceIds([]); setEvidenceFocus(null); { const asked = parseDurationRequest(message); if (asked && !setup) setTarget(asked.kind === "set" ? asked.seconds : null); } try { if (provider !== "openai") localStorage.setItem(ROUTE_KEY(scope), JSON.stringify(provider)); } catch { /* optional */ }
+      created.current = true; pendingKey.current = null; setText(""); setInternetResearch(false); setEvidenceMode("automatic"); setEvidenceIds([]); setEvidenceFocus(null); { const asked = parseDurationRequest(message); if (asked) setTarget(asked.kind === "set" ? asked.seconds : null); } try { if (provider !== "openai") localStorage.setItem(ROUTE_KEY(scope), JSON.stringify(provider)); } catch { /* optional */ }
       if (scriptEditor) { scriptEditor.clearFocus(); scriptEditor.onSent(); }
-      else if (!setup) { const url = new URL(window.location.href); url.searchParams.set("draft", recordId); url.searchParams.delete("new"); window.history.replaceState(null, "", url); }
-      upsert({ id: data.turnId, seq: turns.length + 1, message, provider, selection: selection ?? null, target: (() => { if (setup) return null; const asked = parseDurationRequest(message); return asked?.kind === "set" ? asked.seconds : asked?.kind === "clear" ? null : target; })(), status: "running", error: null, activity: [], waiting: "queued", route: null, result: null, inputs: { reads: [], checks: [], context: [] } });
+      else { const url = new URL(window.location.href); url.searchParams.set("draft", recordId); url.searchParams.delete("new"); window.history.replaceState(null, "", url); }
+      upsert({ id: data.turnId, seq: turns.length + 1, message, provider, selection: selection ?? null, target: (() => { const asked = parseDurationRequest(message); return asked?.kind === "set" ? asked.seconds : asked?.kind === "clear" ? null : target; })(), status: "running", error: null, activity: [], waiting: "queued", route: null, result: null, inputs: { reads: [], checks: [], context: [] } });
     } catch { setError("The outcome is unconfirmed. Press Send again to check this same message."); }
-    finally { setSending(false); if (setup && /https?:\/\//i.test(message)) setup.refreshSources(); }
+    finally { setSending(false); }
   }
 
   async function changeDraft(path: string, body: object, key: string, stage: CreationStage) {
@@ -211,15 +175,6 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
       scriptEditor?.onApplied(data.record, stage);
     } catch { setError("Could not confirm the change. Reload the draft before trying again."); }
     finally { setApplying(null); scriptEditor?.endApply(); }
-  }
-
-  async function changeSetup(turnId: string, undo: boolean) {
-    if (!setup || applying) return;
-    setApplying(turnId);
-    setError("");
-    try { await setup.onProposal(turnId, undo); }
-    catch (error) { setError(error instanceof Error ? error.message : "The change could not be confirmed."); }
-    finally { setApplying(null); }
   }
 
   function use(turn: AgentTurnView, index: number) {
@@ -328,12 +283,8 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
         <p className="text-xs text-muted-foreground">Starting new never changes the earlier draft.</p>
       </div> : null}
       <div className="mr-6 space-y-2 rounded-lg bg-muted p-3">
-        <p>{setup ? setup.appliedTurnId ? <>Ask about <strong>{setup.subjectName}</strong>, review pending updates, or paste a source link.</> : <>What do you want to track about <strong>{setup.subjectName}</strong>, and why? You can also paste source links here.</> : scriptEditor ? <>Ask for ideas or revisions using your saved script. Review a proposal before using it.</> : source ? <>I’m looking at <strong>{source.title}</strong>. {source.hasText ? "I can read its saved text and any approved findings, and compare ideas with your draft." : "It has no saved transcript or description, so I can only work from what you tell me."} Tell me what you want to make, or start from a suggestion. Nothing goes into your draft until you choose <strong>Use</strong>.</> : <>Tell me what you want to make, or tap Start for me. I’ll ask only what I need. Nothing goes into your draft until you choose <strong>Use</strong>.</>}</p>
-        {setup?.appliedTurnId && turns.length === 0 ? <div className="flex flex-wrap gap-2">
-          {["What are the most useful takeaways?", "Explain the pending updates", "Rewrite the subject summary (L3)"].map(message =>
-            <Button key={message} type="button" variant="outline" className="min-h-11 whitespace-normal text-left text-xs" onClick={() => prepareCreativeMessage(message)}>{message}</Button>)}
-        </div> : null}
-        {!setup && turns.length === 0 ? <div className="flex flex-wrap gap-2">
+        <p>{scriptEditor ? <>Ask for ideas or revisions using your saved script. Review a proposal before using it.</> : source ? <>I’m looking at <strong>{source.title}</strong>. {source.hasText ? "I can read its saved text and any approved findings, and compare ideas with your draft." : "It has no saved transcript or description, so I can only work from what you tell me."} Tell me what you want to make, or start from a suggestion. Nothing goes into your draft until you choose <strong>Use</strong>.</> : <>Tell me what you want to make, or tap Start for me. I’ll ask only what I need. Nothing goes into your draft until you choose <strong>Use</strong>.</>}</p>
+        {turns.length === 0 ? <div className="flex flex-wrap gap-2">
           {starters.map(starter => <Button key={starter} type="button" variant="outline" className="h-auto min-h-9 whitespace-normal py-1.5 text-left text-xs" disabled={sending} onClick={() => starter === "Suggest video ideas" || starter === "Start for me" ? prepareCreativeMessage(startIdeas) : prepareCreativeMessage(starter)}>{starter}</Button>)}
           {!source && !scriptEditor ? <Button type="button" variant="outline" className="min-h-9 text-xs" onClick={() => field.current?.focus()}>I have my own idea</Button> : null}
         </div> : null}
@@ -354,44 +305,9 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
           {turn.id === last?.id ? <Button type="button" variant="outline" className="min-h-9 text-xs" disabled={sending} onClick={() => void send(turn.message, turn.selection)}>Send again</Button> : null}
         </div> : null}
         {turn.result ? <div className="mr-6 space-y-3 rounded-lg bg-muted p-3">
-          {setup ? <SubjectReply turn={turn} /> : (() => { const ui = parseA2ui(turn.result.reply); return <><p className="whitespace-pre-wrap break-words">{ui.text}</p>{turn.id === last?.id && ui.components.length ? <A2uiView components={ui.components} disabled={sending || Boolean(running)} onSend={message => void send(message)} /> : null}</>; })()}
+          {(() => { const ui = parseA2ui(turn.result.reply); return <><p className="whitespace-pre-wrap break-words">{ui.text}</p>{turn.id === last?.id && ui.components.length ? <A2uiView components={ui.components} disabled={sending || Boolean(running)} onSend={message => void send(message)} /> : null}</>; })()}
           <WebResearchSources sources={turn.webSources} />
-          {turn.knowledgeUpdates ? <KnowledgeUpdatesNote updates={turn.knowledgeUpdates} /> : null}
           {turn.result.proposals.map((proposal, index) => {
-            if (setup) {
-              const rewrite = subjectBriefStages[proposal.stage];
-              if (rewrite) return <div key={index} className="space-y-2 rounded-md border bg-background p-3 break-words">
-                <h3 className="font-semibold">Proposed {rewrite.label}</h3>
-                <p className="whitespace-pre-wrap">{proposal.text}</p>
-                <p className="text-xs text-muted-foreground">{proposal.rationale}</p>
-                {setup.reviewBrief?.(rewrite.field, proposal.text)}
-              </div>;
-              const conversationSource = readConversationSourceProposal(proposal.text);
-              if (conversationSource) return <div key={index} className="space-y-2 rounded-md border bg-background p-3 break-words">
-                <h3 className="font-semibold">Proposed AI coding chats source</h3>
-                <p className="text-xs text-muted-foreground">{proposal.rationale}</p>
-                {setup.reviewConversationSource?.(conversationSource)}
-              </div>;
-              const preferenceRules = readReviewPreferenceProposal(proposal.text);
-              if (preferenceRules) return <div key={index} className="space-y-2 rounded-md border bg-background p-3 break-words">
-                <h3 className="font-semibold">Proposed review preference</h3>
-                <p className="text-xs text-muted-foreground">{proposal.rationale}</p>
-                {setup.reviewPreference?.(preferenceRules)}
-              </div>;
-              let plan;
-              try { plan = readKnowledgeSetupProposal(proposal.text); } catch { return null; }
-              const applied = setup.appliedTurnId === turn.id;
-              return <div key={index} className="space-y-2 rounded-md border bg-background p-3 break-words">
-                <h3 className="font-semibold">{applied ? "Saved subject plan" : "Proposed subject plan"}</h3>
-                <p>{plan.goal}</p>
-                <p><strong>Lenses</strong> {plan.lenses.map(lens => lensLabels[lens]).join(" · ")}</p>
-                <p><strong>First topics</strong> {plan.topics.join(" · ")}</p>
-                <p className="text-xs text-muted-foreground">{proposal.rationale}</p>
-                <Button type="button" className="min-h-11" variant={applied ? "outline" : "default"}
-                  disabled={Boolean(applying) || Boolean(setup.appliedTurnId && !applied) || Boolean(running)}
-                  onClick={() => void changeSetup(turn.id, applied)}>{applied ? "Undo" : "Use plan and find sources"}</Button>
-              </div>;
-            }
             const savedText = record ? stageDraft(record.state, proposal.stage).text : "";
             const inDraft = savedText === proposal.text && Boolean(savedText);
             const replaces = proposal.stage === "Script" && savedText.trim().length > 0 && !inDraft && !proposal.replaces;
@@ -467,18 +383,15 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
           <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">What this answer used</summary>
             <div className="mt-1 space-y-1">
               <p>{turn.route ?? "Route not recorded"}</p>
-              {setup ? <><p>Subject name, saved plan and recent conversation.</p>
-                {turn.activity.length > 0 && <ul className="list-disc pl-5">{turn.activity.map((line, index) => <li key={index}>{line}</li>)}</ul>}
-              </> : <>
+              <>
                 {turn.inputs.checks.length ? <div><p className="font-medium">Length checks (measured by Studio)</p><ul className="list-disc pl-5">{turn.inputs.checks.map((check, i) => <li key={i}>{check}</li>)}</ul></div> : null}
                 <p className="font-medium">Reads</p>
                 {turn.inputs.reads.length ? <ul className="list-disc pl-5">{turn.inputs.reads.map((read, i) => <li key={i}>{read.tool}{read.items.length ? ` — ${read.items.slice(0, 3).join("; ")}` : ""}</li>)}</ul> : <p>No saved source text was read for this answer.</p>}
                 <p>Also supplied: {turn.inputs.context.join("; ")}.</p>
-              </>}
+              </>
             </div></details>
         </div> : null}
       </div>)}
-      {setup?.sources}
       {error ? <p role="alert" className="mr-6 rounded-lg bg-muted p-3 text-destructive">{error}</p> : null}
       <div ref={endRef} />
     </div>
@@ -515,11 +428,11 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
         <span className="min-w-0 truncate" title={focus.selection.text}>Focus: {focus.label} · “{focus.selection.text}”</span>
         <Button type="button" variant="ghost" size="sm" onClick={scriptEditor?.clearFocus}>Clear focus</Button>
       </div> : null}
-      {!setup && (hasWork || turns.length) ? <div className="flex flex-wrap items-center gap-1.5 text-xs" data-creative-moves role="group" aria-label="Creative moves">
+      {(hasWork || turns.length) ? <div className="flex flex-wrap items-center gap-1.5 text-xs" data-creative-moves role="group" aria-label="Creative moves">
         {moves.map(([label, message]) => <button key={label} type="button" disabled={Boolean(running) || sending} onClick={() => prepareCreativeMessage(message)}
           className="min-h-8 rounded-full border px-2.5 hover:bg-accent disabled:opacity-50">{label}</button>)}
       </div> : null}
-      {!setup && <>
+      {<>
       <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground" data-length-target>
         <span>{target ? <>Length: about <strong className="text-foreground">{formatClock(target)}</strong> (~{targetWords(target).target} spoken words)</> : "Length: not set. Say it in words, e.g. “about 90 seconds”."}</span>
         {[["60 sec", "about 60 seconds"], ["90 sec", "about 90 seconds"], ["3 min", "about 3 minutes"]].map(([label, phrase]) => <button key={label} type="button" disabled={Boolean(running)} className="min-h-8 rounded-full border px-2.5 hover:bg-accent disabled:opacity-50"
@@ -532,7 +445,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
       </>}
       <label htmlFor={`${fieldId}-msg`} className="sr-only">Message</label>
       <textarea ref={field} id={`${fieldId}-msg`} data-assistant-field value={text} rows={2} maxLength={messageLimit} disabled={Boolean(running)}
-        placeholder={running ? "Working on your last message…" : setup ? "Ask about this subject or paste a source link." : focus ? "What should change in this block?" : scriptEditor ? "What would you like to change in this script?" : "What do you want to make? Or give feedback."}
+        placeholder={running ? "Working on your last message…" : focus ? "What should change in this block?" : scriptEditor ? "What would you like to change in this script?" : "What do you want to make? Or give feedback."}
         onChange={event => setText(event.target.value)}
         onKeyDown={event => { if (event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.nativeEvent.isComposing || event.keyCode === 229) return; event.preventDefault(); if (!event.repeat) void send(text); }}
         className="block w-full resize-none rounded-md border bg-background p-2 text-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring sm:text-sm" />
@@ -541,47 +454,10 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
         {dictation.supported ? <Button type="button" variant="outline" size="icon" className="h-10 w-10" onClick={dictation.toggle} aria-pressed={dictation.listening} aria-label={dictation.listening ? "Stop dictation" : "Dictate"}>{dictation.listening ? <MicOff aria-hidden="true" className="h-4 w-4" /> : <Mic aria-hidden="true" className="h-4 w-4" />}</Button> : null}
         {newDraftHref && (turns.length || record) ? <Button asChild variant="ghost" className="min-h-9 px-2 text-xs"><Link href={newDraftHref}>Start a new draft</Link></Button> : null}
       </div>
-      <StudioTextProviderChoice studioAgent knowledgeChat={Boolean(setup)} compact provider={provider} onChange={chooseRoute} />
+      <StudioTextProviderChoice studioAgent compact provider={provider} onChange={chooseRoute} />
       {routeNote ? <p role="status" className="text-xs text-amber-700 dark:text-amber-400">{routeNote}</p> : null}
-      {!setup && <p className="text-xs text-muted-foreground">Each message may use up to four model calls on this route. Saved source text is read only when needed.</p>}
+      {<p className="text-xs text-muted-foreground">Each message may use up to four model calls on this route. Saved source text is read only when needed.</p>}
       <p role="status" className="text-xs text-muted-foreground">{dictation.listening ? "Listening…" : dictation.note}</p>
     </div>
   </>;
-}
-
-
-function SubjectReply({ turn }: { turn: AgentTurnView }) {
-  const citations = turn.knowledgeCitations ?? [];
-  const text = turn.result?.reply ?? "";
-  const parts: ReactNode[] = [];
-  let from = 0;
-  for (const match of text.matchAll(subjectCitationPattern)) {
-    const index = citations.findIndex(citation => citation.id === match[1]);
-    const citation = citations[index];
-    parts.push(text.slice(from, match.index));
-    if (citation) parts.push(<Link key={match.index} href={`/studio/knowledge/${citation.takeawayId}`}
-      title={citation.label} aria-label={`Takeaway ${index + 1}: ${citation.label}`} className="font-medium text-primary underline">[{index + 1}]</Link>);
-    from = match.index + match[0].length;
-  }
-  parts.push(text.slice(from));
-  return <p className="whitespace-pre-wrap break-words">{parts}</p>;
-}
-
-/** What the Curator did with the statement this message sent: progress while it works, then a link to the first update in place. */
-function KnowledgeUpdatesNote({ updates }: { updates: NonNullable<AgentTurnView["knowledgeUpdates"]> }) {
-  return <p role="status" className="flex flex-wrap items-center gap-2 rounded-md border bg-background p-2 text-xs text-muted-foreground">
-    {updates.state === "preparing" ? <><Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />{updates.thread ? "Reading thread…" : updates.pilot ? "Comparing with Knowledge…" : "Preparing updates…"}</>
-      : updates.state === "ready" ? <Link href={updates.href} className="font-medium text-primary underline">Review {updates.proposed} {updates.proposed === 1 ? "update" : "updates"}</Link>
-      : updates.state === "stopped" ? updates.thread ? "The paired Mac couldn’t finish learning from this thread." : updates.pilot ? "The paired Mac stopped before finishing Knowledge comparison." : "The Curator stopped before preparing updates."
-      : updates.state === "missing" ? "No matching thread was found on the paired Mac."
-      : updates.state === "ambiguous" ? <span>Several threads matched. Send one of these IDs to choose it:
-        {updates.choices?.map(choice => <span className="block break-all" key={choice.ref}>{choice.title} · <code>{choice.ref}</code></span>)}</span>
-      : updates.thread ? "No new updates from this thread." : updates.pilot ? <>Nothing to change{updates.reason ? <span className="basis-full">{updates.reason}</span> : null}</> : "The Curator found nothing to change."}
-    {updates.read && <span className="basis-full">
-      Read {updates.read.exchanges} {updates.read.exchanges === 1 ? "exchange" : "exchanges"} from 1 thread
-      {updates.read.subagents > 0 && ` and ${updates.read.subagents} sub-agent ${updates.read.subagents === 1 ? "thread" : "threads"}`}.
-      {" "}Up to {THREAD_EXCHANGES_PER_BATCH} exchanges per batch.
-      {updates.read.skipped > 0 && ` Skipped ${updates.read.skipped} ${updates.read.skipped === 1 ? "exchange" : "exchanges"} to fit the reading limit.`}
-    </span>}
-  </p>;
 }

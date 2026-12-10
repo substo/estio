@@ -26,7 +26,7 @@ export function claudeLoginMethod(status: Record<string, unknown>): LoginMethod 
   return method === "claude.ai" ? "claudeai" : method === "console" ? "console" : /api.?key/i.test(method) ? "api_key" : "unknown";
 }
 export interface TextRequest<T> {
-  workflowContext?: "knowledge_chat" | "knowledge_setup" | "knowledge_discovery" | "knowledge_web_research" | "knowledge_code" | "knowledge_reading_levels" | "knowledge_synthesis" | "knowledge_curate" | "knowledge_triage" | "knowledge_feature_card" | "knowledge_local_project" | "knowledge_learn_project" | "knowledge_extract" | "idea_review" | "script_brief" | "library_summary" | "onboarding_research" | "video_relevance" | "video_template" | "source_assist" | "studio_agent" | "related_video_search";
+  workflowContext?: "knowledge_discovery" | "knowledge_web_research" | "knowledge_code" | "knowledge_reading_levels" | "knowledge_synthesis" | "knowledge_curate" | "knowledge_triage" | "knowledge_feature_card" | "knowledge_local_project" | "knowledge_learn_project" | "knowledge_extract" | "idea_review" | "script_brief" | "library_summary" | "onboarding_research" | "video_relevance" | "video_template" | "source_assist" | "studio_agent" | "related_video_search";
   model?: string; prompt: string; jsonSchema: Record<string, unknown>; validate: (value: unknown) => T; signal: AbortSignal;
   /** Live web search (Codex `web_search="live"`, Claude WebSearch/WebFetch). Used by onboarding and explicit Knowledge research. */
   webSearch?: boolean;

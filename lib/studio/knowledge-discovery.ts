@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 import { getStudioAccess } from "./access";
 import { StudioCommandError } from "./command-error";
 import { StudioDbError, type StudioDb } from "./db";
-import { type SourceSuggestion, pastedDiscoverySources } from "./knowledge-discovery-policy";
+import { type SourceSuggestion } from "./knowledge-discovery-policy";
 import { isKnowledgeId } from "./knowledge-policy";
 import { requireOwnStudioCommandLocation } from "./paid-workspace";
 import { authorizeEstioSchedule, currentEstioScheduleAuthority } from "./schedule-authority";
@@ -63,12 +63,6 @@ export function setWeeklyKnowledgeDiscovery(locationId: string, subjectId: strin
   return discoveryCommand("studio_knowledge_suggestion_command", locationId, subjectId, requestId, { p_action: "weekly", p_input: { enabled } });
 }
 
-export async function recordPastedKnowledgeSources(locationId: string, subjectId: string, requestId: string, message: string) {
-  const sources = pastedDiscoverySources(message);
-  if (!sources.length) return;
-  await discoveryCommand("studio_knowledge_suggestion_command", locationId, subjectId, requestId, { p_action: "paste", p_input: { sources } });
-}
-
 export async function dispatchKnowledgeDiscovery(db: StudioDb) {
   const due = await db.call<Array<{ location_id: string; subject_id: string; app: "estio" | "substo"; actor: string }>>("studio_due_knowledge_discovery", { p_limit: 25 });
   const result = { queued: 0, unconfirmed: 0 };
@@ -90,10 +84,4 @@ export async function dispatchKnowledgeDiscovery(db: StudioDb) {
     } catch { result.unconfirmed++; }
   }
   return result;
-}
-
-export function applyKnowledgeSetup(locationId: string, subjectId: string, requestId: string, turnId: string, undo: boolean) {
-  if (!isKnowledgeId(turnId) || typeof undo !== "boolean") throw new StudioCommandError("Invalid setup proposal.");
-  return discoveryCommand<{ turnId: string | null }>("studio_apply_knowledge_setup", locationId, subjectId, requestId,
-    { p_turn: turnId, p_index: 0, p_undo: undo });
 }

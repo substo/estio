@@ -16,25 +16,12 @@ BEGIN
  RETURN watch;
 END $$;
 
+-- A thread request enters the agent the way the Knowledge chat sends it: a message request id, no conversation turn.
 CREATE FUNCTION public.test_knowledge_thread_request(loc text, actor text, subject uuid, focus uuid, ref text)
 RETURNS uuid LANGUAGE plpgsql AS $$
-DECLARE turn_id uuid:=gen_random_uuid(); ver bigint; cmd jsonb;
+DECLARE request_id uuid:=gen_random_uuid();
 BEGIN
- PERFORM studio.studio_prepare_knowledge_setup(loc,'substo',actor,subject);
- SELECT version INTO ver FROM studio.studio_records WHERE location_id=loc AND id=subject;
- PERFORM studio.studio_agent_begin_scoped_turn(loc,'substo',actor,subject,turn_id,
-   'Learn from the thread "'||ref||'"','subscription',0,NULL,NULL,'internal');
- cmd:=jsonb_build_object('requestId',gen_random_uuid(),'provider','subscription','confirmSubscription',true,'focus','',
-   'ideas',jsonb_build_array(jsonb_build_object('id',subject,'version',ver,'agent',jsonb_build_object('turnId',turn_id,'round',1))));
- PERFORM studio.studio_enqueue_routed_text_run(loc,'substo',actor,'script_brief',cmd);
- UPDATE studio.studio_idea_reviews SET prompt_version='studio.agent.v10',
-   result=jsonb_build_object('tool',jsonb_build_object('name','learn_from_conversation','ref',ref,'topicId',focus))
- WHERE location_id=loc AND snapshot#>>'{operation,turnId}'=turn_id::text;
- PERFORM studio.studio_request_conversation_learning(loc,'substo',actor,subject,turn_id,focus,ref);
- UPDATE studio.studio_agent_turns SET status='done',result='{"reply":"Reading the thread."}' WHERE id=turn_id;
- UPDATE studio.studio_jobs SET status='cancelled',finished_at=clock_timestamp()
- WHERE id IN (SELECT job_id FROM studio.studio_idea_reviews WHERE location_id=loc AND snapshot#>>'{operation,turnId}'=turn_id::text);
- RETURN turn_id;
+ RETURN studio.studio_request_conversation_learning(loc,'substo',actor,subject,request_id,focus,ref);
 END $$;
 
 DO $$

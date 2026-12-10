@@ -7,9 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 
 import { ASK_AI } from "@/lib/branding/ask-ai";
-import type { KnowledgeFocus } from "@/lib/studio/agent-policy";
 
-export type KnowledgePanelFocus = KnowledgeFocus & { label: string };
+export type KnowledgePanelFocus = { topicId: string; section?: string; excerpt?: string; label: string };
 const desktopQuery = "(min-width: 1024px)";
 const PanelContext = createContext<{
   open: boolean;

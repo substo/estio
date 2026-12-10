@@ -1,4 +1,3 @@
-import { recordPastedKnowledgeSources } from "./knowledge-discovery";
 import { WEB_RESEARCH_UNAVAILABLE, type ResearchScope, type WebResearchSource } from "./knowledge-consumer-policy";
 import "server-only";
 import { createHash } from "node:crypto";
@@ -10,7 +9,7 @@ import { resolveStudioTextCommand } from "./text-route";
 import { studioDb } from "./studio-db";
 import { applyStagePatch, expose, hasCreationState, loadRecord, loadSource, requireCreationWriter, save, saveInitialCreationState, type StoredRecord } from "./creation";
 import { stageDraft, stageTextLimit, type CreationStage, type CreationState } from "./creation-policy";
-import { AGENT_MAX_ROUNDS, AGENT_MESSAGE_LIMIT, isLayeredAgent, subjectReplyEvidenceIds, isAgentSnapshot, readAgentResult, type AgentApplyCommand, type AgentFinal, type AgentSelection, type AgentResearch, type KnowledgeFocus, type AgentItem, type AgentObservation, type AgentProposal, type AgentSnapshot, type AgentToolCall, type readAgentSendCommand } from "./agent-policy";
+import { AGENT_MAX_ROUNDS, AGENT_MESSAGE_LIMIT, isLayeredAgent, isAgentSnapshot, readAgentResult, type AgentApplyCommand, type AgentFinal, type AgentSelection, type AgentResearch, type AgentItem, type AgentObservation, type AgentProposal, type AgentSnapshot, type AgentToolCall, type readAgentSendCommand } from "./agent-policy";
 import { runAgentTool } from "./agent-tools";
 import { SPEAKING_WPM, formatClock, lengthFit, parseDurationRequest, scriptStats, aimWords, type LengthFit } from "./script-length";
 import { agentRoundRequestId } from "./agent-request";
@@ -20,13 +19,10 @@ import { safeStudioSourceUrl } from "./library-policy";
 import { citationClipRange, type SourceClipReference } from "./script-source-quotes";
 import { getKnowledgeSourceCitation, getSourceClipMetadata, getVerifiedQuoteTiming } from "./citation-source";
 import { highlightsForAgent } from "./source-page";
-import { KNOWLEDGE_FOCUS_MARK, stripHighlights, withHighlights } from "./source-highlights";
+import { stripHighlights, withHighlights } from "./source-highlights";
 import { getCitationTranscription } from "./video-transcription";
 import { canonicalYoutubeVideo } from "./video-transcription-policy";
 import { recordLinkId } from "./record-link-policy";
-import { learningError, readConversationLearning, requestConversationLearning, type ConversationLearningStatus } from "./knowledge-conversation-learning";
-import { subjectUpdatesHref } from "./knowledge-screens-presenter";
-import { listKnowledgeIntakeSources } from "./knowledge-intake-data";
 import { agentCitationHref, citedQuote, recordedTranscriptOffset, type ProposalFocus } from "./citation-navigation";
 
 type TurnRow = { id: string; location_id: string; record_id: string; seq: number; message: string; provider: string; status: "running" | "done" | "failed";
@@ -41,9 +37,6 @@ export type AgentTurnView = {
   selection: AgentSelection | null;
   result: (Omit<AgentFinal, "proposals"> & { proposals: Array<AgentProposal & { length?: { spokenWords: number; cueWords: number; estimatedSeconds: number; targetSeconds: number | null; fit: LengthFit | null }; evidence: Array<{ id: string; label: string; quote: string; sourceId: string | null; at: number | null }> }> }) | null;
   webSources?: WebResearchSource[];
-  knowledgeCitations?: Array<{ id: string; takeawayId: string; label: string }>;
-  /** Set when this message sent the owner's statement to the Curator. `preparing` until its proposals exist. */
-  knowledgeUpdates?: ConversationLearningStatus & { thread?: boolean; pilot?: boolean; reason?: string };
   inputs: { reads: Array<{ tool: string; items: string[] }>; checks: string[]; context: string[] };
 };
 
@@ -58,10 +51,7 @@ export function describeAgentStep(tool: AgentToolCall, observation: AgentObserva
     case "read_stage": return `Read the current ${tool.stage ?? "stage"}`;
     case "search_library": return `Searched saved sources by title${tool.query ? ` for ${q(tool.query)}` : ""}`;
     case "load_skill": return `Loaded the ${(tool.skill ?? "").replaceAll("_", " ")} procedure`;
-    case "read_page_knowledge": return "Read approved product knowledge";
     case "read_topic_brief": return "Read a saved Knowledge brief";
-    case "record_owner_knowledge": return "Sent to Knowledge";
-    case "learn_from_conversation": return "Requested conversation learning";
     case "search_knowledge": return `Searched approved Knowledge across the Library${tool.query ? ` for ${q(tool.query)}` : ""} · ${n} finding${n === 1 ? "" : "s"}`;
   }
 }
@@ -138,39 +128,6 @@ async function views(access: StudioAccess, turns: TurnRow[], pending: Map<string
     SELECT r.id::text,r.request_id::text,r.execution_provider,r.model,j.route->>'reason' AS why,j.result->'webSources' AS web_sources FROM studio.studio_idea_reviews r LEFT JOIN studio.studio_jobs j ON j.id=r.job_id
     WHERE r.location_id=${access.locationId} AND (r.id=ANY(${reviewIds}::uuid[]) OR r.request_id=ANY(${pendingIds}::uuid[]))`) : [];
   const model = new Map(models.flatMap(m => [[m.id, m], [m.request_id, m]] as const));
-  const sent = new Map<string, NonNullable<AgentObservation["recorded"]>>();
-  for (const turn of turns) {
-    const recorded = turn.rounds.find(round => round.tool?.name === "record_owner_knowledge" && round.observation?.recorded)?.observation?.recorded;
-    if (recorded) sent.set(turn.id, recorded);
-  }
-  const pilotJobs = [...new Set([...sent.values()].flatMap(item => item.pilotJobId ? [item.pilotJobId] : []))];
-  const pilots = new Map((pilotJobs.length ? await studioDb.rows<{
-    id: string; status: string; proposed: number | null; reason: string | null;
-  }>(Prisma.sql`
-    SELECT id::text,status,(result->>'proposed')::integer AS proposed,result->>'skipReason' AS reason
-    FROM studio.studio_jobs WHERE location_id=${access.locationId} AND created_by_clerk_user_id=${access.userId}
-      AND id=ANY(${pilotJobs}::uuid[]) AND kind='studio.knowledge_agent'`) : []).map(row => [row.id, row]));
-  const intake = new Map(await Promise.all([...new Set([...sent.values()].filter(item => !item.pilotJobId).map(item => item.recordId))].map(async recordId =>
-    [recordId, await listKnowledgeIntakeSources(access, { recordId }).catch(() => [])] as const)));
-  const learning = await readConversationLearning(access, turns.filter(turn =>
-    turn.rounds.some(round => round.tool?.name === "learn_from_conversation" && !round.observation?.error)).map(turn => turn.id));
-  const updatesFor = (turnId: string): AgentTurnView["knowledgeUpdates"] => {
-    const thread = learning.get(turnId);
-    if (thread) return { ...thread, thread: true };
-    const item = sent.get(turnId);
-    if (!item) return undefined;
-    if (item.pilotJobId) {
-      const row = pilots.get(item.pilotJobId);
-      const proposed = row?.proposed ?? 0;
-      const state = row?.status === "succeeded" ? proposed ? "ready" : "none"
-        : row?.status === "queued" || row?.status === "running" ? "preparing" : "stopped";
-      return { pilot: true, state, proposed, reason: row?.reason ?? undefined, subjectId: item.subjectId, href: subjectUpdatesHref(item.subjectId) };
-    }
-    const row = intake.get(item.recordId)?.find(candidate => candidate.subjectId === item.subjectId);
-    const proposed = row?.proposed ?? 0;
-    const state = !row || row.status === "queued" || row.status === "running" ? "preparing" : row.status === "stopped" ? "stopped" : proposed ? "ready" : "none";
-    return { state, proposed, subjectId: item.subjectId, href: subjectUpdatesHref(item.subjectId) };
-  };
   return turns.map(turn => {
     const chosen = turn.evidence_choice ?? null;
     const items = turnEvidence(turn);
@@ -181,12 +138,7 @@ async function views(access: StudioAccess, turns: TurnRow[], pending: Map<string
       target: turn.target_seconds, selection: turn.selection ?? null,
       waiting: turn.status === "running" ? pending.get(turn.id)?.waiting ?? "queued" : null,
       route: run ? `${run.execution_provider === "subscription" ? "Your Mac subscription" : "Location OpenAI key (paid)"} · ${run.model.replace(/^mac_/, "")}${run.why ? ` · ${run.why}` : ""}` : null,
-      knowledgeCitations: turn.result ? subjectReplyEvidenceIds(turn.result.reply).flatMap(id => {
-        const item = items.get(id);
-        return item?.cite && item.takeaway ? [{ id, takeawayId: item.takeaway.id, label: item.label }] : [];
-      }) : undefined,
       webSources: turn.rounds.flatMap(round => model.get(round.reviewId)?.web_sources ?? []),
-      knowledgeUpdates: updatesFor(turn.id),
       result: turn.result && { ...turn.result, plan: turn.result.plan ?? [], proposals: turn.result.proposals.map(p => ({ ...p, ...(p.stage === "Script" && !p.replaces ? { length: measure(p.text, turn.target_seconds) } : {}),
         evidence: p.evidenceIds.flatMap(id => { const item = items.get(id); return item ? [{ id, label: item.label, quote: item.text, sourceId: item.sourceId ?? null, at: item.at ?? null }] : []; }) })) },
       inputs: { reads: [
@@ -252,33 +204,13 @@ async function enqueueRound(access: StudioAccess, turn: TurnRow, round: number) 
 const failTurn = (access: StudioAccess, turnId: string, message: string) => studioDb.call<TurnRow>("studio_agent_fail_turn",
   { p_location: access.locationId, p_app: access.app, p_actor: access.userId, p_turn: turnId, p_error: message });
 
-async function knowledgeFocusMessage(locationId: string, subjectId: string, message: string, focus: KnowledgeFocus) {
-  const topic = await studioDb.one<{ name: string; section: string | null }>(Prisma.sql`
-    SELECT t.payload->>'name' AS name, coalesce(
-      (SELECT i.statement FROM studio.studio_knowledge_insights i WHERE i.location_id=t.location_id AND i.topic_id=t.id
-        AND i.id::text=${focus.section ?? ""} AND i.status='approved' AND i.superseded_by IS NULL),
-      (SELECT (a.result#>'{card,steps}')->${focus.section?.startsWith("step:") ? Number(focus.section.slice(5)) : 999}::int->>'text'
-        FROM studio.studio_knowledge_learn_areas a WHERE a.location_id=t.location_id AND a.topic_id=t.id)
-    ) AS section FROM studio.studio_knowledge_topics t
-    WHERE t.location_id=${locationId} AND t.subject_id=${subjectId}::uuid AND t.id=${focus.topicId}::uuid`);
-  if (!topic || (focus.section && !topic.section)) throw new StudioCommandError("The selected Knowledge changed. Select it again.", 409);
-  const passage = (topic.section ?? focus.excerpt ?? "").replace(/\s+/g, " ").trim().slice(0, 500);
-  const reference = `Topic ${topic.name.slice(0, 120)} (${focus.topicId}).`;
-  const context = passage ? `${reference} Selected passage: ${passage}` : reference;
-  return `${message}${KNOWLEDGE_FOCUS_MARK}${context}`;
-}
-
 export async function sendAgentMessage(locationId: string, command: ReturnType<typeof readAgentSendCommand>) {
   const access = await requireCreationWriter(locationId);
   if (command.researchScope === "internal_and_web") {
     await resolveStudioTextCommand(access, "script_brief", command);
   }
-  if (command.knowledgeSetup) {
-    await studioDb.call("studio_prepare_knowledge_setup", { p_location: access.locationId, p_app: access.app,
-      p_user: access.userId, p_subject: command.recordId });
-  }
-  let row = command.version === 0 && !command.knowledgeSetup ? null : await loadRecord(access, command.recordId, true);
-  if (Boolean(row?.payload.knowledgeSetup) !== Boolean(command.knowledgeSetup)) throw new StudioCommandError("Conversation unavailable.", 404);
+  let row = command.version === 0 ? null : await loadRecord(access, command.recordId, true);
+  if (row?.payload.knowledgeSetup) throw new StudioCommandError("Conversation unavailable.", 404);
   if (command.version > 0 && !row) throw new StudioCommandError("Creation draft unavailable.", 404);
   if (!row) {
     // A new draft needs no form: no brief, direction or goal. It starts empty and linked to the source, if any.
@@ -299,13 +231,11 @@ export async function sendAgentMessage(locationId: string, command: ReturnType<t
   }
   if (!hasCreationState(row)) row = await saveInitialCreationState(access, row, expose(row).state);
   // The duration comes from the owner's own words, read here; -1 keeps the previous target, 0 clears it.
-  const request = command.knowledgeSetup ? null : parseDurationRequest(command.message);
-  const target = command.knowledgeSetup ? 0 : request?.kind === "set" ? request.seconds : request?.kind === "clear" ? 0 : -1;
+  const request = parseDurationRequest(command.message);
+  const target = request?.kind === "set" ? request.seconds : request?.kind === "clear" ? 0 : -1;
   let begun: { turnId: string; seq: number };
   // What the owner highlighted on the source rides along as context for the model; it is not shown as something they typed.
-  const highlighted = command.knowledgeFocus
-    ? await knowledgeFocusMessage(access.locationId, command.recordId, command.message, command.knowledgeFocus)
-    : command.knowledgeSetup ? command.message : withHighlights(command.message, await highlightsForAgent(access.locationId, command.sourceId ?? expose(row).state.source?.id ?? null), AGENT_MESSAGE_LIMIT);
+  const highlighted = withHighlights(command.message, await highlightsForAgent(access.locationId, command.sourceId ?? expose(row).state.source?.id ?? null), AGENT_MESSAGE_LIMIT);
   try {
     begun = await studioDb.call("studio_agent_begin_scoped_turn", { p_location: access.locationId, p_app: access.app, p_actor: access.userId,
       p_record: row.id, p_turn: command.turnId, p_message: highlighted, p_provider: command.provider, p_target: target, p_selection: command.selection, p_evidence: command.evidenceIds, p_scope: command.researchScope });
@@ -319,7 +249,6 @@ export async function sendAgentMessage(locationId: string, command: ReturnType<t
   if (!turn) throw new StudioCommandError("Message unavailable.", 404);
   if (turn.status === "running" && turn.rounds.length === 0) {
     try {
-      if (command.knowledgeSetup) await recordPastedKnowledgeSources(locationId, command.recordId, command.turnId, command.message);
       await enqueueRound(access, turn, 1);
     }
     catch (error) {
@@ -329,37 +258,6 @@ export async function sendAgentMessage(locationId: string, command: ReturnType<t
     }
   }
   return { recordId: row.id, turnId: turn.id, version: row.version };
-}
-
-const OWNER_KNOWLEDGE_ERRORS: Record<string, string> = {
-  "22023": "Select a passage from the current message to send to Knowledge.",
-  P0002: "That topic is not part of this subject, so nothing was sent.",
-  "40001": "This message can no longer send Knowledge, so nothing was sent.",
-  "23505": "A different statement was already sent in this message. Nothing more was sent.",
-};
-
-/** Save a passage of the current message with internal authority and queue Curator intake. */
-async function recordOwnerKnowledge(access: StudioAccess, turn: TurnRow, tool: AgentToolCall): Promise<AgentObservation> {
-  try {
-    const sent = await studioDb.call<{ recordId: string; jobId: string; subjectId: string; topicId: string; pilot?: boolean }>("studio_record_owner_statement", {
-      p_location: access.locationId, p_app: access.app, p_actor: access.userId, p_turn: turn.id, p_subject: turn.record_id,
-      p_topic: tool.topicId ?? null, p_statement: tool.statement ?? stripHighlights(turn.message).trim() });
-    return { items: [{ id: `owner:${sent.recordId}`, label: "Sent to Knowledge", cite: false,
-      text: sent.pilot ? "The passage was saved. Comparing with Knowledge on the paired Mac. Updates appear in the subject for review." : "The passage was saved as evidence and the Curator was queued. Proposed updates appear in the subject for the owner to review." }],
-      untrusted: true, recorded: { recordId: sent.recordId, subjectId: sent.subjectId, topicId: sent.topicId, ...(sent.pilot ? { pilotJobId: sent.jobId } : {}) } };
-  } catch (error) {
-    const message = error instanceof StudioDbError ? OWNER_KNOWLEDGE_ERRORS[error.code ?? ""] : undefined;
-    return { items: [], untrusted: true, error: message ?? "The statement could not be sent. Nothing was changed." };
-  }
-}
-
-async function learnFromConversation(access: StudioAccess, turn: TurnRow, ref: string, topicId: string | null): Promise<AgentObservation> {
-  try {
-    await requestConversationLearning(access, turn.record_id, turn.id, { ref, topicId });
-    return { items: [], untrusted: true, note: "Reading thread on the paired Mac. The conversation card will show the result and proposed updates." };
-  } catch (error) {
-    return { items: [], untrusted: true, error: learningError(error) };
-  }
 }
 
 /** Read-only status of one turn. Never reads sources, queues a model call or changes state. */
@@ -439,11 +337,9 @@ async function advanceStep(locationId: string, turnId: string): Promise<AgentTur
     const state = expose(record).state;
     const repeat = turn.rounds.some(r => r.tool && JSON.stringify(r.tool) === JSON.stringify(step.tool));
     observation = repeat ? { items: [], error: "Already read in this message.", untrusted: true }
-      : step.tool.name === "record_owner_knowledge" ? await recordOwnerKnowledge(access, turn, step.tool)
-      : step.tool.name === "learn_from_conversation" ? await learnFromConversation(access, turn, step.tool.ref!, step.tool.topicId ?? null)
       : turn.evidence_choice != null && (["search_source", "read_source", "list_findings", "search_library"].includes(step.tool.name) || (!isLayeredAgent(review.prompt_version) && step.tool.name === "search_knowledge"))
         ? { items: [], error: "The owner restricted source evidence for this message. Use the passages already supplied, if any.", untrusted: true }
-      : await runAgentTool(access, turn.record_id, step.tool, stage => stageDraft(state, stage as CreationStage).text, review.prompt_version, review.snapshot.knowledgeSetup ? turn.record_id : undefined).catch(() => ({ items: [], error: "That read failed. Continue without it.", untrusted: true as const }));
+      : await runAgentTool(access, turn.record_id, step.tool, stage => stageDraft(state, stage as CreationStage).text, review.prompt_version).catch(() => ({ items: [], error: "That read failed. Continue without it.", untrusted: true as const }));
   }
   const recorded = await studioDb.call<TurnRow>("studio_agent_record_step", { p_location: access.locationId, p_app: access.app, p_actor: access.userId,
     p_turn: turn.id, p_round: round, p_review: review.id, p_observation: observation });

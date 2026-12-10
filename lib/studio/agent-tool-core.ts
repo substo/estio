@@ -1,5 +1,5 @@
 import { AGENT_SKILL_REGISTRY } from "./agent-skills";
-import { AGENT_PROMPT, isSubjectChatAgent, isLayeredAgent, agentToolsFor, type AgentItem, type AgentObservation, type AgentToolCall } from "./agent-policy";
+import { AGENT_PROMPT, isLayeredAgent, agentToolsFor, type AgentItem, type AgentObservation, type AgentToolCall } from "./agent-policy";
 
 /** Data the tools may read. The server binds every method to the caller's Location and the draft's linked sources. */
 export type AgentToolData = {
@@ -8,7 +8,6 @@ export type AgentToolData = {
   findings(sourceId: string | null, limit: number): Promise<Array<{ evidenceId: string; statement: string; quote: string; start: number | null; sourceId: string; title: string }>>;
   library(limit: number): Promise<Array<{ id: string; title: string; description: string }>>;
   layers?(query: string, subjectId: string | null, lens: string | null): Promise<LayeredKnowledge>;
-  pageKnowledge?(route: string): Promise<string | null>;
   topicBrief?(topicId: string): Promise<{ brief: string; stale: boolean; headline?: string; summary?: string } | null>;
   /** Approved, current Knowledge across every live saved source in the Location whose statement, quote or source title contains any pattern. */
   knowledge(patterns: string[], limit: number): Promise<Array<{ evidenceId: string; statement: string; quote: string; start: number | null; sourceId: string; title: string }>>;
@@ -122,13 +121,6 @@ export async function runAgentToolOn(data: AgentToolData, call: AgentToolCall, v
       return fit({ items: [{ id: `stage:${call.stage}:${from}`, label: `Current ${call.stage} · characters ${from}–${from + window.length} of ${text.length}`, text: window, cite: false }], untrusted: true,
         ...(from + window.length < text.length ? { note: `More text follows: read_stage again with offset ${from + window.length}.` } : {}) });
     }
-    case "learn_from_conversation":
-    case "record_owner_knowledge": return fail("This is recorded by the server, not read.");
-    case "read_page_knowledge": {
-      const text = call.route && await data.pageKnowledge?.(call.route);
-      if (!text) return fail("No tracked code knowledge for that route in this subject.");
-      return fit({ items: [{ id: "page:" + call.route, label: "Approved product knowledge", text, cite: false }], untrusted: true });
-    }
     case "read_topic_brief": {
       const row = call.topicId ? await data.topicBrief?.(call.topicId) : null;
       if (!row?.brief) return fail("No saved brief for this topic.");
@@ -139,11 +131,7 @@ export async function runAgentToolOn(data: AgentToolData, call: AgentToolCall, v
       while (bytes({ items: [{ ...item, text }], untrusted: true }) > OBSERVATION_BYTES - 160) text = text.slice(0, -100);
       text = text.replace(/\[t:[0-9a-f-]*$/i, "");
       const next = offset + text.length;
-      const layers = isSubjectChatAgent(version) && !offset ? [
-        { id: `headline:${call.topicId}`, label: "L4 headline", text: row.headline ?? "", cite: false },
-        { id: `summary:${call.topicId}`, label: "L3 summary", text: row.summary ?? "", cite: false },
-      ].filter(layer => layer.text) : [];
-      return fit({ items: [{ ...item, text }, ...layers], untrusted: true,
+      return fit({ items: [{ ...item, text }], untrusted: true,
         ...(next < row.brief.length ? { note: `More text follows. Call read_topic_brief with offset ${next}.` } : {}) });
     }
     case "search_knowledge": {

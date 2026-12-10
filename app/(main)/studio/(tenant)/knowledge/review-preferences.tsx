@@ -156,33 +156,3 @@ export function ReviewPreferences({ locationId, scopes, outlineId, defaultOpen =
     </div>
   </details>;
 }
-
-/** The chat's proposed preferences. Nothing is saved until the owner presses the button; the panel above stays the place to edit. */
-export function PreferenceProposalCard({ locationId, rules, scopes }: { locationId: string; rules: string[]; scopes: PreferenceScope[] }) {
-  const router = useRouter();
-  const [scopeId, setScopeId] = useState<string | null>(scopes[0]?.id ?? null);
-  const [state, setState] = useState<"idle" | "saving" | "saved">("idle");
-  const [error, setError] = useState("");
-  const scope = scopes.find(item => item.id === scopeId) ?? scopes[0];
-  if (!scope) return null;
-  async function save() {
-    setState("saving"); setError("");
-    const have = new Set(scope.prefs.rules.map(rule => rule.text.toLowerCase()));
-    const added = rules.filter(text => !have.has(text.toLowerCase())).map(text => ({ id: crypto.randomUUID(), text }));
-    const result = await savePreferencesAction(locationId, scope.id, crypto.randomUUID(), [...scope.prefs.rules, ...added].slice(0, 20));
-    if (!result.ok) { setError(result.error); setState("idle"); return; }
-    setState("saved");
-    router.refresh();
-  }
-  return <div className="space-y-2">
-    <ul className="list-disc space-y-1 pl-5 text-sm">{rules.map(rule => <li key={rule}>{rule}</li>)}</ul>
-    {scopes.length > 1 ? <label className="grid gap-1 text-sm font-medium">Applies to
-      <select className="min-h-11 rounded-md border bg-background px-2 text-sm font-normal" value={String(scope.id)} disabled={state !== "idle"}
-        onChange={event => setScopeId(event.target.value === "null" ? null : event.target.value)}>
-        {scopes.map(item => <option key={String(item.id)} value={String(item.id)}>{item.label}</option>)}
-      </select></label> : null}
-    <Button type="button" className="min-h-11" disabled={state !== "idle"} onClick={() => void save()}>
-      {state === "saved" ? "Saved. Edit it in Knowledge settings" : state === "saving" ? "Saving…" : "Save as review preference"}</Button>
-    {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-  </div>;
-}

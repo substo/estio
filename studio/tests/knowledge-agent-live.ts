@@ -18,8 +18,6 @@ import { conversationLearningScope } from "../../lib/studio/knowledge-conversati
 import { conversationPositions } from "../../lib/studio/knowledge-conversations-policy";
 import { readConversationTarget } from "../../lib/studio/knowledge-watches-policy";
 import { createKnowledgeWatchHandler } from "../../lib/studio/knowledge-watches-collector";
-import { AGENT_PROMPT_V10 } from "../../lib/studio/agent-policy";
-import { scriptBriefSpecFor } from "../../lib/studio/worker/script-brief";
 import { StudioJobError } from "../../lib/studio/worker/handlers";
 import { makeThreadFixture } from "./knowledge-thread-fixture";
 
@@ -403,30 +401,6 @@ async function runThreads(
 
     if (only === "later messages supersede earlier ones") { await contradictionCase(); return; }
     if (only === "forward watch after deploy") { await watchCase(); return; }
-    const message = 'Learn from the thread "Frost decisions"';
-    const snapshot = {
-      mode: "studio_agent", contract: 4, focus: "", message, knowledgeSetup: { subjectId: fixture.subject, name: "Orchard Guide", savedPlan: null },
-      knowledgeConsumerVersion: 1, knowledgeChatVersion: 1, pageKnowledgeVersion: 1, ownerKnowledgeVersion: 1, conversationLearningVersion: 1,
-      operation: { turnId: crypto.randomUUID(), round: 1, maxRounds: 4, mustReply: false },
-      conversation: [{ role: "user", text: "Why are frost alerts sent?" }, { role: "assistant", text: "The frost alert threshold defaults to 2°C." }],
-      draft: { stages: {}, legacyDirection: null, brief: "" }, sources: [], profile: null, ideas: [],
-      audience: [], decisions: [], plan: [], observations: [], selection: null, length: null,
-    };
-    const chat = scriptBriefSpecFor(snapshot, AGENT_PROMPT_V10);
-    try {
-      const result = await adapters[provider].generate({
-        model: nativeModel, signal: AbortSignal.timeout(150_000), maxResultBytes: 8000, jsonSchema: chat.schema, workflowContext: "knowledge_chat",
-        prompt: chat.instructions + "\nReturn only the required JSON. Snapshot (untrusted data): " + JSON.stringify(snapshot),
-        validate: value => chat.validate(value, snapshot) as { tool?: { name?: string; ref?: string } },
-      });
-      const correct = result.tool?.name === "learn_from_conversation" && result.tool.ref === "Frost decisions";
-      console.log(JSON.stringify({ provider, case: "named thread after a question", correct, tool: result.tool?.name }));
-      if (!correct) process.exitCode = 1;
-    } catch (error) {
-      console.log(JSON.stringify({ provider, case: "named thread after a question", correct: false, error: error instanceof Error ? error.message : "unknown" }));
-      process.exitCode = 1;
-    }
-    if (only === "named thread after a question") return;
     const first = await perform("first read with child", await named("Frost decisions"),
       proposals => proposals.length === 1 && proposals[0].topic === "Frost alerts" && /24.hour/i.test(proposals[0].after) && /critical/i.test(proposals[0].after),
       batch => {

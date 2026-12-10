@@ -8,23 +8,32 @@ begin
  return d;
 end $$;
 
+-- A pasted passage enters the agent the way the Knowledge chat sends it: one Ask AI message. The same request id replays the same job.
 CREATE FUNCTION public.test_knowledge_agent_paste(loc text, actor text, subject uuid, focus uuid, passage text)
 RETURNS jsonb LANGUAGE plpgsql AS $$
-DECLARE turn_id uuid:=gen_random_uuid(); ver bigint; cmd jsonb;
+DECLARE r jsonb;
 BEGIN
- PERFORM studio.studio_prepare_knowledge_setup(loc,'substo',actor,subject);
- SELECT version INTO ver FROM studio.studio_records WHERE location_id=loc AND id=subject;
- PERFORM studio.studio_agent_begin_scoped_turn(loc,'substo',actor,subject,turn_id,
-   'Record this evidence in Knowledge.'||E'\n\n'||passage,'subscription',0,NULL,NULL,'internal');
- cmd:=jsonb_build_object('requestId',gen_random_uuid(),'provider','subscription','confirmSubscription',true,'focus','',
-   'ideas',jsonb_build_array(jsonb_build_object('id',subject,'version',ver,'agent',jsonb_build_object('turnId',turn_id,'round',1))));
- PERFORM studio.studio_enqueue_routed_text_run(loc,'substo',actor,'script_brief',cmd);
- UPDATE studio.studio_idea_reviews SET prompt_version='studio.agent.v10' WHERE snapshot#>>'{operation,turnId}'=turn_id::text;
- cmd:=studio.studio_record_owner_statement(loc,'substo',actor,turn_id,subject,focus,passage);
- UPDATE studio.studio_agent_turns SET status='failed',error='Fixture only' WHERE id=turn_id;
- UPDATE studio.studio_jobs SET status='cancelled',finished_at=clock_timestamp()
- WHERE id IN (SELECT job_id FROM studio.studio_idea_reviews WHERE snapshot#>>'{operation,turnId}'=turn_id::text);
- RETURN cmd;
+ r:=studio.studio_ask_knowledge(loc,'substo',actor,md5('fixture-paste:'||loc||':'||passage)::uuid,subject,focus,passage);
+ RETURN r||jsonb_build_object('pilot',r->>'outcome'='queued');
+END $$;
+
+-- A chat message becomes several source parts (the message, the focus line and the instructions). The agent must read them all.
+CREATE FUNCTION public.test_knowledge_agent_read_rest(token text, body jsonb, revision uuid, first_part uuid)
+RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE loc text; src uuid; text_body text; pid uuid; ids jsonb:='[]';
+BEGIN
+ SELECT location_id,source_id INTO loc,src FROM studio.studio_knowledge_agent_intakes WHERE id=revision;
+ IF to_regproc('studio.studio_knowledge_source_record') IS NOT NULL THEN
+   EXECUTE 'SELECT payload->>''description'' FROM studio.studio_knowledge_source_record($1,$2)' INTO text_body USING loc,src;
+ ELSE SELECT payload->>'description' INTO text_body FROM studio.studio_records WHERE location_id=loc AND id=src; END IF;
+ FOR pid IN SELECT part_id FROM studio.studio_knowledge_agent_parts(revision,text_body) ORDER BY ordinal LOOP
+   IF pid<>first_part THEN
+     PERFORM studio.studio_knowledge_agent_device_command(token,'substo','knowledge_agent_tool',
+       body||jsonb_build_object('tool','read_source_chunk','input',jsonb_build_object('sourceRevisionId',revision,'chunkId',pid)));
+   END IF;
+   ids:=ids||to_jsonb(pid);
+ END LOOP;
+ RETURN ids;
 END $$;
 
 CREATE FUNCTION public.test_knowledge_agent_fixture(loc text, actor text, provider text, token text, code text)
@@ -79,7 +88,7 @@ BEGIN
  saved:=public.test_knowledge_agent_paste(loc,actor,subject,alerts,paste);
  ASSERT saved->>'pilot'='true', saved::text;
  ASSERT public.test_knowledge_agent_paste(loc,actor,subject,alerts,paste)->>'jobId'=saved->>'jobId';
- ASSERT (SELECT count(*)=1 FROM studio.studio_records WHERE location_id=loc AND payload->>'description'=paste);
+ ASSERT (SELECT count(*)=1 FROM studio.studio_records WHERE location_id=loc AND position(paste in payload->>'description')>0);
  claim:=studio.studio_knowledge_agent_device_command(token,'substo','claim',
    '{"workerId":"kb-fixture","limit":1,"leaseSeconds":90,"knowledgeAgentReady":true}')->0;
  ASSERT claim->>'id'=saved->>'jobId',claim::text;
@@ -98,7 +107,7 @@ BEGIN
  EXCEPTION WHEN SQLSTATE 'KA001' THEN NULL; END;
  response:=studio.studio_knowledge_agent_device_command(token,'substo','knowledge_agent_tool',
    body||jsonb_build_object('tool','read_source_chunk','input',jsonb_build_object('sourceRevisionId',claim#>'{payload,sourceRevisionId}')));
- ASSERT response->>'text'=paste,response::text;
+ ASSERT position(paste in response->>'text')>0,response::text;
  part_id:=(response->>'partId')::uuid;
  args:=jsonb_build_object('requestKey','frost-threshold','operation','revise','targetTopicId',alerts,'targetIds',jsonb_build_array(target),
    'baseVersions',jsonb_build_object(target,9999),'text','Orchard Guide sends frost alerts at 3°C by default. Growers can change the threshold in Alerts settings.',
@@ -114,7 +123,7 @@ BEGIN
  ASSERT NOT EXISTS (SELECT 1 FROM studio.studio_knowledge_updates WHERE location_id=loc AND id=proposal_id);
  ASSERT studio.studio_knowledge_agent_device_command(token,'substo','knowledge_agent_tool',body||jsonb_build_object('tool','propose_change','input',args))=response;
  response:=studio.studio_knowledge_agent_device_command(token,'substo','knowledge_agent_tool',
-   body||jsonb_build_object('tool','complete_intake','input',jsonb_build_object('processedPartIds',jsonb_build_array(part_id),'proposalIds',jsonb_build_array(proposal_id))));
+   body||jsonb_build_object('tool','complete_intake','input',jsonb_build_object('processedPartIds',public.test_knowledge_agent_read_rest(token,body,(claim#>>'{payload,sourceRevisionId}')::uuid,part_id),'skipReason','Context lines of the chat message','proposalIds',jsonb_build_array(proposal_id))));
  ASSERT response->>'proposalCount'='1';
  ASSERT NOT EXISTS (SELECT 1 FROM studio.studio_knowledge_updates WHERE location_id=loc AND id=proposal_id);
  body:=body||jsonb_build_object('result',jsonb_build_object('capability',body->'capability','provider','codex','model','native-default',

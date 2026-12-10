@@ -10,9 +10,9 @@ import type { SourceSuggestion } from "@/lib/studio/knowledge-discovery-policy";
 import { useKnowledgeRequestIds } from "../../../use-knowledge-request";
 import { submitDiscoveryCommand } from "../../discovery-actions";
 
-export function SuggestedSources({ locationId, subjectId, suggestions, job, canEdit, setup = false }: {
+export function SuggestedSources({ locationId, subjectId, suggestions, job, canEdit }: {
   locationId: string; subjectId: string; suggestions: SourceSuggestion[];
-  job?: { id: string; status: string } | null; canEdit: boolean; setup?: boolean;
+  job?: { id: string; status: string } | null; canEdit: boolean;
 }) {
   const router = useRouter();
   const ids = useKnowledgeRequestIds();
@@ -22,8 +22,8 @@ export function SuggestedSources({ locationId, subjectId, suggestions, job, canE
   const [requested, setRequested] = useState(false);
   const [autoApply, setAutoApply] = useState<Record<string, boolean>>({});
   const running = job?.status === "queued" || job?.status === "running";
-  const visible = setup ? suggestions.slice(0, 1) : suggestions;
-  const failed = (requested || setup) && ["failed", "cancelled", "dead"].includes(job?.status ?? "");
+  const visible = suggestions;
+  const failed = requested && ["failed", "cancelled", "dead"].includes(job?.status ?? "");
 
   useEffect(() => {
     if (!running) return;
@@ -62,7 +62,6 @@ export function SuggestedSources({ locationId, subjectId, suggestions, job, canE
     {error || failed ? <p role="alert" className="text-sm text-destructive">{error || "Discovery ended before saving results. Try Find more sources again."}</p> : null}
     {message && <p role="status" className="text-sm text-muted-foreground">{message}</p>}
     {!suggestions.length && !running && <p className="text-sm text-muted-foreground">No new suggestions.</p>}
-    {setup && suggestions.length > 0 && <p className="text-sm text-muted-foreground">How should Studio handle this source? {suggestions.length > 1 ? `${suggestions.length} suggestions to review.` : ""}</p>}
     {Object.entries(discoveryPlatforms).map(([platform, { group: label }]) => {
       const group = visible.filter(source => source.platform === platform);
       if (!group.length) return null;
@@ -91,7 +90,7 @@ export function SuggestedSources({ locationId, subjectId, suggestions, job, canE
               ? <Button variant="outline" className="min-h-11" disabled={pending}
                 onClick={() => void submit(autoApply[source.id] ? "auto" : "ask", source.id)}>Add source</Button>
               : <Button variant="outline" className="min-h-11" disabled={pending} onClick={() => void submit("reference", source.id)}>Save as reference</Button>}
-            <Button variant="ghost" className="min-h-11" disabled={pending} onClick={() => void submit("dismiss", source.id)}>{setup ? "Skip" : "Dismiss"}</Button>
+            <Button variant="ghost" className="min-h-11" disabled={pending} onClick={() => void submit("dismiss", source.id)}>Dismiss</Button>
           </div>}
         </li>)}</ul>
       </section>;
