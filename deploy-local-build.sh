@@ -451,6 +451,20 @@ rsync -avz --progress -e "python3 scripts/deploy-ssh.py $SSH_OPTS" \
 echo "🔧 Setting up environment variables..."
 # Upload the env file directly via SSH pipe (more robust with multiplexing)
 ssh $SSH_OPTS $SERVER "cat > $TARGET_DIR/.env" < .env.prod
+# Optional: install the KMS service-account credential at the server path .env.prod names
+# (GOOGLE_APPLICATION_CREDENTIALS), from a local file kept outside every repository.
+# Used when the settings KMS key moves; the file never enters rsync, logs or git.
+if [ -n "${ESTIO_KMS_CREDENTIALS_SOURCE:-}" ]; then
+    KMS_CREDENTIALS_TARGET=$(node -e 'const v=require("node:fs").readFileSync(".env.prod","utf8").split(/\r?\n/).map(l=>l.match(/^\s*(?:export\s+)?GOOGLE_APPLICATION_CREDENTIALS=(.*)$/)).filter(Boolean).pop()?.[1]?.trim().replace(/^[\x27"]|[\x27"]$/g,"");process.stdout.write(v||"")')
+    case "$KMS_CREDENTIALS_TARGET" in
+        /root/*.json) ;;
+        *) echo "❌ GOOGLE_APPLICATION_CREDENTIALS in .env.prod must be a /root/*.json path to install a KMS credential."; exit 1 ;;
+    esac
+    node -e 'const c=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8"));if(c.type!=="service_account"||!c.client_email)process.exit(1)' "$ESTIO_KMS_CREDENTIALS_SOURCE" \
+        || { echo "❌ ESTIO_KMS_CREDENTIALS_SOURCE is not a service-account credential file."; exit 1; }
+    echo "🔑 Installing the KMS service-account credential at $KMS_CREDENTIALS_TARGET..."
+    ssh $SSH_OPTS $SERVER "umask 077 && cat > '$KMS_CREDENTIALS_TARGET.tmp' && chown root:root '$KMS_CREDENTIALS_TARGET.tmp' && chmod 600 '$KMS_CREDENTIALS_TARGET.tmp' && mv '$KMS_CREDENTIALS_TARGET.tmp' '$KMS_CREDENTIALS_TARGET'" < "$ESTIO_KMS_CREDENTIALS_SOURCE"
+fi
 # One atomic merge; a key present in both overlays is rejected rather than overridden.
 ssh $SSH_OPTS $SERVER /bin/bash -s -- "$TARGET_DIR" "$SERVER_SECRET_ENV_FILE" "$STUDIO_SECRET_ENV_FILE" "$STUDIO_ACTIVATION" <<'MERGE_SECRET_ENV'
     set -euo pipefail
@@ -468,6 +482,14 @@ ssh $SSH_OPTS $SERVER /bin/bash -s -- "$TARGET_DIR" "$SERVER_SECRET_ENV_FILE" "$
         node "$target_dir/scripts/ops/merge-secret-env.js" "$target_dir/.env" "${overlays[@]}" --runtime-owner
     fi
 MERGE_SECRET_ENV
+# The settings KMS location must survive the overlay merge exactly as .env.prod sets it.
+for KMS_KEY in GCP_KMS_KEY_PATH GOOGLE_APPLICATION_CREDENTIALS; do
+    KMS_EXPECTED=$(KMS_KEY="$KMS_KEY" node -e 'const k=process.env.KMS_KEY;const v=require("node:fs").readFileSync(".env.prod","utf8").split(/\r?\n/).map(l=>l.match(new RegExp("^\\s*(?:export\\s+)?"+k+"=(.*)$"))).filter(Boolean).pop()?.[1]?.trim().replace(/^[\x27"]|[\x27"]$/g,"");process.stdout.write(v||"")')
+    KMS_ACTUAL=$(ssh $SSH_OPTS $SERVER "grep -E '^(export )?$KMS_KEY=' $TARGET_DIR/.env | tail -n1" | node -e 'let s="";process.stdin.on("data",x=>s+=x).on("end",()=>process.stdout.write(s.trim().replace(/^(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*=/,"").trim().replace(/^[\x27"]|[\x27"]$/g,"")))')
+    if [ -n "$KMS_EXPECTED" ] && [ "$KMS_ACTUAL" != "$KMS_EXPECTED" ]; then
+        echo "❌ $KMS_KEY on the server differs from .env.prod after the secret overlay merge; a server overlay overrides it."; exit 1
+    fi
+done
 
 # Step 4.5: Ensure Log Rotation is Configured
 echo "🔄 Verifying Log Rotation Configuration..."
