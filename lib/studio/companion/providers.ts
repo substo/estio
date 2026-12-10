@@ -156,7 +156,7 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
         // Web search adds tool events to the stream, so research allows a larger (still bounded) output.
         const startedAt = performance.now();
         let firstOutputAt: number | undefined;
-        const { stdout } = await run({ command: provider, args, cwd, onStdout: request.onTiming ? () => { firstOutputAt ??= performance.now(); } : undefined, input: request.workflowContext ? withAiWorkflowInstructions(request.prompt, request.workflowContext) : request.prompt, signal: request.signal, timeoutMs, maxOutputBytes: pilot || webSearch || request.workflowContext === "knowledge_local_project" ? 4 * 1024 * 1024 : 256 * 1024, subscriptionGeneration: provider }).catch(error => {
+        const { stdout } = await run({ command: provider, args, cwd, onStdout: request.onTiming ? () => { firstOutputAt ??= performance.now(); } : undefined, input: request.workflowContext ? withAiWorkflowInstructions(request.prompt, request.workflowContext) : request.prompt, signal: request.signal, timeoutMs, maxOutputBytes: pilot || webSearch ? 4 * 1024 * 1024 : 256 * 1024, subscriptionGeneration: provider }).catch(error => {
           if (error instanceof StudioProviderRejectedError && error.code === "rate_limited" && error.stage === "before_generation")
             quotaRetryAt = Date.now() + NATIVE_REJECTION_BACKOFF_MS;
           throw error;
