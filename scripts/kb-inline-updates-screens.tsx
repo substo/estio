@@ -55,7 +55,7 @@ async function main() {
   const topicOutline = (sections: unknown[]) => ({ id: topic, name: "Irrigation", kind: "page" as const, route: null, href: `/studio/knowledge/subjects/${subject}?topic=${topic}`,
     headline: "How to water an orchard", bullets: [], sections } as never);
   const view = (sections: unknown[], props: Record<string, unknown>) => markup(<SubjectOutline locationId="loc" subjectId={subject} initialCascades={[done, running, review]} canDecide subjectName="Orchard" overviewBullets={[]} topics={[topicOutline(sections)]}
-    all={false} questionCount={0} {...props} />);
+    all={false} {...props} />);
   const base = [
     section(5, "Use drip irrigation at the roots. Water less after rain.", { updates: [revise], evidence: [] }),
     section(6, "Sprinkle the leaves every evening.", { updates: [retire] }),
