@@ -4,7 +4,7 @@
 export const AI_WORKFLOW_CONTRACT_VERSION = "ai-workflows.2026-12-04.v20";
 export const AI_WORKFLOW_CAPABILITIES = {
   studio_text: { operations: ["knowledge_extract", "idea_review", "script_brief", "video_template", "source_assist"], routes: ["account_paired_mac_codex_or_claude", "location_openai_api"], modalities: ["saved_text"], tools: false, approval: "human_review_before_apply" },
-  knowledge_agent: { routes: ["account_paired_mac_codex_or_claude"], modalities: ["pasted_text", "approved_subject"], tools: "run_scoped_knowledge_mcp", capability: "knowledgeAgentVersion:1", approval: "owner_review", paidApi: false },
+  knowledge_agent: { routes: ["account_paired_mac_codex_or_claude"], modalities: ["pasted_text", "approved_subject", "connector_items"], tools: "run_scoped_knowledge_mcp", capability: "knowledgeAgentVersion:1", approval: "owner_review", paidApi: false },
   knowledge_discovery: { routes: ["account_paired_mac_codex_or_claude"], tools: "web_search_and_fetch", consent: "subject_discovery_authorizer", capability: "knowledgeDiscoveryVersion:1", approval: "per_source_owner_decision", paidApi: false },
   knowledge_web_research: { routes: ["account_paired_mac_codex_or_claude"], tools: "web_search_and_fetch", consent: "per_job_internal_and_web", capability: "knowledgeWebResearchVersion:1", approval: "curator_proposals_only", paidApi: false },
   knowledge_synthesis: { routes: ["account_paired_mac_codex_or_claude", "location_hosted_chatgpt", "location_openai_api"], modalities: ["approved_takeaways", "child_topic_layers"], tools: false, approval: "version_fenced_brief_publication" },
