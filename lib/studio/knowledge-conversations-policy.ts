@@ -99,19 +99,3 @@ Do not describe what the app is or how it is built: its pages, routes, features 
 Capture what only a conversation holds: the owner's intent and exact wording, decisions, rejected options and why, constraints, open questions
 and what was finally verified or released. When a part says it continues an earlier part, treat it as the next stretch of the same conversation.
 `;
-
-const sourceProposal = z.object({
-  sourceType: z.literal("agent_conversations"),
-  repoPath: z.string().startsWith("/").max(1000).optional(),
-  agents: z.array(z.enum(CONVERSATION_AGENTS)).min(1).max(3).optional(),
-  backfillDays: z.union([z.literal("all"), z.literal(7), z.literal(30), z.literal(90)]).optional(),
-  cadenceHours: z.union([z.literal(6), z.literal(24), z.literal(168)]).optional(),
-}).strict();
-export type ConversationSourceProposal = z.infer<typeof sourceProposal>;
-
-export function readConversationSourceProposal(value: string): ConversationSourceProposal | null {
-  try {
-    const parsed = sourceProposal.safeParse(JSON.parse(value));
-    return parsed.success ? parsed.data : null;
-  } catch { return null; }
-}

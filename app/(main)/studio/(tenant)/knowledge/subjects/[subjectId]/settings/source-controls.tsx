@@ -14,7 +14,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { CONVERSATION_AGENTS, CONVERSATION_AGENT_LABELS, isLocalProjectType, LOCAL_PROJECT, LOCAL_PROJECT_DESCRIPTION, LOCAL_PROJECT_LABEL, localProjectName, DEFAULT_CONVERSATION_WINDOW, type ConversationSourceProposal } from "@/lib/studio/knowledge-conversations-policy";
+import { CONVERSATION_AGENTS, CONVERSATION_AGENT_LABELS, isLocalProjectType, LOCAL_PROJECT, LOCAL_PROJECT_DESCRIPTION, LOCAL_PROJECT_LABEL, localProjectName, DEFAULT_CONVERSATION_WINDOW } from "@/lib/studio/knowledge-conversations-policy";
 import type { KnowledgeCheckoutState } from "@/lib/studio/knowledge-watches";
 import type { AnalysisRouteSummary } from "@/lib/studio/knowledge-analysis-route-policy";
 import type { KnowledgeWatch, KnowledgeWatchSource } from "@/lib/studio/knowledge-base";
@@ -94,15 +94,15 @@ export function SourceTypeIcon({ type }: { type: KnowledgeWatchSource }) {
   return <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />;
 }
 
-export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: legacyCheckouts = [], checkoutState, route, suggestion, onSourceAdded }: Identity & {
-  labels: Labels; watch?: KnowledgeWatch; checkouts?: Checkout[]; suggestion?: ConversationSourceProposal;
+export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: legacyCheckouts = [], checkoutState, route, onSourceAdded }: Identity & {
+  labels: Labels; watch?: KnowledgeWatch; checkouts?: Checkout[];
   checkoutState?: KnowledgeCheckoutState; route?: AnalysisRouteSummary | null; onSourceAdded?: (id: string) => void;
 }) {
   const router = useRouter();
   const checkouts: Checkout[] = checkoutState?.checkouts ?? legacyCheckouts;
   const [open, setOpen] = useState(false);
   const [requestId, setRequestId] = useState("");
-  const initialType: SourceChoice = watch?.source_type === "agent_conversations" || suggestion ? LOCAL_PROJECT : watch?.source_type ?? "web_page";
+  const initialType: SourceChoice = watch?.source_type === "agent_conversations" ? LOCAL_PROJECT : watch?.source_type ?? "web_page";
   const [type, setType] = useState<SourceChoice>(initialType);
   const [checkout, setCheckout] = useState("");
   const [targetValue, setTargetValue] = useState("");
@@ -135,15 +135,14 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
     if (next) {
       setRequestId(crypto.randomUUID());
       selectType(initialType);
-      setCheckout(watch?.target.repoPath ?? (checkouts.some(item => item.path === suggestion?.repoPath)
-        ? suggestion?.repoPath ?? "" : checkouts.length === 1 ? checkouts[0].path : ""));
+      setCheckout(watch?.target.repoPath ?? (checkouts.length === 1 ? checkouts[0].path : ""));
     }
     setOpen(next);
   }}>
     <DialogTrigger asChild>
       {watch
         ? <Button type="button" size="sm" variant="ghost" aria-label={`Edit ${watch.target.url ?? watch.target.repoPath}`}>Edit</Button>
-        : <Button type="button" size="sm"><Plus aria-hidden className="size-4" /> {suggestion ? "Set up local project" : "Add source"}</Button>}
+        : <Button type="button" size="sm"><Plus aria-hidden className="size-4" /> Add source</Button>}
     </DialogTrigger>
     <DialogContent
       className="flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] min-w-0 flex-col gap-0 overflow-hidden rounded-lg p-0 motion-reduce:animate-none"
@@ -173,7 +172,7 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
                 <select id={`${id}-type`} name="sourceType" className={fieldClass} value={type} aria-describedby={localProject ? `${id}-type-help` : undefined}
                   onChange={event => selectType(event.target.value as SourceChoice)}>
                   {Object.entries(labels).filter(([value]) => !isLocalProjectType(value)).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
-                  {(watch || suggestion) && <option value={LOCAL_PROJECT}>{LOCAL_PROJECT_LABEL}</option>}
+                  {watch && <option value={LOCAL_PROJECT}>{LOCAL_PROJECT_LABEL}</option>}
                 </select>
                 {localProject && <p id={`${id}-type-help`} className="text-xs text-muted-foreground">{LOCAL_PROJECT_DESCRIPTION}</p>}
               </>}
@@ -220,7 +219,7 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
                 {CONVERSATION_AGENTS.map(agent => <label key={agent} className="flex min-h-11 items-center gap-2 text-sm">
                   <input type="checkbox" className="size-4 shrink-0 accent-primary" name="agents" value={agent}
                     defaultChecked={Array.isArray(watch?.target.agents) ? watch.target.agents.includes(agent)
-                      : suggestion?.agents?.includes(agent) ?? true} />
+                      : true} />
                   {CONVERSATION_AGENT_LABELS[agent]}
                 </label>)}
               </div>
@@ -228,7 +227,7 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
               <p className="text-xs text-muted-foreground">Your Mac redacts excerpts before sending them to Studio.</p>
             </fieldset>
             <input type="hidden" name="backfillDays"
-              value={String(watch?.target.backfillDays ?? suggestion?.backfillDays ?? DEFAULT_CONVERSATION_WINDOW)} />
+              value={String(watch?.target.backfillDays ?? DEFAULT_CONVERSATION_WINDOW)} />
           </>}
           {type === "web_section" && <div className="grid min-w-0 grid-cols-1 gap-1.5">
             <Label htmlFor={`${id}-prefix`}>Include path prefix (optional)</Label>
@@ -244,7 +243,7 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
           <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="grid min-w-0 grid-cols-1 gap-1.5">
               <Label htmlFor={`${id}-cadence`}>Check every</Label>
-              <select id={`${id}-cadence`} name="cadence" className={fieldClass} defaultValue={watch?.cadence_hours ?? suggestion?.cadenceHours ?? 24}>
+              <select id={`${id}-cadence`} name="cadence" className={fieldClass} defaultValue={watch?.cadence_hours ?? 24}>
                 <option value="6">6 hours</option><option value="24">24 hours</option><option value="168">7 days</option>
               </select>
             </div>

@@ -110,25 +110,6 @@ function socialPlatform(url: string) {
     socialHosts[platform].some(domain => host === domain || host.endsWith("." + domain)));
 }
 
-export function pastedDiscoverySources(message: string) {
-  const urls = [...message.matchAll(/https?:\/\/[^\s<>"`]+/gi)].slice(0, MAX_PER_PLATFORM);
-  return urls.flatMap(([value]) => {
-    const parsed = publicUrl.safeParse(value.replace(/[),.\]]+$/, ""));
-    if (!parsed.success) return [];
-    const url = new URL(parsed.data);
-    const platform = socialPlatform(url.href) ?? "website";
-    const canonicalChannel = platform === "youtube" && /^\/channel\/UC[\w-]{22}\/?$/.test(url.pathname);
-    const sourceType = canonicalChannel ? "youtube_channel" : platform === "website" ? "web_page" : null;
-    const handle = platform === "youtube" ? url.pathname.match(/^\/(@[^/]+)\/?$/)?.[1]?.slice(0, 120) ?? null : null;
-    return [{
-      platform, url: canonicalChannel ? "https://www.youtube.com" + url.pathname.replace(/\/$/, "") : url.href,
-      handle, title: (url.hostname + (url.pathname === "/" ? "" : url.pathname)).slice(0, 180),
-      whyRelevant: "You supplied this source during subject setup.", sampleEvidence: { url: url.href, quote: null },
-      activityHint: null, authority: "community", sourceType,
-    }];
-  });
-}
-
 export const discoverySnapshot = z.object({
   name: z.string().trim().min(1).max(120), goal: z.string().max(800).nullable(),
   lenses: z.array(z.string().max(50)).max(20),

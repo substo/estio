@@ -58,7 +58,6 @@ export interface KnowledgeBrief {
 
 export interface KnowledgeSubjectDetail extends KnowledgeSubject {
   discoveryEnabled: boolean;
-  setupTurnId: string | null;
   pendingUpdates: number;
   tree: KnowledgeTopicNode;
   lensCounts: Partial<Record<KnowledgeLens, number>>;
@@ -191,12 +190,12 @@ export async function listSubjects(locationId: string): Promise<KnowledgeSubject
 export async function getSubject(locationId: string, subjectId: string): Promise<KnowledgeSubjectDetail | null> {
   const access = await getStudioAccess(locationId);
   if (!access || !isKnowledgeId(subjectId)) return null;
-  const detail = await studioDb.one<KnowledgeSubject & Pick<KnowledgeSubjectDetail, "discoveryEnabled" | "setupTurnId" | "pendingUpdates"> & {
+  const detail = await studioDb.one<KnowledgeSubject & Pick<KnowledgeSubjectDetail, "discoveryEnabled" | "pendingUpdates"> & {
     topics: Array<Omit<KnowledgeTopicNode, "children">>;
     lensCounts: KnowledgeSubjectDetail["lensCounts"];
     briefs: KnowledgeBrief[];
   }>(Prisma.sql`
-    SELECT root.id,root.payload->>'name' AS name,root.payload->'subject' AS subject,root.discovery_enabled AS "discoveryEnabled",root.setup_application->>'turnId' AS "setupTurnId",
+    SELECT root.id,root.payload->>'name' AS name,root.payload->'subject' AS subject,root.discovery_enabled AS "discoveryEnabled",
       (SELECT count(*)::integer FROM studio.studio_knowledge_updates u WHERE u.location_id=root.location_id AND u.subject_id=root.id AND u.status='proposed') AS "pendingUpdates",
       detail.topics,detail."lensCounts",detail.briefs
     FROM studio.studio_knowledge_topics root

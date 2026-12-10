@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AI_WORKFLOW_CONTRACT_VERSION, AI_ROUTED_OPERATIONS } from "../../ai/workflow-capabilities";
-import { KNOWLEDGE_TRIAGE_PROMPT, readReviewPreferenceProposal } from "../knowledge-triage-policy";
+import { KNOWLEDGE_TRIAGE_PROMPT } from "../knowledge-triage-policy";
 import { createKnowledgeTriageHandler } from "./knowledge-triage";
 import { createLocalTextAdapter } from "./providers";
 
@@ -46,9 +46,3 @@ test("triage is a Research-family routed operation that includes the paired Mac"
   assert.ok((AI_ROUTED_OPERATIONS.knowledge_triage.kinds as readonly string[]).includes("device_codex"));
 });
 
-test("a chat review-preference proposal is bounded JSON only", () => {
-  assert.deepEqual(readReviewPreferenceProposal('{"reviewPreferences":["Keep pricing tactics","Skip backstory","Keep pricing tactics"]}'), ["Keep pricing tactics", "Skip backstory"]);
-  assert.equal(readReviewPreferenceProposal('{"reviewPreferences":[]}'), null);
-  assert.equal(readReviewPreferenceProposal('{"reviewPreferences":["ok rule"],"extra":1}'), null);
-  assert.equal(readReviewPreferenceProposal("not json"), null);
-});

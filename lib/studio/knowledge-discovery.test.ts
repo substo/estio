@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { AI_WORKFLOW_CONTRACT_VERSION } from "../ai/workflow-capabilities";
 import { createLocalTextAdapter } from "./companion/providers";
 import {
-  discoverySourceKey, KNOWLEDGE_DISCOVERY_KIND, KNOWLEDGE_DISCOVERY_PROMPT, pastedDiscoverySources, readDiscoveryResult,
+  discoverySourceKey, KNOWLEDGE_DISCOVERY_KIND, KNOWLEDGE_DISCOVERY_PROMPT, readDiscoveryResult,
 } from "./knowledge-discovery-policy";
 
 const candidate = {
@@ -29,13 +29,6 @@ test("Discovery validates the complete result and normalizes and deduplicates pu
   assert.throws(() => readDiscoveryResult({ sources: [{ ...candidate, handle: "@publisher" }, { ...candidate, url: "https://example.com/blog", handle: "PUBLISHER" }] }), /duplicate/);
   assert.throws(() => readDiscoveryResult({ sources: Array.from({ length: 6 }, (_, index) => ({ ...candidate, url: candidate.url + index })) }), /too many/);
   assert.throws(() => readDiscoveryResult({ sources: Array.from({ length: 26 }, (_, index) => ({ ...candidate, url: candidate.url + index })) }));
-});
-
-test("Pasted sources enter review without invented evidence or automatic approval", () => {
-  const rows = pastedDiscoverySources("Try (https://example.com/releases), https://x.com/publisher or http://localhost/private.");
-  assert.deepEqual(rows.map(row => [row.platform, row.sourceType, row.sampleEvidence.quote]), [
-    ["website", "web_page", null], ["x", null, null],
-  ]);
 });
 
 test("Discovery sends bounded subject context through the Mac web-search adapter", async () => {
