@@ -6,6 +6,7 @@ import { Check, Circle, Loader2, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { VideoStatus } from "@/lib/studio/video-transcription";
 import { VideoSlideTimeline } from "./video-slide-timeline";
+import { useBackoffRefresh } from "./auto-refresh";
 import { jumpTo, Section } from "./source-sections";
 import { slideTerms } from "@/lib/studio/video-slide-terms";
 import { formatSeconds, importHeadline, type ImportStep } from "@/lib/studio/import-steps";
@@ -47,13 +48,7 @@ export function VideoTranscriptionPanel({ locationId, recordId, status, hasTrans
     if (awaitingRun && !waitingForNewRun) setAwaitingRun(null);
   }, [awaitingRun, waitingForNewRun]);
 
-  useEffect(() => {
-    if (!working && !waitingForNewRun) return;
-    const refresh = () => { if (document.visibilityState === "visible") router.refresh(); };
-    const timer = setInterval(refresh, 3000);
-    document.addEventListener("visibilitychange", refresh);
-    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
-  }, [working, waitingForNewRun, router]);
+  useBackoffRefresh(working || waitingForNewRun);
   useEffect(() => {
     if (!waitingForNewRun) return;
     const timer = setTimeout(() => {

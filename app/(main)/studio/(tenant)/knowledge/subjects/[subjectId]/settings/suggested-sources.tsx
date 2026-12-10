@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,7 @@ import { discoveryPlatforms } from "@/lib/studio/knowledge-discovery-platforms";
 import type { SourceSuggestion } from "@/lib/studio/knowledge-discovery-policy";
 import { useKnowledgeRequestIds } from "../../../use-knowledge-request";
 import { submitDiscoveryCommand } from "../../discovery-actions";
+import { useBackoffRefresh } from "@/app/(main)/studio/_components/auto-refresh";
 
 export function SuggestedSources({ locationId, subjectId, suggestions, job, canEdit }: {
   locationId: string; subjectId: string; suggestions: SourceSuggestion[];
@@ -25,11 +26,7 @@ export function SuggestedSources({ locationId, subjectId, suggestions, job, canE
   const visible = suggestions;
   const failed = requested && ["failed", "cancelled", "dead"].includes(job?.status ?? "");
 
-  useEffect(() => {
-    if (!running) return;
-    const poll = setInterval(() => router.refresh(), 3500);
-    return () => clearInterval(poll);
-  }, [running, router]);
+  useBackoffRefresh(running, 3500);
 
   async function submit(decision?: DiscoveryAction, suggestionId?: string) {
     if (pending) return;

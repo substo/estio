@@ -9,6 +9,7 @@ import { studioTextConsent } from "@/lib/studio/text-provider";
 import type { ExtractionInputs } from "@/lib/studio/knowledge-extraction";
 import { OPEN_TAB_EVENT } from "./source-tabs";
 import { useStudioCommand } from "./use-studio-command";
+import { useBackoffRefresh } from "./auto-refresh";
 
 export function SourceKnowledgeActions({ evidence, auto, outlinePending, allowExtract, setupFailed, rerun = false, openKnowledge = false }: {
   evidence: ExtractionInputs | null; auto: { status: string; error: string | null } | null;
@@ -29,13 +30,7 @@ export function SourceKnowledgeActions({ evidence, auto, outlinePending, allowEx
   useEffect(() => {
     if (outlinePending) setWaitingForOutline(false);
   }, [outlinePending]);
-  useEffect(() => {
-    if (!waiting) return;
-    const refresh = () => { if (document.visibilityState === "visible") router.refresh(); };
-    const timer = setInterval(refresh, 4000);
-    document.addEventListener("visibilitychange", refresh);
-    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
-  }, [waiting, router]);
+  useBackoffRefresh(waiting, 4000);
   useEffect(() => {
     if (!waitingForOutline) return;
     const timer = setTimeout(() => setWaitingForOutline(false), 15_000);
