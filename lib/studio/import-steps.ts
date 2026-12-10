@@ -134,6 +134,7 @@ export function buildImportSteps(input: ImportStepsInput): ImportStep[] {
     const tool = "Your subscription model, as ordered in AI settings";
     if (k.status === "succeeded") steps.push({ key: "knowledge", label, tool, state: "done", seconds: secondsBetween(k.started_at ?? k.created_at, k.finished_at ?? now) });
     else if (k.status === "failed" || k.status === "cancelled") steps.push({ key: "knowledge", label, tool, state: "failed", seconds: null, detail: issue?.text ?? k.error_message ?? "Extraction did not finish.", ...(issue?.fix ? { fix: issue.fix } : {}) });
+    else if (k.status === "running" && !finished) steps.push({ key: "knowledge", label, tool, state: "waiting", seconds: null, detail: "Waits for the transcript." });
     else if (k.status === "running") steps.push({ key: "knowledge", label, tool, state: "running", seconds: secondsBetween(k.started_at ?? k.created_at, now), detail: "Starting extraction batches" });
     else if (waitingTranscript || (!k.error_code && !finished)) steps.push({ key: "knowledge", label, tool, state: "waiting", seconds: null, detail: finished ? "Starting right after the transcript was saved." : "Waits for the transcript." });
     else steps.push({ key: "knowledge", label, tool, state: "waiting", seconds: secondsBetween(k.created_at, now), detail: issue?.text ?? k.error_message ?? "Waiting to start.", ...(issue?.fix ? { fix: issue.fix } : {}) });

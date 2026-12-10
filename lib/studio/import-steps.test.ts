@@ -55,6 +55,7 @@ test("Knowledge extraction follows the transcript and explains a missing AI conn
   const blocked = byKey(buildImportSteps(input({ ...base, knowledge: job({ error_code: "knowledge_route_wait", error_message: "Waiting for an extraction connection in the Location order." }) }))).knowledge;
   assert.equal(blocked.state, "waiting"); assert.match(blocked.detail!, /Re-enter or connect one in Settings › AI/); assert.equal(blocked.fix?.href, "/settings/ai");
   assert.equal(byKey(buildImportSteps(input({ ...base, knowledge: job({ status: "running", started_at: at(30) }) }))).knowledge.state, "running");
+  assert.equal(byKey(buildImportSteps(input({ claimedAt: at(1), run: run({ status: "running" }), knowledge: job({ status: "running", started_at: at(30) }) }))).knowledge.state, "waiting", "the wait for the transcript is not extraction");
   assert.equal(byKey(buildImportSteps(input({ ...base, knowledge: job({ status: "succeeded", started_at: at(30), finished_at: at(95) }) }))).knowledge.seconds, 65);
   assert.equal(byKey(buildImportSteps(input({ ...base, knowledge: job({ status: "failed", error_code: "knowledge_no_evidence" }) }))).knowledge.state, "failed");
 });

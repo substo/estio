@@ -104,7 +104,7 @@ export interface VideoStatus {
   /** The exact steps of this import with state, time and tool; `stepsAt` is when they were read, so the page can keep the running clock moving between refreshes. */
   steps: ImportStep[]; stepsAt: number;
 }
-const busyLabel: Record<string, string> = { "studio.character_sheet": "drawing a character sheet", "studio.video_assemble": "building a video", "studio.video_edit": "editing a video", "studio.video_transcribe": "another transcription", "studio.library_summary": "summarising a source" };
+const busyLabel: Record<string, string> = { "studio.character_sheet": "drawing a character sheet", "studio.video_assemble": "building a video", "studio.video_edit": "editing a video", "studio.video_transcribe": "another transcription", "studio.library_summary": "summarising a source", "studio.text_run": "running a text task (summary or knowledge extraction)", "studio.source_details": "reading a source's details", "studio.knowledge_agent": "running the Knowledge agent", "studio.knowledge_repository": "reading a code repository", "studio.knowledge_discover": "finding Knowledge sources" };
 /** Read model for the Library source page. Scoped by the caller's active Location. */
 export async function getVideoStatus(locationId: string, recordId: string): Promise<VideoStatus | null> {
   const access = await getStudioAccess(locationId);
