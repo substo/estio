@@ -29,7 +29,10 @@ class KmsClient {
 
     private getClient(): KeyManagementServiceClient {
         if (!this.client) {
-            this.client = new KeyManagementServiceClient();
+            // Settings encryption may use its own service account, independent of the
+            // process-wide GOOGLE_APPLICATION_CREDENTIALS that other integrations set.
+            const keyFilename = process.env.GCP_KMS_CREDENTIALS_FILE?.trim();
+            this.client = keyFilename ? new KeyManagementServiceClient({ keyFilename }) : new KeyManagementServiceClient();
         }
         return this.client;
     }
