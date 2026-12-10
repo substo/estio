@@ -1,3 +1,4 @@
+import type { SlideOccurrence } from "../video-transcription-policy";
 import { z } from "zod";
 import { deviceCall, type DeviceCallOptions } from "./http-queue";
 import type { DeviceCredentials } from "./config";
@@ -6,7 +7,7 @@ import type { SourceMeta } from "../youtube-source-meta";
 
 export interface VideoLease { jobId: string; workerId: string; leaseToken: string }
 export interface FrameDeclaration {
-  index: number; timeSeconds: number; sceneStart: number; sceneEnd: number; ocr: string; audioContext: string; selection: string; sha256: string; byteSize: number;
+  index: number; timeSeconds: number; sceneStart: number; sceneEnd: number; occurrences?: SlideOccurrence[]; ocr: string; audioContext: string; selection: string; sha256: string; byteSize: number;
 }
 export interface ReservedFrame { index: number; status: "pending" | "verified"; uploadUrl?: string }
 /** The device endpoints that carry transcript chunks and private frame uploads. Every call is fenced by the job lease on the server. */

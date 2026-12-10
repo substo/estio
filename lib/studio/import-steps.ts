@@ -95,7 +95,7 @@ export function buildImportSteps(input: ImportStepsInput): ImportStep[] {
     { key: "download", label: "Download source media", tool: "yt-dlp" },
     { key: "transcribe", label: fallback ? "Use YouTube's captions" : "Transcribe the speech", tool: fallback ? "YouTube captions (the Mac transcript could not run)" : "Parakeet TDT v3 (4-bit), on this Mac" },
     { key: "save", label: "Save the transcript with timestamps", tool: "Studio" },
-    { key: "slides", label: "Find and read the slides", tool: ["ffmpeg and Tesseract, on this Mac", slideMedia].filter(Boolean).join(" · ") },
+    { key: "slides", label: "Find and read the slides", tool: ["Local frame extraction and text recognition", slideMedia].filter(Boolean).join(" · ") },
   ];
   for (const def of defs) {
     if (slidesOnly && def.key !== "slides") continue;

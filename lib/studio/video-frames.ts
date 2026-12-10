@@ -17,9 +17,13 @@ export async function runVideoFrameOperation(operation: "video_frames_reserve" |
   }
   const pending = await call() as Array<{ index: number; objectKey: string; sha256: string; byteSize: number }>;
   const observed: Array<{ index: number; sha256: string; byteSize: number }> = [];
-  for (const frame of pending) {
-    const digest = await store.readDigest(frame.objectKey, VIDEO_LIMITS.maxFrameBytes).catch(() => null);
-    if (digest && digest.sha256 === frame.sha256 && digest.byteSize === frame.byteSize) observed.push({ index: frame.index, sha256: digest.sha256, byteSize: digest.byteSize });
+  for (let offset = 0; offset < pending.length; offset += 4) {
+    const matches = await Promise.all(pending.slice(offset, offset + 4).map(async frame => {
+      const digest = await store.readDigest(frame.objectKey, VIDEO_LIMITS.maxFrameBytes).catch(() => null);
+      return digest && digest.sha256 === frame.sha256 && digest.byteSize === frame.byteSize
+        ? { index: frame.index, sha256: digest.sha256, byteSize: digest.byteSize } : null;
+    }));
+    for (const match of matches) if (match) observed.push(match);
   }
   const totalVerified = observed.length ? await call({ bucket: store.bucket, frames: observed }) : 0;
   return { requested: pending.length, verified: observed.length, totalVerified, missing: pending.length - observed.length };

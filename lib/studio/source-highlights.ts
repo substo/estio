@@ -26,6 +26,15 @@ export const stripHighlights = (message: string) => {
   return starts.length ? message.slice(0, Math.min(...starts)) : message;
 };
 
+const TRANSCRIPT_LINE = /^\[(\d\d):(\d\d):(\d\d)\]\s?(.*)$/;
+export function timedTranscriptLine(line: string) {
+  const match = TRANSCRIPT_LINE.exec(line);
+  if (!match) return null;
+  const [, hours, minutes, seconds, text] = match;
+  return { time: Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds),
+    label: Number(hours) ? `${hours}:${minutes}:${seconds}` : `${minutes}:${seconds}`, text };
+}
+
 export const splitSentences = (text: string) => (text.replace(/\s+/g, " ").trim().match(/[^.!?]+(?:[.!?]+["')\]]*|$)/g) ?? []).map(s => s.trim()).filter(Boolean);
 export const splitParagraphs = (text: string) => text.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
 /** A short stable key for free text (sentences, paragraphs): same text, same key. */

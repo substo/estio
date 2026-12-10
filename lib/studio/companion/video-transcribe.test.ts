@@ -82,7 +82,7 @@ function fixture(options: Options = {}) {
         const dir = args[3]; await mkdir(dir, { recursive: true });
         await writeFile(join(dir, "frame-00000.jpg"), jpeg); await writeFile(join(dir, "frame-00001.jpg"), jpeg);
         await writeFile(args[4], JSON.stringify({ duration: 120, frames: [
-          { time: 72, sceneStart: 70, sceneEnd: 100, ocr: "Pricing tiers: Free, Pro", file: "frame-00000.jpg", selection: "settled-visual-change" },
+          { time: 72, sceneStart: 70, sceneEnd: 100, occurrences: [{ start: 70, end: 100 }, { start: 103, end: 108 }], ocr: "Pricing tiers: Free, Pro", file: "frame-00000.jpg", selection: "settled-visual-change" },
           { time: 110, sceneStart: 101, sceneEnd: 120, ocr: "", file: "frame-00001.jpg", selection: "../../etc/passwd" },
           { time: 5, sceneStart: 0, sceneEnd: 6, ocr: "x", file: "../escape.jpg", selection: "first-stable-state" },
         ] })); return { stdout: "", stderr: "" };
@@ -266,6 +266,11 @@ test("device boundary: new operations keep lease fields, bound sizes and reject 
   assert.throws(() => readDeviceCommand("video_transcript_chunk", { workerId: "mac", chunkIndex: 0, segments: [{ start: 0, end: 1, text: "ok" }] }), "lease required");
   const frame = { index: 0, timeSeconds: 1, sceneStart: 0, sceneEnd: 2, ocr: "t", audioContext: "", selection: "settled-visual-change", sha256: "a".repeat(64), byteSize: 10 };
   assert.ok(readDeviceCommand("video_frames_reserve", { ...base, frames: [frame] }));
+  const repeated = { ...frame, occurrences: [{ start: 0, end: 2 }, { start: 3, end: 9 }] };
+  assert.deepEqual(readDeviceCommand("video_frames_reserve", { ...base, frames: [repeated] }).frames, [repeated]);
+  for (const occurrences of [[{ start: 2, end: 4 }], [{ start: 0, end: 3 }, { start: 2, end: 4 }], [{ start: 0, end: 2, text: "bad" }]]) {
+    assert.throws(() => readDeviceCommand("video_frames_reserve", { ...base, frames: [{ ...frame, occurrences }] }));
+  }
   for (const bad of [{ ...frame, sha256: "xyz" }, { ...frame, byteSize: 99_999_999 }, { ...frame, selection: "Bad Name" }, { ...frame, ocr: "o".repeat(1201) }, { ...frame, path: "/etc/passwd" }, { ...frame, index: 200 }])
     assert.throws(() => readDeviceCommand("video_frames_reserve", { ...base, frames: [bad] }));
   assert.throws(() => readDeviceCommand("video_frames_reserve", { ...base, frames: [frame, frame] }));
@@ -307,7 +312,7 @@ test("the Mac transcript is primary: Parakeet runs and YouTube captions are neve
   const video = f.runs.find(isSlideDownload)!;
   assert.ok(audio.args.includes("ba/b"));
   assert.ok(video.args.includes("bv*[filesize<=?500M][filesize_approx<=?500M]"));
-  assert.ok(video.args.includes("res:2160,hdr:sdr,fps:30,vcodec"));
+  assert.ok(video.args.includes("res:2160,hdr:sdr,+vcodec:avc,fps:30"));
   assert.ok(f.runs.find(r => r.args[1]?.endsWith("transcribe-local.py"))?.args[2].endsWith("/audio.m4a"));
   assert.ok(f.runs.find(r => r.args[1]?.endsWith("extract-frames.py"))?.args[2].endsWith("/video.mp4"));
   assert.ok(cookieFree(f.runs));

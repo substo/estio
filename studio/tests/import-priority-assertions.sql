@@ -68,9 +68,22 @@ begin
   duration_seconds=10,segment_count=1,transcript_chars=20,transcript_applied=true,frame_count=1 where id=parent;
  saved:='[{"start":0,"end":10,"text":"Previously saved text"}]';
  insert into studio.studio_video_transcript_chunks(location_id,transcription_id,chunk_index,segments) values(w,parent,0,saved);
+ begin
+  perform studio.studio_enqueue_video_pass(w,'substo','pr-owner',jsonb_build_object('requestKey','redo-ready','recordId',rec,'pass','slides'));
+  raise exception 'An old companion was admitted for a new slide run';
+ exception when sqlstate 'VT004' then null;
+ end;
+ update studio.studio_devices set report=report||'{"slidesVersion":1}'::jsonb where id=(select device_id from studio.studio_video_transcriptions where id=parent);
  redo:=(studio.studio_enqueue_video_pass(w,'substo','pr-owner',jsonb_build_object('requestKey','redo-ready','recordId',rec,'pass','slides'))->>'transcriptionId')::uuid;
  if not exists(select 1 from studio.studio_video_transcriptions where id=redo and id<>parent and status='queued' and pass='slides' and transcript_applied)
   or not exists(select 1 from studio.studio_video_transcript_chunks where transcription_id=redo and segments=saved)
   or not exists(select 1 from studio.studio_video_transcriptions where id=parent and status='ready' and frame_count=1)
  then raise exception 'Ready slide rerun must preserve the prior run and copy its transcript'; end if;
+ if not exists(select 1 from studio.studio_jobs j join studio.studio_video_transcriptions t on t.job_id=j.id where t.id=redo and j.payload->>'slidesVersion'='1')
+ then raise exception 'The slide contract was not pinned on the queued job'; end if;
+ if not studio.studio_valid_slide_occurrences('[{"start":0,"end":10},{"start":14,"end":30}]',3)
+   or studio.studio_valid_slide_occurrences('[{"start":0,"end":10},{"start":9,"end":30}]',3)
+   or studio.studio_valid_slide_occurrences('[{"start":0,"end":10},{"start":14,"end":30}]',13)
+ then raise exception 'Unexpected occurrence validation'; end if;
+
 end $$;

@@ -14,7 +14,7 @@ import { videoProcessEnvironment, type VideoTools } from "./video-tools";
 import type { FrameDeclaration, VideoDeviceApi, VideoLease } from "./video-api";
 import {
   VIDEO_LIMITS, VIDEO_REQUIRED_TOOLS, buildRelevancePrompt, canonicalYoutubeVideo, chunkSegments, gateOutcome, normalizeSegments, relevanceBand, relevanceJsonSchema,
-  relevanceResultSchema, videoToolLabels, type RelevanceBand, type RelevanceContext, type RelevanceResult, type TranscriptSegment, type VideoCandidate,
+  relevanceResultSchema, readSlideOccurrences, videoToolLabels, type RelevanceBand, type RelevanceContext, type RelevanceResult, type TranscriptSegment, type VideoCandidate,
 } from "../video-transcription-policy";
 
 const payloadSchema = z.object({
@@ -24,6 +24,7 @@ const payloadSchema = z.object({
   limits: z.object({ maxSeconds: z.number().max(VIDEO_LIMITS.maxSeconds), maxMediaMb: z.number().max(500), maxFrames: z.number().max(VIDEO_LIMITS.maxFrames) }),
   /** "slides": redo only the slide/frame stage for a transcript that is already saved; nothing else is fetched, transcribed or replaced. */
   pass: z.literal("slides").optional(),
+  slidesVersion: z.literal(1).optional(),
   saved: z.object({ method: z.enum(["local-parakeet-tdt-v3-4bit", "youtube-captions-fallback"]), language: z.string().regex(/^[a-z]{2,12}$/).nullable().optional(), durationSeconds: z.number().min(0).max(7300),
     chunks: z.number().int().min(1).max(80), segments: z.number().int().min(1).max(999_999) }).optional(),
 }).passthrough();
@@ -62,7 +63,8 @@ export interface VideoTranscribeDeps {
 }
 const MB = 1024 * 1024;
 /** Prefer up to 4K on the short edge: enough for small slide text without prioritizing rare 8K or high-FPS renditions. */
-const SLIDE_FORMAT_SORT = "res:2160,hdr:sdr,fps:30,vcodec";
+// Keep resolution first, then prefer formats accelerated by the M1/M2 media engine.
+const SLIDE_FORMAT_SORT = "res:2160,hdr:sdr,+vcodec:avc,fps:30";
 
 function slideMediaDetail(stdout: string): string {
   const { streams } = JSON.parse(stdout) as { streams?: Array<{ width?: number; height?: number; codec_name?: string }> };
@@ -508,12 +510,15 @@ async function visualPass(input: {
   input.report("slides_scan", undefined, `Looking for slide changes · ${detail}`);
   const framesDir = join(work, "frames"); await mkdir(framesDir, { recursive: true });
   const resultFile = join(work, "frames.json");
-  await input.withProgress(progressFile => exec(tools.paths.python!, ["-I", resolve(input.scriptsDir, "extract-frames.py"), videoPath, framesDir, resultFile], 20 * 60_000, 64 * 1024, true, { STUDIO_PROGRESS_FILE: progressFile, STUDIO_SLIDE_MEDIA: detail }));
+  await input.withProgress(progressFile => exec(tools.paths.python!, ["-I", resolve(input.scriptsDir, "extract-frames.py"), videoPath, framesDir, resultFile], 20 * 60_000, 64 * 1024, true, { STUDIO_PROGRESS_FILE: progressFile, STUDIO_SLIDE_MEDIA: detail, STUDIO_SLIDE_LIMIT: String(input.payload.limits.maxFrames) }));
   if ((await stat(resultFile)).size > 4 * MB) throw new Error("frames_result_too_large");
-  const raw = (JSON.parse(String(await input.read(resultFile, "utf8"))) as { frames?: unknown }).frames;
-  const found = Array.isArray(raw) ? raw.slice(0, Math.min(input.payload.limits.maxFrames, VIDEO_LIMITS.maxFrames)) : [];
+  const extraction = JSON.parse(String(await input.read(resultFile, "utf8"))) as {
+    frames?: unknown; timing?: Record<string, number>; counts?: Record<string, number>;
+  };
+  if (!Array.isArray(extraction.frames) || extraction.frames.length > input.payload.limits.maxFrames) throw new Error("invalid_slide_count");
+  const startedHashing = performance.now();
   const declared: Array<FrameDeclaration & { path: string }> = [];
-  for (const item of found) {
+  for (const item of extraction.frames) {
     const f = item as Record<string, unknown>;
     if (typeof f.file !== "string" || !/^frame-\d{5}\.jpg$/.test(f.file) || basename(f.file) !== f.file) continue;
     const path = join(framesDir, f.file); const size = (await stat(path).catch(() => null))?.size ?? 0;
@@ -522,32 +527,51 @@ async function visualPass(input: {
     const time = clamp(Number(f.time)), start = clamp(Number(f.sceneStart)), end = clamp(Number(f.sceneEnd));
     const around = input.segments.filter(s => s.end >= time - VIDEO_LIMITS.contextSeconds && s.start <= time + VIDEO_LIMITS.contextSeconds).map(s => s.text).join(" ").slice(0, 1000);
     declared.push({ index: declared.length, timeSeconds: time, sceneStart: start, sceneEnd: Math.max(start, end), ocr: String(f.ocr ?? "").replace(/\s+/g, " ").trim().slice(0, 1200), audioContext: around,
+      ...(f.occurrences !== undefined ? { occurrences: readSlideOccurrences(f.occurrences, time) } : {}),
       selection: /^[a-z][a-z0-9-]{0,39}$/.test(String(f.selection)) ? String(f.selection) : "settled-visual-change", sha256: createHash("sha256").update(bytes).digest("hex"), byteSize: size, path });
   }
-  for (let i = 0; i < declared.length; i += VIDEO_LIMITS.framesPerCall) {
-    input.report("slides_save", (i / declared.length) * 100, `Saving slides (${Math.min(i + VIDEO_LIMITS.framesPerCall, declared.length)} of ${declared.length}) · ${detail}`);
+  const hashingSeconds = (performance.now() - startedHashing) / 1000;
+  const startedUpload = performance.now();
+  // Bound both bytes sent and concurrency. Keep retry batches stable.
+  for (let i = 0; i < declared.length;) {
     if (signal.aborted) throw new Error("aborted");
-    const batch = declared.slice(i, i + VIDEO_LIMITS.framesPerCall);
+    const batchStart = i;
+    const batch: typeof declared = [];
+    let bytes = 0;
+    while (i < declared.length && batch.length < VIDEO_LIMITS.framesPerCall) {
+      const next = declared[i];
+      const size = Buffer.byteLength(JSON.stringify(next));
+      if (batch.length && bytes + size > 100_000) break;
+      batch.push(next);
+      bytes += size;
+      i++;
+    }
+    input.report("slides_save", (batchStart / declared.length) * 100, `Saving slides (${i} of ${declared.length}) · ${detail}`);
     // One flaky request must not throw away a whole pass: each batch is retried (reserve and verify are idempotent; verified frames are skipped).
     for (let attempt = 1; ; attempt++) {
       try {
         const plan = await input.api.reserve(input.lease, batch.map(({ path: _path, ...rest }) => rest));
-        for (const slot of plan) {
-          if (slot.status !== "pending") continue;
-          const frame = batch.find(b => b.index === slot.index);
-          if (!frame || !slot.uploadUrl) throw new Error("video_upload_refused");
-          await input.api.upload(slot.uploadUrl, await input.read(frame.path), signal);
+        const pending = plan.filter(slot => slot.status === "pending");
+        for (let offset = 0; offset < pending.length; offset += 4) {
+          const uploads = await Promise.allSettled(pending.slice(offset, offset + 4).map(async slot => {
+            const frame = batch.find(b => b.index === slot.index);
+            if (!frame || !slot.uploadUrl) throw new Error("video_upload_refused");
+            await input.api.upload(slot.uploadUrl, await input.read(frame.path), signal);
+          }));
+          for (const upload of uploads) if (upload.status === "rejected") throw upload.reason;
         }
         const checked = await input.api.verify(input.lease, batch.map(b => b.index));
         if (checked.missing > 0) throw new Error("frames_unverified");
         break;
       } catch (error) {
         if (signal.aborted || attempt >= 3) throw error;
-        input.log?.({ event: "video_slides_batch_retry", batchStart: i, attempt, detail: error instanceof Error ? error.message.slice(0, 160) : "failed" });
+        input.log?.({ event: "video_slides_batch_retry", batchStart, attempt, detail: error instanceof Error ? error.message.slice(0, 160) : "failed" });
         await input.sleep(2000 * attempt);
       }
     }
   }
+  input.log?.({ event: "video_slides_timing", jobId: input.lease.jobId, media: detail,
+    ...extraction.timing, ...extraction.counts, saved: declared.length, hashingSeconds, uploadSeconds: (performance.now() - startedUpload) / 1000 });
   return declared.length;
 }
 const clamp = (n: number) => Number.isFinite(n) ? Math.min(Math.max(n, 0), VIDEO_LIMITS.maxSeconds + 100) : 0;

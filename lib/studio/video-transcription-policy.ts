@@ -131,16 +131,36 @@ export function readTranscriptChunk(v: Record<string, unknown>) {
   valid(new TextEncoder().encode(JSON.stringify(v.segments)).length <= 26_000);
   return { chunkIndex: v.chunkIndex, segments: v.segments };
 }
+export interface SlideOccurrence { start: number; end: number }
+export const VIDEO_FRAME_RESERVE_BYTES = 192_000;
+
+export function readSlideOccurrences(value: unknown, time: number): SlideOccurrence[] {
+  valid(Array.isArray(value) && value.length >= 1 && value.length <= 3600);
+  let previous = -1;
+  let containsTime = false;
+  const ranges = value.map(item => {
+    const range = obj(item);
+    const { start, end } = range;
+    valid(Object.keys(range).length === 2 && typeof start === "number" && typeof end === "number"
+      && Number.isFinite(start) && Number.isFinite(end) && start >= 0 && start > previous
+      && end > start && end <= VIDEO_LIMITS.maxSeconds + 100);
+    previous = end;
+    containsTime ||= start <= time && time < end;
+    return { start, end };
+  });
+  valid(containsTime);
+  return ranges;
+}
 export function readFramesReserve(v: Record<string, unknown>) {
   valid(Array.isArray(v.frames) && v.frames.length >= 1 && v.frames.length <= 40);
   const frames = (v.frames as unknown[]).map(item => {
-    const f = obj(item); valid(Object.keys(f).every(k => ["index", "timeSeconds", "sceneStart", "sceneEnd", "ocr", "audioContext", "selection", "sha256", "byteSize"].includes(k)));
+    const f = obj(item); valid(Object.keys(f).every(k => ["index", "timeSeconds", "sceneStart", "sceneEnd", "occurrences", "ocr", "audioContext", "selection", "sha256", "byteSize"].includes(k)));
     valid(Number.isInteger(f.index) && Number(f.index) >= 0 && Number(f.index) < 200);
     for (const k of ["timeSeconds", "sceneStart", "sceneEnd"]) valid(typeof f[k] === "number" && Number(f[k]) >= 0 && Number(f[k]) <= VIDEO_LIMITS.maxSeconds + 100);
     valid(typeof f.ocr === "string" && f.ocr.length <= 1200 && typeof f.audioContext === "string" && f.audioContext.length <= 1000);
     valid(typeof f.selection === "string" && frameSelection.test(f.selection) && typeof f.sha256 === "string" && /^[0-9a-f]{64}$/.test(f.sha256));
     valid(Number.isInteger(f.byteSize) && Number(f.byteSize) >= 1 && Number(f.byteSize) <= VIDEO_LIMITS.maxFrameBytes);
-    return f;
+    return f.occurrences === undefined ? f : { ...f, occurrences: readSlideOccurrences(f.occurrences, Number(f.timeSeconds)) };
   });
   valid(new Set(frames.map(f => f.index)).size === frames.length);
   return { frames };

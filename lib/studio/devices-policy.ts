@@ -145,6 +145,7 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
     if (typeof v[key] === "string" && /^[A-Za-z0-9._:/ -]{1,100}$/.test(v[key])) result[key] = v[key];
   for (const key of ["healthy", "draining"]) if (typeof v[key] === "boolean") result[key] = v[key];
   if (v.videoTemplateVersion === 1) result.videoTemplateVersion = 1;
+  if (v.slidesVersion === 1) result.slidesVersion = 1;
   if (v.sourceAssistVersion === 1) result.sourceAssistVersion = 1;
   if (v.stagedCreationVersion === 1) result.stagedCreationVersion = 1;
   if (v.studioAgentVersion === 1 || v.studioAgentVersion === 2 || v.studioAgentVersion === 3 || v.studioAgentVersion === 4) result.studioAgentVersion = v.studioAgentVersion;

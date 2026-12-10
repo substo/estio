@@ -8,7 +8,7 @@ import { StudioDbError } from "./db";
 import { StudioCommandError } from "./command-error";
 import { createStudioR2Store, readStudioR2Config } from "./media-r2";
 import { deviceOnline } from "./devices-policy";
-import { canonicalYoutubeVideo } from "./video-transcription-policy";
+import { canonicalYoutubeVideo, type SlideOccurrence } from "./video-transcription-policy";
 import { runVideoFrameOperation } from "./video-frames";
 import { videoNotQueuedMessages, type VideoNotQueuedReason, type VideoWaiting } from "./video-state-text";
 import { readSourceMeta, type SourceMeta } from "./youtube-source-meta";
@@ -86,7 +86,7 @@ export interface VideoTranscriptionView {
   created_at: string; updated_at: string; completed_at: string | null; device_id: string | null;
   progress: { phase: string; percent: number | null; detail: string; at: string; since: string; trail?: Array<{ phase: string; from: string; to: string }> } | null;
 }
-export interface VideoFrameView { frame_index: number; time_seconds: number; scene_start: number; scene_end: number; ocr_text: string; audio_context: string; selection: string; status: string }
+export interface VideoFrameView { occurrences?: SlideOccurrence[] | null; frame_index: number; time_seconds: number; scene_start: number; scene_end: number; ocr_text: string; audio_context: string; selection: string; status: string }
 export interface VideoStatus {
   /** What the page headlines: the newest run while it works, otherwise the newest run that saved a result (a later failed re-run never hides it). */
   latest: VideoTranscriptionView | null; history: VideoTranscriptionView[]; frames: VideoFrameView[];
@@ -115,7 +115,7 @@ export async function getVideoStatus(locationId: string, recordId: string): Prom
   const { latest, lastAttempt, framesFrom } = pickVideoRuns(history);
   if (!latest) return { latest: null, history: [], frames: [], framesFrom: null, lastAttempt: null, waiting: null, busyWith: null, mac: null, meta: null, steps: [], stepsAt: Date.now() };
   const frames = framesFrom ? await studioDb.rows<VideoFrameView>(Prisma.sql`
-    select frame_index,time_seconds,scene_start,scene_end,ocr_text,audio_context,selection,status from studio.studio_video_frames
+    select frame_index,time_seconds,scene_start,scene_end,occurrences,ocr_text,audio_context,selection,status from studio.studio_video_frames
     where location_id=${access.locationId} and transcription_id=${framesFrom}::uuid and status='verified' order by time_seconds,frame_index limit 200`) : [];
   let waiting: VideoStatus["waiting"] = null; let mac: VideoStatus["mac"] = null; let busyWith: string | null = null;
   if (latest.device_id && (latest.status === "queued" || latest.status === "running")) {

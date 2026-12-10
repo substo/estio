@@ -1,263 +1,434 @@
-"""Keep distinct, informative visual states from a video, including completed slides.
-Reused from the archived Substo editor. Studio hardening: tool paths come from STUDIO_FFMPEG/STUDIO_FFPROBE/STUDIO_TESSERACT
-(absolute paths resolved by the companion), candidates and kept frames are bounded, and nothing is read outside VIDEO.
-
-The scan decodes small grayscale frames sequentially.  It never keeps the whole
-video in memory and OCR runs only after a visual state settles or a cut occurs.
-"""
+"""Find slide states, group repeat appearances, and OCR one frame per visual match."""
+import hashlib
 import json
 import math
 import os
 import re
 import subprocess
 import sys
-import threading
+import time
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
+from difflib import SequenceMatcher
 from pathlib import Path
 
-SCAN_WIDTH = 96
-SCAN_HEIGHT = 54
-SCAN_FPS = 2
-PIXELS = SCAN_WIDTH * SCAN_HEIGHT
+import numpy as np
+
+WIDTH = 192
+HEIGHT = 108
+FPS = 2
 FFMPEG = os.environ.get("STUDIO_FFMPEG", "ffmpeg")
 FFPROBE = os.environ.get("STUDIO_FFPROBE", "ffprobe")
 TESSERACT = os.environ.get("STUDIO_TESSERACT", "tesseract")
-MAX_CANDIDATES = 300
-MAX_FRAMES = 120
-
-
 PROGRESS_FILE = os.environ.get("STUDIO_PROGRESS_FILE")
 SLIDE_MEDIA = os.environ.get("STUDIO_SLIDE_MEDIA")
-WORKERS = 4
+SLIDE_LIMIT = int(os.environ.get("STUDIO_SLIDE_LIMIT", "120"))
 
 
 def progress(phase, percent, detail):
-    """Best effort: the companion reads this file to show a real percentage."""
-    if not PROGRESS_FILE:
-        return
-    if SLIDE_MEDIA:
-        detail = f"{detail} · {SLIDE_MEDIA}"
+    if PROGRESS_FILE:
+        if SLIDE_MEDIA:
+            detail = f"{detail} · {SLIDE_MEDIA}"
+        try:
+            Path(PROGRESS_FILE).write_text(json.dumps({"phase": phase, "percent": int(percent), "detail": detail}))
+        except OSError:
+            pass
+
+
+def run(args, timeout=240, **kwargs):
+    return subprocess.run(args, check=True, capture_output=True, timeout=timeout, **kwargs)
+
+
+def decode(video, args, timeout, seek=None):
+    # VideoToolbox is selected per input. In particular older Apple Silicon
+    # falls back to software when the cached rendition is AV1.
+    command = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-threads", "4", "-filter_threads", "2"]
+    if sys.platform == "darwin":
+        command += ["-hwaccel", "auto"]
+    if seek is not None:
+        command += ["-ss", str(seek)]
+    return run(command + ["-i", str(video), "-map", "0:v:0", "-an"] + args, timeout=timeout)
+
+
+def scan(video, output, length):
+    path = output / "scan.gray"
     try:
-        Path(PROGRESS_FILE).write_text(json.dumps({"phase": phase, "percent": int(percent), "detail": detail}), encoding="utf-8")
-    except Exception:
-        pass
-
-
-def run(args, timeout=240):
-    return subprocess.run(args, check=True, capture_output=True, timeout=timeout)
-
-
-def duration(video):
-    value = run([FFPROBE, "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(video)]).stdout
-    return float(value)
-
-
-def difference(before, after):
-    """Fraction of pixels that changed and mean difference in brightness."""
-    changed = total = 0
-    for old, new in zip(before, after):
-        delta = abs(old - new)
-        changed += delta > 18
-        total += delta
-    return changed / PIXELS, total / PIXELS
-
-
-def scan_states(video, length):
-    """Find stable visual states; a cut also preserves the prior slide's end."""
-    args = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(video),
-            "-vf", f"fps={SCAN_FPS},scale={SCAN_WIDTH}:{SCAN_HEIGHT},format=gray",
-            "-an", "-f", "rawvideo", "-pix_fmt", "gray", "-"]
-    process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    frames = []
-    cuts = []
-    first = previous = baseline = None
-    pending = False
-    pending_start = 0.0
-    quiet = 0
-    last_stable = 0.0
-    baseline_start = 0.0
-    index = 0
-    try:
-        while True:
-            frame = process.stdout.read(PIXELS)
-            if not frame:
-                break
-            if len(frame) != PIXELS:
-                raise ValueError("Incomplete video scan frame")
-            when = min(length - 0.05, index / SCAN_FPS)
-            index += 1
-            if index % 40 == 0:
-                progress("slides_scan", min(99, 100 * when / length), "Looking for slide changes")
-            if first is None:
-                first = previous = baseline = frame
-                frames.append({"time": when, "start": 0.0, "reason": "first-stable-state"})
-                continue
-            recent_fraction, recent_mean = difference(previous, frame)
-            baseline_fraction, baseline_mean = difference(baseline, frame)
-            is_cut = recent_fraction >= 0.30 and recent_mean >= 16
-            if is_cut:
-                cuts.append(when)
-                # The last frame before a cut often has the complete slide.
-                frames.append({"time": max(0, min(when - 0.5, last_stable)), "start": baseline_start,
-                               "reason": "last-stable-before-cut"})
-            # A single digit or a short revealed bullet changes little of a slide.
-            # Require the change to settle rather than demanding a large area.
-            if baseline_fraction >= 0.0005 and baseline_mean >= 0.05:
-                if not pending:
-                    pending_start = when
-                pending = True
-                quiet = quiet + 1 if recent_fraction < 0.012 and recent_mean < 1.3 else 0
-                if quiet >= 2:
-                    frames.append({"time": when, "start": pending_start, "reason": "settled-visual-change"})
-                    baseline = frame
-                    baseline_start = pending_start
-                    last_stable = when
-                    pending = False
-                    quiet = 0
-            elif not pending and recent_fraction < 0.012:
-                last_stable = when
-            previous = frame
-        if process.wait(timeout=30) != 0:
-            raise RuntimeError("Video scan failed")
+        # Keep these samples on disk. A two-hour scan can exceed 280 MiB.
+        decode(video, ["-vf", f"fps={FPS},scale={WIDTH}:{HEIGHT}:flags=area,format=gray",
+                       "-frames:v", str(math.ceil(length * FPS)), "-f", "rawvideo", str(path)], 900)
+        count = path.stat().st_size // (WIDTH * HEIGHT)
+        if not count:
+            raise ValueError("Video has no frames")
+        samples = np.memmap(path, dtype=np.uint8, mode="r", shape=(count, HEIGHT, WIDTH))
+        return samples
     finally:
-        if process.poll() is None:
-            process.kill()
-            process.wait()
-        if process.stdout:
-            process.stdout.close()
-    if not first:
-        raise ValueError("Video has no frames")
-    frames.append({"time": max(0, last_stable), "start": baseline_start,
-                   "reason": "final-stable-state"})
-    # Distinct timestamps only. Keep the more specific reason when two events meet.
-    by_time = {round(item["time"], 2): item for item in frames if 0 <= item["time"] < length}
-    return sorted(by_time.values(), key=lambda item: item["time"]), sorted(set(cuts))
+        path.unlink(missing_ok=True)
 
 
-def visual_hash(image):
-    pixels = run([FFMPEG, "-loglevel", "error", "-nostdin", "-i", str(image), "-vf", "scale=9:8,format=gray", "-f", "rawvideo", "-pix_fmt", "gray", "-"], timeout=30).stdout
-    if len(pixels) != 72:
-        raise ValueError("Invalid comparison image")
-    return sum((pixels[row * 9 + col] > pixels[row * 9 + col + 1]) << (row * 8 + col) for row in range(8) for col in range(8))
+def tiles(image):
+    return image.reshape(9, 12, 12, 16).swapaxes(1, 2)
 
 
-def detail_score(image):
-    """Low-detail blank/fade frames have few strong adjacent edges."""
-    pixels = run([FFMPEG, "-loglevel", "error", "-nostdin", "-i", str(image),
-                  "-vf", "scale=96:54,format=gray", "-f", "rawvideo", "-pix_fmt", "gray", "-"], timeout=30).stdout
-    if len(pixels) != PIXELS:
-        return 0
-    edges = sum(abs(pixels[row * SCAN_WIDTH + col] - pixels[row * SCAN_WIDTH + col + 1]) > 22
-                for row in range(SCAN_HEIGHT) for col in range(SCAN_WIDTH - 1))
-    return edges / (SCAN_HEIGHT * (SCAN_WIDTH - 1))
+def motion_mask(activity):
+    # Mask tiles of persistent motion only in a compact edge strip. Widespread
+    # motion is kept visible, so a moving full-screen presenter is not a match.
+    active = activity >= 0.13
+    mask = np.ones((9, 12), dtype=bool)
+    regions = [(slice(None), slice(0, 3)), (slice(None), slice(-3, None)),
+               (slice(0, 3), slice(None)), (slice(-3, None), slice(None))]
+    region = max(regions, key=lambda r: int(active[r].sum()))
+    moving = int(active[region].sum())
+    if moving >= 2 and moving >= 0.75 * active.sum():
+        mask[region] = ~active[region]
+        # Include the static edge of the inset as well as sub-tile camera motion.
+        rows, cols = np.where(~mask)
+        top, bottom = max(0, rows.min() - 1), min(9, rows.max() + 2)
+        left, right = max(0, cols.min() - 1), min(12, cols.max() + 2)
+        padded = np.ones_like(mask)
+        padded[top:bottom, left:right] = False
+        mask[region] &= padded[region]
+    return mask
 
 
-def words(ocr):
-    return set(re.findall(r"[a-z0-9]{2,}", ocr.lower()))
+def changes(a, b):
+    return np.abs(np.subtract(a, b, dtype=np.int16))
+
+
+def state_candidates(samples, length):
+    count = len(samples)
+    movement = np.zeros((count, 9, 12), dtype=np.float32)
+    cuts = [0]
+    for index in range(1, count):
+        delta = changes(samples[index - 1], samples[index])
+        movement[index] = (tiles(delta) > 16).mean(axis=(2, 3))
+        if (delta > 22).mean() > 0.40 and delta.mean() > 24:
+            cuts.append(index)
+    candidates = []
+    for first, last in zip(cuts, cuts[1:] + [count]):
+        if last - first < FPS:
+            continue
+        activity = (movement[first + 1:last] > 0.055).mean(axis=0)
+        mask = motion_mask(activity)
+        broad_motion = float((activity[mask] >= 0.16).mean())
+        whiteboard = max((samples[index] > 220).mean() for index in range(first, last, FPS)) > 0.62
+        if broad_motion >= 0.21 and not whiteboard:
+            continue
+        start = first
+        baseline = first
+        for index in range(first + 1, last):
+            delta = tiles(changes(samples[baseline], samples[index]))[mask]
+            changed = np.max((delta > 15).mean(axis=(1, 2))) >= 0.04
+            quiet = index + 1 < last and np.quantile(movement[index + 1][mask], 0.90) < 0.06
+            if changed and quiet:
+                if index > start + 1:
+                    candidates.append(make_candidate(samples, start, index, mask, broad_motion, length))
+                start = baseline = index
+        if last > start + 1:
+            candidates.append(make_candidate(samples, start, last, mask, broad_motion, length))
+    return candidates
+
+
+def make_candidate(samples, start, end, mask, broad_motion, length):
+    index = min(end - 1, start + max(1, min(5, (end - start) // 2)))
+    image = tiles(samples[index]).reshape(108, 192).copy()
+    return {"index": index, "image": image, "mask": mask.reshape(-1), "motion": broad_motion,
+            "start": start / FPS, "end": min(end / FPS, length)}
+
+
+def visual_distance(a, b):
+    mask = a["mask"] & b["mask"]
+    if mask.sum() < 62:
+        return 1, 1
+    delta = changes(a["image"][mask], b["image"][mask])
+    return float((delta > 12).mean()), float((delta > 16).mean(axis=1).max())
+
+
+def rendered_pixels(image):
+    return image.reshape(9, 12, 12, 16).swapaxes(1, 2).reshape(HEIGHT, WIDTH)
+
+
+def cursor_motion(delta):
+    """Two tiny opposite-signed marks are consistent with a moving pointer."""
+    signed = rendered_pixels(delta)
+    positive = np.argwhere(signed > 22)
+    negative = np.argwhere(signed < -22)
+    if not (1 <= len(positive) <= 5 and 1 <= len(negative) <= 5):
+        return False
+    return (np.ptp(positive, axis=0).max() <= 2 and np.ptp(negative, axis=0).max() <= 2
+            and np.abs(positive.mean(axis=0) - negative.mean(axis=0)).max() >= 2)
+
+
+def visual_groups(candidates):
+    groups = []
+    exact = {}
+    means = np.empty((len(candidates), 108), dtype=np.float32)
+    masks = np.empty((len(candidates), 108), dtype=bool)
+    for item in candidates:
+        key = hashlib.sha256(item["image"]).digest()
+        group = exact.get(key)
+        if group is None:
+            average = item["image"].mean(axis=1)
+            count = len(groups)
+            tile_mask = masks[:count] & item["mask"]
+            nearby = ~((np.abs(means[:count] - average) > 4) & tile_mask).any(axis=1)
+            for index in np.flatnonzero(nearby)[::-1]:
+                candidate = groups[index]
+                prior = candidate[0]
+                global_change, tile_change = visual_distance(item, prior)
+                if global_change > 0.0015 or tile_change > 0.05:
+                    continue
+                delta = np.subtract(item["image"], prior["image"], dtype=np.int16)
+                delta[~tile_mask[index]] = 0
+                if not np.any(np.abs(delta) > 24) or cursor_motion(delta):
+                    group = candidate
+                    break
+        if group is None:
+            means[len(groups)] = average
+            masks[len(groups)] = item["mask"]
+            group = []
+            groups.append(group)
+        group.append(item)
+        exact[key] = group
+    return groups
+
+
+def grab(video, output, candidates):
+    if not candidates:
+        return
+    if len(candidates) <= 64:
+        # Sparse candidates on long inputs spend less time seeking than
+        # replaying the entire video. Keep seeks bounded and parallel.
+        def capture(item):
+            path = output / f'candidate-{item["index"]:05d}.jpg'
+            decode(video, ["-frames:v", "1", "-q:v", "3", "-threads", "1", str(path)],
+                   60, seek=item["index"] / FPS)
+            if not path.is_file():
+                raise ValueError("Missing selected video frame")
+            item["path"] = path
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(capture, candidates))
+        return
+    indexes = sorted(item["index"] for item in candidates)
+    # Average source clips produce a small select list. Use a filter file so a
+    # 2-hour dense screen recording does not hit the OS argument-size limit.
+    filter_file = output / "grab.filter"
+    filter_file.write_text(f"fps={FPS},select='" + "+".join(f"eq(n,{n})" for n in indexes) + "'")
+    decode(video, ["-/filter:v", str(filter_file), "-fps_mode", "vfr", "-frames:v", str(len(indexes)), "-q:v", "3",
+                   "-threads", "2", str(output / "candidate-%05d.jpg")], 900)
+    filter_file.unlink()
+    by_index = {item["index"]: item for item in candidates}
+    for sequence, index in enumerate(indexes, 1):
+        path = output / f"candidate-{sequence:05d}.jpg"
+        if not path.is_file():
+            raise ValueError("Missing selected video frame")
+        by_index[index]["path"] = path
+
+
+def vision(candidates, output):
+    if sys.platform != "darwin" or not candidates:
+        return {}
+    # Compile a single helper per run. CLT may be absent on a paired machine.
+    helper = output / "slide-ocr"
+    try:
+        run(["/usr/bin/swiftc", "-O", str(Path(__file__).with_name("slide-ocr.swift")), "-o", str(helper)], timeout=45)
+        paths = "\n".join(str(item["path"]) for item in candidates) + "\n"
+        data = run([str(helper)], timeout=max(60, len(candidates) * 3), input=paths.encode()).stdout
+        return dict(json.loads(line) for line in data.splitlines())
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {}
+    finally:
+        helper.unlink(missing_ok=True)
+
+
+def text_pixels(lines):
+    ink = np.zeros((HEIGHT, WIDTH), dtype=bool)
+    for line in lines:
+        x, y = line["x"], 1 - line["y"]
+        half_width, half_height = line["width"] / 2, line["height"] / 2
+        left = max(0, math.floor(WIDTH * (x - half_width)) - 1)
+        right = min(WIDTH, math.ceil(WIDTH * (x + half_width)) + 1)
+        top = max(0, math.floor(HEIGHT * (y - half_height)) - 1)
+        bottom = min(HEIGHT, math.ceil(HEIGHT * (y + half_height)) + 1)
+        ink[top:bottom, left:right] = True
+    return tiles(ink).reshape(108, 192)
+
+
+def read_text(candidates, output):
+    recognized = vision(candidates, output)
+
+    def read_one(item):
+        path = item["path"]
+        if path.name in recognized:
+            lines = recognized[path.name]
+            # Vision coordinates have a bottom-left origin. Ignore the centre
+            # of OCR lines within a consistently moving camera inset.
+            mask = item["mask"].reshape(9, 12)
+            visible = [line for line in lines if mask[
+                min(8, max(0, int((1 - line["y"]) * 9))), min(11, max(0, int(line["x"] * 12)))]]
+            text = "\n".join(line["text"] for line in visible)
+            item["ink"] = text_pixels(visible)
+        else:
+            text = run([TESSERACT, str(path), "stdout", "-l", "eng", "--psm", "11"],
+                       timeout=30, env={**os.environ, "OMP_THREAD_LIMIT": "1"}).stdout.decode("utf-8", "replace")
+        item["lines"] = normalized_lines(text)
+        item["ocr"] = " ".join(text.split())[:1200]
+
+    workers = min(4, max(1, (os.cpu_count() or 2) // 2))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for index, _ in enumerate(pool.map(read_one, candidates), 1):
+            progress("slides_read", 100 * index / len(candidates), f"Reading slide text ({index} of {len(candidates)})")
+
+
+def normalized_lines(text):
+    return tuple(line for raw in text.splitlines()
+                 if (line := " ".join(unicodedata.normalize("NFKC", raw).casefold().split())))
+
+
+def numeric_values(text):
+    return re.findall(r"[-+−]?[£€$]?\d+(?:[.,:/]\d+)*%?", text)
+
+
+def same_text(a, b):
+    a, b = " ".join(a), " ".join(b)
+    if not a or not b or numeric_values(a) != numeric_values(b):
+        return False
+    if a == b:
+        return True
+    # Near text is corroboration for visually close images. A changed complete
+    # word is evidence of a separate slide, even if the rest is identical.
+    if min(len(a), len(b)) < 30:
+        return False
+    comparison = SequenceMatcher(None, a, b, autojunk=False)
+    return comparison.ratio() >= 0.94 and all(
+        tag == "equal" or max(j - i, l - k) <= 1
+        for tag, i, j, k, l in comparison.get_opcodes())
 
 
 def informative(item):
-    # A detailed, stationary diagram can be useful without OCR; a blank card cannot.
-    return len(item["words"]) >= 2 or item["detail"] >= 0.16
+    if len(re.findall(r"\w{2,}", item["ocr"])) >= 3:
+        return True
+    image = rendered_pixels(item["image"])
+    return item["motion"] < 0.07 and (changes(image[:, 1:], image[:, :-1]) > 25).mean() >= 0.075
 
 
-def same_slide(earlier, later):
-    overlap = len(earlier["words"] & later["words"])
-    smaller = min(len(earlier["words"]), len(later["words"]))
-    return (earlier["hash"] ^ later["hash"]).bit_count() <= 16 and (not smaller or overlap / smaller >= 0.75)
+def same_render(a, b, global_change, tile_change):
+    if global_change > 0.004 or tile_change > 0.10:
+        return False
+    ink_a, ink_b = a.get("ink"), b.get("ink")
+    if ink_a is None or ink_b is None:
+        return global_change <= 0.001 and tile_change <= 0.035 and same_text(a["lines"], b["lines"])
+    mask = a["mask"] & b["mask"]
+    delta = changes(a["image"][mask], b["image"][mask])
+    ink_change = delta[(ink_a | ink_b)[mask]]
+    # Cursor and compression changes away from text cannot corroborate an OCR
+    # disagreement. In a text region even a small changed glyph can be evidence.
+    if not np.any(ink_change > 22):
+        return True
+    if (ink_change > 22).sum() > 2:
+        return False
+    return same_text(a["lines"], b["lines"])
 
 
-def keep_states(items):
-    """Replace partial reveals with the completed slide; retain changed information."""
+def cluster(groups):
     kept = []
-    for item in items:
+    for group in groups:
+        item = group[0]
         if not informative(item):
-            item["path"].unlink(missing_ok=True)
             continue
-        if kept and same_slide(kept[-1], item):
-            prior = kept[-1]
-            added = item["words"] - prior["words"]
-            lost = prior["words"] - item["words"]
-            replaced_number = any(word.isdigit() for word in added | lost)
-            if not replaced_number and (not lost or len(lost) <= max(1, len(prior["words"]) // 5)):
-                # The new stable frame contains the old text and a later reveal.
-                prior["path"].unlink(missing_ok=True)
-                item["reason"] = "completed-slide-reveal" if added else "last-stable-slide"
-                item["sceneStart"] = prior["sceneStart"]
-                kept[-1] = item
-                continue
-            if not added and item["detail"] <= prior["detail"]:
-                item["path"].unlink(missing_ok=True)
-                continue
-        if any((item["hash"] ^ prior["hash"]).bit_count() <= 5 and
-               len(item["words"] & prior["words"]) / max(1, len(item["words"] | prior["words"])) >= 0.85
-               for prior in kept):
-            item["path"].unlink(missing_ok=True)
+        for prior in reversed(kept):
+            global_change, tile_change = visual_distance(item, prior[0])
+            if same_render(item, prior[0], global_change, tile_change):
+                prior.extend(group)
+                break
+        else:
+            kept.append(group.copy())
+    # Resolve progressive reveals only across adjacent appearances. Ordered
+    # OCR lines must be a strict prefix, and changes must be spatially local.
+    timeline = sorted((item["start"], index, item) for index, group in enumerate(kept) for item in group)
+    parents = {}
+    for (_, earlier, a), (_, later, b) in zip(timeline, timeline[1:]):
+        if earlier == later or b["start"] > a["end"] + 0.51:
             continue
-        kept.append(item)
-    return kept
+        lines_a, lines_b = kept[earlier][0]["lines"], kept[later][0]["lines"]
+        visual, _ = visual_distance(a, b)
+        if (len(kept[earlier]) == 1 and len(lines_a) >= 2 and len(lines_b) > len(lines_a)
+                and lines_b[:len(lines_a)] == lines_a and 0 < visual <= 0.035
+                and a["end"] - a["start"] <= 8):
+            parents[earlier] = later
+    for earlier, later in parents.items():
+        while later in parents:
+            later = parents[later]
+        kept[later].extend(kept[earlier])
+    return [group for index, group in enumerate(kept) if index not in parents]
+
+
+def occurrences(group):
+    ranges = []
+    for start, end in sorted((item["start"], item["end"]) for item in group):
+        if ranges and start <= ranges[-1]["end"]:
+            ranges[-1]["end"] = max(ranges[-1]["end"], end)
+        else:
+            ranges.append({"start": start, "end": end})
+    return ranges
 
 
 def extract(video, output):
     output.mkdir(parents=True, exist_ok=True)
-    length = duration(video)
-    if not math.isfinite(length) or length <= 0 or length > 7200:
+    value = run([FFPROBE, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(video)]).stdout
+    length = float(value)
+    if not math.isfinite(length) or not 0 < length <= 7200:
         raise ValueError("Video duration is outside the 2-hour limit")
-    moments, _cuts = scan_states(video, length)
-    if len(moments) > MAX_CANDIDATES:
-        # Keep an even spread across the video rather than only its start.
-        step = len(moments) / MAX_CANDIDATES
-        moments = [moments[int(i * step)] for i in range(MAX_CANDIDATES)]
-    total = len(moments)
-    done = [0]
-    lock = threading.Lock()
 
-    def read_one(pair):
-        index, moment = pair
-        second = moment["time"]
-        image = output / f"candidate-{index:05d}.jpg"
-        native = image.with_suffix(".png")
-        try:
-            # Seek to the settled frame and OCR the original pixels. Keep the small JPEG for upload.
-            run([FFMPEG, "-loglevel", "error", "-nostdin", "-ss", str(second), "-i", str(video),
-                 "-frames:v", "1", "-compression_level", "1", "-y", str(native)], timeout=60)
-            ocr = run([TESSERACT, str(native), "stdout", "-l", "eng", "--psm", "11"], timeout=30).stdout.decode("utf-8", "replace")
-            run([FFMPEG, "-loglevel", "error", "-nostdin", "-i", str(native), "-frames:v", "1",
-                 "-vf", "scale='min(960,iw)':-2", "-q:v", "4", "-y", str(image)], timeout=30)
-            fingerprint = visual_hash(image)
-            ocr = re.sub(r"\s+", " ", ocr).strip()[:1200]
-            following = next((other["start"] for other in moments if other["start"] > second), length)
-            item = {"time": second, "sceneStart": moment["start"], "sceneEnd": following,
-                    "ocr": ocr, "hash": fingerprint, "words": words(ocr),
-                    "detail": detail_score(image), "path": image, "reason": moment["reason"]}
-        except (subprocess.SubprocessError, ValueError):
-            image.unlink(missing_ok=True)
-            item = None
-        finally:
-            native.unlink(missing_ok=True)
-        with lock:
-            done[0] += 1
-            progress("slides_read", 100 * done[0] / max(1, total), f"Reading slide text ({done[0]} of {total})")
-        return item
+    timing = {}
+    progress("slides_scan", 0, "Looking for slide changes")
+    started = time.monotonic()
+    samples = scan(video, output, length)
+    candidates = state_candidates(samples, length)
+    del samples
+    timing["scan"] = time.monotonic() - started
+    started = time.monotonic()
+    groups = visual_groups(candidates)
+    # Only the representative from each visual group needs native pixels/OCR.
+    representatives = [group[0] for group in groups]
+    timing["visual"] = time.monotonic() - started
+    progress("slides_scan", 90, f"Capturing {len(representatives)} candidate slides")
+    started = time.monotonic()
+    grab(video, output, representatives)
+    timing["grab"] = time.monotonic() - started
+    started = time.monotonic()
+    read_text(representatives, output)
+    timing["ocr"] = time.monotonic() - started
+    started = time.monotonic()
+    kept = cluster(groups)
+    if len(kept) > SLIDE_LIMIT:
+        # Favor content with readable text and meaningful time on screen across
+        # the entire recording, then restore chronological display order.
+        kept.sort(key=lambda group: (bool(group[0]["lines"]),
+                                     sum(r["end"] - r["start"] for r in occurrences(group))), reverse=True)
+        kept = kept[:SLIDE_LIMIT]
 
-    progress("slides_read", 0, f"Reading slide text (0 of {total})")
-    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-        selected = [item for item in pool.map(read_one, enumerate(moments)) if item]
-    kept = keep_states(selected)
-    if len(kept) > MAX_FRAMES:
-        for dropped in kept[MAX_FRAMES:]:
-            dropped["path"].unlink(missing_ok=True)
-        kept = kept[:MAX_FRAMES]
     result = []
-    for index, item in enumerate(kept):
+    for index, group in enumerate(sorted(kept, key=lambda group: min(item["start"] for item in group))):
+        item = group[0]
         target = output / f"frame-{index:05d}.jpg"
-        os.replace(item["path"], target)
-        result.append({"time": item["time"], "sceneStart": item["sceneStart"], "sceneEnd": item["sceneEnd"],
-                       "ocr": item["ocr"], "file": target.name, "selection": item["reason"]})
-    return {"duration": length, "frames": result}
+        source = item["path"]
+        if source.stat().st_size > 1_572_864:
+            run([FFMPEG, "-loglevel", "error", "-nostdin", "-i", str(source), "-vf", "scale='min(1280,iw)':-2",
+                 "-frames:v", "1", "-q:v", "4", str(target)], timeout=30)
+        else:
+            os.replace(source, target)
+        ranges = occurrences(group)
+        current = next(r for r in ranges if r["start"] <= item["start"] < r["end"])
+        result.append({"time": item["index"] / FPS, "sceneStart": current["start"], "sceneEnd": current["end"],
+                       "occurrences": ranges, "ocr": item["ocr"], "file": target.name, "selection": "settled-visual-change"})
+    for path in output.glob("candidate-*.jpg"):
+        path.unlink()
+    timing["cluster"] = time.monotonic() - started
+    return {"duration": length, "frames": result, "timing": timing,
+            "counts": {"candidates": len(candidates), "ocr": len(representatives), "unique": len(result)}}
 
 
 if __name__ == "__main__":
     if len(sys.argv) != 4:
         raise SystemExit("usage: extract-frames.py VIDEO OUTPUT_DIR RESULT_JSON")
-    Path(sys.argv[3]).write_text(json.dumps(extract(Path(sys.argv[1]), Path(sys.argv[2])), ensure_ascii=False), encoding="utf-8")
+    Path(sys.argv[3]).write_text(json.dumps(extract(Path(sys.argv[1]), Path(sys.argv[2])), ensure_ascii=False))
