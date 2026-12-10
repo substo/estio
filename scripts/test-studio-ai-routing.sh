@@ -70,7 +70,8 @@ done
   --file=prisma/migrations/20261218540000_studio_retire_ask_knowledge_contract/migration.sql --file=studio/tests/knowledge-retire-ask-contract-assertions.sql \
   --file=prisma/migrations/20261218550000_studio_knowledge_agent_source_updates/migration.sql --file=studio/tests/knowledge-agent-source-update-assertions.sql \
   --file=prisma/migrations/20261218551000_studio_knowledge_agent_web_sources/migration.sql --file=studio/tests/knowledge-agent-web-update-assertions.sql \
-  --file=prisma/migrations/20261218552000_studio_knowledge_agent_all_conversation_watches/migration.sql --file=studio/tests/knowledge-agent-conversation-watch-assertions.sql
+  --file=prisma/migrations/20261218552000_studio_knowledge_agent_all_conversation_watches/migration.sql --file=studio/tests/knowledge-agent-conversation-watch-assertions.sql \
+  --file=prisma/migrations/20261218560000_studio_retire_old_knowledge_pipeline/migration.sql --file=prisma/migrations/20261218561000_studio_drop_old_knowledge_pipeline_objects/migration.sql --file=studio/tests/knowledge-retire-old-pipeline-assertions.sql
 STUDIO_TEST_CURATION=1 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx --test lib/studio/db.db.test.ts
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx --experimental-test-module-mocks --test lib/studio/agent.db.test.ts lib/studio/knowledge-intake.db.test.ts lib/studio/knowledge-local-project.db.test.ts lib/studio/knowledge-triage-background.test.ts
 npx tsx --test lib/studio/knowledge-reading-levels-policy.test.ts lib/studio/knowledge-text-diff.test.ts

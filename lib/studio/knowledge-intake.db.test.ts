@@ -30,10 +30,6 @@ test("subject settings identify accepted sources and distinguish a finished disc
   const subjectId = subject.id;
   const watches = await listKnowledgeWatches(locationId, subjectId);
   assert.ok(watches?.some(watch => watch.source_type === "youtube_channel" && watch.source_name === "Updates"));
-  const path = "/fixture/learned-project";
-  await client.$executeRaw`INSERT INTO studio.studio_knowledge_learn_projects(location_id,subject_id,run_id,app,actor_id,target,status,started_at)
-    VALUES (${locationId},${subjectId}::uuid,gen_random_uuid(),'substo','discovery-owner',jsonb_build_object('repoPath',${path}::text),'complete',now())`;
-  assert.deepEqual(await listSubjectProjectPaths(locationId, subjectId), [path]);
   assert.deepEqual(await listSubjectProjectPaths("discovery-foreign", subjectId), []);
 
   await client.$executeRaw`SELECT studio.studio_enqueue_job(${locationId},'studio.knowledge_discover',
@@ -64,10 +60,11 @@ test("the Library and subject agree on intake stages and applied evidence", asyn
     p_location: locationId, p_app: access.app, p_user: "content-knowledge-owner", p_request: crypto.randomUUID(),
     p_name: "Another subject", p_template: "market", p_lenses: ["how_to"],
   });
-  const queuedId = await db.call<string>("studio_queue_knowledge_intake", {
-    p_location: locationId, p_app: access.app, p_actor: "content-knowledge-owner",
-    p_source: recordId, p_subject: another.topicId, p_watch: null, p_authority: "community",
-  });
+  // The Library-import path still queues the extraction stages for an imported source.
+  const queuedId = (await db.one<{ id: string }>(Prisma.sql`
+    SELECT (studio.studio_enqueue_job(${locationId},'studio.import_knowledge',
+      jsonb_build_object('app',${access.app}::text,'recordId',${recordId}::uuid,'subjectId',${another.topicId}::uuid,'authority','community'),
+      ${"fixture-intake:" + recordId + ":" + another.topicId},'content-knowledge-owner',20)).id::text AS id`))!.id;
   assert.partialDeepStrictEqual((await listKnowledgeIntakeSources(access, { subjectId: another.topicId }))[0],
     { recordId, status: "queued", proposed: 0, applied: false });
 

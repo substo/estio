@@ -1,0 +1,23 @@
+-- Dependents first: the trigger, then functions, then the tables only they used, then the setup column.
+DROP TRIGGER IF EXISTS studio_curator_discrepancy_question ON studio.studio_knowledge_updates;
+DROP FUNCTION IF EXISTS studio.studio_curator_discrepancy_question();
+DROP FUNCTION IF EXISTS studio.studio_open_knowledge_discrepancy(p_location text, p_subject uuid, p_takeaway uuid, p_version bigint, p_body jsonb);
+DROP FUNCTION IF EXISTS studio.studio_learn_project_answer(p_location text, p_subject uuid, p_app text, p_user text, p_id uuid, p_action text, p_answer text);
+DROP FUNCTION IF EXISTS studio.studio_learn_project_command(p_location text, p_subject uuid, p_app text, p_user text, p_action text, p_run uuid, p_expected_job uuid, p_target jsonb, p_state jsonb, p_stage text, p_input jsonb, p_route jsonb, p_effects jsonb);
+DROP FUNCTION IF EXISTS studio.studio_learn_project_device_command(p_token_hash text, p_app text, p_operation text, p_body jsonb, p_estio_authorized_by text, p_observed jsonb);
+DROP FUNCTION IF EXISTS studio.studio_record_learn_effects(p_run studio.studio_knowledge_learn_projects, p_job uuid, p_effects jsonb);
+DROP FUNCTION IF EXISTS studio.studio_record_learn_takeaway(p_location text, p_topic uuid, p_app text, p_actor text, p_statement text, p_citation jsonb, p_lens text);
+DROP FUNCTION IF EXISTS studio.studio_ensure_learn_source(p_location text, p_topic uuid, p_app text, p_actor text, p_title text);
+DROP FUNCTION IF EXISTS studio.studio_knowledge_learn_source_name(p_location text, p_subject uuid);
+DROP FUNCTION IF EXISTS studio.studio_record_owner_knowledge(p_location text, p_app text, p_user text, p_request uuid, p_subject uuid, p_name text, p_takeaways jsonb);
+DROP FUNCTION IF EXISTS studio.studio_knowledge_local_project_job(p_location text, p_watch uuid, p_token uuid, p_worker_lease uuid, p_collection uuid, p_record uuid, p_extraction uuid, p_part text, p_turns jsonb, p_context jsonb, p_route jsonb);
+DROP FUNCTION IF EXISTS studio.studio_save_knowledge_local_project(p_location text, p_watch uuid, p_token uuid, p_worker_lease uuid, p_comparison uuid);
+DROP FUNCTION IF EXISTS studio.studio_clear_knowledge_update_triage(p_location text, p_app text, p_actor text, p_ids uuid[]);
+DROP FUNCTION IF EXISTS studio.studio_record_knowledge_update_triage(p_location text, p_app text, p_actor text, p_scope text, p_rules_version bigint, p_model text, p_decisions jsonb);
+DROP FUNCTION IF EXISTS studio.studio_queue_knowledge_intake_stages(p_location text, p_app text, p_actor text, p_source uuid, p_subject uuid, p_watch uuid, p_authority text, p_transcription uuid);
+DROP TABLE IF EXISTS studio.studio_knowledge_learn_questions;
+DROP TABLE IF EXISTS studio.studio_knowledge_learn_areas;
+DROP TABLE IF EXISTS studio.studio_knowledge_learn_core;
+DROP TABLE IF EXISTS studio.studio_knowledge_learn_projects;
+DROP TABLE IF EXISTS studio.studio_knowledge_update_triage;
+ALTER TABLE studio.studio_knowledge_topics DROP COLUMN IF EXISTS setup_application;
