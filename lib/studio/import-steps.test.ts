@@ -73,3 +73,12 @@ test("a slide-only rerun keeps the actual format and time after completion", () 
   assert.equal(steps[1].seconds, 35);
   assert.equal(steps[1].detail, "7 slides saved");
 });
+
+test("an older run with only its final upload phase leaves the slide duration unknown", () => {
+  const steps = byKey(buildImportSteps(input({ run: run({
+    status: "ready", completed_at: at(40), visual_status: "ready", frame_count: 7,
+    progress: { phase: "slides_save", percent: 0, detail: "Saving slides", at: at(30), since: at(30) },
+  }) })));
+  assert.equal(steps.slides.seconds, null);
+  assert.equal(steps.slides.detail, "7 slides saved");
+});

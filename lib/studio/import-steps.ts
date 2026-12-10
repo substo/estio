@@ -124,7 +124,8 @@ export function buildImportSteps(input: ImportStepsInput): ImportStep[] {
         if (run.progress.percent !== null && run.progress.percent !== undefined) percent = Math.round(run.progress.percent);
       }
     }
-    if (finished && current === def.key && run.completed_at) {
+    // Older runs kept only the last phase. Its duration alone is not the whole grouped step.
+    if (finished && current === def.key && run.completed_at && trail.size) {
       const elapsed = secondsBetween(run.progress?.since, run.completed_at);
       if (elapsed !== null) seconds = (seconds ?? 0) + elapsed;
     }
