@@ -26,7 +26,7 @@ export function createVideoDeviceApi(credentials: DeviceCredentials, options: De
   const call = <T>(operation: string, lease: VideoLease, body: Record<string, unknown>, schema: z.ZodType<T>) =>
     deviceCall(credentials.origin, credentials.token, operation, { workerId: lease.workerId, jobId: lease.jobId, leaseToken: lease.leaseToken, ...body }, schema, { ...options, timeoutMs: options.timeoutMs ?? 60_000 });
   return {
-    chunk: async (lease, chunkIndex, segments) => { await call("video_transcript_chunk", lease, { chunkIndex, segments }, z.boolean()); },
+    chunk: async (lease, chunkIndex, segments) => { await call("video_transcript_chunk", lease, { chunkIndex, segments }, z.literal(true)); },
     progress: async (lease, progress) => { await call("video_progress", lease, progress, z.boolean()); },
     meta: async (lease, meta) => { await call("video_meta", lease, { meta }, z.boolean()); },
     reserve: (lease, frames) => call("video_frames_reserve", lease, { frames }, reserved),
