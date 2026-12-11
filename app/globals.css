@@ -532,6 +532,7 @@
   @media (max-width: 899px) {
     .knowledge-rail { position: sticky; top: 0; z-index: 6; background: var(--studio-canvas); }
     .knowledge-toolbar { position: static; }
+    .knowledge-toolbar[data-reviewing="true"] { position: sticky; top: 3.5rem; }
     .knowledge-subject-header .studio-action, .knowledge-rail-mobile .studio-action { min-height: 2.5rem; }
   }
 

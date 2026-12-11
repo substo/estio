@@ -11,9 +11,11 @@ import { EvidenceQuote, linkClass } from "../../screen-ui";
 import { ReadingBulletText, TopicPath } from "../../reading-bullet";
 import { useOptionalKnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel";
 import { ASK_AI } from "@/lib/branding/ask-ai";
-import { inboxHref } from "@/lib/studio/knowledge-inbox-policy";
+import { subjectUpdatesHref } from "@/lib/studio/knowledge-update-review-policy";
+import type { getInlineUpdate } from "@/lib/studio/knowledge-inline-updates";
 import { isCascadeActive, type CascadeChain } from "@/lib/studio/knowledge-cascades-policy";
 import { CascadeSteps } from "./inline-updates";
+import { UpdateReview } from "./update-review";
 
 type Level = 1 | 2 | 3;
 export type OutlineStatus = "Verified" | "Confirmed" | "Unconfirmed" | "Planned";
@@ -27,7 +29,7 @@ export type OutlineSection = {
   evidence?: KnowledgeScreenEvidence[];
   references?: Array<{ path: string; line: number }>;
   href?: string;
-  /** A pending update that changes, retires or supports this takeaway. It is reviewed in the inbox. */
+  /** A pending update that changes, retires or supports this takeaway. Open it in this topic. */
   pendingUpdateId?: string;
 };
 export type OutlineTopic = {
@@ -73,13 +75,15 @@ function ReadingBullets({ bullets, numbers }: { bullets: ReadingLevelBullet[]; n
 }
 
 const levels = [[1, "Headlines"], [2, "Bullets"], [3, "Full text"]] as const;
-export function SubjectOutline({ topicPaths, locationId, canDecide, pendingTotal = 0, subjectId, initialCascades, subjectName, headline, overviewBullets, overviewSummary, topics, all, overviewId, targetId, fullBrief, briefControls, overviewEditor, refreshingLevels, pageLabel = "Pages", aspectLabel = "Across the app", filter, footer, emptyFilter }: {
+export function SubjectOutline({ topicPaths, locationId, canDecide, updatesToolbar, reviewing, reviewDetail, afterReviewDecision, subjectId, initialCascades, subjectName, headline, overviewBullets, overviewSummary, topics, all, overviewId, targetId, fullBrief, briefControls, overviewEditor, refreshingLevels, pageLabel = "Pages", aspectLabel = "Across the app", filter, footer, emptyFilter }: {
   /** Topic names from the subject root to each topic, read from the topic tree. */
   topicPaths?: Record<string, string[]>;
   locationId: string;
   canDecide: boolean;
-  /** How many updates of this subject wait in the inbox. */
-  pendingTotal?: number;
+  updatesToolbar?: ReactNode;
+  reviewing?: boolean;
+  reviewDetail?: Awaited<ReturnType<typeof getInlineUpdate>>;
+  afterReviewDecision?: string;
   subjectId: string;
   initialCascades: CascadeChain[];
   subjectName: string;
@@ -111,6 +115,11 @@ export function SubjectOutline({ topicPaths, locationId, canDecide, pendingTotal
   const byTakeaway = new Map(cascades.flatMap(chain => chain.insightId && visibleTakeawayIds.has(chain.insightId) ? [[chain.insightId, chain] as const] : []));
   const looseCascades = cascades.filter(chain => !chain.insightId || !byTakeaway.has(chain.insightId));
   const checkCascade = () => setCascadeCheck(value => value + 1);
+  function reviewFor(topicId: string) {
+    if (!reviewDetail || reviewDetail.update.topicId !== topicId) return null;
+    return <div className="px-3.5 pb-3"><UpdateReview key={reviewDetail.update.id} detail={reviewDetail} locationId={locationId}
+      canDecide={canDecide} afterDecision={afterReviewDecision} onCascadeChanged={checkCascade} /></div>;
+  }
   const [level, setLevel] = useState<Level>(all ? 1 : 2);
   const [overrides, setOverrides] = useState<Record<string, Level>>({});
   const [focusedTopic, setFocusedTopic] = useState<string | null>(null);
@@ -229,7 +238,8 @@ export function SubjectOutline({ topicPaths, locationId, canDecide, pendingTotal
               <span className="min-w-0 break-words">{title}</span>
             </button>
             {section.status && <span className="mt-2"><StatusBadge status={section.status} /></span>}
-            {section.pendingUpdateId && <Link className="studio-action studio-action-compact mt-1.5" href={inboxHref({ open: section.pendingUpdateId })}>Update pending · Review in inbox</Link>}
+            {section.pendingUpdateId && section.pendingUpdateId !== reviewDetail?.update.id && <Link
+              className="studio-action studio-action-compact mt-1.5" href={subjectUpdatesHref(subjectId, { updateId: section.pendingUpdateId })} scroll={false}>Review update</Link>}
             {panel && <Button variant="ghost" size="icon" className="size-9 shrink-0 hover:bg-[var(--studio-soft)]" aria-label={`${ASK_AI} about ${section.headline ?? topic.name}`}
               onClick={event => {
                 panel.setKnowledgeFocus({ topicId: topic.id, label: section.headline ?? topic.name, section: section.href ? section.id : section.id.includes("/step:") ? section.id.split("/")[1] : undefined, excerpt: section.text.slice(0, 500) });
@@ -257,8 +267,8 @@ export function SubjectOutline({ topicPaths, locationId, canDecide, pendingTotal
   }
 
   return <div className="min-w-0">
-    <div className="knowledge-toolbar">
-      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
+    <div className="knowledge-toolbar" data-reviewing={reviewing || undefined}>
+      {!reviewing && <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
         <div role="group" aria-label="Reading level" className="knowledge-levels">
           {levels.map(([value, name]) => <button key={value} type="button" aria-pressed={value === level}
             aria-keyshortcuts={String(value)} onClick={() => choose(value)}>{name}</button>)}
@@ -268,11 +278,10 @@ export function SubjectOutline({ topicPaths, locationId, canDecide, pendingTotal
         <span className="hidden text-[length:var(--studio-text-label)] text-[color:var(--studio-muted)] min-[900px]:inline" aria-hidden="true">
           {levels.map(([value]) => <kbd key={value} className="mr-1 rounded border border-[var(--studio-line)] bg-[var(--studio-surface)] px-1.5 font-sans">{value}</kbd>)}
         </span>
-        {pendingTotal > 0 && <Link className="studio-action studio-action-compact" href={inboxHref({ subject: subjectId })} data-testid="subject-inbox-link">
-          <span className="studio-count">{pendingTotal}</span> {pendingTotal === 1 ? "update" : "updates"} waiting · Review in inbox
-        </Link>}
-      </div>
-      {filter}
+        {updatesToolbar}
+      </div>}
+      {reviewing && updatesToolbar}
+      {!reviewing && filter}
     </div>
 
     <div className="knowledge-reading space-y-3">
@@ -294,6 +303,7 @@ export function SubjectOutline({ topicPaths, locationId, canDecide, pendingTotal
         {!all && level === 3 && fullBrief && <div className="knowledge-overview-detail">{fullBrief}</div>}
       </section>}
 
+      {overviewId && reviewFor(overviewId)}
       {overviewId && overviewEditor && <div className="flex flex-wrap items-center justify-end gap-2">{overviewEditor}</div>}
 
       {shownHighlight && panel && <Button variant={null} size={null} className="studio-action" onClick={event => {
@@ -312,7 +322,7 @@ export function SubjectOutline({ topicPaths, locationId, canDecide, pendingTotal
           if (isRoot && hasOverview && !topic.sections.length) {
             return <p className="knowledge-empty" key={topic.id}>No takeaways in {emptyFilter}</p>;
           }
-          if (!all && !hasOverview && !topic.children?.length && !topic.sections.length && !topic.headline && !topic.bullets.length && !briefControls) {
+          if (!all && !hasOverview && !topic.children?.length && !topic.sections.length && !topic.headline && !topic.bullets.length && !briefControls && reviewDetail?.update.topicId !== topic.id) {
             return <div key={topic.id} className="space-y-3">
               {topic.learning}
               <p className="knowledge-empty">{emptyFilter ? `No takeaways in ${emptyFilter}` : isRoot ? "No overview yet" : "No takeaways here yet"}</p>
@@ -356,6 +366,7 @@ export function SubjectOutline({ topicPaths, locationId, canDecide, pendingTotal
                 </div>
 
                 {!all && !hasOverview && level === 3 && fullBrief && <div className="mx-3.5 border-t border-[var(--studio-soft)] py-2">{fullBrief}</div>}
+                {!isRoot && reviewFor(topic.id)}
                 {showTopicBody && renderSections(topic)}
                 {showTopicBody && Boolean(topic.children?.length) && <ol className="mx-3.5 pb-2.5">
                   {topic.children?.map((child, index) => <li key={child.id}
@@ -364,6 +375,7 @@ export function SubjectOutline({ topicPaths, locationId, canDecide, pendingTotal
                     <h3 className="flex items-baseline gap-2.5 px-1.5 py-2 font-semibold">
                       <span className="knowledge-section-number" aria-hidden="true">{index + 1}</span>{child.name}
                     </h3>
+                    {reviewFor(child.id)}
                     <div className="pl-1.5">{child.learning}{renderSections(child, true)}</div>
                   </li>)}
                 </ol>}

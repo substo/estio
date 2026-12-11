@@ -75,7 +75,7 @@ async function main() {
   const id = "11111111-1111-4111-8111-111111111111";
   const handler = createKnowledgeFeatureCardHandler({ adapter: () => adapter, usage: async () => ({}), deviceId: "pilot-mac", enabled: () => true, repositories: () => [repoPath] });
   const names: Record<string, string> = { "studio/knowledge": "Knowledge Base", ...Object.fromEntries(children.map(item => item.split("|") as [string, string])) };
-  const keys = ["studio/knowledge", "studio/knowledge/sources", "studio/knowledge/inbox"].filter(key => !only || only.includes(key.split("/").pop()!));
+  const keys = ["studio/knowledge", "studio/knowledge/sources", "studio/knowledge/subjects"].filter(key => !only || only.includes(key.split("/").pop()!));
   const out: Record<string, unknown> = {};
   for (const key of keys) {
     const features = byKey(key);

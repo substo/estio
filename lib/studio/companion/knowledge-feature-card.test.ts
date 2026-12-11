@@ -25,19 +25,18 @@ test("Knowledge Base splits by route segment into a parent and sub-areas", () =>
   assert.equal(area("/api/studio/knowledge/context"), "studio/knowledge");
   assert.equal(area("/studio/knowledge/subjects/[subjectId]"), "studio/knowledge/subjects");
   assert.equal(area("/studio/knowledge/subjects/[subjectId]/settings"), "studio/knowledge/sources");
-  assert.equal(area("/studio/knowledge/inbox"), "studio/knowledge/inbox");
   assert.equal(area("/studio/knowledge/extractions/[reviewId]"), "studio/knowledge/library");
   assert.equal(area("/studio/records/[recordId]/extract"), "studio/knowledge/library");
   assert.deepEqual(codeFeatureArea({ route: "/studio/content", files: [{ path: "lib/studio/knowledge-card.ts" }] }), { key: "studio/content", name: "Studio · Content" });
 });
 
 test("chats link to areas through touched files, edited paths and directories, never shared roots", () => {
-  const paths = new Set(["app/(main)/studio/(tenant)/knowledge/inbox/page.tsx", "lib/studio/knowledge-base.ts"]);
+  const paths = new Set(["app/(main)/studio/(tenant)/knowledge/subjects/[subjectId]/page.tsx", "lib/studio/knowledge-base.ts"]);
   assert.equal(toolSummaryTouchesPaths("Touched files: README.md,lib/studio/knowledge-base.ts", paths), true);
   assert.equal(toolSummaryTouchesPaths("Edited lib/studio/knowledge-base.ts; Touched files: a.ts", paths), true);
   assert.equal(toolSummaryTouchesPaths("Edited 3 files under lib/studio/", paths), false);
   assert.equal(toolSummaryTouchesPaths("Edited 3 files under app/(main)/studio/(tenant)/knowledge/", paths), true);
-  assert.deepEqual([...areaLinkPaths("studio/knowledge/inbox", ["lib/studio/knowledge-base.ts", "lib/db.ts", "app/x/knowledge/page.tsx"])].sort(), ["app/x/knowledge/", "app/x/knowledge/page.tsx", "lib/studio/knowledge-base.ts"]);
+  assert.deepEqual([...areaLinkPaths("studio/knowledge/subjects", ["lib/studio/knowledge-base.ts", "lib/db.ts", "app/x/knowledge/subjects/page.tsx"])].sort(), ["app/x/knowledge/subjects/", "app/x/knowledge/subjects/page.tsx", "lib/studio/knowledge-base.ts"]);
   assert.equal(toolSummaryTouchesPaths("Touched files: app/x/knowledge/new-file.tsx", areaLinkPaths("studio/knowledge", ["app/x/knowledge/page.tsx"])), true);
 });
 
@@ -58,8 +57,8 @@ test("owner quotes must be verbatim owner words", () => {
 
 test("page-first checks reject constants and unmentioned pages", () => {
   const withText = (text: string) => ({ ...card, howItWorks: [{ ...card.howItWorks[0], text }] }) as unknown as Parameters<typeof featureCardIssues>[0];
-  const pages = [{ route: "/studio/knowledge/inbox" }, { route: "/studio/knowledge" }];
-  assert.deepEqual(featureCardIssues(withText("On the Inbox page (/studio/knowledge/inbox) you review. Minor pages: /studio/knowledge"), pages), { constants: [], missingPages: [] });
+  const pages = [{ route: "/studio/knowledge/subjects/[subjectId]" }, { route: "/studio/knowledge" }];
+  assert.deepEqual(featureCardIssues(withText("On the subject page (/studio/knowledge/subjects/[subjectId]) you review. Minor pages: /studio/knowledge"), pages), { constants: [], missingPages: [] });
   const bad = featureCardIssues(withText("Takeaways are listed 50 per page in batches of 20."), pages);
   assert.equal(bad.constants.length, 1); assert.equal(bad.missingPages.length, 2);
 });

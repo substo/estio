@@ -1,3 +1,4 @@
+import { conversationNotificationTarget } from "./targets";
 import db from "@/lib/db";
 import { deliverUserNotificationWebPush } from "@/lib/notifications/delivery-service";
 import { getNotificationFeatureFlags } from "@/lib/notifications/feature-flags";
@@ -20,7 +21,7 @@ export function buildInboundWhatsAppNotificationContent(conversationId: string) 
     return {
         title: "New WhatsApp message",
         body: "Open Estio to view and reply.",
-        deepLinkUrl: `/admin/conversations?mode=chats&id=${encodeURIComponent(normalizedConversationId)}`,
+        deepLinkUrl: conversationNotificationTarget(normalizedConversationId),
     };
 }
 
