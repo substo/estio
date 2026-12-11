@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { StudioJobError, studioJobHandlers, type StudioJobHandler } from "./handlers";
 import type { StudioJob, StudioQueue } from "./queue";
-import { runStudioJob, runStudioWorker } from "./runner";
+import { companionLeaseSeconds, LONG_LEASE_SECONDS, runStudioJob, runStudioWorker } from "./runner";
 
 const job = (id: string, kind = "studio.diagnostic"): StudioJob => ({ id, lease_token: "token", location_id: "w", kind, payload: {}, attempts: 1, max_attempts: 5 });
 function fakeQueue(jobs: StudioJob[], options: { extend?: boolean } = {}) {
@@ -239,4 +239,49 @@ test("an unclassified failure logs where it happened (the completion call, or th
   await runStudioJob(job("c", "bad"), { queue: q3, handlers: { bad: async () => { throw new StudioJobError("invalid_input", "Bad", false); } }, workerId: "w1", log: event => logs.push(event) });
   assert.deepEqual(logs.filter(l => l.event === "job_failed").map(l => [l.jobId, l.code, l.stage]), [["a", "unexpected_error", "device_complete_failed"], ["b", "unexpected_error", "TypeError"], ["c", "invalid_input", undefined]]);
   assert.ok(!JSON.stringify(logs).includes("sk-secret"));
+});
+
+test("long local media jobs renew with the long lease TTL and heavy kinds only", async () => {
+  assert.equal(companionLeaseSeconds({ kind: "studio.video_transcribe" }), LONG_LEASE_SECONDS);
+  assert.equal(companionLeaseSeconds({ kind: "studio.diagnostic" }), 120);
+  const { queue } = fakeQueue([]);
+  const ttls: number[] = [];
+  queue.extend = async (_id, _w, seconds) => { ttls.push(seconds); return true; };
+  const slow: StudioJobHandler = async () => { await new Promise(resolve => setTimeout(resolve, 2500)); return {}; };
+  await runStudioJob(job("slow", "slow"), { queue, handlers: { slow }, workerId: "w1", leaseSeconds: 3, leaseSecondsFor: () => 6 });
+  assert.ok(ttls.length >= 1 && ttls.every(t => t === 6));
+});
+
+test("a long outage within the TTL keeps the job; failures are logged with a reason, throttled", async () => {
+  const { queue, calls } = fakeQueue([]);
+  let n = 0;
+  queue.extend = async () => { if (++n <= 4) throw Object.assign(new Error("device_extend_failed"), { kind: "timeout" }); return true; };
+  const events: Array<Record<string, unknown>> = [];
+  let aborted = true;
+  const slow: StudioJobHandler = async (_job, context) => { await new Promise(resolve => setTimeout(resolve, 4000)); aborted = context.signal.aborted; return {}; };
+  await runStudioJob(job("slow", "slow"), { queue, handlers: { slow }, workerId: "w1", leaseSeconds: 12, log: e => events.push(e) });
+  assert.equal(aborted, false);
+  assert.ok(calls.some(c => c[0] === "complete"));
+  const failures = events.filter(e => e.event === "lease_extend_failed");
+  assert.equal(failures.length, 1);
+  assert.deepEqual([failures[0].reason, failures[0].failure], ["device_extend_failed", "timeout"]);
+  assert.equal(events.some(e => e.event === "job_lease_lost"), false);
+});
+
+test("a refused renewal records why the lease was lost", async () => {
+  const { queue } = fakeQueue([], { extend: false });
+  const events: Array<Record<string, unknown>> = [];
+  const slow: StudioJobHandler = async (_job, context) => { await new Promise(resolve => { setTimeout(resolve, 2500); context.signal.addEventListener("abort", () => resolve(undefined)); }); return {}; };
+  await runStudioJob(job("slow", "slow"), { queue, handlers: { slow }, workerId: "w1", leaseSeconds: 3, log: e => events.push(e) });
+  assert.equal(events.find(e => e.event === "job_lease_lost")?.reason, "extend_refused");
+});
+
+test("claim_failed names the classified reason and never server text", async () => {
+  const { queue } = fakeQueue([]);
+  const controller = new AbortController();
+  const events: Array<Record<string, unknown>> = [];
+  queue.claim = async () => { controller.abort(); throw Object.assign(new Error("device_claim_failed"), { kind: "http", status: 502 }); };
+  await runStudioWorker({ queue, handlers: {}, workerId: "w1", signal: controller.signal, pollMs: 5, sleep: async () => {}, log: e => events.push(e) });
+  const failed = events.find(e => e.event === "claim_failed");
+  assert.deepEqual([failed?.reason, failed?.failure, failed?.status], ["device_claim_failed", "http", 502]);
 });

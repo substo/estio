@@ -1,5 +1,6 @@
 import { StudioProviderRejectedError } from "../worker/handlers";
 import { execFile, spawn } from "node:child_process";
+import { setPriority } from "node:os";
 import { observeCompanionPeakMemoryMb } from "./metrics";
 
 export class CompanionProcessError extends Error {
@@ -38,6 +39,8 @@ export interface ProcessRequest {
   subscriptionGeneration?: "codex" | "claude";
   command: string; args: string[]; cwd: string; input?: string; signal?: AbortSignal;
   timeoutMs?: number; maxOutputBytes?: number; env?: NodeJS.Dict<string>;
+  /** Unix niceness (1-19) for CPU-heavy children, so heartbeats and lease renewals are never starved. */
+  niceness?: number;
   /** Interactive servers (Codex app-server): keep stdin open and stop the process once stdout satisfies this. */
   until?: (stdout: string) => boolean;
   onStdout?: (chunk: Buffer) => void;
@@ -60,6 +63,7 @@ export const runNativeProcess: ProcessRunner = request => new Promise((resolve, 
   if (request.signal?.aborted) return reject(new CompanionProcessError("cli_cancelled"));
   const child = spawn(request.command, request.args, { cwd: request.cwd, env: nativeLoginEnvironment(request.env),
     shell: false, detached: true, stdio: ["pipe", "pipe", "pipe"] });
+  if (request.niceness && child.pid) { try { setPriority(child.pid, Math.min(19, Math.max(1, request.niceness))); } catch { /* best effort */ } }
   // Cheap, best-effort RSS sampling for the direct native child (MLX, ffmpeg, Codex/Claude or substo).
   // It never delays or fails the job; descendants are intentionally not crawled.
   const sampleMemory = () => { if (!child.pid) return; execFile("/bin/ps", ["-o", "rss=", "-p", String(child.pid)], { timeout: 1000, maxBuffer: 4096 }, (error, stdout) => {

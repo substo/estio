@@ -5,7 +5,7 @@ import { pollDelay } from "../poll-backoff";
 export interface StudioWorkerOptions {
   queue: StudioQueue; handlers: Record<string, StudioJobHandler>; workerId: string; release?: string | null;
   report?: { instanceId: string; handlers: string[] };
-  concurrency?: number; leaseSeconds?: number; pollMs?: number; idlePollMaxMs?: number; failurePollMaxMs?: number; heartbeatMs?: number;
+  concurrency?: number; leaseSeconds?: number; /** Renewal TTL per job kind (long phases that starve the Mac need more than the claim lease). */ leaseSecondsFor?: (job: StudioJob) => number; pollMs?: number; idlePollMaxMs?: number; failurePollMaxMs?: number; heartbeatMs?: number;
   /** Only the device runner opts in, for resource-light jobs. */
   ownerVideoAlongside?: (job: StudioJob) => boolean;
   importKnowledgeAlongside?: (job: StudioJob) => boolean;
@@ -21,15 +21,25 @@ const defaultSleep = (ms: number, signal: AbortSignal) => new Promise<void>(reso
   signal.addEventListener("abort", done, { once: true });
 });
 
+/** Local media jobs saturate CPU and network for minutes; a longer renewal TTL lets many failed 30 s renewals pass before the Mac gives up. Crash recovery stays bounded by this TTL. */
+export const LONG_LEASE_SECONDS = 600;
+const longLeaseKinds = new Set(["studio.video_transcribe", "studio.video_assemble", "studio.youtube_search"]);
+export const companionLeaseSeconds = (job: Pick<StudioJob, "kind">) => longLeaseKinds.has(job.kind) ? LONG_LEASE_SECONDS : 120;
+
 /** Run one claimed job: keep its lease alive, then record success or a classified failure. */
-export async function runStudioJob(job: StudioJob, options: Pick<StudioWorkerOptions, "queue" | "handlers" | "workerId" | "leaseSeconds" | "log" | "reportSleep">) {
+export async function runStudioJob(job: StudioJob, options: Pick<StudioWorkerOptions, "queue" | "handlers" | "workerId" | "leaseSeconds" | "log" | "reportSleep" | "leaseSecondsFor">) {
   const { queue, workerId, log = () => {} } = options;
-  const leaseSeconds = options.leaseSeconds ?? 120;
+  // Claim uses the short lease so a crashed Mac is noticed quickly; the first renewal moves a long-running kind to its own TTL.
+  const leaseSeconds = options.leaseSecondsFor?.(job) ?? options.leaseSeconds ?? 120;
+  const renewEveryMs = Math.min(30_000, Math.max(1000, leaseSeconds * 1000 / 3));
+  const retryEveryMs = Math.min(2000, Math.max(500, leaseSeconds * 1000 / 6));
+  let lostReason = "deadline_expired"; let lastFailureLog = 0;
   const controller = new AbortController();
   // Fail closed on transport errors, and abort even if a renewal hangs forever.
   let finished = false;
   let deadline: ReturnType<typeof setTimeout>;
   let renewal: ReturnType<typeof setTimeout>;
+  const lost = () => log({ event: "job_lease_lost", jobId: job.id, kind: job.kind, reason: lostReason, leaseSeconds });
   const armDeadline = (ms: number) => {
     clearTimeout(deadline);
     if (!Number.isFinite(ms) || ms <= 0) { controller.abort(); return; }
@@ -41,28 +51,35 @@ export async function runStudioJob(job: StudioJob, options: Pick<StudioWorkerOpt
     try {
       const held = await queue.extend(job.id, workerId, leaseSeconds, job.lease_token);
       if (finished || controller.signal.aborted) return;
-      if (!held) { controller.abort(); return; }
+      if (!held) { lostReason = "extend_refused"; controller.abort(); return; }
       // Count from request start, never from the delayed response arrival.
       armDeadline(requestedAt + leaseSeconds * 1000 - Date.now());
-      renewal = setTimeout(renew, Math.max(1000, leaseSeconds * 1000 / 3));
-    } catch {
+      renewal = setTimeout(renew, renewEveryMs);
+    } catch (error) {
       // A transient transport error (502, timeout) must not kill a long render: retry until the lease deadline passes, which aborts on its own.
       if (finished || controller.signal.aborted) return;
-      renewal = setTimeout(renew, Math.min(5000, Math.max(1000, leaseSeconds * 1000 / 6)));
+      if (Date.now() - lastFailureLog >= 30_000) {
+        lastFailureLog = Date.now();
+        // Fixed device call codes only (device_extend_failed); never server text.
+        const reason = error instanceof Error && /^device_[a-z0-9_]+_failed$/.test(error.message) ? error.message : "extend_error";
+        const kind = (error as { kind?: unknown } | null)?.kind;
+        log({ event: "lease_extend_failed", jobId: job.id, kind: job.kind, reason, ...(typeof kind === "string" ? { failure: kind } : {}), msSinceRequest: Date.now() - requestedAt });
+      }
+      renewal = setTimeout(renew, retryEveryMs);
     }
   };
-  renewal = setTimeout(renew, Math.max(1000, leaseSeconds * 1000 / 3));
+  renewal = setTimeout(renew, renewEveryMs);
   try {
-    if (controller.signal.aborted || !job.lease_token) { log({ event: "job_lease_lost", jobId: job.id, kind: job.kind }); return; }
+    if (controller.signal.aborted || !job.lease_token) { lost(); return; }
     const handler = options.handlers[job.kind];
     if (!handler) throw new StudioJobError("unknown_job_kind", "This job type is not supported by the worker.", false);
     const result = await handler(job, { signal: controller.signal, workerId });
-    if (controller.signal.aborted) { log({ event: "job_lease_lost", jobId: job.id, kind: job.kind }); return; }
+    if (controller.signal.aborted) { lost(); return; }
     const completingAt = performance.now();
     const recorded = await queue.complete(job.id, workerId, result, job.lease_token);
-    log({ event: recorded ? "job_succeeded" : "job_lease_lost", jobId: job.id, kind: job.kind, completionMs: Math.round(performance.now() - completingAt) });
+    log({ event: recorded ? "job_succeeded" : "job_lease_lost", ...(recorded ? {} : { reason: "complete_refused" }), jobId: job.id, kind: job.kind, completionMs: Math.round(performance.now() - completingAt) });
   } catch (error) {
-    if (controller.signal.aborted) { log({ event: "job_lease_lost", jobId: job.id, kind: job.kind }); return; }
+    if (controller.signal.aborted) { lost(); return; }
     const failure = error instanceof StudioJobError
       ? { code: error.code, message: error.message, retryable: error.retryable, retryAfterSeconds: error.retryAfterSeconds, ...(error.stage ? { stage: error.stage } : {}) }
       : { code: "unexpected_error", message: "The worker hit an unexpected error. It will retry.", retryable: true };
@@ -124,8 +141,11 @@ export async function runStudioWorker(options: StudioWorkerOptions): Promise<voi
       const alongside = current && (options.importKnowledgeAlongside?.(current) ? "importKnowledge" : options.ownerVideoAlongside?.(current) || undefined);
       if (heartbeatConfirmed && (running.size < concurrency || alongside)) {
         let claimSucceeded = false;
-        claimed = await queue.claim(workerId, alongside ? 1 : concurrency - running.size, leaseSeconds, alongside).then(jobs => { claimSucceeded = true; return jobs; }, () => {
-          log({ event: "claim_failed" }); return [];
+        claimed = await queue.claim(workerId, alongside ? 1 : concurrency - running.size, leaseSeconds, alongside).then(jobs => { claimSucceeded = true; return jobs; }, (error: unknown) => {
+          const kind = (error as { kind?: unknown } | null)?.kind, status = (error as { status?: unknown } | null)?.status;
+          log({ event: "claim_failed", reason: error instanceof Error && /^device_[a-z0-9_]+_failed$/.test(error.message) ? error.message : "claim_error",
+            ...(typeof kind === "string" ? { failure: kind } : {}), ...(typeof status === "number" ? { status } : {}), failureStreak: failureStreak + 1 });
+          return [];
         });
         if (!claimSucceeded) failureStreak += 1;
         else { failureStreak = 0; idleStreak = claimed.length ? 0 : idleStreak + 1; }

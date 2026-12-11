@@ -269,7 +269,7 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
     };
     const exec = async (command: string, args: string[], timeoutMs: number, maxOutputBytes = 64 * 1024, withEnv = false, extraEnv: Record<string, string> = {}, processSignal = signal, onStdout?: ProcessRequest["onStdout"], deferredInput?: ProcessRequest["deferredInput"]) => {
       if (signal.aborted) fail("worker_lease_lost", "The Mac lost its job lease.", true);
-      try { return await run({ command, args, cwd: work, signal: processSignal, timeoutMs, maxOutputBytes, onStdout, deferredInput, ...(withEnv ? { env: { ...process.env, ...env, ...extraEnv } } : {}) }); }
+      try { return await run({ command, args, cwd: work, signal: processSignal, timeoutMs, maxOutputBytes, onStdout, deferredInput, ...(command === tools.paths.python ? { niceness: 10 } : {}), ...(withEnv ? { env: { ...process.env, ...env, ...extraEnv } } : {}) }); }
       catch (error) {
         if (signal.aborted) fail("worker_lease_lost", "The Mac lost its job lease.", true);
         throw error instanceof CompanionProcessError ? error : new Error("process_failed");

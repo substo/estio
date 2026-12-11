@@ -26,7 +26,7 @@ import { loadCredentials } from "../lib/studio/companion/keychain";
 import { pairDevice, type PairingDeps } from "../lib/studio/companion/pairing";
 import { DeviceSettings, localGate } from "../lib/studio/companion/settings";
 import { executeProviderCommand } from "../lib/studio/companion/commands";
-import { runStudioJob, runStudioWorker } from "../lib/studio/worker/runner";
+import { companionLeaseSeconds, runStudioJob, runStudioWorker } from "../lib/studio/worker/runner";
 import type { StudioQueue } from "../lib/studio/worker/queue";
 import type { StudioJobHandler } from "../lib/studio/worker/handlers";
 
@@ -277,7 +277,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
       await queue.heartbeat(workerId, version, startedAt, { ...report, healthy: true, draining: false });
       try {
         const jobs = await queue.claim(workerId, 1, 120);
-        for (const job of jobs) await runStudioJob(job, { queue, handlers, workerId, leaseSeconds: 120, log });
+        for (const job of jobs) await runStudioJob(job, { queue, handlers, workerId, leaseSeconds: 120, leaseSecondsFor: companionLeaseSeconds, log });
         log({ event: "companion_once_complete", claimed: jobs.length });
       } finally { await queue.heartbeat(workerId, version, startedAt, { ...report, healthy: false, draining: true }); }
       return;
@@ -289,7 +289,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     } }, rediscoverMs);
     const modelTick = setInterval(() => { void reconcileModels(); }, 60_000);
     const quick = setInterval(() => { if (!refreshing) void Promise.all([discoverPowerAndDisk().then(v => { discovery = { ...discovery, hardware: { ...discovery.hardware, ...v } }; }), tracker.usage(), metrics.refreshMemory()]).then(() => pulse()).catch(() => {}); }, 60_000);
-    try { await runStudioWorker({ queue, handlers, workerId, release: version, report, concurrency: 1,
+    try { await runStudioWorker({ queue, handlers, workerId, release: version, report, concurrency: 1, leaseSecondsFor: companionLeaseSeconds,
       importKnowledgeAlongside: job => job.kind === "studio.video_transcribe" && !job.payload.gate && job.payload.pass !== "slides",
       ownerVideoAlongside: job => job.kind === "studio.source_details" || job.kind === "studio.knowledge_repository",
       // Sign-in commands still ride on the 30s heartbeat. Idle claims stay responsive to interactive work.
