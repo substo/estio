@@ -4,7 +4,7 @@ import { getStudioAccess } from "./access";
 import { requireOwnStudioCommandLocation } from "./paid-workspace";
 import { readSourcePresentations } from "./knowledge-screens-data";
 import {
-  INBOX_HISTORY_DAYS, INBOX_ROW_LIMIT, UPDATE_KIND_SQL, inboxKinds, inboxSummary, updateKind,
+  INBOX_HISTORY_DAYS, UPDATE_KIND_SQL, inboxKinds, inboxSummary, updateKind,
   type InboxFacets, type InboxFilters, type InboxKind, type InboxRow, type InboxView,
 } from "./knowledge-inbox-policy";
 import { studioDb } from "./studio-db";
@@ -41,7 +41,6 @@ const base = (locationId: string) => Prisma.sql`u.location_id=${locationId} AND 
 
 export type InboxData = {
   rows: InboxRow[];
-  total: number;
   facets: InboxFacets;
   /** Tab counts: to review, applied automatically, kept by you. */
   counts: Record<InboxView, number>;
@@ -101,10 +100,9 @@ export async function loadInbox(locationId: string, filters: InboxFilters): Prom
     ${filters.kind ? Prisma.sql`AND ${kindSql}=${filters.kind}` : Prisma.empty}
     ${filters.source ? Prisma.sql`AND ${sourceCondition(filters.source)}` : Prisma.empty}`;
   const viewOnly = Prisma.sql`${base(locationId)} AND ${viewCondition(filters.view)}`;
-  const [raw, totalRows, counts, subjectFacets, kindFacets, sourceFacets, autoRaw] = await Promise.all([
+  const [raw, counts, subjectFacets, kindFacets, sourceFacets, autoRaw] = await Promise.all([
     studioDb.rows<Raw>(Prisma.sql`SELECT ${select} ${from} WHERE ${where}
-      ORDER BY ${filters.view === "review" ? Prisma.sql`u.created_at` : Prisma.sql`u.decided_at`} DESC,u.id DESC LIMIT ${INBOX_ROW_LIMIT}`),
-    studioDb.rows<{ total: number }>(Prisma.sql`SELECT count(*)::int AS total FROM studio.studio_knowledge_updates u WHERE ${where}`),
+      ORDER BY ${filters.view === "review" ? Prisma.sql`u.created_at` : Prisma.sql`u.decided_at`} DESC,u.id DESC`),
     studioDb.rows<{ view: InboxView; total: number }>(Prisma.sql`
       SELECT CASE u.status WHEN 'proposed' THEN 'review' WHEN 'auto_applied' THEN 'auto' ELSE 'kept' END AS view,count(*)::int AS total
       FROM studio.studio_knowledge_updates u WHERE ${base(locationId)} AND (u.status='proposed'
@@ -116,8 +114,13 @@ export async function loadInbox(locationId: string, filters: InboxFilters): Prom
     studioDb.rows<{ kind: InboxKind; count: number }>(Prisma.sql`
       SELECT ${kindSql} AS kind,count(*)::int AS count FROM studio.studio_knowledge_updates u WHERE ${viewOnly} GROUP BY 1`),
     studioDb.rows<{ id: string; count: number }>(Prisma.sql`
-      SELECT src.id,count(*)::int AS count FROM (SELECT ${SOURCE_REF} AS id FROM studio.studio_knowledge_updates u WHERE ${viewOnly}) src
-      WHERE src.id IS NOT NULL GROUP BY src.id ORDER BY count(*) DESC LIMIT 40`),
+      SELECT src.id,count(DISTINCT u.id)::int AS count
+      FROM studio.studio_knowledge_updates u
+      CROSS JOIN LATERAL jsonb_array_elements(u.evidence_refs) r
+      LEFT JOIN studio.studio_knowledge_evidence e ON e.location_id=u.location_id AND e.id::text=r->>'evidenceId'
+      LEFT JOIN studio.studio_knowledge_excerpts x ON x.location_id=u.location_id AND x.id::text=coalesce(r->>'sourceId',e.source_id::text)
+      CROSS JOIN LATERAL (VALUES (coalesce(r->>'sourceId',e.source_id::text)), (x.source_id::text)) src(id)
+      WHERE ${viewOnly} AND src.id IS NOT NULL GROUP BY src.id ORDER BY count DESC,src.id`),
     filters.view === "review" ? studioDb.rows<Raw>(Prisma.sql`SELECT ${select} ${from}
       WHERE ${base(locationId)} AND ${viewCondition("auto")} AND u.undone_at IS NULL ORDER BY u.decided_at DESC,u.id DESC LIMIT 5`) : Promise.resolve([] as Raw[]),
   ]);
@@ -126,7 +129,7 @@ export async function loadInbox(locationId: string, filters: InboxFilters): Prom
   const [rows, recentAuto] = await Promise.all([toRows(locationId, raw), toRows(locationId, autoRaw)]);
   const total = (type: InboxView) => counts.find(entry => entry.view === type)?.total ?? 0;
   return {
-    rows, total: totalRows[0]?.total ?? 0, recentAuto, canDecide: access.role === "ADMIN",
+    rows, recentAuto, canDecide: access.role === "ADMIN",
     counts: { review: total("review"), auto: total("auto"), kept: total("kept") },
     facets: {
       subjects: subjectFacets,

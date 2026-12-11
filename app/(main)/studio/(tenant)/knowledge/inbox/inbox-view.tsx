@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   ageLabel, bulkKeepable, bulkLabel, chunkIds, inboxHref, inboxKey, inboxKindLabels, inboxKinds, inboxViewLabels, inboxViews, nextActive, selectRange,
-  type InboxFacets, type InboxFilters, type InboxRow, type InboxView, INBOX_ROW_LIMIT, INBOX_HISTORY_DAYS,
+  type InboxFacets, type InboxFilters, type InboxRow, type InboxView, INBOX_HISTORY_DAYS,
 } from "@/lib/studio/knowledge-inbox-policy";
 import type { UpdateOutcome } from "@/lib/studio/knowledge-screen-mutations";
 import { cn } from "@/lib/utils";
@@ -27,8 +27,8 @@ const desktop = () => typeof window !== "undefined" && window.matchMedia("(min-w
  * The Knowledge inbox: every pending update across subjects in one scannable list, with filters, selection and bulk Keep or Skip.
  * Opening a row shows the in-place diff review beside the list (a full screen on a phone), and the list keeps its position.
  */
-export function InboxView({ locationId, filters, rows: serverRows, total, facets, counts, recentAuto, canDecide, initialOpen }: {
-  locationId: string; filters: InboxFilters; rows: InboxRow[]; total: number; facets: InboxFacets; counts: Record<InboxView, number>;
+export function InboxView({ locationId, filters, rows: serverRows, facets, counts, recentAuto, canDecide, initialOpen }: {
+  locationId: string; filters: InboxFilters; rows: InboxRow[]; facets: InboxFacets; counts: Record<InboxView, number>;
   recentAuto: InboxRow[]; canDecide: boolean; initialOpen?: string;
 }) {
   const router = useRouter();
@@ -93,8 +93,10 @@ export function InboxView({ locationId, filters, rows: serverRows, total, facets
 
   function close() {
     setOpenId(null);
-    focusRow.current = true;
-    requestAnimationFrame(() => window.scrollTo({ top: scrollTop.current }));
+    requestAnimationFrame(() => {
+      if (activeId) rowRefs.current.get(activeId)?.focus({ preventScroll: true });
+      window.scrollTo({ top: scrollTop.current });
+    });
   }
 
   function toggle(id: string, range = false) {
@@ -136,7 +138,11 @@ export function InboxView({ locationId, filters, rows: serverRows, total, facets
       // Kept updates share one batch, so each topic and subject overview is checked once for all of them.
       if (action === "keep" && total > 1) {
         const opened = await openBulkBatch(locationId).catch(() => null);
-        if (opened?.ok) batch = opened.data.batchId;
+        if (!opened?.ok) {
+          setNotice(opened?.error ?? "The overview batch could not start. Try again.");
+          return;
+        }
+        batch = opened.data.batchId;
       }
       for (const chunk of chunkIds(targetIds)) {
         const items = chunk.map(updateId => ({ updateId, requestId: ids.idFor(key(updateId)) }));
@@ -197,20 +203,26 @@ export function InboxView({ locationId, filters, rows: serverRows, total, facets
     function onKey(event: KeyboardEvent) {
       const target = event.target instanceof HTMLElement ? event.target : null;
       const inList = Boolean(target && listRef.current?.contains(target));
-      if (!inList && target && target !== document.body) return;
+      if (!inList && target && target !== document.body && event.key !== "Escape") return;
       const typing = Boolean(target && (target.isContentEditable || /^(TEXTAREA|SELECT)$/.test(target.tagName)
         || target instanceof HTMLInputElement && target.type !== "checkbox"));
       const key = inboxKey({ key: event.key, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey, typing, dialog: Boolean(document.querySelector('[role="dialog"]')) });
       if (!key) return;
       const now = latest.current;
-      if (key === "open" && event.key === "Enter" && target?.closest("button,a")) return;
+      const enterKeeps = key === "open" && event.key === "Enter" && now.openId === now.activeId
+        && Boolean(now.openId) && now.selectable && now.review && (target === document.body || (now.activeId && target === rowRefs.current.get(now.activeId)));
+      if (key === "open" && event.key === "Enter" && !enterKeeps && target?.closest("button,a")) return;
+      if (event.repeat && (enterKeeps || key === "keep" || key === "skip" || key === "select" || key === "all")) {
+        event.preventDefault();
+        return;
+      }
       if (key === "close" && !now.openId) return;
       event.preventDefault();
       switch (key) {
         case "next": now.move(1); break;
         case "previous": now.move(-1); break;
         case "select": if (now.activeId && now.selectable) now.toggle(now.activeId); break;
-        case "open": if (now.activeId) now.open(now.activeId); break;
+        case "open": if (enterKeeps) now.request("keep"); else if (now.activeId) now.open(now.activeId); break;
         case "close": now.close(); break;
         case "keep": if (now.selectable && now.review) now.request("keep"); break;
         case "skip": if (now.selectable && now.review) now.request("skip"); break;
@@ -310,8 +322,8 @@ export function InboxView({ locationId, filters, rows: serverRows, total, facets
             <input type="checkbox" className="size-4 accent-primary" checked={allSelected} disabled={busy || !selectableIds.length} onChange={selectAll} />
             Select all {selectableIds.length}{filtered ? " in this filter" : ""}
           </label> : null}
-          <span>{total > INBOX_ROW_LIMIT ? `Showing the newest ${rows.length} of ${total}. Narrow with the filters.` : `${rows.length} ${rows.length === 1 ? "update" : "updates"}`}</span>
-          {selectable && review ? <span className="hidden md:inline" id="inbox-keys">j/k move · x select · Enter open · a keep · s skip</span> : null}
+          <span>{rows.length} {rows.length === 1 ? "update" : "updates"}</span>
+          {selectable && review ? <span className="hidden md:inline" id="inbox-keys">j/k move · x select · Enter open or keep · s skip</span> : null}
         </div>
         <ul ref={listRef} className="divide-y rounded-xl border md:max-h-[calc(100dvh-17rem)] md:overflow-y-auto" aria-describedby="inbox-keys">
           {rows.map(row => {
@@ -346,7 +358,7 @@ export function InboxView({ locationId, filters, rows: serverRows, total, facets
         </ul>
       </section>
       <section aria-label="Update" className={cn("min-w-0 md:sticky md:top-4 md:max-h-[calc(100dvh-6rem)] md:overflow-y-auto", !openRow && "max-md:hidden")}>
-        {openRow ? <InboxDetail key={openRow.id} locationId={locationId} row={openRow} canDecide={canDecide} busy={busy}
+        {openRow ? <InboxDetail key={openRow.id} locationId={locationId} row={undone.has(openRow.id) ? { ...openRow, undoneAt: openRow.undoneAt ?? new Date().toISOString() } : openRow} canDecide={canDecide} busy={busy}
           position={`${order.indexOf(openRow.id) + 1} of ${rows.length}`}
           onBack={close}
           onUndo={id => void perform("undo", [id])}

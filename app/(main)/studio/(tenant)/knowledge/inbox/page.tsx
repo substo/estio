@@ -27,7 +27,7 @@ export default async function KnowledgeInboxPage({ params, searchParams }: {
       <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">Knowledge</h1>
     </header>
     <KnowledgeNav current="inbox" pending={data.counts.review} />
-    <InboxView key={JSON.stringify(filters)} locationId={locationId} filters={filters} rows={data.rows} total={data.total} facets={data.facets}
+    <InboxView key={JSON.stringify(filters)} locationId={locationId} filters={filters} rows={data.rows} facets={data.facets}
       counts={data.counts} recentAuto={data.recentAuto} canDecide={canDecide} initialOpen={open} />
   </main>;
 }

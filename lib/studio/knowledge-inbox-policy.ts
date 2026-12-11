@@ -17,8 +17,6 @@ export const inboxKindLabels: Record<InboxKind, string> = {
   added: "Added", revised: "Revised", merged: "Merged", moved: "Moved", retired: "Retired", conflict: "Conflict", supports: "Supporting evidence",
 };
 
-/** The most rows one list carries. Beyond it the filters narrow the list. */
-export const INBOX_ROW_LIMIT = 300;
 /** Applied views look back this far. */
 export const INBOX_HISTORY_DAYS = 30;
 /** One server call keeps, skips or undoes at most this many updates. */
