@@ -55,8 +55,9 @@ export function libraryPresentation(record: { source_url: string | null; summary
     : waiting ? "Summary waiting for a connected computer or subscription capacity." : undefined;
   return { url, platform, portrait, square, thumbnail, summary, statusMessage, summaryLabel, waiting, creator: text(p.channelName, p.channel_name, p.creatorName, p.creator_name, p.author, p.handle), summaryStatus };
 }
-export function libraryHref(view: string, platform: string, page = 0) {
+export function libraryHref(view: string, platform: string, page = 0, archived = false) {
   const query = new URLSearchParams({ view });
+  if (archived) query.set("archived", "1");
   if (LIBRARY_PLATFORMS.includes(platform as LibraryPlatform)) query.set("platform", platform);
   if (page > 0) query.set("page", String(page));
   return `/studio/library?${query}`;

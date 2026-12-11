@@ -34,6 +34,8 @@ import { StudioAttachments } from "../../../_components/studio-attachments";
 import { StudioUploadForm } from "../../../_components/studio-upload-form";
 import { StudioUploads } from "../../../_components/studio-uploads";
 import { TranscriptLines } from "../../../_components/transcript-lines";
+import { LibraryItemMenu } from "../../../_components/library-item-menu";
+import { SourceSearchTarget } from "../../../_components/source-search-target";
 import { VideoSlidesSection, VideoTranscriptionPanel } from "../../../_components/video-transcription-panel";
 import { LibraryRecordForm } from "../../../_components/library-record-form";
 import { RelatedYoutubeVideos } from "../../../_components/related-youtube-videos";
@@ -61,7 +63,7 @@ const card = "scroll-mt-16 space-y-3 rounded-xl border bg-card p-4 md:p-5";
 
 export default async function StudioLibraryRecordPage({ params, searchParams }: { params: Promise<{ recordId: string }>; searchParams: Promise<{ knowledgeReview?: string; draft?: string; mode?: string; stage?: string; new?: string;
   citationTurn?: string; citationProposal?: string; citationItem?: string; citationEvidence?: string;
-  proposalTurn?: string; proposalIndex?: string; transcriptionSetup?: string; knowledgeSetup?: string; chat?: string }> }) {
+  proposalTurn?: string; proposalIndex?: string; transcriptionSetup?: string; knowledgeSetup?: string; chat?: string; t?: string; slide?: string }> }) {
   const { locationId, recordId } = await studioRouteParams(params);
   const result = await getStudioLibraryRecord(locationId, recordId);
   if (!result) notFound();
@@ -77,6 +79,8 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   const focusedProposal = readProposalFocus(query.proposalTurn, query.proposalIndex);
   const citedProposal = readProposalFocus(query.citationTurn, query.citationProposal);
   const citationRequested = isSource && (query.citationTurn !== undefined || query.citationEvidence !== undefined);
+  const searchAt = /^\d{1,6}$/.test(query.t ?? "") ? Number(query.t) : null;
+  const searchSlide = /^\d{1,3}$/.test(query.slide ?? "") ? Number(query.slide) : null;
   const citationItem = typeof query.citationItem === "string" && /^[a-zA-Z0-9:-]{1,80}$/.test(query.citationItem) ? query.citationItem : null;
   const agentCitation = isSource && citedProposal && citationItem
     ? getAgentSourceCitation(locationId, recordId, citedProposal, citationItem).catch(() => null) : null;
@@ -127,7 +131,8 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   const creatorLine = view.creator ? (creator ? <a href={creator.channelUrl} target="_blank" rel="noopener noreferrer" className="font-medium hover:underline">{view.creator}</a> : <span className="font-medium">{view.creator}</span>) : null;
 
   const header = <header className="space-y-2">
-    <h1 className="text-balance text-xl font-semibold leading-tight tracking-tight md:text-2xl">{record.title}</h1>
+    <div className="flex items-start justify-between gap-2"><h1 className="text-balance text-xl font-semibold leading-tight tracking-tight md:text-2xl">{record.title}</h1>
+      <LibraryItemMenu className="shrink-0" locationId={locationId} recordId={recordId} title={record.title} archived={record.archived} afterDelete="/studio/library" /></div>
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
       <span className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium"><LibraryPlatformIcon platform={view.platform} />{platformLabels[view.platform]}</span>
       {creatorLine || (active && creator) ? <div className="flex min-w-0 items-center gap-0.5">
@@ -191,7 +196,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     <SourceDetailsPanel key={`${locationId}:${recordId}:${view.url}`} locationId={locationId} recordId={recordId} initial={sourceDetails}
       canFetch={active && Boolean(youtube)} youtube={Boolean(youtube)} legacy={videoStatus?.meta ?? null} description={value('description')}
       channelUrl={creator?.channelUrl ?? null} channel={view.creator ?? null} />
-    <Section id="transcript" title="Transcript" defaultOpen={hasTranscript || Boolean(videoStatus?.transcriptPreview) || citationRequested} count={hasTranscript ? "Saved" : undefined}>
+    <Section id="transcript" title="Transcript" defaultOpen={hasTranscript || Boolean(videoStatus?.transcriptPreview) || citationRequested || searchAt !== null} count={hasTranscript ? "Saved" : undefined}>
       <p className="text-xs text-muted-foreground">A transcript is what the video actually says. Check it against the original before relying on its claims.</p>
       {hasTranscript ? <><TranscriptLines text={value('transcript')} videoId={youtube?.videoId ?? null} />
           {value('previousTranscript').trim() ? <details className="rounded-lg border p-3 text-sm"><summary className="cursor-pointer font-medium">Earlier saved transcript (replaced by the Mac transcript)</summary><p className="mt-2 whitespace-pre-wrap break-words text-muted-foreground">{value('previousTranscript')}</p></details> : null}</>
@@ -200,7 +205,8 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
           <p className="whitespace-pre-wrap break-words text-sm">{videoStatus.transcriptPreview}</p>
         </div> : <details id="paste-source-transcript" className="rounded-lg border p-3 text-sm"><summary className="cursor-pointer font-medium">Paste a transcript instead</summary><div className="mt-3"><LibraryRecordForm locationId={locationId} recordId={recordId} version={record.version} kind={record.kind} title={record.title} payload={record.payload} transcriptOnly /></div></details>}
     </Section>
-    {videoStatus?.frames.length && videoStatus.framesFrom ? <VideoSlidesSection status={videoStatus} transcript={value('transcript')} videoId={youtube?.videoId} /> : <Section id="slides" title="Slides" defaultOpen={false}><p className="text-sm text-muted-foreground">No slides saved.</p></Section>}
+    {videoStatus?.frames.length && videoStatus.framesFrom ? <VideoSlidesSection status={videoStatus} transcript={value('transcript')} videoId={youtube?.videoId} focusFrame={searchSlide} /> : <Section id="slides" title="Slides" defaultOpen={false}><p className="text-sm text-muted-foreground">No slides saved.</p></Section>}
+    {searchAt !== null || searchSlide !== null ? <SourceSearchTarget at={searchAt} slide={searchSlide} /> : null}
   </div>;
   const scriptPanel = <div className="space-y-4">
     {panelHead("Script", null, <InfoTip label="About scripts">Ideas keep this source linked as research; nothing is copied or approved. Use Ask AI’s Idea or Script template modes to create them.</InfoTip>)}
