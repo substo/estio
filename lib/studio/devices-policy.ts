@@ -8,14 +8,14 @@ import { readSourceMeta } from "./youtube-source-meta";
 import { StudioCommandError } from "./command-error";
 import { isTimelineSnapshot } from "./workspace/timeline";
 import { relatedResultSchema } from "./related-search-policy";
-import { readFramesReserve, readFramesVerify, readTranscriptChunk, readVideoResult, VIDEO_TOOL_NAMES } from "./video-transcription-policy";
+import { readFramesReserve, readFramesVerify, readTranscriptChunk, readVideoResult, VIDEO_LIMITS, VIDEO_TOOL_NAMES } from "./video-transcription-policy";
 import { NATIVE_REJECTION_BACKOFF_MS, reportedSubscriptionLimit } from "./subscription-readiness";
 import { usageSpec } from "../build/contract";
 import { readDesiredModels, readReportedModels } from "./local-models";
 import { COMPANION_METRIC_FEATURES, COMPANION_METRIC_STAGES, COMPANION_METRIC_UNITS } from "./device-metrics";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const modelPattern = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/;
-export const deviceOperations = ["heartbeat", "claim", "extend", "complete", "fail", "command", "video_transcript_chunk", "video_frames_reserve", "video_frames_verify", "video_progress", "video_meta", "source_details_batch", "storyboard_progress", "knowledge_agent_tool", "video_export_reserve", "video_export_verify"] as const;
+export const deviceOperations = ["heartbeat", "claim", "extend", "complete", "fail", "command", "video_transcript_chunk", "video_transcript_saved", "video_frames_reserve", "video_frames_verify", "video_progress", "video_meta", "source_details_batch", "storyboard_progress", "knowledge_agent_tool", "video_export_reserve", "video_export_verify"] as const;
 export type DeviceOperation = typeof deviceOperations[number];
 export const devicePairingOperations = ["start", "poll"] as const;
 export type DevicePairingOperation = typeof devicePairingOperations[number];
@@ -401,7 +401,7 @@ export function readDeviceCommand(operation: DeviceOperation, value: unknown): R
     valid(Number.isInteger(v.leaseSeconds) && Number(v.leaseSeconds) >= 10 && Number(v.leaseSeconds) <= 3600);
     out.leaseSeconds = v.leaseSeconds;
   }
-  if (operation === "claim") { valid(Number.isInteger(v.limit) && Number(v.limit) >= 1 && Number(v.limit) <= 50); return { ...out, limit: v.limit, ...(v.waitForOwnerVideo === true ? { waitForOwnerVideo: true } : {}), ...(v.ownerVideoOnly === true ? { ownerVideoOnly: true } : {}), textReady: v.textReady === true, summaryReady: v.summaryReady === true, researchReady: v.researchReady === true, videoReady: v.videoReady === true, youtubeReady: v.youtubeReady === true, assembleReady: v.assembleReady === true, previewReady: v.previewReady === true, sheetReady: v.sheetReady === true, sourceDetailsReady: v.sourceDetailsReady === true, ...(v.knowledgeAgentReady === true ? { knowledgeAgentReady: true } : {}), ...(v.knowledgeDiscoveryReady === true ? { knowledgeDiscoveryReady: true } : {}), ...(v.knowledgeTriageReady === true ? { knowledgeTriageReady: true } : {}), ...(v.knowledgeRepositoryReady === true ? { knowledgeRepositoryReady: true } : {}) }; }
+  if (operation === "claim") { valid(Number.isInteger(v.limit) && Number(v.limit) >= 1 && Number(v.limit) <= 50); return { ...out, limit: v.limit, ...(v.waitForOwnerVideo === true ? { waitForOwnerVideo: true } : {}), ...(v.importKnowledgeOnly === true ? { importKnowledgeOnly: true } : {}), ...(v.ownerVideoOnly === true ? { ownerVideoOnly: true } : {}), textReady: v.textReady === true, summaryReady: v.summaryReady === true, researchReady: v.researchReady === true, videoReady: v.videoReady === true, youtubeReady: v.youtubeReady === true, assembleReady: v.assembleReady === true, previewReady: v.previewReady === true, sheetReady: v.sheetReady === true, sourceDetailsReady: v.sourceDetailsReady === true, ...(v.knowledgeAgentReady === true ? { knowledgeAgentReady: true } : {}), ...(v.knowledgeDiscoveryReady === true ? { knowledgeDiscoveryReady: true } : {}), ...(v.knowledgeTriageReady === true ? { knowledgeTriageReady: true } : {}), ...(v.knowledgeRepositoryReady === true ? { knowledgeRepositoryReady: true } : {}) }; }
   valid(typeof v.jobId === "string" && uuid.test(v.jobId) && typeof v.leaseToken === "string" && uuid.test(v.leaseToken));
   Object.assign(out, { jobId: v.jobId, leaseToken: v.leaseToken });
   if (operation === "knowledge_agent_tool") {
@@ -437,6 +437,7 @@ export function readDeviceCommand(operation: DeviceOperation, value: unknown): R
     return { ...out, outcome, reason: v.reason ?? null, unresolved: v.unresolved };
   }
   if (operation === "video_transcript_chunk") return { ...out, ...readTranscriptChunk(v) };
+  if (operation === "video_transcript_saved") { valid(Number.isInteger(v.chunkCount) && Number(v.chunkCount) >= 1 && Number(v.chunkCount) <= VIDEO_LIMITS.maxChunks); return { ...out, chunkCount: v.chunkCount }; }
   if (operation === "video_progress") {
     valid(typeof v.phase === "string" && /^[a-z_]{3,20}$/.test(v.phase) && (v.percent === undefined || v.percent === null || Number.isInteger(v.percent) && Number(v.percent) >= 0 && Number(v.percent) <= 100) && (v.detail === undefined || typeof v.detail === "string" && v.detail.length <= 160));
     return { ...out, phase: v.phase, ...(v.percent === undefined || v.percent === null ? {} : { percent: v.percent }), ...(v.detail === undefined ? {} : { detail: v.detail }) };

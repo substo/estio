@@ -1,3 +1,4 @@
+import { deliverImportNotifications } from "@/lib/studio/import-notifications";
 import { getRuntimeBuildId } from "@/lib/runtime/build-id";
 import { readServingRelease } from "@/lib/runtime/serving-release";
 import { verifyCronAuthorization } from "@/lib/cron/auth";
@@ -24,10 +25,13 @@ export async function GET(request: Request) {
     const revision = await readServingRelease(await getRuntimeBuildId());
     const woken = revision ? await studioDb.call<number>("studio_wake_conversation_learning", { p_revision: revision }) : null;
     await studioDb.call("studio_claim_due_knowledge_watches", { p_limit: 25 });
+    const imports = await studioDb.call<number>("studio_import_knowledge_nudge")
+      .then(async advanced => { await deliverImportNotifications(); return { advanced, unconfirmed: false }; })
+      .catch(() => ({ advanced: 0, unconfirmed: true }));
     const discovery = await dispatchKnowledgeDiscovery(studioDb);
     // Triage is recommendation-only housekeeping. A failure there must not mark the whole sweep unconfirmed.
     const triage = await dispatchKnowledgeTriage(studioDb).catch(() => ({ sorted: 0, queued: 0, unconfirmed: 1 }));
-    return Response.json({ ...result, discovery, triage, conversationWake: { serving: Boolean(revision), woken } }, { status: result.outcomes.unconfirmed || discovery.unconfirmed ? 503 : 200, headers: { "Cache-Control": "no-store" } });
+    return Response.json({ ...result, imports, discovery, triage, conversationWake: { serving: Boolean(revision), woken } }, { status: result.outcomes.unconfirmed || discovery.unconfirmed || imports.unconfirmed ? 503 : 200, headers: { "Cache-Control": "no-store" } });
   } catch {
     return Response.json({ error: "Studio schedule dispatch could not be confirmed." }, { status: 503, headers: { "Cache-Control": "no-store" } });
   }

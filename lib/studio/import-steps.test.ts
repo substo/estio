@@ -48,16 +48,23 @@ test("captions fallback is named, and a finished run is all done with the slide 
   assert.equal(buildImportSteps(input({ claimedAt: at(1), run: run({ status: "ready", visual_status: "ready", frame_count: 12 }) })).at(-1)!.detail, "12 slides saved");
 });
 
-test("Knowledge extraction follows the transcript and explains a missing AI connection", () => {
-  const base = { claimedAt: at(1), run: run({ status: "ready", visual_status: "ready", frame_count: 2 }) };
-  const job = (over: Record<string, unknown>) => ({ status: "queued", created_at: at(1), started_at: null, finished_at: null, error_code: null, error_message: null, attempts: 1, ...over }) as ImportStepsInput["knowledge"];
-  assert.equal(byKey(buildImportSteps(input({ ...base, knowledge: job({ error_code: "knowledge_wait_transcript" }) }))).knowledge.state, "waiting");
-  const blocked = byKey(buildImportSteps(input({ ...base, knowledge: job({ error_code: "knowledge_route_wait", error_message: "Waiting for an extraction connection in the Location order." }) }))).knowledge;
-  assert.equal(blocked.state, "waiting"); assert.match(blocked.detail!, /Re-enter or connect one in Settings › AI/); assert.equal(blocked.fix?.href, "/settings/ai");
-  assert.equal(byKey(buildImportSteps(input({ ...base, knowledge: job({ status: "running", started_at: at(30) }) }))).knowledge.state, "running");
-  assert.equal(byKey(buildImportSteps(input({ claimedAt: at(1), run: run({ status: "running" }), knowledge: job({ status: "running", started_at: at(30) }) }))).knowledge.state, "waiting", "the wait for the transcript is not extraction");
-  assert.equal(byKey(buildImportSteps(input({ ...base, knowledge: job({ status: "succeeded", started_at: at(30), finished_at: at(95) }) }))).knowledge.seconds, 65);
-  assert.equal(byKey(buildImportSteps(input({ ...base, knowledge: job({ status: "failed", error_code: "knowledge_no_evidence" }) }))).knowledge.state, "failed");
+test("the Knowledge agent can read the transcript while slide scanning continues", () => {
+  const base = { claimedAt: at(1), run: run({ status: "running" }) };
+  const study = (transcript: NonNullable<ImportStepsInput["knowledge"]>["transcript"], extra = {}) => ({
+    subjectId: "subject", subject: "Orchards", requestedAt: at(0), transcriptionStatus: "running", finished: false,
+    blocked: null, transcript, slides: null, taught: null, ...extra,
+  });
+  const queued = { status: "queued", createdAt: at(5), startedAt: null, finishedAt: null, errorCode: null, errorMessage: null };
+  assert.equal(byKey(buildImportSteps(input({ ...base, knowledge: study(null) }))).knowledge.state, "waiting");
+  const blocked = byKey(buildImportSteps(input({ ...base, knowledge: study(null, { blocked: "mac" }) }))).knowledge;
+  assert.equal(blocked.fix?.href, "/settings/computer?from=studio");
+  const active = byKey(buildImportSteps(input({ ...base, knowledge: study({ ...queued, status: "running", startedAt: at(5) }) })));
+  assert.equal(active.knowledge.state, "running");
+  assert.equal(active.knowledge_slides.state, "waiting");
+  const done = byKey(buildImportSteps(input({ run: run({ status: "ready", visual_status: "ready" }),
+    knowledge: study({ ...queued, status: "succeeded", startedAt: at(30), finishedAt: at(95) }, { finished: true }) })));
+  assert.equal(done.knowledge.seconds, 65);
+  assert.equal(done.knowledge_slides, undefined);
 });
 
 test("time formatting", () => { assert.equal(formatSeconds(9), "9s"); assert.equal(formatSeconds(125), "2m 05s"); assert.equal(formatSeconds(null), ""); });

@@ -14,8 +14,22 @@ mkdir "$test_dir/socket"
 pg_ctl -D "$test_dir/db" -l "$test_dir/server.log" -o "-k $test_dir/socket -h '' -p 55447" -w start >/dev/null
 run=(env -u PGSERVICE -u PGHOSTADDR -u PGOPTIONS psql --no-psqlrc --host="$test_dir/socket" --port=55447 --username=studio_test --dbname=postgres --set=ON_ERROR_STOP=1)
 "${run[@]}" --file=studio/tests/crm-fixture.sql --file=prisma/migrations/20261028100000_studio_schema/migration.sql --file=studio/tests/crm-fixture-writes.sql >"$test_dir/setup.log"
+audit_counts() { "${run[@]}" -qAt -F ' = ' --file=scripts/audit/knowledge-evidence-store.sql; }
 for migration in $(ls prisma/migrations | grep -E '^2026(10(2[89]|3)|1[12])[0-9]*_(studio_|brand_profile|ai_route|crm_ai_route)' | sort | grep -v '^20261028100000_'); do
+  if [[ "$migration" == 20261219200000_studio_import_knowledge_agent ]]; then
+    "${run[@]}" --file=studio/tests/knowledge-agent-fixture-functions.sql \
+      --command="SELECT public.test_knowledge_agent_fixture('kb-import-preservation','kb-import-preservation-owner','codex',repeat('c5',32),'KBMPQRTW')" \
+      --command="SELECT studio.studio_save_record('kb-import-preservation',gen_random_uuid(),'reference','Preserved Library item','{}',0,'kb-import-preservation-owner')" >>"$test_dir/setup.log"
+    audit_counts >"$test_dir/audit-before"
+  fi
   "${run[@]}" --file="prisma/migrations/$migration/migration.sql" >>"$test_dir/setup.log" 2>"$test_dir/error.log" || { echo "migration failed: $migration" >&2; tail -5 "$test_dir/error.log" >&2; exit 1; }
 done
-"${run[@]}" --file=studio/tests/import-priority-assertions.sql
+audit_counts >"$test_dir/audit-after"
+diff -u "$test_dir/audit-before" "$test_dir/audit-after"
+cat "$test_dir/audit-after"
+"${run[@]}" --file=studio/tests/import-priority-assertions.sql --file=studio/tests/knowledge-import-agent-assertions.sql
+if [[ "${STUDIO_KB_AGENT_LIVE:-}" == 1 ]]; then
+  STUDIO_KB_AGENT_CASE=library-import STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55447/postgres?host=$test_dir/socket" \
+    npx tsx studio/tests/knowledge-agent-live.ts
+fi
 echo 'Studio import priority disposable PostgreSQL 17 tests passed.'

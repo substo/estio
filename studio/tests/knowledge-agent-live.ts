@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Prisma, PrismaClient } from "@prisma/client";
 import { createKnowledgeAgentHandler } from "../../lib/studio/companion/knowledge-agent";
 import { createDeviceStudioQueue } from "../../lib/studio/companion/http-queue";
@@ -22,7 +22,7 @@ import { StudioJobError } from "../../lib/studio/worker/handlers";
 import { makeThreadFixture } from "./knowledge-thread-fixture";
 
 const url = process.env.STUDIO_TEST_DATABASE_URL;
-if (!url || !url.startsWith("postgresql://studio_test@localhost:55439/")) throw new Error("Run only against the disposable routing database.");
+if (!url || !/^postgresql:\/\/studio_test@localhost:(55439|55447)\//.test(url)) throw new Error("Run only against the disposable routing database.");
 
 const client = new PrismaClient({ datasourceUrl: url });
 const db = createStudioDb(client);
@@ -62,7 +62,7 @@ async function run(provider: LocalProvider) {
     const operation = new URL(String(input)).pathname.split("/").at(-1) as DeviceOperation;
     const body = readDeviceCommand(operation, JSON.parse(String(init?.body)));
     const data = operation === "knowledge_agent_tool" ? await executeKnowledgeAgentTool(db, tokenHash, "substo", null, body)
-      : await db.call("studio_knowledge_agent_device_command", {
+      : await db.call(process.env.STUDIO_KB_AGENT_CASE === "library-import" ? "studio_priority_device_command" : "studio_knowledge_agent_device_command", {
         p_token_hash: tokenHash, p_app: "substo", p_operation: operation, p_body: body,
       });
     if (operation === "knowledge_agent_tool") {
@@ -115,6 +115,57 @@ async function run(provider: LocalProvider) {
     assert.equal(await queue.complete(job.id, workerId, result, job.lease_token), true);
     return result;
   };
+  if (only === "library-import") {
+    const model = provider === "codex" ? process.env.STUDIO_KB_AGENT_CODEX_MODEL : undefined;
+    if (model) await client.$executeRaw`UPDATE studio.studio_devices SET desired_config=jsonb_set(desired_config,'{textModel}',
+      to_jsonb(${model}::text)) WHERE id=${fixture.device}::uuid`;
+    await client.$executeRaw`UPDATE studio.studio_devices SET seen_at=clock_timestamp(),report=report||'{"knowledgeAgentConversationVersion":1}'::jsonb WHERE id=${fixture.device}::uuid`;
+    const video = randomUUID();
+    const transcription = randomUUID();
+    const videoJob = randomUUID();
+    const lease = randomUUID();
+    const quote = "Growers can now export every soil test result as a CSV file from the Soil tests page.";
+    const segments = [{ start: 0, end: 4, text: "Welcome to this orchard software update." },
+      { start: 4, end: 18, text: quote }, { start: 18, end: 24, text: "Each row preserves the sample date and orchard block for reporting." }];
+    await client.$executeRaw`SELECT studio.studio_save_record(${location},${video}::uuid,'reference','Short orchard talk',
+      '{"url":"https://www.youtube.com/watch?v=abcdefghijk","platform":"youtube","format":"video","description":"Software update"}'::jsonb,0,${actor})`;
+    await client.$executeRaw`INSERT INTO studio.studio_jobs (id,location_id,kind,payload,idempotency_key,created_by_clerk_user_id,status,
+      execution_target,device_id,lease_owner,lease_token,lease_expires_at,attempts,max_attempts)
+      VALUES(${videoJob}::uuid,${location},'studio.video_transcribe',jsonb_build_object('recordId',${video}::text,'transcriptionId',${transcription}::text),${videoJob},${actor},'running',
+      'device',${fixture.device}::uuid,${workerId},${lease}::uuid,clock_timestamp()+interval '5 minutes',1,3)`;
+    await client.$executeRaw`INSERT INTO studio.studio_video_transcriptions(id,location_id,record_id,video_id,origin,actor_app,actor_id,request_key,status,job_id,device_id)
+      VALUES(${transcription}::uuid,${location},${video}::uuid,'abcdefghijk','paste','substo',${actor},${transcription},'running',${videoJob}::uuid,${fixture.device}::uuid)`;
+    const intent = await db.call<{ state: string }>("studio_request_import_knowledge", {
+      p_location: location, p_app: "substo", p_actor: actor, p_source: video, p_transcription: transcription, p_subject: fixture.subject,
+    });
+    assert.equal(intent.state, "waiting");
+    await client.$executeRaw`INSERT INTO studio.studio_video_transcript_chunks(location_id,transcription_id,chunk_index,segments)
+      VALUES(${location},${transcription}::uuid,0,${JSON.stringify(segments)}::jsonb)`;
+    assert.equal(await db.call("studio_priority_device_command", {
+      p_token_hash: tokenHash, p_app: "substo", p_operation: "video_transcript_saved",
+      p_body: { workerId, jobId: videoJob, leaseToken: lease, chunkCount: 1 },
+    }), true);
+    const savedAt = Date.now();
+    const [job] = await queue.claim(workerId, 1, 120, "importKnowledge");
+    assert.equal(job?.kind, "studio.knowledge_agent");
+    const startDelayMs = Date.now() - savedAt;
+    const result = await handler(job, { workerId, signal: new AbortController().signal }).catch(error => {
+      console.log(JSON.stringify({ case: only, startDelayMs, calls: calls.map(({ tool, error }) => ({ tool, error })) }));
+      throw error;
+    });
+    assert.equal(await queue.complete(job.id, workerId, result, job.lease_token), true);
+    const [{ taught }] = await client.$queryRaw<{ taught: { review: number } }[]>`
+      SELECT studio.studio_import_taught(${location},${video}::uuid) AS taught`;
+    assert.ok(taught.review >= 1);
+    assert.ok(calls.some(call => call.tool === "read_thread"));
+    assert.ok(calls.some(call => call.tool === "complete_intake" && !call.error));
+    await client.$executeRaw`UPDATE studio.studio_jobs SET status='succeeded',finished_at=clock_timestamp(),lease_owner=NULL,lease_expires_at=NULL WHERE id=${videoJob}::uuid AND status='running'`;
+    await client.$executeRaw`UPDATE studio.studio_video_transcriptions SET status='ready',visual_status='skipped' WHERE id=${transcription}::uuid`;
+    const [{ kind }] = await client.$queryRaw<{ kind: string }[]>`SELECT kind FROM studio.studio_knowledge_import_notices WHERE record_id=${video}::uuid`;
+    assert.equal(kind, "review");
+    console.log(JSON.stringify({ provider, case: only, startDelayMs, wallMs: Date.now() - savedAt, taught, notice: kind }));
+    return;
+  }
   if (only === "ask") {
     for (const message of ["What is the default frost alert threshold, and can growers change it?",
       "In Orchard Guide, growers can mute frost alert notifications for 24 hours from Alerts settings."]) {
@@ -357,7 +408,7 @@ async function run(provider: LocalProvider) {
 async function main() {
   const only = process.env.STUDIO_KB_AGENT_PROVIDER;
   if (only && only !== "codex" && only !== "claude") throw new Error("Invalid pilot CLI fixture provider.");
-  const providers: LocalProvider[] = only ? [only] : ["codex", "claude"];
+  const providers: LocalProvider[] = only === "codex" || only === "claude" ? [only] : ["codex", "claude"];
   const outcomes = await Promise.allSettled(providers.map(run));
   for (const result of outcomes) if (result.status === "rejected") throw result.reason;
 }

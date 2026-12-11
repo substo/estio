@@ -44,7 +44,7 @@ export function LibraryImportForm({ locationId, inputRef, deferRefresh }: {
       const reason = transcription?.status === "not_queued" ? readVideoNotQueuedReason(transcription.reason) : null;
       const setup = new URLSearchParams();
       if (reason) setup.set("transcriptionSetup", reason);
-      if (result.knowledgeSetup === "unavailable") setup.set("knowledgeSetup", "unavailable");
+      if (result.knowledgeSetup === "unavailable" || result.knowledgeSetup === "no_subject") setup.set("knowledgeSetup", result.knowledgeSetup);
       const href = `/studio/library/${result.recordId}${setup.size ? `?${setup}` : ""}`;
       if (open) {
         startOpening(() => router.push(href));
