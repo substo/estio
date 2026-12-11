@@ -149,8 +149,8 @@ This ensures that all Shadcn UI components (Buttons, Inputs, Badges) automatical
 
 ## 6. Typography
 
-*   **Headings**: `Montserrat` (Google Fonts).
-*   **Body**: `Inter` (Google Fonts).
+*   **Headings**: `Montserrat` (self-hosted in `app/fonts`, OFL).
+*   **Body**: `Inter` (self-hosted in `app/fonts`, OFL).
 *   **Dashboard**: `GeistSans` (Vercel).
 
 ## 7. Google Authentication Branding

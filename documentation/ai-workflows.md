@@ -2,6 +2,10 @@
 
 Shared by Estio and Substo. **2026-11-20 local candidate, not deployed.** The serving release remains owned by [current status](current-status.md). No app-wide provider parity or new live acceptance is claimed here. Each app has separate Accounts; each Location owns its settings, content and recorded usage.
 
+## Provider preference principle
+
+The user's ordered preference in AI settings decides which model runs, local or cloud. No feature hard-codes a provider. The default order is connected subscriptions and local models first (free or already paid for), then any specific models the user adds, for example through OpenRouter, as fallbacks. When the Mac is offline, the next allowed option runs, or the job waits if the user allows only local. The full statement, current behaviour and the list of gaps (no OpenRouter step, local tools outside the order, fixed audio/image/embedding adapters, Mac-only Library summaries, direct scraping and feed calls) are in [how the app works](how-the-app-works.md#provider-preference-principle).
+
 ## Supported routes
 
 | Operation | Subscription route | Paid API route | Boundaries |
