@@ -11,10 +11,10 @@ slides = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(slides)
 
 
-def frame(image, start, end, text="", mask=None):
+def frame(image, start, end, text="", mask=None, cut=True):
     if mask is None:
         mask = np.ones(108, dtype=bool)
-    item = slides.make_candidate(np.array([image, image]), 0, 2, mask.reshape(9, 12), 0, end)
+    item = slides.make_candidate(np.array([image, image]), 0, 2, mask.reshape(9, 12), 0, end, cut=cut)
     item.update(start=start, end=end, ocr=text, lines=slides.normalized_lines(text),
                 ink=np.ones((108, 192), dtype=bool))
     return item
@@ -89,14 +89,77 @@ class SlideTests(unittest.TestCase):
 
     def test_adjacent_reveal_keeps_final_frame_and_full_appearance(self):
         image = np.zeros((108, 192), dtype=np.uint8)
+        image[5:8, 10:60] = 240
         complete = image.copy()
         complete[22:25, 30:80] = 240
         a = frame(image, 0, 3, "Key concepts\nFirst item")
-        b = frame(complete, 3, 10, "Key concepts\nFirst item\nSecond item")
+        b = frame(complete, 3, 10, "Key concepts\nFirst item\nSecond item", cut=False)
         kept = slides.cluster([[a], [b]])
         self.assertEqual(len(kept), 1)
         self.assertIs(kept[0][0], b)
         self.assertEqual(slides.occurrences(kept[0]), [{"start": 0, "end": 10}])
+
+    def test_visual_reveal_folds_partial_states_before_ocr(self):
+        paper = np.full((108, 192), 240, dtype=np.uint8)
+        first, second, third = paper.copy(), paper.copy(), paper.copy()
+        first[10:14, 10:60] = 30
+        second[:] = first
+        second[30:34, 10:90] = 30
+        third[:] = second
+        third[50:54, 10:80] = 30
+        states = [frame(first, 0, 4), frame(second, 4, 9, cut=False), frame(third, 9, 20, cut=False)]
+        kept = slides.fold_reveals(states)
+        self.assertEqual(len(kept), 1)
+        self.assertIs(kept[0], states[2])
+        self.assertEqual((kept[0]["start"], kept[0]["end"]), (0, 20))
+
+    def test_replaced_content_hard_cut_changed_digit_and_gap_stay_separate(self):
+        paper = np.full((108, 192), 240, dtype=np.uint8)
+        a = paper.copy()
+        a[10:14, 10:60] = 30
+        a[40:44, 20:50] = 30
+        replaced = paper.copy()
+        replaced[10:14, 10:60] = 30
+        replaced[70:74, 20:90] = 30
+        digit = a.copy()
+        digit[40:44, 20:26] = 240
+        digit[60:64, 20:90] = 30
+        grown = a.copy()
+        grown[70:74, 20:90] = 30
+        self.assertEqual(len(slides.fold_reveals([frame(a, 0, 4), frame(replaced, 4, 8, cut=False)])), 2)
+        self.assertEqual(len(slides.fold_reveals([frame(a, 0, 4), frame(digit, 4, 8, cut=False)])), 2)
+        self.assertEqual(len(slides.fold_reveals([frame(a, 0, 4), frame(grown, 4, 8, cut=True)])), 2)
+        self.assertEqual(len(slides.fold_reveals([frame(a, 0, 4), frame(grown, 9, 12, cut=False)])), 2)
+        self.assertEqual(len(slides.fold_reveals([frame(a, 0, 4), frame(grown, 4, 8, cut=False)])), 1)
+
+    def test_animated_presenter_tiles_do_not_block_a_reveal(self):
+        paper = np.full((108, 192), 240, dtype=np.uint8)
+        a = paper.copy()
+        a[10:14, 10:60] = 30
+        a[20:60, 150:190] = 200
+        b = a.copy()
+        b[40:44, 10:90] = 30
+        b[20:60, 150:190] = 90
+        x, y = frame(a, 0, 4), frame(b, 4, 9, cut=False)
+        self.assertEqual(len(slides.fold_reveals([x, y])), 2)
+        x["animated"] = y["animated"] = np.zeros((9, 12), dtype=bool).reshape(-1)
+        x["animated"][[i for i in range(108) if i % 12 >= 9 and 1 <= i // 12 <= 4]] = True
+        self.assertEqual(len(slides.fold_reveals([x, y])), 1)
+
+    def test_text_safety_net_merges_extended_title_but_not_changed_numbers(self):
+        image = np.zeros((108, 192), dtype=np.uint8)
+        image[10:14, 10:60] = 200
+        complete = image.copy()
+        complete[10:14, 60:80] = 200
+        complete[30:34, 10:50] = 200
+        a = frame(image, 0, 3, "The journey\nExplained")
+        b = frame(complete, 3, 9, "The journey\nExplained first\nSo the question", cut=False)
+        kept = slides.cluster([[a], [b]])
+        self.assertEqual(len(kept), 1)
+        self.assertEqual(slides.occurrences(kept[0]), [{"start": 0, "end": 9}])
+        c = frame(image, 0, 3, "Price is 149 per month\nContact us today")
+        d = frame(complete, 3, 9, "Price is 148 per month\nContact us today\nBook a call now", cut=False)
+        self.assertEqual(len(slides.cluster([[c], [d]])), 2)
 
 
 if __name__ == "__main__":

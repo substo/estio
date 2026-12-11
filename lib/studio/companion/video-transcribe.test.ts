@@ -286,6 +286,9 @@ test("device boundary: new operations keep lease fields, bound sizes and reject 
   assert.ok(readDeviceCommand("video_frames_reserve", { ...base, frames: [frame] }));
   const repeated = { ...frame, occurrences: [{ start: 0, end: 2 }, { start: 3, end: 9 }] };
   assert.deepEqual(readDeviceCommand("video_frames_reserve", { ...base, frames: [repeated] }).frames, [repeated]);
+  // A completed slide that absorbed its partial reveals covers the whole build-up in one appearance.
+  const completed = { ...frame, timeSeconds: 8, sceneStart: 3, sceneEnd: 12, occurrences: [{ start: 3, end: 12 }] };
+  assert.deepEqual(readDeviceCommand("video_frames_reserve", { ...base, frames: [completed] }).frames, [completed]);
   for (const occurrences of [[{ start: 2, end: 4 }], [{ start: 0, end: 3 }, { start: 2, end: 4 }], [{ start: 0, end: 2, text: "bad" }]]) {
     assert.throws(() => readDeviceCommand("video_frames_reserve", { ...base, frames: [{ ...frame, occurrences }] }));
   }

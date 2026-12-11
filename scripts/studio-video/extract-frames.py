@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import unicodedata
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -27,6 +28,9 @@ PROGRESS_FILE = os.environ.get("STUDIO_PROGRESS_FILE")
 SLIDE_MEDIA = os.environ.get("STUDIO_SLIDE_MEDIA")
 SLIDE_LIMIT = int(os.environ.get("STUDIO_SLIDE_LIMIT", "120"))
 VISION_CACHE = os.environ.get("STUDIO_VISION_CACHE")
+ANIMATED_TILE = 0.03
+REVEAL_GAP = 4.01
+REVEAL_RATIO = 2
 
 
 def progress(phase, percent, detail):
@@ -119,24 +123,33 @@ def state_candidates(samples, length):
             continue
         start = first
         baseline = first
+        cut = True
         for index in range(first + 1, last):
             delta = tiles(changes(samples[baseline], samples[index]))[mask]
             changed = np.max((delta > 15).mean(axis=(1, 2))) >= 0.04
             quiet = index + 1 < last and np.quantile(movement[index + 1][mask], 0.90) < 0.06
             if changed and quiet:
                 if index > start + 1:
-                    candidates.append(make_candidate(samples, start, index, mask, broad_motion, length))
+                    candidates.append(make_candidate(samples, start, index, mask, broad_motion, length,
+                                                     movement, cut))
+                    cut = False
                 start = baseline = index
         if last > start + 1:
-            candidates.append(make_candidate(samples, start, last, mask, broad_motion, length))
+            candidates.append(make_candidate(samples, start, last, mask, broad_motion, length, movement, cut))
     return candidates
 
 
-def make_candidate(samples, start, end, mask, broad_motion, length):
+def make_candidate(samples, start, end, mask, broad_motion, length, movement=None, cut=True):
     index = min(end - 1, start + max(1, min(5, (end - start) // 2)))
     image = tiles(samples[index]).reshape(108, 192).copy()
+    # Tiles that keep moving while this state is on screen (a presenter, a
+    # looping graphic) are not slide content. Reveal checks ignore them; a
+    # build step that has already settled leaves its tiles quiet.
+    animated = np.zeros(108, dtype=bool)
+    if movement is not None and end - start > 1:
+        animated = (movement[start + 1:end].mean(axis=0) >= ANIMATED_TILE).reshape(-1)
     return {"index": index, "image": image, "mask": mask.reshape(-1), "motion": broad_motion,
-            "start": start / FPS, "end": min(end / FPS, length)}
+            "animated": animated, "cut": cut, "start": start / FPS, "end": min(end / FPS, length)}
 
 
 def visual_distance(a, b):
@@ -160,6 +173,61 @@ def cursor_motion(delta):
         return False
     return (np.ptp(positive, axis=0).max() <= 2 and np.ptp(negative, axis=0).max() <= 2
             and np.abs(positive.mean(axis=0) - negative.mean(axis=0)).max() >= 2)
+
+
+def expand_tiles(flags):
+    return np.repeat(np.repeat(np.asarray(flags).reshape(9, 12), 12, axis=0), 16, axis=1)
+
+
+def reveal_metrics(a, b):
+    """Describe b as additions to a. Returns (ink_a, removed, added) in scan pixels.
+
+    A pixel that is content in a but differs in b is "removed" (it was
+    replaced, not revealed); a changed pixel that was background in a is
+    "added". Presenter/camera tiles, which move through both states, count as
+    neither; a tile that only moves in one state may be new content arriving
+    or content that was replaced, so it still counts.
+    """
+    seen = a["mask"] & b["mask"]
+    both = a["animated"] & b["animated"]
+    if (seen & ~both).sum() < 40:
+        return None
+    visible = expand_tiles(seen & ~both)
+    first, second = rendered_pixels(a["image"]).astype(np.int16), rendered_pixels(b["image"]).astype(np.int16)
+    background_a, background_b = np.median(first[visible]), np.median(second[visible])
+    if abs(background_a - background_b) > 12:
+        return None
+    ink = (np.abs(first - background_a) > 28) & visible
+    changed = (np.abs(first - second) > 20) & visible
+    return int(ink.sum()), int((changed & ink).sum()), int((changed & ~ink).sum())
+
+
+def is_reveal(a, b, strict=True):
+    """True when the later state b is the earlier state a with more content added."""
+    if b.get("cut", True) or b["start"] - a["end"] > REVEAL_GAP:
+        return False
+    metrics = reveal_metrics(a, b)
+    if metrics is None:
+        return False
+    ink, removed, added = metrics
+    if ink < 30 or added < 12 or added > 0.35 * HEIGHT * WIDTH:
+        return False
+    # Replaced content (a moved highlight, a swapped panel) removes about as
+    # much as it adds. A build adds far more than camera noise removes.
+    # Strict decisions need no OCR: only a little can differ, and additions
+    # dominate. The looser check is for the text safety net after OCR.
+    allowed, ratio = (8 + 0.04 * ink, 4) if strict else (8 + 0.15 * ink, REVEAL_RATIO)
+    return removed <= allowed and added >= ratio * removed
+
+
+def fold_reveals(candidates):
+    """Drop states that are partial builds of the next state; the final state inherits their time."""
+    kept = []
+    for item in candidates:
+        if kept and is_reveal(kept[-1], item):
+            item["start"] = min(item["start"], kept.pop()["start"])
+        kept.append(item)
+    return kept
 
 
 def visual_groups(candidates):
@@ -329,6 +397,39 @@ def same_text(a, b):
         for tag, i, j, k, l in comparison.get_opcodes())
 
 
+def line_match(line, lines):
+    """Best later line for an earlier line: a prefix of it (a title that grew) or the closest text."""
+    best, best_ratio = None, 0.0
+    for other in lines:
+        if other.startswith(line) and len(line) >= 3 and (len(other) == len(line) or other[len(line)] == " "):
+            return other, 1.0
+        ratio = SequenceMatcher(None, line, other, autojunk=False).ratio()
+        if ratio > best_ratio:
+            best, best_ratio = other, ratio
+    return best, best_ratio
+
+
+def text_reveal(lines_a, lines_b):
+    """The earlier OCR text is a near-subset of the later text, which has more.
+
+    A line with a changed number is a different slide. A few unmatched
+    characters are tolerated because small decorative text is read unreliably.
+    """
+    text_a, text_b = " ".join(lines_a), " ".join(lines_b)
+    if not lines_a or len(text_b) < len(text_a) + 3:
+        return False
+    missing = 0
+    for line in lines_a:
+        other, ratio = line_match(line, lines_b)
+        numbers = numeric_values(line)
+        if ratio >= 0.9 or (ratio >= 0.7 and len(line) >= 5 and numbers):
+            if numbers and other[:len(line)] != line and numbers != numeric_values(other):
+                return False
+        else:
+            missing += len(line)
+    return missing <= 0.15 * len(text_a)
+
+
 def informative(item):
     if len(re.findall(r"\w{2,}", item["ocr"])) >= 3:
         return True
@@ -367,19 +468,15 @@ def cluster(groups):
                 break
         else:
             kept.append(group.copy())
-    # Resolve progressive reveals only across adjacent appearances. Ordered
-    # OCR lines must be a strict prefix, and changes must be spatially local.
+    # Safety net after OCR: a state whose text is contained in the adjacent
+    # later state, over a layout that only gained content, is a partial build.
     timeline = sorted((item["start"], index, item) for index, group in enumerate(kept) for item in group)
     parents = {}
     for (_, earlier, a), (_, later, b) in zip(timeline, timeline[1:]):
-        if earlier == later or b["start"] > a["end"] + 0.51:
-            continue
-        lines_a, lines_b = kept[earlier][0]["lines"], kept[later][0]["lines"]
-        visual, _ = visual_distance(a, b)
-        if (len(kept[earlier]) == 1 and len(lines_a) >= 2 and len(lines_b) > len(lines_a)
-                and lines_b[:len(lines_a)] == lines_a and 0 < visual <= 0.035
-                and a["end"] - a["start"] <= 8):
+        if (earlier != later and earlier not in parents and len(kept[earlier]) == 1
+                and text_reveal(kept[earlier][0]["lines"], kept[later][0]["lines"]) and is_reveal(a, b, strict=False)):
             parents[earlier] = later
+            b["start"] = min(b["start"], a["start"])
     for earlier, later in parents.items():
         while later in parents:
             later = parents[later]
@@ -408,7 +505,7 @@ def extract(video, output):
     progress("slides_scan", 0, "Looking for slide changes")
     started = time.monotonic()
     samples = scan(video, output, length)
-    candidates = state_candidates(samples, length)
+    candidates = fold_reveals(state_candidates(samples, length))
     del samples
     timing["scan"] = time.monotonic() - started
     started = time.monotonic()
