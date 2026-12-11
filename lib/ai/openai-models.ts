@@ -187,6 +187,15 @@ export async function resolveOpenAiApiKey(
         : null;
 }
 
+async function resolveUserOpenAiApiKey(userId: string): Promise<string | null> {
+    const scopeId = userId.trim();
+    if (!scopeId) return null;
+    const scope = { scopeType: "USER" as const, scopeId, domain: SETTINGS_DOMAINS.USER_OPENAI_INTEGRATIONS };
+    const settings = await settingsService.getDocument<{ enabled?: boolean }>(scope).catch(() => null);
+    if (settings?.payload?.enabled !== true) return null;
+    return settingsService.getSecret({ ...scope, secretKey: SETTINGS_SECRET_KEYS.OPENAI_API_KEY }).catch(() => null);
+}
+
 export async function hasOpenAiApiKey(locationId?: string): Promise<boolean> {
     return Boolean(await resolveOpenAiApiKey(locationId));
 }

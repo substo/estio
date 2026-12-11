@@ -174,6 +174,29 @@ test("an idle queue is polled less often up to the cap, and found work resets it
   delays.forEach((ms, i) => assert.ok(ms >= caps[i] / 2 && ms <= caps[i], `delay ${i}: ${ms} not within ${caps[i]}`));
 });
 
+test("completing a job wakes an idle free slot for a dependent job", async () => {
+  const available = [job("first")];
+  const { queue } = fakeQueue(available);
+  const controller = new AbortController();
+  let firstCanFinish!: () => void;
+  const firstWaits = new Promise<void>(resolve => { firstCanFinish = resolve; });
+  let interruptedWait = false;
+  queue.complete = async id => { if (id === "first") available.push(job("dependent")); return true; };
+  await runStudioWorker({
+    queue, workerId: "w1", concurrency: 2, signal: controller.signal,
+    handlers: { "studio.diagnostic": async current => {
+      if (current.id === "first") await firstWaits;
+      else controller.abort();
+      return {};
+    } },
+    sleep: (_ms, signal) => new Promise<void>(resolve => {
+      signal.addEventListener("abort", () => { interruptedWait = true; resolve(); }, { once: true });
+      firstCanFinish();
+    }),
+  });
+  assert.equal(interruptedWait, true);
+});
+
 test("failed claims back off up to the failure cap", async () => {
   const { queue } = fakeQueue([]);
   queue.claim = async () => { throw new Error("database unavailable"); };

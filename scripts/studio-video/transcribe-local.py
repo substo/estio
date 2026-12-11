@@ -126,7 +126,12 @@ def main():
     model = load_model(offline=True)
     mx.eval(model.parameters())
     report("model_load", started, device="metal")
-    result = transcribe(model, sys.argv[1], report)
+    # The companion can start loading the model while yt-dlp checks the video.
+    # EOF means the job could not supply media.
+    audio_path = sys.stdin.read() if sys.argv[1] == "--wait-for-audio" else sys.argv[1]
+    if not audio_path:
+        return
+    result = transcribe(model, audio_path, report)
     output = {
         "text": result.text.strip(),
         "language": "",

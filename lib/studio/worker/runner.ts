@@ -135,7 +135,16 @@ export async function runStudioWorker(options: StudioWorkerOptions): Promise<voi
         }
       }
       if (running.size >= concurrency) await Promise.race([...running.keys(), sleep(pollMs, signal)]);
-      else if (!claimed.length) await sleep(failureStreak ? pollDelay(failureStreak, pollMs, failurePollMaxMs) : pollDelay(idleStreak - 1, pollMs, idlePollMaxMs), signal);
+      else if (!claimed.length) {
+        const delay = failureStreak ? pollDelay(failureStreak, pollMs, failurePollMaxMs) : pollDelay(idleStreak - 1, pollMs, idlePollMaxMs);
+        // A completing job can enqueue a dependent job even when a free slot found nothing.
+        if (failureStreak || !running.size) await sleep(delay, signal);
+        else {
+          const wait = new AbortController();
+          try { await Promise.race([...running.keys(), sleep(delay, AbortSignal.any([signal, wait.signal]))]); }
+          finally { wait.abort(); }
+        }
+      }
     }
   } finally {
     clearInterval(heartbeatTimer);

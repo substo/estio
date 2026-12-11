@@ -17,7 +17,7 @@ function Row({ locationId, voice, selected, usable, need, onPick, name }: { loca
           <span className="block text-xs text-muted-foreground">{providerLabels[voice.provider]}{kindLabel(voice) ? ` · ${kindLabel(voice)}` : ""}{voice.language ? ` · ${voice.language}` : ""}{tags.length ? ` · ${tags.map(tagLabel).join(", ")}` : ""}</span>
           {voice.description ? <span className="mt-0.5 block text-xs text-muted-foreground">{voice.description}</span> : null}</span>
       </label>
-      {usable ? <button type="button" onClick={preview.run} disabled={preview.state.busy} aria-label={`Preview ${voice.name}`} className="inline-flex min-h-11 items-center rounded-md border px-3 text-sm font-medium hover:bg-accent disabled:opacity-60">{preview.state.busy ? "Loading…" : "Preview"}</button> : null}
+      {usable ? <button type="button" onClick={() => void preview.run()} disabled={preview.state.busy} aria-label={`Preview ${voice.name}`} className="inline-flex min-h-11 items-center rounded-md border px-3 text-sm font-medium hover:bg-accent disabled:opacity-60">{preview.state.busy ? "Loading…" : "Preview"}</button> : null}
     </div>
     {!usable && need ? <p className="pl-6 text-xs text-muted-foreground">{need}</p> : null}
     <audio ref={preview.audio} hidden />

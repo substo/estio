@@ -129,7 +129,7 @@ def save(file, record):
 
 
 def load(file):
-    require(file.is_file(), "task worktree is unregistered")
+    require(file.is_file(), "task worktree is unregistered in the closeout registry; Git registration alone does not record an owner")
     return json.loads(file.read_text())
 
 

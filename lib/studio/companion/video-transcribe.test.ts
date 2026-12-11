@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
@@ -32,7 +32,7 @@ const segments = [{ start: 0, end: 4, text: "Welcome to pricing." }, { start: 5,
 const jpeg = Buffer.from("\xff\xd8fakejpeg-bytes\xff\xd9", "binary");
 const meta = { title: "Pricing tiers", description: "All about tiers", channel: "Acme", duration: 120, is_live: false };
 
-interface Options { oversizedComments?: boolean; metaOverride?: Record<string, unknown>; parakeetFails?: boolean; captions?: boolean; videoFails?: boolean; extractFails?: boolean; uploadFails?: boolean; verifyMissing?: number; tools?: VideoTools; enabled?: boolean; controller?: AbortController; failAudio?: "timeout" | "other"; clientFailures?: Record<string, string>; failAll?: string; captionsWarning?: string; clock?: { t: number } }
+interface Options { reusePlayback?: boolean; reuseFails?: boolean; oversizedComments?: boolean; metaOverride?: Record<string, unknown>; parakeetFails?: boolean; captions?: boolean; videoFails?: boolean; extractFails?: boolean; uploadFails?: boolean; verifyMissing?: number; tools?: VideoTools; enabled?: boolean; controller?: AbortController; failAudio?: "timeout" | "other"; clientFailures?: Record<string, string>; failAll?: string; captionsWarning?: string; clock?: { t: number } }
 function fixture(options: Options = {}) {
   const metas: unknown[] = []; const runs: ProcessRequest[] = []; const chunks: TranscriptSegment[][] = []; const reserved: FrameDeclaration[][] = []; const uploads: Uint8Array[] = []; let workdir = "";
   const api: VideoDeviceApi = {
@@ -68,16 +68,26 @@ function fixture(options: Options = {}) {
           if (options.failAudio) throw new CompanionProcessError(options.failAudio === "timeout" ? "cli_timeout" : "cli_failed");
           const stdout = args.includes("--print") ? JSON.stringify({ ...meta, ...options.metaOverride }) : "";
           if (stdout) request.onStdout?.(Buffer.from(stdout));
+          if (options.reusePlayback && args.includes("--print-to-file")) {
+            await writeFile(join(request.cwd, "playback.json"), '{"id":"previous-attempt"}\n{"id":"aaaaaaaaaaa"}\n');
+          }
           if (options.metaOverride?.is_live !== true && Number(options.metaOverride?.duration ?? meta.duration) > 0 && Number(options.metaOverride?.duration ?? meta.duration) <= 7200) {
             await writeFile(join(request.cwd, "audio.m4a"), "audio");
           }
           return { stdout, stderr: "" };
+        }
+        if (args.includes("--load-info-json")) {
+          assert.equal(await readFile(join(request.cwd, "playback.json"), "utf8"), '{"id":"aaaaaaaaaaa"}');
+          if (options.reuseFails) throw new CompanionProcessError("cli_failed", "403");
+          await writeFile(join(request.cwd, "reused-video.mp4"), "video");
+          return { stdout: "", stderr: "" };
         }
         if (options.videoFails) throw new CompanionProcessError("cli_failed");
         await writeFile(join(request.cwd, "video.mp4"), "video"); return { stdout: "", stderr: "" };
       }
       if (command === "/tools/ffprobe") return { stdout: JSON.stringify({ streams: [{ width: 1920, height: 1080, codec_name: "av1" }] }), stderr: "" };
       if (command === "/venv/bin/python" && args[1].endsWith("transcribe-local.py")) {
+        if (args[2] === "--wait-for-audio" && !await request.deferredInput) return { stdout: "", stderr: "" };
         if (options.parakeetFails) throw new CompanionProcessError("cli_failed");
         await writeFile(args[3], JSON.stringify({ text: "x", language: "", segments })); return { stdout: "", stderr: "" };
       }
@@ -174,7 +184,8 @@ test("long, live and unreadable videos are refused before any media download", a
     const probe = f.runs.find(isAudioDownload);
     assert.ok(probe?.args.includes("!is_live & duration > 0 & duration <= 7200"));
     assert.ok(!f.runs.some(isSlideDownload));
-    assert.ok(!f.runs.some(r => r.args[1]?.endsWith("transcribe-local.py")));
+    const preload = f.runs.find(r => r.args[1]?.endsWith("transcribe-local.py"));
+    assert.equal(await preload?.deferredInput, "", "preloaded process never gets media for a refused video");
   }
 });
 
@@ -323,9 +334,27 @@ test("the Mac transcript is primary: Parakeet runs and YouTube captions are neve
   assert.equal(f.runs.filter(r => r.args.includes("--print")).length, 1);
   assert.ok(video.args.includes("bv*[filesize<=?500M][filesize_approx<=?500M]"));
   assert.ok(video.args.includes("res:2160,hdr:sdr,+vcodec:avc,fps:30"));
-  assert.ok(f.runs.find(r => r.args[1]?.endsWith("transcribe-local.py"))?.args[2].endsWith("/audio.m4a"));
+  const asr = f.runs.find(r => r.args[1]?.endsWith("transcribe-local.py"))!;
+  assert.equal(asr.args[2], "--wait-for-audio");
+  assert.match(await asr.deferredInput ?? "", /\/audio\.m4a$/);
+  assert.ok(f.runs.indexOf(asr) < f.runs.indexOf(audio), "starts model loading before checking YouTube");
   assert.ok(f.runs.find(r => r.args[1]?.endsWith("extract-frames.py"))?.args[2].endsWith("/video.mp4"));
   assert.ok(cookieFree(f.runs));
+});
+
+test("owner imports reuse fresh playback formats for slides and fall back to paced extraction on failure", async () => {
+  for (const reuseFails of [false, true]) {
+    const f = fixture({ reusePlayback: true, reuseFails });
+    const logs: Array<Record<string, unknown>> = [];
+    const result = await createVideoTranscribeHandler({ ...f.deps(), log: row => logs.push(row) })(job(), context());
+    assert.deepEqual(result.visual, { status: "ready", frames: 2 });
+    const reuse = ytRuns(f).find(run => run.args.includes("--load-info-json"))!;
+    assert.ok(reuse.args.includes("--no-check-formats"));
+    assert.ok(reuse.args.includes("--max-filesize"));
+    assert.ok(!reuse.args.includes(url));
+    assert.equal(ytRuns(f).filter(run => run.args.includes(url)).length, reuseFails ? 2 : 1);
+    assert.ok(logs.some(row => row.phase === "reuse_video_formats" && row.downloaded === !reuseFails));
+  }
 });
 
 test("the fixed node runtime is passed to yt-dlp", async () => {
@@ -582,6 +611,7 @@ test("settled speech is delivered during inference and the final transcript reco
   };
   deps.run = async request => {
     if (request.args[1]?.endsWith("transcribe-local.py")) {
+      await request.deferredInput;
       const first = { ...segments[0], text: "Welcome — to pricing." };
       const line = Buffer.from(JSON.stringify({ segments: [first] }) + "\n");
       const split = line.indexOf(Buffer.from("—")) + 1;
