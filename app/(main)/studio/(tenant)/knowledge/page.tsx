@@ -5,6 +5,7 @@ import { studioRouteParams } from "@/lib/studio/route-context";
 import Link from "next/link";
 import { auth } from "@clerk/nextjs/server";
 import { listSubjects } from "@/lib/studio/knowledge-base";
+import { inboxPendingCount } from "@/lib/studio/knowledge-inbox";
 import { EmptyKnowledge, KnowledgeNav, KnowledgePagination, linkClass, screenClass } from "./screen-ui";
 import { NewSubject } from "./subjects/new-subject";
 import { SubjectCards } from "./subjects/subject-cards";
@@ -22,7 +23,7 @@ export default async function StudioKnowledgePage({ params, searchParams }: {
   const query = await searchParams;
   const takeaways = query.view === "takeaways" || query.status !== undefined || query.topic !== undefined || query.page !== undefined;
   if (!takeaways) {
-    const [subjects, session, access] = await Promise.all([listSubjects(locationId), auth(), getStudioAccess(locationId)]);
+    const [subjects, session, access, pending] = await Promise.all([listSubjects(locationId), auth(), getStudioAccess(locationId), inboxPendingCount(locationId)]);
     if (!subjects) notFound();
     const create = session.actor ? null : <NewSubject locationId={locationId} canSetUp={Boolean(access && canManageStudioAi(access))}
       businessName={query.setup === "business" && access && canManageStudioAi(access) && !subjects.some(s => s.subject.is_our_business) ? access.locationName : undefined} />;
@@ -31,7 +32,7 @@ export default async function StudioKnowledgePage({ params, searchParams }: {
         <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">Knowledge</h1>
         {subjects.length ? create : null}
       </header>
-      <KnowledgeNav current="subjects" />
+      <KnowledgeNav current="subjects" pending={pending} />
       {subjects.length ? <SubjectCards subjects={subjects} /> : <EmptyKnowledge title="No subjects yet" action={create}>
         Create a subject to organize cited takeaways about a product, platform, or market.
       </EmptyKnowledge>}
@@ -40,7 +41,7 @@ export default async function StudioKnowledgePage({ params, searchParams }: {
   const status = knowledgeStatus(query.status);
   const topicId = knowledgeTopic(query.topic);
   const page = knowledgePage(query.page);
-  const result = await listStudioKnowledge(locationId, status, topicId, page);
+  const [result, pending] = await Promise.all([listStudioKnowledge(locationId, status, topicId, page), inboxPendingCount(locationId)]);
   if (!result) notFound();
   const root = `/studio`;
   const href = (nextStatus: KnowledgeStatus, nextPage: number, nextTopic = topicId) => {
@@ -54,7 +55,7 @@ export default async function StudioKnowledgePage({ params, searchParams }: {
         <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">Knowledge</h1>
         <Link href={`${root}/knowledge/extractions`} className={`${linkClass} inline-flex min-h-11 items-center text-sm`}>Review hosted extractions</Link>
       </header>
-      <KnowledgeNav current="takeaways" />
+      <KnowledgeNav current="takeaways" pending={pending} />
       <nav aria-label="Knowledge status" className="flex flex-wrap gap-2">
         {([ ["pending", "Needs review"], ["approved", "Approved"], ["rejected", "Rejected"], ["all", "All findings"] ] as const).map(([value, label]) =>
           <Link key={value} href={href(value, 0)} aria-current={status === value ? "page" : undefined} className={`rounded-md border px-3 py-2 text-sm min-h-11 inline-flex items-center ${status === value ? "bg-primary text-primary-foreground" : "hover:bg-muted"}`}>{label}</Link>)}

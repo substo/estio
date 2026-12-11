@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { updatesHref } from "@/lib/studio/knowledge-screens-presenter";
+import { inboxHref } from "@/lib/studio/knowledge-inbox-policy";
 import type { getKnowledgeDiscovery } from "@/lib/studio/knowledge-discovery";
 import { discoveryPlatforms } from "@/lib/studio/knowledge-discovery-platforms";
 import { SuggestedSources } from "./suggested-sources";
@@ -144,7 +144,7 @@ export function SourcesView({ locationId, subjectId, subjectName, watches, label
                 {watch.last_error && <p className="text-sm text-destructive [overflow-wrap:anywhere]">{watch.last_error}</p>}
                 <div aria-live="polite" aria-atomic="true" className="text-sm">
                   {proposals > 0 && <Button asChild size="sm" className="min-h-10">
-                    <Link href={updatesHref(subjectId)} title="View updates for this subject">
+                    <Link href={inboxHref({ subject: subjectId })} title="View updates for this subject">
                       {proposals === 1 ? "1 proposal ready" : `${proposals} proposals ready`} — Review
                     </Link>
                   </Button>}

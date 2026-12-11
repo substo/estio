@@ -42,6 +42,8 @@ done
   --file=studio/tests/knowledge-curator-assertions.sql \
   --file=prisma/migrations/20261218340000_studio_knowledge_inline_updates/migration.sql \
   --file=studio/tests/knowledge-inline-updates-assertions.sql \
+  --file=prisma/migrations/20261219125000_studio_knowledge_cascade_batches/migration.sql \
+  --file=studio/tests/knowledge-cascade-batch-assertions.sql \
   --file=prisma/migrations/20261218350000_studio_owner_knowledge/migration.sql \
   --file=studio/tests/knowledge-owner-statement-assertions.sql \
   --file=prisma/migrations/20261218360000_studio_conversation_learning/migration.sql \

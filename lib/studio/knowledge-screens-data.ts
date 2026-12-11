@@ -151,6 +151,18 @@ export interface KnowledgeUpdateCard {
 
 export const updatesPageSize = 25;
 
+/** Title, link and saved state of sources that are cited by ID. A source can be a Library record, an excerpt or a subject source. */
+export async function readSourcePresentations(locationId: string, sourceIds: readonly string[]) {
+  if (!sourceIds.length) return new Map<string, Pick<KnowledgeScreenEvidence, "title" | "savedSource" | "sourceUrl">>();
+  const rows = await studioDb.rows<Pick<KnowledgeScreenEvidence, "sourceId" | "title" | "savedSource" | "sourceUrl">>(Prisma.sql`
+    SELECT ids.id AS "sourceId",${sourcePresentation} FROM unnest(${[...sourceIds]}::uuid[]) ids(id)
+    LEFT JOIN studio.studio_records r ON r.location_id=${locationId} AND r.id=ids.id
+    LEFT JOIN studio.studio_knowledge_excerpts x ON x.location_id=${locationId} AND x.id=ids.id
+    LEFT JOIN studio.studio_knowledge_subject_sources ss ON ss.location_id=${locationId} AND ss.id=coalesce(x.source_id,ids.id)
+    WHERE r.id IS NOT NULL OR x.id IS NOT NULL OR ss.id IS NOT NULL`);
+  return new Map(rows.map(row => [row.sourceId, row]));
+}
+
 export async function listKnowledgeUpdateCards(locationId: string, filters: KnowledgeUpdateFilters) {
   const updates = await listUpdates(locationId, { ...filters, limit: updatesPageSize + 1 });
   if (!updates) return null;

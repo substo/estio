@@ -2,7 +2,7 @@ import { presentKnowledgeStatement } from "./knowledge-screens-presenter";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { KnowledgeEntity, KnowledgeTakeaway, KnowledgeUpdateCard } from "./knowledge-screens-data";
-import { groupTakeaways, parseBriefCitations, subjectHref, undoDisabledReason, updateGroup, updatesHref } from "./knowledge-screens-presenter";
+import { groupTakeaways, parseBriefCitations, subjectHref, undoDisabledReason, updateGroup } from "./knowledge-screens-presenter";
 import { parseScreenCommand, updateCommand } from "./knowledge-screen-commands";
 
 const id = "72627b67-3bb2-4298-ba88-4ef41ca25c40";
@@ -33,7 +33,6 @@ test("brief citation parsing retains punctuation, invalid tokens, and adjacent c
 
 test("topic and update URLs preserve active filters across pages", () => {
   assert.equal(subjectHref(id, id, "offer", 2), `/studio/knowledge/subjects/${id}?lens=offer&page=2`);
-  assert.equal(updatesHref(id, true, 1), `/studio/knowledge/updates?subject=${id}&view=timeline&page=1`);
   assert.deepEqual(["add", "revise", "contradict"].map(action => updateGroup(action as "add" | "revise" | "contradict")), ["New", "Changed", "Conflicts"]);
 });
 

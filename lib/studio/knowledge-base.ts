@@ -251,6 +251,7 @@ export async function getSubject(locationId: string, subjectId: string): Promise
 
 export interface KnowledgeUpdateFilters {
   subjectId?: string;
+  updateId?: string;
   status?: KnowledgeUpdateStatus;
   timeline?: boolean;
   limit?: number;
@@ -260,8 +261,9 @@ export interface KnowledgeUpdateFilters {
 export async function listUpdates(locationId: string, filters: KnowledgeUpdateFilters = {}): Promise<KnowledgeUpdate[] | null> {
   const access = await getStudioAccess(locationId);
   if (!access) return null;
-  const { subjectId, status, timeline, limit = 50, offset = 0 } = filters;
+  const { subjectId, updateId, status, timeline, limit = 50, offset = 0 } = filters;
   if (subjectId !== undefined) requireId(subjectId);
+  if (updateId !== undefined) requireId(updateId);
   if (!Number.isInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0) {
     throw new StudioCommandError("Invalid Knowledge update page.");
   }
@@ -271,6 +273,7 @@ export async function listUpdates(locationId: string, filters: KnowledgeUpdateFi
       model,idempotency_key,created_at,undone_by,undone_at,decision,pilot_change
     FROM studio.studio_knowledge_updates WHERE location_id=${access.locationId} AND status NOT IN ('staged','superseded')
       ${subjectId ? Prisma.sql`AND subject_id=${subjectId}::uuid` : Prisma.empty}
+      ${updateId ? Prisma.sql`AND id=${updateId}::uuid` : Prisma.empty}
       ${status ? Prisma.sql`AND status=${status}` : Prisma.empty}
       ${timeline ? Prisma.sql`AND status IN ('applied','auto_applied')` : Prisma.empty}
     ORDER BY ${timeline ? Prisma.sql`decided_at` : Prisma.sql`created_at`} DESC,id DESC LIMIT ${limit} OFFSET ${offset}`);

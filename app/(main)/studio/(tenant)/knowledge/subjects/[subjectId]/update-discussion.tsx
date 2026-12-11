@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { boldText } from "../../reading-bullet";
-import { submitUpdateCommand } from "../../updates/actions";
-import { readUpdateDiscussion, startUpdateDiscussion, type UpdateDiscussionResult } from "../../updates/discussion-actions";
+import { submitUpdateCommand } from "../../inbox/actions";
+import { readUpdateDiscussion, startUpdateDiscussion, type UpdateDiscussionResult } from "../../inbox/discussion-actions";
 
 type Turn = { from: "owner" | "agent"; text: string };
 const keepIt = /^\s*(keep|apply|accept)(\s+(it|this))?\s*[.!]*\s*$/i;

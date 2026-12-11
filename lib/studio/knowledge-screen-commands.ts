@@ -35,6 +35,8 @@ export const updateCommand = z.discriminatedUnion("action", [
   base.extend({ action: z.literal("dismiss"), updateId: id }),
   base.extend({ action: z.literal("undo"), updateId: id }),
   z.object({ action: z.literal("bulkApply"), items: z.array(base.extend({ updateId: id })).min(1).max(25) }),
+  z.object({ action: z.literal("bulkDismiss"), items: z.array(base.extend({ updateId: id })).min(1).max(25) }),
+  z.object({ action: z.literal("bulkUndo"), items: z.array(base.extend({ updateId: id })).min(1).max(25) }),
 ]);
 export type UpdateCommand = z.input<typeof updateCommand>;
 export const sourceApprovalCommand = base.extend({ subjectId: id, watchId: id });

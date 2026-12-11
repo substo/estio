@@ -12,10 +12,9 @@ import { knowledgePage, knowledgeTopic } from "@/lib/studio/knowledge-policy";
 import { getKnowledgeCheckoutState } from "@/lib/studio/knowledge-watches";
 import { getTopicLayers } from "@/lib/studio/knowledge-synthesis";
 import { listSubjectTakeaways } from "@/lib/studio/knowledge-screens-data";
-import { listInlineUpdates } from "@/lib/studio/knowledge-inline-updates";
+import { listPendingMarkers } from "@/lib/studio/knowledge-inbox";
 import { listSubjectCascades } from "@/lib/studio/knowledge-cascades";
 import { type CascadeChain } from "@/lib/studio/knowledge-cascades-policy";
-import { updateHeadline, type InlineUpdate } from "@/lib/studio/knowledge-inline-updates-policy";
 import { lensLabels, presentKnowledgeStatement, subjectHref, topicOptions } from "@/lib/studio/knowledge-screens-presenter";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import { KnowledgePagination } from "../../screen-ui";
@@ -34,7 +33,7 @@ export const dynamic = "force-dynamic";
 
 export default async function KnowledgeSubjectPage({ params, searchParams }: {
   params: Promise<{ subjectId: string }>;
-  searchParams: Promise<{ topic?: string; category?: string; lens?: string; page?: string; chat?: string; learn?: string; update?: string }>;
+  searchParams: Promise<{ topic?: string; category?: string; lens?: string; page?: string; chat?: string; learn?: string }>;
 }) {
   const { locationId, subjectId } = await studioRouteParams(params);
   const [subject, access, session, query] = await Promise.all([getSubject(locationId, subjectId), getStudioAccess(locationId), auth(), searchParams]);
@@ -42,15 +41,13 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
 
   const editable = !session.actor;
   const canDecide = editable && access.role === "ADMIN";
-  // Pending updates sit on the takeaway or topic they change. "next" opens the first one.
-  const [inline, cascades] = editable
-    ? await Promise.all([listInlineUpdates(locationId, subject.id, subject.tree), listSubjectCascades(locationId, subject.id)])
+  // Pending updates are reviewed in the inbox. The page only points at them.
+  const [markers, cascades] = editable
+    ? await Promise.all([listPendingMarkers(locationId, subject.id), listSubjectCascades(locationId, subject.id)])
     : [null, [] as CascadeChain[]];
-  const pendingUpdates = inline?.items ?? [];
-  const activeUpdate = pendingUpdates.find(item => item.id === query.update) ?? (query.update === "next" ? pendingUpdates[0] : undefined);
 
   const allTopics = query.topic === "all";
-  const selectedTopic = knowledgeTopic(query.topic) ?? activeUpdate?.topicId ?? subject.id;
+  const selectedTopic = knowledgeTopic(query.topic) ?? subject.id;
   const options = topicOptions(subject.tree);
   const topic = options.find(({ node }) => node.id === selectedTopic);
   if (!topic) notFound();
@@ -80,12 +77,6 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     group.push(takeaway);
     takeawaysByTopic.set(takeaway.topicId, group);
   }
-  const updatesByTarget = new Map<string, InlineUpdate[]>();
-  for (const item of pendingUpdates) {
-    if (!item.targetInsightId) continue;
-    updatesByTarget.set(item.targetInsightId, [...updatesByTarget.get(item.targetInsightId) ?? [], item]);
-  }
-  const takeawayIds = new Set(result.takeaways.map(item => item.id));
   function outlineFor({ node, path }: (typeof options)[number]): OutlineTopic {
     const savedBrief = node.id === activeTopic && activeTopic !== subjectId ? brief : null;
     const savedLevels = savedBrief?.outline;
@@ -104,13 +95,8 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
             : item.codeVerification?.state === "verified" ? "Verified" as const : undefined,
           href: `/studio/knowledge/${item.id}#citations`,
           editor: canEditLevels ? <TakeawayLevels key={item.id} locationId={locationId} item={item} /> : null,
-          updates: updatesByTarget.get(item.id),
+          pendingUpdateId: markers?.byTakeaway[item.id],
         })),
-        // New takeaways, and changes to takeaways that are not on this page, appear under their topic.
-        ...(!category ? pendingUpdates.filter(item => item.topicId === node.id && !(item.targetInsightId && takeawayIds.has(item.targetInsightId))).map(item => ({
-          id: `update:${item.id}`, text: presentKnowledgeStatement(item.after ?? item.before ?? ""), updates: [item],
-          headline: updateHeadline(item),
-        })) : []),
       ],
     };
   }
@@ -149,8 +135,8 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   const content = <div className="knowledge-subject-grid">
     <div className="knowledge-subject-body">
       <TopicTree locationId={locationId} tree={subject.tree} selected={topicParam} editable={editable} />
-      <SubjectOutline topicPaths={Object.fromEntries(options.map(option => [option.node.id, option.path]))} locationId={locationId} canDecide={canDecide} updates={pendingUpdates} totalUpdates={subject.pendingUpdates}
-        activeUpdateId={activeUpdate?.id} subjectId={subjectId} initialCascades={cascades} subjectName={subject.name} headline={overview?.outline?.headline ?? overview?.headline} overviewSummary={overview?.summary} overviewBullets={overviewBullets}
+      <SubjectOutline topicPaths={Object.fromEntries(options.map(option => [option.node.id, option.path]))} locationId={locationId} canDecide={canDecide} pendingTotal={markers?.total ?? 0}
+        subjectId={subjectId} initialCascades={cascades} subjectName={subject.name} headline={overview?.outline?.headline ?? overview?.headline} overviewSummary={overview?.summary} overviewBullets={overviewBullets}
         topics={outlines} all={allTopics} targetId={selectedTopic !== activeTopic ? selectedTopic : undefined} overviewId={activeTopic === subjectId ? subjectId : undefined}
         fullBrief={fullBrief} briefControls={briefControls} overviewEditor={overviewEditor} refreshingLevels={refreshingLevels} pageLabel={subject.tree.pageLabel}
         aspectLabel={subject.tree.aspectLabel} emptyFilter={selectedCategory?.label ?? category}

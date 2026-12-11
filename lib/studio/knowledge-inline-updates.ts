@@ -1,16 +1,25 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
-import type { KnowledgeTopicNode } from "./knowledge-base";
-import { listKnowledgeUpdateCards } from "./knowledge-screens-data";
+import { getSubject, type KnowledgeTopicNode } from "./knowledge-base";
+import { listKnowledgeUpdateCards, type KnowledgeUpdateCard } from "./knowledge-screens-data";
 import { canEditUpdate, topicOptions } from "./knowledge-screens-presenter";
-import { inlineUpdateHref, summarisePassage, type InlineUpdate, type UpdateLevels } from "./knowledge-inline-updates-policy";
+import { summarisePassage, type InlineUpdate, type UpdateLevels } from "./knowledge-inline-updates-policy";
 import { cleanReadingLevels } from "./knowledge-reading-levels-policy";
 import { studioDb } from "./studio-db";
 
-/** Pending updates of one subject, ordered by where they sit in the topic tree. */
-export async function listInlineUpdates(locationId: string, subjectId: string, tree: KnowledgeTopicNode): Promise<{ items: InlineUpdate[]; hasNext: boolean } | null> {
-  const result = await listKnowledgeUpdateCards(locationId, { subjectId, status: "proposed" });
-  if (!result) return null;
+/** One update of a subject, read with its saved text, the bullets written with it and where it lands. Null when it is gone or not yours. */
+export async function getInlineUpdate(locationId: string, updateId: string): Promise<{ update: InlineUpdate; subjectId: string; subjectName: string; card: KnowledgeUpdateCard } | null> {
+  const found = await listKnowledgeUpdateCards(locationId, { updateId });
+  const card = found?.items[0];
+  if (!card) return null;
+  const subject = await getSubject(locationId, card.update.subject_id);
+  if (!subject) return null;
+  const mapped = await inlineUpdatesFromCards(locationId, subject.id, subject.tree, { items: [card], hasNext: false });
+  return mapped.items[0] ? { update: mapped.items[0], subjectId: subject.id, subjectName: subject.name, card } : null;
+}
+
+/** The updates of one subject as in-place review cards, ordered by where they sit in the topic tree. */
+export async function inlineUpdatesFromCards(locationId: string, subjectId: string, tree: KnowledgeTopicNode, result: { items: KnowledgeUpdateCard[]; hasNext: boolean }): Promise<{ items: InlineUpdate[]; hasNext: boolean }> {
   const options = topicOptions(tree);
   const byId = new Map(options.map(({ node, path }) => [node.id, { node, path }]));
   const byPath = new Map(options.map(({ node, path }) => [path.join("\u0000"), node.id]));
@@ -49,7 +58,7 @@ export async function listInlineUpdates(locationId: string, subjectId: string, t
       summary: update.proposed_summary?.trim() || summarisePassage(after ?? before),
       targetInsightId: change?.input.operation === "move" ? null : update.target_insight_id, before, after, evidence, reasoning: update.reasoning,
       unconfirmed: Boolean(update.unconfirmed), authority: update.authority, lens: update.proposed_lens,
-      canEdit: canEditUpdate(update), href: inlineUpdateHref(subjectId, topicId, update.id),
+      canEdit: canEditUpdate(update),
       ...(prepared.has(update.id) && (update.action === "add" || update.action === "revise") ? { levels: prepared.get(update.id) } : {}),
     };
   });

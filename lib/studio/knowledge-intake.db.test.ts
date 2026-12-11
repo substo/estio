@@ -105,7 +105,7 @@ test("the context pack reads approved subject Knowledge and excludes superseded 
   assert.ok(subject);
   const scope = await getApprovedKnowledgeContext(db, locationId, subject.id);
   assert.match(scope ?? "", /Keep the review queue on the subject/);
-  const topic = await getApprovedKnowledgeContext(db, locationId, "/studio/knowledge/updates", subject.id);
+  const topic = await getApprovedKnowledgeContext(db, locationId, "/studio/knowledge/inbox", subject.id);
   assert.match(topic ?? "", /Keep the review queue on the subject/);
   assert.equal(await getApprovedKnowledgeContext(db, "another-location", subject.id), null);
   const row = await db.one<{ id: string }>(Prisma.sql`
