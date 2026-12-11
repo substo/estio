@@ -18,8 +18,8 @@ type Raw = {
 const viewCondition = (view: InboxView) => {
   switch (view) {
     case "review": return Prisma.sql`u.status='proposed'`;
-    case "auto": return Prisma.sql`u.status='auto_applied' AND u.decided_at>clock_timestamp()-make_interval(days=>${INBOX_HISTORY_DAYS})`;
-    case "kept": return Prisma.sql`u.status='applied' AND u.decided_at>clock_timestamp()-make_interval(days=>${INBOX_HISTORY_DAYS})`;
+    case "auto": return Prisma.sql`u.status='auto_applied' AND u.decided_at>clock_timestamp()-make_interval(days=>${INBOX_HISTORY_DAYS}::int)`;
+    case "kept": return Prisma.sql`u.status='applied' AND u.decided_at>clock_timestamp()-make_interval(days=>${INBOX_HISTORY_DAYS}::int)`;
   }
 };
 
@@ -106,7 +106,7 @@ export async function loadInbox(locationId: string, filters: InboxFilters): Prom
     studioDb.rows<{ view: InboxView; total: number }>(Prisma.sql`
       SELECT CASE u.status WHEN 'proposed' THEN 'review' WHEN 'auto_applied' THEN 'auto' ELSE 'kept' END AS view,count(*)::int AS total
       FROM studio.studio_knowledge_updates u WHERE ${base(locationId)} AND (u.status='proposed'
-        OR u.status IN ('auto_applied','applied') AND u.decided_at>clock_timestamp()-make_interval(days=>${INBOX_HISTORY_DAYS})) GROUP BY 1`),
+        OR u.status IN ('auto_applied','applied') AND u.decided_at>clock_timestamp()-make_interval(days=>${INBOX_HISTORY_DAYS}::int)) GROUP BY 1`),
     studioDb.rows<{ id: string; name: string; count: number }>(Prisma.sql`
       SELECT u.subject_id AS id,s.payload->>'name' AS name,count(*)::int AS count FROM studio.studio_knowledge_updates u
       JOIN studio.studio_knowledge_topics s ON s.location_id=u.location_id AND s.id=u.subject_id
