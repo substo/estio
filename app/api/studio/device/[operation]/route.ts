@@ -1,3 +1,5 @@
+import { after } from "next/server";
+import { publishHostedClaimWake } from "@/lib/studio/worker/claim-wake";
 import { getHostBrandConfig, resolveHostBrand } from "@/lib/auth/host-brand";
 import { deviceOperations, readDeviceCommand, type DeviceOperation } from "@/lib/studio/devices-policy";
 import { executeStudioDeviceCommand } from "@/lib/studio/devices";
@@ -18,6 +20,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ ope
     const claim = () => executeStudioDeviceCommand(token, brand, operation as DeviceOperation, body);
     const wake = operation === "claim" && body.videoReady === true && body.waitForOwnerVideo === true ? ownerVideoWakeSignal(brand) : null;
     const data = await claim();
+    if (operation === "complete" && data === true && body.result && typeof body.result === "object"
+      && "outcome" in body.result && body.result.outcome === "transcribed") after(publishHostedClaimWake);
     if (wake && Array.isArray(data) && data.length === 0 && await waitForOwnerVideo(wake, request.signal)) {
       return deviceJson({ ok: true, data: await claim() });
     }

@@ -197,6 +197,26 @@ test("completing a job wakes an idle free slot for a dependent job", async () =>
   assert.equal(interruptedWait, true);
 });
 
+test("a hosted wake received during a claim prevents the following idle delay", async () => {
+  const { queue } = fakeQueue([]);
+  const controller = new AbortController();
+  const wake = new AbortController();
+  let claims = 0;
+  let wakeObserved = false;
+  queue.claim = async () => {
+    if (++claims === 1) { wake.abort(); return []; }
+    controller.abort();
+    return [job("admitted")];
+  };
+  await runStudioWorker({
+    queue, workerId: "w1", signal: controller.signal, claimWakeSignal: () => wake.signal,
+    handlers: { "studio.diagnostic": async () => ({}) },
+    sleep: async (_ms, signal) => { wakeObserved = signal.aborted; },
+  });
+  assert.equal(wakeObserved, true);
+  assert.equal(claims, 2);
+});
+
 test("failed claims back off up to the failure cap", async () => {
   const { queue } = fakeQueue([]);
   queue.claim = async () => { throw new Error("database unavailable"); };

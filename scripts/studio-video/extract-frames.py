@@ -3,9 +3,12 @@ import hashlib
 import json
 import math
 import os
+import platform
 import re
 import subprocess
+import stat
 import sys
+import tempfile
 import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
@@ -23,6 +26,7 @@ TESSERACT = os.environ.get("STUDIO_TESSERACT", "tesseract")
 PROGRESS_FILE = os.environ.get("STUDIO_PROGRESS_FILE")
 SLIDE_MEDIA = os.environ.get("STUDIO_SLIDE_MEDIA")
 SLIDE_LIMIT = int(os.environ.get("STUDIO_SLIDE_LIMIT", "120"))
+VISION_CACHE = os.environ.get("STUDIO_VISION_CACHE")
 
 
 def progress(phase, percent, detail):
@@ -192,10 +196,10 @@ def visual_groups(candidates):
     return groups
 
 
-def grab(video, output, candidates):
+def grab(video, output, candidates, length):
     if not candidates:
         return
-    if len(candidates) <= 64:
+    if len(candidates) <= (64 if length > 120 else 3):
         # Sparse candidates on long inputs spend less time seeking than
         # replaying the entire video. Keep seeks bounded and parallel.
         def capture(item):
@@ -224,20 +228,41 @@ def grab(video, output, candidates):
         by_index[index]["path"] = path
 
 
+def vision_helper(cache):
+    source = Path(__file__).with_name("slide-ocr.swift")
+    if VISION_CACHE:
+        cache = Path(VISION_CACHE)
+        cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+        info = cache.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise OSError("Vision helper cache is not private")
+    digest = hashlib.sha256(source.read_bytes() + platform.platform().encode()).hexdigest()
+    helper = cache / f"slide-ocr-{digest}"
+    try:
+        info = helper.lstat()
+    except FileNotFoundError:
+        # Parallel runs can compile the same source, but never execute a partial file.
+        with tempfile.TemporaryDirectory(dir=cache) as directory:
+            binary = Path(directory) / "slide-ocr"
+            run(["/usr/bin/swiftc", "-O", str(source), "-o", str(binary)], timeout=45)
+            binary.chmod(0o700)
+            binary.replace(helper)
+    else:
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077 or not info.st_mode & stat.S_IXUSR:
+            raise OSError("Vision helper is not a private executable")
+    return helper
+
+
 def vision(candidates, output):
     if sys.platform != "darwin" or not candidates:
         return {}
-    # Compile a single helper per run. CLT may be absent on a paired machine.
-    helper = output / "slide-ocr"
     try:
-        run(["/usr/bin/swiftc", "-O", str(Path(__file__).with_name("slide-ocr.swift")), "-o", str(helper)], timeout=45)
+        helper = vision_helper(output)
         paths = "\n".join(str(item["path"]) for item in candidates) + "\n"
         data = run([str(helper)], timeout=max(60, len(candidates) * 3), input=paths.encode()).stdout
         return dict(json.loads(line) for line in data.splitlines())
     except (OSError, ValueError, subprocess.SubprocessError):
         return {}
-    finally:
-        helper.unlink(missing_ok=True)
 
 
 def text_pixels(lines):
@@ -393,7 +418,7 @@ def extract(video, output):
     timing["visual"] = time.monotonic() - started
     progress("slides_scan", 90, f"Capturing {len(representatives)} candidate slides")
     started = time.monotonic()
-    grab(video, output, representatives)
+    grab(video, output, representatives, length)
     timing["grab"] = time.monotonic() - started
     started = time.monotonic()
     read_text(representatives, output)
@@ -429,6 +454,9 @@ def extract(video, output):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--prepare-vision"] and VISION_CACHE and sys.platform == "darwin":
+        vision_helper(Path(VISION_CACHE))
+        sys.exit(0)
     if len(sys.argv) != 4:
         raise SystemExit("usage: extract-frames.py VIDEO OUTPUT_DIR RESULT_JSON")
     Path(sys.argv[3]).write_text(json.dumps(extract(Path(sys.argv[1]), Path(sys.argv[2])), ensure_ascii=False))

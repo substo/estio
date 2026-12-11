@@ -1,5 +1,7 @@
 import importlib.util
 import unittest
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from pathlib import Path
 
 import numpy as np
@@ -19,6 +21,38 @@ def frame(image, start, end, text="", mask=None):
 
 
 class SlideTests(unittest.TestCase):
+    def test_short_dense_video_captures_frames_in_one_decode(self):
+        with TemporaryDirectory() as directory:
+            output = Path(directory)
+            candidates = [{"index": n} for n in (9, 3, 18, 12)]
+
+            def decode(_video, args, _timeout):
+                self.assertIn("eq(n,3)+eq(n,9)+eq(n,12)+eq(n,18)", (output / "grab.filter").read_text())
+                for sequence in range(1, 5):
+                    Path(args[-1] % sequence).touch()
+
+            with patch.object(slides, "decode", side_effect=decode) as called:
+                slides.grab(Path("video.mp4"), output, candidates, 19.0)
+                self.assertEqual(called.call_count, 1)
+            self.assertEqual([x["path"].name for x in candidates],
+                             ["candidate-00002.jpg", "candidate-00001.jpg", "candidate-00004.jpg", "candidate-00003.jpg"])
+
+    def test_vision_helper_is_reused_and_symlinks_are_refused(self):
+        with TemporaryDirectory() as directory:
+            cache = Path(directory) / "cache"
+
+            def compile_helper(args, **_kwargs):
+                Path(args[-1]).touch()
+
+            with patch.object(slides, "VISION_CACHE", str(cache)), patch.object(slides, "run", side_effect=compile_helper) as called:
+                helper = slides.vision_helper(cache)
+                self.assertEqual(slides.vision_helper(cache), helper)
+                self.assertEqual(called.call_count, 1)
+                helper.unlink()
+                helper.symlink_to("/usr/bin/true")
+                with self.assertRaises(OSError):
+                    slides.vision_helper(cache)
+
     def test_returning_slide_keeps_both_times_with_moving_inset(self):
         image = np.full((108, 192), 240, dtype=np.uint8)
         second = image.copy()
