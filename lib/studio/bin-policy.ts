@@ -1,7 +1,7 @@
 import { characterSheetKey, SHEET_FILE } from "./character-profile";
 
-/** Binned items stay restorable this long; the nightly purge removes anything older. */
-export const BIN_RETENTION_DAYS = 30;
+import { BIN_RETENTION_DAYS } from "./bin-retention";
+export { BIN_RETENTION_DAYS };
 export const BIN_PURGE_BATCH = 50;
 
 export type BinKind = "content" | "upload" | "library";

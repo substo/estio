@@ -4,7 +4,7 @@ import { useEffect, useId, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { BIN_RETENTION_DAYS } from "@/lib/studio/bin-policy";
+import { BIN_RETENTION_DAYS } from "@/lib/studio/bin-retention";
 import { defaultChoice, pointsRejectedWithoutKeep, travellingParts, type LibraryCascade, type LibraryDeleteChoice } from "@/lib/studio/library-delete-policy";
 import { deleteLibraryItemAction, previewLibraryDeleteAction } from "../(tenant)/library/item-actions";
 
