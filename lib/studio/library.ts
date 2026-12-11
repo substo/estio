@@ -13,7 +13,7 @@ export interface StudioLibrarySummary {
 }
 export interface StudioLibraryRecord extends StudioLibrarySummary { payload: Record<string, unknown>; }
 
-export async function listStudioLibrary(locationId: string, page = 0, filters: { kind?: LibraryKind; platform?: LibraryPlatform } = {}) {
+export async function listStudioLibrary(locationId: string, page = 0, filters: { kind?: LibraryKind; platform?: LibraryPlatform; showArchived?: boolean } = {}) {
   const access = await getStudioAccess(locationId);
   if (!access) return null;
   const safePage = Number.isSafeInteger(page) && page >= 0 && page <= 100_000 ? page : 0;
@@ -26,7 +26,8 @@ export async function listStudioLibrary(locationId: string, page = 0, filters: {
       else coalesce(substring(lower(coalesce(nullif(source_url,''),payload->>'url',payload->>'sourceUrl',payload->>'source_url','')) from '^https?://(?:[^/@]+[.])?(instagram|tiktok|linkedin)[.]com(?:[:/]|$)'), 'other') end`;
   const rows = await studioDb.rows<StudioLibrarySummary>(Prisma.sql`
     select id, kind, title, version, updated_at, source_url, summary, approved, archived, payload from studio.studio_records
-    where location_id = ${access.locationId} and kind in ('reference', 'channel')
+    where location_id = ${access.locationId} and kind in ('reference', 'channel') and deleted_at is null
+    ${filters.showArchived ? Prisma.empty : Prisma.sql`and archived = false`}
     ${filters.kind ? Prisma.sql`and kind = ${filters.kind}` : Prisma.empty}
     ${filters.platform ? Prisma.sql`and (${platform}) = ${filters.platform}` : Prisma.empty}
     order by updated_at desc, id asc limit 51 offset ${safePage * 50}`);
@@ -38,7 +39,7 @@ export async function getStudioLibraryRecord(locationId: string, recordId: strin
   if (!access || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(recordId)) return null;
   const record = await studioDb.one<StudioLibraryRecord>(Prisma.sql`
     select id, kind, title, version, updated_at, source_url, summary, approved, archived, payload from studio.studio_records
-    where location_id = ${access.locationId} and id = ${recordId}::uuid and kind in ('reference', 'channel')`);
+    where location_id = ${access.locationId} and id = ${recordId}::uuid and kind in ('reference', 'channel') and deleted_at is null`);
   if (!record) return null;
   const [{ links, files, uploads }, findings] = await Promise.all([
     getStudioRecordRelations(access, recordId, true),

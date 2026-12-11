@@ -10,6 +10,8 @@ type Action = "moveToBin" | "restoreFromBin";
 async function run(locationId: string, kind: unknown, id: string, action: Action, missing: string): Promise<Result> {
   const k = readBinKind(kind);
   if (!k) return { ok: false, error: "Invalid item." };
+  // A Library item is deleted through its preview, which says what goes with it.
+  if (k === "library" && action === "moveToBin") return { ok: false, error: "Delete Library items from their menu, which shows what goes with them." };
   try {
     if (!await (await import("@/lib/studio/bin"))[action](locationId, k, id)) return { ok: false, error: missing };
   } catch (error) {

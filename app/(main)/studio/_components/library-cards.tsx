@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, Bookmark, Globe, Instagram, Users, Youtube, Music2, Facebook, Linkedin } from "lucide-react";
+import { LibraryItemMenu } from "./library-item-menu";
 import { libraryPresentation, platformLabels, type LibraryPlatform } from "@/lib/studio/library-presentation";
 
 export interface LibraryCardRecord {
@@ -19,7 +20,7 @@ function SourceImage({ src, title, channel }: { src: string | null; title: strin
   if (src && !failed) return <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} className={`h-full w-full ${channel ? "object-cover" : "object-contain"}`} />;
   return <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-muted text-muted-foreground">{channel ? <Users aria-hidden="true" className="h-7 w-7" /> : <Bookmark aria-hidden="true" className="h-7 w-7" />}<span className="max-w-full truncate px-4 text-xs">{title}</span></div>;
 }
-export function LibraryCard({ record }: { record: LibraryCardRecord }) {
+export function LibraryCard({ record, locationId }: { record: LibraryCardRecord; locationId?: string }) {
   const item = libraryPresentation(record);
   const channel = record.kind === "channel";
   const media = <SourceImage key={item.thumbnail} src={item.thumbnail} title={record.title} channel={channel} />;
@@ -33,16 +34,16 @@ export function LibraryCard({ record }: { record: LibraryCardRecord }) {
       <h3 className="line-clamp-2 text-sm font-semibold leading-snug"><Link href={`/studio/library/${record.id}`} className="hover:underline">{record.title}</Link></h3>
       {item.summary ? <div className="space-y-1"><p className="text-[11px] font-medium text-muted-foreground">{item.summaryLabel}</p><p className="line-clamp-3 whitespace-pre-line text-sm leading-relaxed text-muted-foreground">{item.summary}</p></div> : null}
       {item.statusMessage ? <p className="text-xs leading-relaxed text-muted-foreground">{item.statusMessage}</p> : !item.summary ? <p className="text-xs text-muted-foreground">{item.summaryStatus === "failed" ? "Summary unavailable" : "No summary yet"}</p> : null}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-xs text-muted-foreground"><Link href={`/studio/library/${record.id}`} className="hover:text-foreground hover:underline">Details & notes</Link>{channel ? <span>Watched channel</span> : null}{record.archived ? <span>Archived</span> : null}</div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-xs text-muted-foreground"><Link href={`/studio/library/${record.id}`} className="hover:text-foreground hover:underline">Details & notes</Link>{channel ? <span>Watched channel</span> : null}{record.archived ? <span>Archived</span> : null}{locationId ? <LibraryItemMenu className="ml-auto -mr-1.5 -my-1.5" locationId={locationId} recordId={record.id} title={record.title} archived={record.archived} /> : null}</div>
     </div>
   </article>;
 }
-export function LibraryCards({ records, channels = false }: { records: LibraryCardRecord[]; channels?: boolean }) {
-  if (channels) return <div className="grid gap-4 md:grid-cols-2">{records.map(record => <LibraryCard key={record.id} record={record} />)}</div>;
+export function LibraryCards({ records, channels = false, locationId }: { records: LibraryCardRecord[]; channels?: boolean; locationId?: string }) {
+  if (channels) return <div className="grid gap-4 md:grid-cols-2">{records.map(record => <LibraryCard key={record.id} record={record} locationId={locationId} />)}</div>;
   const landscape = records.filter(record => !libraryPresentation(record).portrait);
   const portrait = records.filter(record => libraryPresentation(record).portrait);
   return <div className="space-y-8">
-    {landscape.length ? <section aria-label="Videos and posts" className="space-y-3"><div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">{landscape.map(record => <LibraryCard key={record.id} record={record} />)}</div></section> : null}
-    {portrait.length ? <section aria-label="Short videos and reels" className="space-y-3"><h2 className="text-sm font-medium text-muted-foreground">Shorts & reels</h2><div className="grid items-start gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">{portrait.map(record => <LibraryCard key={record.id} record={record} />)}</div></section> : null}
+    {landscape.length ? <section aria-label="Videos and posts" className="space-y-3"><div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">{landscape.map(record => <LibraryCard key={record.id} record={record} locationId={locationId} />)}</div></section> : null}
+    {portrait.length ? <section aria-label="Short videos and reels" className="space-y-3"><h2 className="text-sm font-medium text-muted-foreground">Shorts & reels</h2><div className="grid items-start gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">{portrait.map(record => <LibraryCard key={record.id} record={record} locationId={locationId} />)}</div></section> : null}
   </div>;
 }

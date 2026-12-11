@@ -149,11 +149,11 @@ function ImportStepList({ steps, stepsAt, live, open }: { steps: ImportStep[]; s
 }
 
 /** The slides along the video, in a section of their own that can be hidden. */
-export function VideoSlidesSection({ status, transcript, videoId }: { status: VideoStatus; transcript: string; videoId?: string }) {
+export function VideoSlidesSection({ status, transcript, videoId, focusFrame }: { status: VideoStatus; transcript: string; videoId?: string; focusFrame?: number | null }) {
   if (!status.frames.length || !status.framesFrom) return null;
   const t = slideTerms(status.frames, transcript);
   return <Section id="slides" title="Slides" count={String(status.frames.length)}>
-    <VideoSlideTimeline key={status.framesFrom} transcriptionId={status.framesFrom} transcript={transcript} videoId={videoId} frames={status.frames} duration={status.history.find(h => h.id === status.framesFrom)?.duration_seconds ?? null} />
+    <VideoSlideTimeline key={status.framesFrom} focusFrame={focusFrame} transcriptionId={status.framesFrom} transcript={transcript} videoId={videoId} frames={status.frames} duration={status.history.find(h => h.id === status.framesFrom)?.duration_seconds ?? null} />
     <p className="rounded-md bg-muted/50 p-2 text-xs text-muted-foreground">
       {t.slidesWithText} of {t.slides} slides had readable text. {t.terms ? `${t.inSpeech} of ${t.terms} names and terms on the slides were also spoken in the video.` : ""}{" "}
       {t.missing.length ? `Not heard in the speech (possibly mis-heard, or only shown): ${t.missing.join(", ")}. ` : ""}

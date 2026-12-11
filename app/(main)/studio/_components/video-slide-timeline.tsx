@@ -16,11 +16,11 @@ const ranges = (frame: VideoFrameView) => frame.occurrences?.length
   : [{ start: frame.scene_start, end: frame.scene_end }];
 
 /** The filmstrip has one preview per slide. The ruler tracks all its appearances. */
-export function VideoSlideTimeline({ transcriptionId, frames, duration, transcript, videoId }: {
-  transcriptionId: string; frames: VideoFrameView[]; duration: number | null; transcript: string; videoId?: string;
+export function VideoSlideTimeline({ transcriptionId, frames, duration, transcript, videoId, focusFrame }: {
+  transcriptionId: string; frames: VideoFrameView[]; duration: number | null; transcript: string; videoId?: string; focusFrame?: number | null;
 }) {
   const length = Math.max(duration ?? 0, ...frames.map(f => f.time_seconds + 1), 1);
-  const [active, setActive] = useState({ slide: 0, appearance: 0 });
+  const [active, setActive] = useState(() => ({ slide: Math.max(0, frames.findIndex(f => f.frame_index === focusFrame)), appearance: 0 }));
   const lines = useMemo(() => transcript.split("\n").map(timedTranscriptLine).filter(line => line !== null), [transcript]);
   const current = frames[active.slide];
   if (!current) return null;
@@ -48,7 +48,7 @@ export function VideoSlideTimeline({ transcriptionId, frames, duration, transcri
       <span className="absolute -bottom-4 right-0 text-[10px] text-muted-foreground">{clock(length)}</span>
     </div>
     <div className="mt-6 flex snap-x gap-2 overflow-x-auto pb-2" role="group" aria-label="Slide previews">
-      {frames.map((f, slide) => <button key={f.frame_index} type="button" aria-pressed={slide === active.slide}
+      {frames.map((f, slide) => <button key={f.frame_index} id={`slide-${f.frame_index}`} type="button" aria-pressed={slide === active.slide}
         onMouseEnter={() => selectSlide(slide)} onFocus={() => selectSlide(slide)} onClick={() => selectSlide(slide)}
         aria-label={`Slide first shown at ${clock(ranges(f)[0].start)}`}
         className={`group relative aspect-video w-36 shrink-0 snap-start overflow-hidden rounded-md border bg-muted text-left outline-none ${slide === active.slide ? "ring-2 ring-primary" : "opacity-80 hover:opacity-100 focus-visible:ring-2 focus-visible:ring-primary"}`}>
