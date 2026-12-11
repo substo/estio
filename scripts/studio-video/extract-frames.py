@@ -425,7 +425,7 @@ def extract(video, output):
         path.unlink()
     timing["cluster"] = time.monotonic() - started
     return {"duration": length, "frames": result, "timing": timing,
-            "counts": {"candidates": len(candidates), "ocr": len(representatives), "unique": len(result)}}
+            "counts": {"candidates": len(candidates), "ocrCandidates": len(representatives), "unique": len(result)}}
 
 
 if __name__ == "__main__":

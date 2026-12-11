@@ -46,6 +46,9 @@ export type DeviceActivityStats = {
     lastMessageAt: string | null;
 };
 
+type SmsRelayLocation = Awaited<ReturnType<typeof getLocationContext>>;
+function getSmsRelayLocation(options: { required: true }): Promise<NonNullable<SmsRelayLocation>>;
+function getSmsRelayLocation(): Promise<SmsRelayLocation>;
 async function getSmsRelayLocation({ required = false }: { required?: boolean } = {}) {
     const { userId } = await auth();
     if (!userId) throw new Error("Unauthorized");

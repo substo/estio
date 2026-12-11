@@ -8,7 +8,10 @@ export type CheckoutAvailability = "ready" | "no_mac" | "offline" | "update_need
 export function nextCheckoutAllowlist(input: { config: readonly string[] | undefined; reported: readonly string[]; candidates: readonly string[];
   change: { allow: string } | { remove: string } }): { ok: true; paths: string[] } | { ok: false; error: string } {
   const current = [...new Set([...(input.config ?? []), ...input.reported])];
-  if ("remove" in input.change) return { ok: true, paths: current.filter(path => path !== input.change.remove) };
+  if ("remove" in input.change) {
+    const { remove } = input.change;
+    return { ok: true, paths: current.filter(path => path !== remove) };
+  }
   const { allow } = input.change;
   if (current.includes(allow)) return { ok: true, paths: current };
   if (!input.candidates.includes(allow)) return { ok: false, error: "Choose a project your Mac found. Refresh the list if it is missing." };

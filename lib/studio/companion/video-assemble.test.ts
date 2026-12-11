@@ -77,7 +77,7 @@ test("portrait footage makes a portrait storyboard and export unless the request
   assert.equal(seen?.orientation, "portrait");
 });
 test("gates: processing off, missing tools, voice choice and install only when voiceover, bad payload, missing links", async () => {
-  const code = async (over: Partial<VideoAssembleDeps>, j = job()) => (await createVideoAssembleHandler((await deps(over)).value)(j as never, ctx()).catch(e => e)) as StudioJobError;
+  const code = async (over: Partial<VideoAssembleDeps>, j: Omit<ReturnType<typeof job>, "payload"> & { payload: unknown } = job()) => (await createVideoAssembleHandler((await deps(over)).value)(j as never, ctx()).catch(e => e)) as StudioJobError;
   assert.equal((await code({ enabled: () => false })).code, "local_policy");
   const tools = await code({ tools: async () => ({ ready: false, missing: ["substo"] }) }); assert.equal(tools.code, "video_assembly_tools_missing"); assert.equal(tools.retryable, true); assert.match(tools.message, /substo/);
   assert.equal((await code({ localSpeechReady: async () => false })).code, "local_voice_not_installed");
@@ -123,17 +123,17 @@ test("readiness reports names only and the request form maps checkboxes", async 
 
 test("hosted narration is downloaded and handed to the assembler as pre-rendered files", async () => {
   let seen: AssembleOptions | undefined;
-  const d = await deps({ assemble: async o => { seen = o; return { projectDir: o.projectDir, beats: 1, clips: ["shot.mov"], voiceFiles: ["voice-01.mp3"], timings: [0], brief: "" }; } });
+  const d = await deps({ assemble: async o => { seen = o; return { projectDir: o.projectDir, projectFile: "Video.substo", beats: 1, clips: ["shot.mov"], voiceFiles: ["voice-01.mp3"], timings: [0], brief: "" }; } });
   await createVideoAssembleHandler(d.value)(job({ voice: { engine: "hosted", provider: "fish", name: "Me", uploadIds: [upload] }, voiceDownloads: [{ name: "Narration 01.mp3", url: "https://r2.example/n1", byteSize: 4 }] }) as never, ctx()).catch(() => {});
   assert.deepEqual(seen?.voice, { engine: "prerendered", files: ["narration-001.mp3"] });
 });
 
 test("server-made music and whoosh are downloaded under fixed names and passed to the assembler; a failed one is skipped, not fatal", async () => {
   let seen: AssembleOptions | undefined;
-  const d = await deps({ assemble: async o => { seen = o; return { projectDir: o.projectDir, beats: 1, clips: ["shot.mov"], voiceFiles: [], timings: [], brief: "" }; } });
+  const d = await deps({ assemble: async o => { seen = o; return { projectDir: o.projectDir, projectFile: "Video.substo", beats: 1, clips: ["shot.mov"], voiceFiles: [], timings: [], brief: "" }; } });
   await createVideoAssembleHandler(d.value)(job({ soundDownloads: [{ role: "music", name: "Narration sound-music 90s x.mp3", url: "https://r2.example/m", byteSize: 4 }, { role: "sfx", name: "Narration sound-sfx x.mp3", url: "https://r2.example/s", byteSize: 4 }] }) as never, ctx()).catch(() => {});
   assert.deepEqual(seen?.sounds, { music: "music-bed.mp3", sfx: "whoosh.mp3" });
-  const none = await deps({ assemble: async o => { seen = o; return { projectDir: o.projectDir, beats: 1, clips: [], voiceFiles: [], timings: [], brief: "" }; } });
+  const none = await deps({ assemble: async o => { seen = o; return { projectDir: o.projectDir, projectFile: "Video.substo", beats: 1, clips: [], voiceFiles: [], timings: [], brief: "" }; } });
   await createVideoAssembleHandler(none.value)(job() as never, ctx()).catch(() => {});
   assert.deepEqual(seen?.sounds, {});   // an older server sends nothing: the brief then promises no sound files
 });
@@ -156,7 +156,7 @@ test("an on-device cloned voice needs the Base model and its reference, and narr
 test("the creator's storyboard photo is downloaded under its fixed name and passed on; without one, or when it fails, nothing is passed", async () => {
   let seen: AssembleOptions | undefined;
   const run = async (extra: Record<string, unknown>) => {
-    const d = await deps({ assemble: async o => { seen = o; return { projectDir: o.projectDir, beats: 1, clips: ["shot.mov"], voiceFiles: [], timings: [], brief: "" }; } });
+    const d = await deps({ assemble: async o => { seen = o; return { projectDir: o.projectDir, projectFile: "Video.substo", beats: 1, clips: ["shot.mov"], voiceFiles: [], timings: [], brief: "" }; } });
     seen = undefined;
     await createVideoAssembleHandler(d.value)(job(extra) as never, ctx()).catch(() => {});
     return seen as AssembleOptions | undefined;
@@ -174,7 +174,7 @@ test("storyboard frames: Codex draws one per beat when there is no footage, with
     let seen: AssembleOptions | undefined;
     const d = await deps({
       drawFrame: async r => { drawn.push(r); return !r.out.endsWith(`storyboard-frame-${failBeat}.png`); },
-      assemble: async o => { seen = o; return { projectDir: o.projectDir, beats: 3, clips: [], voiceFiles: [], timings: [], brief: "" }; },
+      assemble: async o => { seen = o; return { projectDir: o.projectDir, projectFile: "Video.substo", beats: 3, clips: [], voiceFiles: [], timings: [], brief: "" }; },
     });
     await createVideoAssembleHandler(d.value)(job({ script, ...extra }) as never, ctx()).catch(() => {});
     return { drawn, seen: seen as AssembleOptions | undefined };

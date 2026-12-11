@@ -74,7 +74,8 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
           return map;
         }
         if (tool === "complete_intake" && response.completeRequested === true) completed = true;
-        calls.push({ tool, ...(typeof args.operation === "string" ? { operation: args.operation } : {}), ...(typeof response.error === "string" ? { error: response.error } : {}) });
+        const operation = args && typeof args === "object" && "operation" in args ? args.operation : undefined;
+        calls.push({ tool, ...(typeof operation === "string" ? { operation } : {}), ...(typeof response.error === "string" ? { error: response.error } : {}) });
         return response;
       }, connection => adapter.generate({
         model: step.model, signal: context.signal, timeoutMs: 300_000, maxResultBytes: 4000,

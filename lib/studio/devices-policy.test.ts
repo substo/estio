@@ -199,13 +199,13 @@ test("a character sheet result is accepted exactly as the Mac sends it, and noth
   const done = readDeviceCommand("complete", { ...base, result: { sheet: "turnaround", files: ["sheet-1.png"] } }) as { result: unknown };
   assert.deepEqual(done.result, { sheet: "turnaround", files: ["sheet-1.png"] });
   for (const bad of [{ sheet: "selfie", files: ["sheet-1.png"] }, { sheet: "face", files: [] }, { sheet: "face", files: ["../sheet-1.png"] }, { sheet: "face", files: ["https://x/sheet-1.png"] }, { sheet: "face", files: ["sheet-1.png"], extra: 1 }, { sheet: "face", files: ["sheet-1.png", "sheet-2.png", "sheet-3.png", "sheet-4.png", "sheet-1.png"] }])
-    assert.throws(() => readSheetResult(bad), undefined, JSON.stringify(bad));
+    assert.throws(() => readSheetResult(bad), JSON.stringify(bad));
 });
 
 test("a storyboard result is frame-N.png files only, and sheet names are not frames", () => {
   assert.deepEqual(readSheetResult({ sheet: "storyboard", files: ["frame-1.png", "frame-40.png"] }), { sheet: "storyboard", files: ["frame-1.png", "frame-40.png"] });
   for (const bad of [{ sheet: "storyboard", files: ["sheet-1.png"] }, { sheet: "storyboard", files: ["frame-41.png"] }, { sheet: "storyboard", files: ["frame-0.png"] }, { sheet: "storyboard", files: [] }, { sheet: "turnaround", files: ["frame-1.png"] }, { sheet: "storyboard", files: Array.from({ length: 41 }, () => "frame-1.png") }])
-    assert.throws(() => readSheetResult(bad), undefined, JSON.stringify(bad));
+    assert.throws(() => readSheetResult(bad), JSON.stringify(bad));
 });
 
 test("a transcript result is exactly one transcript.json", () => {

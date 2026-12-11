@@ -35,7 +35,7 @@ export async function getClipSuggestions(locationId: string, recordId: string): 
 export async function approveClipSuggestion(locationId: string, recordId: string, pick: { blockId: string; uploadId: string; start: number; end: number }) {
   const found = await getStudioContentRecord(locationId, recordId);
   if (!found || found.record.archived) throw new StudioCommandError("This piece could not be found.", 404);
-  const sources = await clipSources(locationId, recordId);
+  const { sources } = await clipSources(locationId, recordId);
   const source = sources.find(s => s.uploadId === pick.uploadId);
   const last = Math.max(0, ...(source?.segments.map(s => s.end) ?? [0]));
   if (!source || !(pick.start >= 0) || !(pick.end <= last + 1)) throw new StudioCommandError("That clip is not in this piece's uploaded video.");

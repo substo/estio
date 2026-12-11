@@ -66,6 +66,9 @@ const MB = 1024 * 1024;
 /** Prefer up to 4K on the short edge: enough for small slide text without prioritizing rare 8K or high-FPS renditions. */
 // Keep resolution first, then prefer formats accelerated by the M1/M2 media engine.
 const SLIDE_FORMAT_SORT = "res:2160,hdr:sdr,+vcodec:avc,fps:30";
+// No webpage URL: yt-dlp must not silently re-extract outside the paced fallback.
+// This file contains short-lived signed media URLs and stays in the private job directory.
+const PLAYBACK_TEMPLATE = "before_dl:%(.{id,extractor,extractor_key,title,duration,is_live,live_status,formats,http_headers})j";
 
 function slideMediaDetail(stdout: string): string {
   const { streams } = JSON.parse(stdout) as { streams?: Array<{ width?: number; height?: number; codec_name?: string }> };
@@ -264,9 +267,9 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
         if (active && p.phase && (VIDEO_PHASES as readonly string[]).includes(p.phase)) report(p.phase as VideoPhase, typeof p.percent === "number" ? p.percent : undefined, p.detail); }).catch(() => undefined); }, 2000);
       try { return await run(file); } finally { active = false; clearInterval(timer); }
     };
-    const exec = async (command: string, args: string[], timeoutMs: number, maxOutputBytes = 64 * 1024, withEnv = false, extraEnv: Record<string, string> = {}, processSignal = signal, onStdout?: ProcessRequest["onStdout"]) => {
+    const exec = async (command: string, args: string[], timeoutMs: number, maxOutputBytes = 64 * 1024, withEnv = false, extraEnv: Record<string, string> = {}, processSignal = signal, onStdout?: ProcessRequest["onStdout"], deferredInput?: ProcessRequest["deferredInput"]) => {
       if (signal.aborted) fail("worker_lease_lost", "The Mac lost its job lease.", true);
-      try { return await run({ command, args, cwd: work, signal: processSignal, timeoutMs, maxOutputBytes, onStdout, ...(withEnv ? { env: { ...process.env, ...env, ...extraEnv } } : {}) }); }
+      try { return await run({ command, args, cwd: work, signal: processSignal, timeoutMs, maxOutputBytes, onStdout, deferredInput, ...(withEnv ? { env: { ...process.env, ...env, ...extraEnv } } : {}) }); }
       catch (error) {
         if (signal.aborted) fail("worker_lease_lost", "The Mac lost its job lease.", true);
         throw error instanceof CompanionProcessError ? error : new Error("process_failed");
@@ -274,13 +277,24 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
     };
     /** yt-dlp through the player-client ladder. A 429 stops everything and starts the cool-down; a bot check is tried on the other clients first. */
     const session = { counted: false };
+    const playbackFile = join(work, "playback.json");
+    const logTiming = (phase: string, started: number, extra: Record<string, unknown> = {}) =>
+      deps.log?.({ event: "video_io_timing", jobId: job.id, phase, elapsedMs: Math.round(performance.now() - started), ...extra });
     const ytdlp = async (args: string[], timeoutMs: number, maxOutputBytes = 64 * 1024, youtubeArgs: string[] = [], processSignal = signal, onStdout?: ProcessRequest["onStdout"]) => {
       if (coolingDown() > 0) throw youtubeFailureError("rate_limited", coolingDown());
       const order = workingClient === undefined ? YOUTUBE_CLIENT_ORDER : [workingClient, ...YOUTUBE_CLIENT_ORDER.filter(client => client !== workingClient)];
       let last: unknown; let botChecked = false;
       for (const [index, client] of order.entries()) {
+        const queuedAt = performance.now();
         try {
-          const out = await pace(() => exec(tools.paths.ytDlp!, [...baseYtDlp(tools, client, youtubeArgs), ...(deps.cacheDir ? ["--cache-dir", join(deps.cacheDir, "yt-dlp")] : []), ...args], timeoutMs, maxOutputBytes, false, {}, processSignal, onStdout), session);
+          const out = await pace(async () => {
+            if (processSignal.aborted) throw new CompanionProcessError("cli_cancelled");
+            logTiming("youtube_pacing", queuedAt, { clientAttempt: index + 1 });
+            const started = performance.now();
+            try {
+              return await exec(tools.paths.ytDlp!, [...baseYtDlp(tools, client, youtubeArgs), ...(deps.cacheDir ? ["--cache-dir", join(deps.cacheDir, "yt-dlp")] : []), ...args], timeoutMs, maxOutputBytes, false, {}, processSignal, onStdout);
+            } finally { logTiming("youtube_process", started, { clientAttempt: index + 1 }); }
+          }, session);
           workingClient = client;
           return out;
         } catch (error) {
@@ -332,15 +346,31 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
       await ytdlp([...mediaLimits, ...audioFormat, "--", video.url], 40 * 60_000);
       return boundedFile("audio", /^(m4a|webm|mp4|ogg|opus|aac|mp3)$/);
     };
+    let reusablePlayback = false;
     let mediaMemo: Promise<{ path: string; detail: string }> | undefined;
     const media = () => mediaMemo ??= (async () => {
       let path = cachedMedia;
       if (!path) {
         // Skip known oversized renditions before selecting one. The downloader and file check also enforce the budget.
         const sizeFilter = `[filesize<=?${maxMediaMb}M][filesize_approx<=?${maxMediaMb}M]`;
-        await ytdlp([...mediaLimits, "-f", `bv*${sizeFilter}`, "--format-sort-force", "-S", SLIDE_FORMAT_SORT,
-          "-o", join(work, "video.%(ext)s"), "--", video.url], 40 * 60_000, 256 * 1024, [], slidesSignal);
-        path = await boundedFile("video", /^(mp4|mkv|webm)$/);
+        const download = [...mediaLimits, "-f", `bv*${sizeFilter}`, "--format-sort-force", "-S", SLIDE_FORMAT_SORT];
+        const started = performance.now();
+        if (reusablePlayback && coolingDown() <= 0) {
+          try {
+            await exec(tools.paths.ytDlp!, [...baseYtDlp(tools), ...download, "--no-check-formats",
+              "--load-info-json", playbackFile, "-o", join(work, "reused-video.%(ext)s")],
+            40 * 60_000, 256 * 1024, false, {}, slidesSignal);
+            path = await boundedFile("reused-video", /^(mp4|mkv|webm)$/);
+          } catch (error) {
+            if (slidesSignal.aborted) throw error;
+            if (error instanceof CompanionProcessError && classifyYtDlpFailure(error.stderr) === "rate_limited") throw block("rate_limited");
+          } finally { logTiming("reuse_video_formats", started, { downloaded: Boolean(path) }); }
+        }
+        if (!path) {
+          await ytdlp([...download, "-o", join(work, "video.%(ext)s"), "--", video.url], 40 * 60_000, 256 * 1024, [], slidesSignal);
+          path = await boundedFile("video", /^(mp4|mkv|webm)$/);
+        }
+        logTiming("slide_download", started);
       }
       const probe = await exec(tools.paths.ffprobe!, ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,codec_name", "-of", "json", path], 30_000);
       const detail = slideMediaDetail(probe.stdout);
@@ -363,10 +393,51 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
     let source: SourceMeta | undefined;
     let downloadedAudio: string | undefined;
     let combinedAudioFailure: unknown;
+    let supplyAudio: ((path: string) => void) | undefined;
+    let preloadedAsr: Promise<{ stdout: string; stderr: string }> | undefined;
+    const resultFile = join(work, "transcript.json");
     const setMetadata = (json: Record<string, unknown>, stderr: string) => {
       meta = { title: String(json.title ?? ""), description: String(json.description ?? ""), channel: String(json.channel ?? json.uploader ?? ""), duration: Number(json.duration ?? 0), live: json.is_live === true };
       source = parseYoutubeSourceMeta(json, stderr);
     };
+    const staged = new Map<number, string>();
+    let stagedWrites = Promise.resolve();
+    const uploadChunk = async (index: number, chunk: TranscriptSegment[]) => {
+      const version = JSON.stringify(chunk);
+      if (staged.get(index) === version) return;
+      if (signal.aborted) fail("worker_lease_lost", "The Mac lost its job lease.", true);
+      await deps.api.chunk(lease, index, chunk);
+      staged.set(index, version);
+    };
+    const decoder = new StringDecoder("utf8");
+    let buffer = "";
+    const partial: unknown[] = [];
+    const onAsrOutput = (data: Buffer) => {
+      buffer += decoder.write(data);
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+      for (const line of lines) {
+        try {
+          const event = JSON.parse(line) as { phase: string; elapsedMs: number; audioSeconds?: number; gpuPeakMb?: number; device?: string; segments?: unknown[] };
+          if (Array.isArray(event.segments) && !payload.gate) {
+            for (const segment of event.segments) partial.push(segment);
+            const chunks = chunkSegments(normalizeSegments(partial, meta.duration + 60));
+            if (chunks.length > VIDEO_LIMITS.maxChunks) continue;
+            stagedWrites = stagedWrites.then(async () => {
+              for (const [index, chunk] of chunks.entries()) await uploadChunk(index, chunk);
+            }).catch(() => undefined);
+          } else if (["model_load", "audio_conversion", "inference"].includes(event.phase) && Number.isFinite(event.elapsedMs)) {
+            deps.log?.({ event: "video_asr_timing", jobId: job.id, phase: event.phase, elapsedMs: event.elapsedMs,
+              ...(Number.isFinite(event.audioSeconds) ? { audioSeconds: event.audioSeconds } : {}),
+              ...(Number.isFinite(event.gpuPeakMb) ? { gpuPeakMb: event.gpuPeakMb } : {}),
+              ...(event.device === "metal" ? { device: "metal" } : {}) });
+          }
+        } catch { /* diagnostic output cannot affect a finished transcript */ }
+      }
+    };
+    const startAsr = (file: string, input?: Promise<string>) =>
+      withProgress(progressFile => exec(tools.paths.python!, ["-I", resolve(deps.scriptsDir, "transcribe-local.py"), file, resultFile],
+        40 * 60_000, 4 * MB, true, { STUDIO_PROGRESS_FILE: progressFile }, signal, onAsrOutput, input));
     try {
       if (slidesOnly) {
         // Only the slide/frame stage runs: the transcript is already saved on the server, and the video comes from this Mac's cache when it is there.
@@ -386,17 +457,31 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
       // Discovery still checks metadata and relevance before it touches media.
       if (cached) { meta = cached.meta; source = cached.source; }
       else if (!payload.gate) {
+        const audio = new Promise<string>(resolve => { supplyAudio = resolve; });
+        preloadedAsr = startAsr("--wait-for-audio", audio);
+        void preloadedAsr.catch(() => undefined);
         try {
           const limits = ["--match-filter", `!is_live & duration > 0 & duration <= ${Math.min(payload.limits.maxSeconds, VIDEO_LIMITS.maxSeconds)}`, "--max-filesize", `${maxMediaMb}M`];
-          const out = await ytdlp([...limits, ...audioFormat, "--no-simulate", "--print", `before_dl:${youtubeSourceMetadataTemplate}`, "--", video.url],
+          const savePlayback = visualToolsReady && !cachedMedia;
+          const out = await ytdlp([...limits, ...audioFormat, "--no-check-formats", "--no-simulate", "--print", `before_dl:${youtubeSourceMetadataTemplate}`,
+            ...(savePlayback ? ["--print-to-file", PLAYBACK_TEMPLATE, playbackFile] : []), "--", video.url],
             40 * 60_000, 4 * MB, [], signal, () => report("download", undefined, "Downloading audio for transcription"));
           setMetadata(JSON.parse(out.stdout), out.stderr);
           if (source && !source.comments.length) source.commentsError = "Use Fetch details to load YouTube comments.";
           downloadedAudio = await boundedFile("audio", /^(m4a|webm|mp4|ogg|opus|aac|mp3)$/);
+          if (savePlayback) {
+            // yt-dlp appends print-to-file output. A failed client may have left an extra line.
+            // Use only the successful client's last record and bound what the next process reads.
+            const size = (await stat(playbackFile).catch(() => null))?.size ?? 0;
+            if (size > 0 && size <= 4 * MB) {
+              await readFile(playbackFile, "utf8").then(text => writeFile(playbackFile, text.trim().split("\n").at(-1) ?? "")).then(() => { reusablePlayback = true; }).catch(() => undefined);
+            }
+          }
           report("download", 100, "Audio downloaded");
         } catch (error) {
           if (signal.aborted || error instanceof StudioJobError) throw error;
           combinedAudioFailure = error;
+          supplyAudio?.("");
         }
       }
       if (!meta) try {
@@ -464,50 +549,13 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
       // 3. The transcript is made on this Mac (Parakeet, accurate timestamps). YouTube's own captions are only the fallback when that cannot run. No paid service is ever called.
       let segments: TranscriptSegment[] = []; let method: "local-parakeet-tdt-v3-4bit" | "youtube-captions-fallback" = "local-parakeet-tdt-v3-4bit"; let language: string | undefined;
       let audioFailure: unknown; let captionFailure: StudioJobError | undefined;
-      const staged = new Map<number, string>();
-      let stagedWrites = Promise.resolve();
-      const uploadChunk = async (index: number, chunk: TranscriptSegment[]) => {
-        const version = JSON.stringify(chunk);
-        if (staged.get(index) === version) return;
-        if (signal.aborted) fail("worker_lease_lost", "The Mac lost its job lease.", true);
-        await deps.api.chunk(lease, index, chunk);
-        staged.set(index, version);
-      };
       try {
         if (combinedAudioFailure) throw combinedAudioFailure;
         const file = downloadedAudio ?? await downloadAudio();
-        // Keep YouTube requests paced, but overlap the video transfer with local Parakeet.
         if (visualToolsReady) void media().catch(() => undefined);
         report("transcribe", 0, "Transcribing on your Mac");
-        const resultFile = join(work, "transcript.json");
-        const decoder = new StringDecoder("utf8");
-        let buffer = "";
-        const partial: unknown[] = [];
-        const onAsrOutput = (data: Buffer) => {
-          buffer += decoder.write(data);
-          const lines = buffer.split("\n");
-          buffer = lines.pop() ?? "";
-          for (const line of lines) {
-            try {
-              const event = JSON.parse(line) as { phase: string; elapsedMs: number; audioSeconds?: number; gpuPeakMb?: number; device?: string; segments?: unknown[] };
-              if (Array.isArray(event.segments) && !payload.gate) {
-                for (const segment of event.segments) partial.push(segment);
-                const chunks = chunkSegments(normalizeSegments(partial, meta.duration + 60));
-                if (chunks.length > VIDEO_LIMITS.maxChunks) continue;
-                stagedWrites = stagedWrites.then(async () => {
-                  for (const [index, chunk] of chunks.entries()) await uploadChunk(index, chunk);
-                }).catch(() => undefined);
-              } else if (["model_load", "audio_conversion", "inference"].includes(event.phase) && Number.isFinite(event.elapsedMs)) {
-                deps.log?.({ event: "video_asr_timing", jobId: job.id, phase: event.phase, elapsedMs: event.elapsedMs,
-                  ...(Number.isFinite(event.audioSeconds) ? { audioSeconds: event.audioSeconds } : {}),
-                  ...(Number.isFinite(event.gpuPeakMb) ? { gpuPeakMb: event.gpuPeakMb } : {}),
-                  ...(event.device === "metal" ? { device: "metal" } : {}) });
-              }
-            } catch { /* diagnostic output cannot affect a finished transcript */ }
-          }
-        };
-        await withProgress(progressFile => exec(tools.paths.python!, ["-I", resolve(deps.scriptsDir, "transcribe-local.py"), file, resultFile],
-          40 * 60_000, 4 * MB, true, { STUDIO_PROGRESS_FILE: progressFile }, signal, onAsrOutput));
+        supplyAudio?.(file);
+        await (preloadedAsr ?? startAsr(file));
         const size = (await stat(resultFile)).size; if (size > 8 * MB) throw new Error("transcript_too_large");
         const result = JSON.parse(String(await read(resultFile, "utf8"))) as { segments?: unknown; language?: unknown };
         segments = normalizeSegments(result.segments, meta.duration + 60);
@@ -555,6 +603,8 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
       finished = true;
       logPhase();
       slidesController.abort();
+      supplyAudio?.("");
+      await preloadedAsr?.catch(() => undefined);
       await mediaMemo?.catch(() => undefined);
       await rm(work, { recursive: true, force: true });
     }

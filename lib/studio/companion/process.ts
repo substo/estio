@@ -37,19 +37,21 @@ export function completedRateLimit(stdout: string, exitCode: number | null, prov
 export interface ProcessRequest {
   subscriptionGeneration?: "codex" | "claude";
   command: string; args: string[]; cwd: string; input?: string; signal?: AbortSignal;
-  timeoutMs?: number; maxOutputBytes?: number; env?: NodeJS.ProcessEnv;
+  timeoutMs?: number; maxOutputBytes?: number; env?: NodeJS.Dict<string>;
   /** Interactive servers (Codex app-server): keep stdin open and stop the process once stdout satisfies this. */
   until?: (stdout: string) => boolean;
   onStdout?: (chunk: Buffer) => void;
+  /** Launch before the input is available, then deliver it and close stdin. */
+  deferredInput?: Promise<string>;
 }
 export type ProcessRunner = (request: ProcessRequest) => Promise<{ stdout: string; stderr: string }>;
 /** Allowlist only local runtime/login locations. No API keys, endpoint overrides, inherited
  * NODE_OPTIONS, proxy, cloud or Studio credentials can select another billing/auth path. */
-export function nativeLoginEnvironment(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+export function nativeLoginEnvironment(source: NodeJS.Dict<string> = process.env): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { NODE_ENV: "production" };
   for (const key of ["HOME", "PATH", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "CODEX_HOME", "CLAUDE_CONFIG_DIR",
     // Local transcription only: private model cache, offline switches and the resolved tool paths. No credentials.
-    "HF_HOME", "HF_HUB_OFFLINE", "HF_HUB_DISABLE_XET", "STUDIO_FFMPEG", "STUDIO_FFPROBE", "STUDIO_TESSERACT", "STUDIO_PROGRESS_FILE", "STUDIO_SLIDE_MEDIA"])
+    "HF_HOME", "HF_HUB_OFFLINE", "HF_HUB_DISABLE_XET", "STUDIO_FFMPEG", "STUDIO_FFPROBE", "STUDIO_TESSERACT", "STUDIO_PROGRESS_FILE", "STUDIO_SLIDE_MEDIA", "STUDIO_SLIDE_LIMIT"])
     if (source[key]) env[key] = source[key];
   env.NO_COLOR = "1";
   return env;
@@ -91,7 +93,12 @@ export const runNativeProcess: ProcessRunner = request => new Promise((resolve, 
     });
   }
   child.stdin.on("error", () => {}); // An early CLI exit may close stdin before the prompt is written.
-  if (request.until) child.stdin.write(request.input ?? ""); else child.stdin.end(request.input ?? "");
+  const sendInput = (input: string) => {
+    if (failure || child.stdin.destroyed) return;
+    if (request.until) child.stdin.write(input); else child.stdin.end(input);
+  };
+  if (request.deferredInput) void request.deferredInput.then(sendInput, () => stop("cli_cancelled"));
+  else sendInput(request.input ?? "");
   const cleanup = () => { clearInterval(memoryTimer); sampleMemory(); clearTimeout(timer); clearTimeout(killTimer); request.signal?.removeEventListener("abort", abort); killGroup("SIGKILL"); };
   child.once("error", () => { cleanup(); reject(new CompanionProcessError("cli_unavailable")); });
   child.once("close", code => { cleanup(); if (failure) reject(failure);

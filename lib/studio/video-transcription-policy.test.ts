@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_RELEVANCE_THRESHOLDS, buildRelevancePrompt, canonicalYoutubeVideo, chunkSegments, formatTimestamp, gateOutcome, normalizeSegments, relevanceBand, relevanceResultSchema,
-  summarizeVideoTools, timestampedTranscript, validThresholds, videoSetupGuide, VIDEO_LIMITS,
+  summarizeVideoTools, timestampedTranscript, validThresholds, videoSetupGuide, VIDEO_LIMITS, type RelevanceThresholds,
 } from "./video-transcription-policy";
 import { runVideoFrameOperation, type FrameStore } from "./video-frames";
 import { buildRelevanceContext, enqueueDiscoveredVideos } from "./video-discovery";
@@ -12,7 +12,7 @@ test("default thresholds are documented, valid and tunable; bands are derived fr
   assert.deepEqual({ ...DEFAULT_RELEVANCE_THRESHOLDS }, { auto: 70, review: 40 });
   assert.ok(validThresholds(DEFAULT_RELEVANCE_THRESHOLDS));
   for (const bad of [{ auto: 40, review: 70 }, { auto: 50, review: 50 }, { auto: 101, review: 40 }, { auto: 70, review: 0 }, { auto: NaN, review: 1 }]) assert.equal(validThresholds(bad), false);
-  const band = (score: number, relevant = true, t = DEFAULT_RELEVANCE_THRESHOLDS) => relevanceBand({ score, relevant }, t);
+  const band = (score: number, relevant = true, t: RelevanceThresholds = DEFAULT_RELEVANCE_THRESHOLDS) => relevanceBand({ score, relevant }, t);
   assert.deepEqual([band(100), band(70), band(69.9), band(40), band(39.9), band(0), band(99, false), band(30, false)], ["high", "high", "review", "review", "skip", "skip", "review", "skip"]);
   assert.equal(band(60, true, { auto: 55, review: 20 }), "high");
   assert.deepEqual([gateOutcome("high"), gateOutcome("review"), gateOutcome("skip")], ["transcribed", "relevance_review", "relevance_skipped"]);
