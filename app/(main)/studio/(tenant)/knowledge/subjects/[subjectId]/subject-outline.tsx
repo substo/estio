@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useLayoutEffect, useRef, useState, useTransition, type SyntheticEvent, type ReactNode } from "react";
+import { useEffect, useState, useTransition, type SyntheticEvent, type ReactNode } from "react";
 import { ChevronDown, CircleDashed, FileText, MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { readingBulletText, type ReadingLevelBullet } from "@/lib/studio/knowledge-reading-levels-policy";
@@ -11,9 +11,9 @@ import { EvidenceQuote, linkClass } from "../../screen-ui";
 import { ReadingBulletText, TopicPath } from "../../reading-bullet";
 import { useOptionalKnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel";
 import { ASK_AI } from "@/lib/branding/ask-ai";
-import type { InlineUpdate } from "@/lib/studio/knowledge-inline-updates-policy";
+import { inboxHref } from "@/lib/studio/knowledge-inbox-policy";
 import { isCascadeActive, type CascadeChain } from "@/lib/studio/knowledge-cascades-policy";
-import { CascadeSteps, InlineUpdateCard, UpdateNav } from "./inline-updates";
+import { CascadeSteps } from "./inline-updates";
 
 type Level = 1 | 2 | 3;
 export type OutlineStatus = "Verified" | "Confirmed" | "Unconfirmed" | "Planned";
@@ -27,8 +27,8 @@ export type OutlineSection = {
   evidence?: KnowledgeScreenEvidence[];
   references?: Array<{ path: string; line: number }>;
   href?: string;
-  /** Pending updates that change, retire, support or add this takeaway. They show in the Full text view. */
-  updates?: InlineUpdate[];
+  /** A pending update that changes, retires or supports this takeaway. It is reviewed in the inbox. */
+  pendingUpdateId?: string;
 };
 export type OutlineTopic = {
   id: string;
@@ -73,15 +73,13 @@ function ReadingBullets({ bullets, numbers }: { bullets: ReadingLevelBullet[]; n
 }
 
 const levels = [[1, "Headlines"], [2, "Bullets"], [3, "Full text"]] as const;
-export function SubjectOutline({ topicPaths, locationId, canDecide, updates = [], totalUpdates = 0, activeUpdateId, subjectId, initialCascades, subjectName, headline, overviewBullets, overviewSummary, topics, all, overviewId, targetId, fullBrief, briefControls, overviewEditor, refreshingLevels, pageLabel = "Pages", aspectLabel = "Across the app", filter, footer, emptyFilter }: {
+export function SubjectOutline({ topicPaths, locationId, canDecide, pendingTotal = 0, subjectId, initialCascades, subjectName, headline, overviewBullets, overviewSummary, topics, all, overviewId, targetId, fullBrief, briefControls, overviewEditor, refreshingLevels, pageLabel = "Pages", aspectLabel = "Across the app", filter, footer, emptyFilter }: {
   /** Topic names from the subject root to each topic, read from the topic tree. */
   topicPaths?: Record<string, string[]>;
   locationId: string;
   canDecide: boolean;
-  /** Every pending update of the subject in tree order, for Previous and Next. */
-  updates?: InlineUpdate[];
-  totalUpdates?: number;
-  activeUpdateId?: string;
+  /** How many updates of this subject wait in the inbox. */
+  pendingTotal?: number;
   subjectId: string;
   initialCascades: CascadeChain[];
   subjectName: string;
@@ -113,56 +111,10 @@ export function SubjectOutline({ topicPaths, locationId, canDecide, updates = []
   const byTakeaway = new Map(cascades.flatMap(chain => chain.insightId && visibleTakeawayIds.has(chain.insightId) ? [[chain.insightId, chain] as const] : []));
   const looseCascades = cascades.filter(chain => !chain.insightId || !byTakeaway.has(chain.insightId));
   const checkCascade = () => setCascadeCheck(value => value + 1);
-  const hasShownUpdate = Boolean(activeUpdateId && topics.some(topic => [topic, ...topic.children ?? []]
-    .some(entry => entry.sections.some(section => section.updates?.some(item => item.id === activeUpdateId)))));
-  // Opening a specific update starts at Full text, so the first paint already shows the diff.
-  const [level, setLevel] = useState<Level>(hasShownUpdate ? 3 : all ? 1 : 2);
+  const [level, setLevel] = useState<Level>(all ? 1 : 2);
   const [overrides, setOverrides] = useState<Record<string, Level>>({});
   const [focusedTopic, setFocusedTopic] = useState<string | null>(null);
   const [highlight, setHighlight] = useState<{ topic: OutlineTopic; text: string } | null>(null);
-  const [activeId, setActiveId] = useState<string | undefined>(activeUpdateId);
-  const [focusId, setFocusId] = useState<string | null>(null);
-  const shown = new Set(topics.flatMap(topic => [topic, ...topic.children ?? []]).flatMap(topic => topic.sections.flatMap(section => section.updates?.map(item => item.id) ?? [])));
-  const activeIndex = updates.findIndex(item => item.id === activeId);
-
-  // Keeping or skipping must not move the page. The card's topic is the stable anchor: its screen position is noted now and put
-  // back once the refreshed page has rendered, then the view glides to the next update. With none left it stays where it is.
-  const hold = useRef<{ topicId: string | null; top: number; scrollY: number; nextId: string | null } | null>(null);
-  function decided(id: string) {
-    const card = document.getElementById(`knowledge-update-${id}`);
-    const topic = card?.closest("article[data-topic-id]") as HTMLElement | null;
-    const next = updates[activeIndex >= 0 && updates[activeIndex]?.id === id ? activeIndex + 1 : updates.findIndex(item => item.id === id) + 1];
-    hold.current = { topicId: topic?.dataset.topicId ?? null, top: topic?.getBoundingClientRect().top ?? 0, scrollY: window.scrollY, nextId: next?.id ?? null };
-    if (next) setActiveId(next.id);
-  }
-  useLayoutEffect(() => {
-    const kept = hold.current;
-    if (!kept) return;
-    const topic = kept.topicId ? document.querySelector<HTMLElement>(`article[data-topic-id="${kept.topicId}"]`) : null;
-    if (topic) window.scrollBy(0, topic.getBoundingClientRect().top - kept.top);
-    else window.scrollTo(0, kept.scrollY);
-    hold.current = null;
-    if (!kept.nextId) return;
-    const next = document.getElementById(`knowledge-update-${kept.nextId}`);
-    if (!next) return;
-    next.focus({ preventScroll: true });
-    next.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-  }, [topics, updates]);
-
-  function showUpdate(id: string) {
-    setActiveId(id);
-    setLevel(current => current === 1 ? 3 : current);
-    setOverrides({});
-    setFocusId(id);
-  }
-
-  function goUpdate(step: -1 | 1) {
-    const next = updates[Math.min(Math.max(activeIndex + step, 0), updates.length - 1)];
-    if (!next) return;
-    if (shown.has(next.id)) showUpdate(next.id);
-    else router.push(next.href);
-  }
-
   function choose(next: Level) {
     setLevel(next);
     setOverrides({});
@@ -212,19 +164,6 @@ export function SubjectOutline({ topicPaths, locationId, canDecide, updates = []
 
   useEffect(() => choose(all ? 1 : 2), [all]);
   useEffect(() => {
-    setActiveId(activeUpdateId);
-    if (activeUpdateId && shown.has(activeUpdateId)) { setLevel(3); setOverrides({}); setFocusId(activeUpdateId); }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeUpdateId]);
-  useEffect(() => {
-    if (!focusId) return;
-    const target = document.getElementById(`knowledge-update-${focusId}`);
-    if (!target) return;
-    target.focus({ preventScroll: true });
-    target.scrollIntoView({ block: "center" });
-    setFocusId(null);
-  }, [focusId, level, topics]);
-  useEffect(() => {
     function keydown(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
         || !(event.target instanceof HTMLElement)
@@ -232,15 +171,12 @@ export function SubjectOutline({ topicPaths, locationId, canDecide, updates = []
       if (event.key === "1" || event.key === "2" || event.key === "3") {
         event.preventDefault();
         choose(Number(event.key) as Level);
-      } else if ((event.key === "[" || event.key === "]") && updates.length) {
-        event.preventDefault();
-        goUpdate(event.key === "]" ? 1 : -1);
       }
     }
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [updates, activeId, topics]);
+  }, []);
 
   const canExpand = level !== 3 || Object.values(overrides).some(current => current !== 3);
   const overviewText = headline;
@@ -283,7 +219,6 @@ export function SubjectOutline({ topicPaths, locationId, canDecide, updates = []
         const savedLevels = chain?.steps.find(step => step.kind === "levels" && step.status === "applied")?.before;
         const bullets = savedLevels?.bullets ?? section.bullets;
         const title = savedLevels?.headline ?? section.headline ?? (section.href ? "Headline not generated yet" : section.text);
-        const pendingUpdates = section.updates ?? [];
         return <li className={`min-w-0 ${nested && index === 0 ? "" : "knowledge-section"}`} key={section.id}>
           <div className="flex min-w-0 flex-wrap items-start gap-x-1">
             <button type="button" aria-expanded={current === 3}
@@ -294,8 +229,7 @@ export function SubjectOutline({ topicPaths, locationId, canDecide, updates = []
               <span className="min-w-0 break-words">{title}</span>
             </button>
             {section.status && <span className="mt-2"><StatusBadge status={section.status} /></span>}
-            {pendingUpdates.length > 0 && current < 2 && <Button type="button" variant={null} size={null} className="studio-action studio-action-compact mt-1.5"
-              onClick={() => showUpdate(pendingUpdates[0].id)}>Update pending · Review</Button>}
+            {section.pendingUpdateId && <Link className="studio-action studio-action-compact mt-1.5" href={inboxHref({ open: section.pendingUpdateId })}>Update pending · Review in inbox</Link>}
             {panel && <Button variant="ghost" size="icon" className="size-9 shrink-0 hover:bg-[var(--studio-soft)]" aria-label={`${ASK_AI} about ${section.headline ?? topic.name}`}
               onClick={event => {
                 panel.setKnowledgeFocus({ topicId: topic.id, label: section.headline ?? topic.name, section: section.href ? section.id : section.id.includes("/step:") ? section.id.split("/")[1] : undefined, excerpt: section.text.slice(0, 500) });
@@ -305,12 +239,9 @@ export function SubjectOutline({ topicPaths, locationId, canDecide, updates = []
           </div>
           {current > 1 && <div className="knowledge-section-body space-y-2">
             {current === 2 && <TopicPath path={topicPaths?.[topic.id]} />}
-            {current === 2 && !!bullets?.length && !pendingUpdates.some(item => item.levels?.state === "ready") && <ReadingBullets bullets={bullets} numbers={citationNumbers} />}
-            {(current === 3 || current === 2 && section.href && !bullets?.length) && section.text !== title && !(current === 3 && pendingUpdates.length) &&
+            {current === 2 && !!bullets?.length && <ReadingBullets bullets={bullets} numbers={citationNumbers} />}
+            {(current === 3 || current === 2 && section.href && !bullets?.length) && section.text !== title &&
               <p className="whitespace-pre-wrap break-words">{section.text}</p>}
-            {pendingUpdates.map(item => <InlineUpdateCard key={item.id} update={item} locationId={locationId} canDecide={canDecide} subjectName={subjectName}
-              path={topicPaths?.[item.topicId]} mode={current === 3 ? "full" : "bullets"} onMode={mode => setOverrides(previous => ({ ...previous, [section.id]: mode === "full" ? 3 : 2 }))} onDecided={decided}
-              onCascadeChanged={checkCascade} active={item.id === activeId} position={updates.length > 1 ? `Update ${updates.findIndex(entry => entry.id === item.id) + 1} of ${updates.length}` : ""} />)}
             {current === 3 && <>
               {section.evidence?.length ? <ul className="knowledge-evidence space-y-1.5">{section.evidence.map((evidence, evidenceIndex) =>
                 <EvidenceQuote key={evidence.id ?? evidenceIndex} evidence={evidence} statement={section.text} />)}</ul> : null}
@@ -337,7 +268,9 @@ export function SubjectOutline({ topicPaths, locationId, canDecide, updates = []
         <span className="hidden text-[length:var(--studio-text-label)] text-[color:var(--studio-muted)] min-[900px]:inline" aria-hidden="true">
           {levels.map(([value]) => <kbd key={value} className="mr-1 rounded border border-[var(--studio-line)] bg-[var(--studio-surface)] px-1.5 font-sans">{value}</kbd>)}
         </span>
-        <UpdateNav total={Math.max(totalUpdates, updates.length)} loaded={updates.length} index={activeIndex} onGo={goUpdate} />
+        {pendingTotal > 0 && <Link className="studio-action studio-action-compact" href={inboxHref({ subject: subjectId })} data-testid="subject-inbox-link">
+          <span className="studio-count">{pendingTotal}</span> {pendingTotal === 1 ? "update" : "updates"} waiting · Review in inbox
+        </Link>}
       </div>
       {filter}
     </div>

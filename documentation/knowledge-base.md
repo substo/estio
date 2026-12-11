@@ -56,7 +56,7 @@ Unattended jobs use the shared Location route with `background: true`. Watch ext
 
 - **Subjects** home: each subject as a card with its L4 headline, freshness and an "N updates waiting" badge.
 - **Subject page**: L3 summary on top; **lens chips** (Offers, Features, Problems, Changes, Results, Tactics…). Selecting a lens shows a comparison grouped by entity (e.g. Offers: Creator A sells a $97 membership + gym snapshot; Creator B 1:1 coaching…). Topic tree on the side; every card expands L3 → L2 → takeaways → quote → source player.
-- **Updates** inbox: one card per proposed update: "New / Changed / Conflicts", before → after, evidence quotes with source and authority, **Apply / Dismiss / Edit then apply**, bulk apply. Each evidence source shows its current approval mode. Owners and admins can choose **Always apply from this source** for a watch. Applied changes appear in a "What changed" timeline, with Undo available for eligible automatic changes.
+- **Updates** inbox (replaced by the [Knowledge inbox](#knowledge-inbox)): one list of proposed updates across subjects, with filters, bulk Keep or Skip, the in-place diff beside it, and an Applied automatically tab with Undo. Each evidence source shows its current approval mode. Owners and admins can choose **Always apply from this source** for a watch.
 - **Sources** (watches): per source an approval switch **Apply automatically / Ask me first**, plus cadence, last checked, pause. A **Suggested sources** section on top lists Discovery results grouped by platform with Auto / Ask me / Dismiss. Manual "Add source" stays as a compact action.
 
 ## Subject setup agent and source Discovery (Phase 7)
@@ -148,7 +148,7 @@ The commands in `lib/studio/knowledge-watches.ts` return `Promise<{ id: string }
 Both apps share the Studio Knowledge routes. `/studio/knowledge` opens on Subjects with headlines, freshness, lens counts and pending update links. **New subject** starts with a platform, product, market or blank template. **All takeaways** opens the existing review list, and existing takeaway, extraction and filtered list URLs still resolve.
 
 - A subject at `/studio/knowledge/subjects/[subjectId]` reads its selected topic’s Synthesis layers. The brief opens inline and citation chips link to the cited takeaway and its evidence. Lens views group takeaways by entity and show evidence, authority and unverified speaker claims. The topic tree opens in a sheet on mobile, with rename, move and merge in the topic menu. Owners and admins can set the business subject or pin and unpin a brief. The embedded Sources summary links to Phase 4’s source settings.
-- `/studio/knowledge/updates` groups proposals into New, Changed and Conflicts and accepts a subject filter. Evidence shows the source’s current approval setting. **Always apply from this source** changes future approval for the watch. Existing proposals can still be applied or dismissed individually. A contradiction requires a preferred statement. **What changed** lists manual and automatic applications and shows when an update can be undone.
+- Update review lives in the single [Knowledge inbox](#knowledge-inbox) at `/studio/knowledge/inbox`. The earlier `/studio/knowledge/updates` page was deleted, with no redirect.
 - Mutations use active-Location server actions and the existing request ledger. The topic rename migration adds a command that keeps the topic ID, enforces sibling name uniqueness and marks affected layers stale.
 
 ### Phase 6 status
@@ -353,7 +353,9 @@ Editing the full text queues a text-run on the author's own Mac or subscription 
 
 ### Updates reviewed in place, and the sequential cascade
 
-Pending updates no longer sit at the top of the subject page. They appear **in place, in the Full text view**, on the takeaway or topic they change; a new takeaway appears under its topic where it would be inserted. The toolbar shows a compact "3 updates" indicator with Previous and Next ("Update 1 of 3", keys `[` and `]`). Next switches to Full text, expands the target and focuses it, or opens the topic that holds it. "No updates waiting" shows when nothing is pending. The Subjects badge opens the first update (`?update=next`). `/studio/knowledge/updates` stays as the cross-subject inbox and timeline; its cards link to **Review in place**. The Ask AI dock no longer lists updates.
+> **Replaced by the [Knowledge inbox](#knowledge-inbox).** Pending updates are no longer reviewed in place on the subject page and there is no Previous and Next paging. The subject page shows a compact "N updates waiting · Review in inbox" link and marks a takeaway that has a pending update with a link into the inbox. The diff, Keep, Edit, Skip and the cascade below are unchanged and now run beside the inbox list.
+
+The previous design, for the history of the diff and cascade: pending updates sat **in place, in the Full text view**, on the takeaway or topic they change, with Previous and Next ("Update 1 of 3", keys `[` and `]`).
 
 **Diff.** The changed passage is shown inside its own text as a word-level diff (`lib/studio/knowledge-text-diff.ts`): removed text struck on a red tint, added text on a green tint. The card names the action and its section, followed by a short summary and the reason for the proposal. **Changes** marks edits word by word for a revision and highlights a new takeaway alongside the existing section text for an addition. **Result** shows the text as it will read after keeping the update. **Keep** applies the update (existing approval rules, owner content wins), **Edit** changes the new wording first, **Skip** dismisses it. Evidence chips are unchanged. A corroboration only adds evidence and starts no cascade.
 
@@ -369,6 +371,40 @@ Each step shows its status inline ("Updating bullets…", "Bullets unchanged", "
 Implementation reuses the reading-levels machinery: migration `20261218340000_studio_knowledge_inline_updates` adds `studio_knowledge_cascades` (one row per step) and makes the existing `studio_queue_reading_levels` start a chain for any changed takeaway (backfill and regenerate keep the single-call path). `studio_advance_knowledge_cascade` is the only place that queues a step and enforces order: it runs the first unfinished step only when every earlier one is applied or unchanged and none is queued or in review. `studio_complete_job`, accept (`studio_apply_cascade_output`) and skip call it, so the next step is queued by SQL the moment the previous one finishes. If no Mac is ready the step waits and the schedule sweep (`studio_due_knowledge_cascades`) retries it. Prompt `studio.knowledge-reading-levels.v3` carries the step; it needs companion `studio-companion-42` (`knowledgeReadingLevelsVersion: 3`). A newer edit to the same takeaway drops the stale step and the rest.
 
 Because the format of what is shown changed, existing data needs nothing new: takeaways without levels still render full text, and unfinished `derive` rows are picked up by the sweep, which now starts the sequential chain. Screenshots: `documentation/2026-12-04-knowledge-inline-updates/`.
+
+### Knowledge inbox
+
+Decided 2026-12-11. The inbox is the single place to review pending Knowledge updates. It replaces the per-subject "Update N of M" paging and the earlier cross-subject Updates page; no screen duplicates it.
+
+- **List.** `/studio/knowledge/inbox` lists every pending update across subjects, newest first. A row shows the **subject › topic** breadcrumb, a one-line summary led by its kind (**Adds**, **Revises**, **Merges**, **Moves**, **Retires**, **Supports**, **Conflicts**), the source and the age. The list carries at most 300 rows; the filters narrow it and the header says when it is truncated.
+- **Tabs.** **To review** (proposed), **Applied automatically** (the agent applied it under the source's approval setting, last 30 days, with Undo where `undoDisabledReason` allows) and **Kept by you** (last 30 days, read-only). Counts are in each tab.
+- **Filters.** Subject, source and kind. A kind is `added`, `revised`, `merged`, `moved`, `retired`, `conflict` or `supports`, derived from the update's action and the agent's operation (`updateKind`, with the same expression in SQL).
+- **Open one.** Selecting a row opens the in-place diff review beside the list (a full screen on a phone): Changes and Result, Keep, Edit, Skip, Discuss with AI, evidence, and **Source approval** with **Always apply from this source**. The detail is read when a row opens (`loadInboxDetail`), so the list stays light. After Keep or Skip the next row opens on a desktop; on a phone the list returns with its position kept. An applied update shows what changed, with Undo.
+- **Selection.** Checkboxes, shift-click for a range, **Select all in this filter**. Several selected updates ask for one confirmation. A conflict needs the owner to choose a winner, so a bulk Keep leaves it out and says so.
+- **Keyboard.** `j` or Down moves to the next row, `k` or Up to the previous (as in a mail client, so Keep is not `k`), `x` selects, `Enter` opens, `Esc` closes, `a` keeps the selection or the active row, `s` skips it, Ctrl or Cmd+`A` selects all. Nothing fires while typing, inside a dialog, or with another modifier held.
+- **Empty state.** "You're all caught up", then what the agent applied automatically (the latest five, with a link to the tab). A filter with no match says so and offers Clear filters.
+- **Count badge.** The **Inbox** link in the Knowledge navigation carries the number of waiting updates (`inboxPendingCount`, one count query). There is no polling: the page reads fresh data when it loads, after a decision, and when the owner returns to it.
+
+**Address contract** (`inboxHref` in `lib/studio/knowledge-inbox-policy.ts` builds it; link through it, never by hand):
+
+| Parameter | Value | Meaning |
+| --- | --- | --- |
+| `view` | `review` (default, omitted), `auto`, `kept` | The tab. |
+| `subject` | Subject ID | Only that subject's updates. |
+| `source` | Library record ID (also an excerpt or subject-source ID) | Only updates that cite that source. The Library import "what it taught" link uses `inboxHref({ source: recordId })`. |
+| `kind` | `added`, `revised`, `merged`, `moved`, `retired`, `conflict`, `supports` | Only that kind. |
+| `open` | Update ID | Opens that update beside the list. |
+
+Unknown or malformed values are dropped, never trusted. `?source=` matches the update's evidence references (the source ID in a proposal, or the source of a saved evidence row) and the source of a cited excerpt.
+
+**Bulk Keep and the cascade.** A bulk Keep keeps updates sequentially in chunks of 25 and starts each takeaway's own cascade exactly as a single Keep does (full text, then bullets and headline, then the topic overview, then the subject overview). What is coalesced is the overview checks above it. Migration `20261219125000_studio_knowledge_cascade_batches` adds `studio_knowledge_cascade_batches` and `studio_knowledge_cascades.batch_id`:
+
+1. The client opens a batch (`studio_open_knowledge_cascade_batch`) before the first chunk. Every chain created while the actor has a batch open joins it (`studio_create_knowledge_cascade`).
+2. Each chain runs its own takeaway steps. Its topic overview step waits until the batch is sealed and every other chain of the batch aimed at the same overview has finished its earlier steps. The last chain to be ready checks that overview **once**, with every change of the batch numbered `[Change 1 of N]` in the snapshot's `before` and `after`, and marks the other waiting steps for that overview "unchanged: checked together". The prompt `studio.knowledge-reading-levels.v3` and the companion are unchanged.
+3. The subject overview step works the same way across topics: once per subject, only when a topic overview changed.
+4. The client seals the batch (`studio_seal_knowledge_cascade_batch`) when the run ends, also after a failure, and advances the waiting chains one call each. A batch that is never sealed stops holding checks after five minutes, so a closed tab cannot strand an overview. A check of an overview that is already running or in review is never duplicated: the next one waits for it. A single Keep, with no batch open, behaves as before. The sweep (`studio_due_knowledge_cascades`) now takes the longest-waiting chains first.
+
+Skip and Undo are plain sequential commands. Only an automatic update can be undone (existing rule); a Keep or Skip by the owner is final, which is why several-at-once actions ask first.
 
 ### Record and learn from coding conversations
 

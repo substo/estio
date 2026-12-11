@@ -82,7 +82,7 @@ const titlePart = (value: string) => value === "knowledge" ? "Knowledge Base" : 
 
 const KNOWLEDGE_SUBAREAS: Array<[RegExp, { key: string; name: string }]> = [
   [/\/subjects\/[^/]+\/settings(?:\/|$)/, { key: "studio/knowledge/sources", name: "Knowledge Base › Settings" }],
-  [/\/updates(?:\/|$)/, { key: "studio/knowledge/updates", name: "Knowledge Base › Updates" }],
+  [/\/inbox(?:\/|$)/, { key: "studio/knowledge/inbox", name: "Knowledge Base › Inbox" }],
   [/\/extractions(?:\/|$)|^\/studio\/records\/[^/]+\/extract(?:\/|$)/, { key: "studio/knowledge/library", name: "Knowledge Base › Library knowledge" }],
   [/\/subjects(?:\/|$)/, { key: "studio/knowledge/subjects", name: "Knowledge Base › Subjects" }],
 ];

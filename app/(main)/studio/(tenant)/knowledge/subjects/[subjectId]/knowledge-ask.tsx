@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { boldText } from "../../reading-bullet";
-import { askKnowledge, decideKnowledgeSetupProposal, readKnowledgeAnswer, readKnowledgeLearning, readKnowledgeSetupProposal, type KnowledgeAnswer, type SetupProposal } from "../../updates/discussion-actions";
+import { askKnowledge, decideKnowledgeSetupProposal, readKnowledgeAnswer, readKnowledgeLearning, readKnowledgeSetupProposal, type KnowledgeAnswer, type SetupProposal } from "../../inbox/discussion-actions";
 import { useOptionalKnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel";
 
 type Turn = { from: "owner" | "agent"; text: string; citations?: NonNullable<KnowledgeAnswer["citations"]>; proposed?: number; firstUpdateId?: string | null; setup?: boolean };

@@ -23,17 +23,6 @@ export function subjectHref(subjectId: string, topicId?: string, lens?: Knowledg
   return `/studio/knowledge/subjects/${subjectId}${params.size ? `?${params}` : ""}`;
 }
 
-/** Opens the subject on its first pending update, in place in the Full text view. */
-export const subjectUpdatesHref = (subjectId: string) => `/studio/knowledge/subjects/${subjectId}?update=next`;
-
-export function updatesHref(subjectId?: string, timeline = false, page = 0) {
-  const params = new URLSearchParams();
-  if (subjectId) params.set("subject", subjectId);
-  if (timeline) params.set("view", "timeline");
-  if (page) params.set("page", String(page));
-  return `/studio/knowledge/updates${params.size ? `?${params}` : ""}`;
-}
-
 export function topicOptions(tree: KnowledgeTopicNode, path: string[] = []): Array<{ node: KnowledgeTopicNode; path: string[] }> {
   return [{ node: tree, path }, ...tree.children.flatMap(child => topicOptions(child, [...path, child.name]))];
 }

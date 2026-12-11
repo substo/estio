@@ -7,6 +7,7 @@ import {
 } from "./knowledge-base";
 import { StudioDbError } from "./db";
 import { Prisma } from "@prisma/client";
+import type { KnowledgeUpdateEdits } from "./knowledge-base";
 import { studioDb } from "./studio-db";
 import { executeReadingLevelCommand, startRetireCascade } from "./knowledge-reading-levels";
 import { requireOwnStudioCommandLocation } from "./paid-workspace";
@@ -110,7 +111,7 @@ async function startCascade(locationId: string, updateId: string, result: Knowle
 }
 
 export async function executeUpdateCommand(locationId: string, command: UpdateCommand): Promise<UpdateOutcome[]> {
-  const decide = (item: Exclude<UpdateCommand, { action: "bulkApply" }>) =>
+  const decide = (item: { action: "apply" | "dismiss" | "undo"; requestId: string; updateId: string; edits?: KnowledgeUpdateEdits }) =>
     screenActionResult(() => {
       switch (item.action) {
         case "apply": return applyKnowledgeUpdate(locationId, item.requestId, item.updateId, "owner", item.edits)
@@ -120,9 +121,11 @@ export async function executeUpdateCommand(locationId: string, command: UpdateCo
       }
     });
   const outcomes: UpdateOutcome[] = [];
-  if (command.action === "bulkApply") {
+  const bulk = { bulkApply: "apply", bulkDismiss: "dismiss", bulkUndo: "undo" } as const;
+  if (command.action === "bulkApply" || command.action === "bulkDismiss" || command.action === "bulkUndo") {
+    // One after another: each Keep starts its own cascade, and the order is the order the owner chose.
     for (const item of command.items) {
-      outcomes.push({ updateId: item.updateId, result: await decide({ action: "apply", ...item }) });
+      outcomes.push({ updateId: item.updateId, result: await decide({ action: bulk[command.action], ...item }) });
     }
   } else {
     outcomes.push({ updateId: command.updateId, result: await decide(command) });

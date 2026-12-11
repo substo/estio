@@ -38,17 +38,9 @@ export type InlineUpdate = {
   authority: KnowledgeAuthority;
   lens: KnowledgeLens | null;
   canEdit: boolean;
-  href: string;
   /** Prepared bullets. Absent for updates that never change a takeaway's text. */
   levels?: UpdateLevels;
 };
-
-export function inlineUpdateHref(subjectId: string, topicId: string | null | undefined, updateId: string) {
-  const params = new URLSearchParams();
-  if (topicId && topicId !== subjectId) params.set("topic", topicId);
-  params.set("update", updateId);
-  return `/studio/knowledge/subjects/${subjectId}?${params}`;
-}
 
 /** Updates that change the saved text start the cascade. A corroboration only adds evidence. */
 export const inlineUpdateChangesText = (action: KnowledgeUpdateAction) => action !== "corroborate";
