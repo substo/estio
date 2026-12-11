@@ -68,7 +68,6 @@ export async function deviceCall<T>(origin: string, token: string | null, operat
 }
 
 export function createDeviceStudioQueue(credentials: DeviceCredentials, options: DeviceCallOptions & {
-  waitForOwnerVideo?: boolean;
   textReady?: () => boolean;
   summaryReady?: () => boolean;
   /** Local gate and subscription capacity allow onboarding research now. */
@@ -100,7 +99,7 @@ export function createDeviceStudioQueue(credentials: DeviceCredentials, options:
   if (!deviceTokenPattern.test(token)) throw new Error("invalid_device_token");
   const call = <T>(operation: string, body: unknown, schema: z.ZodType<T>) => deviceCall(origin, token, operation, body, schema, options);
   return {
-    claim: (workerId, limit, leaseSeconds, alongside) => call("claim", { workerId, limit, leaseSeconds, ...(alongside === "importKnowledge" ? { importKnowledgeOnly: true } : alongside ? { ownerVideoOnly: true } : options.waitForOwnerVideo ? { waitForOwnerVideo: true } : {}), textReady: options.textReady?.() === true, summaryReady: options.summaryReady?.() === true, researchReady: options.researchReady?.() === true, videoReady: options.videoReady?.() === true, youtubeReady: options.youtubeReady?.() === true, assembleReady: options.assembleReady?.() === true, previewReady: options.previewReady?.() === true, sheetReady: options.sheetReady?.() === true, sourceDetailsReady: options.sourceDetailsReady?.() === true, ...(options.knowledgeAgentReady?.() ? { knowledgeAgentReady: true } : {}), ...(options.knowledgeDiscoveryReady?.() ? { knowledgeDiscoveryReady: true } : {}), ...(options.knowledgeTriageReady?.() ? { knowledgeTriageReady: true } : {}), ...(options.knowledgeFeatureCardReady?.() ? { knowledgeFeatureCardReady: true } : {}), ...(options.knowledgeRepositoryReady?.() ? { knowledgeRepositoryReady: true } : {}) }, z.array(job).max(50)),
+    claim: (workerId, limit, leaseSeconds, alongside) => call("claim", { workerId, limit, leaseSeconds, ...(alongside === "importKnowledge" ? { importKnowledgeOnly: true } : alongside ? { ownerVideoOnly: true } : {}), textReady: options.textReady?.() === true, summaryReady: options.summaryReady?.() === true, researchReady: options.researchReady?.() === true, videoReady: options.videoReady?.() === true, youtubeReady: options.youtubeReady?.() === true, assembleReady: options.assembleReady?.() === true, previewReady: options.previewReady?.() === true, sheetReady: options.sheetReady?.() === true, sourceDetailsReady: options.sourceDetailsReady?.() === true, ...(options.knowledgeAgentReady?.() ? { knowledgeAgentReady: true } : {}), ...(options.knowledgeDiscoveryReady?.() ? { knowledgeDiscoveryReady: true } : {}), ...(options.knowledgeTriageReady?.() ? { knowledgeTriageReady: true } : {}), ...(options.knowledgeFeatureCardReady?.() ? { knowledgeFeatureCardReady: true } : {}), ...(options.knowledgeRepositoryReady?.() ? { knowledgeRepositoryReady: true } : {}) }, z.array(job).max(50)),
     extend: (jobId, workerId, leaseSeconds, leaseToken) => deviceCall(origin, token, "extend", { jobId, workerId, leaseSeconds, leaseToken }, z.boolean(), { ...options, timeoutMs: options.timeoutMs ?? 30_000 }),
     complete: (jobId, workerId, { routeActual, ...result }, leaseToken) =>
       call("complete", { jobId, workerId, result, leaseToken, ...(routeActual ? { routeActual } : {}) }, z.boolean()),

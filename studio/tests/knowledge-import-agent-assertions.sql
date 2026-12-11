@@ -157,14 +157,28 @@ BEGIN
  PERFORM studio.studio_import_knowledge_nudge();
  PERFORM studio.studio_import_knowledge_nudge();
  ASSERT (SELECT count(*) FROM studio.studio_knowledge_import_notices WHERE location_id=loc AND record_id=page)=1,'A repeat noticed again';
- -- The Mac returns. The nudge starts the waiting import.
+ -- The Mac returns during backoff. The next due sweep starts the import.
  UPDATE studio.studio_devices SET seen_at=statement_timestamp(),report=report||'{"knowledgeAgentConversationVersion":1}'::jsonb WHERE id=device;
+ PERFORM studio.studio_import_knowledge_nudge();
+ ASSERT (SELECT body_job_id IS NULL AND retry_count=1 FROM studio.studio_knowledge_imports WHERE location_id=loc AND record_id=page);
+ UPDATE studio.studio_knowledge_imports SET retry_after=statement_timestamp() WHERE location_id=loc AND record_id=page;
  PERFORM studio.studio_import_knowledge_nudge();
  SELECT body_job_id INTO job FROM studio.studio_knowledge_imports WHERE location_id=loc AND record_id=page;
  ASSERT job IS NOT NULL,'The waiting import did not start when the Mac returned';
+ -- An expired lease is fenced out and replaced. A later sweep cannot create a duplicate.
+ UPDATE studio.studio_jobs SET status='running',attempts=1,lease_owner='expired-fixture',
+   lease_token=gen_random_uuid(),lease_expires_at=statement_timestamp()-interval '1 second' WHERE id=job;
+ UPDATE studio.studio_knowledge_imports SET retry_after=statement_timestamp() WHERE location_id=loc AND record_id=page;
+ PERFORM studio.studio_import_knowledge_nudge();
+ ASSERT (SELECT status='failed' AND lease_token IS NULL FROM studio.studio_jobs WHERE id=job);
+ SELECT body_job_id INTO STRICT device FROM studio.studio_knowledge_imports WHERE location_id=loc AND record_id=page;
+ ASSERT device IS DISTINCT FROM job;
+ PERFORM studio.studio_import_knowledge_nudge();
+ ASSERT (SELECT body_job_id=device FROM studio.studio_knowledge_imports WHERE location_id=loc AND record_id=page);
+ job:=device;
  -- The run fails for good: the owner is told, once.
  UPDATE studio.studio_jobs SET status='failed',finished_at=clock_timestamp(),last_error_code='knowledge_comparison_failed',last_error_message='The paired Mac stopped.' WHERE id=job;
- ASSERT (SELECT count(*)=1 AND bool_and(kind='failed' AND payload->>'step'='knowledge') FROM studio.studio_knowledge_import_notices WHERE location_id=loc AND record_id=page AND kind='failed');
+ ASSERT (SELECT count(*)=1 AND bool_and(kind='failed' AND payload->>'step'='knowledge') FROM studio.studio_knowledge_import_notices WHERE location_id=loc AND record_id=page AND kind='failed' AND ref=job::text);
  ASSERT NOT EXISTS (SELECT 1 FROM studio.studio_knowledge_import_notices WHERE location_id=loc AND record_id=page AND kind IN ('done','review'));
  -- A Location without any subject cannot learn: the request says so and records nothing.
  PERFORM studio.studio_create_substo_location(empty_loc,'Empty fixture',actor);

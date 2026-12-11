@@ -8,7 +8,6 @@ import { StudioDbError } from "./db";
 import { StudioCommandError } from "./command-error";
 import { createStudioR2Store, readStudioR2Config } from "./media-r2";
 import { deviceOnline } from "./devices-policy";
-import { wakeOwnerVideoClaim } from "./owner-video-wake";
 import { canonicalYoutubeVideo, normalizeSegments, timestampedTranscript, type SlideOccurrence } from "./video-transcription-policy";
 import { runVideoFrameOperation } from "./video-frames";
 import { videoNotQueuedMessages, type VideoNotQueuedReason, type VideoWaiting } from "./video-state-text";
@@ -30,7 +29,6 @@ export async function enqueueVideoTranscription(locationId: string, command: { r
   try {
     const r = await studioDb.call<{ status: string; transcriptionId?: string; jobId?: string; reused?: boolean }>("studio_enqueue_video_transcription", {
       p_location_id: access.locationId, p_actor_app: access.app, p_clerk_user_id: access.userId, p_command: command });
-    if (r.status === "queued") wakeOwnerVideoClaim(access.app);
     const status = r.reused && r.status === "queued" ? "reused" : r.status;
     return { status: status as "queued", ...(r.transcriptionId ? { transcriptionId: r.transcriptionId } : {}), ...(r.jobId ? { jobId: r.jobId } : {}) };
   } catch (error) {

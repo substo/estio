@@ -23,8 +23,8 @@ export async function startLibraryImportKnowledge(
 ): Promise<ImportKnowledgeRequest["state"]> {
   if (transcription?.status === "not_queued") {
     const access = await requireOwnStudioCommandLocation(locationId);
-    await studioDb.call("studio_note_import_transcription_blocked", {
-      p_location: access.locationId, p_app: access.app, p_actor: access.userId, p_source: recordId, p_reason: transcription.reason,
+    await studioDb.call("studio_wait_import_transcription", {
+      p_location: access.locationId, p_app: access.app, p_actor: access.userId, p_source: recordId, p_reason: transcription.reason, p_subject: subjectId ?? null,
     });
     return "blocked";
   }
@@ -49,6 +49,7 @@ type Row = ImportKnowledge;
 
 const runSql = (id: Prisma.Sql, location: string) => Prisma.sql`(
   SELECT to_jsonb(x) FROM (SELECT j.status, j.created_at AS "createdAt", j.finished_at AS "finishedAt", j.last_error_code AS "errorCode", j.last_error_message AS "errorMessage",
+    j.run_after AS "runAfter", j.lease_expires_at AS "leaseExpiresAt",
     (SELECT max(e.at) FROM studio.studio_job_events e WHERE e.job_id=j.id AND e.event='started') AS "startedAt"
     FROM studio.studio_jobs j WHERE j.location_id=${location} AND j.id=${id}) x)`;
 
@@ -61,6 +62,11 @@ export async function getImportKnowledge(locationId: string, recordId: string): 
       (SELECT v.status FROM studio.studio_video_transcriptions v WHERE v.location_id=i.location_id AND v.id=i.transcription_id) AS "transcriptionStatus",
       EXISTS (SELECT 1 FROM studio.studio_knowledge_import_notices n WHERE n.location_id=i.location_id AND n.record_id=i.record_id AND n.kind IN ('done','review')
         AND n.ref=coalesce(i.body_job_id::text,'')||':'||coalesce(i.slides_job_id::text,'')) AS finished,
+      i.transcription_wait AS "transcriptionWait",
+      CASE WHEN isfinite(i.retry_after) THEN i.retry_after END AS "retryAfter",
+      CASE WHEN NOT EXISTS (SELECT 1 FROM studio.studio_jobs WHERE id=i.body_job_id AND status='succeeded')
+          OR NOT EXISTS (SELECT 1 FROM studio.studio_jobs WHERE id=i.slides_job_id AND status='succeeded')
+        THEN studio.studio_import_knowledge_wait_reason(i) END AS "waitingReason",
       (CASE WHEN i.body_job_id IS NULL THEN (SELECT n.ref FROM studio.studio_knowledge_import_notices n WHERE n.location_id=i.location_id AND n.record_id=i.record_id AND n.kind='blocked' AND n.ref IN ('mac','too_long','evidence')
         ORDER BY n.created_at DESC LIMIT 1) END) AS blocked,
       ${runSql(Prisma.sql`i.body_job_id`, access.locationId)} AS transcript, ${runSql(Prisma.sql`i.slides_job_id`, access.locationId)} AS slides,
