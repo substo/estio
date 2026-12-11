@@ -87,3 +87,34 @@ begin
  then raise exception 'Unexpected occurrence validation'; end if;
 
 end $$;
+
+DO $$
+DECLARE loc text:='import-transcription-recovery'; actor text:='import-recovery-owner';
+  rec uuid:=gen_random_uuid(); device uuid; subject uuid; run uuid; redo uuid; saved_segments jsonb;
+BEGIN
+ PERFORM studio.studio_create_substo_location(loc,'Recovery fixture',actor);
+ subject:=(studio.studio_create_knowledge_subject(loc,'substo',actor,gen_random_uuid(),'Recovery subject','product',ARRAY['feature'])->>'topicId')::uuid;
+ PERFORM studio.studio_save_record(loc,rec,'reference','Blocked video',
+   '{"url":"https://www.youtube.com/watch?v=ccccccccccc","platform":"youtube","description":"Recovered evidence"}',0,actor);
+ PERFORM studio.studio_wait_import_transcription(loc,'substo',actor,rec,'no_mac',subject);
+ PERFORM studio.studio_import_knowledge_nudge(loc);
+ ASSERT (SELECT transcription_id IS NULL AND retry_count=1 FROM studio.studio_knowledge_imports WHERE location_id=loc AND record_id=rec);
+ device:=pg_temp.pair(loc,actor,'TPRAAAAB',repeat('7',64));
+ UPDATE studio.studio_devices SET report=report||'{"slidesVersion":1}'::jsonb WHERE id=device;
+ UPDATE studio.studio_knowledge_imports SET retry_after=statement_timestamp() WHERE location_id=loc AND record_id=rec;
+ PERFORM studio.studio_import_knowledge_nudge(loc);
+ SELECT transcription_id INTO STRICT run FROM studio.studio_knowledge_imports WHERE location_id=loc AND record_id=rec;
+ ASSERT (SELECT status='queued' AND pass='full' FROM studio.studio_video_transcriptions WHERE id=run);
+
+ saved_segments:='[{"start":0,"end":10,"text":"Previously saved transcript."}]';
+ INSERT INTO studio.studio_video_transcript_chunks(location_id,transcription_id,chunk_index,segments) VALUES(loc,run,0,saved_segments);
+ UPDATE studio.studio_video_transcriptions SET status='failed',visual_status='pending',transcript_applied=true,
+   segment_count=1,method='local-parakeet-tdt-v3-4bit',error_code='worker_lease_expired' WHERE id=run;
+ UPDATE studio.studio_jobs SET status='failed',finished_at=clock_timestamp(),last_error_code='worker_lease_expired'
+   WHERE id=(SELECT job_id FROM studio.studio_video_transcriptions WHERE id=run);
+ PERFORM studio.studio_import_knowledge_nudge(loc);
+ SELECT transcription_id INTO STRICT redo FROM studio.studio_knowledge_imports WHERE location_id=loc AND record_id=rec;
+ ASSERT redo<>run;
+ ASSERT (SELECT status='queued' AND pass='slides' AND transcript_applied FROM studio.studio_video_transcriptions WHERE id=redo);
+ ASSERT EXISTS (SELECT 1 FROM studio.studio_video_transcript_chunks c WHERE transcription_id=redo AND c.segments=saved_segments);
+END $$;

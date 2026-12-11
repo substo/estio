@@ -80,7 +80,8 @@ async function isolated<T>(work: (cwd: string) => Promise<T>) {
 /** Native execution only. No provider SDK/auth, fallback, shell or server-controlled CLI flags.
  * T3 CodexAdapterV2/ClaudeAdapterV2 inspired model, tool, env and cancellation boundaries;
  * exec and print flags below are verified against the installed native CLIs' help. */
-export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunner = runNativeProcess): LocalTextAdapter {
+export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunner = runNativeProcess,
+  knowledgeAdmitted = (version?: string) => isAdmittedKnowledgeAgentCli(provider, version)): LocalTextAdapter {
   if (provider !== "codex" && provider !== "claude") throw new Error("unsupported_provider");
   const listModels = async (cwd: string, signal?: AbortSignal): Promise<string[]> => {
     if (provider === "claude") return [...claudeModelIds];
@@ -95,7 +96,7 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
     try {
       const version = await run({ command: provider, args: ["--version"], cwd, signal, timeoutMs: 10_000, maxOutputBytes: 8192 });
       result.installed = true;
-      result.version = version.stdout.match(/\b\d+\.\d+\.\d+\b/)?.[0];
+      result.version = version.stdout.match(/\b\d+\.\d+\.\d+(?:[-+][\w.-]+)?\b/)?.[0];
       const help = await run({ command: provider, args: provider === "codex" ? ["exec", "--help"] : ["--help"], cwd, signal, timeoutMs: 10_000, maxOutputBytes: 64 * 1024 });
       const supported = (provider === "codex" ? ["--ignore-user-config", "--ignore-rules", "--ephemeral", "--output-schema", "--json"]
         : ["--safe-mode", "--restricted", "--tools", "--strict-mcp-config", "--json-schema", "--no-session-persistence"])
@@ -120,7 +121,7 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
       const maxResultBytes = Math.min(Math.max(request.maxResultBytes ?? 4096, 1), 64 * 1024);
       const timeoutMs = Math.min(Math.max(request.timeoutMs ?? 90_000, 1000), 15 * 60_000);
       const status = await readiness(request.signal);
-      if (!status.ready || pilot && !isAdmittedKnowledgeAgentCli(provider, status.version)) throw new Error("provider_not_ready");
+      if (!status.ready || pilot && !knowledgeAdmitted(status.version)) throw new Error("provider_not_ready");
       return isolated(async temp => {
         const cwd = pilot ? join(temp, "workspace") : request.repositoryRoot ?? temp;
         if (pilot) await mkdir(cwd);
