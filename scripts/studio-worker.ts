@@ -19,6 +19,7 @@ import { createKnowledgeWatchHandler } from "../lib/studio/knowledge-watches-col
 import { createKnowledgeCuratorHandler } from "../lib/studio/worker/knowledge-curator";
 import { createImportKnowledgeHandler } from "../lib/studio/worker/import-knowledge";
 import { runStudioWorker } from "../lib/studio/worker/runner";
+import { listenForHostedClaimWake } from "../lib/studio/worker/claim-wake";
 
 // Hosted Studio worker: a pm2 process beside Next.js on Hetzner, so Studio jobs
 // run whether or not anyone's Mac is on. Environment comes from the deploy's .env.
@@ -74,8 +75,11 @@ async function main() {
   }
   if (STUDIO_WORKER_HANDLERS.some(kind => !handlers[kind])) throw new Error("missing_worker_handler");
   log({ event: "worker_started", workerId, handlers: Object.keys(handlers) });
-  await runStudioWorker({ queue, handlers, workerId, release, report: { instanceId, handlers: Object.keys(handlers) },
-    concurrency: Number(process.env.STUDIO_WORKER_CONCURRENCY) || 2, signal: controller.signal, log });
+  const claimWake = listenForHostedClaimWake();
+  try {
+    await runStudioWorker({ queue, handlers, workerId, release, report: { instanceId, handlers: Object.keys(handlers) },
+      concurrency: Number(process.env.STUDIO_WORKER_CONCURRENCY) || 2, signal: controller.signal, claimWakeSignal: claimWake.signal, log });
+  } finally { claimWake.close(); }
   log({ event: "worker_stopped", workerId });
 }
 

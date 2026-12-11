@@ -39,7 +39,8 @@ import { createKnowledgeTriageHandler } from "../lib/studio/companion/knowledge-
 import { createKnowledgeFeatureCardHandler } from "../lib/studio/companion/knowledge-feature-card";
 import { createOnboardingResearchHandler } from "../lib/studio/companion/onboarding-research";
 import { DEVICE_BLOCK_REASONS } from "../lib/studio/devices-policy";
-import { discoverVideoTools, type VideoTools } from "../lib/studio/companion/video-tools";
+import { runNativeProcess } from "../lib/studio/companion/process";
+import { discoverVideoTools, videoProcessEnvironment, type VideoTools } from "../lib/studio/companion/video-tools";
 import { createFootageTranscriber } from "../lib/studio/companion/footage-transcript";
 import { createSourceDetailsHandler, sourceDetailsWriter } from "../lib/studio/companion/source-details";
 import { createVideoTranscribeHandler, createYoutubePacing } from "../lib/studio/companion/video-transcribe";
@@ -57,7 +58,7 @@ import { detectModel, hubDirectory, ModelManager, modelVenv } from "../lib/studi
 import { createPlaywrightYoutubeBrowser, createYoutubeSearchHandler, findChrome, openYoutubeLogin, youtubeBrowserProfile } from "../lib/studio/companion/youtube-search";
 import { CompanionMetrics, featureForStudioJob } from "../lib/studio/companion/metrics";
 
-const version = "studio-companion-66";
+const version = "studio-companion-67";
 const rediscoverMs = 10 * 60_000;
 const usage = "Usage: npm run start:studio-companion -- pair --origin <https origin> [--name 'My Mac'] | start [--once] | readiness | youtube-login\nRun in the background: bash scripts/studio-companion-launchagent.sh install";
 const messages: Record<string, string> = {
@@ -222,6 +223,13 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
       if (known.report.ready && known.paths.ytDlp && known.paths.python && known.paths.ffmpeg) return known;
       videoTools = await discoverVideoTools(); return videoTools;
     };
+    if (process.platform === "darwin" && !once && videoTools.paths.python && videoReady()) {
+      // Keep compilation outside the first slide pass. A missing compiler still uses Tesseract.
+      void runNativeProcess({ command: videoTools.paths.python,
+        args: ["-I", fileURLToPath(new URL("./studio-video/extract-frames.py", import.meta.url)), "--prepare-vision"],
+        cwd: os.tmpdir(), env: { ...process.env, ...videoProcessEnvironment(videoTools) },
+        signal: controller.signal, timeoutMs: 55_000 }).catch(() => undefined);
+    }
     const video = createVideoTranscribeHandler({ youtubePacing, cacheDir: join(os.homedir(), "Library", "Application Support", "Estio", "StudioCompanion", "youtube-cache"), mediaCacheDir: join(os.homedir(), "Library", "Application Support", "Estio", "StudioCompanion", "video-cache"), log, tools: freshVideoTools, api: createVideoDeviceApi(credentials), enabled: () => gate().processing, config: () => settings.config,
       adapter: p => adapters[p], usage: usageNow, deviceId: config.deviceId, reportRoute, scriptsDir: fileURLToPath(new URL("./studio-video", import.meta.url)) });
     const youtubeSearchInner = createYoutubeSearchHandler({ deviceId: config.deviceId, enabled: () => gate().processing, models: { adapter: p => adapters[p], usage: usageNow, config: () => settings.config }, browser: async () => {

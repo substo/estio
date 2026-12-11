@@ -8,6 +8,7 @@ export interface StudioWorkerOptions {
   concurrency?: number; leaseSeconds?: number; pollMs?: number; idlePollMaxMs?: number; failurePollMaxMs?: number; heartbeatMs?: number;
   /** Only the device runner opts in, for resource-light jobs. */
   ownerVideoAlongside?: (job: StudioJob) => boolean;
+  claimWakeSignal?: () => AbortSignal;
   signal: AbortSignal; log?: (event: Record<string, unknown>) => void; sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   /** Test seam for the short final-report retry loop. */ reportSleep?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
@@ -116,6 +117,7 @@ export async function runStudioWorker(options: StudioWorkerOptions): Promise<voi
   const heartbeatTimer = setInterval(() => { if (!signal.aborted) void heartbeat(); }, heartbeatMs);
   try {
     while (!signal.aborted) {
+      const wake = options.claimWakeSignal?.();
       let claimed: StudioJob[] = [];
       const ownerVideoOnly = running.size === 1 && options.ownerVideoAlongside?.(running.values().next().value!) === true;
       if (heartbeatConfirmed && (running.size < concurrency || ownerVideoOnly)) {
@@ -138,10 +140,11 @@ export async function runStudioWorker(options: StudioWorkerOptions): Promise<voi
       else if (!claimed.length) {
         const delay = failureStreak ? pollDelay(failureStreak, pollMs, failurePollMaxMs) : pollDelay(idleStreak - 1, pollMs, idlePollMaxMs);
         // A completing job can enqueue a dependent job even when a free slot found nothing.
-        if (failureStreak || !running.size) await sleep(delay, signal);
+        if (failureStreak) await sleep(delay, signal);
         else {
           const wait = new AbortController();
-          try { await Promise.race([...running.keys(), sleep(delay, AbortSignal.any([signal, wait.signal]))]); }
+          const idleSignal = AbortSignal.any([signal, wait.signal, ...(wake ? [wake] : [])]);
+          try { await Promise.race([...running.keys(), sleep(delay, idleSignal)]); }
           finally { wait.abort(); }
         }
       }

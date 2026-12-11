@@ -357,7 +357,7 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
         const started = performance.now();
         if (reusablePlayback && coolingDown() <= 0) {
           try {
-            await exec(tools.paths.ytDlp!, [...baseYtDlp(tools), ...download, "--no-check-formats",
+            await exec(tools.paths.ytDlp!, [...baseYtDlp(tools), ...download, "--sleep-requests", "0", "--no-check-formats",
               "--load-info-json", playbackFile, "-o", join(work, "reused-video.%(ext)s")],
             40 * 60_000, 256 * 1024, false, {}, slidesSignal);
             path = await boundedFile("reused-video", /^(mp4|mkv|webm)$/);
@@ -463,7 +463,7 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
         try {
           const limits = ["--match-filter", `!is_live & duration > 0 & duration <= ${Math.min(payload.limits.maxSeconds, VIDEO_LIMITS.maxSeconds)}`, "--max-filesize", `${maxMediaMb}M`];
           const savePlayback = visualToolsReady && !cachedMedia;
-          const out = await ytdlp([...limits, ...audioFormat, "--no-check-formats", "--no-simulate", "--print", `before_dl:${youtubeSourceMetadataTemplate}`,
+          const out = await ytdlp([...limits, ...audioFormat, "--sleep-requests", "0", "--no-check-formats", "--no-simulate", "--print", `before_dl:${youtubeSourceMetadataTemplate}`,
             ...(savePlayback ? ["--print-to-file", PLAYBACK_TEMPLATE, playbackFile] : []), "--", video.url],
             40 * 60_000, 4 * MB, [], signal, () => report("download", undefined, "Downloading audio for transcription"));
           setMetadata(JSON.parse(out.stdout), out.stderr);
