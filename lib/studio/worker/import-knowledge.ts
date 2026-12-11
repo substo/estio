@@ -41,6 +41,9 @@ export function createImportKnowledgeHandler(db: StudioDb): StudioJobHandler {
         throw new StudioJobError("knowledge_mac_wait", "Waiting for the importing account’s paired Mac subscription to be ready.", true, delay);
       }
       if (code === "P2012") throw new StudioJobError("knowledge_capacity", "Waiting for room in the Knowledge queue.", true, delay);
+      // The job only keeps the generic message, so record the real cause for the server log (code and message; no query text or secrets).
+      console.error("[studio] knowledge_admission", { jobId: job.id, code, name: error instanceof Error ? error.name : typeof error,
+        message: error instanceof Error ? error.message.replace(/postgres(ql)?:\/\/\S+/gi, "[redacted]").slice(0, 300) : undefined });
       throw new StudioJobError("knowledge_admission", "Studio couldn’t start extraction. It will check again.", true, delay);
     }
     if (result.state === "started" && result.outlineId) return { outlineId: result.outlineId };
