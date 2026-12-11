@@ -178,6 +178,16 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
         .finally(() => active.delete(cmd.provider));
       active.set(cmd.provider, task);
     };
+    let visionPreparing = false;
+    const prepareVision = () => {
+      if (visionPreparing || once || process.platform !== "darwin" || !videoTools.paths.python || !videoReady()) return;
+      visionPreparing = true;
+      // Device settings arrive in the first heartbeat. Prepare only while local processing is allowed.
+      void runNativeProcess({ command: videoTools.paths.python,
+        args: ["-I", fileURLToPath(new URL("./studio-video/extract-frames.py", import.meta.url)), "--prepare-vision"],
+        cwd: os.tmpdir(), env: { ...process.env, ...videoProcessEnvironment(videoTools) },
+        signal: controller.signal, timeoutMs: 55_000 }).then(() => log({ event: "video_vision_ready" }), () => undefined);
+    };
     const inner = createDeviceStudioQueue(credentials, { capabilities, waitForOwnerVideo: !once, textReady: () => settings.config.features.text && gate().processing, summaryReady: () => settings.config.features.text && gate().processing, researchReady: () => gate().processing, videoReady, youtubeReady, assembleReady: assemblyReady, previewReady, sheetReady, knowledgeRepositoryReady, knowledgeAgentReady: () => settings.config.features.text && researchReady(), knowledgeDiscoveryReady: researchReady, knowledgeTriageReady: researchReady, sourceDetailsReady: () => sourceDetailsTools() && gate().processing, configAck: () => settings.pendingAck,
       onHeartbeat: (state, sentAck) => {
         if (settings.update(state, sentAck)) {
@@ -187,6 +197,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
           if (allowed) void writeKnowledgeRepositories(allowed).then(() => { log({ event: "knowledge_repositories_written", count: allowed.length }); pulse(); }).catch(() => log({ event: "knowledge_repositories_failed" }));
           pulse(); void reconcileModels();
         }
+        prepareVision();
         if (state && !once) for (const cmd of state.commands) runCommand(cmd);
       } });
     const sendHeartbeat: StudioQueue["heartbeat"] = async (...args) => {
@@ -223,13 +234,6 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
       if (known.report.ready && known.paths.ytDlp && known.paths.python && known.paths.ffmpeg) return known;
       videoTools = await discoverVideoTools(); return videoTools;
     };
-    if (process.platform === "darwin" && !once && videoTools.paths.python && videoReady()) {
-      // Keep compilation outside the first slide pass. A missing compiler still uses Tesseract.
-      void runNativeProcess({ command: videoTools.paths.python,
-        args: ["-I", fileURLToPath(new URL("./studio-video/extract-frames.py", import.meta.url)), "--prepare-vision"],
-        cwd: os.tmpdir(), env: { ...process.env, ...videoProcessEnvironment(videoTools) },
-        signal: controller.signal, timeoutMs: 55_000 }).catch(() => undefined);
-    }
     const video = createVideoTranscribeHandler({ youtubePacing, cacheDir: join(os.homedir(), "Library", "Application Support", "Estio", "StudioCompanion", "youtube-cache"), mediaCacheDir: join(os.homedir(), "Library", "Application Support", "Estio", "StudioCompanion", "video-cache"), log, tools: freshVideoTools, api: createVideoDeviceApi(credentials), enabled: () => gate().processing, config: () => settings.config,
       adapter: p => adapters[p], usage: usageNow, deviceId: config.deviceId, reportRoute, scriptsDir: fileURLToPath(new URL("./studio-video", import.meta.url)) });
     const youtubeSearchInner = createYoutubeSearchHandler({ deviceId: config.deviceId, enabled: () => gate().processing, models: { adapter: p => adapters[p], usage: usageNow, config: () => settings.config }, browser: async () => {
