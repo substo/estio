@@ -6,6 +6,7 @@ import { isTaskDeadlineNotificationStale } from '@/lib/notifications/task-deadli
 import { DEFAULT_TASK_REMINDER_OFFSETS_MINUTES, normalizeReminderOffsets } from '@/lib/tasks/reminder-config';
 import { rebuildTaskReminderJobsForAssignee } from '@/lib/tasks/reminders';
 import { getActiveContactsAccess } from '@/lib/contacts/active-location-access';
+import { legacyImportReviewRecord, notificationTarget } from './targets';
 import { buildUserNotificationLocationWhere } from '@/lib/notifications/location-scope';
 
 function trimToNull(value: unknown) {
@@ -179,18 +180,23 @@ export async function markUserNotificationRead(notificationId: string, options?:
     return { success: false as const, error: 'Notification ID is required' };
   }
 
+  const where = { id, ...buildUserNotificationLocationWhere(access.userId, access.locationId) };
+  const now = new Date();
   const updated = await db.userNotification.updateMany({
-    where: {
-      id,
-      ...buildUserNotificationLocationWhere(access.userId, access.locationId),
-    },
-    data: {
-      readAt: new Date(),
-      ...(options?.clicked ? { clickedAt: new Date() } : {}),
-    },
+    where,
+    data: { readAt: now, ...(options?.clicked ? { clickedAt: now } : {}) },
   });
 
-  return { success: updated.count > 0 };
+  if (updated.count === 0) return { success: false as const, error: 'Notification is unavailable' };
+  if (!options?.clicked) return { success: true as const };
+  const notification = await db.userNotification.findFirst({ where });
+  if (!notification) return { success: false as const, error: 'Notification is unavailable' };
+  const recordId = legacyImportReviewRecord(notification);
+  const [legacy] = recordId ? await db.$queryRaw<{ subjectId: string }[]>`
+    SELECT subject_id AS "subjectId" FROM studio.studio_knowledge_imports
+    WHERE location_id=${access.locationId} AND record_id=${recordId}::uuid
+  ` : [];
+  return { success: true as const, href: notificationTarget(notification, legacy?.subjectId) };
 }
 
 export async function markAllUserNotificationsRead() {

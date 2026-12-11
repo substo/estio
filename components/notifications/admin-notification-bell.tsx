@@ -96,6 +96,35 @@ export function AdminNotificationBell() {
     }
   }, []);
 
+  const openNotification = useCallback(async (notificationId: string) => {
+    try {
+      const result = await markNotificationReadAction(notificationId, true);
+      if (!result.success || !result.href) {
+        toast.error(result.success ? "This notification has no destination." : result.error);
+        void refreshSnapshot();
+        return;
+      }
+      setSnapshot(current => {
+        if (!current) return current;
+        const item = current.notifications.find(notification => notification.id === notificationId);
+        if (!item || item.readAt) return current;
+        const now = new Date().toISOString();
+        return {
+          ...current,
+          unreadCount: Math.max(0, current.unreadCount - 1),
+          notifications: current.notifications.map(notification => notification.id === notificationId
+            ? { ...notification, readAt: now, clickedAt: now } : notification),
+        };
+      });
+      setOpen(false);
+      router.push(result.href);
+      void refreshSnapshot();
+    } catch (error) {
+      console.error("[notifications] Failed to open notification:", error);
+      toast.error("The notification could not be opened. Try again.");
+    }
+  }, [refreshSnapshot, router]);
+
   useEffect(() => {
     void refreshSnapshot(true);
   }, [refreshSnapshot]);
@@ -116,19 +145,9 @@ export function AdminNotificationBell() {
           lastToastNotificationIdRef.current = notificationId;
           const title = String(payload.title || "Notification");
           const body = String(payload.body || "");
-          const deepLinkUrl = String(payload.deepLinkUrl || "");
-
           toast(title, {
             description: body || undefined,
-            action: deepLinkUrl
-              ? {
-                  label: "Open",
-                  onClick: () => {
-                    void markNotificationReadAction(notificationId, true);
-                    router.push(deepLinkUrl);
-                  },
-                }
-              : undefined,
+            action: { label: "Open", onClick: () => void openNotification(notificationId) },
           });
         }
       } catch (error) {
@@ -148,37 +167,7 @@ export function AdminNotificationBell() {
         eventSourceRef.current = null;
       }
     };
-  }, [refreshSnapshot, router, snapshot?.featureFlags?.notificationSse]);
-
-  const openNotification = useCallback(async (notification: NotificationItem) => {
-    const deepLinkUrl = String(notification?.deepLinkUrl || "").trim();
-    if (!notification?.id) return;
-
-    try {
-      await markNotificationReadAction(notification.id, true);
-      setSnapshot((current) => {
-        if (!current) return current;
-        const nextNotifications = current.notifications.map((item) => (
-          item.id === notification.id
-            ? { ...item, readAt: new Date().toISOString(), clickedAt: new Date().toISOString() }
-            : item
-        ));
-        const nextUnread = nextNotifications.filter((item) => !item.readAt).length;
-        return {
-          ...current,
-          unreadCount: nextUnread,
-          notifications: nextNotifications,
-        };
-      });
-    } catch (error) {
-      console.error("[notifications] Failed to mark notification as clicked:", error);
-    }
-
-    setOpen(false);
-    if (deepLinkUrl) {
-      router.push(deepLinkUrl);
-    }
-  }, [router]);
+  }, [openNotification, refreshSnapshot, snapshot?.featureFlags?.notificationSse]);
 
   useEffect(() => {
     if (!open) return;
@@ -207,7 +196,7 @@ export function AdminNotificationBell() {
         </Button>
       </PopoverTrigger>
 
-      <PopoverContent align="end" className="w-[420px] p-0">
+      <PopoverContent align="end" className="w-[min(420px,calc(100vw-1rem))] p-0">
         <div className="flex items-center justify-between border-b px-4 py-3">
           <div>
             <div className="text-sm font-semibold">Notifications</div>
@@ -266,7 +255,7 @@ export function AdminNotificationBell() {
                       <button
                         key={notification.id}
                         type="button"
-                        onClick={() => void openNotification(notification)}
+                        onClick={() => void openNotification(notification.id)}
                         className={cn(
                           "w-full rounded-lg border p-3 text-left transition-colors hover:border-slate-300 hover:bg-slate-50",
                           getNotificationStatusTone(notification)

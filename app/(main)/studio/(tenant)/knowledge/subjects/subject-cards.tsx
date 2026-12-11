@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { KNOWLEDGE_LENSES } from "@/lib/studio/knowledge-base-policy";
 import type { KnowledgeSubjectSummary } from "@/lib/studio/knowledge-base";
 import { lensLabels, subjectHref } from "@/lib/studio/knowledge-screens-presenter";
-import { inboxHref } from "@/lib/studio/knowledge-inbox-policy";
+import { subjectUpdatesHref } from "@/lib/studio/knowledge-update-review-policy";
 import { cardClass } from "../screen-ui";
 
 export function SubjectCards({ subjects }: { subjects: readonly KnowledgeSubjectSummary[] }) {
@@ -25,7 +25,7 @@ export function SubjectCards({ subjects }: { subjects: readonly KnowledgeSubject
         <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
           {subject.stale !== null ? <Badge variant={subject.stale ? "secondary" : "outline"}>{subject.stale ? "Summary needs refresh" : "Summary up to date"}</Badge> : null}
           {subject.subject.is_our_business ? <Badge variant="outline">Our business</Badge> : null}
-          {subject.pending_updates > 0 ? <Link href={inboxHref({ subject: subject.id })} className="relative z-10 inline-flex min-h-8 items-center hover:underline">
+          {subject.pending_updates > 0 ? <Link href={subjectUpdatesHref(subject.id)} className="relative z-10 inline-flex min-h-8 items-center hover:underline">
             <Badge variant="secondary">{subject.pending_updates} {subject.pending_updates === 1 ? "update" : "updates"} waiting</Badge>
           </Link> : null}
         </div>

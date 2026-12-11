@@ -82,14 +82,13 @@ const titlePart = (value: string) => value === "knowledge" ? "Knowledge Base" : 
 
 const KNOWLEDGE_SUBAREAS: Array<[RegExp, { key: string; name: string }]> = [
   [/\/subjects\/[^/]+\/settings(?:\/|$)/, { key: "studio/knowledge/sources", name: "Knowledge Base › Settings" }],
-  [/\/inbox(?:\/|$)/, { key: "studio/knowledge/inbox", name: "Knowledge Base › Inbox" }],
   [/\/extractions(?:\/|$)|^\/studio\/records\/[^/]+\/extract(?:\/|$)/, { key: "studio/knowledge/library", name: "Knowledge Base › Library knowledge" }],
   [/\/subjects(?:\/|$)/, { key: "studio/knowledge/subjects", name: "Knowledge Base › Subjects" }],
 ];
 
 /**
  * Deterministic product-area backbone. Route ownership is primary. Knowledge Base is a large area, so it is split by route segment into
- * Subjects, Settings, Updates and Library knowledge; the parent keeps the remaining Knowledge pages and gets a short overview card.
+ * Subjects, Settings and Library knowledge; the parent keeps the remaining Knowledge pages and gets a short overview card.
  */
 export function codeFeatureArea(feature: CodeAreaInput): { key: string; name: string } {
   const knowledgeRoute = /^\/(?:api\/)?studio\/knowledge(?:\/|$)/.test(feature.route) || /^\/studio\/records\/[^/]+\/extract(?:\/|$)/.test(feature.route)

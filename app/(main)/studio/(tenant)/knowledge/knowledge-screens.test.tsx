@@ -11,7 +11,7 @@ import { EmptyKnowledge, KnowledgeNav } from "./screen-ui";
 import { KnowledgeBriefPanel } from "./subjects/[subjectId]/brief";
 import { SubjectTakeaways } from "./subjects/[subjectId]/takeaways";
 import { SubjectCards } from "./subjects/subject-cards";
-import { UpdateCard } from "./inbox/update-card";
+import { UpdateCard } from "./_review/update-card";
 
 Object.assign(globalThis, { React });
 
@@ -30,7 +30,7 @@ test("Subject cards surface headlines, lens totals and the subject review link",
   assert.match(html, /Three creators launched memberships/);
   assert.match(html, /Offers <span[^>]*>4/);
   assert.match(html, /Summary needs refresh/);
-  assert.match(html, new RegExp(`/studio/knowledge/inbox\\?subject=${id}`));
+  assert.match(html, new RegExp(`/studio/knowledge/subjects/${id}\\?updates=1`));
   assert.match(html, /3 updates waiting/);
 });
 
@@ -39,14 +39,6 @@ test("Knowledge home navigation keeps All takeaways reachable and the first-run 
   assert.match(html, /href="\/studio\/knowledge\?view=takeaways"[^>]*>All takeaways/);
   assert.match(html, /No subjects yet/);
   assert.match(html, /<button>New subject<\/button>/);
-});
-
-test("The Inbox link carries the number of waiting updates and the inbox is the only review link", () => {
-  const html = renderToStaticMarkup(<KnowledgeNav current="inbox" pending={7} />);
-  assert.match(html, /aria-current="page"[^>]*href="\/studio\/knowledge\/inbox">Inbox<span[^>]*aria-label="7 waiting"[^>]*>7<\/span>/);
-  assert.doesNotMatch(html, /\/updates|>Updates</);
-  assert.doesNotMatch(renderToStaticMarkup(<KnowledgeNav current="inbox" pending={0} />), /inbox-count/);
-  assert.match(renderToStaticMarkup(<KnowledgeNav current="subjects" pending={250} />), />99\+</);
 });
 
 test("brief renders real Markdown and an accessible takeaway link inside a native disclosure", () => {

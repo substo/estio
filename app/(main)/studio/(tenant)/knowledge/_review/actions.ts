@@ -4,11 +4,9 @@ import { revalidatePath } from "next/cache";
 import { updateKnowledgeWatch } from "@/lib/studio/knowledge-watches";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import { StudioCommandError } from "@/lib/studio/command-error";
-import { getStudioAccess } from "@/lib/studio/access";
 import { parseScreenCommand, sourceApprovalCommand, updateCommand, type SourceApprovalCommand, type UpdateCommand } from "@/lib/studio/knowledge-screen-commands";
 import { executeUpdateCommand, screenActionResult } from "@/lib/studio/knowledge-screen-mutations";
-import { getInlineUpdate } from "@/lib/studio/knowledge-inline-updates";
-import { openCascadeBatch, sealCascadeBatch } from "@/lib/studio/knowledge-inbox";
+import { openCascadeBatch, sealCascadeBatch } from "@/lib/studio/knowledge-update-review";
 import { isKnowledgeId } from "@/lib/studio/knowledge-policy";
 
 async function scoped(expectedLocationId: string) {
@@ -33,17 +31,6 @@ export async function sealBulkBatch(expectedLocationId: string, batchId: string)
     const result = await sealCascadeBatch(await scoped(expectedLocationId), batchId.toLowerCase());
     revalidatePath("/studio/knowledge", "layout");
     return result;
-  });
-}
-
-/** One update with the text and bullets to compare. The list stays light; the detail is read when a row opens. */
-export async function loadInboxDetail(expectedLocationId: string, updateId: string) {
-  return screenActionResult(async () => {
-    const locationId = await scoped(expectedLocationId);
-    if (!isKnowledgeId(updateId)) throw new StudioCommandError("This update is unavailable.", 404);
-    const [found, access] = await Promise.all([getInlineUpdate(locationId, updateId.toLowerCase()), getStudioAccess(locationId)]);
-    if (!found || !access) throw new StudioCommandError("This update is unavailable.", 404);
-    return { update: found.update, card: found.card, subjectName: found.subjectName, subjectId: found.subjectId };
   });
 }
 

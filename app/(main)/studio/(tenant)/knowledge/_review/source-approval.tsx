@@ -9,7 +9,7 @@ import { alwaysApplyFromSource } from "./actions";
 
 /**
  * Where the evidence comes from and whether its updates need review. An owner who trusts a source switches it to
- * "Apply automatically" here, so its future updates stop arriving in the inbox and show under Applied automatically.
+ * "Apply automatically" here to apply future updates from that watch automatically.
  */
 export function SourceApproval({ locationId, subjectId, evidence, canDecide }: {
   locationId: string; subjectId: string; evidence: KnowledgeUpdateEvidence[]; canDecide: boolean;

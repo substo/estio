@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Check, ChevronLeft, ChevronRight, CircleDashed, Loader2, TriangleAlert } from "lucide-react";
+import { Check, CircleDashed, Loader2, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
@@ -15,10 +15,10 @@ import { presentKnowledgeStatement } from "@/lib/studio/knowledge-screens-presen
 import { AuthorityBadge, EvidenceQuote } from "../../screen-ui";
 import { boldText, TopicPath } from "../../reading-bullet";
 import { useKnowledgeRequestIds } from "../../use-knowledge-request";
-import { submitUpdateCommand } from "../../inbox/actions";
+import { submitUpdateCommand } from "../../_review/actions";
 import { useOptionalKnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel";
 import { UpdateDiscussion } from "./update-discussion";
-import { ConflictChoice } from "../../inbox/conflict-choice";
+import { ConflictChoice } from "../../_review/conflict-choice";
 import { retryCascadeStep, submitReadingLevelCommand } from "../actions";
 
 const buttonClass = "studio-action studio-action-compact";
@@ -67,10 +67,10 @@ export function AddPreview({ context, added, view }: { context: string[]; added:
  * One pending update, shown where it lands: the changed passage in its own text, as it was and as it would read.
  * Keep saves it and starts the cascade. Edit changes the new wording first. Skip dismisses it.
  */
-export function InlineUpdateCard({ update, locationId, canDecide, active, position, subjectName = "the subject", onCascadeChanged, mode = "full", onMode, onDecided, path }: {
+export function InlineUpdateCard({ update, locationId, canDecide, subjectName = "the subject", onCascadeChanged, mode = "full", onMode, onDecided, path }: {
   /** Where this update lands, from the topic tree. */
   path?: string[];
-  update: InlineUpdate; locationId: string; canDecide: boolean; active: boolean; position: string; subjectName?: string; onCascadeChanged?: () => void;
+  update: InlineUpdate; locationId: string; canDecide: boolean; subjectName?: string; onCascadeChanged?: () => void;
   /** Which reading the owner is reviewing: the bullets and headline, or the full text. Keep, Edit and Skip work in both. */
   mode?: "bullets" | "full"; onMode?: (mode: "bullets" | "full") => void;
   /** Called once the decision is saved and before the page refreshes, so the page can hold its position. */
@@ -119,7 +119,7 @@ export function InlineUpdateCard({ update, locationId, canDecide, active, positi
       setEditing(false);
       if (cascade === "started" || cascade === "waiting") onCascadeChanged?.();
       onDecided?.(update.id, action === "dismiss" ? "skipped" : "kept");
-      router.refresh();
+      if (!onDecided) router.refresh();
     } catch {
       setError("The result could not be confirmed. Retry to check the same request.");
     } finally {
@@ -134,8 +134,7 @@ export function InlineUpdateCard({ update, locationId, canDecide, active, positi
 
   const title = updateTitle({ ...update, before, after }, subjectName);
   const changesText = inlineUpdateChangesText(update.action);
-  return <section id={`knowledge-update-${update.id}`} tabIndex={-1} className="knowledge-update" data-action={update.action} data-active={active || undefined}
-    aria-label={`${title}${position ? `, ${position}` : ""}`}>
+  return <section id={`knowledge-update-${update.id}`} tabIndex={-1} className="knowledge-update" data-action={update.action} data-active="true" aria-label={title}>
     <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
       <div className="min-w-0 space-y-1">
         <TopicPath path={path} />
@@ -144,7 +143,6 @@ export function InlineUpdateCard({ update, locationId, canDecide, active, positi
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <AuthorityBadge authority={update.authority} />
           {update.unconfirmed && <span className="studio-status" data-status="Unconfirmed">Unconfirmed</span>}
-          {position && <span className="text-[length:var(--studio-text-label)] text-[color:var(--studio-muted)]">{position}</span>}
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -204,7 +202,7 @@ export function InlineUpdateCard({ update, locationId, canDecide, active, positi
         <Button size={null} variant={null} className={buttonClass} disabled={pending} onClick={() => void decide("dismiss")}>Skip</Button>
         {panel && <Button size={null} variant={null} className={buttonClass} disabled={pending}
           onClick={event => panel.discuss(<UpdateDiscussion locationId={locationId} updateId={update.id} title={title} onClose={() => panel.discuss(null)}
-            diff={(was, now) => <DiffText parts={diffWords(was, now)} view="changes" />} />, event.currentTarget)}>Discuss</Button>}
+            diff={(was, now) => <DiffText parts={diffWords(was, now)} view="changes" />} />, event.currentTarget)}>Discuss with AI</Button>}
       </div> : !canDecide ? <p className="text-[length:var(--studio-text-compact)] text-[color:var(--studio-muted)]">An owner or admin can review this update.</p> : null}
   </section>;
 }
@@ -330,22 +328,4 @@ export function CascadeSteps({ chain, locationId, canDecide, onChanged }: { chai
     </ol>
     {error && <p role="alert" className="text-[length:var(--studio-text-control)] text-destructive">{error}</p>}
   </section>;
-}
-
-/** Toolbar control: how many updates wait, and Previous/Next through them in the Full text view. */
-export function UpdateNav({ total, loaded, index, onGo }: { total: number; loaded: number; index: number; onGo: (step: -1 | 1) => void }) {
-  if (total === 0) return <span className="text-[length:var(--studio-text-compact)] text-[color:var(--studio-muted)]" data-testid="update-nav-empty">No updates waiting</span>;
-  return <div role="group" aria-label="Pending updates" className="flex flex-wrap items-center gap-x-2 gap-y-1" data-testid="update-nav">
-    <span className="inline-flex items-center gap-1.5 text-[length:var(--studio-text-compact)] font-medium">
-      <span className="studio-count">{total}</span>{total === 1 ? "update" : "updates"}
-    </span>
-    <div className="flex items-center gap-1">
-      <Button type="button" variant={null} size={null} className="studio-action studio-action-compact" aria-label="Previous update" aria-keyshortcuts="["
-        disabled={index <= 0} onClick={() => onGo(-1)}><ChevronLeft className="size-4" aria-hidden="true" /></Button>
-      <span role="status" className="min-w-24 text-center text-[length:var(--studio-text-compact)] text-[color:var(--studio-muted)]">
-        {index < 0 ? "Review updates" : `Update ${index + 1} of ${loaded}`}</span>
-      <Button type="button" variant={null} size={null} className="studio-action studio-action-compact" aria-label="Next update" aria-keyshortcuts="]"
-        disabled={index >= loaded - 1} onClick={() => onGo(1)}><ChevronRight className="size-4" aria-hidden="true" /></Button>
-    </div>
-  </div>;
 }

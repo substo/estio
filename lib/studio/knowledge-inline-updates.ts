@@ -1,6 +1,6 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
-import { getSubject, type KnowledgeTopicNode } from "./knowledge-base";
+import type { KnowledgeTopicNode } from "./knowledge-base";
 import { listKnowledgeUpdateCards, type KnowledgeUpdateCard } from "./knowledge-screens-data";
 import { canEditUpdate, topicOptions } from "./knowledge-screens-presenter";
 import { summarisePassage, type InlineUpdate, type UpdateLevels } from "./knowledge-inline-updates-policy";
@@ -8,12 +8,10 @@ import { cleanReadingLevels } from "./knowledge-reading-levels-policy";
 import { studioDb } from "./studio-db";
 
 /** One update of a subject, read with its saved text, the bullets written with it and where it lands. Null when it is gone or not yours. */
-export async function getInlineUpdate(locationId: string, updateId: string): Promise<{ update: InlineUpdate; subjectId: string; subjectName: string; card: KnowledgeUpdateCard } | null> {
-  const found = await listKnowledgeUpdateCards(locationId, { updateId });
+export async function getInlineUpdate(locationId: string, updateId: string, subject: { id: string; name: string; tree: KnowledgeTopicNode }): Promise<{ update: InlineUpdate; subjectId: string; subjectName: string; card: KnowledgeUpdateCard } | null> {
+  const found = await listKnowledgeUpdateCards(locationId, { updateId, subjectId: subject.id });
   const card = found?.items[0];
-  if (!card) return null;
-  const subject = await getSubject(locationId, card.update.subject_id);
-  if (!subject) return null;
+  if (!card || card.update.subject_id !== subject.id) return null;
   const mapped = await inlineUpdatesFromCards(locationId, subject.id, subject.tree, { items: [card], hasNext: false });
   return mapped.items[0] ? { update: mapped.items[0], subjectId: subject.id, subjectName: subject.name, card } : null;
 }

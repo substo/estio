@@ -57,7 +57,7 @@ import { SourceAssistant } from "../../../_components/source-assistant";
 export const dynamic = "force-dynamic";
 const card = "scroll-mt-16 space-y-3 rounded-xl border bg-card p-4 md:p-5";
 
-export default async function StudioLibraryRecordPage({ params, searchParams }: { params: Promise<{ recordId: string }>; searchParams: Promise<{ knowledgeReview?: string; draft?: string; mode?: string; stage?: string; new?: string;
+export default async function StudioLibraryRecordPage({ params, searchParams }: { params: Promise<{ recordId: string }>; searchParams: Promise<{ draft?: string; mode?: string; stage?: string; new?: string;
   citationTurn?: string; citationProposal?: string; citationItem?: string; citationEvidence?: string;
   proposalTurn?: string; proposalIndex?: string; transcriptionSetup?: string; knowledgeSetup?: string; chat?: string; t?: string; slide?: string }> }) {
   const { locationId, recordId } = await studioRouteParams(params);
@@ -97,8 +97,8 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   const clerkSession = auth();
   const [pendingUploads, importKnowledge, videoStatus, creation, fromAgent, fromKnowledge, highlights, summaryFailure, sourceDetails, subjects, session, sourceRuns] = await Promise.all([
     listPendingStudioUploads(locationId, recordId),
-    active ? getImportKnowledge(locationId, recordId).catch(() => null) : null,
-    active && youtube ? getVideoStatus(locationId, recordId).catch(() => null) : null,
+    isSource ? getImportKnowledge(locationId, recordId).catch(() => null) : null,
+    isSource && youtube ? getVideoStatus(locationId, recordId).catch(() => null) : null,
     creationData(),
     agentCitation,
     knowledgeCitation,
@@ -176,8 +176,10 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
       <SourcePlayer title={record.title} thumbnail={view.thumbnail} videoId={youtube?.videoId ?? null} url={view.url} portrait={view.portrait} />
       <div className="min-w-0">{header}</div>
     </div>
-    {transcriptionCard}
-    <ImportKnowledgeLine recordId={recordId} knowledge={importKnowledge} />
+    <div id="import-status" className="scroll-mt-24 space-y-4 empty:hidden">
+      {transcriptionCard}
+      <ImportKnowledgeLine recordId={recordId} knowledge={importKnowledge} />
+    </div>
     {query.knowledgeSetup === "no_subject" ? <p role="status" className="rounded-lg border px-3 py-2 text-sm">Create a subject first, then use Add to subject.</p> : null}
     {query.knowledgeSetup === "unavailable" ? <p role="status" className="rounded-lg border px-3 py-2 text-sm">Knowledge could not start for this import. Use Add to subject to try again.</p> : null}
     <SummarySection locationId={locationId} recordId={recordId} view={summary} failure={summaryFailure} evidence={`${hasTranscript ? "t" : ""}${value('description').trim() ? "d" : ""}`} />

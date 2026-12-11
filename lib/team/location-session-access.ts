@@ -1,3 +1,4 @@
+import { locationSessionNotificationTarget } from "@/lib/notifications/targets";
 import { auth, clerkClient } from "@clerk/nextjs/server";
 import db from "@/lib/db";
 import { getActiveContactsAccess, type ActiveContactsAccess } from "@/lib/contacts/active-location-access";
@@ -67,7 +68,7 @@ async function createFirstAccess(identity: PresenceIdentity): Promise<void> {
         type: "security_location_session",
         title: `New device used with ${locationName}`,
         body: `A device signed in to Estio accessed ${locationName}. Review location access and sessions in Team Management.`,
-        deepLinkUrl: "/settings/team",
+        deepLinkUrl: locationSessionNotificationTarget,
         payload: { locationId: identity.locationId },
       },
     });

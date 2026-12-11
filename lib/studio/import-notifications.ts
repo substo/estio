@@ -5,7 +5,7 @@ import { getNotificationFeatureFlags } from "@/lib/notifications/feature-flags";
 import { publishNotificationRealtimeEvent } from "@/lib/realtime/notification-events";
 import { deferReminderFromQuietHours } from "@/lib/tasks/reminder-schedule";
 import { BLOCKED_TEXT, formatImportTaught, type ImportTaught } from "./import-knowledge-policy";
-import { inboxHref } from "./knowledge-inbox-policy";
+import { importNotificationTarget } from "@/lib/notifications/targets";
 
 type Notice = {
   location_id: string;
@@ -54,15 +54,15 @@ export async function deliverImportNotifications(scope?: { recordId?: string; lo
           endHour: preference?.quietHoursEndHour,
         });
         if (deliveryAt <= now) {
-          const { subject, reason, message } = notice.payload;
+          const { subject, subjectId, reason, message } = notice.payload;
           const ready = notice.kind === "done" || notice.kind === "review";
           const title = notice.kind === "review" ? "Library import ready to review" : ready ? "Library import complete" : "Library import needs attention";
           const body = ready ? formatImportTaught(notice.payload, subject)
             : message ?? BLOCKED_TEXT[reason ?? ""] ?? "Open the Library item to see what the import needs.";
-          const deepLinkUrl = notice.kind === "review" ? inboxHref({ source: notice.record_id }) : `/studio/library/${notice.record_id}`;
+          const deepLinkUrl = importNotificationTarget(notice.record_id, notice.kind, subjectId, reason);
           created.push(await tx.userNotification.create({ data: {
             userId: user.id, locationId: notice.location_id, type: "studio_library_import", title, body, deepLinkUrl,
-            payload: { recordId: notice.record_id, kind: notice.kind },
+            payload: { recordId: notice.record_id, kind: notice.kind, ...(subjectId ? { subjectId } : {}), ...(reason ? { reason } : {}) },
             deliveries: { create: { channel: "in_app", status: "delivered", attemptCount: 1, deliveredAt: now, lastAttemptAt: now } },
           } }));
           outcome = "delivered";

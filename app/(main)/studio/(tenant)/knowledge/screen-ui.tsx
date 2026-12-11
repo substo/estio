@@ -9,7 +9,6 @@ import { safeStudioSourceUrl } from "@/lib/studio/library-policy";
 import { canonicalYoutubeVideo, formatTimestamp } from "@/lib/studio/video-transcription-policy";
 import type { KnowledgeAuthority } from "@/lib/studio/knowledge-base-policy";
 import type { KnowledgeScreenEvidence } from "@/lib/studio/knowledge-screens-data";
-import { INBOX_PATH } from "@/lib/studio/knowledge-inbox-policy";
 
 export const screenClass = "mx-auto w-full min-w-0 max-w-6xl space-y-5 px-4 py-5 md:px-8 md:py-7";
 export const cardClass = "min-w-0 rounded-xl border bg-card p-4 text-card-foreground sm:p-5";
@@ -17,17 +16,14 @@ export const linkClass = "text-primary underline-offset-4 hover:underline focus-
 export const disclosureClass = "flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden";
 export const disclosureIcon = <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground group-open:rotate-180" />;
 
-/** `pending` is how many updates wait in the inbox. It shows as a count beside the Inbox link and is spoken as part of its name. */
-export function KnowledgeNav({ current, pending = 0 }: { current: "subjects" | "takeaways" | "inbox"; pending?: number }) {
+export function KnowledgeNav({ current }: { current: "subjects" | "takeaways" }) {
   const links = [
     ["subjects", "/studio/knowledge", "Subjects"],
     ["takeaways", "/studio/knowledge?view=takeaways", "All takeaways"],
-    ["inbox", INBOX_PATH, "Inbox"],
   ] as const;
   return <nav aria-label="Knowledge" className="flex flex-wrap gap-x-4 border-b sm:gap-x-6">
     {links.map(([key, href, label]) => <SectionLink key={key} href={href} current={key === current}>
       {label}
-      {key === "inbox" && pending > 0 ? <span data-testid="inbox-count" aria-label={`${pending} waiting`} className="ml-1.5 inline-flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-xs font-semibold text-primary-foreground">{pending > 99 ? "99+" : pending}</span> : null}
     </SectionLink>)}
   </nav>;
 }
