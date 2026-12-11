@@ -8,6 +8,7 @@ export interface StudioWorkerOptions {
   concurrency?: number; leaseSeconds?: number; pollMs?: number; idlePollMaxMs?: number; failurePollMaxMs?: number; heartbeatMs?: number;
   /** Only the device runner opts in, for resource-light jobs. */
   ownerVideoAlongside?: (job: StudioJob) => boolean;
+  importKnowledgeAlongside?: (job: StudioJob) => boolean;
   claimWakeSignal?: () => AbortSignal;
   signal: AbortSignal; log?: (event: Record<string, unknown>) => void; sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   /** Test seam for the short final-report retry loop. */ reportSleep?: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -119,10 +120,11 @@ export async function runStudioWorker(options: StudioWorkerOptions): Promise<voi
     while (!signal.aborted) {
       const wake = options.claimWakeSignal?.();
       let claimed: StudioJob[] = [];
-      const ownerVideoOnly = running.size === 1 && options.ownerVideoAlongside?.(running.values().next().value!) === true;
-      if (heartbeatConfirmed && (running.size < concurrency || ownerVideoOnly)) {
+      const current = running.size === 1 ? running.values().next().value : undefined;
+      const alongside = current && (options.importKnowledgeAlongside?.(current) ? "importKnowledge" : options.ownerVideoAlongside?.(current) || undefined);
+      if (heartbeatConfirmed && (running.size < concurrency || alongside)) {
         let claimSucceeded = false;
-        claimed = await queue.claim(workerId, ownerVideoOnly ? 1 : concurrency - running.size, leaseSeconds, ownerVideoOnly || undefined).then(jobs => { claimSucceeded = true; return jobs; }, () => {
+        claimed = await queue.claim(workerId, alongside ? 1 : concurrency - running.size, leaseSeconds, alongside).then(jobs => { claimSucceeded = true; return jobs; }, () => {
           log({ event: "claim_failed" }); return [];
         });
         if (!claimSucceeded) failureStreak += 1;

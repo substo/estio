@@ -212,12 +212,12 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     let lastReasons = "";
     const queue: StudioQueue = { ...inner,
       heartbeat: (...args) => { last = args; return sendHeartbeat(...args); },
-      claim: async (id, limit, leaseSeconds, ownerVideoOnly) => {
+      claim: async (id, limit, leaseSeconds, alongside) => {
         // Local policy before claiming. Processing kinds are only requested (summaryReady/researchReady) when gate.processing allows.
         const current = gate();
         const reasons = current.reasons.join(",");
         if (reasons !== lastReasons) { lastReasons = reasons; log({ event: "local_gate", diagnostics: current.diagnostics, processing: current.processing, reasons: current.reasons }); }
-        return current.diagnostics ? inner.claim(id, limit, leaseSeconds, ownerVideoOnly) : [];
+        return current.diagnostics ? inner.claim(id, limit, leaseSeconds, alongside) : [];
       } };
     const diagnostic = createCompanionDiagnostic(provider => adapters[provider]);
     const summary = createLibrarySummaryHandler({ adapter: p => adapters[p], enabled: () => settings.config.features.text && gate().processing, usage: usageNow, config: () => settings.config, deviceId: config.deviceId, reportRoute });
@@ -290,6 +290,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     const modelTick = setInterval(() => { void reconcileModels(); }, 60_000);
     const quick = setInterval(() => { if (!refreshing) void Promise.all([discoverPowerAndDisk().then(v => { discovery = { ...discovery, hardware: { ...discovery.hardware, ...v } }; }), tracker.usage(), metrics.refreshMemory()]).then(() => pulse()).catch(() => {}); }, 60_000);
     try { await runStudioWorker({ queue, handlers, workerId, release: version, report, concurrency: 1,
+      importKnowledgeAlongside: job => job.kind === "studio.video_transcribe" && !job.payload.gate && job.payload.pass !== "slides",
       ownerVideoAlongside: job => job.kind === "studio.source_details" || job.kind === "studio.knowledge_repository",
       // Sign-in commands still ride on the 30s heartbeat. Idle claims stay responsive to interactive work.
       heartbeatMs: 30_000, pollMs: 2000, idlePollMaxMs: 3000, signal: controller.signal, log }); }

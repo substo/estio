@@ -1,5 +1,6 @@
-/** Pure: the exact steps of a Library import of a video (Mac transcription, then Knowledge extraction), each with its state, how long it took and the tool in use. */
+/** Pure: the exact steps of a Library import of a video (Mac transcription and Knowledge intake), each with its state, how long it took and the tool in use. */
 import type { VideoWaiting } from "./video-state-text";
+import { BLOCKED_TEXT, type ImportKnowledge, type ImportKnowledgeRun } from "./import-knowledge-policy";
 
 export type ImportStepState = "waiting" | "running" | "done" | "failed" | "skipped";
 export interface ImportStep {
@@ -19,13 +20,10 @@ export interface ImportRun {
   error_code: string | null; error_message: string | null; segment_count: number; visual_status: string; visual_error: string | null; frame_count: number; pass?: "full" | "slides";
   progress: { phase: string; percent: number | null; detail: string; at: string; since: string; trail?: Array<{ phase: string; from: string; to: string }> } | null;
 }
-export interface ImportKnowledgeJob {
-  status: string; created_at: string; started_at: string | null; finished_at: string | null; error_code: string | null; error_message: string | null; attempts: number;
-}
 export interface ImportStepsInput {
   now: number; run: ImportRun; claimedAt: string | null;
   mac: { name: string; online: boolean; lastSeenAt: string | null } | null; waiting: VideoWaiting; busyWith: string | null;
-  knowledge: ImportKnowledgeJob | null;
+  knowledge: ImportKnowledge | null;
 }
 const PHASE_STEP: Record<string, string> = { info: "info", download: "download", transcribe: "transcribe", captions: "transcribe", save: "save", slides_scan: "slides", slides_read: "slides", slides_save: "slides" };
 const ORDER = ["info", "download", "transcribe", "save", "slides"] as const;
@@ -46,11 +44,7 @@ const FIX_AI = { label: "Open AI settings", href: "/settings/ai" };
 const KNOWLEDGE_ISSUES: Record<string, { text: string; fix?: ImportStep["fix"] }> = {
   knowledge_route_wait: { text: "No AI connection in this Location's order is ready. Re-enter or connect one in Settings › AI.", fix: FIX_AI },
   knowledge_mac_wait: { text: "Your paired Mac's subscription is not ready. Check it in Settings › Computer.", fix: FIX_MAC },
-  knowledge_capacity: { text: "Waiting for room in the Knowledge queue." },
-  knowledge_admission: { text: "Studio could not start extraction yet; it will check again." },
-  knowledge_no_evidence: { text: "There is no transcript or description to extract knowledge from." },
-  knowledge_scope_unavailable: { text: "This source is unavailable for Knowledge intake." },
-  knowledge_access_changed: { text: "The importing account no longer has access to this source." },
+  knowledge_no_evidence: { text: "There is no transcript or description to learn from." },
 };
 
 /** Why a queued run has not been picked up, in the owner's words. */
@@ -133,19 +127,29 @@ export function buildImportSteps(input: ImportStepsInput): ImportStep[] {
   }
   if (finished && !slidesOnly && !trail.size) for (const s of steps) if (s.key !== "claim" && s.key !== "slides") s.seconds = null;
 
-  // 3. Knowledge extraction, once the import asked for it
+  // 3. Knowledge: one agent run as soon as the transcript is saved, then one for the slides
   const k = input.knowledge;
   if (k && !slidesOnly) {
-    const issue = k.error_code ? KNOWLEDGE_ISSUES[k.error_code] : undefined;
-    const waitingTranscript = k.error_code === "knowledge_wait_transcript";
-    const label = "Extract the knowledge";
-    const tool = "Your subscription model, as ordered in AI settings";
-    if (k.status === "succeeded") steps.push({ key: "knowledge", label, tool, state: "done", seconds: secondsBetween(k.started_at ?? k.created_at, k.finished_at ?? now) });
-    else if (k.status === "failed" || k.status === "cancelled") steps.push({ key: "knowledge", label, tool, state: "failed", seconds: null, detail: issue?.text ?? k.error_message ?? "Extraction did not finish.", ...(issue?.fix ? { fix: issue.fix } : {}) });
-    else if (k.status === "running" && !finished) steps.push({ key: "knowledge", label, tool, state: "waiting", seconds: null, detail: "Waits for the transcript." });
-    else if (k.status === "running") steps.push({ key: "knowledge", label, tool, state: "running", seconds: secondsBetween(k.started_at ?? k.created_at, now), detail: "Starting extraction batches" });
-    else if (waitingTranscript || (!k.error_code && !finished)) steps.push({ key: "knowledge", label, tool, state: "waiting", seconds: null, detail: finished ? "Starting right after the transcript was saved." : "Waits for the transcript." });
-    else steps.push({ key: "knowledge", label, tool, state: "waiting", seconds: secondsBetween(k.created_at, now), detail: issue?.text ?? k.error_message ?? "Waiting to start.", ...(issue?.fix ? { fix: issue.fix } : {}) });
+    const tool = "Knowledge agent, on your Mac with your subscription model";
+    const runStep = (key: string, label: string, r: ImportKnowledgeRun | null, idle: string): ImportStep => {
+      if (!r) return { key, label, tool, state: "waiting", seconds: null, detail: idle };
+      if (r.status === "succeeded") return { key, label, tool, state: "done", seconds: secondsBetween(r.startedAt ?? r.createdAt, r.finishedAt ?? now) };
+      if (r.status === "failed" || r.status === "cancelled") {
+        const issue = r.errorCode ? KNOWLEDGE_ISSUES[r.errorCode] : undefined;
+        return { key, label, tool, state: "failed", seconds: null, detail: issue?.text ?? r.errorMessage ?? "The Knowledge agent did not finish.", ...(issue?.fix ? { fix: issue.fix } : {}) };
+      }
+      if (r.status === "running") return { key, label, tool, state: "running", seconds: secondsBetween(r.startedAt ?? r.createdAt, now), detail: "Reading the source and proposing updates" };
+      return { key, label, tool, state: "waiting", seconds: secondsBetween(r.createdAt, now), detail: "Queued for your Mac." };
+    };
+    if (k.blocked && !k.transcript) {
+      steps.push({ key: "knowledge", label: "Learn from the transcript", tool, state: "waiting", seconds: null, detail: BLOCKED_TEXT[k.blocked] ?? "Waiting to start.", ...(k.blocked === "mac" ? { fix: FIX_MAC } : {}) });
+    } else {
+      steps.push(runStep("knowledge", "Learn from the transcript", k.transcript, "Starts right after the transcript is saved."));
+      const slidesExpected = k.slides || (!k.finished && (run.visual_status === "pending" || run.visual_status === "ready"));
+      if (slidesExpected && (k.slides || k.transcript?.status === "succeeded" || run.visual_status === "pending")) {
+        steps.push(runStep("knowledge_slides", "Add what the slides show", k.slides, "Starts once the slides are read."));
+      }
+    }
   }
   return steps;
 }

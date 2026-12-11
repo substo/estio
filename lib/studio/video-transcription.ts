@@ -13,7 +13,8 @@ import { canonicalYoutubeVideo, normalizeSegments, timestampedTranscript, type S
 import { runVideoFrameOperation } from "./video-frames";
 import { videoNotQueuedMessages, type VideoNotQueuedReason, type VideoWaiting } from "./video-state-text";
 import { readSourceMeta, type SourceMeta } from "./youtube-source-meta";
-import { buildImportSteps, type ImportKnowledgeJob, type ImportStep } from "./import-steps";
+import { buildImportSteps, type ImportStep } from "./import-steps";
+import { getImportKnowledge } from "./import-knowledge";
 
 export type VideoOrigin = "paste" | "search" | "suggestion";
 const codeReason: Record<string, VideoNotQueuedReason> = { VT001: "no_mac", VT002: "transcription_off", VT003: "tools_missing", VT004: "companion_outdated", VT005: "nothing_to_redo", "42501": "no_authority" };
@@ -144,11 +145,7 @@ export async function getVideoStatus(locationId: string, recordId: string): Prom
     ) end as preview
     from studio.studio_job_events e join studio.studio_video_transcriptions t on t.job_id=e.job_id
     where t.location_id=${access.locationId} and t.id=${latest.id}::uuid and e.event='started' order by e.at desc limit 1`).catch(() => null);
-  const knowledge = await studioDb.one<ImportKnowledgeJob>(Prisma.sql`
-    select j.status, j.created_at, j.finished_at, j.last_error_code as error_code, j.last_error_message as error_message, j.attempts,
-      (select max(e.at) from studio.studio_job_events e where e.job_id=j.id and e.event='started' and j.status in ('running','succeeded')) as started_at
-    from studio.studio_jobs j where j.location_id=${access.locationId} and j.kind='studio.import_knowledge' and j.payload->>'transcriptionId'=${latest.id}
-    order by j.created_at desc limit 1`).catch(() => null);
+  const knowledge = await getImportKnowledge(locationId, recordId).catch(() => null);
   const stepsAt = Date.now();
   const steps = buildImportSteps({ now: stepsAt, run: latest, claimedAt: claimed?.at ?? null, mac, waiting, busyWith, knowledge });
   return { latest, history, frames, framesFrom, lastAttempt, waiting, busyWith, mac, meta: readSourceMeta(stored?.source_meta), steps, stepsAt,

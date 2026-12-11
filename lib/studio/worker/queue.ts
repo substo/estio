@@ -9,7 +9,7 @@ export interface StudioJob {
 }
 export interface StudioWorkerReport { instanceId: string; handlers: string[]; healthy: boolean; draining: boolean }
 export interface StudioQueue {
-  claim(workerId: string, limit: number, leaseSeconds: number, ownerVideoOnly?: boolean): Promise<StudioJob[]>;
+  claim(workerId: string, limit: number, leaseSeconds: number, alongside?: true | "importKnowledge"): Promise<StudioJob[]>;
   extend(jobId: string, workerId: string, leaseSeconds: number, leaseToken: string): Promise<boolean>;
   complete(jobId: string, workerId: string, result: Record<string, unknown>, leaseToken: string): Promise<boolean>;
   fail(jobId: string, workerId: string, failure: { code: string; message: string; retryable: boolean; retryAfterSeconds?: number; stage?: string }, leaseToken: string): Promise<string>;

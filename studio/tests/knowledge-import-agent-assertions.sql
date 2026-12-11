@@ -3,11 +3,12 @@
 -- and the notices for the owner come from SQL, with nothing polling.
 
 -- Drives one agent run to completion the way the paired Mac does. Returns the text the agent read.
-CREATE OR REPLACE FUNCTION public.test_import_agent_run(p_token text, p_job uuid, p_target uuid, p_quote text, p_statement text)
+CREATE OR REPLACE FUNCTION public.test_import_agent_run(p_token text, p_job uuid, p_target uuid, p_quote text, p_statement text, p_alongside boolean DEFAULT false)
 RETURNS text LANGUAGE plpgsql AS $$
 DECLARE claim jsonb; body jsonb; response jsonb; part_id uuid; receipt uuid; read_text text; ids jsonb;
 BEGIN
- claim:=studio.studio_knowledge_agent_device_command(p_token,'substo','claim','{"workerId":"kb-import","limit":1,"leaseSeconds":90,"knowledgeAgentReady":true}')->0;
+ claim:=studio.studio_priority_device_command(p_token,'substo','claim',jsonb_build_object('workerId','kb-import','limit',1,
+   'leaseSeconds',90,'knowledgeAgentReady',true,'importKnowledgeOnly',p_alongside))->0;
  ASSERT claim->>'id'=p_job::text,'Claimed another job: '||coalesce(claim::text,'nothing');
  body:=jsonb_build_object('workerId','kb-import','jobId',claim->'id','leaseToken',claim->'lease_token','capability',claim#>'{payload,capability}');
  response:=studio.studio_knowledge_agent_device_command(p_token,'substo','knowledge_agent_tool',body||jsonb_build_object('tool','read_thread','input','{}'));
@@ -58,10 +59,10 @@ BEGIN
   (loc,tid,1,jsonb_build_array(jsonb_build_object('start',5,'end',12,'text',quote),jsonb_build_object('start',12,'end',20,'text','We also talk about pruning calendars and soil samples.')));
  -- The Mac's own call: a running transcription job with a lease, and the new operation through the device chain.
  INSERT INTO studio.studio_jobs(location_id,kind,payload,idempotency_key,created_by_clerk_user_id,status,execution_target,device_id,lease_owner,lease_token,lease_expires_at,attempts,max_attempts)
- VALUES(loc,'studio.video_transcribe',jsonb_build_object('transcriptionId',tid,'recordId',video),'import-video-'||tid,actor,'running','device',(fixture->>'device')::uuid,'kb-video',lease,clock_timestamp()+interval '5 minutes',1,3)
+ VALUES(loc,'studio.video_transcribe',jsonb_build_object('transcriptionId',tid,'recordId',video),'import-video-'||tid,actor,'running','device',(fixture->>'device')::uuid,'kb-import',lease,clock_timestamp()+interval '5 minutes',1,3)
  RETURNING id INTO vjob;
  UPDATE studio.studio_video_transcriptions SET job_id=vjob,device_id=(fixture->>'device')::uuid WHERE id=tid;
- vbody:=jsonb_build_object('workerId','kb-video','jobId',vjob,'leaseToken',lease);
+ vbody:=jsonb_build_object('workerId','kb-import','jobId',vjob,'leaseToken',lease);
  BEGIN PERFORM studio.studio_priority_device_command(token,'substo','video_transcript_saved',vbody||'{"chunkCount":3}'); ASSERT false,'Missing chunks were accepted';
  EXCEPTION WHEN SQLSTATE '22023' THEN NULL; END;
  BEGIN PERFORM studio.studio_priority_device_command(token,'substo','video_transcript_saved',vbody||jsonb_build_object('leaseToken',gen_random_uuid(),'chunkCount',2)); ASSERT false,'A stale lease was accepted';
@@ -77,11 +78,14 @@ BEGIN
  -- Saving the same transcript again is harmless.
  ASSERT studio.studio_priority_device_command(token,'substo','video_transcript_saved',vbody||'{"chunkCount":2}')='true';
  ASSERT (SELECT count(*) FROM studio.studio_jobs WHERE location_id=loc AND kind='studio.knowledge_agent')=1;
- -- The Mac keeps the slide scan on its own job; the agent runs on the same Mac once that lease ends, so release it for the claim below.
- UPDATE studio.studio_jobs SET status='queued',lease_owner=NULL,lease_token=NULL,lease_expires_at=NULL,run_after=clock_timestamp()+interval '1 day' WHERE id=vjob;
+ -- A normal claim and a different worker cannot overlap the video.
+ ASSERT studio.studio_priority_device_command(token,'substo','claim',
+   '{"workerId":"kb-import","limit":1,"leaseSeconds":90,"knowledgeAgentReady":true}')='[]'::jsonb;
+ ASSERT studio.studio_priority_device_command(token,'substo','claim',
+   '{"workerId":"other-worker","limit":1,"leaseSeconds":90,"knowledgeAgentReady":true,"importKnowledgeOnly":true}')='[]'::jsonb;
  -- A summary finished while the run works. The record version moves; the run keeps working on the text it read.
  UPDATE studio.studio_records SET payload=payload||'{"aiSummary":"A talk about frost alerts."}',version=version+1 WHERE location_id=loc AND id=video;
- seen:=public.test_import_agent_run(token,body_job,alerts,quote,'Frost alerts go out when the orchard stays below 1°C for ten minutes.');
+ seen:=public.test_import_agent_run(token,body_job,alerts,quote,'Frost alerts go out when the orchard stays below 1°C for ten minutes.',true);
  ASSERT position(quote in seen)>0 AND position('Short description' in seen)=0,'The run read the transcript';
  ASSERT (SELECT count(*)=1 AND bool_and(status='proposed') FROM studio.studio_knowledge_updates WHERE location_id=loc AND produced_by_job_id=body_job),
    'A subject that asks first keeps the proposal for review';
@@ -94,6 +98,7 @@ BEGIN
  VALUES(loc,'frames-test',loc||'/video-frames/'||tid||'/0-'||repeat('a',64)||'.jpg','frame-00000.jpg','image/jpeg',1000,repeat('a',64),actor) RETURNING id INTO media;
  INSERT INTO studio.studio_video_frames(location_id,transcription_id,frame_index,time_seconds,scene_start,scene_end,ocr_text,audio_context,selection,sha256,byte_size,content_type,object_key,status,bucket_id,media_object_id)
  VALUES(loc,tid,0,65,60,80,slide_quote||'. Sensors report every minute while the orchard is occupied.','', 'settled-visual-change',repeat('a',64),1000,'image/jpeg',loc||'/video-frames/'||tid||'/0-'||repeat('a',64)||'.jpg','verified','frames-test',media);
+ UPDATE studio.studio_jobs SET status='succeeded',finished_at=clock_timestamp(),lease_owner=NULL,lease_expires_at=NULL WHERE id=vjob;
  UPDATE studio.studio_video_transcriptions SET status='ready',visual_status='ready',frame_count=1,completed_at=clock_timestamp() WHERE id=tid;
  ASSERT (SELECT version FROM studio.studio_records WHERE location_id=loc AND id=video)=version_before;
  SELECT slides_job_id INTO slides_job FROM studio.studio_knowledge_imports WHERE location_id=loc AND record_id=video;

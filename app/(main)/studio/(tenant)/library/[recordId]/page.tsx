@@ -1,9 +1,6 @@
 import { describeRecordChatRoute } from "@/lib/studio/knowledge-analysis-route";
 import { KnowledgeChatPanel } from "../../../_components/knowledge-chat-panel";
-import { SourceChatActions } from "../../../_components/source-chat-actions";
-import { FocusedSourceEvidence } from "../../knowledge/extractions/outline-review";
 import { listSourceAssistRuns } from "@/lib/studio/source-assist";
-import { buildKnowledgeOutline } from "@/lib/studio/knowledge-outline";
 import { auth } from "@clerk/nextjs/server";
 import { AgentDraftProvider, DraftPanel } from "../../../_components/agent-workspace";
 import { agentSessionKey } from "@/lib/studio/agent-policy";
@@ -20,10 +17,8 @@ import { libraryPresentation, platformLabels } from "@/lib/studio/library-presen
 import { validatedYoutubeCreator } from "@/lib/studio/library-import-metadata";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import { listPendingStudioUploads } from "@/lib/studio/uploads";
-import { getImportedKnowledgeState, getKnowledgeExtractionInputs, getKnowledgeOutline, getLatestKnowledgeOutline } from "@/lib/studio/knowledge-extraction";
 import { countKnowledgeCitations } from "@/lib/studio/knowledge-subject-sources";
 import { listSubjects } from "@/lib/studio/knowledge-base";
-import { listKnowledgeIntakeSources } from "@/lib/studio/knowledge-intake-data";
 import { presentKnowledgeStatement } from "@/lib/studio/knowledge-screens-presenter";
 import { getStudioLibraryRecord } from "@/lib/studio/library";
 import { readVideoNotQueuedReason } from "@/lib/studio/video-state-text";
@@ -47,15 +42,15 @@ import { HighlightsProvider, HighlightsSection, JumpBar, Section, SummarySection
 import { getSourceHighlights, getSummaryFailure } from "@/lib/studio/source-page";
 import { summaryView } from "@/lib/studio/source-highlights";
 import { SourceTabs, type SourceTab } from "../../../_components/source-tabs";
-import { KnowledgeIntakeSources } from "../../knowledge/knowledge-intake-sources";
-import { RefreshKnowledgeIntake, SourceSubjectIntake } from "../../knowledge/extractions/source-subject-intake";
-import { KnowledgeOutlineDetail } from "../../knowledge/extractions/outline-detail";
 import { SourceWorkArea, SourceWorkspaceProvider } from "../../../_components/source-workspace";
 import { NotesPanel } from "../../../_components/notes-panel";
 import { IdeaPanel } from "../../../_components/idea-panel";
 import { SourceTemplatePanel } from "../../../_components/source-template-panel";
 import { InfoTip } from "../../../_components/info-tip";
-import { SourceKnowledgeActions } from "../../../_components/source-knowledge-actions";
+import { importKnowledgeActive } from "@/lib/studio/import-knowledge-policy";
+import { SourceSubjectIntake } from "../../../_components/source-subject-intake";
+import { ImportKnowledgeLine } from "../../../_components/import-knowledge-line";
+import { getImportKnowledge } from "@/lib/studio/import-knowledge";
 import { SourceAssistant } from "../../../_components/source-assistant";
 
 export const dynamic = "force-dynamic";
@@ -99,28 +94,20 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   };
   const summary = summaryView(record.payload, Boolean(value('transcript').trim()), Boolean(value('description').trim()));
   const clerkSession = auth();
-  const [pendingUploads, latestOutline, videoStatus, knowledgeInputs, knowledgeAuto, creation, fromAgent, fromKnowledge, highlights, summaryFailure, sourceDetails, intake, subjects, session, sourceRuns] = await Promise.all([
+  const [pendingUploads, importKnowledge, videoStatus, creation, fromAgent, fromKnowledge, highlights, summaryFailure, sourceDetails, subjects, session, sourceRuns] = await Promise.all([
     listPendingStudioUploads(locationId, recordId),
-    active ? getLatestKnowledgeOutline(locationId, recordId) : null,
+    active ? getImportKnowledge(locationId, recordId).catch(() => null) : null,
     active && youtube ? getVideoStatus(locationId, recordId).catch(() => null) : null,
-    active ? getKnowledgeExtractionInputs(locationId, recordId).catch(() => null) : null,
-    active ? getImportedKnowledgeState(locationId, recordId).catch(() => null) : null,
     creationData(),
     agentCitation,
     knowledgeCitation,
     active ? getSourceHighlights(locationId, recordId).catch(() => []) : [],
     summary.state === "failed" ? getSummaryFailure(locationId, recordId).catch(() => null) : null,
     active && youtube && record.source_url ? readSourceDetails(access, recordId, record.source_url).catch(() => null) : null,
-    active ? listKnowledgeIntakeSources(access, { recordId }) : [],
     active ? listSubjects(locationId) : [],
     clerkSession,
     clerkSession.then(session => isSource && !session.actor ? listSourceAssistRuns(access, recordId) : []),
   ]);
-  const requestedReview = query.knowledgeReview;
-  const requestedOutline = active && typeof requestedReview === "string" && requestedReview !== latestOutline?.id
-    ? await getKnowledgeOutline(locationId, requestedReview).catch(() => null) : null;
-  const outline = requestedOutline?.sourceId === recordId ? requestedOutline
-    : latestOutline ? await getKnowledgeOutline(locationId, latestOutline.id).catch(() => null) : null;
   const sessionKey = agentSessionKey(creation?.record?.id, query.new);
   const hasTranscript = Boolean(value('transcript').trim());
   const contentLinks = links.filter(link => link.kind === "content");
@@ -151,7 +138,6 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     <section aria-label="Linked records and files" className={card}>
       <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-medium">Linked records</h2><Link href={`/studio/records/${recordId}/links`} className="text-sm font-medium text-primary hover:underline">Manage linked records</Link></div>
       {otherLinks.length ? <ul className="space-y-1 text-sm">{otherLinks.map(linked => <li key={linked.id}><Link className="text-primary hover:underline" href={`/studio/library/${linked.id}`}>{linked.title}</Link></li>)}</ul> : <p className="text-sm text-muted-foreground">No other linked records.</p>}
-      {!record.archived && !isSource && record.kind !== "channel" ? <Link href={`/studio/records/${recordId}/extract`} className="text-sm text-primary hover:underline">Extract knowledge from saved text</Link> : null}
     </section>
     <StudioAttachments locationId={locationId} files={files} />
     <StudioUploads locationId={locationId} uploads={uploads} />
@@ -214,10 +200,8 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     {contentLinks.length ? <ul className="space-y-1 text-sm">{contentLinks.map(linked => <li key={linked.id}><Link className="text-primary hover:underline" href={creation && !linked.archived && linked.stagedSourceId === recordId ? `?mode=create&draft=${linked.id}` : `/studio/content/${linked.id}`}>{linked.title}</Link></li>)}</ul> : <p className="text-sm text-muted-foreground">No ideas or scripts from this source yet.</p>}
     {youtube ? <SourceTemplatePanel locationId={locationId} sourceId={recordId} /> : null}
   </div>;
-  const outlinePending = outline?.batches.some(batch => !batch.result && ["queued", "running"].includes(batch.status)) ?? false;
-  const knowledgePending = outlinePending || knowledgeAuto?.status === "queued" || knowledgeAuto?.status === "running";
+  const knowledgePending = importKnowledgeActive(importKnowledge);
   const hasEvidence = hasTranscript || Boolean(value("description").trim());
-  const outlineTakeaways = outline ? buildKnowledgeOutline(outline.batches).allTakeaways : [];
   const addToSubject = active && !session.actor && hasEvidence
     ? <SourceSubjectIntake locationId={locationId} recordId={recordId} subjects={(subjects ?? []).map(({ id, name }) => ({ id, name }))} /> : null;
   const knowledgePanel = <div className="space-y-3">
@@ -228,14 +212,10 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
       </div>
       {addToSubject}
     </header>
-    <FocusedSourceEvidence key={`${locationId}:${recordId}`} sourceId={recordId} outlineId={outline?.id} videoId={youtube?.videoId} takeaways={outline?.stale ? [] : outlineTakeaways} />
-    <KnowledgeIntakeSources items={intake} />
-    <RefreshKnowledgeIntake active={intake.some(item => item.status === "queued" || item.status === "running")} />
-    {active && !session.actor ? <SourceKnowledgeActions evidence={knowledgeInputs} auto={outline ? null : knowledgeAuto} outlinePending={outlinePending}
-      allowExtract={!outline || outline.stale || outline.batches.some(batch => batch.snapshot.evidenceVersion !== 2)}
-      rerun={Boolean(outline)} setupFailed={query.knowledgeSetup === "unavailable"} /> : null}
-    {outline ? <KnowledgeOutlineDetail outline={outline} locationId={locationId} query={{}} embedded framesFailed={videoStatus?.latest?.visual_status === "failed"} /> : null}
-    {findings.length ? <details open={!outline} className="space-y-2"><summary className="cursor-pointer font-medium">Saved knowledge ({findings.length}{hasMoreFindings ? "+" : ""})</summary>
+    <ImportKnowledgeLine recordId={recordId} knowledge={importKnowledge} />
+    {query.knowledgeSetup === "no_subject" ? <p role="status" className="rounded-lg border px-3 py-2 text-sm">Create a subject first, then use Add to subject.</p> : null}
+    {query.knowledgeSetup === "unavailable" ? <p role="status" className="rounded-lg border px-3 py-2 text-sm">Knowledge could not start for this import. Use Add to subject to try again.</p> : null}
+    {findings.length ? <details open className="space-y-2"><summary className="cursor-pointer font-medium">Saved knowledge ({findings.length}{hasMoreFindings ? "+" : ""})</summary>
       <ul className="space-y-2 break-words text-sm">{findings.map(finding => <li key={finding.id}><Link href={`/studio/knowledge/${finding.id}`} className="text-primary hover:underline">{presentKnowledgeStatement(finding.statement)}</Link> <span className="text-muted-foreground">({finding.status})</span></li>)}</ul>
       {hasMoreFindings ? <Link href="/studio/knowledge?status=all" className="text-sm text-primary hover:underline">Browse more</Link> : null}
     </details> : null}
@@ -262,12 +242,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
       chat={<SourceAssistant route={chatRoute} canCreate={Boolean(creation)} locationId={locationId} sourceId={recordId} sourceTitle={record.title}
         version={record.version} hasEvidence={hasEvidence} canRelated={active} archived={record.archived} canTemplate={Boolean(youtube) && hasTranscript}
         initialRuns={sourceRuns}
-        knowledgeActions={active && !session.actor ? <SourceChatActions key={outline?.id}
-          outline={outline && outlineTakeaways.length ? { id: outline.id, takeaways: outlineTakeaways.map(({ key, statement }) => ({ key, statement: presentKnowledgeStatement(statement) })), triage: outline.triage ?? {} } : undefined}>
-          {addToSubject}
-          <SourceKnowledgeActions evidence={knowledgeInputs} auto={outline ? null : knowledgeAuto} outlinePending={outlinePending}
-            allowExtract rerun={Boolean(outline)} setupFailed={false} openKnowledge />
-        </SourceChatActions> : undefined}
+        knowledgeActions={active && !session.actor ? addToSubject : undefined}
         agent={creation ? {
           source: { id: recordId, version: record.version, title: record.title, hasText: hasEvidence },
           turns: creation.conversation.turns, focusProposal: focusedProposal,

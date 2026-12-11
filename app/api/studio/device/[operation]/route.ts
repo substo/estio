@@ -1,4 +1,5 @@
 import { after } from "next/server";
+import { deliverImportNotifications } from "@/lib/studio/import-notifications";
 import { publishHostedClaimWake } from "@/lib/studio/worker/claim-wake";
 import { getHostBrandConfig, resolveHostBrand } from "@/lib/auth/host-brand";
 import { deviceOperations, readDeviceCommand, type DeviceOperation } from "@/lib/studio/devices-policy";
@@ -22,6 +23,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ ope
     const data = await claim();
     if (operation === "complete" && data === true && body.result && typeof body.result === "object"
       && "outcome" in body.result && body.result.outcome === "transcribed") after(publishHostedClaimWake);
+    if (typeof body.jobId === "string" && (operation === "complete" || operation === "fail" || operation === "video_transcript_saved")) {
+      const jobId = body.jobId;
+      after(() => deliverImportNotifications({ jobId }));
+    }
     if (wake && Array.isArray(data) && data.length === 0 && await waitForOwnerVideo(wake, request.signal)) {
       return deviceJson({ ok: true, data: await claim() });
     }
