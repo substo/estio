@@ -1,5 +1,5 @@
 #!/usr/bin/env tsx
-import { isAdmittedKnowledgeAgentCli } from "../lib/studio/knowledge-agent/tools";
+import { loadKnowledgeCliAdmission } from "../lib/studio/companion/knowledge-cli-admission";
 import { createKnowledgeAgentHandler } from "../lib/studio/companion/knowledge-agent";
 import { discoverProjectCandidates, type ProjectCandidate } from "../lib/studio/companion/project-discovery";
 import { writeKnowledgeRepositories } from "../lib/studio/companion/repositories-file";
@@ -58,7 +58,7 @@ import { detectModel, hubDirectory, ModelManager, modelVenv } from "../lib/studi
 import { createPlaywrightYoutubeBrowser, createYoutubeSearchHandler, findChrome, openYoutubeLogin, youtubeBrowserProfile } from "../lib/studio/companion/youtube-search";
 import { CompanionMetrics, featureForStudioJob } from "../lib/studio/companion/metrics";
 
-const version = "studio-companion-69";
+const version = "studio-companion-70";
 const rediscoverMs = 10 * 60_000;
 const usage = "Usage: npm run start:studio-companion -- pair --origin <https origin> [--name 'My Mac'] | start [--once] | readiness | youtube-login\nRun in the background: bash scripts/studio-companion-launchagent.sh install";
 const messages: Record<string, string> = {
@@ -96,7 +96,9 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
   const shutdown = () => controller.abort();
   process.on("SIGINT", shutdown); process.on("SIGTERM", shutdown);
   try {
-    const adapters = { codex: createLocalTextAdapter("codex"), claude: createLocalTextAdapter("claude") };
+    const admission = await loadKnowledgeCliAdmission();
+    const adapters = { codex: createLocalTextAdapter("codex", undefined, v => admission.admitted("codex", v)),
+      claude: createLocalTextAdapter("claude", undefined, v => admission.admitted("claude", v)) };
     // Capability reports carry the advisory model lists (Codex app-server `model/list`, Claude curated); job checks skip them.
     const readiness = async () => ({ codex: await adapters.codex.readiness(controller.signal, { listModels: true }), claude: await adapters.claude.readiness(controller.signal, { listModels: true }) });
     let [providers, discovery, videoTools]: [Awaited<ReturnType<typeof readiness>>, Discovery, VideoTools] = await Promise.all([readiness(), discover(), discoverVideoTools()]);
@@ -144,9 +146,17 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     setInterval(() => { void knowledgeT3ConversationCapability().then(value => { knowledgeT3Conversations = value; }).catch(() => undefined); }, 5 * 60_000).unref();
     let projectCandidates: ProjectCandidate[] = await discoverProjectCandidates({ allowedCheckouts: configuredKnowledgeRepositories() }).catch(() => []);
     const capabilities = () => ({ instanceId, modelStates: models.states(), platform: os.platform(), arch: os.arch(), version, metrics: metrics.summary(), knowledgeAgentVersion: 1, knowledgeAgentConversationVersion: 1, knowledgeTakeawayModelVersion: 1,
-      knowledgeAgentProviders: (["codex", "claude"] as const).filter(p => isAdmittedKnowledgeAgentCli(p, providers[p].version)),
+      knowledgeAgentProviders: (["codex", "claude"] as const).filter(p => providers[p].ready && admission.admitted(p, providers[p].version)),
+      knowledgeCliChecks: admission.report(providers),
       knowledgeOutlineVersion: 2, knowledgeEvidenceVersion: 2, knowledgeRepositoryVersion: 1, knowledgeCodeVersion: 1, knowledgeOwnerVersion: 1, knowledgeConversationLearningVersion: 1, knowledgeConversationsVersion: 1, knowledgeConversationBackfillVersion: 1, knowledgeT3Version: 1, knowledgeRepositoryManageVersion: 1, knowledgeProjectCandidates: projectCandidates, knowledgeT3Conversations, knowledgeConversationCheckouts: configuredKnowledgeRepositories().map(path => path.replace(/\/+$/, "") || "/"), knowledgeRepositoryReady: knowledgeRepositoryReady(), knowledgeCurationVersion: 1, knowledgeCuratorVersion: 1, knowledgeReadingLevelsVersion: 3, knowledgeSynthesisVersion: 1, knowledgeWebResearchVersion: 1, knowledgeDiscoveryVersion: 1, knowledgeTriageVersion: 1, stagedCreationVersion: 1, studioAgentVersion: 4, videoTemplateVersion: 1, sourceAssistVersion: 1, slidesVersion: 1, textRouteVersion: TEXT_ROUTE_VERSION, deviceAiRouteVersion: 1, handlers: ["studio.diagnostic", "studio.library_summary", "studio.onboarding_research", "studio.text_run", "studio.video_transcribe", "studio.youtube_search", "studio.video_assemble", "studio.character_sheet", "studio.source_details", "studio.knowledge_repository", "studio.knowledge_discover", "studio.knowledge_agent"], sourceDetailsReady: sourceDetailsTools(), videoAssembly: { ready: assemblyReady(), missing: assembly.missing, sourceClips: 1 }, voicePreview: { ready: previewReady() }, characterSheet: { ready: sheetReady() }, transcribeUpload: { ready: Boolean(videoTools.paths.python && videoTools.paths.ffmpeg && videoTools.report.tools.model === "downloaded") }, youtubeSearch: { ready: youtubeReady(), signedIn: youtubeSignedIn, rank: researchReady() }, ...providers, ...discovery, video: videoTools.report,
       nativeSubscriptionVersion: 1, nativeRetryAt: nativeRetryAt(), capacity: capacity(), usage: tracker.snapshot(), processingBlocked: gate().reasons.filter(reason => reason in DEVICE_BLOCK_REASONS) });
+    const checkKnowledgeClis = () => {
+      if (once || !settings.config.features.text || !gate().processing) return;
+      void admission.check(providers, provider => capacity()[provider], controller.signal, (provider, cliVersion, result) => {
+        log({ event: "knowledge_cli_check", provider, version: cliVersion, result });
+        pulse();
+      });
+    };
     const researchReady = () => gate().processing && Object.values(capacity()).some(Boolean);
     /** Character sheets are drawn with the Codex CLI on this Mac's ChatGPT login: installed, signed in, and the gate allows processing. */
     const sheetReady = () => gate().processing && providers.codex.ready && providers.codex.authenticated;
@@ -188,7 +198,8 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
         cwd: os.tmpdir(), env: { ...process.env, ...videoProcessEnvironment(videoTools) },
         signal: controller.signal, timeoutMs: 55_000 }).then(() => log({ event: "video_vision_ready" }), () => undefined);
     };
-    const inner = createDeviceStudioQueue(credentials, { capabilities, waitForOwnerVideo: !once, textReady: () => settings.config.features.text && gate().processing, summaryReady: () => settings.config.features.text && gate().processing, researchReady: () => gate().processing, videoReady, youtubeReady, assembleReady: assemblyReady, previewReady, sheetReady, knowledgeRepositoryReady, knowledgeAgentReady: () => settings.config.features.text && researchReady(), knowledgeDiscoveryReady: researchReady, knowledgeTriageReady: researchReady, sourceDetailsReady: () => sourceDetailsTools() && gate().processing, configAck: () => settings.pendingAck,
+    const inner = createDeviceStudioQueue(credentials, { capabilities, textReady: () => settings.config.features.text && gate().processing, summaryReady: () => settings.config.features.text && gate().processing, researchReady: () => gate().processing, videoReady, youtubeReady, assembleReady: assemblyReady, previewReady, sheetReady, knowledgeRepositoryReady, knowledgeAgentReady: () => settings.config.features.text && gate().processing &&
+      (["codex", "claude"] as const).some(p => capacity()[p] && admission.admitted(p, providers[p].version)), knowledgeDiscoveryReady: researchReady, knowledgeTriageReady: researchReady, sourceDetailsReady: () => sourceDetailsTools() && gate().processing, configAck: () => settings.pendingAck,
       onHeartbeat: (state, sentAck) => {
         if (settings.update(state, sentAck)) {
           log({ event: "config_applied", version: settings.appliedVersion, status: settings.pendingAck?.status });
@@ -198,6 +209,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
           pulse(); void reconcileModels();
         }
         prepareVision();
+        checkKnowledgeClis();
         if (state && !once) for (const cmd of state.commands) runCommand(cmd);
       } });
     const sendHeartbeat: StudioQueue["heartbeat"] = async (...args) => {

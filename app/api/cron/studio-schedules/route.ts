@@ -1,3 +1,4 @@
+import { deliverKnowledgeCliNotifications } from "@/lib/studio/knowledge-cli-notifications";
 import { deliverImportNotifications } from "@/lib/studio/import-notifications";
 import { getRuntimeBuildId } from "@/lib/runtime/build-id";
 import { readServingRelease } from "@/lib/runtime/serving-release";
@@ -16,6 +17,10 @@ export async function GET(request: Request) {
   if (!auth.ok) return auth.response;
   if (!hasStudioDatabaseConfig()) return Response.json({ skipped: true, reason: "Studio is not configured." }, { headers: { "Cache-Control": "no-store" } });
   try {
+    const imports = await studioDb.call<number>("studio_import_knowledge_nudge")
+      .then(async advanced => { await deliverImportNotifications(); return { advanced, unconfirmed: false }; })
+      .catch(() => ({ advanced: 0, unconfirmed: true }));
+    await deliverKnowledgeCliNotifications().catch(() => console.warn("Knowledge CLI notification delivery failed."));
     await studioDb.call("studio_prune_youtube_schedule_authorizations");
     const result = await dispatchDueStudioSchedules({ db: studioDb, dispatchKnowledge: async () => {
       const reading = await dispatchReadingLevels(studioDb);
@@ -25,9 +30,6 @@ export async function GET(request: Request) {
     const revision = await readServingRelease(await getRuntimeBuildId());
     const woken = revision ? await studioDb.call<number>("studio_wake_conversation_learning", { p_revision: revision }) : null;
     await studioDb.call("studio_claim_due_knowledge_watches", { p_limit: 25 });
-    const imports = await studioDb.call<number>("studio_import_knowledge_nudge")
-      .then(async advanced => { await deliverImportNotifications(); return { advanced, unconfirmed: false }; })
-      .catch(() => ({ advanced: 0, unconfirmed: true }));
     const discovery = await dispatchKnowledgeDiscovery(studioDb);
     // Triage is recommendation-only housekeeping. A failure there must not mark the whole sweep unconfirmed.
     const triage = await dispatchKnowledgeTriage(studioDb).catch(() => ({ sorted: 0, queued: 0, unconfirmed: 1 }));

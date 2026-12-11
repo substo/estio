@@ -7,6 +7,8 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Prisma, PrismaClient } from "@prisma/client";
 import { createKnowledgeAgentHandler } from "../../lib/studio/companion/knowledge-agent";
 import { createDeviceStudioQueue } from "../../lib/studio/companion/http-queue";
+import { probeKnowledgeCli } from "../../lib/studio/companion/knowledge-cli-admission";
+import { isAdmittedKnowledgeAgentCli } from "../../lib/studio/knowledge-agent/tools";
 import { createLocalTextAdapter, type LocalProvider } from "../../lib/studio/companion/providers";
 import { runNativeProcess, CompanionProcessError } from "../../lib/studio/companion/process";
 import { createStudioDb } from "../../lib/studio/db";
@@ -26,7 +28,10 @@ if (!url || !/^postgresql:\/\/studio_test@localhost:(55439|55447)\//.test(url)) 
 
 const client = new PrismaClient({ datasourceUrl: url });
 const db = createStudioDb(client);
-const adapters = { codex: createLocalTextAdapter("codex"), claude: createLocalTextAdapter("claude", async request => {
+const verified = new Map<LocalProvider, string>();
+const admitted = (provider: LocalProvider, version?: string) =>
+  isAdmittedKnowledgeAgentCli(provider, version) || Boolean(version && verified.get(provider) === version);
+const adapters = { codex: createLocalTextAdapter("codex", undefined, v => admitted("codex", v)), claude: createLocalTextAdapter("claude", async request => {
   try {
     const value = await runNativeProcess(request);
     if (request.args.includes("-p") && process.env.STUDIO_KB_AGENT_DEBUG === "1") {
@@ -44,7 +49,7 @@ const adapters = { codex: createLocalTextAdapter("codex"), claude: createLocalTe
     }
     throw error;
   }
-}) };
+}, v => admitted("claude", v)) };
 
 async function run(provider: LocalProvider) {
   const token = "studio_device_" + randomBytes(32).toString("base64url");
@@ -116,6 +121,12 @@ async function run(provider: LocalProvider) {
     return result;
   };
   if (only === "library-import") {
+    const { version, ready } = await adapters[provider].readiness();
+    assert.ok(ready && version);
+    if (!admitted(provider, version)) {
+      await probeKnowledgeCli(provider, version, AbortSignal.timeout(90_000));
+      verified.set(provider, version);
+    }
     const model = provider === "codex" ? process.env.STUDIO_KB_AGENT_CODEX_MODEL : undefined;
     if (model) await client.$executeRaw`UPDATE studio.studio_devices SET desired_config=jsonb_set(desired_config,'{textModel}',
       to_jsonb(${model}::text)) WHERE id=${fixture.device}::uuid`;

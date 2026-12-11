@@ -208,6 +208,13 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
   if (v.knowledgeAgentVersion === 1) {
     result.knowledgeAgentVersion = 1;
     if (v.knowledgeAgentConversationVersion === 1) result.knowledgeAgentConversationVersion = 1;
+    if (Array.isArray(v.knowledgeCliChecks)) result.knowledgeCliChecks = (["codex", "claude"] as const).flatMap(provider => {
+      const row = (v.knowledgeCliChecks as unknown[]).find(candidate => candidate && typeof candidate === "object"
+        && (candidate as Record<string, unknown>).provider === provider) as Record<string, unknown> | undefined;
+      return typeof row?.version === "string" && /^\d{1,5}\.\d{1,5}\.\d{1,5}(?:[-+][\w.-]{1,30})?$/.test(row.version)
+        && (row.result === "admitted" || row.result === "checking" || row.result === "failed")
+        ? [{ provider, version: row.version, result: row.result }] : [];
+    });
     const providers = v.knowledgeAgentProviders;
     if (Array.isArray(providers)) result.knowledgeAgentProviders = (["codex", "claude"] as const).filter(provider => providers.includes(provider));
   }

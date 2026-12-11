@@ -132,9 +132,8 @@ BEGIN
  device:=public.test_knowledge_agent_pair(loc,actor,code,token);
  -- Codex readiness also supports seeding the Ask AI tool handoff for a Claude run. Research still selects Claude.
  IF provider='claude' THEN
-   INSERT INTO public.settings_documents(scope_type,scope_id,domain,payload,version)
-   VALUES('LOCATION',loc,'location.ai','{"aiRouting":{"chain":[{"kind":"device_claude"},{"kind":"device_codex"}]}}',1)
-   ;
+   INSERT INTO public.settings_documents(scope_type,scope_id,domain,payload)
+   VALUES('LOCATION',loc,'location.ai','{"aiRouting":{"chain":[{"kind":"device_claude"},{"kind":"device_codex"}]}}');
  END IF;
  UPDATE studio.studio_devices SET seen_at=statement_timestamp(),report=jsonb_build_object(
    'knowledgeAgentVersion',1,'knowledgeAgentProviders',jsonb_build_array(provider),'deviceAiRouteVersion',1,'studioAgentVersion',4,'knowledgeChatVersion',1,'knowledgeOwnerVersion',1,

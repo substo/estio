@@ -311,6 +311,17 @@ function DeviceCard({ device, canManage }: { device: StudioDeviceSummary; canMan
         ? `No recent heartbeat · last seen ${sinceText(device.last_seen_at)} (${when(device.last_seen_at)})`
         : "Paired, but the companion has never connected"}</p>
     <p>Processing: <span className="font-medium">{device.processingEnabled ? "On" : "Off"}</span>{device.paused ? " · Paused" : device.busy ? " · Busy" : ""}</p>
+    <div id={`knowledge-cli-${device.id}`} className="scroll-mt-4">
+      {(Array.isArray(device.capabilities.knowledgeCliChecks) ? device.capabilities.knowledgeCliChecks : [])
+        .map((check: { provider: "codex" | "claude"; version: string; result: "checking" | "admitted" | "failed" }) => (
+          <p key={check.provider} className="text-sm text-muted-foreground">
+            {check.provider === "codex" ? "Codex" : "Claude"} {check.version} {check.result === "admitted"
+              ? "passed the Knowledge tool check." : check.result === "failed"
+                ? "did not pass the Knowledge tool check. Knowledge uses your next eligible Mac subscription or waits."
+                : "is waiting for its Knowledge tool check."}
+          </p>
+        ))}
+    </div>
     <RecentWork device={device} />
     <details className="space-y-3 rounded-lg border p-3">
       <summary className="cursor-pointer font-medium">Setup and checks</summary>

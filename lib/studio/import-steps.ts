@@ -1,6 +1,6 @@
 /** Pure: the exact steps of a Library import of a video (Mac transcription and Knowledge intake), each with its state, how long it took and the tool in use. */
 import type { VideoWaiting } from "./video-state-text";
-import { BLOCKED_TEXT, type ImportKnowledge, type ImportKnowledgeRun } from "./import-knowledge-policy";
+import { BLOCKED_TEXT, importTranscriptionWait, RECOVERABLE_KNOWLEDGE_ERRORS, type ImportKnowledge, type ImportKnowledgeRun } from "./import-knowledge-policy";
 
 export type ImportStepState = "waiting" | "running" | "done" | "failed" | "skipped";
 export interface ImportStep {
@@ -131,23 +131,35 @@ export function buildImportSteps(input: ImportStepsInput): ImportStep[] {
   const k = input.knowledge;
   if (k && !slidesOnly) {
     const tool = "Knowledge agent, on your Mac with your subscription model";
+    const wait = k.waitingReason ? BLOCKED_TEXT[k.waitingReason] : undefined;
+    const retry = Date.parse(k.retryAfter ?? "") > now;
     const runStep = (key: string, label: string, r: ImportKnowledgeRun | null, idle: string): ImportStep => {
       if (!r) return { key, label, tool, state: "waiting", seconds: null, detail: idle };
       if (r.status === "succeeded") return { key, label, tool, state: "done", seconds: secondsBetween(r.startedAt ?? r.createdAt, r.finishedAt ?? now) };
+      if (r.status === "failed" && r.errorCode && RECOVERABLE_KNOWLEDGE_ERRORS.has(r.errorCode)
+        || r.status === "running" && r.leaseExpiresAt && Date.parse(r.leaseExpiresAt) <= now) {
+        return { key, label, tool, state: "waiting", seconds: null, detail: wait ?? "The connection was interrupted. The next recovery check will retry this step." };
+      }
       if (r.status === "failed" || r.status === "cancelled") {
         const issue = r.errorCode ? KNOWLEDGE_ISSUES[r.errorCode] : undefined;
         return { key, label, tool, state: "failed", seconds: null, detail: issue?.text ?? r.errorMessage ?? "The Knowledge agent did not finish.", ...(issue?.fix ? { fix: issue.fix } : {}) };
       }
       if (r.status === "running") return { key, label, tool, state: "running", seconds: secondsBetween(r.startedAt ?? r.createdAt, now), detail: "Reading the source and proposing updates" };
-      return { key, label, tool, state: "waiting", seconds: secondsBetween(r.createdAt, now), detail: "Queued for your Mac." };
+      return { key, label, tool, state: "waiting", seconds: secondsBetween(r.createdAt, now), detail: wait ?? (Date.parse(r.runAfter ?? "") > now ? "Waiting for the next retry." : "Queued for your Mac.") };
     };
-    if (k.blocked && !k.transcript) {
-      steps.push({ key: "knowledge", label: "Learn from the transcript", tool, state: "waiting", seconds: null, detail: BLOCKED_TEXT[k.blocked] ?? "Waiting to start.", ...(k.blocked === "mac" ? { fix: FIX_MAC } : {}) });
+    if (k.transcriptionWait && !k.transcript) {
+      steps.push({ key: "knowledge", label: "Learn from the transcript", tool, state: "waiting", seconds: null,
+        detail: importTranscriptionWait(k.transcriptionWait), fix: FIX_MAC });
+    } else if (k.blocked && !k.transcript) {
+      steps.push({ key: "knowledge", label: "Learn from the transcript", tool, state: "waiting", seconds: null,
+        detail: k.blocked === "mac" ? wait ?? (retry ? "Waiting for the next recovery check." : BLOCKED_TEXT.mac) : BLOCKED_TEXT[k.blocked],
+        ...(k.blocked === "mac" ? { fix: FIX_MAC } : {}) });
     } else {
       steps.push(runStep("knowledge", "Learn from the transcript", k.transcript, "Starts right after the transcript is saved."));
       const slidesExpected = k.slides || (!k.finished && (run.visual_status === "pending" || run.visual_status === "ready"));
       if (slidesExpected && (k.slides || k.transcript?.status === "succeeded" || run.visual_status === "pending")) {
-        steps.push(runStep("knowledge_slides", "Add what the slides show", k.slides, "Starts once the slides are read."));
+        steps.push(runStep("knowledge_slides", "Add what the slides show", k.slides, run.visual_status === "ready" && k.transcript?.status === "succeeded"
+          ? wait ?? "Waiting for the next recovery check." : "Starts once the slides are read."));
       }
     }
   }
