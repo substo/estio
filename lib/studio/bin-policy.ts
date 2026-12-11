@@ -5,7 +5,7 @@ export { BIN_RETENTION_DAYS };
 export const BIN_PURGE_BATCH = 50;
 
 export type BinKind = "content" | "upload" | "library";
-export interface BinListItem { kind: BinKind; id: string; name: string; deletedAt: string; detail: string | number | null; purgesAt: string }
+export interface BinListItem { kind: BinKind; id: string; name: string; deletedAt: string; detail: string | number | null; purgesAt: string; purgeStarted: boolean }
 
 export const binCutoff = (now: Date) => new Date(now.getTime() - BIN_RETENTION_DAYS * 86_400_000);
 export const binPurgesAt = (deletedAt: string) => new Date(new Date(deletedAt).getTime() + BIN_RETENTION_DAYS * 86_400_000).toISOString();

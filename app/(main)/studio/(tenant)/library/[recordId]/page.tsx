@@ -34,7 +34,7 @@ import { StudioAttachments } from "../../../_components/studio-attachments";
 import { StudioUploadForm } from "../../../_components/studio-upload-form";
 import { StudioUploads } from "../../../_components/studio-uploads";
 import { TranscriptLines } from "../../../_components/transcript-lines";
-import { LibraryItemMenu } from "../../../_components/library-item-menu";
+import { LibraryItemActions } from "../../../_components/library-item-menu";
 import { SourceSearchTarget } from "../../../_components/source-search-target";
 import { VideoSlidesSection, VideoTranscriptionPanel } from "../../../_components/video-transcription-panel";
 import { LibraryRecordForm } from "../../../_components/library-record-form";
@@ -132,7 +132,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
 
   const header = <header className="space-y-2">
     <div className="flex items-start justify-between gap-2"><h1 className="text-balance text-xl font-semibold leading-tight tracking-tight md:text-2xl">{record.title}</h1>
-      <LibraryItemMenu className="shrink-0" locationId={locationId} recordId={recordId} title={record.title} archived={record.archived} afterDelete="/studio/library" /></div>
+      <LibraryItemActions className="shrink-0" locationId={locationId} recordId={recordId} title={record.title} archived={record.archived} afterDelete="/studio/library" /></div>
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
       <span className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium"><LibraryPlatformIcon platform={view.platform} />{platformLabels[view.platform]}</span>
       {creatorLine || (active && creator) ? <div className="flex min-w-0 items-center gap-0.5">

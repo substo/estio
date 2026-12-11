@@ -1,4 +1,6 @@
 import "server-only";
+import { purgeClaimedBinItem, requireBinPurgeStore } from "./bin";
+import type { PurgePlanItem } from "./bin-policy";
 import { auth } from "@clerk/nextjs/server";
 import { getStudioAccess } from "./access";
 import { StudioCommandError } from "./command-error";
@@ -24,13 +26,19 @@ export async function previewLibraryDelete(locationId: string, recordId: string)
 }
 
 /** Moves the item (and the scripts the user did not keep) to the Bin. The cascade is recomputed on the server; the browser only says what to keep. */
-export async function deleteLibraryItem(locationId: string, recordId: string, choice: LibraryDeleteChoice): Promise<boolean> {
+export async function deleteLibraryItem(locationId: string, recordId: string, choice: LibraryDeleteChoice, forever = false): Promise<boolean> {
   const access = await requireMember(locationId, recordId);
   const preview = await studioDb.call<LibraryCascade | null>("studio_library_delete_preview", { ...identity(access), p_id: recordId });
   if (!preview) return false;
   const keep = toDeleteArguments(preview, choice);
   try {
-    return await studioDb.call<boolean>("studio_library_delete", { ...identity(access), p_id: recordId, p_keep_scripts: keep.keepScripts, p_keep_knowledge: keep.keepKnowledge });
+    const args = { ...identity(access), p_id: recordId, p_keep_scripts: keep.keepScripts, p_keep_knowledge: keep.keepKnowledge };
+    if (!forever) return await studioDb.call<boolean>("studio_library_delete", args);
+    const store = requireBinPurgeStore();
+    const item = await studioDb.call<PurgePlanItem | null>("studio_library_begin_delete_forever", args);
+    if (!item) return false;
+    await purgeClaimedBinItem(item, store);
+    return true;
   } catch (error) {
     if (error instanceof StudioDbError && error.code === "LB001") throw new StudioCommandError("This source is still being processed. Stop or wait for it to finish, then delete it.");
     throw error;
