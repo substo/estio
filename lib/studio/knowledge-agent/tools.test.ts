@@ -94,7 +94,8 @@ test("Knowledge agent admits only verified CLI builds", () => {
   assert.equal(isAdmittedKnowledgeAgentCli("claude", "2.1.340"), true);
   assert.equal(isAdmittedKnowledgeAgentCli("claude", "2.1.341"), false);
   assert.equal(isAdmittedKnowledgeAgentCli("codex", "0.172.0"), true);
-  assert.equal(isAdmittedKnowledgeAgentCli("codex", null), false);
+  assert.equal(isAdmittedKnowledgeAgentCli("codex", "0.175.0"), true); // live library-import run passed 2026-12-11
+  assert.equal(isAdmittedKnowledgeAgentCli("codex", "0.176.0"), false);  assert.equal(isAdmittedKnowledgeAgentCli("codex", null), false);
 });
 
 test("project tools are offered only to learn runs and validate areas and code citations", () => {

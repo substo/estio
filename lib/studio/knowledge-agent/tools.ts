@@ -4,7 +4,7 @@ import { KNOWLEDGE_LENSES } from "../knowledge-base-policy";
 
 export const knowledgeAgentVersion = "studio.knowledge-agent.v1";
 /** CLI builds whose restricted-mode flags were verified against the agent contract. A newer build is admitted only after a live run. */
-export const knowledgeAgentCliVersions = { codex: ["0.172.0"], claude: ["2.1.334", "2.1.340"] } as const;
+export const knowledgeAgentCliVersions = { codex: ["0.172.0", "0.175.0"], claude: ["2.1.334", "2.1.340"] } as const;
 export const isAdmittedKnowledgeAgentCli = (provider: keyof typeof knowledgeAgentCliVersions, version: string | null | undefined) =>
   (knowledgeAgentCliVersions[provider] as readonly string[]).includes(version ?? "");
 const id = z.string().uuid();
