@@ -62,6 +62,24 @@ Decided 2026-10-27. In the database, code and docs, each thing has exactly one n
 9. **Everything live while developing.** Both apps are public for testing, and unfinished parts are allowed. Every committed change gets deployed, so the live app shows what works. Retain the verified cutover backups and frozen source; use the unified database recovery procedure before risky changes.
 10. **All paid usage counts.** Every paid API call, AI or not, from CRM or Studio, is recorded against the Location. The header shows one daily and monthly total per Location. Shared CRM and Studio recorded totals are live. This is not provider invoice reconciliation; missing historical usage is not reconstructed.
 
+## Provider preference principle
+
+Everywhere the app uses AI models, local or cloud, **the user's ordered preference in AI settings decides**. No feature hard-codes a provider.
+
+- **Default order.** Connected subscriptions and local models come first because they are free or already paid for. Any specific models the user adds, for example through OpenRouter or another provider, come after them as fallbacks.
+- **Offline or unavailable.** When the Mac is offline, the next allowed option in the user's order runs. If the user allows only local options, the job waits for the Mac instead of going elsewhere.
+- **Never silent.** A paid step runs only when it is in the user's order and within the monthly cap. The provider and model that actually ran are recorded.
+
+**Current behaviour** (`lib/ai/workflow-capabilities.ts`, `lib/ai/routing.ts`, `/settings/ai`): each Location saves one ordered chain of Codex subscription, Claude subscription, hosted ChatGPT, OpenAI key and Gemini key. The first eligible step runs, and only before generation starts. The default before an admin saves an order is Codex, Claude, hosted ChatGPT, with no paid step. Studio text operations, Library summaries, onboarding research and CRM server text follow it.
+
+**Gaps (not implemented):**
+- **No OpenRouter or user-added model step.** The only connection kinds are `device_codex`, `device_claude`, `chatgpt_subscription`, `openai_key` and `gemini_key`.
+- **Local models are not in the order.** Parakeet transcription, OCR and the Mac's other local tools run on the paired Mac with no fallback step and no "local only" setting. The offline Mac simply makes the job wait.
+- **Audio, realtime, image and vision use fixed adapters.** Upload transcription, viewing sessions, image enhancement and room-type work call OpenAI or Google directly, and embeddings call Gemini.
+- **Library summaries are Mac-only.** A paid key in the order does not enable them.
+- **CRM text has no paired-Mac executor.** The device Claude step is skipped, and the Gemini coordinator keeps its native adapter.
+- **Scraping and feed mapping call OpenAI or Gemini directly** (`lib/scraping`, `lib/feed/ai-mapper.ts`, property import extraction) without the Location order.
+
 ## AI capabilities and instructions
 
 [AI workflows](ai-workflows.md) owns the operation-specific provider matrix, execution prerequisites, limits and contributor contract. Its current provider-parity changes are a local candidate until canonical release. Runtime prompts explicitly import the bundled `lib/ai/workflow-capabilities.ts` contract; repository documentation is not automatically consumed by AI.

@@ -3,9 +3,22 @@ const { execFileSync } = require('node:child_process');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const canonicalBranch = 'release/studio-go-live';
+// Read-only git calls get a generous timeout and a retry: a busy Mac can stall a call for
+// many seconds. A timeout is never treated as success; the final failure is thrown.
 function git(root, ...args) {
-  return execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 128 * 1024 * 1024,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const attempts = 3;
+  let failure;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      return execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 128 * 1024 * 1024, timeout: 60000,
+        env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    } catch (error) {
+      failure = error;
+      // A real non-zero git exit (e.g. merge-base says "not an ancestor") is an answer, not a stall.
+      if (!error.killed && error.signal == null && typeof error.status === 'number') throw error;
+    }
+  }
+  throw failure;
 }
 function sha(value, label) {
   if (!/^[a-f0-9]{40}$/.test(value || '')) throw new Error(`Missing or invalid ${label}`);
@@ -43,7 +56,10 @@ function assertClean(root) {
   if (dirty.length) throw new Error(`Uncommitted or untracked deployable input: ${dirty.slice(0, 12).join(', ')}`);
 }
 function ancestor(root, a, b) {
-  try { git(root, 'merge-base', '--is-ancestor', a, b); return true; } catch { return false; }
+  try { git(root, 'merge-base', '--is-ancestor', a, b); return true; } catch (error) {
+    if (error.status === 1) return false;
+    throw error;
+  }
 }
 function checkCandidate({ root = process.cwd(), deployedRevision, expectedRevision, expectedCanonical,
   remote = 'origin', branch = canonicalBranch } = {}) {

@@ -1,5 +1,6 @@
 import importlib.util
 import os
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -85,6 +86,39 @@ print({REV!r})
         message, _, ready = self.run_watch('import time; time.sleep(5)', timeout=.5, max_age=.08)
         self.assertIn('verification expired', message)
         self.assertFalse(ready)
+
+    def test_head_read_retries_after_a_slow_git_call(self):
+        calls = []
+        def run(*args, **kwargs):
+            calls.append(kwargs['timeout'])
+            if len(calls) < 3:
+                raise subprocess.TimeoutExpired('git', kwargs['timeout'])
+            return REV + '\n'
+        self.assertEqual(lease.read_head(run=run, pause=0), REV)
+        self.assertEqual(calls, [10, 10, 10])
+
+    def test_head_read_fails_closed_when_git_never_answers(self):
+        def run(*args, **kwargs):
+            raise subprocess.TimeoutExpired('git', kwargs['timeout'])
+        with self.assertRaisesRegex(RuntimeError, 'could not be verified'):
+            lease.read_head(run=run, pause=0)
+
+    def test_local_check_never_blocks_and_detects_a_changed_head(self):
+        watcher = lease.LocalCheck(REV, check=lambda: 'b' * 40, max_age=5)
+        watcher.poll()
+        watcher.thread.join(1)
+        with self.assertRaisesRegex(RuntimeError, 'Candidate changed'):
+            watcher.poll()
+
+    def test_local_check_expires_when_git_stays_unverifiable(self):
+        def check():
+            raise RuntimeError('slow')
+        watcher = lease.LocalCheck(REV, check=check, max_age=.05)
+        watcher.poll()
+        watcher.thread.join(1)
+        time.sleep(.06)
+        with self.assertRaisesRegex(RuntimeError, 'verification expired'):
+            watcher.poll()
 
 
 if __name__ == '__main__':

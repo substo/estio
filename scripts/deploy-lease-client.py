@@ -5,6 +5,7 @@ import select
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 
@@ -28,12 +29,61 @@ def stop_probe(probe):
 
 
 
+def read_head(timeout=10, attempts=3, pause=0.5, run=subprocess.check_output):
+    """Read-only `git rev-parse HEAD`, retried: a busy Mac can stall a single call well past 2 s."""
+    last = None
+    for attempt in range(attempts):
+        try:
+            return run(['git', 'rev-parse', 'HEAD'], text=True, timeout=timeout,
+                       env={**os.environ, 'GIT_TERMINAL_PROMPT': '0'}).strip()
+        except (subprocess.TimeoutExpired, subprocess.CalledProcessError, OSError) as error:
+            last = error
+            if attempt + 1 < attempts:
+                time.sleep(pause)
+    raise RuntimeError(f'Local candidate revision could not be verified after {attempts} attempts: {last}')
+
+
+class LocalCheck:
+    """Runs the local HEAD check off the heartbeat path so a slow git never starves the lease.
+
+    A changed or never-verified revision still fails closed: a mismatch raises at once and
+    an unverified result older than `max_age` raises too.
+    """
+
+    def __init__(self, candidate, check=read_head, max_age=30):
+        self.candidate, self.check, self.max_age = candidate, check, max_age
+        self.verified = time.monotonic()
+        self.error = None
+        self.thread = None
+
+    def _run(self):
+        try:
+            value = self.check()
+            if value != self.candidate:
+                self.error = RuntimeError('Candidate changed during deployment')
+            else:
+                self.verified = time.monotonic()
+        except Exception as error:  # noqa: BLE001 - surfaced by poll()
+            self.last_failure = error
+
+    def poll(self):
+        if self.error is not None:
+            raise self.error
+        if time.monotonic() - self.verified >= self.max_age:
+            raise RuntimeError('Local candidate verification expired; stopping deployment: '
+                               f'{getattr(self, "last_failure", "no result")}')
+        if self.thread is None or not self.thread.is_alive():
+            self.thread = threading.Thread(target=self._run, daemon=True)
+            self.thread.start()
+
+
 def supervise(holder, parent, candidate, ready, command=None, heartbeat=3,
               timeout=10, max_age=20, poll=0.25, local_check=None):
     command = command or ['git', 'ls-remote', '--exit-code', 'origin',
                           'refs/heads/release/studio-go-live']
-    local_check = local_check or (lambda: subprocess.check_output(
-        ['git', 'rev-parse', 'HEAD'], text=True, timeout=2).strip())
+    if local_check is None:
+        watcher = LocalCheck(candidate)
+        local_check = lambda: (watcher.poll(), candidate)[1]  # noqa: E731
     probe = None
     last_verified = time.monotonic()
     next_probe = next_heartbeat = last_verified

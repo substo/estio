@@ -18,17 +18,17 @@ export default async function StudioBinPage({ params }: { params: Promise<{}> })
       <header className="space-y-2">
         <nav className="flex gap-4 text-sm"><Link href="/studio/content" className="text-muted-foreground hover:underline">Content pipeline</Link></nav>
         <h1 className="text-3xl font-semibold tracking-tight">Bin</h1>
-        <p className="text-muted-foreground">Deleted pieces and footage stay here for {BIN_RETENTION_DAYS} days. Restore anything you still need; the rest is deleted for good.</p>
+        <p className="text-muted-foreground">Deleted pieces, footage and Library sources stay here for {BIN_RETENTION_DAYS} days. Restore anything you still need; the rest is deleted for good.</p>
       </header>
       {items.length ? <ul className="space-y-2">{items.map(item => (
         <li key={`${item.kind}:${item.id}`} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-3">
           <div className="min-w-0">
             <p className="break-words font-medium">{item.name}</p>
-            <p className="text-xs text-muted-foreground">{item.kind === "content" ? `Piece${Number(item.detail) ? ` · ${item.detail} ${Number(item.detail) === 1 ? "upload" : "uploads"}` : ""}` : `Footage from “${item.detail}”`} · deleted {day(item.deletedAt)} · {daysLeft(item.purgesAt)} {daysLeft(item.purgesAt) === 1 ? "day" : "days"} left</p>
+            <p className="text-xs text-muted-foreground">{item.kind === "content" ? `Piece${Number(item.detail) ? ` · ${item.detail} ${Number(item.detail) === 1 ? "upload" : "uploads"}` : ""}` : item.kind === "library" ? String(item.detail ?? "Library source") : `Footage from “${item.detail}”`} · deleted {day(item.deletedAt)} · {daysLeft(item.purgesAt)} {daysLeft(item.purgesAt) === 1 ? "day" : "days"} left</p>
           </div>
           <BinRestoreButton locationId={locationId} kind={item.kind} id={item.id} name={item.name} />
         </li>))}</ul>
-        : <p className="rounded-lg border p-6 text-sm text-muted-foreground">The Bin is empty. Deleted pieces and footage will appear here.</p>}
+        : <p className="rounded-lg border p-6 text-sm text-muted-foreground">The Bin is empty. Deleted pieces, footage and Library sources will appear here.</p>}
     </main>
   );
 }

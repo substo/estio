@@ -56,6 +56,10 @@ CURRENT_DEPLOY_TOKEN_FILE="$DEPLOY_STATE_DIR/current-deploy-token"
 
 echo "🚀 Starting LOCAL BUILD deployment to estio.co..."
 
+# Other agents' builds/tsc and local AI jobs (Studio companion, audio models) can starve the
+# guard's git/SSH probes. Wait for a quiet Mac first (bounded; see scripts/deploy-wait-quiet.py).
+python3 scripts/deploy-wait-quiet.py "guarded deploy steps"
+
 if [ ! -s Caddyfile ]; then
     echo "❌ Caddyfile is missing or empty; refusing a deployment that cannot reproduce the public routing configuration."
     exit 1
@@ -361,9 +365,11 @@ if [ -n "${DEPLOY_PREBUILT_BUILD_ID:-}" ]; then
     echo "✅ Reusing verified build $DEPLOY_PREBUILT_BUILD_ID (source/environment fingerprint matched)"
 else
     cp .env.prod .env.production.local
+    # The lease is held and is heartbeated independently; wait again so the build starts quiet.
+    python3 scripts/deploy-wait-quiet.py "the build"
     echo "⚡ Running Next.js Build..."
     rm -rf .next
-    NODE_OPTIONS='--max-old-space-size=8192' npm run build
+    NEXT_TELEMETRY_DISABLED=1 NODE_OPTIONS='--max-old-space-size=8192' npm run build
     if [ "$(node scripts/deploy-build-fingerprint.cjs)" != "$BUILD_SOURCE_HASH" ]; then
         echo "❌ Source or environment changed during build."
         exit 1

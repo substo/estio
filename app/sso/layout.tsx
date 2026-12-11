@@ -1,8 +1,12 @@
 import { ClerkProvider } from "@clerk/nextjs";
-import { Inter } from "next/font/google";
+import localFont from "next/font/local";
 import "@/app/globals.css";
 
-const inter = Inter({ subsets: ["latin"] });
+const inter = localFont({
+    src: "../fonts/inter-latin-wght-normal.woff2",
+    weight: "100 900",
+    display: "swap",
+});
 
 export const metadata = {
     title: "Securing Connection...",

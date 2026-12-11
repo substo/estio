@@ -43,7 +43,7 @@ export async function importStudioLibrary(locationId: string, command: { input: 
   };
   assertStudioMergeReady();
   // Preflight avoids external requests on ordinary retries. The locked check below is authoritative.
-  const existing = await db.$queryRaw<Array<{ id: string; url: string; payload?: Record<string, unknown> }>>`select id, payload, payload->>'url' as url from studio.studio_records where location_id=${access.locationId} and kind in ('reference','channel') and payload->'importRequestKeys' ? ${requestKey} limit 1`;
+  const existing = await db.$queryRaw<Array<{ id: string; url: string; payload?: Record<string, unknown> }>>`select id, payload, payload->>'url' as url from studio.studio_records where location_id=${access.locationId} and kind in ('reference','channel') and deleted_at is null and payload->'importRequestKeys' ? ${requestKey} limit 1`;
   if (existing[0]) {
     if (!sameSource(String((existing[0].payload?.importRequestSources as Record<string,string> | undefined)?.[requestKey] || existing[0].url))) throw new LibraryImportError('This import key was already used for another source.', 409);
     await db.$transaction(async tx => { await fence(tx); await link(tx, existing[0].id); });
@@ -61,7 +61,7 @@ export async function importStudioLibrary(locationId: string, command: { input: 
     // Serialize only short database work, across processes. Network requests never hold a lock.
     await tx.$queryRaw`select pg_advisory_xact_lock(hashtextextended(${`library-import:${access.locationId}`},0))::text`;
     const rows = await tx.$queryRaw<Array<{ id: string; version: number; kind: string; title: string; payload: Record<string, unknown> }>>`
-      select id,version,kind,title,payload from studio.studio_records where location_id=${access.locationId} and kind in ('reference','channel')
+      select id,version,kind,title,payload from studio.studio_records where location_id=${access.locationId} and kind in ('reference','channel') and deleted_at is null
       and (payload->'importRequestKeys' ? ${requestKey} or (${target.kind === 'channel' ? metadata.payload.channelId ?? null : null}::text is not null and kind='channel' and payload->>'channelId'=${metadata.payload.channelId ?? null}) or source_url=${target.url} or payload->>'url'=${target.url} or (${target.videoId}::text is not null and coalesce(source_url,payload->>'url',payload->>'sourceUrl','') ~ ${target.videoId ? `^https?://(?:(?:www|m)[.])?(?:youtu[.]be/${target.videoId}(?:[?/#]|$)|youtube[.]com/(?:watch[?](?:[^#]*&)?v=${target.videoId}(?:[&#]|$)|(?:shorts|live|embed)/${target.videoId}(?:[?/#]|$)))` : '^$'})) order by (payload->'importRequestKeys' ? ${requestKey}) desc,created_at,id limit 2`;
     const keyed = rows.find(r => Array.isArray(r.payload.importRequestKeys) && r.payload.importRequestKeys.includes(requestKey));
     if (keyed && !sameSource(String((keyed.payload.importRequestSources as Record<string,string> | undefined)?.[requestKey] || keyed.payload.url || ''))) throw new LibraryImportError('This import key was already used for another source.',409);
