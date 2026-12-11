@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { KnowledgeIntakeSource } from "@/lib/studio/knowledge-intake-data";
-import { subjectHref, updatesHref } from "@/lib/studio/knowledge-screens-presenter";
+import { subjectHref } from "@/lib/studio/knowledge-screens-presenter";
+import { inboxHref } from "@/lib/studio/knowledge-inbox-policy";
 
 export function KnowledgeIntakeSources({ items }: { items: KnowledgeIntakeSource[] }) {
   if (!items.length) return null;
@@ -16,7 +17,7 @@ export function KnowledgeIntakeSources({ items }: { items: KnowledgeIntakeSource
         {item.status !== "complete" ? <span className="text-muted-foreground">
           {item.status === "running" ? "Processing" : item.status === "queued" ? "Queued" : "Processing stopped"}
         </span> : !item.applied && !item.proposed ? <span className="text-muted-foreground">No pending updates</span> : null}
-        {item.proposed ? <Link className="text-primary underline" href={updatesHref(item.subjectId)}>
+        {item.proposed ? <Link className="text-primary underline" href={inboxHref({ subject: item.subjectId })}>
           {item.proposed} proposed {item.proposed === 1 ? "update" : "updates"}
         </Link> : null}
       </li>)}

@@ -15,10 +15,10 @@ import { presentKnowledgeStatement } from "@/lib/studio/knowledge-screens-presen
 import { AuthorityBadge, EvidenceQuote } from "../../screen-ui";
 import { boldText, TopicPath } from "../../reading-bullet";
 import { useKnowledgeRequestIds } from "../../use-knowledge-request";
-import { submitUpdateCommand } from "../../updates/actions";
+import { submitUpdateCommand } from "../../inbox/actions";
 import { useOptionalKnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel";
 import { UpdateDiscussion } from "./update-discussion";
-import { ConflictChoice } from "../../updates/update-edit";
+import { ConflictChoice } from "../../inbox/conflict-choice";
 import { retryCascadeStep, submitReadingLevelCommand } from "../actions";
 
 const buttonClass = "studio-action studio-action-compact";
