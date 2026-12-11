@@ -1,5 +1,13 @@
 # Living Knowledge Base
 
+## Library imports
+
+The Library intake candidate starts the Knowledge agent when the saved transcript is available. The transcript run can overlap the video's slide scan on the paired Mac. If OCR finds text, a follow-up reads only that slide evidence. Both runs use the source's saved evidence and the Location's ordered Research preferences. When the importer does not choose a subject, Studio uses the last subject chosen for an import in that Location, or the subject with the most current approved takeaways.
+
+The Library item shows an import step and what Knowledge added or updated. Review opens the Knowledge Inbox filtered to that Library record. Subjects set to apply automatically use the existing automatic application rules. Completion, review and setting or failure notices use the app bell, including its in-app preference and quiet hours. A device heartbeat and the existing Studio schedule can resume work that was waiting for a Mac.
+
+This candidate has passed the disposable PG17 import assertions. Live subscription acceptance and the production audit are still pending. The legacy extraction contracts remain available until that gate passes. Library summaries and the Source Assistant's separate script and idea workflows continue to use their existing routes.
+
 > **Update 2026-12:** the turn-keyed Ask AI Knowledge contract (`studio.agent.v6` to `v10`, `knowledge_chat` and `knowledge_setup`, `read_page_knowledge`, `record_owner_knowledge`, `learn_from_conversation`, the Studio agent chat setup mode) described in the phase notes below was removed by migration `20261218540000`. The Knowledge chat is the single Knowledge agent; see [knowledge-architecture-proposal.md](knowledge-architecture-proposal.md) and [ai-workflows.md](ai-workflows.md).
 
 Design decided 2026-12-01 (owner brief + orchestrator design). This page is the contract for every Knowledge Base task. It **extends Studio Knowledge** (`documentation/studio-source-knowledge.md`); it does not add a parallel store. Read `how-the-app-works.md` and `ai-workflows.md` first.

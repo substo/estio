@@ -2,7 +2,7 @@
 export interface ImportKnowledgeRun {
   status: string; createdAt: string; startedAt: string | null; finishedAt: string | null; errorCode: string | null; errorMessage: string | null;
 }
-export interface ImportTaught { added: number; updated: number; review: number }
+export interface ImportTaught { added: number; updated: number; review: number; auto?: number }
 export interface ImportKnowledge {
   subjectId: string; subject: string | null; requestedAt: string; transcriptionStatus: string | null;
   /** The notice for "done" or "review" was written: every run of this import has finished. */
@@ -13,6 +13,10 @@ export interface ImportKnowledge {
 }
 
 export const BLOCKED_TEXT: Record<string, string> = {
+  no_mac: "Pair a Mac in Computer settings, then request transcription from the Library item.",
+  transcription_off: "Enable transcription in Computer settings, then request it from the Library item.",
+  tools_missing: "Finish setting up local transcription tools on your Mac.",
+  companion_outdated: "Update the paired Mac companion to transcribe this source.",
   no_subject: "Create a Knowledge subject, then use Add to subject from the Library item.",
   mac: "Your paired Mac is not ready for the Knowledge agent. It starts by itself when the Mac is ready.",
   too_long: "This source is too long for one Knowledge run.",
@@ -31,11 +35,11 @@ export function importKnowledgeActive(k: ImportKnowledge | null): boolean {
 }
 
 /** The "what it taught" line parts. Null when the import has nothing to show yet. */
-export function taughtSummary(k: ImportKnowledge | null): { kind: "nothing" | "taught"; added: number; updated: number; review: number } | null {
+export function taughtSummary(k: ImportKnowledge | null): { kind: "nothing" | "taught"; added: number; updated: number; review: number; auto?: number } | null {
   if (!k?.taught || (!k.finished && k.transcript?.status !== "succeeded")) return null;
-  const { added, updated, review } = k.taught;
+  const { added, updated, review, auto } = k.taught;
   if (!k.finished && added + updated + review === 0) return null;
-  return added + updated + review === 0 ? { kind: "nothing", added, updated, review } : { kind: "taught", added, updated, review };
+  return added + updated + review === 0 ? { kind: "nothing", added, updated, review, auto } : { kind: "taught", added, updated, review, auto };
 }
 
 

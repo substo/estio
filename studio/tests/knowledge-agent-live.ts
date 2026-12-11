@@ -22,7 +22,7 @@ import { StudioJobError } from "../../lib/studio/worker/handlers";
 import { makeThreadFixture } from "./knowledge-thread-fixture";
 
 const url = process.env.STUDIO_TEST_DATABASE_URL;
-if (!url || !/^postgresql:\/\/studio_test@localhost:(55439|55441)\//.test(url)) throw new Error("Run only against the disposable routing database.");
+if (!url || !/^postgresql:\/\/studio_test@localhost:(55439|55447)\//.test(url)) throw new Error("Run only against the disposable routing database.");
 
 const client = new PrismaClient({ datasourceUrl: url });
 const db = createStudioDb(client);
@@ -62,7 +62,7 @@ async function run(provider: LocalProvider) {
     const operation = new URL(String(input)).pathname.split("/").at(-1) as DeviceOperation;
     const body = readDeviceCommand(operation, JSON.parse(String(init?.body)));
     const data = operation === "knowledge_agent_tool" ? await executeKnowledgeAgentTool(db, tokenHash, "substo", null, body)
-      : await db.call("studio_priority_device_command", {
+      : await db.call(process.env.STUDIO_KB_AGENT_CASE === "library-import" ? "studio_priority_device_command" : "studio_knowledge_agent_device_command", {
         p_token_hash: tokenHash, p_app: "substo", p_operation: operation, p_body: body,
       });
     if (operation === "knowledge_agent_tool") {
@@ -116,6 +116,9 @@ async function run(provider: LocalProvider) {
     return result;
   };
   if (only === "library-import") {
+    const model = provider === "codex" ? process.env.STUDIO_KB_AGENT_CODEX_MODEL : undefined;
+    if (model) await client.$executeRaw`UPDATE studio.studio_devices SET desired_config=jsonb_set(desired_config,'{textModel}',
+      to_jsonb(${model}::text)) WHERE id=${fixture.device}::uuid`;
     await client.$executeRaw`UPDATE studio.studio_devices SET seen_at=clock_timestamp(),report=report||'{"knowledgeAgentConversationVersion":1}'::jsonb WHERE id=${fixture.device}::uuid`;
     const video = randomUUID();
     const transcription = randomUUID();
@@ -146,7 +149,10 @@ async function run(provider: LocalProvider) {
     const [job] = await queue.claim(workerId, 1, 120, "importKnowledge");
     assert.equal(job?.kind, "studio.knowledge_agent");
     const startDelayMs = Date.now() - savedAt;
-    const result = await handler(job, { workerId, signal: new AbortController().signal });
+    const result = await handler(job, { workerId, signal: new AbortController().signal }).catch(error => {
+      console.log(JSON.stringify({ case: only, startDelayMs, calls: calls.map(({ tool, error }) => ({ tool, error })) }));
+      throw error;
+    });
     assert.equal(await queue.complete(job.id, workerId, result, job.lease_token), true);
     const [{ taught }] = await client.$queryRaw<{ taught: { review: number } }[]>`
       SELECT studio.studio_import_taught(${location},${video}::uuid) AS taught`;
@@ -402,7 +408,7 @@ async function run(provider: LocalProvider) {
 async function main() {
   const only = process.env.STUDIO_KB_AGENT_PROVIDER;
   if (only && only !== "codex" && only !== "claude") throw new Error("Invalid pilot CLI fixture provider.");
-  const providers: LocalProvider[] = only ? [only] : ["codex", "claude"];
+  const providers: LocalProvider[] = only === "codex" || only === "claude" ? [only] : ["codex", "claude"];
   const outcomes = await Promise.allSettled(providers.map(run));
   for (const result of outcomes) if (result.status === "rejected") throw result.reason;
 }

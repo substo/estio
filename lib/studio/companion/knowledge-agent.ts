@@ -35,7 +35,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     if (learn && !projectName) throw new StudioJobError("invalid_job_payload", "Invalid Knowledge comparison job.", false);
     const repositories = deps.repositories ?? (() => allowedRepositories());
     let reply = "";
-    const tools = knowledgeAgentToolsFor(Boolean(sourceKind), Boolean(setup), Boolean(learn));
+    const tools = knowledgeAgentToolsFor(Boolean(sourceKind || update), Boolean(setup), Boolean(learn));
     const skill = knowledgeAgentPrompt(await readFile(new URL("../knowledge-agent/skill.md", import.meta.url), "utf8"), tools);
     const request = { jobId: job.id, workerId: context.workerId, leaseToken: job.lease_token, capability };
     let completed = false;
@@ -87,7 +87,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
           : sourceKind === "topic" ? "Learn only durable information about the focused topic from its selected new conversation material."
           : sourceKind ? "Learn durable changes from the selected new conversation material."
             : "Compare this pasted source with approved Knowledge and propose the smallest durable changes.",
-          sourceKind: sourceKind ?? "pasted_text", subjectId, focusTopicId: topicId, sourceRevisionId, review: "Owner review required" }),
+          sourceKind: sourceKind ?? (update ? "library_import" : "pasted_text"), subjectId, focusTopicId: topicId, sourceRevisionId, review: "Owner review required" }),
         knowledgeAgent: { ...connection, tools, skill },
         jsonSchema: {},
         validate: value => z.string().parse(value),

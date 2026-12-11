@@ -4,6 +4,7 @@ import { getStudioAccess } from "./access";
 import { requireOwnStudioCommandLocation } from "./paid-workspace";
 import { studioDb } from "./studio-db";
 import { isKnowledgeId } from "./knowledge-policy";
+import type { VideoQueueResult } from "./video-transcription";
 import type { ImportKnowledge } from "./import-knowledge-policy";
 
 export type ImportKnowledgeRequest = { state: "started" | "waiting" | "blocked" | "no_subject"; subjectId?: string };
@@ -15,6 +16,33 @@ export async function requestImportedKnowledge(locationId: string, recordId: str
   return studioDb.call<ImportKnowledgeRequest>("studio_request_import_knowledge", {
     p_location: access.locationId, p_app: access.app, p_actor: access.userId, p_source: recordId, p_transcription: transcriptionId ?? null, p_subject: subjectId ?? null,
   });
+}
+
+export async function startLibraryImportKnowledge(
+  locationId: string, recordId: string, transcription?: VideoQueueResult, subjectId?: string,
+): Promise<ImportKnowledgeRequest["state"]> {
+  if (transcription?.status === "not_queued") {
+    const access = await requireOwnStudioCommandLocation(locationId);
+    await studioDb.call("studio_note_import_transcription_blocked", {
+      p_location: access.locationId, p_app: access.app, p_actor: access.userId, p_source: recordId, p_reason: transcription.reason,
+    });
+    return "blocked";
+  }
+  return (await requestImportedKnowledge(locationId, recordId, transcription?.transcriptionId, subjectId)).state;
+}
+
+export async function resumeLibraryImportKnowledge(locationId: string, recordId: string, transcriptionId: string) {
+  const access = await requireOwnStudioCommandLocation(locationId);
+  const previous = await studioDb.one<{ subjectId: string | null }>(Prisma.sql`
+    SELECT (SELECT i.subject_id FROM studio.studio_knowledge_imports i
+      WHERE i.location_id=r.location_id AND i.record_id=r.id AND i.actor=${access.userId} AND i.app=${access.app}) AS "subjectId"
+    FROM studio.studio_records r WHERE r.location_id=${access.locationId} AND r.id=${recordId}::uuid
+    AND (EXISTS (SELECT 1 FROM studio.studio_knowledge_imports i
+      WHERE i.location_id=r.location_id AND i.record_id=r.id AND i.actor=${access.userId} AND i.app=${access.app})
+      OR EXISTS (SELECT 1 FROM studio.studio_knowledge_import_notices n
+        WHERE n.location_id=r.location_id AND n.record_id=r.id AND n.actor=${access.userId} AND n.app=${access.app}
+        AND n.kind='blocked' AND n.payload->>'step'='transcription'))`);
+  if (previous) await requestImportedKnowledge(locationId, recordId, transcriptionId, previous.subjectId ?? undefined);
 }
 
 type Row = ImportKnowledge;
@@ -33,7 +61,7 @@ export async function getImportKnowledge(locationId: string, recordId: string): 
       (SELECT v.status FROM studio.studio_video_transcriptions v WHERE v.location_id=i.location_id AND v.id=i.transcription_id) AS "transcriptionStatus",
       EXISTS (SELECT 1 FROM studio.studio_knowledge_import_notices n WHERE n.location_id=i.location_id AND n.record_id=i.record_id AND n.kind IN ('done','review')
         AND n.ref=coalesce(i.body_job_id::text,'')||':'||coalesce(i.slides_job_id::text,'')) AS finished,
-      (CASE WHEN i.body_job_id IS NULL THEN (SELECT n.ref FROM studio.studio_knowledge_import_notices n WHERE n.location_id=i.location_id AND n.record_id=i.record_id AND n.kind='blocked'
+      (CASE WHEN i.body_job_id IS NULL THEN (SELECT n.ref FROM studio.studio_knowledge_import_notices n WHERE n.location_id=i.location_id AND n.record_id=i.record_id AND n.kind='blocked' AND n.ref IN ('mac','too_long','evidence')
         ORDER BY n.created_at DESC LIMIT 1) END) AS blocked,
       ${runSql(Prisma.sql`i.body_job_id`, access.locationId)} AS transcript, ${runSql(Prisma.sql`i.slides_job_id`, access.locationId)} AS slides,
       studio.studio_import_taught(i.location_id, i.record_id) AS taught

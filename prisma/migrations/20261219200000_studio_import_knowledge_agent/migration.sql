@@ -2,8 +2,7 @@
 --
 -- An imported item asks for ONE `studio.knowledge_agent` run through `studio_queue_knowledge_intake`, like watches and pastes.
 -- The run starts when the transcript is saved (the Mac says so before it scans slides), not when the whole transcription ends.
--- The slides arrive later as a follow-up run that reads only the on-screen text. The steps below add the pieces; the next
--- migration retires the old extraction, curator and import stages.
+-- The slides arrive later as a follow-up run that reads only the on-screen text.
 --
 -- 1. A run may read a part of the item: its body (the default) or its slide text.
 -- 2. A summary or a note saved while a run works no longer invalidates the run: the run is pinned to the text it read.
@@ -154,7 +153,7 @@ CREATE TABLE studio.studio_knowledge_imports (
 );
 CREATE INDEX studio_knowledge_imports_body_job ON studio.studio_knowledge_imports(body_job_id) WHERE body_job_id IS NOT NULL;
 CREATE INDEX studio_knowledge_imports_slides_job ON studio.studio_knowledge_imports(slides_job_id) WHERE slides_job_id IS NOT NULL;
-CREATE INDEX studio_knowledge_imports_waiting ON studio.studio_knowledge_imports(requested_at) WHERE body_job_id IS NULL;
+CREATE INDEX studio_knowledge_imports_recent ON studio.studio_knowledge_imports(location_id,requested_at);
 CREATE INDEX studio_knowledge_imports_transcription ON studio.studio_knowledge_imports(location_id,transcription_id) WHERE transcription_id IS NOT NULL;
 ALTER TABLE studio.studio_knowledge_imports ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON studio.studio_knowledge_imports FROM PUBLIC,anon,authenticated,service_role;
@@ -178,9 +177,6 @@ CREATE INDEX studio_knowledge_import_notices_pending ON studio.studio_knowledge_
 ALTER TABLE studio.studio_knowledge_import_notices ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON studio.studio_knowledge_import_notices FROM PUBLIC,anon,authenticated,service_role;
 
--- A cascade (bullets and overviews) starts once for an update that was applied without the owner at the screen.
-ALTER TABLE studio.studio_knowledge_updates ADD COLUMN cascaded_at timestamptz;
-
 -- The subject an import goes to when the owner did not choose: the last one an import used, else the one with most takeaways.
 CREATE FUNCTION studio.studio_import_default_subject(p_location text) RETURNS uuid
 LANGUAGE sql STABLE SET search_path='' AS $$
@@ -198,9 +194,12 @@ REVOKE ALL ON FUNCTION studio.studio_import_default_subject(text) FROM PUBLIC,an
 CREATE FUNCTION studio.studio_import_taught(p_location text, p_record uuid) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path='' AS $$
  SELECT jsonb_build_object('subjectId',i.subject_id,'subject',t.payload->>'name',
-   'added',count(u.id) FILTER (WHERE u.status IN ('applied','auto_applied') AND u.undone_at IS NULL AND u.action='add'),
-   'updated',count(u.id) FILTER (WHERE u.status IN ('applied','auto_applied') AND u.undone_at IS NULL AND u.action<>'add'),
-   'review',count(u.id) FILTER (WHERE u.status='proposed'))
+   'added',count(u.id) FILTER (WHERE u.status IN ('applied','auto_applied') AND u.undone_at IS NULL AND u.action='add'
+     AND coalesce(u.pilot_change#>>'{input,operation}','insert') NOT IN ('merge','move')),
+   'updated',count(u.id) FILTER (WHERE u.status IN ('applied','auto_applied') AND u.undone_at IS NULL AND (u.action<>'add'
+     OR u.pilot_change#>>'{input,operation}' IN ('merge','move'))),
+   'review',count(u.id) FILTER (WHERE u.status='proposed'),
+   'auto',count(u.id) FILTER (WHERE u.status='auto_applied' AND u.undone_at IS NULL))
  FROM studio.studio_knowledge_imports i
  JOIN studio.studio_knowledge_topics t ON t.location_id=i.location_id AND t.id=i.subject_id
  LEFT JOIN studio.studio_knowledge_updates u ON u.location_id=i.location_id AND u.produced_by_job_id IN (i.body_job_id,i.slides_job_id)
@@ -228,6 +227,8 @@ BEGIN
  patched:=replace(def,'''trust'',CASE WHEN v_ref->>''watchId'' IS NOT NULL AND v_watch.enabled IS DISTINCT FROM true THEN false ELSE v_watch.trust_auto_apply END',
   '''trust'',CASE WHEN v_ref->>''watchId'' IS NULL THEN coalesce((SELECT payload#>>''{subject,outlineAutoApply}''=''true'' FROM studio.studio_knowledge_topics
      WHERE location_id=p_location AND id=p_subject AND subject_id=id),false)
+     AND EXISTS (SELECT 1 FROM studio.studio_knowledge_imports i WHERE i.location_id=p_location AND i.subject_id=p_subject
+       AND i.record_id=v_source AND i.body_job_id IS NOT NULL)
    WHEN v_watch.enabled IS DISTINCT FROM true THEN false ELSE v_watch.trust_auto_apply END');
  IF patched=def THEN RAISE EXCEPTION 'Missing evidence trust patch'; END IF;
  EXECUTE patched;
@@ -258,8 +259,11 @@ CREATE FUNCTION studio.studio_import_knowledge_advance(p_location text, p_record
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE i studio.studio_knowledge_imports%rowtype; r studio.studio_records%rowtype; t studio.studio_video_transcriptions%rowtype;
  bj studio.studio_jobs%rowtype; sj studio.studio_jobs%rowtype; job uuid; body text; slides text; pending boolean; transcribing boolean;
- slides_none boolean; taught jsonb; review integer; ref text;
+ slides_none boolean; taught jsonb; review integer; notice_ref text;
 BEGIN
+ -- Completion can already hold the tree lock. A transcription must not wait on it
+ -- while it holds its own job and transcription rows.
+ IF NOT pg_try_advisory_xact_lock(hashtextextended('knowledge-tree:'||p_location,0)) THEN RETURN; END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended('knowledge-import:'||p_location||':'||p_record,0));
  SELECT * INTO i FROM studio.studio_knowledge_imports WHERE location_id=p_location AND record_id=p_record FOR UPDATE;
  IF NOT FOUND THEN RETURN; END IF;
@@ -272,7 +276,7 @@ BEGIN
  pending:=transcribing AND NOT t.transcript_applied;
 
  -- The transcription itself stopped.
- IF t.id IS NOT NULL AND t.status IN ('failed','cancelled') AND i.body_job_id IS NULL THEN
+ IF t.id IS NOT NULL AND t.status IN ('failed','cancelled') THEN
   PERFORM studio.studio_import_notice(p_location,p_record,'failed',t.id::text,i.app,i.actor,
     jsonb_build_object('subjectId',i.subject_id,'step','transcription','message',left(coalesce(t.error_message,'The transcription stopped.'),300)));
  END IF;
@@ -292,12 +296,18 @@ BEGIN
       jsonb_build_object('subjectId',i.subject_id,'reason',CASE WHEN char_length(body)>200000 THEN 'too_long' ELSE 'mac' END));
    ELSE
     UPDATE studio.studio_knowledge_imports SET body_job_id=job WHERE location_id=p_location AND record_id=p_record RETURNING * INTO i;
+    UPDATE studio.studio_knowledge_import_notices SET delivered_at=clock_timestamp(),outcome='resolved'
+    WHERE location_id=p_location AND record_id=p_record AND kind='blocked' AND delivered_at IS NULL;
    END IF;
   END IF;
  END IF;
  IF i.body_job_id IS NULL THEN RETURN; END IF;
 
  SELECT * INTO bj FROM studio.studio_jobs WHERE location_id=p_location AND id=i.body_job_id;
+ IF t.id IS NOT NULL AND t.visual_status='failed' THEN
+  PERFORM studio.studio_import_notice(p_location,p_record,'failed',t.id::text||':slides',i.app,i.actor,
+    jsonb_build_object('subjectId',i.subject_id,'step','slides','message',left(coalesce(t.visual_error,'The slide scan stopped.'),300)));
+ END IF;
  IF bj.status IN ('failed','cancelled') THEN
   PERFORM studio.studio_import_notice(p_location,p_record,'failed',bj.id::text,i.app,i.actor,
     jsonb_build_object('subjectId',i.subject_id,'step','knowledge','message',left(coalesce(bj.last_error_message,'The Knowledge run stopped.'),300)));
@@ -309,7 +319,7 @@ BEGIN
  -- The slides follow, once the talk has been taught and the scan has finished with text to read.
  IF i.slides_job_id IS NULL AND t.id IS NOT NULL AND t.status IN ('ready','partial') AND t.visual_status='ready' THEN
   slides:=studio.studio_knowledge_agent_slides_text(p_location,p_record);
-  IF slides IS NOT NULL AND char_length(slides) BETWEEN 80 AND 200000 THEN
+  IF slides IS NOT NULL AND char_length(slides) BETWEEN 1 AND 200000 THEN
    job:=studio.studio_queue_knowledge_intake(p_location,i.app,i.actor,p_record,i.subject_id,NULL,'community',NULL,'slides');
    IF job IS NOT NULL THEN
     UPDATE studio.studio_knowledge_imports SET slides_job_id=job WHERE location_id=p_location AND record_id=p_record RETURNING * INTO i;
@@ -318,7 +328,7 @@ BEGIN
  END IF;
  slides_none:=i.slides_job_id IS NULL AND (t.id IS NULL OR t.status IN ('failed','cancelled')
    OR (t.status IN ('ready','partial') AND (t.visual_status<>'ready'
-     OR coalesce(char_length(studio.studio_knowledge_agent_slides_text(p_location,p_record)),0) NOT BETWEEN 80 AND 200000)));
+     OR coalesce(char_length(studio.studio_knowledge_agent_slides_text(p_location,p_record)),0) NOT BETWEEN 1 AND 200000)));
  IF i.slides_job_id IS NOT NULL THEN
   SELECT * INTO sj FROM studio.studio_jobs WHERE location_id=p_location AND id=i.slides_job_id;
   IF sj.status IN ('failed','cancelled') THEN
@@ -334,8 +344,11 @@ BEGIN
  IF t.id IS NOT NULL AND t.status IN ('queued','running') THEN RETURN; END IF;
  taught:=studio.studio_import_taught(p_location,p_record);
  review:=coalesce((taught->>'review')::integer,0);
- ref:=i.body_job_id::text||':'||coalesce(i.slides_job_id::text,'');
- PERFORM studio.studio_import_notice(p_location,p_record,CASE WHEN review>0 THEN 'review' ELSE 'done' END,ref,i.app,i.actor,taught);
+ notice_ref:=i.body_job_id::text||':'||coalesce(i.slides_job_id::text,'');
+ IF NOT EXISTS (SELECT 1 FROM studio.studio_knowledge_import_notices n
+   WHERE n.location_id=p_location AND n.record_id=p_record AND n.ref=notice_ref AND n.kind IN ('done','review')) THEN
+  PERFORM studio.studio_import_notice(p_location,p_record,CASE WHEN review>0 THEN 'review' ELSE 'done' END,notice_ref,i.app,i.actor,taught);
+ END IF;
 END $$;
 REVOKE ALL ON FUNCTION studio.studio_import_knowledge_advance(text,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
@@ -378,7 +391,7 @@ CREATE TRIGGER studio_import_knowledge_job AFTER UPDATE OF status ON studio.stud
 CREATE FUNCTION studio.studio_request_import_knowledge(p_location text, p_app text, p_actor text, p_source uuid, p_transcription uuid, p_subject uuid)
  RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE r studio.studio_records%rowtype; subj uuid; i studio.studio_knowledge_imports%rowtype;
+DECLARE r studio.studio_records%rowtype; subj uuid; i studio.studio_knowledge_imports%rowtype; transcription uuid;
 BEGIN
  PERFORM studio.studio_lock_location_member(p_location,p_app,p_actor);
  SELECT * INTO r FROM studio.studio_records WHERE location_id=p_location AND id=p_source AND kind='reference' AND NOT archived;
@@ -391,12 +404,27 @@ BEGIN
  END IF;
  subj:=coalesce(p_subject,studio.studio_import_default_subject(p_location));
  IF subj IS NULL THEN RETURN jsonb_build_object('state','no_subject'); END IF;
+ PERFORM pg_advisory_xact_lock(hashtextextended('knowledge-tree:'||p_location,0));
+ PERFORM pg_advisory_xact_lock(hashtextextended('knowledge-import:'||p_location||':'||p_source,0));
+ transcription:=p_transcription;
+ IF transcription IS NULL THEN
+  SELECT v.id INTO transcription FROM studio.studio_video_transcriptions v
+  WHERE v.location_id=p_location AND v.record_id=p_source AND v.pass='full' AND NOT v.gated
+    AND v.status IN ('queued','running','ready','partial')
+  ORDER BY v.created_at DESC,v.id DESC LIMIT 1;
+ END IF;
  INSERT INTO studio.studio_knowledge_imports(location_id,record_id,app,actor,subject_id,transcription_id)
- VALUES(p_location,p_source,p_app,p_actor,subj,p_transcription)
+ VALUES(p_location,p_source,p_app,p_actor,subj,transcription)
  ON CONFLICT (location_id,record_id) DO UPDATE SET app=excluded.app,actor=excluded.actor,
   transcription_id=coalesce(excluded.transcription_id,studio.studio_knowledge_imports.transcription_id),
-  body_job_id=CASE WHEN studio.studio_knowledge_imports.subject_id=excluded.subject_id THEN studio.studio_knowledge_imports.body_job_id END,
-  slides_job_id=CASE WHEN studio.studio_knowledge_imports.subject_id=excluded.subject_id THEN studio.studio_knowledge_imports.slides_job_id END,
+  body_job_id=CASE WHEN studio.studio_knowledge_imports.subject_id=excluded.subject_id
+     AND (excluded.transcription_id IS NULL OR studio.studio_knowledge_imports.transcription_id=excluded.transcription_id)
+     AND NOT EXISTS (SELECT 1 FROM studio.studio_jobs j WHERE j.id=studio_knowledge_imports.body_job_id AND j.status IN ('failed','cancelled'))
+    THEN studio.studio_knowledge_imports.body_job_id END,
+  slides_job_id=CASE WHEN studio.studio_knowledge_imports.subject_id=excluded.subject_id
+     AND (excluded.transcription_id IS NULL OR studio.studio_knowledge_imports.transcription_id=excluded.transcription_id)
+     AND NOT EXISTS (SELECT 1 FROM studio.studio_jobs j WHERE j.id=studio_knowledge_imports.slides_job_id AND j.status IN ('failed','cancelled'))
+    THEN studio.studio_knowledge_imports.slides_job_id END,
   subject_id=excluded.subject_id,requested_at=clock_timestamp();
  PERFORM studio.studio_import_knowledge_advance(p_location,p_source);
  SELECT * INTO i FROM studio.studio_knowledge_imports WHERE location_id=p_location AND record_id=p_source;
@@ -407,12 +435,25 @@ END $$;
 REVOKE ALL ON FUNCTION studio.studio_request_import_knowledge(text,text,text,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
 -- A Mac that was away comes back: imports that could not start are tried again. Bounded, indexed and idempotent.
-CREATE FUNCTION studio.studio_import_knowledge_nudge() RETURNS integer
+CREATE FUNCTION studio.studio_import_knowledge_nudge(p_location text DEFAULT NULL) RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE x record; n integer:=0;
 BEGIN
- FOR x IN SELECT location_id,record_id FROM studio.studio_knowledge_imports
-   WHERE body_job_id IS NULL AND requested_at>clock_timestamp()-interval '7 days' ORDER BY requested_at DESC LIMIT 10
+ FOR x IN SELECT i.location_id,i.record_id FROM studio.studio_knowledge_imports i
+   JOIN studio.studio_records r ON r.location_id=i.location_id AND r.id=i.record_id AND NOT r.archived
+   LEFT JOIN studio.studio_video_transcriptions t ON t.location_id=i.location_id AND t.id=i.transcription_id
+   LEFT JOIN studio.studio_jobs bj ON bj.id=i.body_job_id
+   LEFT JOIN studio.studio_jobs sj ON sj.id=i.slides_job_id
+   WHERE (p_location IS NULL OR i.location_id=p_location)
+     AND i.requested_at>clock_timestamp()-interval '7 days'
+     AND (t.id IS NULL OR t.transcript_applied OR t.status NOT IN ('running','queued'))
+     AND (bj.id IS NULL OR bj.status='succeeded' AND (sj.id IS NULL OR sj.status='succeeded')
+       AND (t.id IS NULL OR t.status NOT IN ('running','queued')))
+     AND NOT EXISTS (SELECT 1 FROM studio.studio_knowledge_import_notices n
+       WHERE n.location_id=i.location_id AND n.record_id=i.record_id AND (
+         n.kind IN ('done','review') AND n.ref=coalesce(i.body_job_id::text,'')||':'||coalesce(i.slides_job_id::text,'')
+         OR i.body_job_id IS NULL AND n.kind='failed' AND n.ref=i.transcription_id::text))
+   ORDER BY i.requested_at DESC LIMIT 25
  LOOP
   BEGIN
    PERFORM studio.studio_import_knowledge_advance(x.location_id,x.record_id);
@@ -422,4 +463,4 @@ BEGIN
  END LOOP;
  RETURN n;
 END $$;
-REVOKE ALL ON FUNCTION studio.studio_import_knowledge_nudge() FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION studio.studio_import_knowledge_nudge(text) FROM PUBLIC,anon,authenticated,service_role;

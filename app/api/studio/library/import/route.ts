@@ -7,7 +7,7 @@ import { importStudioLibrary } from '@/lib/studio/library-import';
 import { LibraryImportError } from '@/lib/studio/library-import-metadata';
 import { toStudioDbError } from '@/lib/studio/db';
 import { enqueueVideoTranscription, videoRequestKey } from '@/lib/studio/video-transcription';
-import { requestImportedKnowledge } from "@/lib/studio/import-knowledge";
+import { startLibraryImportKnowledge } from "@/lib/studio/import-knowledge";
 import { canonicalYoutubeVideo } from '@/lib/studio/video-transcription-policy';
 const schema = z.object({ input: z.string().min(1).max(2048), platform: z.string().max(40).optional(), sourceId: z.string().uuid().optional(), sourceVersion: z.number().int().nonnegative().optional(), idempotencyKey: z.string().uuid(), transcribe: z.boolean().optional(), extractKnowledge: z.boolean().optional(), subjectId: z.string().uuid().optional() }).strict().refine(value => Boolean(value.sourceId) === (value.sourceVersion !== undefined));
 export const dynamic = 'force-dynamic';
@@ -40,9 +40,8 @@ export const POST = withStudioRoute(async (request, { params }) => {
       ? await enqueueVideoTranscription(locationId, { recordId: result.recordId, origin: 'paste', requestKey: videoRequestKey('paste', result.recordId, command.idempotencyKey) })
         .catch(() => ({ status: 'not_queued' as const, reason: 'service_error' as const, message: 'Transcription could not be requested. Use Transcribe on your Mac from the source page.' }))
       : undefined;
-    const transcriptionId = transcription && "transcriptionId" in transcription ? transcription.transcriptionId : undefined;
     const knowledgeSetup = extractKnowledge && !command.sourceId
-      ? await requestImportedKnowledge(locationId, result.recordId, transcriptionId, subjectId).then(value => value.state, () => "unavailable" as const)
+      ? await startLibraryImportKnowledge(locationId, result.recordId, transcription, subjectId).catch(() => "unavailable" as const)
       : undefined;
     if (knowledgeSetup) after(() => deliverImportNotifications({ locationId, recordId: result.recordId }));
     return respond({ ...result, transcription, knowledgeSetup });

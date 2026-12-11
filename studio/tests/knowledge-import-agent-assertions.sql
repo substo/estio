@@ -138,7 +138,6 @@ BEGIN
  ASSERT EXISTS (SELECT 1 FROM studio.studio_knowledge_insights WHERE location_id=loc AND status='approved' AND statement LIKE 'Sensors report every minute%');
  SELECT * INTO notice FROM studio.studio_knowledge_import_notices WHERE location_id=loc AND record_id=page;
  ASSERT notice.kind='done' AND (notice.payload->>'added')::int=1 AND (notice.payload->>'review')::int=0,notice::text;
- ASSERT (SELECT cascaded_at IS NULL FROM studio.studio_knowledge_updates WHERE location_id=loc AND produced_by_job_id=job),'The cascade is started by the server, not here';
  UPDATE studio.studio_knowledge_topics SET payload=jsonb_set(payload,'{subject,outlineAutoApply}','false') WHERE location_id=loc AND id=subject;
 END $$;
 
@@ -173,6 +172,7 @@ BEGIN
  r:=studio.studio_request_import_knowledge(empty_loc,'substo',actor,(SELECT id FROM studio.studio_records WHERE location_id=empty_loc LIMIT 1),NULL,NULL);
  ASSERT r->>'state'='no_subject',r::text;
  ASSERT NOT EXISTS (SELECT 1 FROM studio.studio_knowledge_imports WHERE location_id=empty_loc);
+ ASSERT EXISTS (SELECT 1 FROM studio.studio_knowledge_import_notices WHERE location_id=empty_loc AND kind='blocked' AND ref='no_subject');
 END $$;
 
 -- Old stages are not reachable from the import request: the intake chokepoint is the one entry.

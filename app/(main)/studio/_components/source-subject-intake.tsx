@@ -67,7 +67,7 @@ export function SourceSubjectIntake({ locationId, recordId, subjects }: {
     <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-lg">
       <DialogHeader>
         <DialogTitle>Add to subject</DialogTitle>
-        <DialogDescription>Studio uses this record’s saved evidence to propose updates for review.</DialogDescription>
+        <DialogDescription>The Knowledge agent reads this source and handles updates according to the subject’s review setting.</DialogDescription>
       </DialogHeader>
       <form className="space-y-4" onSubmit={submit}>
         <div className="grid gap-1.5">

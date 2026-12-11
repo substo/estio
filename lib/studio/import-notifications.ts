@@ -5,7 +5,7 @@ import { getNotificationFeatureFlags } from "@/lib/notifications/feature-flags";
 import { publishNotificationRealtimeEvent } from "@/lib/realtime/notification-events";
 import { deferReminderFromQuietHours } from "@/lib/tasks/reminder-schedule";
 import { BLOCKED_TEXT, formatImportTaught, type ImportTaught } from "./import-knowledge-policy";
-import { updatesHref } from "./knowledge-screens-presenter";
+import { inboxHref } from "./knowledge-inbox-policy";
 
 type Notice = {
   location_id: string;
@@ -17,7 +17,7 @@ type Notice = {
   payload: Partial<ImportTaught> & { subject?: string; subjectId?: string; reason?: string; message?: string };
 };
 
-export async function deliverImportNotifications(scope?: { recordId: string; locationId: string } | { jobId: string }) {
+export async function deliverImportNotifications(scope?: { recordId?: string; locationId: string } | { jobId: string }) {
   const filter = scope && ("jobId" in scope
     ? Prisma.sql`AND EXISTS (
       SELECT 1 FROM studio.studio_jobs j WHERE j.id=${scope.jobId}::uuid AND j.location_id=n.location_id
@@ -26,7 +26,8 @@ export async function deliverImportNotifications(scope?: { recordId: string; loc
         AND j.id IN (i.body_job_id,i.slides_job_id)
       ))
     )`
-    : Prisma.sql`AND n.location_id=${scope.locationId} AND n.record_id=${scope.recordId}::uuid`);
+    : Prisma.sql`AND n.location_id=${scope.locationId}
+      ${scope.recordId ? Prisma.sql`AND n.record_id=${scope.recordId}::uuid` : Prisma.empty}`);
 
   const notifications = await db.$transaction(async tx => {
     const notices = await tx.$queryRaw<Notice[]>`
@@ -53,12 +54,12 @@ export async function deliverImportNotifications(scope?: { recordId: string; loc
           endHour: preference?.quietHoursEndHour,
         });
         if (deliveryAt <= now) {
-          const { subject, subjectId, reason, message } = notice.payload;
+          const { subject, reason, message } = notice.payload;
           const ready = notice.kind === "done" || notice.kind === "review";
           const title = notice.kind === "review" ? "Library import ready to review" : ready ? "Library import complete" : "Library import needs attention";
           const body = ready ? formatImportTaught(notice.payload, subject)
             : message ?? BLOCKED_TEXT[reason ?? ""] ?? "Open the Library item to see what the import needs.";
-          const deepLinkUrl = notice.kind === "review" && subjectId ? updatesHref(subjectId, false, 0, notice.record_id) : `/studio/library/${notice.record_id}`;
+          const deepLinkUrl = notice.kind === "review" ? inboxHref({ source: notice.record_id }) : `/studio/library/${notice.record_id}`;
           created.push(await tx.userNotification.create({ data: {
             userId: user.id, locationId: notice.location_id, type: "studio_library_import", title, body, deepLinkUrl,
             payload: { recordId: notice.record_id, kind: notice.kind },

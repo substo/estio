@@ -3,7 +3,8 @@ import { deliverImportNotifications } from "@/lib/studio/import-notifications";
 import { publishHostedClaimWake } from "@/lib/studio/worker/claim-wake";
 import { getHostBrandConfig, resolveHostBrand } from "@/lib/auth/host-brand";
 import { deviceOperations, readDeviceCommand, type DeviceOperation } from "@/lib/studio/devices-policy";
-import { executeStudioDeviceCommand } from "@/lib/studio/devices";
+import { executeStudioDeviceCommand, hashStudioDeviceToken } from "@/lib/studio/devices";
+import { studioDb } from "@/lib/studio/studio-db";
 import { CONVERSATION_RESULT_BYTES } from "@/lib/studio/knowledge-conversations-policy";
 import { deviceError, deviceJson, readDeviceJson } from "@/lib/studio/devices-http";
 import { VIDEO_FRAME_RESERVE_BYTES } from "@/lib/studio/video-transcription-policy";
@@ -23,6 +24,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ ope
     const data = await claim();
     if (operation === "complete" && data === true && body.result && typeof body.result === "object"
       && "outcome" in body.result && body.result.outcome === "transcribed") after(publishHostedClaimWake);
+    if (operation === "heartbeat") after(async () => {
+      const identity = await studioDb.call<{ locationId: string } | null>("studio_device_identity", {
+        p_token_hash: hashStudioDeviceToken(token), p_app: brand,
+      });
+      if (!identity) return;
+      await studioDb.call("studio_import_knowledge_nudge", { p_location: identity.locationId });
+      await deliverImportNotifications({ locationId: identity.locationId });
+    });
     if (typeof body.jobId === "string" && (operation === "complete" || operation === "fail" || operation === "video_transcript_saved")) {
       const jobId = body.jobId;
       after(() => deliverImportNotifications({ jobId }));

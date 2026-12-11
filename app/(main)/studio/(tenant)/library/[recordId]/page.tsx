@@ -49,6 +49,7 @@ import { SourceTemplatePanel } from "../../../_components/source-template-panel"
 import { InfoTip } from "../../../_components/info-tip";
 import { importKnowledgeActive } from "@/lib/studio/import-knowledge-policy";
 import { SourceSubjectIntake } from "../../../_components/source-subject-intake";
+import { AutoRefresh } from "../../../_components/auto-refresh";
 import { ImportKnowledgeLine } from "../../../_components/import-knowledge-line";
 import { getImportKnowledge } from "@/lib/studio/import-knowledge";
 import { SourceAssistant } from "../../../_components/source-assistant";
@@ -176,6 +177,9 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
       <div className="min-w-0">{header}</div>
     </div>
     {transcriptionCard}
+    <ImportKnowledgeLine recordId={recordId} knowledge={importKnowledge} />
+    {query.knowledgeSetup === "no_subject" ? <p role="status" className="rounded-lg border px-3 py-2 text-sm">Create a subject first, then use Add to subject.</p> : null}
+    {query.knowledgeSetup === "unavailable" ? <p role="status" className="rounded-lg border px-3 py-2 text-sm">Knowledge could not start for this import. Use Add to subject to try again.</p> : null}
     <SummarySection locationId={locationId} recordId={recordId} view={summary} failure={summaryFailure} evidence={`${hasTranscript ? "t" : ""}${value('description').trim() ? "d" : ""}`} />
     <HighlightsSection />
     {citationPanel}
@@ -213,8 +217,6 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
       {addToSubject}
     </header>
     <ImportKnowledgeLine recordId={recordId} knowledge={importKnowledge} />
-    {query.knowledgeSetup === "no_subject" ? <p role="status" className="rounded-lg border px-3 py-2 text-sm">Create a subject first, then use Add to subject.</p> : null}
-    {query.knowledgeSetup === "unavailable" ? <p role="status" className="rounded-lg border px-3 py-2 text-sm">Knowledge could not start for this import. Use Add to subject to try again.</p> : null}
     {findings.length ? <details open className="space-y-2"><summary className="cursor-pointer font-medium">Saved knowledge ({findings.length}{hasMoreFindings ? "+" : ""})</summary>
       <ul className="space-y-2 break-words text-sm">{findings.map(finding => <li key={finding.id}><Link href={`/studio/knowledge/${finding.id}`} className="text-primary hover:underline">{presentKnowledgeStatement(finding.statement)}</Link> <span className="text-muted-foreground">({finding.status})</span></li>)}</ul>
       {hasMoreFindings ? <Link href="/studio/knowledge?status=all" className="text-sm text-primary hover:underline">Browse more</Link> : null}
@@ -254,6 +256,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
         } : undefined} />}>
       <SourceWorkArea creation={creation && <DraftPanel />}
         research={<HighlightsProvider locationId={locationId} recordId={recordId} initial={highlights}>
+          <AutoRefresh active={knowledgePending} />
           <SourceTabs tabs={tabs} initial={query.chat === "knowledge" ? "knowledge" : undefined} />
         </HighlightsProvider>} />
     </KnowledgeChatPanel>

@@ -16,3 +16,16 @@ BEGIN
  IF patched=def THEN RAISE EXCEPTION 'Missing import subject check'; END IF;
  EXECUTE patched;
 END $migration$;
+
+CREATE FUNCTION studio.studio_note_import_transcription_blocked(p_location text, p_app text, p_actor text, p_source uuid, p_reason text)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+ PERFORM studio.studio_lock_location_member(p_location,p_app,p_actor);
+ IF NOT EXISTS (SELECT 1 FROM studio.studio_records WHERE location_id=p_location AND id=p_source AND kind='reference' AND NOT archived) THEN
+  RAISE EXCEPTION 'Saved source evidence unavailable' USING ERRCODE='P0002';
+ END IF;
+ PERFORM studio.studio_import_notice(p_location,p_source,'blocked','transcription:'||p_reason,p_app,p_actor,
+  jsonb_build_object('reason',p_reason,'step','transcription'));
+END $$;
+REVOKE ALL ON FUNCTION studio.studio_note_import_transcription_blocked(text,text,text,uuid,text) FROM PUBLIC,anon,authenticated,service_role;

@@ -1,3 +1,4 @@
+import { resumeLibraryImportKnowledge } from "@/lib/studio/import-knowledge";
 import { z } from "zod";
 import { isAllowedRequestOrigin } from "@/lib/auth/request-origin-policy";
 import { studioRouteParams, withStudioRoute } from "@/lib/studio/route-context";
@@ -25,6 +26,9 @@ export const POST = withStudioRoute(async (request, { params }) => {
       : purpose
       ? await ensureCitationTranscription(locationId, recordId, purpose === "retry_citation_timing")
       : await enqueueVideoTranscription(locationId, { recordId, origin: "suggestion", requestKey: `ui:${requestKey}` });
+    if (!pass && !purpose && result.status !== "not_queued" && result.transcriptionId) {
+      await resumeLibraryImportKnowledge(locationId, recordId, result.transcriptionId).catch(() => undefined);
+    }
     return Response.json(result, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const status = error instanceof StudioCommandError ? error.status : 503;
