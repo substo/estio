@@ -17,19 +17,12 @@ export async function listStudioLibrary(locationId: string, page = 0, filters: {
   const access = await getStudioAccess(locationId);
   if (!access) return null;
   const safePage = Number.isSafeInteger(page) && page >= 0 && page <= 100_000 ? page : 0;
-  const platform = Prisma.sql`case
-      when lower(trim(payload->>'platform')) = 'twitter' then 'x'
-      when lower(trim(payload->>'platform')) in ('youtube','instagram','tiktok','facebook','linkedin','x','other') then lower(trim(payload->>'platform'))
-      when lower(coalesce(nullif(source_url,''),payload->>'url',payload->>'sourceUrl',payload->>'source_url','')) ~ '^https?://([^/@]+[.])?(youtube[.]com|youtu[.]be)([:/]|$)' then 'youtube'
-      when lower(coalesce(nullif(source_url,''),payload->>'url',payload->>'sourceUrl',payload->>'source_url','')) ~ '^https?://([^/@]+[.])?(twitter[.]com|x[.]com)([:/]|$)' then 'x'
-      when lower(coalesce(nullif(source_url,''),payload->>'url',payload->>'sourceUrl',payload->>'source_url','')) ~ '^https?://([^/@]+[.])?(facebook[.]com|fb[.]watch)([:/]|$)' then 'facebook'
-      else coalesce(substring(lower(coalesce(nullif(source_url,''),payload->>'url',payload->>'sourceUrl',payload->>'source_url','')) from '^https?://(?:[^/@]+[.])?(instagram|tiktok|linkedin)[.]com(?:[:/]|$)'), 'other') end`;
   const rows = await studioDb.rows<StudioLibrarySummary>(Prisma.sql`
     select id, kind, title, version, updated_at, source_url, summary, approved, archived, payload from studio.studio_records
     where location_id = ${access.locationId} and kind in ('reference', 'channel') and deleted_at is null
     ${filters.showArchived ? Prisma.empty : Prisma.sql`and archived = false`}
     ${filters.kind ? Prisma.sql`and kind = ${filters.kind}` : Prisma.empty}
-    ${filters.platform ? Prisma.sql`and (${platform}) = ${filters.platform}` : Prisma.empty}
+    ${filters.platform ? Prisma.sql`and studio.studio_library_platform(payload, source_url) = ${filters.platform}` : Prisma.empty}
     order by updated_at desc, id asc limit 51 offset ${safePage * 50}`);
   return { access, records: rows.slice(0, 50).map(exposeLibraryMetadata), hasNext: rows.length > 50, page: safePage };
 }

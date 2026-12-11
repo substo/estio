@@ -75,8 +75,10 @@ export function snippetParts(snippet: string): Array<{ text: string; match: bool
   return parts;
 }
 
-export function searchHref(request: Partial<SearchRequest>): string {
+export function searchHref(request: Partial<SearchRequest> & { view?: string; platform?: string }): string {
   const query = new URLSearchParams();
+  if (request.view === "channels") query.set("view", request.view);
+  if (request.platform) query.set("platform", request.platform);
   if (request.q) query.set("q", request.q);
   if (request.scope && request.scope !== "all") query.set("in", request.scope);
   if (request.type && request.type !== "any") query.set("type", request.type);

@@ -29,7 +29,8 @@ test("purge keys cover media, frames, storyboard pictures and transcripts, and n
 function harness(plan: PurgePlanItem[], failKey?: string) {
   const calls: string[] = [], deleted: string[] = [];
   const db = { async call<T>(fn: string, args?: Record<string, unknown>) {
-    if (fn === "studio_bin_purge_plan") { calls.push(`plan ${args?.p_cutoff}`); return plan as T; }
+    if (fn === "studio_bin_purge_candidates") { calls.push(`plan ${args?.p_cutoff}`); return plan as T; }
+    if (fn === "studio_bin_claim_purge") return (plan.find(i => i.id === args?.p_id) ?? null) as T;
     calls.push(`finish ${args?.p_kind} ${args?.p_id}`); return true as T;
   } };
   const store = { bucket: "bkt", async deleteObject(key: string) { if (key === failKey) throw new Error("r2 down"); calls.push(`r2 ${key}`); deleted.push(key); } };

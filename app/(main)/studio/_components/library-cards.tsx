@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, Bookmark, Globe, Instagram, Users, Youtube, Music2, Facebook, Linkedin } from "lucide-react";
-import { LibraryItemMenu } from "./library-item-menu";
+import { LibraryItemActions } from "./library-item-menu";
 import { libraryPresentation, platformLabels, type LibraryPlatform } from "@/lib/studio/library-presentation";
 
 export interface LibraryCardRecord {
@@ -34,7 +34,7 @@ export function LibraryCard({ record, locationId }: { record: LibraryCardRecord;
       <h3 className="line-clamp-2 text-sm font-semibold leading-snug"><Link href={`/studio/library/${record.id}`} className="hover:underline">{record.title}</Link></h3>
       {item.summary ? <div className="space-y-1"><p className="text-[11px] font-medium text-muted-foreground">{item.summaryLabel}</p><p className="line-clamp-3 whitespace-pre-line text-sm leading-relaxed text-muted-foreground">{item.summary}</p></div> : null}
       {item.statusMessage ? <p className="text-xs leading-relaxed text-muted-foreground">{item.statusMessage}</p> : !item.summary ? <p className="text-xs text-muted-foreground">{item.summaryStatus === "failed" ? "Summary unavailable" : "No summary yet"}</p> : null}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-xs text-muted-foreground"><Link href={`/studio/library/${record.id}`} className="hover:text-foreground hover:underline">Details & notes</Link>{channel ? <span>Watched channel</span> : null}{record.archived ? <span>Archived</span> : null}{locationId ? <LibraryItemMenu className="ml-auto -mr-1.5 -my-1.5" locationId={locationId} recordId={record.id} title={record.title} archived={record.archived} /> : null}</div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-xs text-muted-foreground"><Link href={`/studio/library/${record.id}`} className="hover:text-foreground hover:underline">Details & notes</Link>{channel ? <span>Watched channel</span> : null}{record.archived ? <span>Archived</span> : null}{locationId ? <LibraryItemActions className="ml-auto -mr-1.5 -my-1.5" locationId={locationId} recordId={record.id} title={record.title} archived={record.archived} /> : null}</div>
     </div>
   </article>;
 }

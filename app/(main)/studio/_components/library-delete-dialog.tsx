@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useId, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -22,11 +23,12 @@ export function LibraryDeleteDialog({ locationId, recordId, title, open, onOpenC
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [pending, start] = useTransition();
+  const [forever, setForever] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     let current = true;
-    setCascade(null); setError(null); setLoading(true);
+    setCascade(null); setError(null); setForever(false); setLoading(true);
     previewLibraryDeleteAction(locationId, recordId).then(result => {
       if (!current) return;
       setLoading(false);
@@ -36,29 +38,38 @@ export function LibraryDeleteDialog({ locationId, recordId, title, open, onOpenC
     return () => { current = false; };
   }, [open, locationId, recordId]);
 
-  const confirm = () => start(async () => {
-    const result = await deleteLibraryItemAction(locationId, recordId, choice);
-    if (!result.ok) { setError(result.error); return; }
-    onOpenChange(false);
-    if (afterDelete) window.location.assign(afterDelete); else router.refresh();
-  });
+  const confirm = (permanent: boolean) => {
+    setForever(permanent);
+    setError(null);
+    start(async () => {
+      try {
+        const result = await deleteLibraryItemAction(locationId, recordId, choice, permanent);
+        if (!result.ok) { setError(result.error); return; }
+        onOpenChange(false);
+        if (afterDelete) router.push(afterDelete);
+        router.refresh();
+      } catch {
+        setError("Studio could not finish deleting this item. Check the Bin before retrying.");
+      }
+    });
+  };
   const toggleScript = (scriptId: string) => setChoice(c => ({ ...c, keepScripts: c.keepScripts.includes(scriptId) ? c.keepScripts.filter(x => x !== scriptId) : [...c.keepScripts, scriptId] }));
   const k = cascade?.knowledge;
   const goingScripts = cascade ? cascade.scripts.filter(s => !choice.keepScripts.includes(s.id)) : [];
   const blocked = Boolean(cascade?.processing.active);
   const going = cascade ? [...travellingParts(cascade), goingScripts.length ? plural(goingScripts.length, "script") : ""].filter(Boolean).join(", ") : "";
-  const keeping = !cascade ? "" : [choice.keepKnowledge && cascade.knowledge.points ? "Knowledge points stay" : "", choice.keepScripts.length ? `${plural(choice.keepScripts.length, "script")} stay${choice.keepScripts.length === 1 ? "s" : ""}` : ""].filter(Boolean).join("; ");
+  const keeping = !cascade ? "" : [choice.keepKnowledge && cascade.knowledge.points ? "Knowledge points stay" : "", choice.keepScripts.length ? `${plural(choice.keepScripts.length, "script")} stay${choice.keepScripts.length === 1 ? "s" : ""}` : ""].filter(Boolean).join(". ");
 
   return <Dialog open={open} onOpenChange={next => { if (!pending) onOpenChange(next); }}>
     <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-lg p-5"
       onCloseAutoFocus={event => { if (returnFocus) { event.preventDefault(); returnFocus(); } }}>
       <DialogHeader className="pr-6 text-left">
         <DialogTitle className="break-words">Delete “{title}”?</DialogTitle>
-        <DialogDescription>It moves to the Bin and can be restored for {BIN_RETENTION_DAYS} days, then it is deleted for good. This is everything that goes with it.</DialogDescription>
+        <DialogDescription>Items moved to the Bin can be restored for {BIN_RETENTION_DAYS} days. Delete forever removes the item and its files immediately and cannot be undone.</DialogDescription>
       </DialogHeader>
       <div className="space-y-4 text-sm" aria-live="polite" aria-busy={loading}>
         {loading ? <p className="text-muted-foreground">Checking what belongs to this source…</p> : null}
-        {error ? <p role="alert" className="text-destructive">{error}</p> : null}
+        {error ? <p role="alert" className="text-destructive">{error} {forever ? <Link href="/studio/bin" className="underline">Open Bin</Link> : null}</p> : null}
         {cascade ? <>
           {blocked ? <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-destructive">This source is still being processed on your {cascade.processing.reasons.includes("transcription") ? "Mac (transcription)" : "computer"}. Stop it or wait for it to finish, then delete it.</p> : null}
           <section aria-label="Goes with the source" className="space-y-1.5 rounded-md border p-3">
@@ -76,7 +87,7 @@ export function LibraryDeleteDialog({ locationId, recordId, title, open, onOpenC
             <p className="text-xs text-muted-foreground">{choice.keepKnowledge
               ? "Points stay in Knowledge. Each keeps its saved excerpt and shows “Source removed” where it cited this item, because excerpts are copies made when the point was written."
               : pointsRejectedWithoutKeep(cascade) > 0
-                ? `${plural(pointsRejectedWithoutKeep(cascade), "point")} that rest only on this item will be rejected, and come back if you restore it. Points with another source stay.`
+                ? `${plural(pointsRejectedWithoutKeep(cascade), "point")} that rest only on this item will be rejected,. Restoring from the Bin brings them back. Points with another source stay.`
                 : "Every point also has another source, so all of them stay."}</p>
           </section> : null}
           {cascade.scripts.length ? <section aria-label="Scripts and content" className="space-y-2 rounded-md border p-3">
@@ -84,15 +95,16 @@ export function LibraryDeleteDialog({ locationId, recordId, title, open, onOpenC
             <ul className="space-y-1.5">{cascade.scripts.map(script => { const boxId = `${id}-${script.id}`; return <li key={script.id} className="flex items-start gap-2">
               <input id={boxId} type="checkbox" className={box} checked={choice.keepScripts.includes(script.id)} onChange={() => toggleScript(script.id)} />
               <label htmlFor={boxId} className="min-w-0 cursor-pointer break-words"><span className="font-medium">Keep</span> {script.title}{script.hasScript ? "" : " (no script yet)"}</label></li>; })}</ul>
-            <p className="text-xs text-muted-foreground">Kept scripts stay in Content; they lose their link to this source. Scripts you untick go to the Bin with it and come back if you restore it.</p>
+            <p className="text-xs text-muted-foreground">Kept scripts stay in Content; they lose their link to this source. Scripts you untick go to the Bin with it. Restoring from the Bin brings them back.</p>
           </section> : null}
-          {cascade.linkedRecords > 0 ? <p className="text-xs text-muted-foreground">{plural(cascade.linkedRecords, "saved video")} linked to this channel stay in the Library; only the link is removed.</p> : null}
-          <p className="rounded-md bg-muted/50 p-3" data-testid="delete-summary"><span className="font-medium">Will move to the Bin:</span> “{cascade.title}”{going ? `, with ${going}` : ""}. <span className="text-muted-foreground">{keeping}</span></p>
+          {cascade.linkedRecords > 0 ? <p className="text-xs text-muted-foreground">{plural(cascade.linkedRecords, "saved video")} linked to this channel stay in the Library and lose their link to this channel after permanent deletion.</p> : null}
+          <p className="rounded-md bg-muted/50 p-3" data-testid="delete-summary"><span className="font-medium">Included in deletion</span> “{cascade.title}”{going ? `, with ${going}` : ""}. <span className="text-muted-foreground">{keeping ? `${keeping}.` : ""}</span></p>
         </> : null}
       </div>
       <DialogFooter className="gap-2 sm:gap-2">
         <Button type="button" variant="outline" disabled={pending} onClick={() => onOpenChange(false)}>Cancel</Button>
-        <Button type="button" variant="destructive" disabled={!cascade || pending || blocked} onClick={confirm}>{pending ? "Moving…" : "Move to Bin"}</Button>
+        <Button type="button" variant="secondary" disabled={!cascade || loading || pending || blocked} onClick={() => confirm(false)}>{pending && !forever ? "Moving…" : "Move to Bin"}</Button>
+        <Button type="button" variant="destructive" disabled={!cascade || loading || pending || blocked} onClick={() => confirm(true)}>{pending && forever ? "Deleting…" : "Delete forever"}</Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>;

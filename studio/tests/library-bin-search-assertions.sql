@@ -2,6 +2,7 @@
 DO $$
 DECLARE loc text:='asd-loc'; owner text:='asd-owner'; app text:='substo'; other text:='asd-intruder';
  video uuid:=gen_random_uuid(); video2 uuid:=gen_random_uuid(); channel uuid:=gen_random_uuid(); s1 uuid:=gen_random_uuid(); s2 uuid:=gen_random_uuid();
+ upload_id uuid:=gen_random_uuid(); shared_media uuid:=gen_random_uuid(); kept_file uuid:=gen_random_uuid();
  subject uuid; topic uuid; a1 uuid:=gen_random_uuid(); a2 uuid:=gen_random_uuid(); p1 uuid:=gen_random_uuid(); trn uuid:=gen_random_uuid();
  preview jsonb; res jsonb; n integer; plan jsonb; done boolean; sha text:=repeat('a',64);
 BEGIN
@@ -58,6 +59,9 @@ BEGIN
  ASSERT jsonb_array_length(res)>=1 AND bool_and((h->>'fuzzy')::boolean) FROM jsonb_array_elements(res->0->'hits') h, 'typo2';
  -- Date filter and unknown filters.
  ASSERT jsonb_array_length(studio.studio_search(loc,app,owner,'pricing',NULL,NULL,clock_timestamp()+interval '1 day'))=0;
+ res:=studio.studio_search_platform(loc,app,owner,'pricing',NULL,NULL,NULL,false,30,'youtube');
+ ASSERT jsonb_array_length(res)=2 AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(res) hit WHERE hit->>'kind'='content'), res::text;
+ ASSERT jsonb_array_length(studio.studio_search_platform(loc,app,owner,'pricing',NULL,NULL,NULL,false,30,'instagram'))=0;
  BEGIN PERFORM studio.studio_search(loc,app,owner,'x'); RAISE EXCEPTION 'short query accepted'; EXCEPTION WHEN sqlstate '22023' THEN NULL; END;
  BEGIN PERFORM studio.studio_search(loc,app,owner,'pricing',ARRAY['bogus']); RAISE EXCEPTION 'bad scope accepted'; EXCEPTION WHEN sqlstate '22023' THEN NULL; END;
  BEGIN PERFORM studio.studio_search(loc,app,other,'pricing'); RAISE EXCEPTION 'intruder searched'; EXCEPTION WHEN sqlstate '42501' OR sqlstate 'P0001' THEN NULL; END;
@@ -146,5 +150,31 @@ BEGIN
  ASSERT jsonb_array_length(studio.studio_list_bin(loc,app,owner))=1;
  ASSERT studio.studio_restore_bin_item(loc,app,owner,'content',s1);
  BEGIN PERFORM studio.studio_bin_item(loc,app,owner,'library',video2); RAISE EXCEPTION 'generic bin accepted a Library item'; EXCEPTION WHEN sqlstate '22023' THEN NULL; END;
+
+ -- ===== Delete forever from the Bin: files are planned, then the rows go; kept scripts stay =====
+ ASSERT studio.studio_bin_item_plan(loc,app,owner,'library',video2) IS NULL, 'plan for an item not in the Bin';
+ ASSERT NOT studio.studio_bin_finish_claimed_purge(loc,'library',video2), 'finish without a claim';
+ INSERT INTO studio.studio_media_objects(id,location_id,bucket_id,object_key,original_filename)
+  VALUES (shared_media,loc,'asd-bucket',loc||'/uploads/'||upload_id||'/original','shared.mp4');
+ INSERT INTO studio.studio_uploads(id,location_id,record_id,original_filename,content_type,byte_size,bucket_id,object_key,status,media_object_id,uploaded_at,created_by_clerk_user_id)
+  VALUES (upload_id,loc,video2,'shared.mp4','video/mp4',100,'asd-bucket',loc||'/uploads/'||upload_id||'/original','uploaded',shared_media,now(),owner);
+ INSERT INTO studio.studio_legacy_files(id,location_id,record_id,payload,media_object_id) VALUES (kept_file,loc,s1,'{}',shared_media);
+ plan:=studio.studio_library_begin_delete_forever(loc,app,owner,video2,'{}',true);
+ ASSERT plan->>'kind'='library' AND (plan->>'id')::uuid=video2 AND jsonb_typeof(plan->'objects')='array', plan::text;
+ BEGIN PERFORM studio.studio_bin_item_plan(loc,app,other,'library',video2); RAISE EXCEPTION 'intruder planned'; EXCEPTION WHEN sqlstate '42501' OR sqlstate 'P0001' THEN NULL; END;
+ BEGIN PERFORM studio.studio_restore_bin_item(loc,app,owner,'library',video2); RAISE EXCEPTION 'restored during purge'; EXCEPTION WHEN sqlstate 'BN003' THEN NULL; END;
+ ASSERT (studio.studio_list_bin(loc,app,owner)->0->>'purgeStarted')::boolean;
+ ASSERT jsonb_array_length(studio.studio_bin_purge_candidates(clock_timestamp()-interval '30 days',50))=1;
+ ASSERT jsonb_array_length(plan->'objects')=0, 'media shared with a kept record was planned for deletion';
+ ASSERT studio.studio_bin_finish_claimed_purge(loc,'library',video2);
+ ASSERT NOT EXISTS (SELECT 1 FROM studio.studio_records WHERE location_id=loc AND id=video2), 'row remains after delete forever';
+ ASSERT NOT EXISTS (SELECT 1 FROM studio.studio_search_docs WHERE location_id=loc AND record_id=video2);
+ ASSERT NOT studio.studio_bin_finish_claimed_purge(loc,'library',video2), 'second forever accepted';
+ -- Content pieces and uploads use the same path.
+ ASSERT studio.studio_bin_item(loc,app,owner,'content',s1);
+ plan:=studio.studio_bin_item_plan(loc,app,owner,'content',s1);
+ ASSERT plan->'objects' @> jsonb_build_array(jsonb_build_object('bucket','asd-bucket','key',loc||'/uploads/'||upload_id||'/original')), 'orphaned owned object is missing from plan';
+ ASSERT studio.studio_bin_finish_claimed_purge(loc,'content',s1);
+ ASSERT NOT EXISTS (SELECT 1 FROM studio.studio_records WHERE location_id=loc AND id=s1);
  RAISE NOTICE 'library bin and search assertions passed';
 END $$;

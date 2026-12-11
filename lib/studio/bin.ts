@@ -1,9 +1,11 @@
 import "server-only";
 import { auth } from "@clerk/nextjs/server";
 import { getStudioAccess } from "./access";
-import { binPurgesAt, type BinKind, type BinListItem } from "./bin-policy";
+import { binPurgesAt, type BinKind, type BinListItem, type PurgePlanItem } from "./bin-policy";
 import { StudioCommandError } from "./command-error";
 import { StudioDbError } from "./db";
+import { finishStudioBinPurge, type PurgeStore } from "./bin-purge";
+import { createStudioR2Store, readStudioR2Config } from "./media-r2";
 import { studioDb } from "./studio-db";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -27,6 +29,7 @@ export async function restoreFromBin(locationId: string, kind: BinKind, id: stri
   try { return await studioDb.call<boolean>("studio_restore_bin_item", { ...identity(access), p_kind: kind, p_id: id }); }
   catch (error) {
     if (error instanceof StudioDbError && error.code === "BN002") throw new StudioCommandError("Restore the piece this video belongs to first.");
+    if (error instanceof StudioDbError && error.code === "BN003") throw new StudioCommandError("Permanent deletion has already started for this item.");
     throw error;
   }
 }
@@ -36,4 +39,29 @@ export async function listBin(locationId: string): Promise<BinListItem[] | null>
   if (!access) return null;
   const rows = await studioDb.call<Array<Omit<BinListItem, "purgesAt">>>("studio_list_bin", identity(access));
   return rows.map(r => ({ ...r, purgesAt: binPurgesAt(r.deletedAt) }));
+}
+
+export function requireBinPurgeStore() {
+  const config = readStudioR2Config();
+  if (!config) throw new StudioCommandError("Media storage is unavailable. Try again later.");
+  return createStudioR2Store(config);
+}
+
+export async function purgeClaimedBinItem(item: PurgePlanItem, store: PurgeStore): Promise<void> {
+  try {
+    await finishStudioBinPurge(item, { db: studioDb, store });
+  } catch (error) {
+    console.error("[studio-bin] Permanent deletion needs a retry", { kind: item.kind, id: item.id, code: error instanceof StudioDbError ? error.code : undefined });
+    throw new StudioCommandError("Permanent deletion started but could not finish. You can retry from the Bin.");
+  }
+}
+
+export async function deleteFromBinForever(locationId: string, kind: BinKind, id: string): Promise<boolean> {
+  const access = await requireMember(locationId);
+  if (!uuid.test(id)) throw new StudioCommandError("Invalid item.");
+  const store = requireBinPurgeStore();
+  const item = await studioDb.call<PurgePlanItem | null>("studio_bin_item_plan", { ...identity(access), p_kind: kind, p_id: id });
+  if (!item) return false;
+  await purgeClaimedBinItem(item, store);
+  return true;
 }
