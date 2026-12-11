@@ -12,7 +12,7 @@ import { localRoute, runLocalRoute, type LocalRouteDeps } from "./route";
 const payload = z.object({
   subjectId: z.string().uuid(), topicId: z.string().uuid(),
   sourceKind: z.enum(["thread", "topic", "watch"]).optional(), discussUpdateId: z.string().uuid().optional(), answerOnly: z.boolean().optional(), setup: z.boolean().optional(),
-  learn: z.boolean().optional(), update: z.boolean().optional(), authority: z.enum(["official", "internal", "expert", "community"]).optional(), projectName: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._ -]{0,119}$/).optional(),
+  learn: z.boolean().optional(), update: z.boolean().optional(), part: z.enum(["slides"]).optional(), authority: z.enum(["official", "internal", "expert", "community"]).optional(), projectName: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._ -]{0,119}$/).optional(),
   sourceRevisionId: z.string().uuid(), capability: z.string().uuid(), promptVersion: z.literal(knowledgeAgentVersion),
 });
 
@@ -31,7 +31,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     const route = localRoute(job, { deviceId: deps.deviceId });
     if (!input.success || !route) throw new StudioJobError("invalid_job_payload", "Invalid Knowledge comparison job.", false);
     if (!deps.enabled()) throw new StudioJobError("processing_paused", "Knowledge comparison is paused on the paired Mac.", false);
-    const { subjectId, topicId, sourceRevisionId, capability, sourceKind, discussUpdateId, answerOnly, setup, learn, update, projectName } = input.data;
+    const { subjectId, topicId, sourceRevisionId, capability, sourceKind, discussUpdateId, answerOnly, setup, learn, update, part, projectName } = input.data;
     if (learn && !projectName) throw new StudioJobError("invalid_job_payload", "Invalid Knowledge comparison job.", false);
     const repositories = deps.repositories ?? (() => allowedRepositories());
     let reply = "";
@@ -82,6 +82,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
         prompt: JSON.stringify({ goal: learn ? "Learn the project overview from the source: follow the Learn a project overview steps, propose cited takeaways for the changed areas, save progress, then finish with a short plain answer saying what you proposed and what remains." : setup ? "Set up this subject from the source: follow the Set up a subject steps, propose its goal and lenses, starting topics and sources, then finish with a short plain answer saying what you proposed."
           : answerOnly ? "Handle the owner's chat message in the source: answer a question from approved Knowledge and the code with section ids, or propose changes from pasted text. Finish with a short plain answer."
           : discussUpdateId ? "Answer the owner's message about the pending update described in the source. Finish with a short plain answer."
+          : update && part === "slides" ? "Read this source update: it is only the on-screen slide text of a talk whose speech an earlier run already read. Follow the Read a source update steps and the slide text rule, propose only what the slides add, then finish with a short plain answer."
           : update ? "Read this source update: follow the Read a source update steps, propose the smallest durable changes that its content supports, then finish with a short plain answer."
           : sourceKind === "topic" ? "Learn only durable information about the focused topic from its selected new conversation material."
           : sourceKind ? "Learn durable changes from the selected new conversation material."

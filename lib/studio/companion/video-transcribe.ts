@@ -588,6 +588,10 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
         await uploadChunk(index, chunk).catch(() => fail("video_network", "Could not reach Studio to save the transcript.", !relevance, 120));
       }
 
+      // The transcript is complete on the server. Say so now: Knowledge starts reading it while the slides are scanned.
+      // Best effort. The final result applies the same transcript if this call never arrives.
+      await deps.api.transcriptSaved?.(lease, chunks.length).catch((error: unknown) => deps.log?.({ event: "video_transcript_saved_failed", jobId: job.id, ...describeError(error) }));
+
       await metadataSave;
 
       // 5. Slides: scene detection + Tesseract with ±15s transcript context. Any failure here leaves a usable transcript (partial).

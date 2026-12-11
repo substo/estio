@@ -13,6 +13,8 @@ export interface ReservedFrame { index: number; status: "pending" | "verified"; 
 /** The device endpoints that carry transcript chunks and private frame uploads. Every call is fenced by the job lease on the server. */
 export interface VideoDeviceApi {
   chunk(lease: VideoLease, chunkIndex: number, segments: TranscriptSegment[]): Promise<void>;
+  /** All chunks are saved: the server applies the transcript to the source now, before the slide scan. Optional so older fakes still work. */
+  transcriptSaved?(lease: VideoLease, chunkCount: number): Promise<void>;
   reserve(lease: VideoLease, frames: FrameDeclaration[]): Promise<ReservedFrame[]>;
   upload(url: string, bytes: Uint8Array, signal: AbortSignal): Promise<void>;
   /** Live status for the Source page; optional so older fakes still work. */
@@ -28,6 +30,7 @@ export function createVideoDeviceApi(credentials: DeviceCredentials, options: De
     deviceCall(credentials.origin, credentials.token, operation, { workerId: lease.workerId, jobId: lease.jobId, leaseToken: lease.leaseToken, ...body }, schema, { ...options, timeoutMs: options.timeoutMs ?? 60_000 });
   return {
     chunk: async (lease, chunkIndex, segments) => { await call("video_transcript_chunk", lease, { chunkIndex, segments }, z.literal(true)); },
+    transcriptSaved: async (lease, chunkCount) => { await call("video_transcript_saved", lease, { chunkCount }, z.boolean()); },
     progress: async (lease, progress) => { await call("video_progress", lease, progress, z.boolean()); },
     meta: async (lease, meta) => { await call("video_meta", lease, { meta }, z.boolean()); },
     reserve: (lease, frames) => call("video_frames_reserve", lease, { frames }, reserved),
