@@ -33,8 +33,8 @@ Rules:
 | # | Item | Status | Owner model | Evidence |
 |---|---|---|---|---|
 | 0.1 | Commit this tracker and the architecture doc into `documentation/` | done | Tier 1 | 44ae5b69, fast-forwarded into `release/studio-go-live`; docs only, no deploy. AGENTS.md now points Knowledge work at v2 |
-| 0.2 | Gap analysis: map every v2 section (§3–§15) to current code; mark reuse / extend / replace; write `documentation/knowledge-v2-gap-analysis.md` | doing | Tier 2 | Delegated 2026-12-12 to Astra 6.2 high (task kv2-phase0-tier2-r1), with 0.3 and the Phase 1 slice plan |
-| 0.3 | Data migration plan: current sections/excerpts/topics → Statement + StatementRevision + Evidence; forward-only, no data loss | doing | Tier 2 | Same task as 0.2 |
+| 0.2 | Gap analysis: map every v2 section (§3–§15) to current code; mark reuse / extend / replace; write `documentation/knowledge-v2-gap-analysis.md` | done | Tier 2 | 0be5c008, [gap analysis](knowledge-v2-gap-analysis.md) and [Phase 1 slices](knowledge-v2-phase1-plan.md). Checked subsection coverage and repository evidence. Docs only. |
+| 0.3 | Data migration plan: current sections/excerpts/topics → Statement + StatementRevision + Evidence; forward-only, no data loss | done | Tier 2 | 0be5c008, [migration plan](knowledge-v2-migration-plan.md). Checked source fields and composite keys against migrations. Production counts and rehearsal pending implementation. Docs only. |
 | 0.4 | Owner questions (§20): ask the three most consequential first — background subscription permission, private code quotes in SaaS, team-member authority | done | Tier 1 | Answered 2026-12-12; see decision log. Other §20 questions use the recommended defaults until the owner says otherwise |
 | 0.5 | Build the Phase 1 evaluation set (§17): 10-fact Estio description + same / paraphrase / +2 new / correction / conflict | done | Tier 3 Sonnet | b63200e5, merged d8f52ab9. `lib/studio/knowledge-eval/phase1-eval.fixture.json` + validator test (4/4 pass, `npx tsx --test lib/studio/knowledge-eval/phase1-eval.test.ts`); README `documentation/knowledge-v2-eval/README.md`. Adds scoring labels `conflict`, `unaffected` |
 
