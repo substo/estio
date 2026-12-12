@@ -35,20 +35,20 @@ Rules:
 | 0.2 | Gap analysis: map every v2 section (§3–§15) to current code; mark reuse / extend / replace; write `documentation/knowledge-v2-gap-analysis.md` | doing | Tier 2 | Delegated 2026-12-12 to Astra 6.2 high (task kv2-phase0-tier2-r1), with 0.3 and the Phase 1 slice plan |
 | 0.3 | Data migration plan: current sections/excerpts/topics → Statement + StatementRevision + Evidence; forward-only, no data loss | doing | Tier 2 | Same task as 0.2 |
 | 0.4 | Owner questions (§20): ask the three most consequential first — background subscription permission, private code quotes in SaaS, team-member authority | done | Tier 1 | Answered 2026-12-12; see decision log. Other §20 questions use the recommended defaults until the owner says otherwise |
-| 0.5 | Build the Phase 1 evaluation set (§17): 10-fact Estio description + same / paraphrase / +2 new / correction / conflict | doing | Tier 3 Sonnet | Delegated 2026-12-12 (task kv2-eval-set-r1) |
+| 0.5 | Build the Phase 1 evaluation set (§17): 10-fact Estio description + same / paraphrase / +2 new / correction / conflict | done | Tier 3 Sonnet | b63200e5, merged d8f52ab9. `lib/studio/knowledge-eval/phase1-eval.fixture.json` + validator test (4/4 pass, `npx tsx --test lib/studio/knowledge-eval/phase1-eval.test.ts`); README `documentation/knowledge-v2-eval/README.md`. Adds scoring labels `conflict`, `unaffected` |
 
 ## Carry-over from the previous thread (release b6d582c2, build `7HCwd3p02Q0IHJGA2c8Em`)
 
 | # | Item | Status | Evidence |
 |---|---|---|---|
-| C.1 | Verify companion claim/heartbeat latency p50/p95 before vs after 4aee45cd | doing | Delegated 2026-12-12 to Haiku 5.5 low (task kv2-carryover-checks-r1), read-only |
-| C.2 | Long "Redo slides only" on Library record efdcb2eb-8ed5-4789-b390-00b41a6d0c91 with no `job_lease_lost` | doing | Delegated 2026-12-12 to Haiku 5.5 low (task kv2-carryover-checks-r1), read-only |
-| C.3 | CLI self-test admission works for new versions (incl. Claude 2.1.341) | doing | Delegated 2026-12-12 to Haiku 5.5 low (task kv2-carryover-checks-r1), read-only |
-| C.4 | Blocked Knowledge imports resume automatically | doing | Delegated 2026-12-12 to Haiku 5.5 low (task kv2-carryover-checks-r1), read-only |
-| C.5 | In-place review (Prev/Next, rail highlight, full-width diff) and clickable notifications, signed in | doing | Delegated 2026-12-12 to Haiku 5.5 low (task kv2-carryover-checks-r1), read-only |
-| C.6 | Unpushed commit 1a6a4594 (idle-wait log flush) on `feature/self-hosted-fonts-deploy-idle`: merge to release or drop | doing | Decision: merge (one-line flush fix, parent already in release). Delegated to Sonnet (task kv2-c6-c8-r1) |
+| C.1 | Verify companion claim/heartbeat latency p50/p95 before vs after 4aee45cd | blocked | 2026-12-12 check: companion PID started 17:44 UTC Dec 11, before 4aee45cd reached the canonical checkout (18:56 UTC). Needs a companion restart, then re-measure. No latency fields exist; measure from job/event timestamps |
+| C.2 | Long "Redo slides only" on Library record efdcb2eb-8ed5-4789-b390-00b41a6d0c91 with no `job_lease_lost` | todo | 2026-12-12 check: no run after the deploy. Pre-deploy job 06a38eb6 had 2× worker_lease_expired, succeeded on attempt 3. Rerun after companion restart |
+| C.3 | CLI self-test admission works for new versions (incl. Claude 2.1.341) | blocked | 2026-12-12 check: no admission cache or knowledge_cli_check events; installed Claude CLI is 2.1.346. Re-check after companion restart |
+| C.4 | Blocked Knowledge imports resume automatically | todo | 2026-12-12 check: imports 7d4877c1 and eec21e4f resumed before the deploy; nothing blocked now, so the post-deploy path is unexercised |
+| C.5 | In-place review (Prev/Next, rail highlight, full-width diff) and clickable notifications, signed in | todo | Needs the owner signed in: /studio/knowledge → subject page (Prev/Next, rail, full-width diff) → open a notification from the header |
+| C.6 | Unpushed commit 1a6a4594 (idle-wait log flush) on `feature/self-hosted-fonts-deploy-idle`: merge to release or drop | done | Cherry-pick 85689887 fast-forwarded into release; `python3 scripts/deploy-wait-quiet.test.py` 5/5 pass; original branch pushed. Not deployed (deploy script only; ships with next deploy) |
 | C.7 | Remove legacy import stages kept by a06985e9, after live acceptance | todo | |
-| C.8 | Retire clean, idle worktrees under `~/.t3/worktrees/Estio` (closeout procedure) | doing | Same task as C.6 |
+| C.8 | Retire clean, idle worktrees under `~/.t3/worktrees/Estio` (closeout procedure) | blocked | 2026-12-12 plan: 0 eligible. ~40 clean, pushed worktrees are unregistered, so the script defers them; 11 hold unpushed commits, 7 are dirty. Needs per-thread registration before retirement |
 
 ## Phase 1 — Prove the learning loop (release gate)
 
