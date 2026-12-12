@@ -18,6 +18,9 @@ mock.module(new URL("./studio-db.ts", import.meta.url).href, { namedExports: { s
 mock.module(new URL("./access.ts", import.meta.url).href, { namedExports: {
   getStudioAccess: async (locationId: string) => ({ locationId, app: "substo", role: "ADMIN", userId: "discovery-owner" }),
 } });
+mock.module(new URL("./paid-workspace.ts", import.meta.url).href, { namedExports: {
+  requireOwnStudioCommandLocation: async (locationId: string) => ({ locationId, app: "substo", userId: "discovery-owner" }),
+} });
 
 test("subject settings identify accepted sources and distinguish a finished discovery run from a queued job", async () => {
   const { getKnowledgeDiscovery } = await import("./knowledge-discovery");
@@ -115,4 +118,70 @@ test("the context pack reads approved subject Knowledge and excludes superseded 
     SET status='proposed', decided_by=NULL,decided_at=NULL,decision=NULL WHERE location_id=${locationId}`;
   await client.$executeRaw`UPDATE studio.studio_knowledge_insights SET status='superseded' WHERE location_id=${locationId} AND id=${row.id}::uuid`;
   assert.doesNotMatch(await getApprovedKnowledgeContext(db, locationId, subject.id) ?? "", /Keep the review queue on the subject/);
+});
+
+test("subject paste intake stores exactly 5,000,000 UTF-8 bytes and replays every byte", async () => {
+  const locationId = "discovery-fixture";
+  const origin = "https://substo.example";
+  mock.module(new URL("../platform/profile.ts", import.meta.url).href, { namedExports: {
+    getPlatformProfile: async () => ({ origin, userId: "discovery-owner", brand: "substo" }),
+  } });
+  mock.module(new URL("../auth/tenant-context.ts", import.meta.url).href, { namedExports: {
+    resolveTenantContext: async () => ({ locationId }),
+  } });
+  const { POST } = await import("../../app/(main)/studio/(tenant)/knowledge/intake/api/route");
+  const subject = await db.one<{ id: string }>(Prisma.sql`
+    SELECT id FROM studio.studio_knowledge_topics WHERE location_id=${locationId} AND id=subject_id
+    AND payload->>'name'='Discovery subject'`);
+  assert.ok(subject);
+
+  const firstParagraph = "😀".repeat(5000) + "\r\n\r\n";
+  const lastCharacter = "é";
+  const secondParagraph = "\0".repeat(32767) + "😀" + "\0".repeat(2_000_000);
+  const text = firstParagraph + secondParagraph
+    + "x".repeat(5_000_000 - Buffer.byteLength(firstParagraph + secondParagraph + lastCharacter)) + lastCharacter;
+  const bytes = Buffer.from(text);
+  assert.equal(bytes.length, 5_000_000);
+  const command = { action: "paste", requestId: crypto.randomUUID(), subjectId: subject.id, topicId: null, text };
+  const submit = (body: typeof command, tenant = locationId) => POST(new Request(origin + "/studio/knowledge/intake/api", {
+    method: "POST", headers: { origin, "content-type": "application/json", "X-Studio-Tenant": tenant },
+    body: JSON.stringify(body),
+  }), { params: Promise.resolve({}) });
+
+  assert.equal((await submit({ ...command, text: "unauthorized" }, "discovery-foreign")).status, 409);
+  const oversized = await submit({ ...command, text: text + "x" });
+  assert.equal(oversized.status, 413);
+
+  const first = await submit(command);
+  assert.equal(first.status, 200);
+  assert.deepEqual(await first.json(), { submissionId: command.requestId });
+  const again = await submit(command);
+  assert.equal(again.status, 200);
+  assert.deepEqual(await again.json(), { submissionId: command.requestId });
+  assert.equal((await submit({ ...command, text: "Different content" })).status, 409);
+
+  const versions = await db.rows<{ id: string; byte_length: number; actor: string }>(Prisma.sql`
+    SELECT v.id, v.byte_length, s.actor_clerk_user_id AS actor
+    FROM studio.studio_knowledge_paste_versions v
+    JOIN studio.studio_knowledge_paste_submissions s ON (s.location_id,s.id)=(v.location_id,v.submission_id)
+    WHERE s.location_id=${locationId} AND s.id=${command.requestId}::uuid AND s.subject_id=${subject.id}::uuid`);
+  assert.equal(versions.length, 1);
+  assert.equal(versions[0].actor, "discovery-owner");
+  assert.equal(versions[0].byte_length, bytes.length);
+  const units = await db.rows<{ ordinal: number; byte_start: number; body: string }>(Prisma.sql`
+    SELECT ordinal, byte_start, encode(body, 'base64') AS body FROM studio.studio_knowledge_paste_units
+    WHERE location_id=${locationId} AND version_id=${versions[0].id}::uuid ORDER BY ordinal`);
+  assert.ok(units.length > 1);
+  let byteStart = 0;
+  const chunks = units.map((unit, index) => {
+    assert.equal(unit.ordinal, index);
+    assert.equal(unit.byte_start, byteStart);
+    const chunk = Buffer.from(unit.body, "base64");
+    byteStart += chunk.length;
+    new TextDecoder("utf-8", { fatal: true }).decode(chunk);
+    return chunk;
+  });
+  assert.equal(chunks[0].toString(), firstParagraph);
+  assert.equal(chunks[1].length, 32767);
+  assert.ok(Buffer.concat(chunks).equals(bytes));
 });

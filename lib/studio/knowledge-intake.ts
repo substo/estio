@@ -3,16 +3,42 @@ import { z } from "zod";
 import { StudioDbError } from "./db";
 import { StudioCommandError } from "./command-error";
 import { requestImportedKnowledge } from "./import-knowledge";
+import { requireOwnStudioCommandLocation } from "./paid-workspace";
+import { studioDb } from "./studio-db";
 
 const intake = z.object({ action: z.literal("intake"), requestId: z.string().uuid(), sourceId: z.string().uuid(), subjectId: z.string().uuid() }).strict();
-export const readKnowledgeIntakeCommand = (value: unknown) => intake.parse(value);
+const paste = z.object({ action: z.literal("paste"), requestId: z.string().uuid(), subjectId: z.string().uuid(), topicId: z.string().uuid().nullable(), text: z.string().min(1) }).strict();
+const intakeCommand = z.discriminatedUnion("action", [intake, paste]);
+const maxPasteBytes = 5_000_000;
 
-/** "Add to subject": one Knowledge agent run for a saved source, through the single intake chokepoint. */
-export async function executeKnowledgeIntake(locationId: string, command: z.infer<typeof intake>) {
+// JSON can use six ASCII bytes to escape a single input byte, plus the fixed command fields.
+export const knowledgeIntakeBodyLimit = 6 * maxPasteBytes + 1024;
+export function readKnowledgeIntakeCommand(value: unknown) {
+  const parsed = intakeCommand.safeParse(value);
+  if (!parsed.success) throw new StudioCommandError("Invalid Knowledge intake.");
+  return parsed.data;
+}
+
+export async function executeKnowledgeIntake(locationId: string, command: z.infer<typeof intakeCommand>) {
   try {
+    if (command.action === "paste") {
+      if (Buffer.byteLength(command.text, "utf8") > maxPasteBytes) {
+        throw new StudioCommandError("Paste up to 5,000,000 bytes.", 413);
+      }
+      const body = Buffer.from(command.text, "utf8");
+      if (body.toString("utf8") !== command.text) throw new StudioCommandError("Paste valid Unicode text.");
+      const access = await requireOwnStudioCommandLocation(locationId);
+      const submissionId = await studioDb.call<string>("studio_queue_knowledge_intake", {
+        p_location: locationId, p_app: access.app, p_actor: access.userId, p_subject: command.subjectId,
+        p_topic: command.topicId, p_submission: command.requestId, p_content: "\\x" + body.toString("hex"),
+      });
+      return { submissionId };
+    }
     return await requestImportedKnowledge(locationId, command.sourceId, undefined, command.subjectId);
   } catch (error) {
-    if (error instanceof StudioDbError && error.code === "P0002") throw new StudioCommandError("Choose an available subject and a saved source with evidence.", 409);
+    if (error instanceof StudioDbError && error.code === "P0002") {
+      throw new StudioCommandError(command.action === "paste" ? "Choose an available subject and topic." : "Choose an available subject and a saved source with evidence.", 409);
+    }
     throw error;
   }
 }

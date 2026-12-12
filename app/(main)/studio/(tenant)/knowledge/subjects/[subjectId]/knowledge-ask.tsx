@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { boldText } from "../../reading-bullet";
 import { askKnowledge, decideKnowledgeSetupProposal, readKnowledgeAnswer, readKnowledgeLearning, readKnowledgeSetupProposal, type KnowledgeAnswer, type SetupProposal } from "../../_review/discussion-actions";
 import { useOptionalKnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel";
+import { useStudioCommand } from "../../../../_components/use-studio-command";
 
 type Turn = { from: "owner" | "agent"; text: string; citations?: NonNullable<KnowledgeAnswer["citations"]>; proposed?: number; firstUpdateId?: string | null; setup?: boolean };
 const sentMessages = new WeakSet<object>();
@@ -62,6 +63,7 @@ function SetupProposalCard({ locationId, subjectId, proposal, onDone }: { locati
 export function KnowledgeAsk({ locationId, subjectId, autoSend }: { locationId: string; subjectId: string; autoSend?: { id: number; text: string } }) {
   const router = useRouter();
   const panel = useOptionalKnowledgeChatPanel();
+  const paste = useStudioCommand("/studio/knowledge/intake/api");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -77,7 +79,24 @@ export function KnowledgeAsk({ locationId, subjectId, autoSend }: { locationId: 
 
   async function send(event: FormEvent) {
     event.preventDefault();
+    if (paste.pending || paste.retry) return;
+    if (draft.trim().length > 2000) {
+      setError("Use Save paste for text over 2,000 characters.");
+      return;
+    }
     await submit(draft.trim(), true);
+  }
+
+  async function savePaste() {
+    if (!draft || busy || paste.pending) return;
+    setError("");
+    const saved = await paste.run({
+      action: "paste", requestId: crypto.randomUUID(), subjectId,
+      topicId: panel?.knowledgeFocus?.topicId ?? null, text: draft,
+    });
+    if (!saved?.ok) return;
+    setDraft("");
+    setTurns(previous => [...previous, { from: "agent", text: "Paste saved." }]);
   }
 
   async function submit(question: string, fromDraft = false) {
@@ -126,18 +145,30 @@ export function KnowledgeAsk({ locationId, subjectId, autoSend }: { locationId: 
   return <div className="flex min-h-0 flex-1 flex-col gap-2 p-3" data-testid="knowledge-ask">
     {proposal && <SetupProposalCard locationId={locationId} subjectId={subjectId} proposal={proposal} onDone={() => { setProposal(null); router.refresh(); }} />}
     <ul className="space-y-2 overflow-y-auto" aria-live="polite">
-      {turns.length === 0 && <li className="text-[length:var(--studio-text-compact)] text-[color:var(--studio-muted)]">Ask a question, paste text to record, describe a change, say “learn the project overview”, or say “learn this topic” or “learn thread” and its name. Answers come from approved Knowledge with numbered citations, and pasted text becomes updates to review.</li>}
+      {turns.length === 0 && <li className="text-[length:var(--studio-text-compact)] text-[color:var(--studio-muted)]">Ask a question, describe a change, say “learn the project overview”, or say “learn this topic” or “learn thread” and its name. Use Save paste to store text up to 5 MB.</li>}
       {turns.map((turn, index) => <li key={index} className={turn.from === "owner" ? "text-right" : ""}>
         <span className={`inline-block max-w-full whitespace-pre-wrap break-words rounded-md px-2.5 py-1.5 text-left text-[length:var(--studio-text-control)] ${turn.from === "owner" ? "bg-[var(--studio-soft)]" : "border border-[var(--studio-line)]"}`}>
           {turn.from === "agent" ? <Answer turn={turn} subjectId={subjectId} /> : turn.text}</span>
       </li>)}
       {busy && <li className="text-[length:var(--studio-text-compact)] text-[color:var(--studio-muted)]" role="status">Reading Knowledge on your Mac…</li>}
+      {paste.pending && <li className="text-[length:var(--studio-text-compact)] text-[color:var(--studio-muted)]" role="status">Saving paste…</li>}
     </ul>
-    {error && <p role="alert" className="text-[length:var(--studio-text-control)] text-destructive">{error}</p>}
-    <form onSubmit={send} className="mt-auto flex gap-2">
-      <Textarea data-assistant-field rows={2} value={draft} maxLength={2000} disabled={busy} placeholder="Ask or paste…" onChange={event => setDraft(event.target.value)}
+    {(error || paste.error) && <p role="alert" className="text-[length:var(--studio-text-control)] text-destructive">{error || paste.error}</p>}
+    <form onSubmit={send} className="mt-auto flex flex-wrap gap-2">
+      <Textarea data-assistant-field rows={2} value={draft} disabled={busy || paste.pending || paste.retry} placeholder="Ask or paste…" onChange={event => setDraft(event.target.value)}
+        onPaste={event => {
+          const field = event.currentTarget;
+          // A textarea normalizes line endings. Keep the original clipboard text when it fills the field.
+          if (field.selectionStart === 0 && field.selectionEnd === field.value.length && event.clipboardData.types.includes("text/plain")) {
+            event.preventDefault();
+            setDraft(event.clipboardData.getData("text/plain"));
+          }
+        }}
         onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
-      <Button size={null} variant={null} className="studio-action studio-action-compact studio-action-primary self-end" type="submit" disabled={busy || !draft.trim()}>Send</Button>
+      <Button size={null} variant={null} className="studio-action studio-action-compact ml-auto" type="button" disabled={busy || paste.pending || !draft} onClick={() => void savePaste()}>
+        {paste.retry && !paste.pending ? "Retry save" : "Save paste"}
+      </Button>
+      <Button size={null} variant={null} className="studio-action studio-action-compact studio-action-primary" type="submit" disabled={busy || paste.pending || paste.retry || !draft.trim()}>Send</Button>
     </form>
   </div>;
 }

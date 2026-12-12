@@ -62,6 +62,8 @@ const nextConfig = {
   experimental: {
     // serverActions is enabled by default in Next.js 15.
     // bodySizeLimit currently removed to test stability. Default is 1MB.
+    // Knowledge intake accepts 5,000,000 bytes of UTF-8 plus worst-case JSON escaping.
+    middlewareClientMaxBodySize: 30_001_024,
   },
 
   async headers() {
