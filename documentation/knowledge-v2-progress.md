@@ -146,6 +146,10 @@ Rules:
 | 2026-12-12 | §20 team authority: only members marked as authorised decision-makers create owner-authority evidence. Other members keep individual attribution. | Owner |
 | 2026-12-12 | Other §20 questions: use the scope's recommended defaults until the owner decides otherwise. | Orchestrator |
 | 2026-12-12 | Run one sub-agent at a time; implement one thing at a time. No parallel sub-threads. | Owner |
+| 2026-12-12 | Dismiss all 20 open legacy update proposals (17 add, 3 revise, 1 subject) before cutover. | Owner |
+| 2026-12-12 | Approve the Knowledge v2 cutover (baseline copy + reader gate on) once the 20 are dismissed. | Owner |
+| 2026-12-12 | An agent may restart the Mac companion (when no long job runs) to load Companion 71. | Owner |
+| 2026-12-12 | Fix closeout registry records for finished v2 worktrees and retire them (keep branches, no force). | Owner |
 | 2026-12-12 | Batch 1 (1.1a–1.3) deployed at 6e3bca5e, build `KDY7qoCwCz4_u21zpQkYI`. Four v2 migrations applied (ledger 213 → 217). v2 tables stay empty until cutover runs `studio_knowledge_copy_baseline()` (copy + re-anchor). Legacy data unchanged (308 insights, 347 citations); reader gate off. Disk was ~13 GiB free during deploy (below 30.6 GiB advisory). | Orchestrator |
 | 2026-12-12 | Phase 1 runs as 11 slices in plan order (1.1a → 1.8), delegated by Tier 1 directly, one at a time; Tier 2 wrote the plan only. Deploy batches after 1.3, 1.4b, 1.6 and 1.8; the last slice of each batch is the single deployer. New v2 reader stays gated until 1.5b and 1.6 pass. | Orchestrator |
 
