@@ -34,7 +34,7 @@ Rules:
 | 0.1 | Commit this tracker and the architecture doc into `documentation/` | done | Tier 1 | 44ae5b69, fast-forwarded into `release/studio-go-live`; docs only, no deploy. AGENTS.md now points Knowledge work at v2 |
 | 0.2 | Gap analysis: map every v2 section (§3–§15) to current code; mark reuse / extend / replace; write `documentation/knowledge-v2-gap-analysis.md` | doing | Tier 2 | Delegated 2026-12-12 to Astra 6.2 high (task kv2-phase0-tier2-r1), with 0.3 and the Phase 1 slice plan |
 | 0.3 | Data migration plan: current sections/excerpts/topics → Statement + StatementRevision + Evidence; forward-only, no data loss | doing | Tier 2 | Same task as 0.2 |
-| 0.4 | Owner questions (§20): ask the three most consequential first — background subscription permission, private code quotes in SaaS, team-member authority | doing | Tier 1 | Asked 2026-12-12 with recommended defaults |
+| 0.4 | Owner questions (§20): ask the three most consequential first — background subscription permission, private code quotes in SaaS, team-member authority | done | Tier 1 | Answered 2026-12-12; see decision log. Other §20 questions use the recommended defaults until the owner says otherwise |
 | 0.5 | Build the Phase 1 evaluation set (§17): 10-fact Estio description + same / paraphrase / +2 new / correction / conflict | doing | Tier 3 Sonnet | Delegated 2026-12-12 (task kv2-eval-set-r1) |
 
 ## Carry-over from the previous thread (release b6d582c2, build `7HCwd3p02Q0IHJGA2c8Em`)
@@ -140,6 +140,10 @@ Rules:
 | 2026-12-12 | Adopt knowledge-v2-architecture.md as the build scope. It replaces earlier phase plans where they conflict. | Owner |
 | 2026-12-12 | Model tiers as above: Opus 5.5 top, Astra 6.2 phase sub-orchestrators, Sol 6.2 / Sonnet 5.5 implementers. | Owner |
 | 2026-12-12 | C.6: merge 1a6a4594 into release (safe one-line log flush). | Orchestrator |
+| 2026-12-12 | §20 background subscriptions: a personal subscription may run unattended Location jobs only after the account owner opts in explicitly. Without opt-in it runs only that person's own jobs. | Owner |
+| 2026-12-12 | §20 private code quotes: always store code quotes in Estio as normal evidence, after local redaction of secrets (§14.2). No per-project local-only mode is required. | Owner |
+| 2026-12-12 | §20 team authority: only members marked as authorised decision-makers create owner-authority evidence. Other members keep individual attribution. | Owner |
+| 2026-12-12 | Other §20 questions: use the scope's recommended defaults until the owner decides otherwise. | Orchestrator |
 
 ## Model switches and usage notes
 
