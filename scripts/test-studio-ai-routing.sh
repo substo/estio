@@ -90,6 +90,9 @@ done
 "${routing_psql[@]}" --set=knowledge_v2_proposals="$(cat lib/studio/knowledge-eval/phase1-eval.fixture.json)" --file=studio/tests/knowledge-agent-source-update-assertions.sql
 "${routing_psql[@]}" --set=knowledge_v2_baseline=1 --file=studio/tests/knowledge-shared-reader-assertions.sql
 "${routing_psql[@]}" --file=studio/tests/knowledge-quote-anchor-assertions.sql
+"${routing_psql[@]}" --single-transaction --file=prisma/migrations/20261219215000_knowledge_v2_atomic_apply/migration.sql
+"${routing_psql[@]}" --set=knowledge_v2_proposals="$(cat lib/studio/knowledge-eval/phase1-eval.fixture.json)" --file=studio/tests/knowledge-atomic-apply-assertions.sql
+bash studio/tests/knowledge-atomic-apply-concurrency.sh "$routing_test_dir/socket" "$routing_test_dir"
 "${routing_psql[@]}" --set=knowledge_v2=1 --file=studio/tests/knowledge-base-assertions.sql
 "${routing_psql[@]}" --file=studio/tests/knowledge-review-levels-assertions.sql
 STUDIO_TEST_CURATION=1 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx --test lib/studio/db.db.test.ts
