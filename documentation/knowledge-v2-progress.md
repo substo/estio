@@ -31,24 +31,24 @@ Rules:
 
 | # | Item | Status | Owner model | Evidence |
 |---|---|---|---|---|
-| 0.1 | Commit this tracker and the architecture doc into `documentation/` | doing | Tier 1 | Docs-only; AGENTS.md now points Knowledge work at v2 |
-| 0.2 | Gap analysis: map every v2 section (§3–§15) to current code; mark reuse / extend / replace; write `documentation/knowledge-v2-gap-analysis.md` | todo | Tier 2 | |
-| 0.3 | Data migration plan: current sections/excerpts/topics → Statement + StatementRevision + Evidence; forward-only, no data loss | todo | Tier 2 | |
-| 0.4 | Owner questions (§20): ask the three most consequential first — background subscription permission, private code quotes in SaaS, team-member authority | todo | Tier 1 | |
-| 0.5 | Build the Phase 1 evaluation set (§17): 10-fact Estio description + same / paraphrase / +2 new / correction / conflict | todo | Tier 3 Sonnet | |
+| 0.1 | Commit this tracker and the architecture doc into `documentation/` | done | Tier 1 | 44ae5b69, fast-forwarded into `release/studio-go-live`; docs only, no deploy. AGENTS.md now points Knowledge work at v2 |
+| 0.2 | Gap analysis: map every v2 section (§3–§15) to current code; mark reuse / extend / replace; write `documentation/knowledge-v2-gap-analysis.md` | doing | Tier 2 | Delegated 2026-12-12 to Astra 6.2 high (task kv2-phase0-tier2-r1), with 0.3 and the Phase 1 slice plan |
+| 0.3 | Data migration plan: current sections/excerpts/topics → Statement + StatementRevision + Evidence; forward-only, no data loss | doing | Tier 2 | Same task as 0.2 |
+| 0.4 | Owner questions (§20): ask the three most consequential first — background subscription permission, private code quotes in SaaS, team-member authority | doing | Tier 1 | Asked 2026-12-12 with recommended defaults |
+| 0.5 | Build the Phase 1 evaluation set (§17): 10-fact Estio description + same / paraphrase / +2 new / correction / conflict | doing | Tier 3 Sonnet | Delegated 2026-12-12 (task kv2-eval-set-r1) |
 
 ## Carry-over from the previous thread (release b6d582c2, build `7HCwd3p02Q0IHJGA2c8Em`)
 
 | # | Item | Status | Evidence |
 |---|---|---|---|
-| C.1 | Verify companion claim/heartbeat latency p50/p95 before vs after 4aee45cd | todo | |
-| C.2 | Long "Redo slides only" on Library record efdcb2eb-8ed5-4789-b390-00b41a6d0c91 with no `job_lease_lost` | todo | |
-| C.3 | CLI self-test admission works for new versions (incl. Claude 2.1.341) | todo | |
-| C.4 | Blocked Knowledge imports resume automatically | todo | |
-| C.5 | In-place review (Prev/Next, rail highlight, full-width diff) and clickable notifications, signed in | todo | |
-| C.6 | Unpushed commit 1a6a4594 (idle-wait log flush) on `feature/self-hosted-fonts-deploy-idle`: merge to release or drop | todo | |
+| C.1 | Verify companion claim/heartbeat latency p50/p95 before vs after 4aee45cd | doing | Delegated 2026-12-12 to Haiku 5.5 low (task kv2-carryover-checks-r1), read-only |
+| C.2 | Long "Redo slides only" on Library record efdcb2eb-8ed5-4789-b390-00b41a6d0c91 with no `job_lease_lost` | doing | Delegated 2026-12-12 to Haiku 5.5 low (task kv2-carryover-checks-r1), read-only |
+| C.3 | CLI self-test admission works for new versions (incl. Claude 2.1.341) | doing | Delegated 2026-12-12 to Haiku 5.5 low (task kv2-carryover-checks-r1), read-only |
+| C.4 | Blocked Knowledge imports resume automatically | doing | Delegated 2026-12-12 to Haiku 5.5 low (task kv2-carryover-checks-r1), read-only |
+| C.5 | In-place review (Prev/Next, rail highlight, full-width diff) and clickable notifications, signed in | doing | Delegated 2026-12-12 to Haiku 5.5 low (task kv2-carryover-checks-r1), read-only |
+| C.6 | Unpushed commit 1a6a4594 (idle-wait log flush) on `feature/self-hosted-fonts-deploy-idle`: merge to release or drop | doing | Decision: merge (one-line flush fix, parent already in release). Delegated to Sonnet (task kv2-c6-c8-r1) |
 | C.7 | Remove legacy import stages kept by a06985e9, after live acceptance | todo | |
-| C.8 | Retire clean, idle worktrees under `~/.t3/worktrees/Estio` (closeout procedure) | todo | |
+| C.8 | Retire clean, idle worktrees under `~/.t3/worktrees/Estio` (closeout procedure) | doing | Same task as C.6 |
 
 ## Phase 1 — Prove the learning loop (release gate)
 
@@ -139,6 +139,7 @@ Rules:
 |---|---|---|
 | 2026-12-12 | Adopt knowledge-v2-architecture.md as the build scope. It replaces earlier phase plans where they conflict. | Owner |
 | 2026-12-12 | Model tiers as above: Opus 5.5 top, Astra 6.2 phase sub-orchestrators, Sol 6.2 / Sonnet 5.5 implementers. | Owner |
+| 2026-12-12 | C.6: merge 1a6a4594 into release (safe one-line log flush). | Orchestrator |
 
 ## Model switches and usage notes
 
