@@ -118,7 +118,7 @@ export function SubjectOutline({ topicPaths, locationId, canDecide, updatesToolb
   function reviewFor(topicId: string) {
     if (!reviewDetail || reviewDetail.update.topicId !== topicId) return null;
     return <div className="px-3.5 pb-3"><UpdateReview key={reviewDetail.update.id} detail={reviewDetail} locationId={locationId}
-      canDecide={canDecide} afterDecision={afterReviewDecision} onCascadeChanged={checkCascade} /></div>;
+      canDecide={canDecide} afterDecision={afterReviewDecision} onCascadeChanged={checkCascade} path={topicPaths?.[topicId]} /></div>;
   }
   const [level, setLevel] = useState<Level>(all ? 1 : 2);
   const [overrides, setOverrides] = useState<Record<string, Level>>({});

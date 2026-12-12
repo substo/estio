@@ -14,6 +14,8 @@ import { getTopicLayers } from "@/lib/studio/knowledge-synthesis";
 import { listSubjectTakeaways } from "@/lib/studio/knowledge-screens-data";
 import { listReviewEntries } from "@/lib/studio/knowledge-update-review";
 import { getInlineUpdate } from "@/lib/studio/knowledge-inline-updates";
+import { countV2Changes, listV2ReviewEntries } from "@/lib/studio/knowledge-v2-review";
+import { subjectRecentChangesHref } from "@/lib/studio/knowledge-v2-review-policy";
 import { parseSubjectUpdates, subjectUpdateNavigation, subjectUpdatesHref, type ReviewEntry } from "@/lib/studio/knowledge-update-review-policy";
 import { UpdateToolbar } from "./update-review";
 import { listSubjectCascades } from "@/lib/studio/knowledge-cascades";
@@ -45,12 +47,16 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   const editable = !session.actor;
   const canDecide = editable && access.role === "ADMIN";
   const review = parseSubjectUpdates(query.updates, query.update);
-  const [entries, cascades] = editable
+  const [entries, cascades, changeCounts] = editable
     ? await Promise.all([
-      subject.pendingUpdates || review.open ? listReviewEntries(locationId, review.sourceId, review.applied) : [],
+      review.recent ? listV2ReviewEntries(locationId, subjectId, "recent") : Promise.all([
+        subject.pendingUpdates || review.open ? listReviewEntries(locationId, review.sourceId, review.applied) : [],
+        !review.sourceId && !review.applied ? listV2ReviewEntries(locationId, subjectId, "pending") : [],
+      ]).then(([legacy, current]) => [...legacy, ...current]),
       listSubjectCascades(locationId, subject.id),
+      countV2Changes(locationId, subjectId),
     ])
-    : [[], [] as CascadeChain[]];
+    : [[], [] as CascadeChain[], { pending: 0, recent: 0 }];
   const navigation = subjectUpdateNavigation(entries, subjectId, review.updateId);
   const detailId = review.open && editable ? (!review.sourceId && review.updateId || navigation.current?.id) : undefined;
   const detail = detailId ? await getInlineUpdate(locationId, detailId, subject) : null;
@@ -62,7 +68,8 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   for (const entry of navigation.local) {
     if (entry.targetInsightId && !byTakeaway.has(entry.targetInsightId)) byTakeaway.set(entry.targetInsightId, entry.id);
   }
-  const toolbar = editable ? <UpdateToolbar locationId={locationId} history={review.applied || !!detail && detail.card.update.status !== "proposed"}
+  const toolbar = editable ? <UpdateToolbar locationId={locationId} history={review.applied || review.recent || !!detail && (detail.v2 ? detail.v2.state !== "pending" : detail.card.update.status !== "proposed")}
+    recent={changeCounts.recent ? { href: subjectRecentChangesHref(subjectId), count: changeCounts.recent } : undefined}
     start={navigation.local.length ? subjectUpdatesHref(subjectId) : undefined} exit={review.open ? exitReview : undefined}
     previous={hrefFor(navigation.previous)} next={hrefFor(navigation.next)}
     position={detail?.update.id === navigation.current?.id ? navigation.position : 0} total={navigation.local.length}

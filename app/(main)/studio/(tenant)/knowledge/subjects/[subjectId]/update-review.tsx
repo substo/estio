@@ -13,11 +13,12 @@ import { UpdateCard } from "../../_review/update-card";
 import { useKnowledgeRequestIds } from "../../use-knowledge-request";
 import { useOptionalKnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel";
 import { InlineUpdateCard } from "./inline-updates";
+import { V2ChangeReview } from "./v2-change-review";
 
 const action = "studio-action studio-action-compact";
 
-export function UpdateToolbar({ locationId, start, exit, previous, next, position, total, keepable, history }: {
-  locationId: string; start?: string; exit?: string; previous?: string; next?: string;
+export function UpdateToolbar({ locationId, start, exit, previous, next, position, total, keepable, history, recent }: {
+  locationId: string; start?: string; recent?: { href: string; count: number }; exit?: string; previous?: string; next?: string;
   position: number; total: number; keepable?: string[]; history: boolean;
 }) {
   const panel = useOptionalKnowledgeChatPanel();
@@ -76,7 +77,10 @@ export function UpdateToolbar({ locationId, start, exit, previous, next, positio
     }
   }
 
-  if (!exit) return start ? <Link className={action} href={start} scroll={false}>Updates <span className="studio-count">{total}</span></Link> : null;
+  if (!exit) return start || recent ? <div className="flex flex-wrap items-center gap-1.5">
+    {start && <Link className={action} href={start} scroll={false}>Updates <span className="studio-count">{total}</span></Link>}
+    {recent && <Link className={action} href={recent.href} scroll={false}>Recent changes <span className="studio-count">{recent.count}</span></Link>}
+  </div> : null;
   function arrow(href: string | undefined, label: string, shortcut: string, Icon: typeof ChevronLeft) {
     return href && !busy ? <Link className={action} href={href} scroll={false} aria-label={label} aria-keyshortcuts={shortcut} title={`${label} (${shortcut})`} onClick={() => panel?.discuss(null)}><Icon aria-hidden className="size-4" /></Link>
       : <Button size={null} variant={null} className={action} disabled aria-label={label}><Icon aria-hidden className="size-4" /></Button>;
@@ -97,9 +101,20 @@ export function UpdateToolbar({ locationId, start, exit, previous, next, positio
   </div>;
 }
 
-export function UpdateReview({ detail, locationId, canDecide, afterDecision, onCascadeChanged }: {
-  detail: NonNullable<Awaited<ReturnType<typeof getInlineUpdate>>>; locationId: string; canDecide: boolean; afterDecision?: string;
-  onCascadeChanged?: () => void;
+type Detail = NonNullable<Awaited<ReturnType<typeof getInlineUpdate>>>;
+
+/** One update or change of a subject, in place. A Knowledge v2 change has its own review; a saved update keeps the earlier one. */
+export function UpdateReview({ detail, locationId, canDecide, afterDecision, onCascadeChanged, path }: {
+  detail: Detail; locationId: string; canDecide: boolean; afterDecision?: string; onCascadeChanged?: () => void; path?: string[];
+}) {
+  return detail.v2
+    ? <div role="region" aria-label="Update preview" className="min-w-0 scroll-mt-24 space-y-3"><V2ChangeReview change={detail.v2} locationId={locationId}
+      subjectId={detail.subjectId} subjectName={detail.subjectName} path={path} canDecide={canDecide} afterDecision={afterDecision} /></div>
+    : <SavedUpdateReview detail={detail} locationId={locationId} canDecide={canDecide} afterDecision={afterDecision} onCascadeChanged={onCascadeChanged} />;
+}
+
+function SavedUpdateReview({ detail, locationId, canDecide, afterDecision, onCascadeChanged }: {
+  detail: Extract<Detail, { card: object }>; locationId: string; canDecide: boolean; afterDecision?: string; onCascadeChanged?: () => void;
 }) {
   const { update, card, subjectId, subjectName } = detail;
   const router = useRouter();

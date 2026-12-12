@@ -6,9 +6,17 @@ import { canEditUpdate, topicOptions } from "./knowledge-screens-presenter";
 import { summarisePassage, type InlineUpdate, type UpdateLevels } from "./knowledge-inline-updates-policy";
 import { cleanPreparedReadingLevels, cleanReadingLevels } from "./knowledge-reading-levels-policy";
 import { studioDb } from "./studio-db";
+import { getV2Change } from "./knowledge-v2-review";
+import type { V2Change } from "./knowledge-v2-review-policy";
+
+/** A Knowledge v2 change opened in place. Its ID is the saved receipt ID that Keep, Skip and Undo take. */
+export type V2ReviewDetail = { v2: V2Change; update: { id: string; topicId: string }; subjectId: string; subjectName: string; card?: undefined };
+export type LegacyReviewDetail = { update: InlineUpdate; subjectId: string; subjectName: string; card: KnowledgeUpdateCard; v2?: undefined };
 
 /** One update of a subject, read with its saved text, the bullets written with it and where it lands. Null when it is gone or not yours. */
-export async function getInlineUpdate(locationId: string, updateId: string, subject: { id: string; name: string; tree: KnowledgeTopicNode }): Promise<{ update: InlineUpdate; subjectId: string; subjectName: string; card: KnowledgeUpdateCard } | null> {
+export async function getInlineUpdate(locationId: string, updateId: string, subject: { id: string; name: string; tree: KnowledgeTopicNode }): Promise<LegacyReviewDetail | V2ReviewDetail | null> {
+  const change = await getV2Change(locationId, subject.id, updateId);
+  if (change) return { v2: change, update: { id: change.id, topicId: change.topicId }, subjectId: subject.id, subjectName: subject.name };
   const found = await listKnowledgeUpdateCards(locationId, { updateId, subjectId: subject.id });
   const card = found?.items[0];
   if (!card || card.update.subject_id !== subject.id) return null;

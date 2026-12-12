@@ -1,0 +1,202 @@
+import "server-only";
+import { Prisma } from "@prisma/client";
+import { getStudioAccess } from "./access";
+import { StudioCommandError } from "./command-error";
+import { StudioDbError } from "./db";
+import type { KnowledgeAuthority } from "./knowledge-base-policy";
+import { excerptHref } from "./knowledge-subject-sources-policy";
+import { isKnowledgeId } from "./knowledge-policy";
+import { requireOwnStudioCommandLocation } from "./paid-workspace";
+import { studioDb } from "./studio-db";
+import {
+  parseV2Outcome, v2ReviewAction, V2_RECENT_DAYS, V2_RECENT_LIMIT,
+  type V2Change, type V2Kind, type V2Outcome, type V2PendingReason, type V2Quote,
+} from "./knowledge-v2-review-policy";
+import type { ReviewEntry } from "./knowledge-update-review-policy";
+
+type ChangeRow = {
+  id: string; receiptId: string; kind: V2Kind; status: "pending" | "applied"; mode: string; conflict: boolean;
+  why: string | null; pendingReason: string | null; createdAt: string; decidedAt: string | null; undoneBy: string | null; receipt: unknown;
+};
+
+const rowSelect = Prisma.sql`
+  c.id,c.idempotency_key AS "receiptId",c.kind,c.status,c.mode,c.conflict,c.reason AS why,c.result->>'reason' AS "pendingReason",
+  c.created_at AS "createdAt",c.decided_at AS "decidedAt",c.undone_by_change_id AS "undoneBy",c.receipt`;
+
+/** A change of this subject that a person can review: proposals that wait, or applied changes. Undo and baseline rows are history. */
+const reviewable = (locationId: string, subjectId: string) => Prisma.sql`
+  c.location_id=${locationId} AND c.subject_id=${subjectId}::uuid AND c.kind IN ('add','revise','merge','link','confirm')
+  AND c.status IN ('pending','applied')`;
+
+const reasonOf = (row: ChangeRow): V2PendingReason | null =>
+  row.status !== "pending" ? null : row.conflict || row.pendingReason === "conflict" ? "conflict" : "ask_first";
+
+/** Navigation entries for the review toolbar. Pending proposals first (oldest first); recent automatic changes newest first. */
+export async function listV2ReviewEntries(locationId: string, subjectId: string, mode: "pending" | "recent"): Promise<ReviewEntry[]> {
+  if (!await getStudioAccess(locationId)) return [];
+  const rows = await studioDb.rows<ChangeRow & { topic: string | null }>(Prisma.sql`
+    SELECT ${rowSelect},c.receipt#>>'{input,targetIds,0}' AS topic
+    FROM studio.studio_knowledge_changes c
+    WHERE ${reviewable(locationId, subjectId)}
+      AND ${mode === "pending"
+        ? Prisma.sql`c.status='pending'`
+        : Prisma.sql`c.status='applied' AND c.mode='auto' AND coalesce(c.decided_at,c.created_at)>now()-${`${V2_RECENT_DAYS} days`}::interval`}
+    ORDER BY ${mode === "pending" ? Prisma.sql`c.created_at,c.id` : Prisma.sql`coalesce(c.decided_at,c.created_at) DESC,c.id`}
+    LIMIT ${mode === "pending" ? 200 : V2_RECENT_LIMIT}`);
+  return rows.map(row => ({ id: row.receiptId, subjectId, targetInsightId: row.topic, action: v2ReviewAction(row.kind, reasonOf(row)) }));
+}
+
+/** How many proposals wait and how many automatic changes are recent, so the page shows a link only when there is something to open. */
+export async function countV2Changes(locationId: string, subjectId: string): Promise<{ pending: number; recent: number }> {
+  if (!await getStudioAccess(locationId)) return { pending: 0, recent: 0 };
+  const [row] = await studioDb.rows<{ pending: number; recent: number }>(Prisma.sql`
+    SELECT count(*) FILTER (WHERE c.status='pending')::int AS pending,
+      count(*) FILTER (WHERE c.status='applied' AND c.mode='auto' AND coalesce(c.decided_at,c.created_at)>now()-${`${V2_RECENT_DAYS} days`}::interval)::int AS recent
+    FROM studio.studio_knowledge_changes c WHERE ${reviewable(locationId, subjectId)}`);
+  return { pending: row?.pending ?? 0, recent: Math.min(row?.recent ?? 0, V2_RECENT_LIMIT) };
+}
+
+const authorities: readonly string[] = ["official", "internal", "expert", "community", "unverified"];
+const asAuthority = (value: unknown): KnowledgeAuthority | null =>
+  typeof value === "string" && authorities.includes(value) ? value as KnowledgeAuthority : null;
+
+type Receipt = {
+  input?: { operation?: string; text?: string; targetIds?: string[]; targetTopicId?: string; baseVersions?: Record<string, number> };
+  evidence?: Array<{ authority?: string; citation?: { quote?: string; ordinal?: number; startByte?: number; endByte?: number } }>;
+};
+const asReceipt = (value: unknown): Receipt => value && typeof value === "object" ? value as Receipt : {};
+
+function pastePosition(ordinal: unknown) {
+  return typeof ordinal === "number" ? `Pasted text, section ${ordinal + 1}` : "Pasted text";
+}
+
+/** The cited quotes of one saved revision, read from its sealed evidence rows and exact anchors. */
+async function revisionQuotes(locationId: string, statementId: string, revision: number): Promise<V2Quote[]> {
+  const rows = await studioDb.rows<{
+    id: string; quote: string | null; anchorQuote: string | null; title: string | null; authority: string | null; excerptId: string | null;
+    anchorStatus: string | null; unitKind: string | null; ordinal: number | null;
+  }>(Prisma.sql`
+    SELECT ev.evidence_id AS id,ev.payload->>'quote' AS quote,qa.quote AS "anchorQuote",ev.snapshot->>'title' AS title,ev.authority,
+      coalesce(qa.excerpt_id,ev.excerpt_id) AS "excerptId",qa.status AS "anchorStatus",qa.unit_kind AS "unitKind",qa.paste_ordinal AS ordinal
+    FROM studio.studio_knowledge_statement_evidence ev
+    LEFT JOIN studio.studio_knowledge_quote_anchors qa
+      ON (qa.location_id,qa.statement_id,qa.revision_no,qa.evidence_id)=(ev.location_id,ev.statement_id,ev.revision_no,ev.evidence_id)
+    WHERE (ev.location_id,ev.statement_id,ev.revision_no)=(${locationId},${statementId}::uuid,${revision})
+    ORDER BY ev.captured_at NULLS FIRST,ev.evidence_id LIMIT 20`);
+  return rows.map(row => ({
+    id: row.id, quote: row.anchorQuote ?? row.quote, title: row.title || "Saved source", authority: asAuthority(row.authority),
+    anchored: row.anchorStatus === "verified",
+    href: row.excerptId ? excerptHref(row.excerptId) : null,
+    position: row.unitKind === "paste_unit" ? pastePosition(row.ordinal) : row.anchorStatus === "verified" ? "Exact saved position" : "Saved quote",
+  }));
+}
+
+type Head = { id: string; statement: string; version: number; topicId: string; status: string };
+
+/** One change of a subject with its before and after text and cited quotes, or null when it is not a change of this subject. */
+export async function getV2Change(locationId: string, subjectId: string, receiptId: string): Promise<V2Change | null> {
+  if (!await getStudioAccess(locationId) || !isKnowledgeId(receiptId)) return null;
+  const [row] = await studioDb.rows<ChangeRow>(Prisma.sql`
+    SELECT ${rowSelect} FROM studio.studio_knowledge_changes c
+    WHERE ${reviewable(locationId, subjectId)} AND c.idempotency_key=${receiptId.toLowerCase()}`);
+  if (!row) return null;
+  const receipt = asReceipt(row.receipt);
+  const input = receipt.input ?? {};
+  const base: Pick<V2Change, "id" | "kind" | "reason" | "automatic" | "why" | "createdAt" | "decidedAt"> = {
+    id: row.receiptId, kind: row.kind, reason: reasonOf(row), automatic: row.mode === "auto" && row.status === "applied",
+    why: row.why, createdAt: new Date(row.createdAt).toISOString(), decidedAt: row.decidedAt ? new Date(row.decidedAt).toISOString() : null,
+  };
+
+  if (row.status === "pending") {
+    const targets = (input.targetIds ?? []).filter(isKnowledgeId);
+    const heads = targets.length ? await studioDb.rows<Head>(Prisma.sql`
+      SELECT h.id,h.statement,h.version::int AS version,h.topic_id AS "topicId",h.status
+      FROM studio.studio_knowledge_statement_heads h
+      WHERE h.location_id=${locationId} AND h.id=ANY(${targets}::uuid[])`) : [];
+    const byId = new Map(heads.map(head => [head.id, head]));
+    const expected = input.baseVersions ?? {};
+    const stale = targets.length > 0 && targets.some(id => {
+      const head = byId.get(id);
+      return !head || head.status !== "approved" || head.version !== expected[id];
+    });
+    const first = byId.get(targets[0] ?? "");
+    const edits = row.kind === "add" || row.kind === "revise" || row.kind === "merge";
+    return {
+      ...base, state: "pending", undone: false, stale,
+      topicId: input.targetTopicId && isKnowledgeId(input.targetTopicId) ? input.targetTopicId : first?.topicId ?? subjectId,
+      before: row.kind === "add" || row.kind === "link" ? null : first?.statement ?? null,
+      after: edits ? input.text ?? null : row.kind === "confirm" ? first?.statement ?? null : null,
+      linked: row.kind === "link" ? byId.get(targets[1] ?? "")?.statement ?? null : null,
+      retiring: row.kind === "merge" ? targets.slice(1).flatMap(id => byId.get(id)?.statement ?? []) : [],
+      quotes: (receipt.evidence ?? []).flatMap((item, index) => item.citation?.quote ? [{
+        id: `${row.receiptId}:${index}`, quote: item.citation.quote, title: "Pasted text", authority: asAuthority(item.authority),
+        anchored: true, href: null, position: pastePosition(item.citation.ordinal),
+      }] : []),
+      restored: null, authority: asAuthority(receipt.evidence?.[0]?.authority),
+    };
+  }
+
+  const effects = await studioDb.rows<{
+    statementId: string; role: string; previous: number | null; next: number; topicId: string; head: number; beforeText: string | null; afterText: string;
+  }>(Prisma.sql`
+    SELECT e.statement_id AS "statementId",e.role,e.previous_revision::int AS previous,e.new_revision::int AS next,st.topic_id AS "topicId",
+      st.head_revision::int AS head,pr.full_text AS "beforeText",nr.full_text AS "afterText"
+    FROM studio.studio_knowledge_change_effects e
+    JOIN studio.studio_knowledge_statements st ON (st.location_id,st.id)=(e.location_id,e.statement_id)
+    JOIN studio.studio_knowledge_statement_revisions nr ON (nr.location_id,nr.statement_id,nr.revision_no)=(e.location_id,e.statement_id,e.new_revision)
+    LEFT JOIN studio.studio_knowledge_statement_revisions pr ON (pr.location_id,pr.statement_id,pr.revision_no)=(e.location_id,e.statement_id,e.previous_revision)
+    WHERE e.location_id=${locationId} AND e.change_id=${row.id}::uuid ORDER BY e.statement_id`);
+  const main = effects.find(effect => effect.role !== "merged_away");
+  const stale = effects.some(effect => effect.head !== effect.next) && !row.undoneBy;
+  let restored: V2Change["restored"] = null;
+  if (row.undoneBy && main) {
+    const [undo] = await studioDb.rows<{ next: number; text: string }>(Prisma.sql`
+      SELECT e.new_revision::int AS next,r.full_text AS text FROM studio.studio_knowledge_change_effects e
+      JOIN studio.studio_knowledge_statement_revisions r ON (r.location_id,r.statement_id,r.revision_no)=(e.location_id,e.statement_id,e.new_revision)
+      WHERE e.location_id=${locationId} AND e.change_id=${row.undoneBy}::uuid AND e.statement_id=${main.statementId}::uuid`);
+    if (undo) restored = { text: undo.text, quotes: await revisionQuotes(locationId, main.statementId, undo.next) };
+  }
+  const linkOther = row.kind === "link" ? (input.targetIds ?? []) : [];
+  const linkedHeads = linkOther.length ? await studioDb.rows<Head>(Prisma.sql`
+    SELECT h.id,h.statement,h.version::int AS version,h.topic_id AS "topicId",h.status FROM studio.studio_knowledge_statement_heads h
+    WHERE h.location_id=${locationId} AND h.id=ANY(${linkOther.filter(isKnowledgeId)}::uuid[])`) : [];
+  const linkedById = new Map(linkedHeads.map(head => [head.id, head]));
+  const topicId = main?.topicId ?? (input.targetTopicId && isKnowledgeId(input.targetTopicId) ? input.targetTopicId : linkedById.get(linkOther[0] ?? "")?.topicId ?? subjectId);
+  return {
+    ...base, state: "applied", undone: !!row.undoneBy, stale, topicId,
+    before: main?.beforeText ?? (row.kind === "link" ? linkedById.get(linkOther[0] ?? "")?.statement ?? null : null),
+    after: row.kind === "link" ? null : main?.afterText ?? null,
+    linked: row.kind === "link" ? linkedById.get(linkOther[1] ?? "")?.statement ?? null : null,
+    retiring: effects.filter(effect => effect.role === "merged_away").flatMap(effect => effect.beforeText ?? []),
+    quotes: main ? await revisionQuotes(locationId, main.statementId, main.next) : [],
+    restored, authority: asAuthority(receipt.evidence?.[0]?.authority),
+  };
+}
+
+export type ChangeAction = "keep" | "skip" | "undo";
+
+/** Runs one decision. Every answer of the commands comes back as an outcome object; only a refused call is an error. */
+export async function executeV2Change(locationId: string, subjectId: string, action: ChangeAction, receiptId: string, requestId: string): Promise<V2Outcome> {
+  if (!isKnowledgeId(receiptId) || !isKnowledgeId(requestId) || !isKnowledgeId(subjectId)) throw new StudioCommandError("Check the Knowledge fields and try again.");
+  const known = await studioDb.rows<{ one: number }>(Prisma.sql`
+    SELECT 1 AS one FROM studio.studio_knowledge_changes c
+    WHERE c.location_id=${locationId} AND c.subject_id=${subjectId}::uuid AND c.idempotency_key=${receiptId.toLowerCase()}`);
+  if (!known.length) throw new StudioCommandError("This change is no longer available.", 404);
+  const access = await requireOwnStudioCommandLocation(locationId);
+  const fn = action === "keep" ? "studio_apply_knowledge_update" : action === "skip" ? "studio_dismiss_knowledge_update" : "studio_undo_knowledge_update";
+  const args = { p_location: access.locationId, p_app: access.app, p_user: access.userId, p_request: requestId.toLowerCase(), p_update: receiptId.toLowerCase(),
+    ...(action === "keep" ? { p_mode: "owner", p_edits: {} } : {}) };
+  try {
+    const result = parseV2Outcome(await studioDb.call<unknown>(fn, args));
+    if (!result) throw new StudioCommandError("The result could not be confirmed. Try again to check the same request.", 503);
+    return result;
+  } catch (error) {
+    if (!(error instanceof StudioDbError)) throw error;
+    if (error.code === "42501") throw new StudioCommandError("An owner or admin with decision rights is required.", 403);
+    if (error.code === "P0002") throw new StudioCommandError("This change is no longer available.", 404);
+    if (error.code === "40001" || error.code === "40P01") throw new StudioCommandError("Knowledge changed. Reload and review the current state before retrying.", 409);
+    if (error.code === "KW001" || error.code === "KW002") throw new StudioCommandError("Knowledge changes are not ready for this action yet.", 409);
+    if (error.code === "23505") throw new StudioCommandError("This request is already in use. Reload and review the current state.", 409);
+    throw error;
+  }
+}

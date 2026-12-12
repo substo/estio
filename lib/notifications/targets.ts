@@ -1,6 +1,7 @@
 import { buildTaskReminderDeepLink } from "../tasks/reminder-links";
 import { subjectUpdatesHref } from "../studio/knowledge-update-review-policy";
 import { recordLinkId } from "../studio/record-link-policy";
+import { subjectChangeHref } from "../studio/knowledge-v2-review-policy";
 
 const settingsTarget = "/settings/notifications";
 export const locationSessionNotificationTarget = "/settings/team";
@@ -52,6 +53,11 @@ export function notificationTarget(notification: NotificationTarget, legacySubje
     const subjectId = payloadString(notification.payload, "subjectId") ?? legacySubjectId;
     const reason = payloadString(notification.payload, "reason");
     return recordId && recordLinkId(recordId) ? importNotificationTarget(recordId, kind, subjectId, reason) : "/studio/library";
+  }
+  if (notification.type === "studio_knowledge_change") {
+    const subjectId = payloadString(notification.payload, "subjectId");
+    const changeId = payloadString(notification.payload, "changeId");
+    return subjectId && changeId && recordLinkId(subjectId) && recordLinkId(changeId) ? subjectChangeHref(subjectId, changeId) : settingsTarget;
   }
   const stored = localTarget(notification.deepLinkUrl);
   if (stored) return stored;

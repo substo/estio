@@ -233,15 +233,41 @@ END $$;
 DO $$
 DECLARE
   loc text := pg_temp.get('loc')#>>'{}'; actor text := pg_temp.get('actor')#>>'{}'; rcpt uuid := pg_temp.receipt(loc,pg_temp.get('pMerge'),'merge-12'); r jsonb;
+  newrev bigint; original text; restored_rev bigint;
 BEGIN
   r := studio.studio_apply_knowledge_update(loc,'substo',actor,gen_random_uuid(),rcpt,'auto','{}');
   ASSERT r->>'outcome'='pending' AND r->>'reason'='ask_first', r::text;
   ASSERT pg_temp.head(loc,pg_temp.uid('s1'))=1 AND pg_temp.head(loc,pg_temp.uid('s2'))=1;
+  -- Slice 1.7. The subject page lists this waiting proposal with the same reads as lib/studio/knowledge-v2-review.ts:
+  -- the change row, the current heads compared with the expected versions, and the exact quote saved with the receipt.
+  ASSERT (SELECT count(*) FROM studio.studio_knowledge_changes c
+    WHERE c.location_id=loc AND c.subject_id=pg_temp.uid('subject') AND c.kind IN ('add','revise','merge','link','confirm')
+      AND c.status IN ('pending','applied') AND c.status='pending' AND c.idempotency_key=rcpt::text AND c.result->>'reason'='ask_first'
+      AND NOT c.conflict AND c.receipt#>>'{input,targetIds,0}'=pg_temp.uid('s1')::text AND c.receipt#>>'{input,text}' IS NOT NULL)=1;
+  ASSERT (SELECT count(*) FROM studio.studio_knowledge_changes c JOIN studio.studio_knowledge_statement_heads h
+      ON h.location_id=c.location_id AND h.id::text IN (SELECT jsonb_array_elements_text(c.receipt#>'{input,targetIds}'))
+        AND h.status='approved' AND h.version::int=(c.receipt#>>ARRAY['input','baseVersions',h.id::text])::int
+    WHERE c.location_id=loc AND c.idempotency_key=rcpt::text)=2;
+  ASSERT (SELECT receipt#>>'{evidence,0,citation,quote}' IS NOT NULL AND receipt#>>'{evidence,0,citation,ordinal}' IS NOT NULL
+    FROM studio.studio_knowledge_changes WHERE location_id=loc AND idempotency_key=rcpt::text);
   -- Approving a merge keeps the entity of the Statement it absorbs.
   ASSERT NOT EXISTS (SELECT 1 FROM studio.studio_knowledge_entity_links WHERE location_id=loc AND insight_id=pg_temp.uid('s1'));
   r := studio.studio_apply_knowledge_update(loc,'substo',actor,gen_random_uuid(),rcpt,'owner','{}');
   ASSERT r->>'outcome'='applied' AND r->>'kind'='merge', r::text;
   ASSERT (SELECT status='superseded' AND superseded_by=pg_temp.uid('s1') FROM studio.studio_knowledge_statements WHERE location_id=loc AND id=pg_temp.uid('s2'));
+  -- Slice 1.7. The applied change reads back as before and after text plus its verified quotes.
+  newrev := (r->'statements'->>pg_temp.uid('s1')::text)::bigint;
+  ASSERT (SELECT count(*) FROM studio.studio_knowledge_change_effects e
+    JOIN studio.studio_knowledge_statements st ON (st.location_id,st.id)=(e.location_id,e.statement_id)
+    JOIN studio.studio_knowledge_statement_revisions nr ON (nr.location_id,nr.statement_id,nr.revision_no)=(e.location_id,e.statement_id,e.new_revision)
+    LEFT JOIN studio.studio_knowledge_statement_revisions pr ON (pr.location_id,pr.statement_id,pr.revision_no)=(e.location_id,e.statement_id,e.previous_revision)
+    WHERE e.location_id=loc AND e.change_id=(r->>'changeId')::uuid AND st.head_revision=e.new_revision
+      AND ((e.role='merged' AND pr.full_text IS NOT NULL AND nr.full_text<>pr.full_text) OR (e.role='merged_away' AND pr.full_text IS NOT NULL)))=2;
+  original := (SELECT full_text FROM studio.studio_knowledge_statement_revisions WHERE location_id=loc AND statement_id=pg_temp.uid('s1') AND revision_no=1);
+  ASSERT (SELECT count(*) FROM studio.studio_knowledge_statement_evidence ev
+    LEFT JOIN studio.studio_knowledge_quote_anchors qa ON (qa.location_id,qa.statement_id,qa.revision_no,qa.evidence_id)=(ev.location_id,ev.statement_id,ev.revision_no,ev.evidence_id)
+    WHERE (ev.location_id,ev.statement_id,ev.revision_no)=(loc,pg_temp.uid('s1'),newrev)
+      AND qa.status='verified' AND qa.unit_kind='paste_unit' AND qa.quote IS NOT NULL AND qa.paste_ordinal IS NOT NULL AND ev.snapshot->>'title'='Pasted text')>=1;
   ASSERT (SELECT count(*) FROM studio.studio_knowledge_entity_links WHERE location_id=loc AND insight_id=pg_temp.uid('s1')
     AND entity_id=pg_temp.uid('entity') AND role='about')=1;
   ASSERT (SELECT origin='change' AND added_by_change_id=(r->>'changeId')::uuid FROM studio.studio_knowledge_statement_entities
@@ -250,6 +276,15 @@ BEGIN
   ASSERT (SELECT count(*) FROM studio.studio_knowledge_entity_links WHERE location_id=loc AND insight_id=pg_temp.uid('s2'))=1;
   r := studio.studio_undo_knowledge_update(loc,'substo',actor,gen_random_uuid(),rcpt);
   ASSERT r->>'outcome'='undone', r::text;
+  -- Slice 1.7. After the undo the page reads the restored text and its quotes through the undo change's effect.
+  restored_rev := (SELECT e.new_revision FROM studio.studio_knowledge_changes ch
+    JOIN studio.studio_knowledge_change_effects e ON (e.location_id,e.change_id)=(ch.location_id,ch.undone_by_change_id)
+    WHERE ch.location_id=loc AND ch.idempotency_key=rcpt::text AND e.statement_id=pg_temp.uid('s1'));
+  ASSERT restored_rev IS NOT NULL AND restored_rev>newrev;
+  ASSERT (SELECT r2.full_text=original FROM studio.studio_knowledge_statement_revisions r2
+    WHERE (r2.location_id,r2.statement_id,r2.revision_no)=(loc,pg_temp.uid('s1'),restored_rev));
+  ASSERT (SELECT count(*) FROM studio.studio_knowledge_statement_evidence WHERE (location_id,statement_id,revision_no)=(loc,pg_temp.uid('s1'),restored_rev))>=1;
+  ASSERT NOT EXISTS (SELECT 1 FROM studio.studio_knowledge_changes WHERE location_id=loc AND idempotency_key=rcpt::text AND undone_by_change_id IS NULL);
   ASSERT NOT EXISTS (SELECT 1 FROM studio.studio_knowledge_entity_links WHERE location_id=loc AND insight_id=pg_temp.uid('s1'));
   ASSERT (SELECT removed_by_change_id IS NOT NULL FROM studio.studio_knowledge_statement_entities WHERE location_id=loc AND statement_id=pg_temp.uid('s1'));
   ASSERT (SELECT count(*) FROM studio.studio_knowledge_entity_links WHERE location_id=loc AND insight_id=pg_temp.uid('s2'))=1;

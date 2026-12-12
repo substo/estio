@@ -2,9 +2,9 @@ import { recordLinkId } from "./record-link-policy";
 
 const reviewId = (value: unknown) => typeof value === "string" && recordLinkId(value) ? value.toLowerCase() : undefined;
 
-export function subjectUpdatesHref(subjectId: string, options: { sourceId?: string; updateId?: string; applied?: boolean } = {}) {
+export function subjectUpdatesHref(subjectId: string, options: { sourceId?: string; updateId?: string; applied?: boolean; recent?: boolean } = {}) {
   const params = new URLSearchParams({
-    updates: options.sourceId ? `${options.applied ? "applied" : "source"}:${options.sourceId}` : "1",
+    updates: options.recent ? "recent" : options.sourceId ? `${options.applied ? "applied" : "source"}:${options.sourceId}` : "1",
   });
   if (options.updateId) params.set("update", options.updateId);
   return `/studio/knowledge/subjects/${subjectId}?${params}`;
@@ -15,7 +15,8 @@ export function parseSubjectUpdates(updates: unknown, update: unknown) {
   const [mode, source, extra] = typeof updates === "string" ? updates.split(":") : [];
   const sourceId = extra === undefined && (mode === "source" || mode === "applied")
     ? reviewId(source) : undefined;
-  return { open: updates === "1" || update === "next" || !!updateId || !!sourceId, sourceId, updateId, applied: !!sourceId && mode === "applied" };
+  const recent = updates === "recent";
+  return { open: updates === "1" || recent || update === "next" || !!updateId || !!sourceId, sourceId, updateId, applied: !!sourceId && mode === "applied", recent };
 }
 
 export type ReviewEntry = { id: string; subjectId: string; targetInsightId: string | null; action: string };

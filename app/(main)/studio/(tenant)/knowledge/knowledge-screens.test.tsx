@@ -153,3 +153,115 @@ test("A citation to a deleted Library item opens its saved excerpt and says the 
   assert.match(html, /The quoted passage\./);
   assert.doesNotMatch(html, /Open in Library/);
 });
+
+// ---- Knowledge v2: review and undo in place on the subject page (slice 1.7) ----
+
+const quoteOf = (over: Partial<import("@/lib/studio/knowledge-v2-review-policy").V2Quote> = {}) => ({
+  id: "q1", quote: "Local models must fit a 16 GB Mac.", title: "Pasted text", authority: "internal" as const, anchored: true, href: null,
+  position: "Pasted text, section 3", ...over,
+});
+const v2Base: import("@/lib/studio/knowledge-v2-review-policy").V2Change = {
+  id: sourceId, kind: "revise", state: "pending", reason: "ask_first", automatic: false, undone: false, stale: false, topicId: id,
+  before: "Local models must fit a 12 GB Mac.", after: "Local models must fit a 16 GB Mac.", linked: null, retiring: [],
+  why: "The paste raises the memory limit.", quotes: [quoteOf()], restored: null, authority: "internal",
+  createdAt: "2026-12-12T10:00:00.000Z", decidedAt: null,
+};
+
+test("a waiting proposal shows the diff, the exact quote and its position, with Keep and Skip", async () => {
+  const { V2ChangeView } = await import("./subjects/[subjectId]/v2-change-view");
+  const html = renderToStaticMarkup(<V2ChangeView change={v2Base} subjectName="Platform" path={["Architecture"]} canDecide />);
+  assert.match(html, /aria-label="Revision in Platform"/);
+  assert.match(html, /Architecture/);
+  assert.match(html, /Waiting for you/);
+  assert.match(html, /<del>[^]*12[^]*<\/del>/);
+  assert.match(html, /<ins>[^]*16[^]*<\/ins>/);
+  assert.match(html, /The paste raises the memory limit/);
+  assert.match(html, /<blockquote[^>]*>Local models must fit a 16 GB Mac\./);
+  assert.match(html, /Pasted text, section 3/);
+  assert.match(html, /<button[^>]*>Keep<\/button>/);
+  assert.match(html, /<button[^>]*>Skip<\/button>/);
+  assert.doesNotMatch(html, /Undo/);
+});
+
+test("a saved excerpt quote opens its saved position; a change without a saved quote says so", async () => {
+  const { V2ChangeView } = await import("./subjects/[subjectId]/v2-change-view");
+  const withLink = renderToStaticMarkup(<V2ChangeView canDecide subjectName="Platform"
+    change={{ ...v2Base, quotes: [quoteOf({ href: `/studio/knowledge/excerpts/${sourceId}`, position: "Exact saved position" })] }} />);
+  assert.match(withLink, new RegExp(`href="/studio/knowledge/excerpts/${sourceId}"[^>]*>Open saved position`));
+  const none = renderToStaticMarkup(<V2ChangeView canDecide subjectName="Platform" change={{ ...v2Base, quotes: [] }} />);
+  assert.match(none, /No quote was saved with this change/);
+});
+
+test("a stale proposal explains itself, turns Keep off and leaves Skip available", async () => {
+  const { V2ChangeView } = await import("./subjects/[subjectId]/v2-change-view");
+  const html = renderToStaticMarkup(<V2ChangeView canDecide subjectName="Platform" change={{ ...v2Base, stale: true }} />);
+  assert.match(html, /data-testid="v2-stale"[^>]*>[^]*changed after the proposal was written/);
+  assert.match(html, /Out of date/);
+  assert.match(html, /<button[^>]*disabled=""[^>]*>Keep<\/button>/);
+  assert.match(html, /<button class="(?:(?!disabled="")[^>])*">Skip<\/button>/);
+  // The answer to a Keep that raced a newer change is shown in place, and the page is told to refresh.
+  const answered = renderToStaticMarkup(<V2ChangeView canDecide subjectName="Platform" change={{ ...v2Base, stale: true }}
+    feedback={{ tone: "refresh", refresh: true, message: "This takeaway changed after the proposal was written. Nothing was saved. The current text is shown." }} />);
+  assert.match(answered, /role="status" data-tone="refresh"[^>]*>[^]*Nothing was saved/);
+});
+
+test("a conflict waits for a decision and a viewer without decision rights cannot Keep or Skip", async () => {
+  const { V2ChangeView } = await import("./subjects/[subjectId]/v2-change-view");
+  const conflict = renderToStaticMarkup(<V2ChangeView canDecide subjectName="Platform" change={{ ...v2Base, reason: "conflict" }} />);
+  assert.match(conflict, /Conflict in Platform/);
+  assert.match(conflict, /Two sources disagree/);
+  const viewer = renderToStaticMarkup(<V2ChangeView canDecide={false} subjectName="Platform" change={v2Base} />);
+  assert.match(viewer, /An owner or admin can review this change/);
+  assert.doesNotMatch(viewer, />Keep<|>Skip</);
+});
+
+test("an automatic change offers Undo; its confirmation says what comes back", async () => {
+  const { V2ChangeView, undoConfirmCopy } = await import("./subjects/[subjectId]/v2-change-view");
+  const applied = { ...v2Base, state: "applied" as const, reason: null, automatic: true, decidedAt: "2026-12-12T10:00:01.000Z" };
+  const html = renderToStaticMarkup(<V2ChangeView canDecide subjectName="Platform" change={applied} />);
+  assert.match(html, /Applied automatically/);
+  assert.match(html, /<button[^>]*>[^]*Undo<\/button>/);
+  assert.doesNotMatch(html, />Keep<|>Skip</);
+  assert.match(undoConfirmCopy({ kind: "revise" }), /earlier text and quotes/);
+  assert.match(undoConfirmCopy({ kind: "add" }), /Nothing is deleted/);
+  const blocked = renderToStaticMarkup(<V2ChangeView canDecide subjectName="Platform" change={{ ...applied, stale: true }} />);
+  assert.match(blocked, /<button[^>]*disabled=""[^>]*>[^]*Undo<\/button>/);
+  assert.match(blocked, /data-testid="v2-undo-reason"[^>]*>A takeaway has changed since this change/);
+});
+
+test("after Undo the restored text and its quotes show in place and Undo is gone", async () => {
+  const { V2ChangeView } = await import("./subjects/[subjectId]/v2-change-view");
+  const undone = { ...v2Base, state: "applied" as const, reason: null, automatic: true, undone: true,
+    restored: { text: "Local models must fit a 12 GB Mac.", quotes: [quoteOf({ id: "q0", quote: "Baseline quote 4", title: "Pasted notes", position: "Exact saved position" })] } };
+  const html = renderToStaticMarkup(<V2ChangeView canDecide subjectName="Platform" change={undone}
+    feedback={{ tone: "done", refresh: true, message: "Undone. The earlier text and quotes are back." }} />);
+  assert.match(html, /Revision in Platform \(undone\)/);
+  assert.match(html, /data-testid="v2-restored"[^>]*>[^]*Restored by undo[^]*12 GB Mac[^]*<blockquote[^>]*>Baseline quote 4/);
+  assert.match(html, /role="status"[^>]*>[^]*Undone\./);
+  assert.doesNotMatch(html, /<button[^>]*>[^<]*(<svg[^>]*>[^]*?<\/svg>)?Undo<\/button>/);
+});
+
+test("an add, a merge and a link each read as what they do", async () => {
+  const { V2ChangeView } = await import("./subjects/[subjectId]/v2-change-view");
+  const add = renderToStaticMarkup(<V2ChangeView canDecide subjectName="Platform" change={{ ...v2Base, kind: "add", before: null }} />);
+  assert.match(add, /New takeaway in Platform/);
+  assert.match(add, /<ins>[^]*16 GB/);
+  const merge = renderToStaticMarkup(<V2ChangeView canDecide subjectName="Platform" change={{ ...v2Base, kind: "merge", retiring: ["Estio is built with Next.js."] }} />);
+  assert.match(merge, /Takeaways replaced by this merge[^]*Estio is built with Next\.js/);
+  const link = renderToStaticMarkup(<V2ChangeView canDecide subjectName="Platform" change={{ ...v2Base, kind: "link", before: "CRM", after: null, linked: "Studio" }} />);
+  assert.match(link, /data-testid="v2-link"[^>]*>[^]*CRM[^]*Links to[^]*Studio/);
+});
+
+test("the review controls are real buttons that wrap on a 390px screen and keep keyboard order", async () => {
+  const { V2ChangeView } = await import("./subjects/[subjectId]/v2-change-view");
+  const html = renderToStaticMarkup(<V2ChangeView change={v2Base} subjectName="Platform" canDecide />);
+  // Keep and Skip are native buttons in document order after the text and quotes, with no positive tab order.
+  assert.ok(html.indexOf("<blockquote") < html.indexOf(">Keep<") && html.indexOf(">Keep<") < html.indexOf(">Skip<"));
+  assert.doesNotMatch(html, /tabindex="[1-9]/);
+  assert.match(html, /<section[^>]*id="knowledge-update-[^"]+"[^>]*tabindex="-1"[^>]*aria-label="Revision in Platform"/);
+  // Rows wrap and long text breaks, so nothing scrolls sideways at 390px.
+  assert.match(html, /flex flex-wrap items-start justify-between/);
+  assert.match(html, /flex flex-wrap items-center gap-1\.5/);
+  assert.match(html, /break-words/);
+  assert.doesNotMatch(html, /overflow-x-(scroll|auto)/);
+});
