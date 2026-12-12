@@ -15,6 +15,8 @@ export interface LocationAiRouteOptions {
   estimateMicros?: number;
   only?: readonly AiConnectionKind[];
   first?: AiConnectionKind | null;
+  /** Accounts that allowed their own subscription to run unattended Location jobs. */
+  optedInOwners?: readonly string[];
 }
 
 /** The caller has already authorized the Location. Background work without recorded consent gets no personal routes. */
@@ -31,7 +33,7 @@ export async function resolveLocationAiRoute(locationId: string, operation: AiRo
   }
   return resolveAiRoute({
     operation, settings, connections: ai.connections ?? [],
-    preferPersonal: options.background && options.authorizedBackgroundMac,
+    preferPersonal: options.background && options.authorizedBackgroundMac, optedInOwners: options.optedInOwners,
     requester: options.actorId && (!options.background || options.authorizedBackgroundMac) ? { userId: options.actorId } : null,
     budget: { capMicros: budget.capMicros, usedMicros: budget.spentMicros + budget.heldMicros,
       estimateMicros: options.estimateMicros ?? DEFAULT_PAID_ESTIMATE_MICROS },

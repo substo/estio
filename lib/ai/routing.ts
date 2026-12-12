@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { AI_MODEL_ID_PATTERN, type AiConnection } from "./connections-model";
 import {
-  AI_CONNECTION_KINDS, AI_ROUTED_OPERATIONS, AI_TASK_FAMILIES, PAID_CONNECTION_KINDS, PERSONAL_CONNECTION_KINDS,
+  AI_CONNECTION_KINDS, AI_ROUTED_OPERATIONS, AI_TASK_FAMILIES, PAID_CONNECTION_KINDS, PERSONAL_CONNECTION_KINDS, aiFundingRank,
   type AiConnectionKind, type AiRoutedOperation, type AiTaskFamily,
 } from "./workflow-capabilities";
 
@@ -75,6 +75,11 @@ export function resolveAiRoute(input: {
   requester: { userId: string } | null;
   budget: AiRouteBudget | null;
   preferPersonal?: boolean;
+  /**
+   * Accounts that explicitly allowed their own subscription to run unattended Location jobs. Without this list a personal
+   * subscription runs only its owner's jobs (the requester). The requester's own connections are always tried first.
+   */
+  optedInOwners?: readonly string[];
 }): AiRouteDecision {
   const spec = AI_ROUTED_OPERATIONS[input.operation];
   const candidates: AiRouteCandidate[] = [];
@@ -88,9 +93,10 @@ export function resolveAiRoute(input: {
     const label = AI_KIND_LABELS[step.kind];
     if (!(spec.kinds as readonly AiConnectionKind[]).includes(step.kind)) { skip(step.kind, capabilityReason(step.kind, spec.modality, input.operation)); continue; }
     const personal = PERSONAL_CONNECTION_KINDS.includes(step.kind);
-    if (personal && !input.requester) { skip(step.kind, `${label}: background work can't use a personal subscription`); continue; }
-    // Never a teammate's Mac: only connections owned by the requester are considered for personal steps.
-    const pool = input.connections.filter(c => c.kind === step.kind && (!personal || c.ownerUserId === input.requester?.userId));
+    const owners = new Set([...(input.requester ? [input.requester.userId] : []), ...(input.optedInOwners ?? [])]);
+    if (personal && !owners.size) { skip(step.kind, `${label}: background work can't use a personal subscription`); continue; }
+    // Never a teammate's Mac unless that teammate opted in: only the requester's connections and opted-in owners are considered.
+    const pool = input.connections.filter(c => c.kind === step.kind && (!personal || (!!c.ownerUserId && owners.has(c.ownerUserId))));
     const firstModel = pool[0] ? modelFor(step, spec.family, input.settings.taskDefaults, pool[0]) : step.model;
     requested ??= { kind: step.kind, model: firstModel ?? null };
     if (!pool.length) { skip(step.kind, personal ? `${label} isn't set up on your Mac` : `${label} isn't connected`); continue; }
@@ -98,7 +104,8 @@ export function resolveAiRoute(input: {
       if (!input.budget || input.budget.capMicros <= 0) { skip(step.kind, `${label}: no monthly cap set`); continue; }
       if (input.budget.usedMicros + input.budget.estimateMicros > input.budget.capMicros) { skip(step.kind, `${label}: monthly cap reached`); continue; }
     }
-    const ready = pool.filter(c => c.status === "ready").sort((a, b) => (b.remainingPercent ?? 50) - (a.remainingPercent ?? 50));
+    const own = (c: AiConnection) => Number(!!input.requester && c.ownerUserId === input.requester.userId);
+    const ready = pool.filter(c => c.status === "ready").sort((a, b) => own(b) - own(a) || (b.remainingPercent ?? 50) - (a.remainingPercent ?? 50));
     if (!ready.length) { const why = statusReason(pool[0]); skip(step.kind, why.startsWith(label) ? why : `${label}: ${why.charAt(0).toLowerCase()}${why.slice(1)}`); continue; }
     const connection = ready[0];
     const chosen = modelFor(step, spec.family, input.settings.taskDefaults, connection);
@@ -112,6 +119,27 @@ export function resolveAiRoute(input: {
     switchReason: switched && first ? `${switched.reason} → ${first.label}` : null,
     stopReason: first ? null : !input.settings.chain.length ? "No AI connections are ordered for this Location." : skipped.map(s => s.reason).join("; "),
   };
+}
+
+/** What an unattended job does with a resolved route: run on the first eligible step, or wait. It never fails over to paid on its own. */
+export type AiAdmission =
+  | { state: "run"; candidate: AiRouteCandidate; switchReason: string | null }
+  | { state: "wait"; reasons: string[] };
+
+/**
+ * Admission for unattended work (background learning). Subscriptions and local models come before user-added fallbacks,
+ * each group in the Location's own order. A paid step is admitted only when `paidApproved` is true for this run, which only an
+ * explicit, separately confirmed choice sets. With no eligible step the job waits with the reasons; it neither fails nor
+ * falls back to a paid provider.
+ */
+export function admitUnattendedRoute(decision: AiRouteDecision, options: { paidApproved?: boolean } = {}): AiAdmission {
+  const eligible = decision.candidates.filter(c => !c.paid || options.paidApproved === true);
+  const ordered = eligible.map((c, index) => ({ c, index })).sort((a, b) => aiFundingRank(a.c.kind) - aiFundingRank(b.c.kind) || a.index - b.index).map(x => x.c);
+  const first = ordered[0];
+  if (first) return { state: "run", candidate: first, switchReason: decision.requested && decision.requested.kind !== first.kind ? decision.switchReason ?? `${first.label} runs this` : null };
+  const held = decision.candidates.filter(c => c.paid).map(c => `${c.label}: paid, needs your explicit approval`);
+  const reasons = [...decision.skipped.map(s => s.reason), ...held];
+  return { state: "wait", reasons: reasons.length ? reasons : [decision.stopReason ?? "No AI connection in this Location's order is ready."] };
 }
 
 /** Where a failed attempt stands. Only `before_generation` (capacity/limit/admission, or a provider 429/quota rejection before output) may move on. */

@@ -195,3 +195,15 @@ BEGIN
  ASSERT (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='studio' AND p.proname='studio_queue_knowledge_intake')=1,
    'The intake chokepoint must have one signature';
 END $$;
+
+-- Unattended learning waits for the paired Mac. No job reaches a paid route on its own, and a Mac that is offline or
+-- ineligible leaves the job queued instead of failing it.
+DO $$
+BEGIN
+ ASSERT NOT EXISTS (SELECT 1 FROM studio.studio_jobs WHERE kind='studio.knowledge_agent'
+   AND (execution_target IS DISTINCT FROM 'device' OR route::text ~* '(openai|gemini)_key')),
+   'A Knowledge agent job reached a paid route';
+ ASSERT NOT EXISTS (SELECT 1 FROM studio.studio_jobs WHERE kind='studio.knowledge_agent' AND status='failed'
+   AND last_error_code IN ('no_route','no_eligible_route','device_offline')),
+   'A job failed because no connection was ready instead of waiting';
+END $$;

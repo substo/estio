@@ -238,6 +238,10 @@ The hosted `studio.knowledge_curate` job uses the authorizing Account recorded o
 The existing text-run transports carry prompt `studio.knowledge-curate.v1` inside the extraction envelope, using the existing lease, capacity fallback, usage and uncertain-outcome fences. A Mac needs `studio-companion-21` with `knowledgeCuratorVersion: 1`. The output is a decision over supplied candidate IDs. The server retains exact extraction citations and applies the Knowledge policy described in [Living Knowledge Base](knowledge-base.md#phase-2-status). The Curator cannot browse or use tools.
 
 
+## Knowledge agent route admission (contract v21)
+
+`knowledge_agent` jobs run unattended. Admission order: connected subscriptions and local models first, then user-added fallbacks (`aiFundingRank`, `admitUnattendedRoute` in `lib/ai/routing.ts`). No provider is hard-coded. When no eligible adapter is ready (Mac offline, older companion, no opt-in), the job waits and starts when one is ready. It never fails for that reason and never falls back to a paid provider unasked. A personal subscription runs another member's unattended Location job only after its owner opts in; without opt-in only that person's own jobs run. The Knowledge page shows `waitingRouteSummary`. Learning mode (`auto` default, `ask`) is set per subject and per source; conflicts always stay pending; only authorised decision-makers decide conflicts.
+
 ## Unattended Knowledge extraction and synthesis
 
 Changed watch evidence enters the existing outline batches and Curator with the watch’s recorded authorizing Account. The extraction and research routes try that Account’s ready Codex or Claude on its paired Mac before an eligible Location OpenAI step. A paid step still requires a saved Location order and budget. Collection and fingerprint comparison are deterministic.

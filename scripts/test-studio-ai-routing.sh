@@ -93,11 +93,13 @@ done
 "${routing_psql[@]}" --single-transaction --file=prisma/migrations/20261219215000_knowledge_v2_atomic_apply/migration.sql
 "${routing_psql[@]}" --set=knowledge_v2_proposals="$(cat lib/studio/knowledge-eval/phase1-eval.fixture.json)" --file=studio/tests/knowledge-atomic-apply-assertions.sql
 bash studio/tests/knowledge-atomic-apply-concurrency.sh "$routing_test_dir/socket" "$routing_test_dir"
+"${routing_psql[@]}" --single-transaction --file=prisma/migrations/20261219216000_knowledge_v2_autonomy_admission/migration.sql
+"${routing_psql[@]}" --set=knowledge_v2_proposals="$(cat lib/studio/knowledge-eval/phase1-eval.fixture.json)" --file=studio/tests/knowledge-autonomy-admission-assertions.sql
 "${routing_psql[@]}" --set=knowledge_v2=1 --file=studio/tests/knowledge-base-assertions.sql
 "${routing_psql[@]}" --file=studio/tests/knowledge-review-levels-assertions.sql
 STUDIO_TEST_CURATION=1 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx --test lib/studio/db.db.test.ts
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx --experimental-test-module-mocks --test lib/studio/agent.db.test.ts lib/studio/knowledge-intake.db.test.ts lib/studio/knowledge-local-project.db.test.ts lib/studio/knowledge-triage-background.test.ts
-npx tsx --test lib/studio/knowledge-reading-levels-policy.test.ts lib/studio/knowledge-text-diff.test.ts
+npx tsx --test lib/studio/knowledge-reading-levels-policy.test.ts lib/studio/knowledge-text-diff.test.ts lib/ai/knowledge-agent-admission.test.ts lib/ai/routing.test.ts lib/studio/knowledge-analysis-route-policy.test.ts
 if [[ "${STUDIO_KB_AGENT_LIVE:-}" == 1 ]]; then
   STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx studio/tests/knowledge-agent-live.ts
 fi
