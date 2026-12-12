@@ -36,7 +36,11 @@ def is_quiet(load1, cpus, free_pct, max_load_per_cpu, min_free_pct):
     return True, 'quiet'
 
 
-def wait_quiet(sample=None, sleep=time.sleep, clock=time.monotonic, log=print, label='deploy'):
+def say(message):
+    print(message, flush=True)  # piped deploy logs must show the wait as it happens
+
+
+def wait_quiet(sample=None, sleep=time.sleep, clock=time.monotonic, log=say, label='deploy'):
     max_wait = env_number('DEPLOY_QUIET_MAX_WAIT_SECONDS', 1800)
     interval = env_number('DEPLOY_QUIET_POLL_SECONDS', 10)
     needed = int(env_number('DEPLOY_QUIET_CONSECUTIVE', 3))
