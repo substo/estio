@@ -4,7 +4,7 @@ import type { KnowledgeTopicNode } from "./knowledge-base";
 import { listKnowledgeUpdateCards, type KnowledgeUpdateCard } from "./knowledge-screens-data";
 import { canEditUpdate, topicOptions } from "./knowledge-screens-presenter";
 import { summarisePassage, type InlineUpdate, type UpdateLevels } from "./knowledge-inline-updates-policy";
-import { cleanReadingLevels } from "./knowledge-reading-levels-policy";
+import { cleanPreparedReadingLevels, cleanReadingLevels } from "./knowledge-reading-levels-policy";
 import { studioDb } from "./studio-db";
 
 /** One update of a subject, read with its saved text, the bullets written with it and where it lands. Null when it is gone or not yours. */
@@ -41,7 +41,7 @@ export async function inlineUpdatesFromCards(locationId: string, subjectId: stri
     LEFT JOIN studio.studio_knowledge_reading_levels l ON l.location_id=u.location_id AND l.target_kind='takeaway' AND l.target_id=u.target_insight_id
     WHERE u.location_id=${locationId} AND u.id=ANY(${result.items.map(card => card.update.id)}::uuid[])`) : [];
   for (const row of levelRows) {
-    const before = cleanReadingLevels(row.current), proposed = cleanReadingLevels(row.written);
+    const before = cleanReadingLevels(row.current), proposed = cleanPreparedReadingLevels(row.written);
     prepared.set(row.id, proposed ? { state: "ready", proposed, before, reason: null } : { state: "none", proposed: null, before, reason: null });
   }
   const items = result.items.map((card): InlineUpdate => {

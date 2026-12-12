@@ -14,6 +14,12 @@ The copy keeps the legacy Statement and citation IDs, version numbers and saved 
 
 Activate after 1.5b and 1.6 pass writer, retry and permission tests. Check direct SQL consumers, code freshness and link maintenance before cutover. The v2 reader still applies the existing source archive and availability checks.
 
+Phase 1 slice 1.2 adds [revision reading-level validation](../prisma/migrations/20261219210000_knowledge_v2_revision_reading_levels/migration.sql). New native revisions require full text, a headline, labelled bullets and cited sentence spans. Insert the revision and its evidence in the same transaction. The deferred trigger checks the exact Location, Statement and revision key. It leaves the prior revision intact.
+
+Prepared proposals use zero-based indexes into their evidence list. Keep resolves them to the applied takeaway's saved citation IDs and applies the levels before checking overviews. Span offsets count Unicode code points in the exact full text. The end offset is exclusive. A wording edit invalidates the prepared set and follows the existing derivation path.
+
+The baseline keeps saved levels and citations as recorded. It leaves absent levels and spans absent. Native writer cutover remains in 1.5b and 1.6. Slice 1.3 can add exact quote anchors to the evidence records without changing the level references or the full-text span offsets. [Production rollback rehearsal](2026-12-12/knowledge-v2-revision-reading-levels-rehearsal.md)
+
 ## Map the stored records
 
 Names below are in schema `studio` and have prefix `studio_knowledge_` unless specified. The reader implementation in `prisma/migrations/20261218510000_studio_knowledge_evidence_store/migration.sql:488` distinguishes two kinds of section.

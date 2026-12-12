@@ -103,7 +103,7 @@ END $$;
 COMMIT;
 
 DO $$
-DECLARE loc text:='statement-history-location'; target uuid;
+DECLARE loc text:='statement-history-location'; target uuid; levels jsonb; refs jsonb;
 BEGIN
  SELECT id INTO STRICT target FROM studio.studio_knowledge_statements WHERE location_id=loc;
  BEGIN
@@ -128,8 +128,15 @@ BEGIN
   RAISE EXCEPTION 'Evidence appended to a sealed revision';
  EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL; END;
 
- INSERT INTO studio.studio_knowledge_statement_revisions(location_id,statement_id,revision_no,full_text,reason,original_status)
- VALUES(loc,target,5,'Updated wording','test revision','approved');
+ SELECT jsonb_agg(evidence_id ORDER BY evidence_id) INTO refs FROM studio.studio_knowledge_statement_evidence
+ WHERE location_id=loc AND statement_id=target AND revision_no=4;
+ levels:=jsonb_build_object('headline','Updated wording','bullets',jsonb_build_array(
+   jsonb_build_object('text','**Updated wording:** The wording has changed.','citations',refs),
+   jsonb_build_object('text','**Current text:** This version uses updated wording.','citations',refs),
+   jsonb_build_object('text','**Revision text:** The new wording is saved.','citations',refs)),
+   'sentenceSpans',jsonb_build_array(jsonb_build_object('start',0,'end',16,'citations',refs)));
+ INSERT INTO studio.studio_knowledge_statement_revisions(location_id,statement_id,revision_no,full_text,levels,reason,original_status)
+ VALUES(loc,target,5,'Updated wording.',levels,'test revision','approved');
  INSERT INTO studio.studio_knowledge_statement_evidence
    (location_id,statement_id,revision_no,evidence_id,legacy_evidence_id,excerpt_id,authority)
  SELECT location_id,statement_id,5,evidence_id,legacy_evidence_id,excerpt_id,authority

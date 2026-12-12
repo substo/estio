@@ -45,6 +45,54 @@ export const readingLevels = z.object({
   bullets: z.array(z.union([bulletText, citedBullet])).min(3).max(6),
 }).strict();
 
+// Keep the legacy reader schema permissive. New prepared levels use the revision format.
+const labelWord = "[\\p{L}\\p{N}]+(?:[-’'][\\p{L}\\p{N}]+)*";
+const label = `\\*\\*${labelWord}(?: ${labelWord}){1,3}`;
+const labelledBullet = new RegExp(`^${label}(?::\\*\\* |\\*\\* — )([^\\r\\n]+)$`, "u");
+const onePlainSentence = (value: string) => {
+  const sentence = labelledBullet.exec(value)?.[1];
+  return sentence !== undefined && /^[^\s*`\[\]]([^*`\[\]]*[^\s*`\[\]])?$/u.test(sentence) &&
+    /[.!?]$/.test(sentence) && !/[.!?]\s/u.test(sentence);
+};
+const revisionBulletText = bulletText.refine(onePlainSentence, "Use a bold 2–4 word label and one plain sentence");
+
+export const preparedReadingLevels = readingLevels.extend({
+  bullets: z.array(z.object({
+    text: revisionBulletText,
+    citations: z.array(z.number().int().min(0).max(7)).min(1).max(8),
+  }).strict()).min(3).max(6),
+  sentenceSpans: z.array(z.object({
+    start: z.number().int().min(0).max(3999),
+    end: z.number().int().min(1).max(4000),
+    citations: z.array(z.number().int().min(0).max(7)).min(1).max(8),
+  }).strict()).min(1).max(4000),
+});
+
+/** Offsets count Unicode code points in the exact saved full text. End offsets are exclusive. */
+export function preparedReadingLevelIssues(levels: z.infer<typeof preparedReadingLevels>, fullText: string, evidenceCount: number): ResultValidationIssue[] {
+  const characters = Array.from(fullText);
+  let end = 0;
+  const spanCitations = new Set<number>();
+  const issues = new Set<ResultValidationIssue>();
+  if (!clean(fullText)) issues.add("schema");
+  for (const span of levels.sentenceSpans) {
+    if (span.start < end || span.end <= span.start || span.end > characters.length ||
+      characters.slice(end, span.start).join("").trim() ||
+      !characters.slice(span.start, span.end).join("").trim()) issues.add("schema");
+    span.citations.forEach(id => spanCitations.add(id));
+    end = span.end;
+  }
+  if (characters.slice(end).join("").trim()) issues.add("schema");
+  for (const item of [...levels.bullets, ...levels.sentenceSpans]) {
+    if (new Set(item.citations).size !== item.citations.length) issues.add("schema");
+    if (item.citations.some(id => id >= evidenceCount || !spanCitations.has(id))) issues.add("citation_unknown");
+  }
+  for (const issue of readingLevelFidelityIssues({ headline: levels.headline, bullets: levels.bullets.map(bullet => bullet.text) }, fullText)) {
+    issues.add(issue);
+  }
+  return [...issues];
+}
+
 export type ReadingLevelBullet = z.infer<typeof readingLevels>["bullets"][number];
 
 export function readingBulletText(bullet: ReadingLevelBullet): string {
@@ -73,6 +121,14 @@ export function cleanReadingLevels(value: unknown): ReadingLevels | null {
   const parsed = readingLevels.safeParse({ headline: stripCitationTokens(headline), bullets: cleaned.filter(bullet => bullet !== "") });
   return parsed.success ? parsed.data : null;
 }
+/** Show the proposal wording before its evidence indexes resolve to saved citation IDs. */
+export function cleanPreparedReadingLevels(value: unknown): ReadingLevels | null {
+  const prepared = preparedReadingLevels.safeParse(value);
+  return prepared.success
+    ? { headline: prepared.data.headline, bullets: prepared.data.bullets.map(bullet => bullet.text) }
+    : cleanReadingLevels(value);
+}
+
 export function cleanReadingLevelReview<T extends { proposal: ReadingLevelProposal | null } | null | undefined>(review: T): T {
   if (!review?.proposal) return review;
   const { levels, parent, fullText, decision, reason } = review.proposal;

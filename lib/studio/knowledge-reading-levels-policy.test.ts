@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cascadeReadingLevelInstructions, cascadeReadingLevelSchema, cleanReadingLevels, preserveReadingBulletCitations, readingLevelFidelityIssues, readingLevels, stripCitationTokens, validateReadingLevelResult } from "./knowledge-reading-levels-policy";
+import { cascadeReadingLevelInstructions, cascadeReadingLevelSchema, cleanReadingLevels, preparedReadingLevels, preparedReadingLevelIssues, preserveReadingBulletCitations, readingLevelFidelityIssues, readingLevels, stripCitationTokens, validateReadingLevelResult } from "./knowledge-reading-levels-policy";
 
 const brief = `Principles: serve the primary task in the first viewport. [t:0a081964-4d60-47c9-81a4-df18e0a2a005] [t:89b325fa-48a2-a140-9e0c3b2b1d35]
 The Knowledge palette, type scale and focus tokens are adopted and live on Knowledge. Planned: extend them to other app surfaces. [t:9a31a6db-d688-4aaf-8ca6-b2f54064ff40]
@@ -152,4 +152,43 @@ test("bullets accept a bold label and up to three sub-bullets, and old single-li
   assert.equal(readingLevels.safeParse({ headline: "H", bullets: ["a\r\n- 1", "b", "c"] }).success, false);
   assert.deepEqual(splitReadingBullet(labelled).subs, ["Ask what it means.", "Ask it to narrow the update."]);
   assert.deepEqual(readingBulletsFromLines(readingBulletLines([labelled, "Plain"])), [labelled, "Plain"]);
+});
+
+const preparedText = "🌱 Seeds grow. Leaves follow.";
+const preparedLevels = {
+  headline: "Seed growth",
+  bullets: [
+    { text: "**Seed growth:** Seeds grow.", citations: [0] },
+    { text: "**Leaf growth** — Leaves follow.", citations: [1] },
+    { text: "**Growth order:** Leaves follow seeds.", citations: [0, 1] },
+  ],
+  sentenceSpans: [{ start: 0, end: 13, citations: [0] }, { start: 14, end: 28, citations: [1] }],
+};
+
+test("a prepared revision validates headline, bullets and exact Unicode sentence spans together", () => {
+  const levels = preparedReadingLevels.parse(preparedLevels);
+  assert.deepEqual(preparedReadingLevelIssues(levels, preparedText, 2), []);
+  assert.equal(preparedReadingLevels.safeParse({ ...levels, bullets: [
+    { text: "**Récolte locale:** Les graines poussent.", citations: [0] }, ...levels.bullets.slice(1),
+  ] }).success, true);
+  assert.deepEqual(preparedReadingLevelIssues(levels, preparedText + " Another claim.", 2), ["schema"]);
+  assert.deepEqual(preparedReadingLevelIssues(levels, preparedText, 1), ["citation_unknown"]);
+  assert.deepEqual(preparedReadingLevelIssues({ ...levels, bullets: [
+    { ...levels.bullets[0], citations: [2] }, ...levels.bullets.slice(1),
+  ] }, preparedText, 3), ["citation_unknown"]);
+  assert.equal(preparedReadingLevels.safeParse({ ...levels, bullets: [
+    { ...levels.bullets[0], citations: ["0a081964-4d60-47c9-81a4-df18e0a2a005"] }, ...levels.bullets.slice(1),
+  ] }).success, false);
+});
+
+test("prepared bullet labels have two to four bold words and one plain sentence", () => {
+  for (const text of [
+    "**Seeds:** Seeds grow.", "**One Two Three Four Five:** Seeds grow.",
+    "Seed growth: Seeds grow.", "**Seed growth:** Seeds grow. Leaves follow.",
+    "**Seed growth:** Seeds grow.\n- Leaves follow.", "**Seed growth:** Seeds **grow**.",
+  ]) {
+    assert.equal(preparedReadingLevels.safeParse({ ...preparedLevels, bullets: [
+      { text, citations: [0] }, ...preparedLevels.bullets.slice(1),
+    ] }).success, false, text);
+  }
 });

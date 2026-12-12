@@ -55,7 +55,7 @@ export async function probeKnowledgeCli(provider: LocalProvider, version: string
     knowledgeAgent: { ...connection, tools, skill: [
       "Use only the supplied Knowledge MCP tools to test their contract. This is a private synthetic fixture.",
       "Call read_thread. Use its partId as chunkId and copy the exact sentence as the quote.",
-      `Call propose_change with requestKey "cli-test", operation "insert", targetTopicId "${topic}", a short reason and text, the evidenceRefs, and levels with headline and three concise bullets.`,
+      `Call propose_change with requestKey "cli-test", operation "insert", targetTopicId "${topic}", a short reason and text, the evidenceRefs, and levels with a headline, three concise cited bullets and cited sentenceSpans, using the tool schema.`,
       "Call complete_intake with processedPartIds containing that partId and proposalIds containing the returned proposalId. Then reply with a short confirmation.",
     ].join("\n") },
   }), tools);
