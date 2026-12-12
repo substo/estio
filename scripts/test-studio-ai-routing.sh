@@ -86,6 +86,8 @@ done
 "${routing_psql[@]}" --single-transaction --file=prisma/migrations/20261219212000_knowledge_v2_paste_submissions/migration.sql
 "${routing_psql[@]}" --single-transaction --file=prisma/migrations/20261219213000_knowledge_v2_paste_sections/migration.sql
 "${routing_psql[@]}" --file=studio/tests/knowledge-paste-assertions.sql
+"${routing_psql[@]}" --single-transaction --file=prisma/migrations/20261219214000_knowledge_v2_paste_proposals/migration.sql
+"${routing_psql[@]}" --set=knowledge_v2_proposals="$(cat lib/studio/knowledge-eval/phase1-eval.fixture.json)" --file=studio/tests/knowledge-agent-source-update-assertions.sql
 "${routing_psql[@]}" --set=knowledge_v2_baseline=1 --file=studio/tests/knowledge-shared-reader-assertions.sql
 "${routing_psql[@]}" --file=studio/tests/knowledge-quote-anchor-assertions.sql
 "${routing_psql[@]}" --set=knowledge_v2=1 --file=studio/tests/knowledge-base-assertions.sql

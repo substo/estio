@@ -13,7 +13,7 @@ const payload = z.object({
   subjectId: z.string().uuid(), topicId: z.string().uuid(),
   sourceKind: z.enum(["thread", "topic", "watch"]).optional(), discussUpdateId: z.string().uuid().optional(), answerOnly: z.boolean().optional(), setup: z.boolean().optional(),
   learn: z.boolean().optional(), update: z.boolean().optional(), part: z.enum(["slides"]).optional(), authority: z.enum(["official", "internal", "expert", "community"]).optional(), projectName: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._ -]{0,119}$/).optional(),
-  pasteSubmissionId: z.string().uuid().optional(),
+  pasteSubmissionId: z.string().uuid().optional(), pasteProposalVersion: z.literal(1).optional(),
   sourceRevisionId: z.string().uuid(), capability: z.string().uuid(), promptVersion: z.literal(knowledgeAgentVersion),
 });
 
@@ -36,7 +36,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     if (learn && !projectName) throw new StudioJobError("invalid_job_payload", "Invalid Knowledge comparison job.", false);
     const repositories = deps.repositories ?? (() => allowedRepositories());
     let reply = "";
-    const tools = knowledgeAgentToolsFor(Boolean(sourceKind || update), Boolean(setup), Boolean(learn));
+    const tools = knowledgeAgentToolsFor(Boolean(sourceKind || update), Boolean(setup), Boolean(learn), input.data.pasteProposalVersion === 1);
     const skill = knowledgeAgentPrompt(await readFile(new URL("../knowledge-agent/skill.md", import.meta.url), "utf8"), tools);
     const request = { jobId: job.id, workerId: context.workerId, leaseToken: job.lease_token, capability };
     const runTool = (tool: string, input: unknown) =>
@@ -93,7 +93,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       }, connection => adapter.generate({
         model: step.model, signal: context.signal, timeoutMs: 300_000, maxResultBytes: 4000,
         prompt: JSON.stringify({ goal: pasteSection
-          ? "Compare the current stored paste section with approved Knowledge. Use read_source_chunk once to read it. Cite exact quotes from that section. Stage the smallest durable changes and call complete_intake with this part ID and its accepted proposal IDs, or a skip reason. The queue handles subsequent sections."
+          ? "Compare the current stored paste section with approved Knowledge. Use read_source_chunk once to read it. Cite exact quotes from that section. Follow the stored-paste instructions when propose_paste_change is available. Stage the smallest durable changes and call complete_intake with this part ID and its accepted proposal IDs, or a skip reason. The queue handles subsequent sections."
           : learn ? "Learn the project overview from the source: follow the Learn a project overview steps, propose cited takeaways for the changed areas, save progress, then finish with a short plain answer saying what you proposed and what remains." : setup ? "Set up this subject from the source: follow the Set up a subject steps, propose its goal and lenses, starting topics and sources, then finish with a short plain answer saying what you proposed."
           : answerOnly ? "Handle the owner's chat message in the source: answer a question from approved Knowledge and the code with section ids, or propose changes from pasted text. Finish with a short plain answer."
           : discussUpdateId ? "Answer the owner's message about the pending update described in the source. Finish with a short plain answer."

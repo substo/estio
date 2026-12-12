@@ -11,14 +11,15 @@ for (const provider of ["codex", "claude"] as const) {
   test(`${provider} receives the versioned pilot skill and replicated MCP inventory in an empty workspace`, async () => {
     await capture(provider, false, false);
     await capture(provider, false, true);
+    await capture(provider, false, false, true);
   });
 }
 test("Claude's live inventory check fails closed if a file tool is declared", async () => {
   await assert.rejects(capture("claude", true), /invalid_provider_result/);
 });
 
-async function capture(provider: LocalProvider, ambient: boolean, conversation = false) {
-  const names = knowledgeAgentToolsFor(conversation);
+async function capture(provider: LocalProvider, ambient: boolean, conversation = false, paste = false) {
+  const names = knowledgeAgentToolsFor(conversation, false, false, paste);
   const pilot = { command: "/fixture/shim", args: ["/fixture/socket"], tools: names, skill: knowledgeAgentPrompt(await skill, names) };
   const expected = names.map(name => `mcp__knowledge__${name}`);
   const native = createLocalTextAdapter(provider, async ({ args, cwd, input }) => {
@@ -31,6 +32,7 @@ async function capture(provider: LocalProvider, ambient: boolean, conversation =
     const prompt = provider === "claude" ? args[args.indexOf("--system-prompt") + 1]
       : JSON.parse(args.find(arg => arg.startsWith("developer_instructions="))!.slice("developer_instructions=".length));
     assert.ok(prompt.includes(knowledgeAgentVersion));
+    if (paste) assert.ok(prompt.includes("## Learn from a stored paste"));
     for (const { name, inputSchema } of knowledgeAgentMcpTools.filter(tool => names.includes(tool.name))) {
       assert.ok(prompt.includes(name));
       assert.ok(prompt.includes(JSON.stringify(inputSchema)));
@@ -124,4 +126,44 @@ test("the skill teaches a generic project overview run", async () => {
   const text = await skill;
   assert.match(text, /## Learn a project overview/);
   assert.doesNotMatch(text.slice(text.indexOf("## Learn a project overview")), /substo|estio/i);
+});
+
+test("stored paste exposes six operations and validates their transport inputs", () => {
+  const names = knowledgeAgentToolsFor(false, false, false, true);
+  assert.deepEqual(names, ["list_outline", "search_knowledge", "read_section", "read_source_chunk",
+    "propose_paste_change", "link", "complete_intake"]);
+  assert.ok(!knowledgeAgentToolsFor(false).includes("propose_paste_change"));
+  assert.deepEqual(safeDeviceCapabilities({ knowledgeAgentVersion: 1, knowledgeAgentPasteVersion: 2 }), { knowledgeAgentVersion: 1, knowledgeAgentPasteVersion: 2 });
+  const a = "72627b67-3bb2-4298-ba88-4ef41ca25c40";
+  const b = "72627b67-3bb2-4298-ba88-4ef41ca25c41";
+  const part = "72627b67-3bb2-4298-ba88-4ef41ca25c42";
+  const change = {
+    requestKey: "paste",
+    targetTopicId: a,
+    baseVersions: { [a]: 1, [b]: 4 },
+    evidenceRefs: [{ chunkId: part, quote: " Edits support clips, sound and captions. " }],
+    reason: "The paste supports the change.",
+  };
+  const fullText = "Edits support clips, sound and captions.";
+  const levels = { headline: "Edit media", bullets: [
+    { text: "**Edit clips:** Edits support clips.", citations: [0] },
+    { text: "**Edit sound:** Edits support sound.", citations: [0] },
+    { text: "**Edit captions:** Edits support captions.", citations: [0] },
+  ], sentenceSpans: [{ start: 0, end: Array.from(fullText).length, citations: [0] }] };
+  const content = { text: fullText, levels };
+  for (const [tool, input] of [
+    ["propose_paste_change", { ...change, ...content, operation: "add" }],
+    ["propose_paste_change", { ...change, ...content, operation: "revise", targetIds: [a], conflict: true }],
+    ["propose_paste_change", { ...change, ...content, operation: "merge", targetIds: [a, b] }],
+    ["propose_paste_change", { ...change, operation: "confirm", targetIds: [a] }],
+    ["link", { ...change, targetIds: [a, b], relation: "related_to" }],
+    ["complete_intake", { processedPartIds: [part], proposalIds: [], skipReason: "No new facts." }],
+  ] as const) {
+    const request = { tool, input, workerId: "kb-unit", jobId: a, leaseToken: b, capability: b };
+    assert.deepEqual(readDeviceCommand("knowledge_agent_tool", request), request);
+  }
+  const confirm = { ...change, operation: "confirm", targetIds: [a] };
+  assert.equal(knowledgeAgentTools.propose_paste_change.input.safeParse({ ...confirm, baseVersions: {} }).success, false);
+  assert.equal(knowledgeAgentTools.propose_paste_change.input.safeParse({ ...confirm, text: fullText }).success, false);
+  assert.equal(knowledgeAgentTools.propose_paste_change.input.safeParse({ ...confirm, evidenceRefs: [] }).success, false);
 });

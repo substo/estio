@@ -3,7 +3,7 @@ import { zodToJsonSchema } from "zod-to-json-schema";
 import { KNOWLEDGE_LENSES } from "../knowledge-base-policy";
 import { preparedReadingLevels, preparedReadingLevelIssues } from "../knowledge-reading-levels-policy";
 
-export const knowledgeAgentPasteVersion = 1;
+export const knowledgeAgentPasteVersion = 2;
 export const knowledgeAgentVersion = "studio.knowledge-agent.v1";
 /** CLI builds whose restricted-mode flags were verified against the agent contract. A newer build is admitted only after a live run. */
 export const knowledgeAgentCliVersions = { codex: ["0.172.0", "0.175.0"], claude: ["2.1.334", "2.1.340"] } as const;
@@ -15,6 +15,32 @@ const revision = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const text = (max: number) => z.string().trim().min(1).max(max);
 const tool = <T extends z.ZodRawShape>(description: string, fields: T) => ({ description, input: z.object(fields).strict() });
+
+const pasteTargets = {
+  targetTopicId: id,
+  baseVersions: z.record(id, revision).refine(versions => Object.keys(versions).length <= 32),
+};
+const pasteStatement = {
+  text: text(4000), levels: preparedReadingLevels,
+};
+const pasteEvidence = z.array(z.object({ chunkId: id, quote: z.string().min(1).max(1200) }).strict()).min(1).max(8);
+const pasteChangeFields = { requestKey: text(100), ...pasteTargets, evidenceRefs: pasteEvidence, reason: text(600) };
+const pasteChange = z.discriminatedUnion("operation", [
+  z.object({ ...pasteChangeFields, operation: z.literal("add"), ...pasteStatement }).strict(),
+  z.object({ ...pasteChangeFields, operation: z.literal("revise"), targetIds: z.tuple([id]), ...pasteStatement,
+    conflict: z.literal(true).optional(), effectiveDate: date.optional() }).strict(),
+  z.object({ ...pasteChangeFields, operation: z.literal("merge"), targetIds: z.array(id).min(2).max(8), ...pasteStatement }).strict(),
+  z.object({ ...pasteChangeFields, operation: z.literal("confirm"), targetIds: z.tuple([id]) }).strict(),
+]).superRefine((input, ctx) => {
+  for (const target of "targetIds" in input ? input.targetIds : []) {
+    if (!input.baseVersions[target]) ctx.addIssue({ code: "custom", path: ["baseVersions", target], message: "Include the revision you read" });
+  }
+  if ("levels" in input) {
+    for (const issue of preparedReadingLevelIssues(input.levels, input.text, input.evidenceRefs.length)) {
+      ctx.addIssue({ code: "custom", path: ["levels"], message: issue });
+    }
+  }
+});
 
 export const knowledgeAgentTools = {
   list_outline: tool("Read the approved outline, paths and coverage. Defaults to the entire subject.", {
@@ -54,13 +80,17 @@ export const knowledgeAgentTools = {
       }
     }),
   },
+  propose_paste_change: {
+    description: 'Stage Add, Revise, Merge or Confirm for a stored paste. Search Knowledge and read the full text of every statement you compare. Include those revisions in baseVersions and cite exact quotes from the current paste section. For Merge list the survivor first. Confirm supplies evidence and keeps the text. If equally credible evidence conflicts, set conflict on Revise for review. For new text give a headline, 3–6 labelled bullets, and full-text spans with zero-based evidenceRefs indexes. Span offsets count Unicode code points and exclude the end.',
+    input: pasteChange,
+  },
   read_code: tool("Find where something is rendered in the product's code. Give a query to search file names and code, or a path with from and to line numbers to read a short span. The code is the authority for where things are now.", {
     query: text(120).optional(), path: text(300).optional(), from: z.number().int().min(1).max(1_000_000).optional(), to: z.number().int().min(1).max(1_000_000).optional(),
   }),
-  link: tool("Propose a cited relationship between two existing takeaways. Include both current versions. Keep is required before the link appears in Knowledge.", {
+  link: tool("Propose a cited relationship between two existing takeaways. Search and read both, then include their current versions. Keep is required before the link appears in Knowledge.", {
     requestKey: text(100), targetTopicId: id, targetIds: z.tuple([id, id]), baseVersions: z.record(id, revision),
     relation: z.enum(["related_to", "implements", "contrasts_with"]),
-    evidenceRefs: z.array(z.object({ chunkId: id, quote: text(1200) }).strict()).min(1).max(8), reason: text(600),
+    evidenceRefs: pasteEvidence, reason: text(600),
   }),
   propose_setup: tool("Setup runs only. Propose the subject's goal and lenses for the owner to keep or skip. The goal says what the subject is for in one or two plain sentences; reason says why this goal and these lenses fit. Record what and why, never who said it.", {
     goal: text(400), lenses: z.array(z.enum(KNOWLEDGE_LENSES)).min(1).max(8), reason: text(600),
@@ -90,10 +120,12 @@ export type KnowledgeAgentTool = keyof typeof knowledgeAgentTools;
 export const knowledgeAgentToolNames = Object.keys(knowledgeAgentTools) as KnowledgeAgentTool[];
 const setupOnly = new Set<KnowledgeAgentTool>(["propose_setup", "suggest_sources"]);
 const learnOnly = new Set<KnowledgeAgentTool>(["read_project_map", "save_project_progress"]);
-export const knowledgeAgentToolsFor = (conversation: boolean, setup = false, learn = false) => knowledgeAgentToolNames.filter(name =>
-  (setup || !setupOnly.has(name)) && (learn || !learnOnly.has(name)) && (conversation ? name !== "read_source_chunk" : name !== "read_thread" && name !== "link"));
+export const knowledgeAgentToolsFor = (conversation: boolean, setup = false, learn = false, paste = false) => knowledgeAgentToolNames.filter(name =>
+  (setup || !setupOnly.has(name)) && (learn || !learnOnly.has(name))
+  && (paste ? name !== "propose_change" && name !== "read_thread" && name !== "read_code" : name !== "propose_paste_change"
+    && (conversation ? name !== "read_source_chunk" : name !== "read_thread" && name !== "link")));
 /** Tools that write; every other tool only reads. */
-export const knowledgeAgentWriteTools = new Set<KnowledgeAgentTool>(["propose_change", "complete_intake", "link", "propose_setup", "suggest_sources", "save_project_progress"]);
+export const knowledgeAgentWriteTools = new Set<KnowledgeAgentTool>(["propose_change", "propose_paste_change", "complete_intake", "link", "propose_setup", "suggest_sources", "save_project_progress"]);
 export const knowledgeAgentMcpTools = knowledgeAgentToolNames.map(name => ({
   name,
   description: knowledgeAgentTools[name].description,

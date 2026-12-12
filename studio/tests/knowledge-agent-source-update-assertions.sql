@@ -1,3 +1,5 @@
+\if :{?knowledge_v2_proposals}
+\else
 -- A fetched or changed connector item starts ONE agent job (like paste): a YouTube channel video whose transcript is an imported
 -- Library item, read in place and cited by reference. No old stage is queued, the watch cursor stays the scheduler, the source
 -- cursor records what was read, a replay returns the same run, and proposals stay in review without naming anyone.
@@ -108,3 +110,194 @@ BEGIN
    RAISE EXCEPTION 'Cross-Location intake accepted';
  EXCEPTION WHEN OTHERS THEN IF SQLSTATE='XX000' OR SQLERRM LIKE 'Cross-Location%' THEN RAISE; END IF; END;
 END $$;
+\endif
+
+\if :{?knowledge_v2_proposals}
+BEGIN;
+SELECT set_config('studio.test_knowledge_eval', :'knowledge_v2_proposals', true) IS NOT NULL AS fixture_loaded;
+DO $$
+DECLARE
+  loc text := 'kb-paste-proposals';
+  actor text := 'kb-paste-owner';
+  token text := repeat('a8',32);
+  fixture jsonb := current_setting('studio.test_knowledge_eval')::jsonb;
+  setup jsonb;
+  subject uuid;
+  topic uuid;
+  first_id uuid := gen_random_uuid();
+  second_id uuid := gen_random_uuid();
+  memory_id uuid := gen_random_uuid();
+  foreign_id uuid;
+  source uuid;
+  submission uuid;
+  paste_version uuid;
+  part_id uuid;
+  receipt uuid;
+  job uuid;
+  claim jsonb;
+  body jsonb;
+  result jsonb;
+  input jsonb;
+  saved jsonb;
+  levels jsonb;
+  citation jsonb;
+  evidence uuid := gen_random_uuid();
+  new_statement uuid := gen_random_uuid();
+  first_text text := fixture#>>'{base,facts,0,statement}';
+  second_text text := fixture#>>'{base,facts,1,statement}';
+  memory_text text := fixture#>>'{base,facts,8,statement}';
+  c jsonb;
+  op text;
+  proposal_text text;
+  paste text;
+  quote text;
+  link_quote text := 'CRM and Studio are available in both editions.';
+  merge_quote text := 'Estio and Substo share the same Next.js codebase.';
+  ids jsonb;
+  base jsonb;
+  expected_rows int;
+  request_body jsonb;
+  tool_name text;
+BEGIN
+  setup := public.test_knowledge_agent_fixture(loc,actor,'codex',token,'KBPASTEP');
+  subject := (setup->>'subject')::uuid;
+  topic := (setup->>'alerts')::uuid;
+  foreign_id := (public.test_knowledge_agent_fixture('kb-paste-other','kb-paste-other','codex',repeat('a9',32),'KBPASTEF')->>'takeaway')::uuid;
+  SELECT source_id INTO STRICT source FROM studio.studio_knowledge_insights WHERE location_id=loc AND id=(setup->>'takeaway')::uuid;
+  INSERT INTO studio.studio_knowledge_insights(location_id,id,source_id,topic_id,status,statement,payload,authority)
+  VALUES (loc,first_id,source,topic,'approved',first_text,'{}','internal'),
+    (loc,second_id,source,topic,'approved',second_text,'{}','internal'),
+    (loc,memory_id,source,topic,'approved',memory_text,'{}','internal');
+  SELECT count(*) INTO expected_rows FROM studio.studio_knowledge_insights WHERE location_id=loc;
+  UPDATE studio.studio_devices SET report=report||'{"knowledgeAgentPasteVersion":2}' WHERE id=(setup->>'device')::uuid;
+
+  FOR c IN SELECT value FROM jsonb_array_elements(fixture->'cases') WHERE value->>'id'<>'conflict' LOOP
+    paste := c->>'text';
+    IF c->>'id'='plus_two' THEN paste := '🌱 '||paste||' '||link_quote||' '||merge_quote; END IF;
+    submission := gen_random_uuid();
+    PERFORM studio.studio_queue_knowledge_intake(loc,'substo',actor,subject,topic,submission,convert_to(paste,'UTF8'),paste);
+    SELECT r.version_id,r.job_id INTO STRICT paste_version,job FROM studio.studio_knowledge_paste_runs r
+    WHERE r.location_id=loc AND r.submission_id=submission;
+    claim := studio.studio_priority_device_command(token,'substo','claim',
+      '{"workerId":"kb-paste-six","limit":1,"leaseSeconds":90,"knowledgeAgentReady":true}')->0;
+    ASSERT claim->>'id'=job::text AND claim#>>'{payload,pasteProposalVersion}'='1',claim::text;
+    body := jsonb_build_object('workerId','kb-paste-six','jobId',job,'leaseToken',claim->'lease_token','capability',claim#>'{payload,capability}');
+    result := studio.studio_priority_device_command(token,'substo','knowledge_agent_tool',body||jsonb_build_object(
+      'tool','read_source_chunk','input',jsonb_build_object('sourceRevisionId',paste_version)));
+    part_id := (result->>'partId')::uuid;
+    ids := '[]';
+
+    -- Search, then read the full compared revisions through the same leased tools as the companion.
+    PERFORM studio.studio_priority_device_command(token,'substo','knowledge_agent_tool',body||
+      '{"tool":"search_knowledge","input":{"query":"Estio Substo editions Apple silicon Mac"}}');
+    FOR base IN SELECT jsonb_build_object('id',id) FROM unnest(ARRAY[first_id,second_id,memory_id]) AS ids(id) LOOP
+      PERFORM studio.studio_priority_device_command(token,'substo','knowledge_agent_tool',body||jsonb_build_object(
+        'tool','read_section','input',base));
+    END LOOP;
+
+    FOR op, quote, proposal_text IN
+      SELECT operation, cited, proposed FROM (
+        SELECT 'add', n->>'statement', n->>'statement' FROM jsonb_array_elements(c->'newFacts') n WHERE c->>'id'='plus_two'
+        UNION ALL SELECT 'link',link_quote,NULL WHERE c->>'id'='plus_two'
+        UNION ALL SELECT 'merge',merge_quote,merge_quote WHERE c->>'id'='plus_two'
+        UNION ALL SELECT 'confirm',f->>'supportQuote',NULL FROM jsonb_array_elements(c#>'{expect,facts}') f
+          WHERE c->>'id'='paraphrase' AND f->>'factId'='F1'
+        UNION ALL SELECT 'revise',f->>'quote',f->>'quote' FROM jsonb_array_elements(c#>'{expect,facts}') f
+          WHERE c->>'id'='correction' AND f->>'preferred'='revise'
+      ) changes(operation,cited,proposed)
+    LOOP
+      ASSERT quote IS NOT NULL;
+      base := CASE op WHEN 'add' THEN '{}'::jsonb WHEN 'revise' THEN jsonb_build_object(memory_id,1)
+        WHEN 'confirm' THEN jsonb_build_object(first_id,1) ELSE jsonb_build_object(first_id,1,second_id,1) END;
+      input := jsonb_build_object('requestKey',op||':'||quote,'targetTopicId',topic,'baseVersions',base,
+        'reason','The paste supports this operation.','evidenceRefs',jsonb_build_array(jsonb_build_object('chunkId',part_id,'quote',quote)));
+      IF op<>'add' THEN
+        input := input||jsonb_build_object('targetIds',CASE op WHEN 'revise' THEN jsonb_build_array(memory_id)
+          WHEN 'confirm' THEN jsonb_build_array(first_id) ELSE jsonb_build_array(first_id,second_id) END);
+      END IF;
+      IF proposal_text IS NOT NULL THEN
+        levels := jsonb_build_object('headline','Supported change','bullets',jsonb_build_array(
+          jsonb_build_object('text','**Source detail:** '||proposal_text,'citations','[0]'::jsonb),
+          jsonb_build_object('text','**Product detail:** '||proposal_text,'citations','[0]'::jsonb),
+          jsonb_build_object('text','**Related detail:** '||proposal_text,'citations','[0]'::jsonb)),
+          'sentenceSpans',jsonb_build_array(jsonb_build_object('start',0,'end',char_length(proposal_text),'citations','[0]'::jsonb)));
+        input := input||jsonb_build_object('text',proposal_text,'levels',levels);
+      END IF;
+      IF op='link' THEN input := input||'{"relation":"related_to"}';
+      ELSE input := input||jsonb_build_object('operation',op); END IF;
+      tool_name := CASE WHEN op='link' THEN 'link' ELSE 'propose_paste_change' END;
+      IF op='confirm' THEN
+        BEGIN
+          PERFORM studio.studio_priority_device_command(token,'substo','knowledge_agent_tool',body||jsonb_build_object(
+            'tool',tool_name,'input',input||jsonb_build_object('targetIds',jsonb_build_array(foreign_id),'baseVersions',jsonb_build_object(foreign_id,1))));
+          RAISE EXCEPTION 'A foreign Location target was accepted';
+        EXCEPTION WHEN SQLSTATE 'KA001' THEN NULL; END;
+        BEGIN
+          PERFORM studio.studio_priority_device_command(token,'substo','knowledge_agent_tool',body||jsonb_build_object(
+            'tool',tool_name,'input',input||'{"baseVersions":{}}'));
+          RAISE EXCEPTION 'A missing expected revision was accepted';
+        EXCEPTION WHEN SQLSTATE 'KA002' THEN NULL; END;
+        BEGIN
+          PERFORM studio.studio_priority_device_command(token,'substo','knowledge_agent_tool',body||jsonb_build_object(
+            'tool',tool_name,'input',input-'evidenceRefs'));
+          RAISE EXCEPTION 'An uncited proposal was accepted';
+        EXCEPTION WHEN SQLSTATE 'KA003' THEN NULL; END;
+        BEGIN
+          UPDATE studio.studio_knowledge_paste_runs r SET compared_heads='{}' WHERE r.location_id=loc AND r.job_id=job;
+          PERFORM studio.studio_priority_device_command(token,'substo','knowledge_agent_tool',body||jsonb_build_object('tool',tool_name,'input',input));
+          RAISE EXCEPTION 'An unread target was accepted';
+        EXCEPTION WHEN SQLSTATE 'KA002' THEN NULL; END;
+      END IF;
+      request_body := body||jsonb_build_object('tool',tool_name,'input',input);
+      result := studio.studio_priority_device_command(token,'substo','knowledge_agent_tool',request_body);
+      receipt := (result->>'proposalId')::uuid;
+      ASSERT receipt IS NOT NULL;
+      ASSERT studio.studio_priority_device_command(token,'substo','knowledge_agent_tool',request_body)=result;
+      ids := ids||jsonb_build_array(receipt);
+    END LOOP;
+
+    result := studio.studio_priority_device_command(token,'substo','knowledge_agent_tool',body||jsonb_build_object(
+      'tool','complete_intake','input',jsonb_build_object('processedPartIds',jsonb_build_array(part_id),'proposalIds',ids,
+        'skipReason','This paste adds no durable information.')));
+    ASSERT result->>'coverage'='complete';
+    ASSERT studio.studio_priority_device_command(token,'substo','complete',body||
+      jsonb_build_object('result',jsonb_build_object('capability',body->'capability','provider','codex','model','native-default',
+        'knowledgeAgent',true,'usage','{"input":0,"cached":0,"output":0}'::jsonb,'wallMs',0)))='true';
+    SELECT outcomes INTO STRICT saved FROM studio.studio_knowledge_paste_sections s
+    WHERE (s.location_id,s.version_id,s.ordinal)=(loc,paste_version,0);
+    ASSERT saved->>'proposalVersion'='1';
+    ASSERT jsonb_array_length(saved->'proposals')=jsonb_array_length(ids);
+    ASSERT (SELECT j.result->>'processedSections'='1' AND j.status='succeeded' FROM studio.studio_jobs j WHERE j.id=job);
+    ASSERT (SELECT count(*) FROM studio.studio_knowledge_insights WHERE location_id=loc)=expected_rows;
+    ASSERT NOT EXISTS (SELECT 1 FROM studio.studio_knowledge_updates WHERE location_id=loc AND produced_by_job_id=job);
+    ASSERT NOT EXISTS (SELECT 1 FROM studio.studio_knowledge_statements WHERE location_id=loc) OR c->>'id'='correction';
+    IF c->>'id'='same' THEN
+      ASSERT saved->'proposals'='[]' AND saved->>'skipReason' IS NOT NULL AND saved->'comparedVersions' ? first_id::text;
+    ELSIF c->>'id'='paraphrase' THEN
+      ASSERT saved#>>'{proposals,0,input,operation}'='confirm';
+      ASSERT saved#>>'{proposals,0,before,text}'=first_text AND saved#>>'{proposals,0,after}'=first_text;
+      ASSERT (SELECT statement FROM studio.studio_knowledge_insights WHERE location_id=loc AND id=first_id)=first_text;
+    ELSIF c->>'id'='plus_two' THEN
+      ASSERT (SELECT array_agg(p#>>'{input,operation}' ORDER BY p#>>'{input,operation}')
+        FROM jsonb_array_elements(saved->'proposals') p)=ARRAY['add','add','link','merge'];
+      SELECT p INTO STRICT saved FROM jsonb_array_elements(saved->'proposals') p
+      WHERE p#>>'{input,operation}'='add' AND p#>>'{input,text}' LIKE 'Voices%';
+      citation := saved#>'{evidence,0,citation}';
+      ASSERT (citation->>'startByte')::integer > position(citation->>'quote' IN paste)-1;
+      -- Exercise the apply seam inside this rolled-back fixture, with the exact receipt ID and unit-relative bytes.
+      INSERT INTO studio.studio_knowledge_statements(location_id,id,subject_id,topic_id,status,authority,head_revision)
+      VALUES (loc,new_statement,subject,topic,'approved','internal',1);
+      INSERT INTO studio.studio_knowledge_statement_revisions(location_id,statement_id,revision_no,full_text,levels,reason,original_status)
+      VALUES (loc,new_statement,1,saved->>'after',studio.studio_validate_revision_reading_levels(
+        saved->>'after',saved#>'{input,levels}',ARRAY[evidence],true,ARRAY[evidence]),'Fixture','approved');
+      INSERT INTO studio.studio_knowledge_statement_evidence(location_id,statement_id,revision_no,evidence_id,payload,authority)
+      VALUES (loc,new_statement,1,evidence,citation,'internal');
+      PERFORM studio.studio_knowledge_record_paste_proposal_anchor(loc,paste_version,0,(saved->>'proposalId')::uuid,0,new_statement,1,evidence);
+      ASSERT studio.studio_knowledge_reopen_quote_anchor(loc,new_statement,1,evidence)=citation->>'quote';
+      SET CONSTRAINTS ALL IMMEDIATE;
+      SET CONSTRAINTS ALL DEFERRED;
+    END IF;
+  END LOOP;
+END $$;
+ROLLBACK;
+\endif
