@@ -14,7 +14,7 @@ const errors: Record<string, [string, string]> = {
   "22007": ["invalid_input", "The provided date is not a valid calendar date."],
 };
 
-const proseKeys = new Set(["text", "reason", "name", "quote", "query", "headline", "snippet", "title", "requestKey"]);
+const proseKeys = new Set(["text", "reason", "name", "quote", "query", "headline", "snippet", "title", "requestKey", "skipReason"]);
 function visitProse(input: unknown, map: (text: string) => string, prose = false): unknown {
   if (typeof input === "string") return prose ? map(input) : input;
   if (Array.isArray(input)) return input.map(value => visitProse(value, map, prose));

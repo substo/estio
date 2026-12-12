@@ -28,6 +28,12 @@ Phase 1 slice 1.4a adds [paste submissions, versions and source units](../prisma
 
 The paste overload of `studio_queue_knowledge_intake` checks Location membership and subject and topic scope. It commits the submission, content version and ordered units before returning the submission ID. The same request can replay with the same actor, scope and content. Slice 1.4b can resolve the version by Location and submission ID, then read units in ordinal order. Ordinals and byte offsets start at zero. Units contain up to 32,768 bytes and preserve delimiters and UTF-8 code points. Use their exact bytes for quote anchors. Start processing and save section checkpoints in 1.4b. [Production rollback rehearsal](2026-12-12/knowledge-v2-paste-submission-rehearsal.md)
 
+Phase 1 slice 1.4b adds [paste runs and section receipts](../prisma/migrations/20261219213000_knowledge_v2_paste_sections/migration.sql). Each run uses one existing Knowledge agent job. Each lease reads one stored unit in a fresh model context. `complete_intake` commits the section outcome and advances the checkpoint in one transaction. A renewed lease continues at the next unit. If all sections are saved, it can finish the job without another model call.
+
+The queue requires a capable device paired to the requesting account and app in the same Location. A new lease on another device keeps those checks. Unattended team assignment requires a separate admission decision and explicit subscription-owner opt-in. The companion must reload to advertise the paste capability.
+
+Slice 1.5a can consume `studio_knowledge_paste_sections.outcomes` in ordinal order. Use the existing proposal IDs for idempotency. Each paste citation names its submission, immutable version, ordinal and half-open byte range within the unit. Add the unit's saved `byte_start` to get its range within the whole paste. The proposals are processing receipts for 1.5a. The legacy reader remains authoritative. [Batch 2 rollback rehearsal](2026-12-12/knowledge-v2-paste-sections-rehearsal.md)
+
 ## Map the stored records
 
 Names below are in schema `studio` and have prefix `studio_knowledge_` unless specified. The reader implementation in `prisma/migrations/20261218510000_studio_knowledge_evidence_store/migration.sql:488` distinguishes two kinds of section.

@@ -4,13 +4,17 @@ const patterns = [
   /\b(?:password|passwd|pwd|passphrase|api[ _-]?key|client[ _-]?secret|secret(?:[ _-]?key)?|access[ _-]?token|refresh[ _-]?token|auth[ _-]?token|token|authorization|cookie|credentials?|connection[ _-]?string|database[ _-]?url)\b["']?\s*(?::|=|\bis\b)\s*(?:Bearer\s+|Basic\s+)?(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}\])`]+)/gi,
   /\b(?:bearer|basic)\s+[A-Za-z0-9._~+\/=:-]{8,}/gi,
   /\b(?:eyJ[\w-]+\.[\w-]+\.[\w-]*|(?:sk[-_]|pk_(?:live|test)_|cfut_|whsec_|gh[pousr]_|github_pat_|xox[baprs]-|AIza|AKIA|ASIA|npm_|hf_|pplx-|glpat-|dop_v1_|lin_api_|rk_live_)[A-Za-z0-9_-]{10,})\b/g,
-  /[\w.!#$%&'*+/=?^\x60{|}~-]+@[\w-]+(?:\.[\w-]+)+/gi,
+  /(?<![\w.!#$%&'*+/=?^\x60{|}~-])[\w.!#$%&'*+/=?^\x60{|}~-]+@[\w-]+(?:\.[\w-]+)+/gi,
   // Opaque keys can arrive alone. Preserve paths and hyphenated prose.
-  /(?<![\w/.-])(?:[a-fA-F0-9]{32,}|[A-Za-z0-9+/_-]{32,}={1,2}|(?=[A-Za-z0-9_-]*[a-z])(?=[A-Za-z0-9_-]*[A-Z])(?=[A-Za-z0-9_-]*[0-9+/])[A-Za-z0-9+/_-]{28,}={0,2})(?![\w/.-])/g,
+  /(?<![\w/.-])(?:[a-fA-F0-9]{32,}|(?<!\+)[A-Za-z0-9+/_-]{32,}={1,2}|(?=[A-Za-z0-9_-]*[a-z])(?=[A-Za-z0-9_-]*[A-Z])(?=[A-Za-z0-9_-]*[0-9+/])[A-Za-z0-9+/_-]{28,}={0,2})(?![\w/.-])/g,
 ];
 /** Redact credentials while preserving Markdown and other evidence formatting. */
 export function redactEvidenceSecrets(text: string, preserveOffsets = false) {
-  const replacement = (match: string) => preserveOffsets ? "[redacted]".padEnd(Array.from(match).length, " ") : "[redacted]";
+  const replacement = (match: string) => {
+    if (!preserveOffsets) return "[redacted]";
+    const length = Array.from(match).length;
+    return length < "[redacted]".length ? "*".repeat(length) : "[redacted]".padEnd(length, " ");
+  };
   for (const pattern of patterns) text = text.replace(pattern, replacement);
   return text.replace(/\bstudio_device_[A-Za-z0-9_-]{43}\b/g, replacement);
 }

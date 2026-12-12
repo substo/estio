@@ -28,6 +28,10 @@ audit_counts >"$test_dir/audit-after"
 diff -u "$test_dir/audit-before" "$test_dir/audit-after"
 cat "$test_dir/audit-after"
 "${run[@]}" --file=studio/tests/import-priority-assertions.sql --file=studio/tests/knowledge-import-agent-assertions.sql
+for migration in prisma/migrations/*_knowledge_v2_*/migration.sql; do
+  "${run[@]}" --single-transaction --file="$migration" >>"$test_dir/setup.log"
+done
+"${run[@]}" --file=studio/tests/knowledge-paste-section-assertions.sql
 if [[ "${STUDIO_KB_AGENT_LIVE:-}" == 1 ]]; then
   STUDIO_KB_AGENT_CASE=library-import STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55447/postgres?host=$test_dir/socket" \
     npx tsx studio/tests/knowledge-agent-live.ts

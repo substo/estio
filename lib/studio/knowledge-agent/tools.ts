@@ -3,6 +3,7 @@ import { zodToJsonSchema } from "zod-to-json-schema";
 import { KNOWLEDGE_LENSES } from "../knowledge-base-policy";
 import { preparedReadingLevels, preparedReadingLevelIssues } from "../knowledge-reading-levels-policy";
 
+export const knowledgeAgentPasteVersion = 1;
 export const knowledgeAgentVersion = "studio.knowledge-agent.v1";
 /** CLI builds whose restricted-mode flags were verified against the agent contract. A newer build is admitted only after a live run. */
 export const knowledgeAgentCliVersions = { codex: ["0.172.0", "0.175.0"], claude: ["2.1.334", "2.1.340"] } as const;
@@ -26,7 +27,7 @@ export const knowledgeAgentTools = {
   read_section: tool("Read the full current approved passage before proposing a change. Other levels and explicit revisions can be requested.", {
     id, level: z.enum(["full", "bullets", "headline"]).optional(), revision: revision.optional(), cursor,
   }),
-  read_source_chunk: tool("Read exact redacted source text and stable part IDs. Follow nextCursor to cover the full paste.", {
+  read_source_chunk: tool("Read source text with sensitive material masked. For a stored paste, read the current section only. Other sources may provide nextCursor.", {
     sourceRevisionId: id, chunkId: id.optional(), cursor,
   }),
   read_thread: tool("Read the next page of the selected conversation delta, in chronological order. Read to the end before proposing. Each part ID can anchor an exact quote.", { cursor }),
@@ -78,7 +79,7 @@ export const knowledgeAgentTools = {
     areas: z.record(z.string().regex(/^[A-Za-z0-9_./()\[\]@+ -]{1,120}$/), z.string().regex(/^[a-f0-9]{8,64}$/)).refine(value => Object.keys(value).length >= 1 && Object.keys(value).length <= 8 && Object.keys(value).every(key => !key.includes("..") && !key.startsWith("/"))),
     commit: z.string().regex(/^[a-f0-9]{7,64}$/).optional(),
   }),
-  complete_intake: tool("Request finalization. Include all processed part IDs and all receipts to commit. Give a plain reason for each part skipped without a change.", {
+  complete_intake: tool("Record coverage and accepted receipts. For a stored paste, complete the current section only. Give a plain reason for each covered part without a change.", {
     processedPartIds: z.array(id).min(1).max(220), proposalIds: z.array(id).max(20),
     skipReasons: z.record(id, text(400)).optional(), skipReason: text(400).optional(),
     supersededProposalIds: z.array(id).max(64).optional(),
@@ -105,7 +106,7 @@ export function knowledgeAgentPrompt(skill: string, names = knowledgeAgentToolsF
     .map(({ name, description, inputSchema }) => `${name}\n${description}\n${JSON.stringify(inputSchema)}`).join("\n\n")}`;
 }
 
-export const knowledgeAgentCompletion = z.object({
+export const knowledgeAgentCompletion = z.union([z.object({
   knowledgeAgent: z.literal(true),
   capability: id,
   provider: z.enum(["codex", "claude"]),
@@ -114,4 +115,8 @@ export const knowledgeAgentCompletion = z.object({
   wallMs: z.number().int().min(0).max(900_000),
   /** The agent's plain-words answer when the owner is discussing a pending update. */
   reply: z.string().trim().min(1).max(3000).optional(),
-}).strict();
+}).strict(), z.object({
+  knowledgeAgent: z.literal(true),
+  capability: id,
+  checkpointOnly: z.literal(true),
+}).strict()]);

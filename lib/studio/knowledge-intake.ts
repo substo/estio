@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { redactEvidenceSecrets } from "./companion/knowledge-conversation-redaction";
 import { StudioDbError } from "./db";
 import { StudioCommandError } from "./command-error";
 import { requestImportedKnowledge } from "./import-knowledge";
@@ -31,6 +32,7 @@ export async function executeKnowledgeIntake(locationId: string, command: z.infe
       const submissionId = await studioDb.call<string>("studio_queue_knowledge_intake", {
         p_location: locationId, p_app: access.app, p_actor: access.userId, p_subject: command.subjectId,
         p_topic: command.topicId, p_submission: command.requestId, p_content: "\\x" + body.toString("hex"),
+        p_display: redactEvidenceSecrets(command.text.replaceAll("\0", "�"), true),
       });
       return { submissionId };
     }
