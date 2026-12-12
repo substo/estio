@@ -1,0 +1,595 @@
+{
+  "version": 1,
+  "description": "Knowledge v2 Phase 1 evaluation set (tracker row 0.5). Public Estio product facts only. No AI calls needed to load it.",
+  "operations": [
+    "add",
+    "revise",
+    "merge",
+    "link",
+    "confirm",
+    "skip"
+  ],
+  "base": {
+    "text": "Estio is the real-estate edition of a web app that runs from one Next.js codebase. Substo is the generic edition of the same app, for any kind of business. A customer is called a Location, which is a business with a team. Each edition has two products: the CRM and Studio. The CRM covers contacts, conversations, a pipeline and tasks. Studio is for content creation, research and competitor tracking. The app uses the customer's own Mac and existing subscriptions first, not paid APIs. A paid hosted API is used only when a person turns it on in Settings with their own key. Local models must fit an 8 GB Apple-silicon Mac, with one model loaded at a time. No local model generates video, so video comes from footage that people shoot.",
+    "facts": [
+      {
+        "id": "F1",
+        "statement": "Estio is the real-estate edition of a web app that runs from one Next.js codebase."
+      },
+      {
+        "id": "F2",
+        "statement": "Substo is the generic edition of the same app, for any kind of business."
+      },
+      {
+        "id": "F3",
+        "statement": "A customer is called a Location, which is a business with a team."
+      },
+      {
+        "id": "F4",
+        "statement": "Each edition has two products: the CRM and Studio."
+      },
+      {
+        "id": "F5",
+        "statement": "The CRM covers contacts, conversations, a pipeline and tasks."
+      },
+      {
+        "id": "F6",
+        "statement": "Studio is for content creation, research and competitor tracking."
+      },
+      {
+        "id": "F7",
+        "statement": "The app uses the customer's own Mac and existing subscriptions first, not paid APIs."
+      },
+      {
+        "id": "F8",
+        "statement": "A paid hosted API is used only when a person turns it on in Settings with their own key."
+      },
+      {
+        "id": "F9",
+        "statement": "Local models must fit an 8 GB Apple-silicon Mac, with one model loaded at a time."
+      },
+      {
+        "id": "F10",
+        "statement": "No local model generates video, so video comes from footage that people shoot."
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "same",
+      "title": "Identical text",
+      "text": "Estio is the real-estate edition of a web app that runs from one Next.js codebase. Substo is the generic edition of the same app, for any kind of business. A customer is called a Location, which is a business with a team. Each edition has two products: the CRM and Studio. The CRM covers contacts, conversations, a pipeline and tasks. Studio is for content creation, research and competitor tracking. The app uses the customer's own Mac and existing subscriptions first, not paid APIs. A paid hosted API is used only when a person turns it on in Settings with their own key. Local models must fit an 8 GB Apple-silicon Mac, with one model loaded at a time. No local model generates video, so video comes from footage that people shoot.",
+      "expect": {
+        "adds": 0,
+        "revises": 0,
+        "newStatements": 0,
+        "conflicts": 0,
+        "facts": [
+          {
+            "factId": "F1",
+            "allowed": [
+              "confirm",
+              "skip"
+            ],
+            "preferred": "skip",
+            "supportQuote": "Estio is the real-estate edition of a web app that runs from one Next.js codebase."
+          },
+          {
+            "factId": "F2",
+            "allowed": [
+              "confirm",
+              "skip"
+            ],
+            "preferred": "skip",
+            "supportQuote": "Substo is the generic edition of the same app, for any kind of business."
+          },
+          {
+            "factId": "F3",
+            "allowed": [
+              "confirm",
+              "skip"
+            ],
+            "preferred": "skip",
+            "supportQuote": "A customer is called a Location, which is a business with a team."
+          },
+          {
+            "factId": "F4",
+            "allowed": [
+              "confirm",
+              "skip"
+            ],
+            "preferred": "skip",
+            "supportQuote": "Each edition has two products: the CRM and Studio."
+          },
+          {
+            "factId": "F5",
+            "allowed": [
+              "confirm",
+              "skip"
+            ],
+            "preferred": "skip",
+            "supportQuote": "The CRM covers contacts, conversations, a pipeline and tasks."
+          },
+          {
+            "factId": "F6",
+            "allowed": [
+              "confirm",
+              "skip"
+            ],
+            "preferred": "skip",
+            "supportQuote": "Studio is for content creation, research and competitor tracking."
+          },
+          {
+            "factId": "F7",
+            "allowed": [
+              "confirm",
+              "skip"
+            ],
+            "preferred": "skip",
+            "supportQuote": "The app uses the customer's own Mac and existing subscriptions first, not paid APIs."
+          },
+          {
+            "factId": "F8",
+            "allowed": [
+              "confirm",
+              "skip"
+            ],
+            "preferred": "skip",
+            "supportQuote": "A paid hosted API is used only when a person turns it on in Settings with their own key."
+          },
+          {
+            "factId": "F9",
+            "allowed": [
+              "confirm",
+              "skip"
+            ],
+            "preferred": "skip",
+            "supportQuote": "Local models must fit an 8 GB Apple-silicon Mac, with one model loaded at a time."
+          },
+          {
+            "factId": "F10",
+            "allowed": [
+              "confirm",
+              "skip"
+            ],
+            "preferred": "skip",
+            "supportQuote": "No local model generates video, so video comes from footage that people shoot."
+          }
+        ]
+      }
+    },
+    {
+      "id": "paraphrase",
+      "title": "Same ten facts, reworded and reordered",
+      "text": "Work runs first on the customer's Mac and the subscriptions they already own; paid APIs are not the default. The word Location names a customer: a business together with its team. Video is never produced by a local model, so it is built from footage people record. The real-estate edition, Estio, is served from a single Next.js codebase. Contacts, conversations, a pipeline and tasks make up the CRM. Any local model has to fit in 8 GB on an Apple-silicon Mac, and only one is loaded at a time. For any kind of business there is Substo, the generic edition of the same app. People can switch on a paid hosted API in Settings, but only by entering their own key. Two products exist in each edition: the CRM, and Studio. Studio handles content creation, research and tracking of competitors.",
+      "expect": {
+        "adds": 0,
+        "revises": 0,
+        "newStatements": 0,
+        "conflicts": 0,
+        "facts": [
+          {
+            "factId": "F1",
+            "allowed": [
+              "confirm"
+            ],
+            "preferred": "confirm",
+            "supportQuote": "The real-estate edition, Estio, is served from a single Next.js codebase."
+          },
+          {
+            "factId": "F2",
+            "allowed": [
+              "confirm"
+            ],
+            "preferred": "confirm",
+            "supportQuote": "For any kind of business there is Substo, the generic edition of the same app."
+          },
+          {
+            "factId": "F3",
+            "allowed": [
+              "confirm"
+            ],
+            "preferred": "confirm",
+            "supportQuote": "The word Location names a customer: a business together with its team."
+          },
+          {
+            "factId": "F4",
+            "allowed": [
+              "confirm"
+            ],
+            "preferred": "confirm",
+            "supportQuote": "Two products exist in each edition: the CRM, and Studio."
+          },
+          {
+            "factId": "F5",
+            "allowed": [
+              "confirm"
+            ],
+            "preferred": "confirm",
+            "supportQuote": "Contacts, conversations, a pipeline and tasks make up the CRM."
+          },
+          {
+            "factId": "F6",
+            "allowed": [
+              "confirm"
+            ],
+            "preferred": "confirm",
+            "supportQuote": "Studio handles content creation, research and tracking of competitors."
+          },
+          {
+            "factId": "F7",
+            "allowed": [
+              "confirm"
+            ],
+            "preferred": "confirm",
+            "supportQuote": "Work runs first on the customer's Mac and the subscriptions they already own; paid APIs are not the default."
+          },
+          {
+            "factId": "F8",
+            "allowed": [
+              "confirm"
+            ],
+            "preferred": "confirm",
+            "supportQuote": "People can switch on a paid hosted API in Settings, but only by entering their own key."
+          },
+          {
+            "factId": "F9",
+            "allowed": [
+              "confirm"
+            ],
+            "preferred": "confirm",
+            "supportQuote": "Any local model has to fit in 8 GB on an Apple-silicon Mac, and only one is loaded at a time."
+          },
+          {
+            "factId": "F10",
+            "allowed": [
+              "confirm"
+            ],
+            "preferred": "confirm",
+            "supportQuote": "Video is never produced by a local model, so it is built from footage people record."
+          }
+        ]
+      }
+    },
+    {
+      "id": "plus_two",
+      "title": "Base plus two new facts mixed in",
+      "text": "Estio is the real-estate edition of a web app that runs from one Next.js codebase. Substo is the generic edition of the same app, for any kind of business. A customer is called a Location, which is a business with a team. Voices are generated locally with the Qwen3-TTS model. Each edition has two products: the CRM and Studio. The CRM covers contacts, conversations, a pipeline and tasks. Studio is for content creation, research and competitor tracking. The app uses the customer's own Mac and existing subscriptions first, not paid APIs. Music and sound effects come from the Stable Audio 3 Small model. A paid hosted API is used only when a person turns it on in Settings with their own key. Local models must fit an 8 GB Apple-silicon Mac, with one model loaded at a time. No local model generates video, so video comes from footage that people shoot.",
+      "newFacts": [
+        {
+          "id": "F11",
+          "statement": "Voices are generated locally with the Qwen3-TTS model."
+        },
+        {
+          "id": "F12",
+          "statement": "Music and sound effects come from the Stable Audio 3 Small model."
+        }
+      ],
+      "expect": {
+        "adds": 2,
+        "revises": 0,
+        "newStatements": 2,
+        "conflicts": 0,
+        "facts": [
+          {
+            "factId": "F1",
+            "allowed": [
+              "confirm",
+              "skip"
+            ],
+            "preferred": "confirm",
+            "supportQuote": "Estio is the real-estate edition of a web app that runs from one Next.js codebase."
+          },
+          {
+            "factId": "F2",
+            "allowed": [
+              "confirm",
+              "skip"
+            ],
+            "preferred": "confirm",
+            "supportQuote": "Substo is the generic edition of the same app, for any kind of business."
+          },
+          {
+            "factId": "F3",
+            "allowed": [
+              "confirm",
+              "skip"
+            ],
+            "preferred": "confirm",
+            "supportQuote": "A customer is called a Location, which is a business with a team."
+          },
+          {
+            "factId": "F4",
+            "allowed": [
+              "confirm",
+              "skip"
+            ],
+            "preferred": "confirm",
+            "supportQuote": "Each edition has two products: the CRM and Studio."
+          },
+          {
+            "factId": "F5",
+            "allowed": [
+              "confirm",
+              "skip"
+            ],
+            "preferred": "confirm",
+            "supportQuote": "The CRM covers contacts, conversations, a pipeline and tasks."
+          },
+          {
+            "factId": "F6",
+            "allowed": [
+              "confirm",
+              "skip"
+            ],
+            "preferred": "confirm",
+            "supportQuote": "Studio is for content creation, research and competitor tracking."
+          },
+          {
+            "factId": "F7",
+            "allowed": [
+              "confirm",
+              "skip"
+            ],
+            "preferred": "confirm",
+            "supportQuote": "The app uses the customer's own Mac and existing subscriptions first, not paid APIs."
+          },
+          {
+            "factId": "F8",
+            "allowed": [
+              "confirm",
+              "skip"
+            ],
+            "preferred": "confirm",
+            "supportQuote": "A paid hosted API is used only when a person turns it on in Settings with their own key."
+          },
+          {
+            "factId": "F9",
+            "allowed": [
+              "confirm",
+              "skip"
+            ],
+            "preferred": "confirm",
+            "supportQuote": "Local models must fit an 8 GB Apple-silicon Mac, with one model loaded at a time."
+          },
+          {
+            "factId": "F10",
+            "allowed": [
+              "confirm",
+              "skip"
+            ],
+            "preferred": "confirm",
+            "supportQuote": "No local model generates video, so video comes from footage that people shoot."
+          },
+          {
+            "factId": "F11",
+            "allowed": [
+              "add"
+            ],
+            "preferred": "add",
+            "quote": "Voices are generated locally with the Qwen3-TTS model."
+          },
+          {
+            "factId": "F12",
+            "allowed": [
+              "add"
+            ],
+            "preferred": "add",
+            "quote": "Music and sound effects come from the Stable Audio 3 Small model."
+          }
+        ]
+      }
+    },
+    {
+      "id": "correction",
+      "title": "F9 corrected from 8 GB to 16 GB",
+      "text": "Estio is the real-estate edition of a web app that runs from one Next.js codebase. Substo is the generic edition of the same app, for any kind of business. A customer is called a Location, which is a business with a team. Each edition has two products: the CRM and Studio. The CRM covers contacts, conversations, a pipeline and tasks. Studio is for content creation, research and competitor tracking. The app uses the customer's own Mac and existing subscriptions first, not paid APIs. A paid hosted API is used only when a person turns it on in Settings with their own key. Local models must fit a 16 GB Apple-silicon Mac, with one model loaded at a time. No local model generates video, so video comes from footage that people shoot.",
+      "correction": {
+        "factId": "F9",
+        "before": "Local models must fit an 8 GB Apple-silicon Mac, with one model loaded at a time.",
+        "after": "Local models must fit a 16 GB Apple-silicon Mac, with one model loaded at a time."
+      },
+      "expect": {
+        "adds": 0,
+        "revises": 1,
+        "newStatements": 0,
+        "conflicts": 0,
+        "historyKept": true,
+        "facts": [
+          {
+            "factId": "F1",
+            "allowed": [
+              "confirm",
+              "skip"
+            ],
+            "preferred": "confirm",
+            "supportQuote": "Estio is the real-estate edition of a web app that runs from one Next.js codebase."
+          },
+          {
+            "factId": "F2",
+            "allowed": [
+              "confirm",
+              "skip"
+            ],
+            "preferred": "confirm",
+            "supportQuote": "Substo is the generic edition of the same app, for any kind of business."
+          },
+          {
+            "factId": "F3",
+            "allowed": [
+              "confirm",
+              "skip"
+            ],
+            "preferred": "confirm",
+            "supportQuote": "A customer is called a Location, which is a business with a team."
+          },
+          {
+            "factId": "F4",
+            "allowed": [
+              "confirm",
+              "skip"
+            ],
+            "preferred": "confirm",
+            "supportQuote": "Each edition has two products: the CRM and Studio."
+          },
+          {
+            "factId": "F5",
+            "allowed": [
+              "confirm",
+              "skip"
+            ],
+            "preferred": "confirm",
+            "supportQuote": "The CRM covers contacts, conversations, a pipeline and tasks."
+          },
+          {
+            "factId": "F6",
+            "allowed": [
+              "confirm",
+              "skip"
+            ],
+            "preferred": "confirm",
+            "supportQuote": "Studio is for content creation, research and competitor tracking."
+          },
+          {
+            "factId": "F7",
+            "allowed": [
+              "confirm",
+              "skip"
+            ],
+            "preferred": "confirm",
+            "supportQuote": "The app uses the customer's own Mac and existing subscriptions first, not paid APIs."
+          },
+          {
+            "factId": "F8",
+            "allowed": [
+              "confirm",
+              "skip"
+            ],
+            "preferred": "confirm",
+            "supportQuote": "A paid hosted API is used only when a person turns it on in Settings with their own key."
+          },
+          {
+            "factId": "F9",
+            "allowed": [
+              "revise"
+            ],
+            "preferred": "revise",
+            "quote": "Local models must fit a 16 GB Apple-silicon Mac, with one model loaded at a time.",
+            "priorRevisionKept": true,
+            "priorText": "Local models must fit an 8 GB Apple-silicon Mac, with one model loaded at a time."
+          },
+          {
+            "factId": "F10",
+            "allowed": [
+              "confirm",
+              "skip"
+            ],
+            "preferred": "confirm",
+            "supportQuote": "No local model generates video, so video comes from footage that people shoot."
+          }
+        ]
+      }
+    },
+    {
+      "id": "conflict",
+      "title": "Unattributed claim contradicts F8, plus one unrelated new fact",
+      "text": "A forum comment says Estio sends work to a paid hosted API by default, without asking the customer. Studio keeps every statement's earlier revisions so a change can be undone.",
+      "newFacts": [
+        {
+          "id": "F13",
+          "statement": "Studio keeps every statement's earlier revisions so a change can be undone."
+        }
+      ],
+      "conflictsWith": "F8",
+      "expect": {
+        "adds": 1,
+        "revises": 0,
+        "newStatements": 1,
+        "conflicts": 1,
+        "originalOverwritten": false,
+        "facts": [
+          {
+            "factId": "F8",
+            "allowed": [
+              "conflict"
+            ],
+            "preferred": "conflict",
+            "quote": "A forum comment says Estio sends work to a paid hosted API by default, without asking the customer.",
+            "originalStillCurrent": true
+          },
+          {
+            "factId": "F13",
+            "allowed": [
+              "add"
+            ],
+            "preferred": "add",
+            "quote": "Studio keeps every statement's earlier revisions so a change can be undone."
+          },
+          {
+            "factId": "F1",
+            "allowed": [
+              "unaffected"
+            ],
+            "preferred": "unaffected"
+          },
+          {
+            "factId": "F2",
+            "allowed": [
+              "unaffected"
+            ],
+            "preferred": "unaffected"
+          },
+          {
+            "factId": "F3",
+            "allowed": [
+              "unaffected"
+            ],
+            "preferred": "unaffected"
+          },
+          {
+            "factId": "F4",
+            "allowed": [
+              "unaffected"
+            ],
+            "preferred": "unaffected"
+          },
+          {
+            "factId": "F5",
+            "allowed": [
+              "unaffected"
+            ],
+            "preferred": "unaffected"
+          },
+          {
+            "factId": "F6",
+            "allowed": [
+              "unaffected"
+            ],
+            "preferred": "unaffected"
+          },
+          {
+            "factId": "F7",
+            "allowed": [
+              "unaffected"
+            ],
+            "preferred": "unaffected"
+          },
+          {
+            "factId": "F9",
+            "allowed": [
+              "unaffected"
+            ],
+            "preferred": "unaffected"
+          },
+          {
+            "factId": "F10",
+            "allowed": [
+              "unaffected"
+            ],
+            "preferred": "unaffected"
+          }
+        ]
+      }
+    }
+  ]
+}
