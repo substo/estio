@@ -74,6 +74,12 @@ SELECT locator_type, count(*) FILTER (WHERE position_status='verified') AS verif
   count(*) FILTER (WHERE position_status IS DISTINCT FROM 'verified' AND position_status IS DISTINCT FROM 'unverified') AS other
 FROM anchors GROUP BY locator_type ORDER BY locator_type;
 \endif
+SELECT (to_regclass('studio.studio_knowledge_quote_anchors') IS NOT NULL) AS has_anchors \gset
+\if :has_anchors
+-- Quote anchors by outcome. Reasons come from a fixed list, never from record text.
+SELECT coalesce(reason, unit_kind||' verified') AS outcome, count(*) AS citations
+FROM studio.studio_knowledge_quote_anchors GROUP BY 1 ORDER BY 1;
+\endif
 \if :has_baseline
 SELECT * FROM studio.studio_knowledge_baseline_differences() ORDER BY metric;
 \endif

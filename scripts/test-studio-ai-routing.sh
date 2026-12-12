@@ -76,7 +76,9 @@ done
 "${routing_psql[@]}" --single-transaction --file=prisma/migrations/20261219204000_knowledge_v2_statements/migration.sql
 "${routing_psql[@]}" --single-transaction --file=prisma/migrations/20261219205000_knowledge_v2_baseline_reader/migration.sql
 "${routing_psql[@]}" --single-transaction --file=prisma/migrations/20261219210000_knowledge_v2_revision_reading_levels/migration.sql
+"${routing_psql[@]}" --single-transaction --file=prisma/migrations/20261219211000_knowledge_v2_quote_anchors/migration.sql
 "${routing_psql[@]}" --set=knowledge_v2_baseline=1 --file=studio/tests/knowledge-shared-reader-assertions.sql
+"${routing_psql[@]}" --file=studio/tests/knowledge-quote-anchor-assertions.sql
 "${routing_psql[@]}" --set=knowledge_v2=1 --file=studio/tests/knowledge-base-assertions.sql
 "${routing_psql[@]}" --file=studio/tests/knowledge-review-levels-assertions.sql
 STUDIO_TEST_CURATION=1 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx --test lib/studio/db.db.test.ts
