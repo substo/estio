@@ -26,6 +26,7 @@ Rules:
 - Use the cheapest tier that can do the slice well. Escalate one tier after one failed attempt.
 - At a usage limit, switch to the other provider at the same tier. Record the switch below.
 - One deployer per batch. Other agents stand down during a deploy.
+- **One sub-agent at a time (owner, 2026-12-12).** Run delegated tasks strictly in sequence, never in parallel, so a usage limit stops at most one task. A Tier 2 sub-orchestrator may run at most one child at a time and waits for it before it starts the next.
 
 ## Phase 0 — Baseline and gap analysis
 
@@ -144,6 +145,7 @@ Rules:
 | 2026-12-12 | §20 private code quotes: always store code quotes in Estio as normal evidence, after local redaction of secrets (§14.2). No per-project local-only mode is required. | Owner |
 | 2026-12-12 | §20 team authority: only members marked as authorised decision-makers create owner-authority evidence. Other members keep individual attribution. | Owner |
 | 2026-12-12 | Other §20 questions: use the scope's recommended defaults until the owner decides otherwise. | Orchestrator |
+| 2026-12-12 | Run one sub-agent at a time; implement one thing at a time. No parallel sub-threads. | Owner |
 
 ## Model switches and usage notes
 
