@@ -5,28 +5,69 @@ import select
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
 
-def stop_probe(probe):
-    if probe is None:
-        return
-    # Git may have spawned SSH; stop the entire probe group, not just Git.
+def probe_env():
+    """Git environment for a probe: never prompt, never use or start an SSH control master.
+
+    A multiplexed `ssh` master calls setsid and keeps the probe's output descriptors open, so
+    it can outlive the probe's process group. Any existing GIT_SSH_COMMAND options are kept.
+    """
+    ssh = os.environ.get('GIT_SSH_COMMAND') or os.environ.get('GIT_SSH') or 'ssh'
+    return {**os.environ, 'GIT_TERMINAL_PROMPT': '0',
+            'GIT_SSH_COMMAND': f'{ssh} -o ControlMaster=no -o ControlPath=none'}
+
+
+def start_probe(command):
+    # Output goes to temp files, not pipes: a leaked descriptor can never block a read for EOF.
+    out, err = tempfile.TemporaryFile('w+'), tempfile.TemporaryFile('w+')
     try:
-        os.killpg(probe.pid, signal.SIGTERM)
+        probe = subprocess.Popen(command, stdout=out, stderr=err, text=True,
+                                 start_new_session=True, env=probe_env())
+    except BaseException:
+        out.close()
+        err.close()
+        raise
+    probe.captured = (out, err)
+    return probe
+
+
+def read_probe(probe):
+    texts = []
+    for file in probe.captured:
+        file.seek(0)
+        texts.append(file.read())
+    return tuple(texts)
+
+
+def stop_probe(probe):
+    """Stop a probe and release it. Never raises: a stuck probe is simply one failed probe."""
+    if probe is None or getattr(probe, 'stopped', False):
+        return
+    probe.stopped = True
+    # Git may have spawned SSH; stop the entire probe group, not just Git.
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(probe.pid, sig)
+        except OSError:
+            pass
+        try:
+            probe.wait(timeout=1)
+            break
+        except subprocess.TimeoutExpired:
+            continue
+    try:
         probe.wait(timeout=1)
-    except ProcessLookupError:
-        pass
     except subprocess.TimeoutExpired:
         pass
-    finally:
+    for file in getattr(probe, 'captured', ()):
         try:
-            os.killpg(probe.pid, signal.SIGKILL)
-        except ProcessLookupError:
+            file.close()
+        except OSError:
             pass
-    probe.communicate(timeout=1)
-
 
 
 def read_head(timeout=10, attempts=3, pause=0.5, run=subprocess.check_output):
@@ -111,7 +152,7 @@ def supervise(holder, parent, candidate, ready, command=None, heartbeat=3,
                         stop_probe(probe)
                         output, code, reason = '', -1, 'timeout'
                     else:
-                        output, stderr = probe.communicate()
+                        output, stderr = read_probe(probe)
                         code = probe.returncode
                         # Avoid logging arbitrary Git/SSH output, which may contain credentials.
                         reason = next((label for label, needle in (
@@ -120,6 +161,7 @@ def supervise(holder, parent, candidate, ready, command=None, heartbeat=3,
                             ('host key', 'host key verification failed'),
                             ('connection', 'connection '),
                         ) if needle in stderr.lower()), 'other stderr' if stderr else 'no stderr')
+                    stop_probe(probe)
                     probe = None
                     if code == 0:
                         if output.split()[:1] != [candidate]:
@@ -140,9 +182,7 @@ def supervise(holder, parent, candidate, ready, command=None, heartbeat=3,
                     # The retry spends the remaining verification budget immediately.
                     next_probe = time.monotonic() + (heartbeat if code == 0 else 0)
             if probe is None and time.monotonic() >= next_probe:
-                probe = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                         text=True, start_new_session=True,
-                                         env={**os.environ, 'GIT_TERMINAL_PROMPT': '0'})
+                probe = start_probe(command)
                 started = time.monotonic()
             time.sleep(poll)
     finally:

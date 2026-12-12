@@ -6,6 +6,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 spec = importlib.util.spec_from_file_location('lease', Path(__file__).with_name('deploy-lease-client.py'))
 lease = importlib.util.module_from_spec(spec)
@@ -119,6 +120,74 @@ print({REV!r})
         time.sleep(.06)
         with self.assertRaisesRegex(RuntimeError, 'verification expired'):
             watcher.poll()
+
+    def test_stop_probe_never_raises_when_the_probe_will_not_exit(self):
+        class Stuck:
+            pid = 2 ** 22 + 1
+            captured = ()
+            def wait(self, timeout=None):
+                raise subprocess.TimeoutExpired('git', timeout)
+            def communicate(self, timeout=None):
+                raise subprocess.TimeoutExpired('git', timeout)
+        with mock.patch.object(lease.os, 'killpg', side_effect=ProcessLookupError):
+            lease.stop_probe(Stuck())
+            lease.stop_probe(None)
+
+    def test_slow_probe_then_good_probe_continues_the_deploy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            counter = Path(directory) / 'count'
+            source = f"""
+from pathlib import Path
+import time
+counter = Path({str(counter)!r})
+count = int(counter.read_text()) + 1 if counter.exists() else 1
+counter.write_text(str(count))
+if count == 1:
+    time.sleep(5)
+print({REV!r})
+"""
+            message, _, ready = self.run_watch(source, Holder(1.0), timeout=.1,
+                max_age=.8, heartbeat=.1)
+            self.assertTrue(ready)
+            self.assertIn('lease lost', message)
+            self.assertGreaterEqual(int(counter.read_text()), 2)
+
+    def test_unreapable_probe_after_kill_is_one_failed_probe_not_an_exception(self):
+        def never_exits(self, timeout=None):
+            raise subprocess.TimeoutExpired('git', timeout)
+        with mock.patch.object(lease.subprocess.Popen, 'wait', never_exits):
+            message, _, ready = self.run_watch('import time; time.sleep(5)', timeout=.05)
+        self.assertIn('failed twice', message)
+        self.assertFalse(ready)
+
+    def test_grandchild_holding_output_open_does_not_hang_or_raise(self):
+        source = ("import subprocess, sys; "
+                  "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(4)'], "
+                  "start_new_session=True); import time; time.sleep(5)")
+        started = time.monotonic()
+        message, _, ready = self.run_watch(source, timeout=.1, max_age=.4)
+        self.assertLess(time.monotonic() - started, 3)
+        self.assertIn('failed twice', message)
+        self.assertFalse(ready)
+
+    def test_finished_probe_with_detached_grandchild_still_verifies(self):
+        source = (f"import subprocess, sys; "
+                  "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(3)'], "
+                  f"start_new_session=True); print({REV!r})")
+        started = time.monotonic()
+        _, _, ready = self.run_watch(source, Holder(.5), timeout=.3, max_age=.4)
+        self.assertTrue(ready)
+        self.assertLess(time.monotonic() - started, 2.5)
+
+    def test_probe_environment_disables_ssh_multiplexing_and_keeps_options(self):
+        with mock.patch.dict(os.environ, {'GIT_SSH_COMMAND': 'ssh -i /key'}):
+            env = lease.probe_env()
+        self.assertEqual(env['GIT_SSH_COMMAND'], 'ssh -i /key -o ControlMaster=no -o ControlPath=none')
+        self.assertEqual(env['GIT_TERMINAL_PROMPT'], '0')
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('GIT_SSH_COMMAND', None)
+            os.environ.pop('GIT_SSH', None)
+            self.assertTrue(lease.probe_env()['GIT_SSH_COMMAND'].startswith('ssh -o ControlMaster=no'))
 
 
 if __name__ == '__main__':
