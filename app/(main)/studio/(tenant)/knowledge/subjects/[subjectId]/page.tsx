@@ -27,7 +27,7 @@ import { KnowledgeBriefPanel } from "./brief";
 import { BriefEditor, OurBusinessToggle, SubjectControl } from "./subject-controls";
 import { SubjectOutline, type OutlineTopic } from "./subject-outline";
 
-import { ReadingLevelEditor, TakeawayLevels } from "./takeaway-levels";
+import { ReadingLevelEditor } from "./takeaway-levels";
 import { TopicTree } from "./topic-tree";
 import { studioDb } from "@/lib/studio/studio-db";
 import { readTopicLearning } from "@/lib/studio/knowledge-conversation-learning";
@@ -88,7 +88,6 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   const page = detail ? 0 : knowledgePage(query.page);
   const canChat = editable && canManageStudioAi(access);
   const isAdmin = access.role === "ADMIN";
-  const canEditLevels = editable && isAdmin;
   const [result, brief, checkoutState, learning] = await Promise.all([
     listSubjectTakeaways(locationId, subject.id, activeTopic, category, page, allTopics || activeTopic !== subjectId),
     getTopicLayers(locationId, activeTopic),
@@ -122,7 +121,6 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
           status: item.ownerConfirmed ? "Confirmed" as const : item.unconfirmed || item.codeVerification && item.codeVerification.state !== "verified" ? "Unconfirmed" as const
             : item.codeVerification?.state === "verified" ? "Verified" as const : undefined,
           href: `/studio/knowledge/${item.id}#citations`,
-          editor: canEditLevels ? <TakeawayLevels key={item.id} locationId={locationId} item={item} /> : null,
           pendingUpdateId: byTakeaway.get(item.id),
         })),
       ],

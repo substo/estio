@@ -12,7 +12,7 @@ export type KnowledgeInsightStatus = "pending" | "approved" | "rejected" | "supe
 
 export interface KnowledgeInsightSummary {
   id: string;
-  source_id: string;
+  source_id: string | null;
   topic_id: string | null;
   status: KnowledgeInsightStatus;
   statement: string;
@@ -43,13 +43,13 @@ export interface KnowledgeSource {
 }
 
 export interface KnowledgeTopic { id: string; payload: KnowledgePayload; }
-export interface KnowledgeEvidence { id: string; source_id: string; payload: KnowledgePayload; record_kind: string | null; }
+export interface KnowledgeEvidence { id: string; source_id: string | null; payload: KnowledgePayload; record_kind: string | null; }
 export interface KnowledgeReview { id: string; payload: KnowledgePayload; }
 export interface KnowledgeSourceUnit { id: string; transcription_id: string; unit_index: number; payload: KnowledgePayload; }
 export interface KnowledgeLibraryRecord { id: string; kind: string; title: string; }
 
 async function labelsForPage(locationId: string, rows: KnowledgeInsightSummary[]) {
-  const sourceIds = [...new Set(rows.map((row) => row.source_id))];
+  const sourceIds = [...new Set(rows.flatMap((row) => row.source_id ?? []))];
   const topicIds = [...new Set(rows.map((row) => row.topic_id).filter((id): id is string => Boolean(id)))];
   const [sources, topics] = await Promise.all([
     sourceIds.length ? studioDb.rows<{ id: string; title: string | null }>(Prisma.sql`
@@ -83,7 +83,7 @@ export async function getStudioKnowledgeInsight(locationId: string, insightId: s
   if (!access || !isKnowledgeId(insightId)) return null;
   const location = access.locationId;
   const insight = await studioDb.one<KnowledgeInsight>(Prisma.sql`
-    select id, source_id, topic_id, status, statement, version, payload from studio.studio_knowledge_insights
+    select id, source_id, topic_id, status, statement, version::int AS version, payload from studio.studio_knowledge_statement_heads
     where location_id = ${location} and id = ${insightId}::uuid`);
   if (!insight) return null;
   // One page of each list: 51 rows tell whether there is a next page.
@@ -95,10 +95,10 @@ export async function getStudioKnowledgeInsight(locationId: string, insightId: s
     studioDb.one<KnowledgeLibraryRecord>(Prisma.sql`
       select id, kind, title from studio.studio_records where location_id = ${location} and id = ${insight.source_id}::uuid`),
     studioDb.rows<KnowledgeEvidence>(Prisma.sql`
-      select e.id, e.source_id, e.payload, r.kind as record_kind from studio.studio_knowledge_evidence e
+      select e.evidence_id AS id, e.source_id, e.payload, r.kind as record_kind from studio.studio_knowledge_statement_evidence e
       left join studio.studio_records r on r.location_id=e.location_id and r.id=e.source_id
-      where e.location_id = ${location} and e.insight_id = ${insight.id}::uuid
-      order by e.id asc limit 51 offset ${pages.evidence * 50}`),
+      where e.location_id = ${location} and e.statement_id = ${insight.id}::uuid AND e.revision_no=${insight.version}
+      order by e.evidence_id asc limit 51 offset ${pages.evidence * 50}`),
     // Imported review IDs are random UUIDs; event time orders the history.
     studioDb.rows<KnowledgeReview>(Prisma.sql`
       select id, payload from studio.studio_knowledge_reviews where location_id = ${location} and insight_id = ${insight.id}::uuid

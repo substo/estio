@@ -80,9 +80,9 @@ export function listKnowledgeIntakeSources(access: Pick<StudioAccess, "locationI
       UNION ALL SELECT record_id, subject_id, NULL, id, false FROM proposals
       UNION ALL
       SELECT e.source_id::text, s.id, NULL, NULL, true
-      FROM subjects s JOIN studio.studio_knowledge_insights i ON i.location_id=${locationId} AND i.subject_id=s.id
+      FROM subjects s JOIN studio.studio_knowledge_statement_heads i ON i.location_id=${locationId} AND i.subject_id=s.id
         AND i.status='approved' AND i.superseded_by IS NULL
-      JOIN studio.studio_knowledge_evidence e ON e.location_id=i.location_id AND e.insight_id=i.id
+      JOIN studio.studio_knowledge_statement_evidence e ON e.location_id=i.location_id AND e.statement_id=i.id AND e.revision_no=i.version
       ${recordId ? Prisma.sql`WHERE e.source_id=${recordId}::uuid` : Prisma.empty}
     )
     SELECT r.id AS "recordId", r.title, s.id AS "subjectId", s.name AS subject,

@@ -314,6 +314,7 @@ test("'What should I do next?' reuses two distinct approved findings with their 
   await sql(`insert into studio.studio_knowledge_evidence(location_id,id,insight_id,source_id,payload) values
     ($1,$2::uuid,$3::uuid,$5::uuid,'{"origin":"hosted_extraction","source_version":1,"quote":"The opening sets the promise for the viewer.","evidence_type":"speech","start_sec":12}'),
     ($1,$4::uuid,$6::uuid,$5::uuid,'{"origin":"hosted_extraction","source_version":1,"quote":"Then deliver the payoff and practice.","evidence_type":"speech","start_sec":95}')`, loc, e1, f1, e2, source, f2);
+  await sql("select public.test_copy_statement_baseline($1)::text", loc);
   const t = crypto.randomUUID();
   await send(t, "What should I do next?");
   const view = await drive(t, snapshot => {
@@ -531,6 +532,8 @@ test("search_knowledge reads approved, current, live Knowledge from other source
   await mk("e1a90000-0000-4000-8000-000000000003", SO, "Other tenant hooks", "y");
   await finding("e1a90000-0000-4000-8000-000000000003", SO, 35, "approved", "OTHER-TENANT-SECRET hooks quote");
 
+  await sql("select public.test_copy_statement_baseline($1)::text", loc);
+  await sql("select public.test_copy_statement_baseline($1)::text", "e1a90000-0000-4000-8000-000000000003");
   const t = crypto.randomUUID();
   await send(t, "Use my other sources: what do they say about hooks and cost?");
   const view = await drive(t, snapshot => {
@@ -739,6 +742,7 @@ test("chosen and no evidence are pinned to a turn, fenced from other reads, and 
   const focus = { turnId: selected, index: 0 };
   const citation = await agent.getAgentSourceCitation(loc, source, focus, `f:${pick.evidence}`);
   const script = "Use what works in the first take.";
+  await sql("select public.test_copy_statement_baseline($1)::text", loc);
   const clip = await agent.getAgentSourceClipReference(loc, fresh, source, focus, `f:${pick.evidence}`, script);
   assert.deepEqual(clip && [clip.start, clip.end, clip.quote], [2, 5, "Visible chosen quote."]);
   assert.equal(await agent.getAgentSourceClipReference(loc, unrelated, source, focus, `f:${pick.evidence}`, script), null);

@@ -37,7 +37,7 @@ export async function getStudioLibraryRecord(locationId: string, recordId: strin
   const [{ links, files, uploads }, findings] = await Promise.all([
     getStudioRecordRelations(access, recordId, true),
     studioDb.rows<{ id: string; statement: string; status: string }>(Prisma.sql`
-      select id, statement, status from studio.studio_knowledge_insights
+      select id, statement, status from studio.studio_knowledge_statement_heads
       where location_id=${access.locationId} and source_id=${recordId}::uuid
       order by case when status='pending' then 0 else 1 end, id asc limit 6`),
   ]);

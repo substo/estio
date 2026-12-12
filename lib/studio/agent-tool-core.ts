@@ -14,7 +14,7 @@ export type AgentToolData = {
 };
 export type LayeredKnowledge = {
   layers: Array<{ id: string; subject: string; name: string; headline: string; summary: string; stale: boolean }>;
-  takeaways: Array<{ id: string; source_id: string; subject_id: string | null; evidence_id: string; title: string; statement: string;
+  takeaways: Array<{ id: string; source_id: string | null; subject_id: string | null; evidence_id: string; title: string; statement: string;
     quote: string; at: number | null; lens: string | null; authority: string | null; unverified: boolean;
     entities: Array<{ name: string; role: string }> }>;
 };
@@ -141,7 +141,7 @@ export async function runAgentToolOn(data: AgentToolData, call: AgentToolCall, v
         const summaries: AgentItem[] = layers.map(row => ({ id: `topic:${row.id}`, label: `${row.name} · L4 and L3${row.stale ? " · stale" : ""}`,
           text: [row.headline, row.summary].filter(Boolean).join("\n"), subjectId: row.subject, cite: false }));
         const evidence: AgentItem[] = takeaways.map(row => ({
-          id: `k:${row.evidence_id}`, label: `${row.title.slice(0, 100)} — ${row.statement.slice(0, 100)}`, sourceId: row.source_id, subjectId: row.subject_id ?? undefined,
+          id: `k:${row.evidence_id}`, label: `${row.title.slice(0, 100)} — ${row.statement.slice(0, 100)}`, sourceId: row.source_id ?? undefined, subjectId: row.subject_id ?? undefined,
           at: row.at, cite: true,
           takeaway: { id: row.id, lens: row.lens, authority: row.authority, unverified: row.unverified,
             entities: row.entities.map(entity => ({ name: entity.name.slice(0, 40), role: entity.role })) },

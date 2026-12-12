@@ -19,7 +19,7 @@ export const loadBusinessProfileHint: ProfileLoader = async locationId => {
 export async function buildRelevanceContext(db: StudioDb, locationId: string, loadProfile: ProfileLoader = loadBusinessProfileHint): Promise<RelevanceContext> {
   const [titles, pinned, profile] = await Promise.all([
     db.rows<{ title: string }>(Prisma.sql`select title from studio.studio_records where location_id=${locationId} and kind='reference' and approved and not archived order by updated_at desc limit 30`),
-    db.rows<{ statement: string }>(Prisma.sql`select statement from studio.studio_knowledge_insights where location_id=${locationId} and status='approved' order by id limit 20`),
+    db.rows<{ statement: string }>(Prisma.sql`select statement from studio.studio_knowledge_statement_heads where location_id=${locationId} and status='approved' and superseded_by is null order by id limit 20`),
     loadProfile(locationId),
   ]);
   return { approvedTitles: titles.map(t => t.title.slice(0, 120)), pinnedKnowledge: pinned.map(i => i.statement.slice(0, 200)), profile };

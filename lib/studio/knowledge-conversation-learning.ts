@@ -69,7 +69,7 @@ export async function readTopicLearning(access: StudioAccess, subjectId: string,
         AND at>=clock_timestamp()-interval '90 days' ORDER BY at DESC LIMIT 2000`),
     studioDb.rows<{ topic_id: string; statement: string }>(Prisma.sql`SELECT t.id AS topic_id,i.statement
       FROM studio.studio_knowledge_topics t CROSS JOIN LATERAL (
-        SELECT left(i.statement,500) AS statement FROM studio.studio_knowledge_insights i
+        SELECT left(i.statement,500) AS statement FROM studio.studio_knowledge_statement_heads i
         WHERE i.location_id=t.location_id AND i.topic_id=t.id AND i.status='approved' AND i.superseded_by IS NULL
         ORDER BY valid_from DESC NULLS LAST,id LIMIT 10
       ) i WHERE t.location_id=${locationId} AND t.subject_id=${subjectId}::uuid`),

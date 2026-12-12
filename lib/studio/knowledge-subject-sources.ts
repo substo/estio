@@ -43,7 +43,9 @@ export async function getExcerpt(locationId: string, excerptId: string): Promise
 /** Takeaways that cite an imported Library item. */
 export async function countKnowledgeCitations(locationId: string, recordId: string): Promise<number> {
   const row = await studioDb.one<{ count: number }>(Prisma.sql`
-    SELECT count(DISTINCT insight_id)::int AS count FROM studio.studio_knowledge_evidence
-    WHERE location_id=${locationId} AND source_id=${recordId}::uuid`);
+    SELECT count(DISTINCT h.id)::int AS count
+    FROM studio.studio_knowledge_statement_heads h
+    JOIN studio.studio_knowledge_statement_evidence e ON (e.location_id,e.statement_id,e.revision_no)=(h.location_id,h.id,h.version)
+    WHERE h.location_id=${locationId} AND e.source_id=${recordId}::uuid AND h.status='approved' AND h.superseded_by IS NULL`);
   return row?.count ?? 0;
 }

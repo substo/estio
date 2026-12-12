@@ -9,9 +9,10 @@ import { matchTimedSourceQuote } from "./script-source-quotes";
 export async function getKnowledgeSourceCitation(access: StudioAccess, sourceId: string, evidenceId: string) {
   return studioDb.one<{ quote: string; onScreen: boolean }>(Prisma.sql`
     SELECT e.payload->>'quote' AS quote, coalesce(e.payload->>'evidence_type'='ocr',false) AS "onScreen"
-    FROM studio.studio_knowledge_evidence e
-    WHERE e.location_id=${access.locationId} AND e.source_id=${sourceId}::uuid AND e.id=${evidenceId}::uuid
-      AND char_length(btrim(e.payload->>'quote')) BETWEEN 1 AND 2000`);
+    FROM studio.studio_knowledge_statement_evidence e
+    WHERE e.location_id=${access.locationId} AND e.source_id=${sourceId}::uuid AND e.evidence_id=${evidenceId}::uuid
+      AND char_length(btrim(e.payload->>'quote')) BETWEEN 1 AND 2000
+    ORDER BY e.revision_no,e.statement_id LIMIT 1`);
 }
 
 
@@ -22,10 +23,14 @@ export async function getSourceClipMetadata(access: StudioAccess, sourceId: stri
       e.payload->'start_sec' as at, e.payload->'end_sec' as until,
       coalesce(e.payload->>'evidence_type'='ocr',false) as "onScreen",
       exists(select 1 from studio.studio_knowledge_media_links m where m.location_id=r.location_id
-        and m.ref_kind='evidence' and m.ref_id=e.id and m.status='verified') as frame
+        and m.ref_kind='evidence' and m.ref_id=e.evidence_id and m.status='verified') as frame
     from studio.studio_records r
-    left join studio.studio_knowledge_evidence e on e.location_id=r.location_id and e.source_id=r.id and e.id=${evidenceId}::uuid
-      and (e.payload->>'source_version' is null or e.payload->>'source_version'=r.version::text)
+    left join lateral (
+      select evidence_id,payload from studio.studio_knowledge_statement_evidence e
+      where e.location_id=r.location_id and e.source_id=r.id and e.evidence_id=${evidenceId}::uuid
+        and (e.payload->>'source_version' is null or e.payload->>'source_version'=r.version::text)
+      order by e.revision_no,e.statement_id limit 1
+    ) e on true
     where r.location_id=${access.locationId} and r.id=${sourceId}::uuid and r.kind='reference' and not r.archived`);
 }
 

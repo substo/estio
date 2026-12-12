@@ -62,7 +62,7 @@ export async function getPageKnowledge(db: StudioDb, locationId: string, lookup:
         SELECT DISTINCT ON (i.id) i.id,left(i.statement,600) AS statement,i.lens,
           CASE WHEN i.status='superseded' THEN 'superseded' ELSE c.state END AS state,c.commit_sha AS sha,c.committed_at AS date
         FROM studio.studio_knowledge_code_freshness c
-        JOIN studio.studio_knowledge_insights i ON i.location_id=c.location_id AND i.id=c.insight_id
+        JOIN studio.studio_knowledge_statement_heads i ON i.location_id=c.location_id AND i.id=c.insight_id
         WHERE c.location_id=t.location_id AND c.watch_id=t.watch_id AND c.feature_key=t.feature_key
           AND i.status IN ('approved','superseded')
         ORDER BY i.id,(c.state='verified') DESC,c.committed_at DESC LIMIT 80

@@ -72,7 +72,10 @@ export function EvidenceQuote({ evidence, sourceDetails, statement }: {
   const video = canonicalYoutubeVideo(url);
   const timedUrl = start !== null && video ? youtubeCitationHref(video.url, start) : null;
   // A Library item opens its record; Knowledge evidence opens the excerpt the citation points at.
-  const savedHref = savedSource ? id ? knowledgeCitationHref(sourceId, id) : `/studio/library/${sourceId}` : excerptHref(excerptId ?? sourceId);
+  const savedExcerpt = excerptId ?? sourceId;
+  const savedHref = savedSource && sourceId
+    ? id ? knowledgeCitationHref(sourceId, id) : `/studio/library/${sourceId}`
+    : savedExcerpt ? excerptHref(savedExcerpt) : null;
   const normalizedStatement = statement ? normalizeQuote(statement) : "";
   if (quote && normalizedStatement && normalizeQuote(quote).includes(normalizedStatement)) {
     const label = `${title} · ${authority ? authority[0].toUpperCase() + authority.slice(1) : "Unclassified"}`;

@@ -38,9 +38,9 @@ export async function getApprovedKnowledgeContext(db: StudioDb, locationId: stri
       CASE WHEN NOT b.stale THEN left(b.brief,3000) END brief,
       coalesce((SELECT jsonb_agg(to_jsonb(items)) FROM (
         SELECT left(i.statement,650) AS statement,t.name AS topic,
-          (SELECT e.payload->>'pathLine' FROM studio.studio_knowledge_evidence e WHERE e.location_id=i.location_id
-            AND e.insight_id=i.id AND e.payload ? 'pathLine' ORDER BY e.id LIMIT 1) AS citation
-        FROM studio.studio_knowledge_insights i JOIN branch t ON t.id=i.topic_id
+          (SELECT e.payload->>'pathLine' FROM studio.studio_knowledge_statement_evidence e WHERE e.location_id=i.location_id
+            AND e.statement_id=i.id AND e.revision_no=i.version AND e.payload ? 'pathLine' ORDER BY e.evidence_id LIMIT 1) AS citation
+        FROM studio.studio_knowledge_statement_heads i JOIN branch t ON t.id=i.topic_id
         WHERE i.location_id=${locationId} AND i.subject_id=s.subject_id AND i.status='approved'
           AND i.superseded_by IS NULL AND studio.studio_knowledge_code_current(i.location_id,i.id)
         ORDER BY i.topic_id=s.id DESC, i.valid_from DESC NULLS LAST,i.id LIMIT 30

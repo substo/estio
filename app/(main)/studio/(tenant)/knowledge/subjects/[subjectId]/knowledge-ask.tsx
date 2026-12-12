@@ -9,6 +9,7 @@ import { boldText } from "../../reading-bullet";
 import { askKnowledge, decideKnowledgeSetupProposal, readKnowledgeAnswer, readKnowledgeLearning, readKnowledgeSetupProposal, type KnowledgeAnswer, type SetupProposal } from "../../_review/discussion-actions";
 import { useOptionalKnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel";
 import { useStudioCommand } from "../../../../_components/use-studio-command";
+import { useBackoffRefresh } from "../../../../_components/auto-refresh";
 
 type Turn = { from: "owner" | "agent"; text: string; citations?: NonNullable<KnowledgeAnswer["citations"]>; proposed?: number; firstUpdateId?: string | null; setup?: boolean };
 const sentMessages = new WeakSet<object>();
@@ -70,6 +71,13 @@ export function KnowledgeAsk({ locationId, subjectId, autoSend }: { locationId: 
   const [error, setError] = useState("");
   const alive = useRef(true);
   const [proposal, setProposal] = useState<SetupProposal | null>(null);
+  const [pasteRefreshUntil, setPasteRefreshUntil] = useState(0);
+  useBackoffRefresh(pasteRefreshUntil > 0);
+  useEffect(() => {
+    if (!pasteRefreshUntil) return;
+    const timeout = window.setTimeout(() => setPasteRefreshUntil(0), Math.max(0, pasteRefreshUntil - Date.now()));
+    return () => window.clearTimeout(timeout);
+  }, [pasteRefreshUntil]);
   const loadProposal = async () => { const read = await readKnowledgeSetupProposal(locationId, { subjectId }); if (read.ok && alive.current) setProposal(read.data); };
   useEffect(() => { alive.current = true; void loadProposal(); return () => { alive.current = false; }; }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -95,6 +103,7 @@ export function KnowledgeAsk({ locationId, subjectId, autoSend }: { locationId: 
       topicId: panel?.knowledgeFocus?.topicId ?? null, text: draft,
     });
     if (!saved?.ok) return;
+    setPasteRefreshUntil(Date.now() + 90_000);
     setDraft("");
     setTurns(previous => [...previous, { from: "agent", text: "Paste saved." }]);
   }

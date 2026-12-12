@@ -1,3 +1,4 @@
+import { deliverKnowledgeChangeNotifications } from "@/lib/studio/knowledge-change-notifications";
 import { after } from "next/server";
 import { deliverImportNotifications } from "@/lib/studio/import-notifications";
 import { publishHostedClaimWake } from "@/lib/studio/worker/claim-wake";
@@ -23,6 +24,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ope
     if (typeof body.jobId === "string" && (operation === "complete" || operation === "fail" || operation === "video_transcript_saved")) {
       const jobId = body.jobId;
       after(() => deliverImportNotifications({ jobId }));
+      if (operation === "complete" || operation === "fail") after(() => deliverKnowledgeChangeNotifications(jobId));
     }
     return deviceJson({ ok: true, data });
   } catch (error) { return deviceError(error); }

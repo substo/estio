@@ -14,15 +14,15 @@ export async function listSubjectCascades(locationId: string, subjectId: string)
       c.decision,CASE WHEN c.status='queued' AND j.status IN ('failed','cancelled') THEN 'The Mac could not finish this step.' ELSE c.reason END AS reason,
       c.job_id AS "jobId",j.status AS "jobStatus",c.insight_id AS "insightId",c.updated_at::text AS "updatedAt",
       CASE WHEN c.step_kind='subject' THEN s.payload->>'name' WHEN c.target_kind='topic' THEN t.payload->>'name' END AS name,
-      l.levels AS current,l.updated_at::text AS revision,
+      CASE WHEN c.target_kind='takeaway' THEN i.levels ELSE l.levels END AS current,l.updated_at::text AS revision,
       CASE WHEN c.status='review' THEN j.result->'output' END AS proposal,
-      left(i.statement,240) AS "sourceStatement"
+      left(coalesce(i.statement,c.after_text,c.before_text),240) AS "sourceStatement"
     FROM studio.studio_knowledge_cascades c
     LEFT JOIN studio.studio_jobs j ON j.id=c.job_id
     LEFT JOIN studio.studio_knowledge_topics t ON t.location_id=c.location_id AND t.id=c.target_id AND c.target_kind='topic'
     LEFT JOIN studio.studio_knowledge_topics s ON s.location_id=c.location_id AND s.id=c.subject_id
     LEFT JOIN studio.studio_knowledge_reading_levels l ON l.location_id=c.location_id AND l.target_kind=c.target_kind AND l.target_id=c.target_id
-    LEFT JOIN studio.studio_knowledge_insights i ON i.location_id=c.location_id AND i.id=c.insight_id
+    LEFT JOIN studio.studio_knowledge_statement_heads i ON i.location_id=c.location_id AND i.id=c.insight_id AND c.target_kind='takeaway'
     WHERE c.location_id=${locationId} AND c.subject_id=${subjectId}::uuid AND c.chain_id IN (
       SELECT chain_id FROM studio.studio_knowledge_cascades
       WHERE location_id=${locationId} AND subject_id=${subjectId}::uuid

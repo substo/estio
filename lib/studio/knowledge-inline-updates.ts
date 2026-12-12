@@ -37,7 +37,7 @@ export async function inlineUpdatesFromCards(locationId: string, subjectId: stri
   // What a new takeaway would sit beside: the saved text already in its topic, in the order the outline shows it.
   const addTopics = [...new Set(result.items.flatMap(card => card.update.action === "add" ? [resolve(card)] : []))];
   const saved = addTopics.length ? await studioDb.rows<{ topicId: string; statement: string }>(Prisma.sql`
-    SELECT topic_id AS "topicId",statement FROM studio.studio_knowledge_insights
+    SELECT topic_id AS "topicId",statement FROM studio.studio_knowledge_statement_heads
     WHERE location_id=${locationId} AND subject_id=${subjectId}::uuid AND status='approved' AND superseded_by IS NULL AND topic_id=ANY(${addTopics}::uuid[])
     ORDER BY valid_from DESC NULLS LAST,id`) : [];
   const existing = new Map<string, string[]>();
@@ -46,7 +46,7 @@ export async function inlineUpdatesFromCards(locationId: string, subjectId: stri
   const levelRows = result.items.length ? await studioDb.rows<{ id: string; written: unknown; current: unknown }>(Prisma.sql`
     SELECT u.id,u.pilot_change#>'{input,levels}' AS written,l.levels AS current
     FROM studio.studio_knowledge_updates u
-    LEFT JOIN studio.studio_knowledge_reading_levels l ON l.location_id=u.location_id AND l.target_kind='takeaway' AND l.target_id=u.target_insight_id
+    LEFT JOIN studio.studio_knowledge_statement_heads l ON l.location_id=u.location_id AND l.id=u.target_insight_id
     WHERE u.location_id=${locationId} AND u.id=ANY(${result.items.map(card => card.update.id)}::uuid[])`) : [];
   for (const row of levelRows) {
     const before = cleanReadingLevels(row.current), proposed = cleanPreparedReadingLevels(row.written);

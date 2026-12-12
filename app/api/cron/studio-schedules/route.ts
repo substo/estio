@@ -1,3 +1,4 @@
+import { deliverKnowledgeChangeNotifications } from "@/lib/studio/knowledge-change-notifications";
 import { deliverKnowledgeCliNotifications } from "@/lib/studio/knowledge-cli-notifications";
 import { deliverImportNotifications } from "@/lib/studio/import-notifications";
 import { getRuntimeBuildId } from "@/lib/runtime/build-id";
@@ -20,6 +21,7 @@ export async function GET(request: Request) {
     const imports = await studioDb.call<number>("studio_import_knowledge_nudge")
       .then(async advanced => { await deliverImportNotifications(); return { advanced, unconfirmed: false }; })
       .catch(() => ({ advanced: 0, unconfirmed: true }));
+    await deliverKnowledgeChangeNotifications().catch(() => console.warn("Knowledge change notification delivery failed."));
     await deliverKnowledgeCliNotifications().catch(() => console.warn("Knowledge CLI notification delivery failed."));
     await studioDb.call("studio_prune_youtube_schedule_authorizations");
     const result = await dispatchDueStudioSchedules({ db: studioDb, dispatchKnowledge: async () => {

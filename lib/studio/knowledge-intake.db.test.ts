@@ -80,6 +80,7 @@ test("the Library and subject agree on intake stages and applied evidence", asyn
     p_location: locationId, p_app: access.app, p_user: "content-knowledge-owner", p_request: crypto.randomUUID(),
     p_update: id, p_mode: "owner", p_edits: {},
   });
+  await client.$executeRaw`SELECT public.test_copy_statement_baseline(${locationId})`;
   assert.partialDeepStrictEqual((await listKnowledgeIntakeSources(access, { subjectId }))[0],
     { recordId, status: "complete", proposed: 0, applied: true });
 });
@@ -87,6 +88,7 @@ test("the Library and subject agree on intake stages and applied evidence", asyn
 test("page knowledge is current, bound to its Location and usable as agent context", async () => {
   const { getPageKnowledge, listCodePages, codeContextPack } = await import("./knowledge-code-context");
   const locationId = "living-code";
+  await client.$executeRaw`SELECT public.test_copy_statement_baseline(${locationId})`;
   const subject = await db.one<{ id: string }>(Prisma.sql`
     SELECT subject_id AS id FROM studio.studio_knowledge_watches WHERE location_id=${locationId} AND source_type='code_changes'`);
   assert.ok(subject);
@@ -103,6 +105,7 @@ test("page knowledge is current, bound to its Location and usable as agent conte
 test("the context pack reads approved subject Knowledge and excludes superseded and proposed statements", async () => {
   const { getApprovedKnowledgeContext } = await import("./knowledge-approved-context");
   const locationId = "local-project";
+  await client.$executeRaw`SELECT public.test_copy_statement_baseline(${locationId})`;
   const subject = await db.one<{ id: string }>(Prisma.sql`
     SELECT id FROM studio.studio_knowledge_topics WHERE location_id=${locationId} AND id=subject_id`);
   assert.ok(subject);
@@ -112,11 +115,11 @@ test("the context pack reads approved subject Knowledge and excludes superseded 
   assert.match(topic ?? "", /Keep the review queue on the subject/);
   assert.equal(await getApprovedKnowledgeContext(db, "another-location", subject.id), null);
   const row = await db.one<{ id: string }>(Prisma.sql`
-    SELECT id FROM studio.studio_knowledge_insights WHERE location_id=${locationId} AND subject_id=${subject.id}::uuid AND status='approved'`);
+    SELECT id FROM studio.studio_knowledge_statement_heads WHERE location_id=${locationId} AND subject_id=${subject.id}::uuid AND status='approved'`);
   assert.ok(row);
   await client.$executeRaw`UPDATE studio.studio_knowledge_updates
     SET status='proposed', decided_by=NULL,decided_at=NULL,decision=NULL WHERE location_id=${locationId}`;
-  await client.$executeRaw`UPDATE studio.studio_knowledge_insights SET status='superseded' WHERE location_id=${locationId} AND id=${row.id}::uuid`;
+  await client.$executeRaw`UPDATE studio.studio_knowledge_statements SET status='superseded' WHERE location_id=${locationId} AND id=${row.id}::uuid`;
   assert.doesNotMatch(await getApprovedKnowledgeContext(db, locationId, subject.id) ?? "", /Keep the review queue on the subject/);
 });
 

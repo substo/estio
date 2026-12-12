@@ -179,7 +179,7 @@ export async function listSubjects(locationId: string): Promise<KnowledgeSubject
        + (SELECT count(*) FROM studio.studio_knowledge_changes c
        WHERE c.location_id=t.location_id AND c.subject_id=t.id AND c.status='pending')) AS pending_updates,
       (SELECT coalesce(jsonb_object_agg(lens,total),'{}') FROM (
-        SELECT lens,count(*) AS total FROM studio.studio_knowledge_insights
+        SELECT lens,count(*) AS total FROM studio.studio_knowledge_statement_heads
         WHERE location_id=t.location_id AND subject_id=t.id AND status='approved'
           AND superseded_by IS NULL AND lens IS NOT NULL GROUP BY lens
       ) counts) AS "lensCounts"
@@ -219,7 +219,7 @@ export async function getSubject(locationId: string, subjectId: string): Promise
         SELECT t.id FROM subject_topics t JOIN legacy l ON l.id=t.parent_id
       ), occupied AS (
         SELECT t.id,t.parent_id FROM subject_topics t WHERE EXISTS (
-          SELECT 1 FROM studio.studio_knowledge_insights i WHERE i.location_id=root.location_id AND i.topic_id=t.id AND i.status='approved'
+          SELECT 1 FROM studio.studio_knowledge_statement_heads i WHERE i.location_id=root.location_id AND i.topic_id=t.id AND i.status='approved'
         ) OR EXISTS (
           SELECT 1 FROM studio.studio_knowledge_briefs b WHERE b.location_id=root.location_id AND b.topic_id=t.id AND NOT b.stale
         )
@@ -231,7 +231,7 @@ export async function getSubject(locationId: string, subjectId: string): Promise
         FROM subject_topics t
         WHERE t.id NOT IN (SELECT id FROM legacy) OR t.id IN (SELECT id FROM occupied)
       ), lens_counts AS (
-        SELECT lens,count(*) AS total FROM studio.studio_knowledge_insights
+        SELECT lens,count(*) AS total FROM studio.studio_knowledge_statement_heads
         WHERE location_id=root.location_id AND subject_id=root.id
           AND status='approved' AND superseded_by IS NULL AND lens IS NOT NULL GROUP BY lens
       )

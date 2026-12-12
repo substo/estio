@@ -76,7 +76,8 @@ done
 for migration in 20261211100000_studio_video_progress 20261217100000_studio_video_slides_redo \
   20261218570000_studio_import_steps_and_priority 20261218580000_studio_import_latency 20261218580000_studio_redo_saved_slides \
   20261219200000_studio_import_knowledge_agent 20261219201000_studio_import_knowledge_overlap \
-  20261219202000_studio_import_knowledge_notifications 20261219203000_studio_companion_recovery; do
+  20261219202000_studio_import_knowledge_notifications 20261219203000_studio_companion_recovery \
+  20261219100000_studio_library_bin; do
   "${routing_psql[@]}" --file="prisma/migrations/$migration/migration.sql" >>"$routing_test_dir/setup.log"
 done
 "${routing_psql[@]}" --single-transaction --file=prisma/migrations/20261219204000_knowledge_v2_statements/migration.sql
@@ -97,10 +98,14 @@ bash studio/tests/knowledge-atomic-apply-concurrency.sh "$routing_test_dir/socke
 "${routing_psql[@]}" --set=knowledge_v2_proposals="$(cat lib/studio/knowledge-eval/phase1-eval.fixture.json)" --file=studio/tests/knowledge-autonomy-admission-assertions.sql
 "${routing_psql[@]}" --set=knowledge_v2=1 --file=studio/tests/knowledge-base-assertions.sql
 "${routing_psql[@]}" --file=studio/tests/knowledge-review-levels-assertions.sql
+"${routing_psql[@]}" --file=studio/tests/knowledge-reader-baseline-fixture.sql
 STUDIO_TEST_CURATION=1 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx --test lib/studio/db.db.test.ts
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx --experimental-test-module-mocks --test lib/studio/agent.db.test.ts lib/studio/knowledge-intake.db.test.ts lib/studio/knowledge-local-project.db.test.ts lib/studio/knowledge-triage-background.test.ts
 npx tsx --test lib/studio/knowledge-reading-levels-policy.test.ts lib/studio/knowledge-text-diff.test.ts lib/ai/knowledge-agent-admission.test.ts lib/ai/routing.test.ts lib/studio/knowledge-analysis-route-policy.test.ts
 if [[ "${STUDIO_KB_AGENT_LIVE:-}" == 1 ]]; then
   STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx studio/tests/knowledge-agent-live.ts
 fi
+"${routing_psql[@]}" --single-transaction --file=prisma/migrations/20261219217000_knowledge_v2_active_readers/migration.sql
+"${routing_psql[@]}" --file=studio/tests/knowledge-active-readers-assertions.sql
+STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx --experimental-test-module-mocks --test lib/studio/knowledge-active-outline.db.test.ts
 echo 'Studio AI routing disposable database tests passed.'

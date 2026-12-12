@@ -369,6 +369,25 @@ After the v2 cutover a proposal is a recorded change (`studio_knowledge_changes`
 - **Refresh.** `AutoRefresh` logic (`useBackoffRefresh`) runs only for 90 seconds after a change was saved, while its overviews settle. It adds no polling of its own and stops by itself.
 - **Not here.** Edit and Discuss with AI stay with the saved-update review. Reading-level cascades for v2 changes and overview regeneration are not started by the page; overview regeneration must call `studio_knowledge_record_overview_stamp`.
 
+### Statement readers and change notifications (slice 1.7b)
+
+Studio reads the current Statement revision for its full text, reading levels, and evidence. The subject outline shows approved heads in the selected topic branch. Save paste uses the shared backoff refresh for up to 90 seconds while the chat stays open.
+
+| Reader | What it reads |
+| --- | --- |
+| Subject and topic outline, category counts, lens badges, and topic occupancy | `listSubjectTakeaways`, `listSubjects`, and `getSubject` query Statement heads. The outline joins evidence for the same revision and uses the versioned entity links. |
+| All findings, finding detail, Library findings and citation counts, import associations, Library Bin preview | `knowledgeListQuery`, `getStudioKnowledgeInsight`, `getStudioLibraryRecord`, `countKnowledgeCitations`, `listKnowledgeIntakeSources`, and `studio_library_cascade` use Statement heads and their evidence where applicable. Saved citation links can still open immutable evidence on an earlier revision. |
+| Ask AI, companion tools, saved answer citations, MCP and search quality scripts | The companion and MCP use the v2 branch of `studio_knowledge_read`. `studio_read_knowledge_answer` resolves the saved IDs against the current approved heads in the answer's subject and Location. The saved reply text is historical. |
+| Studio creation research, script and video briefs, and general discovery | `studio_search_knowledge`, selected-source snapshots, evidence selection and creation checks use heads and current revision evidence. The internal Our business context uses the owner reader. Studio's public audience has no published Statement snapshot and returns no private Knowledge. Public pages use Website publications. |
+| Approved context, code context, conversation learning, and Discovery video prompts | The TypeScript readers use Statement heads. Code freshness checks the evidence attached to the current revision. |
+| Candidate matching, Curator, default import subject, outline and extraction status | SQL uses Statement heads for these reads. The legacy extraction and import write paths still follow the cutover barrier. |
+| Brief synthesis, topic reading levels, and update review | Synthesis and topic context read current heads and revision evidence. Topic briefs and topic reading levels remain writable. Review displays the current head beside the saved implementation history. |
+| Exports and recovery | The MCP and search quality scripts use the shared reader. No separate live Statement export was found. The legacy import export, baseline checks, historical audits and repair scripts still refer to the frozen data for their original purpose. |
+
+One `studio_knowledge_change` notice records a completed paste run with automatic Adds, Revisions, Merges, or Links, or with changes waiting for review. A pure Confirm or Skip run creates no notice. The notice uses the paste author's current Location access and in-app notification settings. The device completion path and the schedule sweep both deliver through the same outbox. Its unique run key and transaction prevent duplicate delivery. The link opens `?updates=1&update=<receiptId>` on the subject page. It opens the first waiting change when one exists, or the first automatic change.
+
+Keep, automatic apply and Undo mark the affected briefs and ancestors stale. The existing synthesis sweep queues stale topics and newly occupied topics from the current heads. Each job saves its child revision stamp outside the model input. The save calls `studio_knowledge_record_overview_stamp` and rejects stale work. Phase 2 row 2.3 still owns the full reviewable reading-level cascade and batch regeneration.
+
 ### Updates reviewed in place, and the sequential cascade
 
 **Updates** opens the first pending proposal in the subject. Studio highlights its topic in the rail, scrolls to the preview and shows **Update N of M** for that subject. Previous and Next follow subject name order, then proposal creation order within each subject. After the last proposal in a subject, Next opens the first proposal of the next subject with pending updates, wrapping across subjects when needed.

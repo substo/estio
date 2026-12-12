@@ -45,6 +45,6 @@ export function knowledgeTopic(value: string | string[] | undefined): string | n
 /** One list page (51 rows: the 51st tells whether there is a next page), for an authorized Location. */
 export function knowledgeListQuery(locationId: string, status: KnowledgeStatus, topicId: string | null, page: number): Prisma.Sql {
   return Prisma.sql`select id, source_id, topic_id, status, statement, payload->>'kind' as kind, payload->>'suggested_topic' as suggested_topic
-    from studio.studio_knowledge_insights where location_id = ${locationId}${status === "all" ? Prisma.empty : Prisma.sql` and status = ${status}`}${topicId ? Prisma.sql` and topic_id = ${topicId}::uuid` : Prisma.empty}
+    from studio.studio_knowledge_statement_heads where location_id = ${locationId}${status === "all" ? Prisma.empty : Prisma.sql` and status = ${status}`}${topicId ? Prisma.sql` and topic_id = ${topicId}::uuid` : Prisma.empty}
     order by id asc limit 51 offset ${page * 50}`;
 }

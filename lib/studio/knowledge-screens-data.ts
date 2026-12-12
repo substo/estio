@@ -5,8 +5,7 @@ import { listUpdates, type KnowledgeEntityKind, type KnowledgeEntityRole, type K
 import type { KnowledgeAuthority, KnowledgeLens } from "./knowledge-base-policy";
 import type { KnowledgeInsightStatus } from "./knowledge";
 import { lensLabels } from "./knowledge-screens-presenter";
-import { readingLevelReviewSql } from "./knowledge-reading-levels";
-import { cleanReadingLevelReview, cleanReadingLevels, type ReadingLevels, type ReadingLevelReview } from "./knowledge-reading-levels-policy";
+import { cleanReadingLevels, type ReadingLevels, type ReadingLevelReview } from "./knowledge-reading-levels-policy";
 import { studioDb } from "./studio-db";
 
 export interface KnowledgeEntity {
@@ -18,7 +17,7 @@ export interface KnowledgeEntity {
 
 export interface KnowledgeScreenEvidence {
   id: string | null;
-  sourceId: string;
+  sourceId: string | null;
   title: string;
   savedSource: boolean;
   /** The Knowledge excerpt the citation points at; it keeps the quote when the imported item was removed. */
@@ -51,8 +50,8 @@ export const takeawaysPageSize = 30;
 
 // A citation points at an excerpt (Knowledge evidence, or the reference excerpt of an imported Library item). A Library record
 // exists only for imported items, so a saved source is a record the owner can open.
-const sourcePresentation = Prisma.sql`
-  coalesce(nullif(r.title,''),nullif(x.meta->>'_title',''),nullif(ss.name,''),'Saved source') AS title,
+const sourcePresentation = (snapshot = false) => Prisma.sql`
+  coalesce(nullif(r.title,''),nullif(x.meta->>'_title',''),nullif(ss.name,''),${snapshot ? Prisma.sql`e.snapshot->>'title'` : Prisma.sql`NULL`},'Saved source') AS title,
   coalesce(r.kind='reference' AND r.deleted_at IS NULL,false) AS "savedSource",x.id AS "excerptId",
   coalesce(r.source_url,r.payload->>'url',x.meta->>'_sourceUrl',x.meta->>'url') AS "sourceUrl"`;
 const evidenceSourceJoins = Prisma.sql`
@@ -71,10 +70,10 @@ export async function listSubjectTakeaways(locationId: string, subjectId: string
         SELECT t.id FROM studio.studio_knowledge_topics t JOIN branch b ON b.id=t.parent_id
         WHERE t.location_id=${access.locationId} AND t.subject_id=${subjectId}::uuid` : Prisma.empty}
     ), approved AS (
-      SELECT i.id,i.location_id,i.source_id,i.topic_id,i.statement,i.version::text AS version,
-        i.payload->>'origin'='owner_authored' AS "ownerConfirmed",i.payload->>'kind' AS kind,i.lens,i.authority,i.valid_from,i.unconfirmed,
+      SELECT i.id,i.location_id,i.source_id,i.topic_id,i.statement,i.version,
+        i.payload->>'origin'='owner_authored' AS "ownerConfirmed",i.payload->>'kind' AS kind,i.lens,i.authority,i.valid_from,i.levels,i.unconfirmed,
         coalesce(i.payload->>'category', ${JSON.stringify(lensLabels)}::jsonb->>i.lens) AS category
-      FROM studio.studio_knowledge_insights i JOIN branch b ON b.id=i.topic_id
+      FROM studio.studio_knowledge_statement_heads i JOIN branch b ON b.id=i.topic_id
       WHERE i.location_id=${access.locationId} AND i.subject_id=${subjectId}::uuid
         AND i.status='approved' AND i.superseded_by IS NULL
     )`;
@@ -87,42 +86,40 @@ export async function listSubjectTakeaways(locationId: string, subjectId: string
       ${category ? Prisma.sql`WHERE lower(category)=${category}` : Prisma.empty}
       ORDER BY valid_from DESC NULLS LAST,id LIMIT ${takeawaysPageSize + 1} OFFSET ${page * takeawaysPageSize}
     )
-    SELECT i.id,i.topic_id AS "topicId",i.statement,i.version,i.kind,i.lens,i.authority,i.unconfirmed,i."ownerConfirmed",
-      l.levels AS outline,${readingLevelReviewSql} AS "levelReview",
+    SELECT i.id,i.topic_id AS "topicId",i.statement,i.version::text AS version,i.kind,i.lens,i.authority,i.unconfirmed,i."ownerConfirmed",
+      i.levels AS outline,
       coalesce(entities.items,'[]') AS entities,coalesce(evidence.items,'[]') AS evidence,
       evidence.total AS "evidenceCount",coalesce(evidence.supported,false) AS "independentlySupported",
       (SELECT jsonb_build_object('state',c.state,'sha',c.commit_sha,'date',c.committed_at)
         FROM studio.studio_knowledge_code_freshness c WHERE c.location_id=i.location_id AND c.insight_id=i.id
         ORDER BY (c.state='verified') DESC,c.committed_at DESC LIMIT 1) AS "codeVerification"
     FROM page i
-    LEFT JOIN studio.studio_knowledge_reading_levels l ON l.location_id=i.location_id AND l.target_kind='takeaway' AND l.target_id=i.id
-    LEFT JOIN studio.studio_jobs level_job ON level_job.location_id=l.location_id AND level_job.id=l.job_id
     LEFT JOIN LATERAL (
       SELECT jsonb_agg(jsonb_build_object('id',e.id,'name',e.name,'kind',e.kind,'role',link.role) ORDER BY lower(e.name),e.id,link.role) AS items
-      FROM studio.studio_knowledge_insight_entities link
+      FROM studio.studio_knowledge_entity_links link
       JOIN studio.studio_knowledge_entities e ON e.location_id=link.location_id AND e.id=link.entity_id
       WHERE link.location_id=i.location_id AND link.insight_id=i.id
     ) entities ON true
     LEFT JOIN LATERAL (
       WITH ranked AS (
-        SELECT e.id,e.source_id AS "sourceId",
+        SELECT e.evidence_id AS id,e.source_id AS "sourceId",
           e.payload || CASE WHEN x.meta#>>'{importEvidence,sourceType}'='repository_docs' OR EXISTS (
             SELECT 1 FROM studio.studio_knowledge_watches w WHERE w.location_id=e.location_id
               AND w.source_type='repository_docs' AND w.id::text=x.meta#>>'{knowledgeWatch,id}'
-          ) THEN '{"unverified_by_code":true}'::jsonb ELSE '{}'::jsonb END AS citation,e.authority,${sourcePresentation},
-          row_number() OVER (ORDER BY e.id) AS position
-        FROM studio.studio_knowledge_evidence e
+          ) THEN '{"unverified_by_code":true}'::jsonb ELSE '{}'::jsonb END AS citation,e.authority,${sourcePresentation(true)},
+          row_number() OVER (ORDER BY e.evidence_id) AS position
+        FROM studio.studio_knowledge_statement_evidence e
         ${evidenceSourceJoins}
-        WHERE e.location_id=i.location_id AND e.insight_id=i.id
+        WHERE e.location_id=i.location_id AND e.statement_id=i.id AND e.revision_no=i.version
       )
-      SELECT count(*) AS total,
+      SELECT count(*)::int AS total,
         bool_or(authority IN ('official','internal') OR (authority='expert' AND "sourceId"<>i.source_id)) AS supported,
         jsonb_agg(to_jsonb(ranked)-'position' ORDER BY position) FILTER (WHERE position<=20) AS items
       FROM ranked
     ) evidence ON true
     ORDER BY i.valid_from DESC NULLS LAST,i.id`),
   ]);
-  const takeaways = rows.slice(0, takeawaysPageSize).map(row => ({ ...row, outline: cleanReadingLevels(row.outline), levelReview: cleanReadingLevelReview(row.levelReview) }));
+  const takeaways = rows.slice(0, takeawaysPageSize).map(row => ({ ...row, outline: cleanReadingLevels(row.outline) }));
   return { categories, takeaways, hasNext: rows.length > takeawaysPageSize };
 }
 
@@ -155,12 +152,12 @@ export const updatesPageSize = 25;
 export async function readSourcePresentations(locationId: string, sourceIds: readonly string[]) {
   if (!sourceIds.length) return new Map<string, Pick<KnowledgeScreenEvidence, "title" | "savedSource" | "sourceUrl">>();
   const rows = await studioDb.rows<Pick<KnowledgeScreenEvidence, "sourceId" | "title" | "savedSource" | "sourceUrl">>(Prisma.sql`
-    SELECT ids.id AS "sourceId",${sourcePresentation} FROM unnest(${[...sourceIds]}::uuid[]) ids(id)
+    SELECT ids.id AS "sourceId",${sourcePresentation()} FROM unnest(${[...sourceIds]}::uuid[]) ids(id)
     LEFT JOIN studio.studio_records r ON r.location_id=${locationId} AND r.id=ids.id
     LEFT JOIN studio.studio_knowledge_excerpts x ON x.location_id=${locationId} AND x.id=ids.id
     LEFT JOIN studio.studio_knowledge_subject_sources ss ON ss.location_id=${locationId} AND ss.id=coalesce(x.source_id,ids.id)
     WHERE r.id IS NOT NULL OR x.id IS NOT NULL OR ss.id IS NOT NULL`);
-  return new Map(rows.map(row => [row.sourceId, row]));
+  return new Map(rows.flatMap(row => row.sourceId ? [[row.sourceId, row] as const] : []));
 }
 
 export async function listKnowledgeUpdateCards(locationId: string, filters: KnowledgeUpdateFilters) {
@@ -181,15 +178,15 @@ async function readUpdateCards(locationId: string, updates: readonly KnowledgeUp
   const watchIds = [...new Set(updates.flatMap(update => update.evidence_refs.flatMap(ref => ref.watchId ? [ref.watchId] : [])))];
   const [insights, saved, sources, snapshots, watches] = await Promise.all([
     insightIds.length ? studioDb.rows<InsightVersion>(Prisma.sql`
-      SELECT id,topic_id AS "topicId",statement,status,version FROM studio.studio_knowledge_insights
+      SELECT id,topic_id AS "topicId",statement,status,version::int AS version FROM studio.studio_knowledge_statement_heads
       WHERE location_id=${locationId} AND id=ANY(${insightIds}::uuid[])`) : [],
     evidenceIds.length ? studioDb.rows<KnowledgeScreenEvidence>(Prisma.sql`
-      SELECT e.id,e.source_id AS "sourceId",e.payload AS citation,e.authority,${sourcePresentation}
+      SELECT e.id,e.source_id AS "sourceId",e.payload AS citation,e.authority,${sourcePresentation()}
       FROM studio.studio_knowledge_evidence e
       ${evidenceSourceJoins}
       WHERE e.location_id=${locationId} AND e.id=ANY(${evidenceIds}::uuid[])`) : [],
     sourceIds.length ? studioDb.rows<Pick<KnowledgeScreenEvidence, "sourceId" | "title" | "savedSource" | "sourceUrl">>(Prisma.sql`
-      SELECT ids.id AS "sourceId",${sourcePresentation} FROM unnest(${sourceIds}::uuid[]) ids(id)
+      SELECT ids.id AS "sourceId",${sourcePresentation()} FROM unnest(${sourceIds}::uuid[]) ids(id)
       LEFT JOIN studio.studio_records r ON r.location_id=${locationId} AND r.id=ids.id
       LEFT JOIN studio.studio_knowledge_excerpts x ON x.location_id=${locationId} AND x.id=ids.id
       LEFT JOIN studio.studio_knowledge_subject_sources ss ON ss.location_id=${locationId} AND ss.id=coalesce(x.source_id,ids.id)
