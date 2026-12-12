@@ -1,6 +1,12 @@
 # Knowledge v2 migration plan
 
-**Decision.** Expand the Studio SQL schema first. Keep legacy reads and writes authoritative until the v2 commands, historical reader and apply policy pass parity tests. Use one transactional writer at cutover. This avoids two independently editable histories. Preserve all old tables and keys. No production query, dry run or migration was executed for this design.
+**Decision.** Expand the Studio SQL schema first. Keep legacy reads and writes authoritative until the v2 commands, historical reader and apply policy pass parity tests. Use one transactional writer at cutover. This avoids two independently editable histories. Preserve all old tables and keys.
+
+## Implementation status
+
+Phase 1 slice 1.1a adds the three inactive tables with [the statement migration](../prisma/migrations/20261219204000_knowledge_v2_statements/migration.sql). It leaves all readers and writers on legacy storage. The production rollback rehearsal passed. [Rehearsal record](2026-12-12/knowledge-v2-statement-history-rehearsal.md)
+
+For 1.1b, copy the insight ID to both `id` and `legacy_insight_id`. Copy the citation ID to both `evidence_id` and `legacy_evidence_id`. Insert the revision before its links in the same transaction. The links seal when that transaction commits. Supply `original_status` and leave unknown actors and timestamps null. For the final copy, use the writer barrier because snapshot foreign keys can block deletion of linked legacy rows. Before v2 writes begin, update excerpt pruning to skip excerpts held only by v2 evidence.
 
 ## Map the stored records
 
@@ -116,7 +122,7 @@ Also run the existing aggregate audit in `scripts/audit/knowledge-evidence-store
 ## Rehearsal and transition
 
 1. Build forward-only, transaction-compatible migration files. Never edit a deployed migration. Keep transaction wrappers outside the migration files. Test the complete migration chain on a disposable database first.
-2. Arrange an authorized production rollback rehearsal with the release operator. This task permits production SELECTs only. Measure table sizes, locks, copy time, WAL and disk headroom before approving a write window. Use lock and statement timeouts. Avoid nontransactional operations, external jobs, provider calls and sequence consumption.
+2. Arrange an authorized production rollback rehearsal with the release operator. Before that authorization, use production SELECTs only. Measure table sizes, locks, copy time, WAL and disk headroom before approving a write window. Use lock and statement timeouts. Avoid nontransactional operations, external jobs, provider calls and sequence consumption.
 3. Use one direct psql connection and an existing protected libpq service or equivalent private credentials. Disable echo and startup scripts. Set shell pipefail. Use `psql -X -q -v ON_ERROR_STOP=1 -f /tmp/knowledge-rehearsal.sql 2>&1 | sed -E 's#postgres(ql)?://[^ ]+#[redacted]#g'`. Suppress row-level error detail with psql terse verbosity. Capture only reviewed aggregate outputs.
 4. In that wrapper issue BEGIN, set local timeouts, acquire the same writer barrier as cutover, run baseline counts, include the exact pending files with psql's include command, then run all assertions. Finish with ROLLBACK. On any failure disconnect without committing. Verify baseline counts, migration ledger and schema are unchanged from a fresh connection. Do not use a deploy command for this rehearsal.
 5. Ship additive storage and cutover-capable readers/commands behind a server-side switch. During transition keep old writes authoritative and run shadow reads only against a consistent rehearsal snapshot. Include manual edits, Keep/undo, imports, background cascades and companion completion in the writer inventory.

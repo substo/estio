@@ -1,3 +1,149 @@
+\if :{?knowledge_v2}
+BEGIN;
+DO $$
+DECLARE
+ loc text:='statement-history-location'; other text:='statement-history-other'; actor text:='statement-owner';
+ subject uuid; sibling uuid; foreign_topic uuid; flat_topic uuid;
+ source uuid; foreign_source uuid; excerpt uuid; foreign_excerpt uuid; protected_excerpt uuid;
+ statement_id uuid; foreign_statement uuid; citation uuid; foreign_citation uuid;
+BEGIN
+ PERFORM studio.studio_create_substo_location(loc,'Statement history',actor);
+ PERFORM studio.studio_create_substo_location(other,'Foreign statement history','foreign-statement-owner');
+ subject:=(studio.studio_create_knowledge_subject(loc,'substo',actor,gen_random_uuid(),'History','product',ARRAY['feature'])->>'topicId')::uuid;
+ sibling:=(studio.studio_create_knowledge_subject(loc,'substo',actor,gen_random_uuid(),'Sibling','product',ARRAY['feature'])->>'topicId')::uuid;
+ foreign_topic:=(studio.studio_create_knowledge_subject(other,'substo','foreign-statement-owner',gen_random_uuid(),'Foreign history','product',ARRAY['feature'])->>'topicId')::uuid;
+ flat_topic:=studio.studio_resolve_knowledge_topic(loc,'Flat history','substo',actor);
+ source:=studio.studio_knowledge_ensure_source(loc,subject,'pasted_notes','History notes');
+ foreign_source:=studio.studio_knowledge_ensure_source(other,foreign_topic,'pasted_notes','Foreign notes');
+ excerpt:=studio.studio_knowledge_save_excerpt(loc,subject,source,'Original quote','{}','{}');
+ foreign_excerpt:=studio.studio_knowledge_save_excerpt(other,foreign_topic,foreign_source,'Foreign quote','{}','{}');
+ protected_excerpt:=studio.studio_knowledge_save_excerpt(loc,subject,source,'Revision-only quote','{}','{}');
+
+ ASSERT (SELECT count(*) FROM pg_class WHERE oid IN (
+   'studio.studio_knowledge_statements'::regclass, 'studio.studio_knowledge_statement_revisions'::regclass,
+   'studio.studio_knowledge_statement_evidence'::regclass
+ ) AND relrowsecurity)=3;
+ ASSERT NOT has_table_privilege('service_role','studio.studio_knowledge_statements','SELECT');
+ ASSERT NOT has_table_privilege('service_role','studio.studio_knowledge_statement_revisions','INSERT');
+ ASSERT NOT has_table_privilege('service_role','studio.studio_knowledge_statement_evidence','INSERT');
+ ASSERT NOT EXISTS (SELECT 1 FROM studio.studio_knowledge_statements);
+ ASSERT NOT EXISTS (SELECT 1 FROM studio.studio_knowledge_statement_revisions);
+ ASSERT NOT EXISTS (SELECT 1 FROM studio.studio_knowledge_statement_evidence);
+
+ INSERT INTO studio.studio_knowledge_insights(location_id,id,source_id,topic_id,status,statement,payload,version)
+ VALUES(loc,gen_random_uuid(),excerpt,flat_topic,'approved','Original wording','{}',4) RETURNING id INTO statement_id;
+ INSERT INTO studio.studio_knowledge_insights(location_id,id,source_id,topic_id,status,statement,payload,version)
+ VALUES(other,gen_random_uuid(),foreign_excerpt,foreign_topic,'approved','Foreign wording','{}',8) RETURNING id INTO foreign_statement;
+ INSERT INTO studio.studio_knowledge_evidence(location_id,id,insight_id,source_id,payload)
+ VALUES(loc,gen_random_uuid(),statement_id,excerpt,'{"quote":"Original quote"}') RETURNING id INTO citation;
+ INSERT INTO studio.studio_knowledge_evidence(location_id,id,insight_id,source_id,payload)
+ VALUES(other,gen_random_uuid(),foreign_statement,foreign_excerpt,'{"quote":"Foreign quote"}') RETURNING id INTO foreign_citation;
+
+ INSERT INTO studio.studio_knowledge_statements(location_id,id,legacy_insight_id,subject_id,topic_id,status,authority,head_revision)
+ VALUES(loc,statement_id,statement_id,NULL,flat_topic,'approved','internal',4),
+       (other,foreign_statement,foreign_statement,foreign_topic,foreign_topic,'approved','internal',8);
+ INSERT INTO studio.studio_knowledge_statement_revisions(location_id,statement_id,revision_no,full_text,reason,original_status)
+ VALUES(loc,statement_id,4,'Original wording','legacy snapshot','approved'),
+       (other,foreign_statement,8,'Foreign wording','legacy snapshot','approved');
+ INSERT INTO studio.studio_knowledge_statement_evidence(location_id,statement_id,revision_no,evidence_id,legacy_evidence_id,excerpt_id,authority)
+ VALUES(loc,statement_id,4,citation,citation,excerpt,'internal'),
+       (other,foreign_statement,8,foreign_citation,foreign_citation,foreign_excerpt,'internal');
+ INSERT INTO studio.studio_knowledge_statement_evidence(location_id,statement_id,revision_no,excerpt_id,authority)
+ VALUES(loc,statement_id,4,protected_excerpt,'internal');
+ SET CONSTRAINTS ALL IMMEDIATE;
+
+ BEGIN
+  UPDATE studio.studio_knowledge_statements s SET topic_id=foreign_topic WHERE s.location_id=loc AND s.id=statement_id;
+  RAISE EXCEPTION 'Foreign Location topic accepted with a null subject';
+ EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+ BEGIN
+  UPDATE studio.studio_knowledge_statements s SET topic_id=subject,subject_id=sibling WHERE s.location_id=loc AND s.id=statement_id;
+  RAISE EXCEPTION 'Topic accepted under the wrong subject';
+ EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+ BEGIN
+  UPDATE studio.studio_knowledge_statements s SET superseded_by=foreign_statement WHERE s.location_id=loc AND s.id=statement_id;
+  RAISE EXCEPTION 'Foreign Location successor accepted';
+ EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+ BEGIN
+  INSERT INTO studio.studio_knowledge_statement_revisions(location_id,statement_id,revision_no,full_text,reason,original_status)
+  VALUES(other,statement_id,4,'Wrong Location','test','approved');
+  RAISE EXCEPTION 'Revision attached to a foreign Location Statement';
+ EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+ BEGIN
+  INSERT INTO studio.studio_knowledge_statements(location_id,id,status,authority,head_revision)
+  VALUES(other,statement_id,'pending','internal',4);
+  RAISE EXCEPTION 'Foreign Location head accepted for the same Statement ID';
+ EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+ BEGIN
+  INSERT INTO studio.studio_knowledge_statements(location_id,status,authority,head_revision)
+  VALUES(loc,'pending','internal',4);
+  RAISE EXCEPTION 'Two Statements shared a head revision';
+ EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+ BEGIN
+  INSERT INTO studio.studio_knowledge_statement_evidence(location_id,statement_id,revision_no,authority)
+  VALUES(other,statement_id,4,'internal');
+  RAISE EXCEPTION 'Evidence attached to a foreign Location revision';
+ EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+ BEGIN
+  INSERT INTO studio.studio_knowledge_statement_evidence(location_id,statement_id,revision_no,excerpt_id,authority)
+  VALUES(loc,statement_id,4,foreign_excerpt,'internal');
+  RAISE EXCEPTION 'Foreign Location excerpt accepted';
+ EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+ BEGIN
+  INSERT INTO studio.studio_knowledge_statement_evidence(location_id,statement_id,revision_no,evidence_id,legacy_evidence_id,authority)
+  VALUES(loc,statement_id,4,foreign_citation,foreign_citation,'internal');
+  RAISE EXCEPTION 'Foreign Location legacy evidence accepted';
+ EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+ BEGIN
+  PERFORM set_config('studio.knowledge_prune','on',true);
+  DELETE FROM studio.studio_knowledge_excerpts WHERE location_id=loc AND id=protected_excerpt;
+  RAISE EXCEPTION 'Prune removed an excerpt used only by revision evidence';
+ EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+END $$;
+COMMIT;
+
+DO $$
+DECLARE loc text:='statement-history-location'; target uuid;
+BEGIN
+ SELECT id INTO STRICT target FROM studio.studio_knowledge_statements WHERE location_id=loc;
+ BEGIN
+  UPDATE studio.studio_knowledge_statement_revisions SET full_text='Edited in place' WHERE location_id=loc AND statement_id=target;
+  RAISE EXCEPTION 'Sealed revision updated';
+ EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL; END;
+ BEGIN
+  DELETE FROM studio.studio_knowledge_statement_revisions WHERE location_id=loc AND statement_id=target;
+  RAISE EXCEPTION 'Sealed revision deleted';
+ EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL; END;
+ BEGIN
+  UPDATE studio.studio_knowledge_statement_evidence SET payload='{"quote":"Changed"}' WHERE location_id=loc AND statement_id=target;
+  RAISE EXCEPTION 'Sealed evidence updated';
+ EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL; END;
+ BEGIN
+  DELETE FROM studio.studio_knowledge_statement_evidence WHERE location_id=loc AND statement_id=target;
+  RAISE EXCEPTION 'Sealed evidence deleted';
+ EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL; END;
+ BEGIN
+  INSERT INTO studio.studio_knowledge_statement_evidence(location_id,statement_id,revision_no,authority)
+  VALUES(loc,target,4,'internal');
+  RAISE EXCEPTION 'Evidence appended to a sealed revision';
+ EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL; END;
+
+ INSERT INTO studio.studio_knowledge_statement_revisions(location_id,statement_id,revision_no,full_text,reason,original_status)
+ VALUES(loc,target,5,'Updated wording','test revision','approved');
+ INSERT INTO studio.studio_knowledge_statement_evidence
+   (location_id,statement_id,revision_no,evidence_id,legacy_evidence_id,excerpt_id,authority)
+ SELECT location_id,statement_id,5,evidence_id,legacy_evidence_id,excerpt_id,authority
+ FROM studio.studio_knowledge_statement_evidence WHERE location_id=loc AND statement_id=target AND revision_no=4;
+ UPDATE studio.studio_knowledge_statements SET head_revision=5 WHERE location_id=loc AND id=target;
+ SET CONSTRAINTS ALL IMMEDIATE;
+ ASSERT (SELECT full_text='Original wording' AND actor_clerk_user_id IS NULL AND created_at IS NULL
+   FROM studio.studio_knowledge_statement_revisions WHERE location_id=loc AND statement_id=target AND revision_no=4);
+ ASSERT (SELECT count(*)=2 FROM studio.studio_knowledge_statement_evidence
+   WHERE location_id=loc AND statement_id=target AND revision_no=4);
+ ASSERT (SELECT count(*)=2 FROM studio.studio_knowledge_statement_evidence
+   WHERE location_id=loc AND statement_id=target AND revision_no=5);
+END $$;
+\else
 CREATE FUNCTION pg_temp.propose(p_location text,p_subject uuid,p_key text,p_action text,p_target uuid,p_topic uuid,
  p_statement text,p_lens text,p_refs jsonb,p_path jsonb DEFAULT '[]',p_entities jsonb DEFAULT '[]',
  p_authority text DEFAULT 'official',p_kind text DEFAULT NULL)
@@ -261,3 +407,4 @@ BEGIN
  ASSERT NOT EXISTS (SELECT 1 FROM studio.studio_knowledge_briefs WHERE topic_id=leaf);
  ASSERT (SELECT stale=false FROM studio.studio_knowledge_briefs WHERE topic_id=second);
 END $$;
+\endif
