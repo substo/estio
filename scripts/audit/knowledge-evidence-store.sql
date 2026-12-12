@@ -32,3 +32,48 @@ WITH evidence_records AS (
   (18, 'watches', (SELECT count(*)::text FROM studio.studio_knowledge_watches))
 )
 SELECT metric, value FROM metrics ORDER BY position;
+
+-- Run inside the same snapshot as the Knowledge v2 copy. The reconciliation rows
+-- describe an exact baseline and are expected to diverge once v2 writes begin.
+SELECT (to_regclass('studio.studio_knowledge_statements') IS NOT NULL) AS has_statements,
+  (to_regprocedure('studio.studio_knowledge_baseline_differences()') IS NOT NULL) AS has_baseline
+\gset
+SELECT 'topic briefs' AS metric,count(*) AS value FROM studio.studio_knowledge_briefs
+UNION ALL SELECT 'topic reading levels',count(*) FROM studio.studio_knowledge_reading_levels WHERE target_kind='topic'
+UNION ALL SELECT 'takeaway reading levels',count(*) FROM studio.studio_knowledge_reading_levels WHERE target_kind='takeaway'
+UNION ALL SELECT 'legacy successors',count(*) FROM studio.studio_knowledge_insights WHERE superseded_by IS NOT NULL
+UNION ALL SELECT 'legacy unplaced',count(*) FROM studio.studio_knowledge_insights WHERE topic_id IS NULL
+UNION ALL SELECT 'legacy '||status,count(*) FROM studio.studio_knowledge_insights GROUP BY status
+ORDER BY metric;
+\if :has_statements
+SELECT 'statements' AS metric,count(*) AS value FROM studio.studio_knowledge_statements
+UNION ALL SELECT 'statement revisions',count(*) FROM studio.studio_knowledge_statement_revisions
+UNION ALL SELECT 'statement evidence',count(*) FROM studio.studio_knowledge_statement_evidence
+UNION ALL SELECT 'projected takeaway reading levels',count(*) FROM studio.studio_knowledge_statement_revisions WHERE level_state IS NOT NULL
+UNION ALL SELECT 'projected successors',count(*) FROM studio.studio_knowledge_statements WHERE superseded_by IS NOT NULL
+UNION ALL SELECT 'projected unplaced',count(*) FROM studio.studio_knowledge_statements WHERE topic_id IS NULL
+UNION ALL SELECT 'projected citations without an excerpt',count(*) FROM studio.studio_knowledge_statement_evidence WHERE excerpt_id IS NULL
+UNION ALL SELECT 'projected '||status,count(*) FROM studio.studio_knowledge_statements GROUP BY status
+ORDER BY metric;
+
+-- Use a fixed set of locator labels. It is safe to publish the counts without raw descriptors.
+WITH anchors AS (
+  SELECT CASE
+    WHEN payload ? 'unit_id' THEN 'saved extraction unit'
+    WHEN snapshot->'position' ? 'recordId' OR snapshot ? 'libraryRecordId' THEN 'Library record'
+    WHEN snapshot->'position' ?| ARRAY['path','commit','lineFrom'] OR payload ? 'pathLine' THEN 'file or code'
+    WHEN snapshot->'position' ?| ARRAY['thread','messageFrom','messageTo'] THEN 'conversation'
+    WHEN snapshot->'position' ?| ARRAY['startSec','endSec'] OR payload ?| ARRAY['start_sec','end_sec'] THEN 'timestamp'
+    WHEN snapshot->'position' IS NOT NULL AND snapshot->'position'<>'{}'::jsonb THEN 'other saved position'
+    ELSE 'no saved position'
+  END AS locator_type, snapshot->>'positionStatus' AS position_status
+  FROM studio.studio_knowledge_statement_evidence
+)
+SELECT locator_type, count(*) FILTER (WHERE position_status='verified') AS verified,
+  count(*) FILTER (WHERE position_status='unverified') AS unverified,
+  count(*) FILTER (WHERE position_status IS DISTINCT FROM 'verified' AND position_status IS DISTINCT FROM 'unverified') AS other
+FROM anchors GROUP BY locator_type ORDER BY locator_type;
+\endif
+\if :has_baseline
+SELECT * FROM studio.studio_knowledge_baseline_differences() ORDER BY metric;
+\endif

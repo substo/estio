@@ -6,7 +6,13 @@
 
 Phase 1 slice 1.1a adds the three inactive tables with [the statement migration](../prisma/migrations/20261219204000_knowledge_v2_statements/migration.sql). It leaves all readers and writers on legacy storage. The production rollback rehearsal passed. [Rehearsal record](2026-12-12/knowledge-v2-statement-history-rehearsal.md)
 
-For 1.1b, copy the insight ID to both `id` and `legacy_insight_id`. Copy the citation ID to both `evidence_id` and `legacy_evidence_id`. Insert the revision before its links in the same transaction. The links seal when that transaction commits. Supply `original_status` and leave unknown actors and timestamps null. For the final copy, use the writer barrier because snapshot foreign keys can block deletion of linked legacy rows. Before v2 writes begin, update excerpt pruning to skip excerpts held only by v2 evidence.
+Phase 1 slice 1.1b installs the [baseline copy and gated reader](../prisma/migrations/20261219205000_knowledge_v2_baseline_reader/migration.sql). It also protects excerpts held by v2 evidence from retention pruning. The migration leaves the three tables empty and the reader gate off. Legacy undo can delete citation rows, so a committed copy would block existing writes through the snapshot foreign keys.
+
+Run `studio.studio_knowledge_copy_baseline()` under the writer barrier in the cutover transaction. Check the deferred constraints and the six bidirectional reconciliation counts before enabling the reader. A repeated copy of the same snapshot changes no rows. The copy rejects conflicting or extra destination data. Keep shadow copies inside rollback transactions until cutover.
+
+The copy keeps the legacy Statement and citation IDs, version numbers and saved reading-level state. It preserves unknown legacy authority and revision attribution as null. New records still require authority. Evidence snapshots retain the original payload, excerpt position and source descriptors. Single-unit extraction positions qualify as verified only when the pinned review unit proves the bytes and native bounds. All other citations retain their data with an unverified position. The production rollback rehearsal passed. [Rehearsal record](2026-12-12/knowledge-v2-baseline-reader-rehearsal.md)
+
+Activate after 1.5b and 1.6 pass writer, retry and permission tests. Check direct SQL consumers, code freshness and link maintenance before cutover. The v2 reader still applies the existing source archive and availability checks.
 
 ## Map the stored records
 
