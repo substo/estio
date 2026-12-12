@@ -55,7 +55,7 @@ Rules:
 
 | # | Item | Status | Owner model | Evidence |
 |---|---|---|---|---|
-| 1.1 | Statement, StatementRevision, StatementEvidence records (§3.2) with Location constraints | todo | Sol | |
+| 1.1 | Statement, StatementRevision, StatementEvidence records (§3.2) with Location constraints | doing | Sol | Slices 1.1a then 1.1b per [phase 1 plan](knowledge-v2-phase1-plan.md). 1.1a delegated 2026-12-12 (task kv2-p1-1.1a-r1) |
 | 1.2 | Three reading levels per revision; bullet-format validator (§3.3) | todo | Sol | |
 | 1.3 | Server-verified exact quotes and positions (§3.4) | todo | Sol | |
 | 1.4 | Pasted text as an import, stored first, processed by section (up to 5 MB) (§6.5) | todo | Sol | |
@@ -146,6 +146,7 @@ Rules:
 | 2026-12-12 | §20 team authority: only members marked as authorised decision-makers create owner-authority evidence. Other members keep individual attribution. | Owner |
 | 2026-12-12 | Other §20 questions: use the scope's recommended defaults until the owner decides otherwise. | Orchestrator |
 | 2026-12-12 | Run one sub-agent at a time; implement one thing at a time. No parallel sub-threads. | Owner |
+| 2026-12-12 | Phase 1 runs as 11 slices in plan order (1.1a → 1.8), delegated by Tier 1 directly, one at a time; Tier 2 wrote the plan only. Deploy batches after 1.1b, 1.4b, 1.6 and 1.8; the last slice of each batch is the single deployer. New v2 reader stays gated until 1.5b and 1.6 pass. | Orchestrator |
 
 ## Model switches and usage notes
 
