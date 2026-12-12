@@ -53,7 +53,11 @@ const setupRequest = /^\s*(?:please\s+)?(?:(?:set\s*up|setup)\b[\s\S]{0,40}\bsub
 const learnProjectRequest = /^\s*(?:please\s+)?learn\s+(?:the\s+)?(?:project\s+overview|project)(?:\s+of\s+(.+?))?\W*$/i;
 const projectFolder = /^[A-Za-z0-9][A-Za-z0-9._ -]{0,119}$/;
 const bareSetup = /^\s*(?:please\s+)?(?:set\s*up\s+(?:this|the)\s+subject|subject\s+setup)\W*$/i;
-export type SetupProposal = { id: string; goal: string; lenses: string[]; reason: string };
+export type SetupProposal = {
+  status: "ready"; id: string; goal: string; lenses: string[]; reason: string;
+  outline: Array<{ name: string; parentIndex: number | null }>;
+};
+export type SetupState = SetupProposal | { status: "queued" | "running" | "failed" };
 export type KnowledgeAnswer = { status: "working" | "done" | "failed"; reply?: string | null; proposed?: number; firstUpdateId?: string | null; citations?: Array<{ id: string; text: string; path: string | null }> };
 
 /** A question about a subject, answered by the Knowledge agent from approved Knowledge with citations. */
@@ -61,15 +65,9 @@ export async function askKnowledge(expectedLocationId: string, input: unknown) {
   return screenActionResult(async (): Promise<{ jobId: string; setup?: true; learn?: true } | { learningRequestId: string; what: string }> => {
     const command = ask.parse(input);
     const { locationId, access } = await scoped(expectedLocationId);
-    // Setting up a subject runs on the same agent: it proposes topics, a goal with lenses, and sources for the owner to review.
     if (setupRequest.test(command.question)) {
-      if (!canManageStudioAi(access)) throw new StudioCommandError("A Location owner or admin is required.", 403);
-      const note = bareSetup.test(command.question) ? null : command.question;
-      const started = await studioDb.call<{ outcome: "queued" | "unavailable"; jobId?: string }>("studio_start_knowledge_setup", {
-        p_location: locationId, p_app: access.app, p_user: access.userId, p_request: command.requestId, p_subject: command.subjectId, p_note: note,
-      });
-      if (started.outcome !== "queued" || !started.jobId) throw new StudioCommandError("Your Mac is not ready to set up this subject. Open Studio on the Mac and try again.", 409);
-      return { jobId: started.jobId, setup: true };
+      return queueSubjectSetup(locationId, access, command.requestId, command.subjectId,
+        bareSetup.test(command.question) ? null : command.question);
     }
     // Learning a project overview runs on the same agent, reading the allowed checkout and proposing cited takeaways.
     const learnProject = learnProjectRequest.exec(command.question);
@@ -124,12 +122,23 @@ export async function readKnowledgeLearning(expectedLocationId: string, input: u
   });
 }
 
-/** The goal and lenses the agent proposed for this subject, waiting for the owner. */
-export async function readKnowledgeSetupProposal(expectedLocationId: string, input: unknown) {
-  return screenActionResult(async (): Promise<SetupProposal | null> => {
-    const command = z.object({ subjectId: z.string().uuid() }).strict().parse(input);
+async function queueSubjectSetup(locationId: string, access: Awaited<ReturnType<typeof requireOwnStudioCommandLocation>>,
+  requestId: string, subjectId: string, note: string | null) {
+  if (!canManageStudioAi(access)) throw new StudioCommandError("A Location owner or admin is required.", 403);
+  const started = await studioDb.call<{ outcome: "queued" | "unavailable"; jobId?: string }>("studio_start_knowledge_setup", {
+    p_location: locationId, p_app: access.app, p_user: access.userId, p_request: requestId, p_subject: subjectId, p_note: note,
+  });
+  if (started.outcome !== "queued" || !started.jobId) throw new StudioCommandError("Ask AI setup is unavailable in this Location.", 409);
+  return { jobId: started.jobId, setup: true as const };
+}
+
+export async function startKnowledgeSetup(expectedLocationId: string, input: unknown) {
+  return screenActionResult(async () => {
+    const command = z.object({
+      requestId: z.string().uuid(), subjectId: z.string().uuid(), note: z.string().trim().max(2000).optional(),
+    }).strict().parse(input);
     const { locationId, access } = await scoped(expectedLocationId);
-    return studioDb.call<SetupProposal | null>("studio_read_knowledge_setup", { p_location: locationId, p_app: access.app, p_user: access.userId, p_subject: command.subjectId });
+    return queueSubjectSetup(locationId, access, command.requestId, command.subjectId, command.note || null);
   });
 }
 

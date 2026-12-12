@@ -1,5 +1,6 @@
 import { KnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel";
 import { SubjectKnowledgeChat } from "./subject-knowledge-chat";
+import type { SetupState } from "../../_review/discussion-actions";
 import { canManageStudioAi } from "@/lib/studio/ai-settings-policy";
 import { auth } from "@clerk/nextjs/server";
 import Link from "next/link";
@@ -88,11 +89,14 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   const page = detail ? 0 : knowledgePage(query.page);
   const canChat = editable && canManageStudioAi(access);
   const isAdmin = access.role === "ADMIN";
-  const [result, brief, checkoutState, learning] = await Promise.all([
+  const [result, brief, checkoutState, learning, setup] = await Promise.all([
     listSubjectTakeaways(locationId, subject.id, activeTopic, category, page, allTopics || activeTopic !== subjectId),
     getTopicLayers(locationId, activeTopic),
     canChat ? getKnowledgeCheckoutState(locationId) : null,
     canChat ? readTopicLearning(access, subjectId, options.map(({ node }) => node)) : null,
+    canChat ? studioDb.call<SetupState | null>("studio_read_knowledge_setup", {
+      p_location: locationId, p_app: access.app, p_user: access.userId, p_subject: subjectId,
+    }) : null,
   ]);
   if (!result) notFound();
 
@@ -183,7 +187,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   return <main className="studio-visual knowledge-subject">
     {canChat ? <KnowledgeChatPanel key={subjectId} contextKey={`subject:${subjectId}`}
       description={subject.name} initialFocus={!allTopics ? { topicId: selectedTopic, label: topic.path.join(" › ") || "Overview" } : undefined} initiallyOpen={query.chat === "setup"} toolbar={heading} subjectActions={actions}
-      chat={<SubjectKnowledgeChat locationId={locationId} subjectId={subjectId} />}>
+      chat={<SubjectKnowledgeChat locationId={locationId} subjectId={subjectId} setup={setup} />}>
       {content}
     </KnowledgeChatPanel> : <><header className="knowledge-subject-header">{heading}<div className="ml-auto flex flex-wrap items-center justify-end gap-2">{actions}</div></header>{content}</>}
   </main>;

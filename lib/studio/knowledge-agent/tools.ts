@@ -4,6 +4,7 @@ import { KNOWLEDGE_LENSES } from "../knowledge-base-policy";
 import { preparedReadingLevels, preparedReadingLevelIssues } from "../knowledge-reading-levels-policy";
 
 export const knowledgeAgentPasteVersion = 2;
+export const knowledgeAgentSetupOutlineVersion = 1;
 export const knowledgeAgentVersion = "studio.knowledge-agent.v1";
 /** CLI builds whose restricted-mode flags were verified against the agent contract. A newer build is admitted only after a live run. */
 export const knowledgeAgentCliVersions = { codex: ["0.172.0", "0.175.0"], claude: ["2.1.334", "2.1.340"] } as const;
@@ -92,8 +93,11 @@ export const knowledgeAgentTools = {
     relation: z.enum(["related_to", "implements", "contrasts_with"]),
     evidenceRefs: pasteEvidence, reason: text(600),
   }),
-  propose_setup: tool("Setup runs only. Propose the subject's goal and lenses for the owner to keep or skip. The goal says what the subject is for in one or two plain sentences; reason says why this goal and these lenses fit. Record what and why, never who said it.", {
+  propose_setup: tool("Setup runs only. Propose the subject's goal, lenses and starting topic outline for the owner to review together. The goal says what the subject is for in one or two plain sentences; reason says why this goal and these lenses fit. Record what and why, never who said it.", {
     goal: text(400), lenses: z.array(z.enum(KNOWLEDGE_LENSES)).min(1).max(8), reason: text(600),
+    outline: z.array(z.object({ name: text(120), parentIndex: z.number().int().min(0).max(11).nullable().optional() }).strict()).max(12)
+      .refine(nodes => nodes.every(({ parentIndex }, index) => parentIndex == null || parentIndex < index), "A parent must appear before its child")
+      .optional(),
   }),
   suggest_sources: tool("Setup runs only. Suggest up to 10 public sources worth following for the subject. Each needs its real public URL, a title and why it is relevant to the subject's goal. The owner accepts or dismisses each suggestion. Use sourceType only for a plain public page, section or feed; leave it null for social platforms.", {
     sources: z.array(z.object({
@@ -120,8 +124,9 @@ export type KnowledgeAgentTool = keyof typeof knowledgeAgentTools;
 export const knowledgeAgentToolNames = Object.keys(knowledgeAgentTools) as KnowledgeAgentTool[];
 const setupOnly = new Set<KnowledgeAgentTool>(["propose_setup", "suggest_sources"]);
 const learnOnly = new Set<KnowledgeAgentTool>(["read_project_map", "save_project_progress"]);
-export const knowledgeAgentToolsFor = (conversation: boolean, setup = false, learn = false, paste = false) => knowledgeAgentToolNames.filter(name =>
+export const knowledgeAgentToolsFor = (conversation: boolean, setup = false, learn = false, paste = false, setupOutline = false) => knowledgeAgentToolNames.filter(name =>
   (setup || !setupOnly.has(name)) && (learn || !learnOnly.has(name))
+  && (!setupOutline || (name !== "propose_change" && name !== "read_code"))
   && (paste ? name !== "propose_change" && name !== "read_thread" && name !== "read_code" : name !== "propose_paste_change"
     && (conversation ? name !== "read_source_chunk" : name !== "read_thread" && name !== "link")));
 /** Tools that write; every other tool only reads. */

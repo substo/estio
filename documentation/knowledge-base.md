@@ -388,6 +388,14 @@ One `studio_knowledge_change` notice records a completed paste run with automati
 
 Keep, automatic apply and Undo mark the affected briefs and ancestors stale. The existing synthesis sweep queues stale topics and newly occupied topics from the current heads. Each job saves its child revision stamp outside the model input. The save calls `studio_knowledge_record_overview_stamp` and rejects stale work. Phase 2 row 2.3 still owns the full reviewable reading-level cascade and batch regeneration.
 
+### AI subject outline (slice 1.8)
+
+Select **Add subject** in Knowledge. Enter a name and add a description if the subject needs a specific goal. Select **Set up with Ask AI**. The subject opens while setup waits for the requesting account's ready paired Mac. For an existing subject, open **Ask AI** and select **Subject setup**.
+
+The setup card shows the proposed goal, lenses, and starting topics. **Accept setup** saves them together. Existing topics with matching names under the same parent keep their IDs. Repeating the acceptance returns the same topic IDs. The next Knowledge agent lease receives the saved goal, lenses, and starting topic IDs. The agent checks the current outline before proposing changes. Automatic learning remains the default.
+
+Open **Review suggested sources** to authorize sources individually. Setup acceptance leaves every suggested source waiting for a source decision. **Create manually** keeps the existing template flow available.
+
 ### Updates reviewed in place, and the sequential cascade
 
 **Updates** opens the first pending proposal in the subject. Studio highlights its topic in the rail, scrolls to the preview and shows **Update N of M** for that subject. Previous and Next follow subject name order, then proposal creation order within each subject. After the last proposal in a subject, Next opens the first proposal of the next subject with pending updates, wrapping across subjects when needed.

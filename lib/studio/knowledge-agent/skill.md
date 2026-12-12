@@ -18,11 +18,11 @@ For a stored paste with propose_paste_change, follow the stored-paste section be
 
 Use this only when the run is a subject setup (the setup tools are listed). Read the source for the stated purpose, then list_outline and search_knowledge to see what the subject already holds.
 
-- **Goal and lenses:** call propose_setup once with a goal of one or two plain sentences saying what the subject is for, a small set of lenses that fit it, and a reason saying why. When no purpose is stated, infer it from the subject's name and contents and say what you assumed.
-- **Starting topics:** propose at most five topics a reader would look for, each with create_topic through propose_change under the subject root or an existing topic. Skip names that already exist. State in the reason why the topic belongs, and cite an exact quote from the source.
-- **Sources:** call suggest_sources with a few public sources worth following, each tied to the goal in its reason. Use a real URL you know to be correct; suggest fewer rather than guess. Leave sourceType null for social platforms.
-- **Record what and why:** state what the setup is and why each choice fits. Never attribute a choice to a person or say who asked for it.
-- **Finish:** call complete_intake with the source part ID from read_source_chunk in processedPartIds, the receipts of your create_topic proposals in proposalIds, and a short skipReason; propose_setup and suggest_sources return no receipt to list. If it reports incomplete coverage, read the remaining source parts and call it again. Then reply in two or three plain sentences saying what you proposed and that nothing changes until it is kept.
+- **Goal, lenses and outline:** call propose_setup once. Give the subject's goal in one or two plain sentences. Choose a small set of lenses and explain why they fit. Infer a purpose if the note gives none, and say what you assumed.
+- **Starting topics:** for an outline setup, include the outline array in propose_setup. Keep it small and specific to the subject. Put parents first. A child's parentIndex is the parent's zero-based position in the array. Use null for a top-level topic. Reuse an existing topic name if needed to place a new child. Use an empty array if the existing outline already covers the goal. The owner reviews the goal, lenses and topics together.
+- **Sources:** suggest a few public sources worth following. Give a real URL and say how the source serves the goal. Only suggest URLs you know. Leave sourceType null for social platforms. The owner authorizes each source separately.
+- **Finish:** call complete_intake with the part IDs from read_source_chunk in processedPartIds, an empty proposalIds array and a short skipReason for an outline setup. Read any remaining parts if coverage is incomplete. Reply briefly with what you proposed.
+- **Earlier setup jobs:** when the run explicitly says it is an earlier setup job, omit the outline array. Stage up to five create_topic proposals through propose_change, cite an exact quote from the source, and include those receipt IDs in complete_intake.
 
 ## Learn a project overview
 

@@ -314,6 +314,10 @@ Thread learning (a message such as "learn from the thread …", the `learn_from_
 
 **Learn this topic** filters by conversation content and maintains its own positions and matching threads. The forward watch collects after serving revision changes, and its changes always go to review. These three pilot paths use the paired Mac subscription and the standard in-place Updates. Non-pilot scopes retain their original intake. **Learn project overview** ends after mapping and overview. See [Knowledge Base](knowledge-base.md#record-and-learn-from-coding-conversations).
 
+## Knowledge subject setup
+
+The existing `knowledge_agent` flow uses `propose_setup` for one goal, lenses, and starting outline proposal. Companion 72 advertises `knowledgeAgentSetupOutlineVersion: 1`. The queue waits for the requesting account's ready subscription on its paired Mac. Setup review applies the outline once. The existing per-source decision authorizes each suggested watch. The next Knowledge agent lease receives the saved goal, lenses, and starting outline. For placement decisions, the agent reads the current tree. [AI subject outline](knowledge-base.md#ai-subject-outline-slice-18)
+
 ## Knowledge agent pasted-text pilot
 
 Location opt-in routes an explicit Ask AI paste through `studio.knowledge_agent`. The authorizing Account's paired Mac chooses a verified native subscription from the Research order. Companion 49 advertises `knowledgeAgentVersion: 1` and the installed providers whose CLI versions passed isolation checks. When intake cannot admit a pilot job, the same Ask AI action uses the existing Curator route.

@@ -50,6 +50,8 @@ Phase 1 slice 1.6 adds [autonomy and route admission](../prisma/migrations/20261
 
 Phase 1 slice 1.7b adds [active Statement readers and change notices](../prisma/migrations/20261219217000_knowledge_v2_active_readers/migration.sql). It copies the legacy unconfirmed classification and switches active readers to Statement heads. The shared reader keeps the database gate for recovery. The public audience has no access to the private Statement store. Topic briefs and reading levels keep their storage. Each paste run can create one notice with automatic or waiting changes. Existing synthesis jobs queue from stale or missing briefs and save a fenced child-revision stamp. [Reader and notice inventory](knowledge-base.md#statement-readers-and-change-notifications-slice-17b) · [Verification and rollback rehearsal](2026-12-12/knowledge-v2-active-readers-rehearsal.md)
 
+Phase 1 slice 1.8 adds [AI subject outline](../prisma/migrations/20261219218000_knowledge_v2_subject_outline/migration.sql). It extends the existing setup proposal and stores the accepted topic IDs. Acceptance uses the Knowledge tree lock and the existing child-topic writer in one transaction. Each admitted Knowledge agent lease receives the subject instructions at claim. A setup job waits for the requesting account's eligible, compatible Mac. Companion 72 advertises the outline setup tool schema. Suggested sources still require their own authorization. [Verification and rollback rehearsal](2026-12-12/knowledge-v2-subject-outline-rehearsal.md)
+
 ### Cutover runbook (do not run without owner approval)
 
 Rehearsal record: [documentation/2026-12-12/knowledge-v2-cutover-rehearsal.md](2026-12-12/knowledge-v2-cutover-rehearsal.md).

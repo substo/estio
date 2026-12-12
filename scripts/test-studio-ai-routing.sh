@@ -67,7 +67,7 @@ done
   --file=studio/tests/knowledge-thread-agent-fixture.sql \
   --file=studio/tests/knowledge-evidence-store-seed.sql
 "${routing_psql[@]}" --quiet --file=prisma/migrations/20261218440000_studio_remove_knowledge_public_draft/migration.sql
-"${routing_psql[@]}" --file=prisma/migrations/20261218510000_studio_knowledge_evidence_store/migration.sql --file=studio/tests/knowledge-evidence-store-assertions.sql --file=studio/tests/knowledge-evidence-store-agent.sql  --file=prisma/migrations/20261218520000_studio_knowledge_agent_setup/migration.sql --file=studio/tests/knowledge-agent-setup-assertions.sql --file=prisma/migrations/20261218530000_studio_knowledge_agent_learn_project/migration.sql --file=studio/tests/knowledge-agent-learn-project-assertions.sql \
+"${routing_psql[@]}" --file=prisma/migrations/20261218510000_studio_knowledge_evidence_store/migration.sql --file=studio/tests/knowledge-evidence-store-assertions.sql --file=studio/tests/knowledge-evidence-store-agent.sql  --file=prisma/migrations/20261218520000_studio_knowledge_agent_setup/migration.sql --file=prisma/migrations/20261218530000_studio_knowledge_agent_learn_project/migration.sql --file=studio/tests/knowledge-agent-learn-project-assertions.sql \
   --file=prisma/migrations/20261218540000_studio_retire_ask_knowledge_contract/migration.sql --file=studio/tests/knowledge-retire-ask-contract-assertions.sql \
   --file=prisma/migrations/20261218550000_studio_knowledge_agent_source_updates/migration.sql --file=studio/tests/knowledge-agent-source-update-assertions.sql \
   --file=prisma/migrations/20261218551000_studio_knowledge_agent_web_sources/migration.sql --file=studio/tests/knowledge-agent-web-update-assertions.sql \
@@ -108,4 +108,6 @@ fi
 "${routing_psql[@]}" --single-transaction --file=prisma/migrations/20261219217000_knowledge_v2_active_readers/migration.sql
 "${routing_psql[@]}" --file=studio/tests/knowledge-active-readers-assertions.sql
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx --experimental-test-module-mocks --test lib/studio/knowledge-active-outline.db.test.ts
+"${routing_psql[@]}" --single-transaction --file=prisma/migrations/20261219218000_knowledge_v2_subject_outline/migration.sql
+"${routing_psql[@]}" --file=studio/tests/knowledge-agent-setup-assertions.sql
 echo 'Studio AI routing disposable database tests passed.'

@@ -89,6 +89,13 @@ test("setup tools are offered only to setup runs and validate lenses and URLs", 
   assert.ok(knowledgeAgentToolsFor(false, true).includes("propose_setup") && knowledgeAgentToolsFor(false, true).includes("suggest_sources"));
   assert.ok(knowledgeAgentTools.propose_setup.input.safeParse({ goal: "Teach orchard care", lenses: ["how_to"], reason: "Fits." }).success);
   assert.equal(knowledgeAgentTools.propose_setup.input.safeParse({ goal: "x", lenses: ["nonsense"], reason: "y" }).success, false);
+  const proposal = { goal: "Teach orchard care", lenses: ["how_to"], reason: "Fits." };
+  assert.ok(knowledgeAgentTools.propose_setup.input.safeParse({
+    ...proposal, outline: [{ name: "Orchard care" }, { name: "Pruning", parentIndex: 0 }],
+  }).success);
+  assert.equal(knowledgeAgentTools.propose_setup.input.safeParse({
+    ...proposal, outline: [{ name: "Pruning", parentIndex: 1 }, { name: "Orchard care" }],
+  }).success, false);
   const source = { platform: "website", url: "https://example.com/a", title: "A", whyRelevant: "B", authority: "official" };
   assert.ok(knowledgeAgentTools.suggest_sources.input.safeParse({ sources: [source] }).success);
   assert.equal(knowledgeAgentTools.suggest_sources.input.safeParse({ sources: [{ ...source, url: "file:///etc/passwd" }] }).success, false);
@@ -133,7 +140,8 @@ test("stored paste exposes six operations and validates their transport inputs",
   assert.deepEqual(names, ["list_outline", "search_knowledge", "read_section", "read_source_chunk",
     "propose_paste_change", "link", "complete_intake"]);
   assert.ok(!knowledgeAgentToolsFor(false).includes("propose_paste_change"));
-  assert.deepEqual(safeDeviceCapabilities({ knowledgeAgentVersion: 1, knowledgeAgentPasteVersion: 2 }), { knowledgeAgentVersion: 1, knowledgeAgentPasteVersion: 2 });
+  const advertised = { knowledgeAgentVersion: 1, knowledgeAgentPasteVersion: 2, knowledgeAgentSetupOutlineVersion: 1 };
+  assert.deepEqual(safeDeviceCapabilities(advertised), advertised);
   const a = "72627b67-3bb2-4298-ba88-4ef41ca25c40";
   const b = "72627b67-3bb2-4298-ba88-4ef41ca25c41";
   const part = "72627b67-3bb2-4298-ba88-4ef41ca25c42";

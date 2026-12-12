@@ -1,6 +1,6 @@
 import React from "react";
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { KnowledgeSubjectSummary } from "@/lib/studio/knowledge-base";
 import type { TopicLayers } from "@/lib/studio/knowledge-synthesis";
@@ -264,4 +264,17 @@ test("the review controls are real buttons that wrap on a 390px screen and keep 
   assert.match(html, /flex flex-wrap items-center gap-1\.5/);
   assert.match(html, /break-words/);
   assert.doesNotMatch(html, /overflow-x-(scroll|auto)/);
+});
+
+test("the setup review shows a nested outline and one acceptance separate from source review", async () => {
+  mock.module("./_review/discussion-actions", { namedExports: { decideKnowledgeSetupProposal() {} } });
+  const { SetupProposalCard } = await import("./subjects/[subjectId]/knowledge-ask");
+  const html = renderToStaticMarkup(<SetupProposalCard locationId="fixture" subjectId={id} onDone={() => {}}
+    proposal={{ id, status: "ready", goal: "Teach orchard care", reason: "Growers need practical methods.", lenses: ["how_to"],
+      outline: [{ name: "Planting and soil", parentIndex: null }, { name: "Irrigation", parentIndex: 0 }] }} />);
+  assert.match(html, /aria-label="Proposed subject setup"/);
+  assert.match(html, /Teach orchard care/);
+  assert.match(html, /Planting and soil<ul[^>]*><li>Irrigation<\/li>/);
+  assert.equal(html.match(/Accept setup/g)?.length, 1);
+  assert.match(html, /settings">Review suggested sources/);
 });

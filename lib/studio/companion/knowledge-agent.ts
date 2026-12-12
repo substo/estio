@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { z } from "zod";
 import { withKnowledgeAgentMcp } from "../knowledge-agent/broker";
-import { knowledgeAgentPrompt, knowledgeAgentToolsFor, knowledgeAgentVersion } from "../knowledge-agent/tools";
+import { knowledgeAgentPrompt, knowledgeAgentSetupOutlineVersion, knowledgeAgentToolsFor, knowledgeAgentVersion } from "../knowledge-agent/tools";
 import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
 import type { DeviceCredentials } from "./config";
 import { allowedRepositories, codeQuoteMatches, readCode, readProjectMap } from "./knowledge-read-code";
@@ -14,6 +14,11 @@ const payload = z.object({
   sourceKind: z.enum(["thread", "topic", "watch"]).optional(), discussUpdateId: z.string().uuid().optional(), answerOnly: z.boolean().optional(), setup: z.boolean().optional(),
   learn: z.boolean().optional(), update: z.boolean().optional(), part: z.enum(["slides"]).optional(), authority: z.enum(["official", "internal", "expert", "community"]).optional(), projectName: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._ -]{0,119}$/).optional(),
   pasteSubmissionId: z.string().uuid().optional(), pasteProposalVersion: z.literal(1).optional(),
+  setupOutlineVersion: z.literal(knowledgeAgentSetupOutlineVersion).optional(),
+  subjectInstructions: z.object({
+    goal: z.string().nullable(), lenses: z.array(z.string()).nullable(),
+    outline: z.array(z.object({ id: z.string().uuid(), parentId: z.string().uuid().nullable(), name: z.string() })),
+  }).nullish(),
   sourceRevisionId: z.string().uuid(), capability: z.string().uuid(), promptVersion: z.literal(knowledgeAgentVersion),
 });
 
@@ -32,11 +37,11 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     const route = localRoute(job, { deviceId: deps.deviceId });
     if (!input.success || !route) throw new StudioJobError("invalid_job_payload", "Invalid Knowledge comparison job.", false);
     if (!deps.enabled()) throw new StudioJobError("processing_paused", "Knowledge comparison is paused on the paired Mac.", false);
-    const { subjectId, topicId, sourceRevisionId, capability, sourceKind, discussUpdateId, answerOnly, setup, learn, update, part, projectName, pasteSubmissionId } = input.data;
+    const { subjectId, topicId, sourceRevisionId, capability, sourceKind, discussUpdateId, answerOnly, setup, learn, update, part, projectName, pasteSubmissionId, setupOutlineVersion, subjectInstructions } = input.data;
     if (learn && !projectName) throw new StudioJobError("invalid_job_payload", "Invalid Knowledge comparison job.", false);
     const repositories = deps.repositories ?? (() => allowedRepositories());
     let reply = "";
-    const tools = knowledgeAgentToolsFor(Boolean(sourceKind || update), Boolean(setup), Boolean(learn), input.data.pasteProposalVersion === 1);
+    const tools = knowledgeAgentToolsFor(Boolean(sourceKind || update), Boolean(setup), Boolean(learn), input.data.pasteProposalVersion === 1, Boolean(setupOutlineVersion));
     const skill = knowledgeAgentPrompt(await readFile(new URL("../knowledge-agent/skill.md", import.meta.url), "utf8"), tools);
     const request = { jobId: job.id, workerId: context.workerId, leaseToken: job.lease_token, capability };
     const runTool = (tool: string, input: unknown) =>
@@ -94,7 +99,10 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
         model: step.model, signal: context.signal, timeoutMs: 300_000, maxResultBytes: 4000,
         prompt: JSON.stringify({ goal: pasteSection
           ? "Compare the current stored paste section with approved Knowledge. Use read_source_chunk once to read it. Cite exact quotes from that section. Follow the stored-paste instructions when propose_paste_change is available. Stage the smallest durable changes and call complete_intake with this part ID and its accepted proposal IDs, or a skip reason. The queue handles subsequent sections."
-          : learn ? "Learn the project overview from the source: follow the Learn a project overview steps, propose cited takeaways for the changed areas, save progress, then finish with a short plain answer saying what you proposed and what remains." : setup ? "Set up this subject from the source: follow the Set up a subject steps, propose its goal and lenses, starting topics and sources, then finish with a short plain answer saying what you proposed."
+          : learn ? "Learn the project overview from the source: follow the Learn a project overview steps, propose cited takeaways for the changed areas, save progress, then finish with a short plain answer saying what you proposed and what remains."
+          : setup ? setupOutlineVersion
+            ? "Set up this subject from the source. Call propose_setup once with the goal, lenses and outline. Suggest sources separately. Complete intake with no change receipts."
+            : "This is an earlier setup job. Follow the earlier setup steps."
           : answerOnly ? "Handle the owner's chat message in the source: answer a question from approved Knowledge and the code with section ids, or propose changes from pasted text. Finish with a short plain answer."
           : discussUpdateId ? "Answer the owner's message about the pending update described in the source. Finish with a short plain answer."
           : update && part === "slides" ? "Read this source update: it is only the on-screen slide text of a talk whose speech an earlier run already read. Follow the Read a source update steps and the slide text rule, propose only what the slides add, then finish with a short plain answer."
@@ -104,6 +112,8 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
             : "Compare this pasted source with approved Knowledge and propose the smallest durable changes.",
           sourceKind: sourceKind ?? (update ? "library_import" : "pasted_text"), subjectId, focusTopicId: topicId, sourceRevisionId, ...(pasteSection ? { section: { ordinal: pasteSection.ordinal,
             startByte: pasteSection.startByte, endByte: pasteSection.endByte, sourceBytes: pasteSection.sourceBytes } } : {}),
+          ...(subjectInstructions ? { subjectInstructions,
+            placement: "Use the accepted goal and lenses to decide what to learn. Read the current outline before proposing structural changes. Prefer existing topics and preserve their identities." } : {}),
           review: "Owner review required" }),
         knowledgeAgent: { ...connection, tools, skill },
         jsonSchema: {},

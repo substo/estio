@@ -208,6 +208,7 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
   if (v.knowledgeAgentVersion === 1) {
     result.knowledgeAgentVersion = 1;
     if (v.knowledgeAgentPasteVersion === 1 || v.knowledgeAgentPasteVersion === 2) result.knowledgeAgentPasteVersion = v.knowledgeAgentPasteVersion;
+    if (v.knowledgeAgentSetupOutlineVersion === 1) result.knowledgeAgentSetupOutlineVersion = 1;
     if (v.knowledgeAgentConversationVersion === 1) result.knowledgeAgentConversationVersion = 1;
     if (Array.isArray(v.knowledgeCliChecks)) result.knowledgeCliChecks = (["codex", "claude"] as const).flatMap(provider => {
       const row = (v.knowledgeCliChecks as unknown[]).find(candidate => candidate && typeof candidate === "object"
