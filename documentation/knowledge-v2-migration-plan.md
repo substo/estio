@@ -1,0 +1,124 @@
+# Knowledge v2 migration plan
+
+**Decision.** Expand the Studio SQL schema first. Keep legacy reads and writes authoritative until the v2 commands, historical reader and apply policy pass parity tests. Use one transactional writer at cutover. This avoids two independently editable histories. Preserve all old tables and keys. No production query, dry run or migration was executed for this design.
+
+## Map the stored records
+
+Names below are in schema `studio` and have prefix `studio_knowledge_` unless specified. The reader implementation in `prisma/migrations/20261218510000_studio_knowledge_evidence_store/migration.sql:488` distinguishes two kinds of section.
+
+| Existing table and key | Destination and rule |
+|---|---|
+| topics, including self-subject roots and old flat topics | Keep IDs, subject/parent relationships, names, order and versions. Preserve nullable legacy placement. Never infer a subject from a title. |
+| briefs and reading_levels with target_kind = topic | Keep as topic/subject overviews. Save the original derivation state. A topic section is not a new factual statement. |
+| insights, keyed by (location_id,id) | Seed one stable Statement per legacy insight with the same ID. Preserve topic, subject, status, source, authority, lens, valid_from, payload and superseded_by. Keep the existing approved/current/code-valid visibility predicate. Unplaced and pending data retain their existing visibility. |
+| insights.statement, version; reading_levels with target_kind = takeaway | Seed one immutable StatementRevision for the actual saved version. Copy full text verbatim, structured levels including citation IDs, state and original version. Mark missing/stale levels as such. Generate later through an attributed revision. Never fabricate missing versions from the version counter. |
+| superseded insights, updates, reviews, commands, cascade and audit records | Keep original IDs and history in place. Old revise and merge can both set superseded_by. Preserve this edge between Statements and show linked predecessors in history. Do not collapse distinct facts on that edge. Expose verifiable before/after snapshots with their original audit IDs. Keep uncertain historical versions unavailable. Future edits append to one stable Statement. |
+| evidence, keyed by (location_id,id), with insight_id, source_id, excerpt_id, payload, authority | Keep citation ID and legacy lookup. Seed one StatementEvidence per original citation on its insight’s baseline revision. Freeze original payload, source identity, excerpt key, quote, locator and authority at capture. Preserve unknown relation as legacy/unspecified. |
+| excerpts and subject_sources | Reuse immutable excerpt bytes, position, hash, meta, capture time, source name/locator and cursor. A Library reference excerpt and its Library record have distinct IDs. Copy mutable descriptors into the revision evidence snapshot. |
+| source_units, source_unit_sidecars, studio_records, media links and transcription references | Keep their native source positions, source identity/version, and original access checks. Resolve the saved unit before certifying a position. Preserve original media and Library links. |
+| takeaway_links, insight_entities and entities | Preserve endpoints by matching the original Location and insight ID. Keep secondary references distinct from the primary topic. |
+| updates, agent_intakes, watches and studio_jobs | Preserve pending/staged proposals, expected versions, request IDs, job state and cursor. Validate old proposals against the mapped revision before apply. Keep terminal receipts replayable. |
+
+The initial migration needs three new tables. The proposed physical names are `studio_knowledge_statements`, `studio_knowledge_statement_revisions` and `studio_knowledge_statement_evidence`. Add subsequent source-import or change tables in their owning slices.
+
+- Give **every new table** a required `location_id text REFERENCES public."Location"(id)`. Use composite primary or unique keys beginning with Location. Enable RLS. Restrict access to existing authorized server paths.
+- On Statement, reference topics with (location_id, topic_id) and (location_id, topic_id, subject_id). The first constraint still applies to flat legacy topics. Enforce subject membership and valid placement for new accepted statements. Scope the successor FK by Location.
+- On Revision, reference Statement by (location_id, statement_id). Make (location_id, statement_id, revision_no) unique. Point Statement’s head to that same triple with a deferred FK. Store the actor, reason, original status and derivation state. Synthetic baseline reason is “legacy snapshot”. Leave unknown original actor/time unknown.
+- On StatementEvidence, reference Revision by the same triple. Reference excerpt and legacy evidence with separate composite FKs. Prevent pruning of referenced excerpts. Enforce unique (location_id, statement_id, revision_no, evidence_id). Check source/subject authority before sharing evidence. Never resolve a nullable subject as a wildcard.
+- Snapshot evidence links are append-only for each committed revision. Confirm or undo can append a revision with identical full text. Preserve old evidence sets. Enforce immutability in SQL and restrict mutation grants. Apply the same Location keys, subject checks and RLS to future submission/unit/checkpoint/change tables.
+
+## Backfill outline
+
+The following SQL shows the baseline projection after additive DDL. It omits generated IDs, snapshot metadata and validation expressions for readability. Implement those fields before cutover. Use a single database snapshot and one transaction for the final copy. Retain the source tables after cutover.
+
+```sql
+SET LOCAL search_path = studio, pg_catalog;
+INSERT INTO studio_knowledge_statements
+  (location_id,id,subject_id,topic_id,status,superseded_by,head_revision)
+SELECT location_id,id,subject_id,topic_id,status,superseded_by,version
+FROM studio_knowledge_insights;
+
+INSERT INTO studio_knowledge_statement_revisions
+  (location_id,statement_id,revision_no,full_text,levels,level_state,reason)
+SELECT i.location_id,i.id,i.version,i.statement,l.levels,l.state,'legacy snapshot'
+FROM studio_knowledge_insights i
+LEFT JOIN studio_knowledge_reading_levels l
+  ON (l.location_id,l.target_id)=(i.location_id,i.id)
+ AND l.target_kind='takeaway';
+
+INSERT INTO studio_knowledge_statement_evidence
+  (location_id,statement_id,revision_no,evidence_id,source_id,excerpt_id,payload)
+SELECT e.location_id,e.insight_id,i.version,e.id,e.source_id,e.excerpt_id,e.payload
+FROM studio_knowledge_evidence e
+JOIN studio_knowledge_insights i
+  ON (i.location_id,i.id)=(e.location_id,e.insight_id);
+SET CONSTRAINTS ALL IMMEDIATE;
+```
+
+Reject conflicting preexisting destination rows. For an interrupted transaction, PostgreSQL discards the whole copy. For a committed retry, check the migration ledger and parity before skipping. Never ignore a conflict on an anchor or head. Use a new forward migration for corrections.
+
+## Preserve positions
+
+Keep original quote text, source version, access class, saved excerpt, raw position JSON and citation payload independently. Legacy keys can include transcript time, slide region, thread/message, commit/file/lines, part ID, or Library record. Preserve exact units and offsets. Keep the historical citation renderer addressable by the original evidence ID.
+
+For new text anchors, store immutable unit ID and half-open UTF-8 byte range. Compare the selected bytes with the quoted bytes. Validate native bounds against that same source version. Test Unicode, repeated quotes, CRLF, repeated timestamps and changed upstream text. For an old character offset, use its documented convention on the original text to derive bytes. Retain the old coordinates. If offsets are absent, derive a range only from an unambiguous exact match in a pinned unit.
+
+A saved Library excerpt can contain only the cited passage or the literal placeholder '(no quote)' (Store migration, line 161). Matching a quote against itself cannot verify a timestamp or a slide region. Mark missing, ambiguous or unverifiable coordinates **unverified**. Keep the saved link and original quote visible with that status. Exclude such anchors from new automatic acceptance. Never locate a historic quote in the latest mutable source. Test historical-only references against retention and Library deletion before cutover.
+
+## Read-only reconciliation
+
+Run both baseline queries before and after the rehearsal, in the same consistent snapshot as the copy when comparing. Run the destination queries after the copy and before admitting new writes. Counts and schema facts may be recorded. Never export IDs, source text or credentials.
+
+```sql
+SELECT 'topics' AS metric,count(*) FROM studio.studio_knowledge_topics
+UNION ALL SELECT 'briefs',count(*) FROM studio.studio_knowledge_briefs
+UNION ALL SELECT 'takeaway levels',count(*) FROM studio.studio_knowledge_reading_levels WHERE target_kind='takeaway'
+UNION ALL SELECT 'citations',count(*) FROM studio.studio_knowledge_evidence
+UNION ALL SELECT 'no excerpt',count(*) FROM studio.studio_knowledge_evidence WHERE excerpt_id IS NULL
+UNION ALL SELECT 'excerpts',count(*) FROM studio.studio_knowledge_excerpts
+UNION ALL SELECT 'sources',count(*) FROM studio.studio_knowledge_subject_sources
+UNION ALL SELECT 'successors',count(*) FROM studio.studio_knowledge_insights WHERE superseded_by IS NOT NULL
+UNION ALL SELECT 'unplaced',count(*) FROM studio.studio_knowledge_insights WHERE topic_id IS NULL;
+SELECT status,count(*) FROM studio.studio_knowledge_insights GROUP BY status;
+
+SELECT status,count(*) FROM studio.studio_knowledge_statements GROUP BY status;
+SELECT 'statements' AS metric,count(*) FROM studio.studio_knowledge_statements
+UNION ALL SELECT 'baseline revisions',count(*) FROM studio.studio_knowledge_statement_revisions
+UNION ALL SELECT 'baseline links',count(*) FROM studio.studio_knowledge_statement_evidence;
+```
+
+Expected at the cutover barrier: one Statement and one revision for each insight in every status, one link for each citation, and unchanged legacy counts. A global count can hide swapped Location records. Run these differences too. Each must return zero.
+
+```sql
+SELECT count(*) AS missing_or_changed_heads
+FROM studio.studio_knowledge_insights i
+LEFT JOIN studio.studio_knowledge_statements s ON (s.location_id,s.id)=(i.location_id,i.id)
+LEFT JOIN studio.studio_knowledge_statement_revisions r
+  ON (r.location_id,r.statement_id,r.revision_no)=(s.location_id,s.id,s.head_revision)
+LEFT JOIN studio.studio_knowledge_reading_levels l
+  ON (l.location_id,l.target_id)=(i.location_id,i.id) AND l.target_kind='takeaway'
+WHERE r.statement_id IS NULL OR
+ (s.status,s.subject_id,s.topic_id,s.superseded_by,r.revision_no,r.full_text,r.levels,r.level_state)
+ IS DISTINCT FROM
+ (i.status,i.subject_id,i.topic_id,i.superseded_by,i.version,i.statement,l.levels,l.state);
+
+SELECT count(*) AS missing_or_changed_anchors
+FROM studio.studio_knowledge_evidence e
+JOIN studio.studio_knowledge_insights i ON (i.location_id,i.id)=(e.location_id,e.insight_id)
+LEFT JOIN studio.studio_knowledge_statement_evidence a
+ ON (a.location_id,a.evidence_id,a.statement_id,a.revision_no)=(e.location_id,e.id,i.id,i.version)
+WHERE a.evidence_id IS NULL OR
+ (a.source_id,a.excerpt_id,a.payload) IS DISTINCT FROM (e.source_id,e.excerpt_id,e.payload);
+```
+
+Also run the existing aggregate audit in `scripts/audit/knowledge-evidence-store.sql`. Compare counts of verified and unverified anchors by locator type. Confirm their sum equals the citation count. In disposable fixtures, resolve the same IDs through the authorized reader before and after. Compare full text, reading levels, evidence targets and visibility for current, superseded, unplaced and rejected cases.
+
+## Rehearsal and transition
+
+1. Build forward-only, transaction-compatible migration files. Never edit a deployed migration. Keep transaction wrappers outside the migration files. Test the complete migration chain on a disposable database first.
+2. Arrange an authorized production rollback rehearsal with the release operator. This task permits production SELECTs only. Measure table sizes, locks, copy time, WAL and disk headroom before approving a write window. Use lock and statement timeouts. Avoid nontransactional operations, external jobs, provider calls and sequence consumption.
+3. Use one direct psql connection and an existing protected libpq service or equivalent private credentials. Disable echo and startup scripts. Set shell pipefail. Use `psql -X -q -v ON_ERROR_STOP=1 -f /tmp/knowledge-rehearsal.sql 2>&1 | sed -E 's#postgres(ql)?://[^ ]+#[redacted]#g'`. Suppress row-level error detail with psql terse verbosity. Capture only reviewed aggregate outputs.
+4. In that wrapper issue BEGIN, set local timeouts, acquire the same writer barrier as cutover, run baseline counts, include the exact pending files with psql's include command, then run all assertions. Finish with ROLLBACK. On any failure disconnect without committing. Verify baseline counts, migration ledger and schema are unchanged from a fresh connection. Do not use a deploy command for this rehearsal.
+5. Ship additive storage and cutover-capable readers/commands behind a server-side switch. During transition keep old writes authoritative and run shadow reads only against a consistent rehearsal snapshot. Include manual edits, Keep/undo, imports, background cascades and companion completion in the writer inventory.
+6. At cutover, briefly gate those writers, drain in-flight transactions and fence old worker completions. Enforce the barrier in the database on all source tables used by the copy. Use a bounded lock timeout. Copy, validate and switch the database command/reader dispatch in one transaction. Keep reads available on the old snapshot until commit. If the measured pause exceeds the agreed window, stop and redesign for online change capture before rollout.
+7. Resume through the new authority only. Legacy versioned command inputs must resolve to the original ID and version or request a fresh comparison. Ensure every consumer, including direct SQL readers, sees current v2 state before enabling new writes. Refresh derived indexes asynchronously. If parity fails before commit, roll back. After accepted v2 writes, preserve them, pause writes if necessary, and repair forward. Switching back to a stale legacy writer would lose subsequent changes.
