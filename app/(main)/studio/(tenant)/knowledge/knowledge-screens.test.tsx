@@ -167,24 +167,41 @@ const v2Base: import("@/lib/studio/knowledge-v2-review-policy").V2Change = {
   createdAt: "2026-12-12T10:00:00.000Z", decidedAt: null,
 };
 
-test("a waiting proposal shows the diff, the exact quote and its position, with Keep and Skip", async () => {
-  const { V2ChangeView } = await import("./subjects/[subjectId]/v2-change-view");
+const view = "./subjects/[subjectId]/v2-change-view";
+
+/** Client parts that call the router or server actions. Each is mocked once, before the first import of the part. */
+let mocked = false;
+function mockClient() {
+  if (mocked) return;
+  mocked = true;
+  mock.module("next/navigation", { namedExports: { useRouter: () => ({ push() {}, replace() {}, refresh() {} }), usePathname: () => "/", useSearchParams: () => new URLSearchParams() } });
+  mock.module("./_review/actions", { namedExports: { openBulkBatch() {}, sealBulkBatch() {}, submitUpdateCommand() {}, alwaysApplyFromSource() {} } });
+  mock.module("./_review/discussion-actions", { namedExports: { askKnowledge() {}, decideKnowledgeSetupProposal() {}, readKnowledgeAnswer() {}, readKnowledgeLearning() {}, readUpdateDiscussion() {}, startUpdateDiscussion() {} } });
+  mock.module("./subjects/actions", { namedExports: { submitChangeCommand() {}, submitSubjectCommand() {}, submitReadingLevelCommand() {}, retryCascadeStep() {} } });
+}
+
+test("a waiting proposal reads as Form: context line, Before and After blocks, saved evidence, Keep and Skip", async () => {
+  const { V2ChangeView } = await import(view);
   const html = renderToStaticMarkup(<V2ChangeView change={v2Base} subjectName="Platform" path={["Architecture"]} canDecide />);
   assert.match(html, /aria-label="Revision in Platform"/);
-  assert.match(html, /Architecture/);
+  assert.match(html, /data-testid="v2-context"[^>]*>Platform \/ Architecture · Proposed revision/);
   assert.match(html, /Waiting for you/);
-  assert.match(html, /<del>[^]*12[^]*<\/del>/);
-  assert.match(html, /<ins>[^]*16[^]*<\/ins>/);
+  assert.match(html, /data-tone="before"[^>]*data-testid="v2-before"[^>]*><span[^>]*>– Before<\/span><p>[^]*<del>[^]*12[^]*<\/del>/);
+  assert.match(html, /data-tone="after"[^>]*data-testid="v2-after"[^>]*><span[^>]*>\+ After<\/span><p>[^]*<ins>[^]*16[^]*<\/ins>/);
+  assert.doesNotMatch(html.match(/data-testid="v2-before"[^]*?data-testid="v2-after"/)?.[0] ?? "", /<ins>/);
   assert.match(html, /The paste raises the memory limit/);
+  assert.match(html, /<h3>Saved evidence<\/h3>/);
   assert.match(html, /<blockquote[^>]*>Local models must fit a 16 GB Mac\./);
   assert.match(html, /Pasted text, section 3/);
-  assert.match(html, /<button[^>]*>Keep<\/button>/);
-  assert.match(html, /<button[^>]*>Skip<\/button>/);
+  assert.match(html, /<button[^>]*aria-keyshortcuts="K"[^>]*>Keep <kbd[^>]*>K<\/kbd><\/button>/);
+  assert.match(html, /<button[^>]*aria-keyshortcuts="S"[^>]*>Skip <kbd[^>]*>S<\/kbd><\/button>/);
   assert.doesNotMatch(html, /Undo/);
+  // Edit and Discuss with AI have no v2 command, so they are not offered.
+  assert.doesNotMatch(html, />Edit|Discuss with AI/);
 });
 
 test("a saved excerpt quote opens its saved position; a change without a saved quote says so", async () => {
-  const { V2ChangeView } = await import("./subjects/[subjectId]/v2-change-view");
+  const { V2ChangeView } = await import(view);
   const withLink = renderToStaticMarkup(<V2ChangeView canDecide subjectName="Platform"
     change={{ ...v2Base, quotes: [quoteOf({ href: `/studio/knowledge/excerpts/${sourceId}`, position: "Exact saved position" })] }} />);
   assert.match(withLink, new RegExp(`href="/studio/knowledge/excerpts/${sourceId}"[^>]*>Open saved position`));
@@ -193,59 +210,89 @@ test("a saved excerpt quote opens its saved position; a change without a saved q
 });
 
 test("a stale proposal explains itself, turns Keep off and leaves Skip available", async () => {
-  const { V2ChangeView } = await import("./subjects/[subjectId]/v2-change-view");
+  const { V2ChangeView } = await import(view);
   const html = renderToStaticMarkup(<V2ChangeView canDecide subjectName="Platform" change={{ ...v2Base, stale: true }} />);
   assert.match(html, /data-testid="v2-stale"[^>]*>[^]*changed after the proposal was written/);
   assert.match(html, /Out of date/);
-  assert.match(html, /<button[^>]*disabled=""[^>]*>Keep<\/button>/);
-  assert.match(html, /<button class="(?:(?!disabled="")[^>])*">Skip<\/button>/);
+  assert.match(html, /<button[^>]*disabled=""[^>]*>Keep /);
+  assert.match(html, /<button class="(?:(?!disabled="")[^>])*">Skip /);
   // The answer to a Keep that raced a newer change is shown in place, and the page is told to refresh.
   const answered = renderToStaticMarkup(<V2ChangeView canDecide subjectName="Platform" change={{ ...v2Base, stale: true }}
     feedback={{ tone: "refresh", refresh: true, message: "This takeaway changed after the proposal was written. Nothing was saved. The current text is shown." }} />);
   assert.match(answered, /role="status" data-tone="refresh"[^>]*>[^]*Nothing was saved/);
 });
 
+test("every answer of Keep, Skip and Undo shows its own sentence in place", async () => {
+  const { V2ChangeView } = await import(view);
+  const { describeV2Outcome } = await import("@/lib/studio/knowledge-v2-review-policy");
+  const cases = [
+    ["keep", { outcome: "applied" as const }, /Saved\./, "done"], ["keep", { outcome: "applied" as const, replayed: true }, /Already saved/, "done"],
+    ["skip", { outcome: "dismissed" as const }, /Skipped\./, "done"], ["undo", { outcome: "undone" as const }, /Undone\. The earlier text and quotes are back/, "done"],
+    ["undo", { outcome: "already_undone" as const }, /already undone/, "info"], ["keep", { outcome: "stale" as const }, /Nothing was saved/, "refresh"],
+    ["undo", { outcome: "stale" as const }, /cannot be undone safely/, "refresh"], ["keep", { outcome: "pending" as const, reason: "conflict" }, /Two sources disagree/, "info"],
+    ["keep", { outcome: "pending" as const }, /still waits for your decision/, "info"], ["keep", null, /could not be confirmed/, "info"],
+  ] as const;
+  for (const [action, outcome, message, tone] of cases) {
+    const feedback = describeV2Outcome(action, outcome);
+    assert.equal(feedback.tone, tone);
+    const html = renderToStaticMarkup(<V2ChangeView canDecide subjectName="Platform" change={v2Base} feedback={feedback} />);
+    assert.match(html, new RegExp(`role="status" data-tone="${tone}"[^>]*>[^]*`) );
+    assert.match(html.match(/role="status" data-tone[^]*?<\/p>/)?.[0] ?? "", message);
+  }
+  // Saved or skipped: the decision buttons are gone. An error shows as an alert and the buttons stay.
+  const saved = renderToStaticMarkup(<V2ChangeView canDecide subjectName="Platform" change={v2Base} feedback={describeV2Outcome("keep", { outcome: "applied" })} />);
+  assert.doesNotMatch(saved, />Keep |>Skip /);
+  const failed = renderToStaticMarkup(<V2ChangeView canDecide subjectName="Platform" change={v2Base} error="The save failed." />);
+  assert.match(failed, /role="alert"[^>]*>The save failed\./);
+  assert.match(failed, />Keep /);
+});
+
 test("a conflict waits for a decision and a viewer without decision rights cannot Keep or Skip", async () => {
-  const { V2ChangeView } = await import("./subjects/[subjectId]/v2-change-view");
+  const { V2ChangeView } = await import(view);
   const conflict = renderToStaticMarkup(<V2ChangeView canDecide subjectName="Platform" change={{ ...v2Base, reason: "conflict" }} />);
   assert.match(conflict, /Conflict in Platform/);
   assert.match(conflict, /Two sources disagree/);
   const viewer = renderToStaticMarkup(<V2ChangeView canDecide={false} subjectName="Platform" change={v2Base} />);
   assert.match(viewer, /An owner or admin can review this change/);
-  assert.doesNotMatch(viewer, />Keep<|>Skip</);
+  assert.doesNotMatch(viewer, />Keep|>Skip/);
 });
 
 test("an automatic change offers Undo; its confirmation says what comes back", async () => {
-  const { V2ChangeView, undoConfirmCopy } = await import("./subjects/[subjectId]/v2-change-view");
+  const { V2ChangeView, undoConfirmCopy } = await import(view);
   const applied = { ...v2Base, state: "applied" as const, reason: null, automatic: true, decidedAt: "2026-12-12T10:00:01.000Z" };
   const html = renderToStaticMarkup(<V2ChangeView canDecide subjectName="Platform" change={applied} />);
   assert.match(html, /Applied automatically/);
+  assert.match(html, /Revision applied/);
   assert.match(html, /<button[^>]*>[^]*Undo<\/button>/);
-  assert.doesNotMatch(html, />Keep<|>Skip</);
+  assert.doesNotMatch(html, />Keep |>Skip /);
   assert.match(undoConfirmCopy({ kind: "revise" }), /earlier text and quotes/);
   assert.match(undoConfirmCopy({ kind: "add" }), /Nothing is deleted/);
   const blocked = renderToStaticMarkup(<V2ChangeView canDecide subjectName="Platform" change={{ ...applied, stale: true }} />);
   assert.match(blocked, /<button[^>]*disabled=""[^>]*>[^]*Undo<\/button>/);
   assert.match(blocked, /data-testid="v2-undo-reason"[^>]*>A takeaway has changed since this change/);
+  // The Undo confirmation is an AlertDialog; it renders in a portal and opens only when asked.
+  assert.doesNotMatch(html, /Undo this change\?/);
 });
 
 test("after Undo the restored text and its quotes show in place and Undo is gone", async () => {
-  const { V2ChangeView } = await import("./subjects/[subjectId]/v2-change-view");
+  const { V2ChangeView } = await import(view);
   const undone = { ...v2Base, state: "applied" as const, reason: null, automatic: true, undone: true,
     restored: { text: "Local models must fit a 12 GB Mac.", quotes: [quoteOf({ id: "q0", quote: "Baseline quote 4", title: "Pasted notes", position: "Exact saved position" })] } };
   const html = renderToStaticMarkup(<V2ChangeView canDecide subjectName="Platform" change={undone}
     feedback={{ tone: "done", refresh: true, message: "Undone. The earlier text and quotes are back." }} />);
   assert.match(html, /Revision in Platform \(undone\)/);
+  assert.match(html, /Revision undone/);
   assert.match(html, /data-testid="v2-restored"[^>]*>[^]*Restored by undo[^]*12 GB Mac[^]*<blockquote[^>]*>Baseline quote 4/);
   assert.match(html, /role="status"[^>]*>[^]*Undone\./);
   assert.doesNotMatch(html, /<button[^>]*>[^<]*(<svg[^>]*>[^]*?<\/svg>)?Undo<\/button>/);
 });
 
 test("an add, a merge and a link each read as what they do", async () => {
-  const { V2ChangeView } = await import("./subjects/[subjectId]/v2-change-view");
+  const { V2ChangeView } = await import(view);
   const add = renderToStaticMarkup(<V2ChangeView canDecide subjectName="Platform" change={{ ...v2Base, kind: "add", before: null }} />);
   assert.match(add, /New takeaway in Platform/);
-  assert.match(add, /<ins>[^]*16 GB/);
+  assert.match(add, /data-tone="after"[^]*16 GB/);
+  assert.doesNotMatch(add, /– Before/);
   const merge = renderToStaticMarkup(<V2ChangeView canDecide subjectName="Platform" change={{ ...v2Base, kind: "merge", retiring: ["Estio is built with Next.js."] }} />);
   assert.match(merge, /Takeaways replaced by this merge[^]*Estio is built with Next\.js/);
   const link = renderToStaticMarkup(<V2ChangeView canDecide subjectName="Platform" change={{ ...v2Base, kind: "link", before: "CRM", after: null, linked: "Studio" }} />);
@@ -253,21 +300,145 @@ test("an add, a merge and a link each read as what they do", async () => {
 });
 
 test("the review controls are real buttons that wrap on a 390px screen and keep keyboard order", async () => {
-  const { V2ChangeView } = await import("./subjects/[subjectId]/v2-change-view");
+  const { V2ChangeView } = await import(view);
   const html = renderToStaticMarkup(<V2ChangeView change={v2Base} subjectName="Platform" canDecide />);
-  // Keep and Skip are native buttons in document order after the text and quotes, with no positive tab order.
-  assert.ok(html.indexOf("<blockquote") < html.indexOf(">Keep<") && html.indexOf(">Keep<") < html.indexOf(">Skip<"));
+  // Evidence comes after the blocks, then Keep and Skip are native buttons in document order, with no positive tab order.
+  assert.ok(html.indexOf("v2-before") < html.indexOf("v2-after") && html.indexOf("v2-after") < html.indexOf("<blockquote")
+    && html.indexOf("<blockquote") < html.indexOf(">Keep ") && html.indexOf(">Keep ") < html.indexOf(">Skip "));
   assert.doesNotMatch(html, /tabindex="[1-9]/);
   assert.match(html, /<section[^>]*id="knowledge-update-[^"]+"[^>]*tabindex="-1"[^>]*aria-label="Revision in Platform"/);
   // Rows wrap and long text breaks, so nothing scrolls sideways at 390px.
-  assert.match(html, /flex flex-wrap items-start justify-between/);
-  assert.match(html, /flex flex-wrap items-center gap-1\.5/);
+  assert.match(html, /kf-actions/);
   assert.match(html, /break-words/);
   assert.doesNotMatch(html, /overflow-x-(scroll|auto)/);
 });
 
+// ---- Form: tokens, subject page pieces, review bar ----
+
+test("the Form tokens are scoped to Knowledge, cover light and dark, and use system fonts and reduced motion", async () => {
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(new URL("./knowledge-form.css", import.meta.url), "utf8");
+  for (const token of ["--form-canvas", "--form-ink", "--form-accent", "--form-radius-pill", "--form-text-h1", "--form-ease", "--form-duration"]) assert.match(css, new RegExp(`${token}:`));
+  assert.match(css, /\.dark \.knowledge-form \{[^}]*--form-canvas: #08090b/);
+  assert.match(css, /prefers-reduced-motion: reduce/);
+  assert.doesNotMatch(css, /@import|url\(|@font-face|googleapis/);
+  // Every rule belongs to the Form scope or a kf- class, so no other Studio or CRM screen changes.
+  const outside = css.replace(/\/\*[^]*?\*\//g, "").replace(/\([^()]*\)/g, "").replace(/@(media|container)[^{]*\{/g, "").split("}").flatMap(rule => rule.split("{")[0].split(",").map(sel => sel.trim()))
+    .filter(sel => sel && !/^@/.test(sel) && !/\.knowledge-form|\.kf-|^\.dark \.knowledge-form|^(to|from|\d+%)$/.test(sel));
+  assert.deepEqual(outside, []);
+  const config = readFileSync(new URL("../../../../../tailwind.config.ts", import.meta.url), "utf8");
+  assert.match(config, /var\(--form-canvas\)/);
+});
+
+test("the subject header shows breadcrumb and only the tabs that have something behind them", async () => {
+  const { SubjectCrumbs, SubjectTabs } = await import("./subjects/[subjectId]/subject-header");
+  const crumbs = renderToStaticMarkup(<SubjectCrumbs subjectName="Estio" subjectHref="/s" />);
+  assert.match(crumbs, /<a[^>]*href="\/studio\/knowledge"[^>]*>Knowledge<\/a>[^]*<span aria-current="page">Estio<\/span>/);
+  const topic = renderToStaticMarkup(<SubjectCrumbs subjectName="Estio" subjectHref="/s" topicName="Locations" />);
+  assert.match(topic, /<a[^>]*href="\/s"[^>]*>Estio<\/a>[^]*aria-current="page">Locations/);
+  const tabs = renderToStaticMarkup(<SubjectTabs tabs={[
+    { key: "review", label: "Review", href: "/r", count: 6, current: true }, { key: "sources", label: "Sources", href: "/x" },
+  ]} more={<a href="/m">Knowledge settings</a>} />);
+  assert.match(tabs, /aria-current="page"[^>]*>Review<span[^>]*>·<\/span><span class="studio-count">6<\/span>/);
+  assert.match(tabs, />Sources</);
+  assert.doesNotMatch(tabs, /Publish|History/);
+  // The ··· disclosure is a real button that starts closed.
+  assert.match(tabs, /<button[^>]*aria-expanded="false"[^>]*aria-label="More"/);
+  assert.match(tabs, /class="kf-more-panel" hidden=""/);
+  const bare = renderToStaticMarkup(<SubjectTabs tabs={[{ key: "sources", label: "Sources", href: "/x" }]} />);
+  assert.doesNotMatch(bare, /aria-label="More"|Review/);
+});
+
+test("the rail marks the topic a change waits in", async () => {
+  mockClient();
+  const { TopicTree } = await import("./subjects/[subjectId]/topic-tree");
+  const node = (nodeId: string, name: string, parent: string | null, children: unknown[] = []) => ({ id: nodeId, name, parent_id: parent, depth: parent ? 1 : 0, kind: "page", group: "Studio", route: null, children });
+  const tree = node(id, "Platform", null, [node(sourceId, "Knowledge", id)]) as never;
+  const html = renderToStaticMarkup(<TopicTree locationId="loc" tree={tree} selected={sourceId} marked={sourceId} editable={false} />);
+  assert.match(html, /aria-current="page"[^>]*>(<svg[^>]*>[^]*?<\/svg>)?<span[^>]*>Knowledge<\/span><span class="kf-dot"[^>]*><\/span><span class="sr-only"> \(a change waits here\)/);
+  assert.doesNotMatch(renderToStaticMarkup(<TopicTree locationId="loc" tree={tree} selected={sourceId} editable={false} />), /kf-dot/);
+});
+
+test("the review bar shows the position, Prev and Next with their keys, and a close link; the last one has no Next", async () => {
+  mockClient();
+  const { UpdateToolbar } = await import("./subjects/[subjectId]/update-review");
+  const html = renderToStaticMarkup(<UpdateToolbar locationId="loc" exit="/s" previous="/p" next="/n" position={3} total={12} history={false} />);
+  assert.match(html, /role="status"[^>]*>Review 3 of 12</);
+  assert.match(html, /aria-keyshortcuts="\[ ArrowLeft"[^>]*href="\/p"[^>]*>(<svg[^>]*>[^]*?<\/svg>)?Prev</);
+  assert.match(html, /aria-keyshortcuts="\] ArrowRight"[^>]*href="\/n"[^>]*>Next/);
+  assert.match(html, /aria-label="Close review"[^>]*href="\/s"|href="\/s"[^>]*aria-label="Close review"/);
+  const last = renderToStaticMarkup(<UpdateToolbar locationId="loc" exit="/s" previous="/p" position={12} total={12} history={false} />);
+  assert.match(last, /<button[^>]*disabled=""[^>]*aria-label="Next update"/);
+  assert.match(renderToStaticMarkup(<UpdateToolbar locationId="loc" exit="/s" position={0} total={0} history={false} />), /Nothing waits for review/);
+  assert.match(renderToStaticMarkup(<UpdateToolbar locationId="loc" exit="/s" previous="/p" position={2} total={5} history />), /Change 2 of 5/);
+});
+
+const outlineProps = (over: Record<string, unknown> = {}) => ({
+  locationId: "loc", canDecide: true, subjectId: id, subjectName: "Estio", initialCascades: [], all: false, overviewId: id,
+  headline: "One account connects each team to its own contacts.", overviewBullets: [], overviewSummary: undefined, topics: [] as unknown[],
+  topicPaths: { [id]: [] }, ...over,
+});
+const sections = [
+  { id: "t1", topicId: id, topicLabel: "Locations", text: "One account can access several Locations.", headline: "One account can access several Locations.",
+    bullets: ["**Shared account** — Switch businesses without signing in again."], href: "/studio/knowledge/t1#citations", pendingUpdateId: "u1" },
+  { id: "t2", topicId: sourceId, topicLabel: "Conversations", text: "WhatsApp replies appear in the timeline.", headline: "WhatsApp replies appear in the timeline.", bullets: [] },
+];
+const rootTopic = (over: Record<string, unknown> = {}) => ({ id, name: "Estio", href: "/s", bullets: [], sections, ...over });
+
+test("a populated subject page shows title, lead, artwork slot, statement count, levels and statements with topic labels", async () => {
+  mockClient();
+  const { SubjectOutline } = await import("./subjects/[subjectId]/subject-outline");
+  const html = renderToStaticMarkup(<SubjectOutline {...outlineProps({ topics: [rootTopic()] }) as never} />);
+  assert.match(html, /<h1>Estio<\/h1>/);
+  assert.match(html, /class="kf-lead">One account connects/);
+  assert.match(html, /class="kf-art" aria-hidden="true"/);
+  assert.match(html, />2 statements</);
+  assert.match(html, /role="group" aria-label="Reading level"[^]*Headlines[^]*Bullets[^]*Full text/);
+  assert.match(html, /aria-pressed="true"[^>]*aria-keyshortcuts="2">Bullets/);
+  assert.match(html, /class="kf-topic-label">Locations<[^]*class="kf-headline"><span>One account can access several Locations\./);
+  assert.match(html, /<strong>Shared account<\/strong>/);
+  assert.match(html, /href="\/studio\/knowledge\/t1#review-history"[^>]*>History/);
+  assert.match(html, /aria-pressed="false">Full text<\/button>/);
+  assert.match(html, /Review update/);
+  // The Form review bar and the legacy toolbar do not show on the reading page.
+  assert.doesNotMatch(html, /kf-reviewbar|Expand all/);
+});
+
+test("an empty subject says so, in the same place, without a statement control", async () => {
+  mockClient();
+  const { SubjectOutline } = await import("./subjects/[subjectId]/subject-outline");
+  const html = renderToStaticMarkup(<SubjectOutline {...outlineProps({ headline: undefined, topics: [rootTopic({ sections: [] })] }) as never} />);
+  assert.match(html, /<h1>Estio<\/h1>/);
+  assert.match(html, /No overview yet/);
+  assert.match(html, /No takeaways here yet/);
+  assert.doesNotMatch(html, /aria-label="Reading level"/);
+  assert.match(renderToStaticMarkup(<SubjectOutline {...outlineProps({ emptyFilter: "Decisions", topics: [rootTopic({ sections: [] })] }) as never} />), /No takeaways in Decisions/);
+});
+
+test("the review replaces the reading page: bar, the change in place, nothing else", async () => {
+  mockClient();
+  const { SubjectOutline } = await import("./subjects/[subjectId]/subject-outline");
+  const detail = { v2: v2Base, update: { id: sourceId, topicId: id, path: [] }, subjectId: id, subjectName: "Estio", card: null };
+  const html = renderToStaticMarkup(<SubjectOutline {...outlineProps({ reviewing: true, reviewDetail: detail, topics: [rootTopic()],
+    updatesToolbar: <div className="kf-reviewbar">bar</div> }) as never} />);
+  assert.ok(html.indexOf("kf-reviewbar") < html.indexOf("v2-context"));
+  assert.match(html, /Estio \/ Proposed|Estio · Proposed revision/);
+  assert.doesNotMatch(html, /<h1>|kf-statements|aria-label="Reading level"/);
+  const none = renderToStaticMarkup(<SubjectOutline {...outlineProps({ reviewing: true, reviewDetail: null, topics: [rootTopic()], updatesToolbar: <div className="kf-reviewbar">bar</div> }) as never} />);
+  assert.match(none, /Nothing waits for review/);
+});
+
+test("Form styles carry dark mode through the dark class and keep keyboard focus visible", async () => {
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(new URL("./knowledge-form.css", import.meta.url), "utf8");
+  assert.match(css, /\.dark \.knowledge-form \{[^}]*--form-ink: #f7f8fb/);
+  assert.match(css, /\.knowledge-form :focus-visible \{ outline: 3px solid var\(--form-accent\)/);
+  const page = readFileSync(new URL("./subjects/[subjectId]/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /className="studio-visual knowledge-subject knowledge-form"/);
+});
+
 test("the setup review shows a nested outline and one acceptance separate from source review", async () => {
-  mock.module("./_review/discussion-actions", { namedExports: { decideKnowledgeSetupProposal() {} } });
+  mockClient();
   const { SetupProposalCard } = await import("./subjects/[subjectId]/knowledge-ask");
   const html = renderToStaticMarkup(<SetupProposalCard locationId="fixture" subjectId={id} onDone={() => {}}
     proposal={{ id, status: "ready", goal: "Teach orchard care", reason: "Growers need practical methods.", lenses: ["how_to"],

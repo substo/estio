@@ -5,7 +5,7 @@ import { canManageStudioAi } from "@/lib/studio/ai-settings-policy";
 import { auth } from "@clerk/nextjs/server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Check, Settings } from "lucide-react";
+import { Check } from "lucide-react";
 import { getStudioAccess } from "@/lib/studio/access";
 import { getSubject } from "@/lib/studio/knowledge-base";
 import { isKnowledgeLens, normalizeKnowledgeCategory } from "@/lib/studio/knowledge-base-policy";
@@ -26,7 +26,8 @@ import { studioRouteParams } from "@/lib/studio/route-context";
 import { KnowledgePagination } from "../../screen-ui";
 import { KnowledgeBriefPanel } from "./brief";
 import { BriefEditor, OurBusinessToggle, SubjectControl } from "./subject-controls";
-import { SubjectOutline, type OutlineTopic } from "./subject-outline";
+import { SubjectOutline, type OutlineSection, type OutlineTopic } from "./subject-outline";
+import { SubjectCrumbs, SubjectTabs, type SubjectTab } from "./subject-header";
 
 import { ReadingLevelEditor } from "./takeaway-levels";
 import { TopicTree } from "./topic-tree";
@@ -69,9 +70,8 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   for (const entry of navigation.local) {
     if (entry.targetInsightId && !byTakeaway.has(entry.targetInsightId)) byTakeaway.set(entry.targetInsightId, entry.id);
   }
-  const toolbar = editable ? <UpdateToolbar locationId={locationId} history={review.applied || review.recent || !!detail && (detail.v2 ? detail.v2.state !== "pending" : detail.card.update.status !== "proposed")}
-    recent={changeCounts.recent ? { href: subjectRecentChangesHref(subjectId), count: changeCounts.recent } : undefined}
-    start={navigation.local.length ? subjectUpdatesHref(subjectId) : undefined} exit={review.open ? exitReview : undefined}
+  const toolbar = editable && review.open ? <UpdateToolbar locationId={locationId} history={review.applied || review.recent || !!detail && (detail.v2 ? detail.v2.state !== "pending" : detail.card.update.status !== "proposed")}
+    exit={exitReview}
     previous={hrefFor(navigation.previous)} next={hrefFor(navigation.next)}
     position={detail?.update.id === navigation.current?.id ? navigation.position : 0} total={navigation.local.length}
     keepable={canDecide && review.sourceId && !review.applied && entries.every(entry => entry.action !== "contradict")
@@ -90,7 +90,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   const canChat = editable && canManageStudioAi(access);
   const isAdmin = access.role === "ADMIN";
   const [result, brief, checkoutState, learning, setup] = await Promise.all([
-    listSubjectTakeaways(locationId, subject.id, activeTopic, category, page, allTopics || activeTopic !== subjectId),
+    listSubjectTakeaways(locationId, subject.id, activeTopic, category, page, true),
     getTopicLayers(locationId, activeTopic),
     canChat ? getKnowledgeCheckoutState(locationId) : null,
     canChat ? readTopicLearning(access, subjectId, options.map(({ node }) => node)) : null,
@@ -100,8 +100,19 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   ]);
   if (!result) notFound();
 
+  const takeaways = result.takeaways;
   const selectedCategory = result.categories.find(item => item.key === category);
   const overview = activeTopic === subjectId ? brief : null;
+  const nameById = new Map(options.map(({ node, path }) => [node.id, node.name || path.at(-1) || "Overview"]));
+  const sectionOf = (item: NonNullable<typeof result>["takeaways"][number]): OutlineSection => ({
+    id: item.id, text: presentKnowledgeStatement(item.statement), evidence: item.evidence,
+    topicId: item.topicId, topicLabel: item.topicId === (allTopics ? "" : activeTopic) || item.topicId === subjectId ? undefined : nameById.get(item.topicId),
+    headline: item.outline?.headline, bullets: item.outline?.bullets,
+    status: item.ownerConfirmed ? "Confirmed" as const : item.unconfirmed || item.codeVerification && item.codeVerification.state !== "verified" ? "Unconfirmed" as const
+      : item.codeVerification?.state === "verified" ? "Verified" as const : undefined,
+    href: `/studio/knowledge/${item.id}#citations`,
+    pendingUpdateId: byTakeaway.get(item.id),
+  });
   const takeawaysByTopic = new Map<string, typeof result.takeaways>();
   for (const takeaway of result.takeaways) {
     const group = takeawaysByTopic.get(takeaway.topicId) ?? [];
@@ -118,40 +129,36 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
       headline: savedLevels?.headline ?? savedBrief?.headline,
       bullets: savedLevels?.bullets ?? [],
       summary: savedBrief?.summary,
-      sections: [
-        ...(takeawaysByTopic.get(node.id) ?? []).map(item => ({
-          id: item.id, text: presentKnowledgeStatement(item.statement), evidence: item.evidence,
-          headline: item.outline?.headline, bullets: item.outline?.bullets,
-          status: item.ownerConfirmed ? "Confirmed" as const : item.unconfirmed || item.codeVerification && item.codeVerification.state !== "verified" ? "Unconfirmed" as const
-            : item.codeVerification?.state === "verified" ? "Verified" as const : undefined,
-          href: `/studio/knowledge/${item.id}#citations`,
-          pendingUpdateId: byTakeaway.get(item.id),
-        })),
-      ],
+      // The overview lists every takeaway of the subject, each with its topic label. A topic lists its own branch.
+      sections: (node.id === subjectId && !allTopics ? takeaways : takeawaysByTopic.get(node.id) ?? []).map(sectionOf),
     };
   }
   const activeOption = options.find(({ node }) => node.id === activeTopic)!;
   const outlines = allTopics
-    ? options.filter(({ node }) => takeawaysByTopic.has(node.id) || !category && node.id !== subjectId).map(outlineFor)
+    ? options.filter(({ node }) => takeawaysByTopic.has(node.id)).map(outlineFor)
     : [outlineFor(activeOption)];
   if (!allTopics && activeTopic !== subjectId) {
     outlines[0].children = topicOptions(activeOption.node).slice(1).map(outlineFor);
   }
   const overviewBullets = overview?.outline?.bullets ?? [];
-  const heading = <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-    <Link href="/studio/knowledge" className="inline-flex items-center gap-1 text-[length:var(--studio-text-compact)] text-[color:var(--studio-muted)] hover:underline">
-      <ArrowLeft className="size-3.5" aria-hidden="true" /> Subjects
-    </Link>
-    <h1 className="min-w-0">{subject.name}</h1>
+  const crumbs = <SubjectCrumbs subjectName={subject.name} subjectHref={subjectHref(subjectId, subjectId)}
+    topicName={!detail && !allTopics && selectedTopic !== subjectId ? topic.path.at(-1) : undefined} />;
+  const waiting = review.recent ? 0 : navigation.local.length;
+  const tabs: SubjectTab[] = [
+    ...editable && (waiting > 0 || review.open && !review.recent)
+      ? [{ key: "review" as const, label: "Review", href: subjectUpdatesHref(subjectId), count: waiting, current: review.open && !review.recent }] : [],
+    { key: "sources", label: "Sources", href: `/studio/knowledge/subjects/${subjectId}/settings` },
+    ...editable && (changeCounts.recent > 0 || review.recent)
+      ? [{ key: "history" as const, label: "History", href: subjectRecentChangesHref(subjectId), current: review.recent }] : [],
+  ];
+  const more = <>
     {canDecide
       ? <OurBusinessToggle locationId={locationId} subjectId={subjectId} marked={subject.subject.is_our_business} />
       : subject.subject.is_our_business && <span className="studio-chip"><Check aria-hidden className="size-4 text-emerald-600 dark:text-emerald-400" />Our business</span>}
-  </div>;
-  const actions = <>
     {canChat && <LearnProjectControl checkoutState={checkoutState ?? undefined} initiallyOpen={query.learn === "1"} />}
-    <Link href={`/studio/knowledge/subjects/${subjectId}/settings`} className="studio-action px-2.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
-      aria-label="Knowledge settings" title="Knowledge settings"><Settings aria-hidden className="size-4" /></Link>
+    <Link href={`/studio/knowledge/subjects/${subjectId}/settings`} className="studio-action">Knowledge settings</Link>
   </>;
+  const actions = <SubjectTabs tabs={tabs} more={more} />;
   const briefControls = !allTopics && editable ? <div className="flex flex-wrap gap-2" key={activeTopic}>
       {!brief?.pinned && <SubjectControl locationId={locationId} topicId={activeTopic} />}
       {access.role === "ADMIN" && <BriefEditor locationId={locationId} topicId={activeTopic} brief={brief} />}
@@ -164,15 +171,16 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   const fullBrief = !allTopics && brief?.brief ? <KnowledgeBriefPanel embedded brief={brief} controls={null} /> : null;
   const content = <div className="knowledge-subject-grid">
     <div className="knowledge-subject-body">
-      <TopicTree locationId={locationId} tree={subject.tree} selected={topicParam} editable={editable} />
-      <SubjectOutline topicPaths={Object.fromEntries(options.map(option => [option.node.id, option.path]))} locationId={locationId} canDecide={canDecide} updatesToolbar={toolbar} reviewing={editable && review.open} reviewDetail={detail}
+      <TopicTree locationId={locationId} tree={subject.tree} selected={topicParam} editable={editable} marked={detail?.update.topicId} />
+      <SubjectOutline topicPaths={Object.fromEntries(options.map(option => [option.node.id, option.path]))} topicHrefs={Object.fromEntries(options.map(option => [option.node.id, subjectHref(subjectId, option.node.id)]))} locationId={locationId} canDecide={canDecide} updatesToolbar={toolbar} reviewing={editable && review.open} reviewDetail={detail}
         afterReviewDecision={hrefFor(navigation.next ?? navigation.previous) ?? (review.sourceId
           ? subjectUpdatesHref(subjectId, { sourceId: review.sourceId }) : exitReview)}
         subjectId={subjectId} initialCascades={cascades} subjectName={subject.name} headline={overview?.outline?.headline ?? overview?.headline} overviewSummary={overview?.summary} overviewBullets={overviewBullets}
         topics={outlines} all={allTopics} targetId={!detail && selectedTopic !== activeTopic ? selectedTopic : undefined} overviewId={activeTopic === subjectId ? subjectId : undefined}
-        fullBrief={fullBrief} briefControls={briefControls} overviewEditor={overviewEditor} refreshingLevels={refreshingLevels} pageLabel={subject.tree.pageLabel}
-        aspectLabel={subject.tree.aspectLabel} emptyFilter={selectedCategory?.label ?? category}
+        fullBrief={fullBrief} briefControls={briefControls} overviewEditor={overviewEditor} refreshingLevels={refreshingLevels}
+        emptyFilter={selectedCategory?.label ?? category}
         filter={category || result.categories.length > 1 && result.categories.some(item => item.count > 1) ? <nav className="flex flex-wrap gap-1.5" aria-label="Takeaway categories">
+          <Link className="studio-chip" href={subjectHref(subject.id, topicParam)} aria-current={category ? undefined : "true"}>All</Link>
           {result.categories.map(item => <Link className="studio-chip" key={item.key}
             href={subjectHref(subject.id, topicParam, undefined, 0, category === item.key ? undefined : item.key)}
             aria-current={category === item.key ? "true" : undefined}
@@ -184,11 +192,11 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
         footer={<KnowledgePagination page={page} hasNext={result.hasNext} href={next => subjectHref(subject.id, topicParam, undefined, next, category)} />} />
     </div>
   </div>;
-  return <main className="studio-visual knowledge-subject">
+  return <main className="studio-visual knowledge-subject knowledge-form">
     {canChat ? <KnowledgeChatPanel key={subjectId} contextKey={`subject:${subjectId}`}
-      description={subject.name} initialFocus={!allTopics ? { topicId: selectedTopic, label: topic.path.join(" › ") || "Overview" } : undefined} initiallyOpen={query.chat === "setup"} toolbar={heading} subjectActions={actions}
+      description={subject.name} initialFocus={!allTopics ? { topicId: selectedTopic, label: topic.path.join(" › ") || "Overview" } : undefined} initiallyOpen={query.chat === "setup"} toolbar={crumbs} subjectActions={actions}
       chat={<SubjectKnowledgeChat locationId={locationId} subjectId={subjectId} setup={setup} />}>
       {content}
-    </KnowledgeChatPanel> : <><header className="knowledge-subject-header">{heading}<div className="ml-auto flex flex-wrap items-center justify-end gap-2">{actions}</div></header>{content}</>}
+    </KnowledgeChatPanel> : <><header className="knowledge-subject-header">{crumbs}{actions}</header>{content}</>}
   </main>;
 }

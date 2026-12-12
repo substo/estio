@@ -388,6 +388,16 @@ One `studio_knowledge_change` notice records a completed paste run with automati
 
 Keep, automatic apply and Undo mark the affected briefs and ancestors stale. The existing synthesis sweep queues stale topics and newly occupied topics from the current heads. Each job saves its child revision stamp outside the model input. The save calls `studio_knowledge_record_overview_stamp` and rejects stale work. Phase 2 row 2.3 still owns the full reviewable reading-level cascade and batch regeneration.
 
+### Form UI: tokens, subject page, in-place review (slice 1.7c)
+
+Owner decision 2026-12-12: Form is the Knowledge UI target (`documentation/knowledge-v2-ui/form/`).
+
+- **Tokens.** `app/(main)/studio/(tenant)/knowledge/knowledge-form.css` (imported by the Knowledge layout) holds `--form-*` colours (light, and dark under `.dark .knowledge-form`), radii, type scale, spacing and motion. Inside `.knowledge-form` the `--studio-*` tokens point to them. Tailwind exposes `form-*` colours, radii and the `form` easing. System fonts only. Reduced motion turns transitions off. A test checks that every rule is scoped.
+- **Subject page.** `subjects/[subjectId]/page.tsx` renders `subject-header.tsx` (breadcrumb, tabs Review · N, Sources, History, and a `···` disclosure with Our business, Learn and Knowledge settings), the topic rail with a dot on the topic under review, and `subject-outline.tsx` (title, overview, artwork placeholder, category chips, "N statements", Headlines/Bullets/Full text, statements with topic label, bullets with citation numbers, History and Full text links). The overview now lists every statement of the subject with its topic label. Review and History tabs show only when something waits or exists. Publish is not shown (no backend).
+- **Review.** `update-review.tsx` is the bar ("Review 3 of 12", Prev, Next, close). `v2-change-view.tsx` shows the context line, headline, reason, red "– Before" and green "+ After" blocks (word changes marked), "Saved evidence" cards, Keep (K), Skip (S) and a confirmed Undo. Arrow keys and `[` `]` move between proposals. All 1.7a outcome states have their sentence. Edit and Discuss with AI exist only for saved updates, so v2 review omits them.
+- **Headline gap.** A v2 change record has no statement headline, so the review headline names what happens ("A takeaway changes"). 1.7d can add the statement headline to the change reader.
+- Evidence: `documentation/2026-12-12/knowledge-form-1.7c/`.
+
 ### AI subject outline (slice 1.8)
 
 Select **Add subject** in Knowledge. Enter a name and add a description if the subject needs a specific goal. Select **Set up with Ask AI**. The subject opens while setup waits for the requesting account's ready paired Mac. For an existing subject, open **Ask AI** and select **Subject setup**.

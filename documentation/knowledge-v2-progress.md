@@ -162,6 +162,11 @@ Rules:
 
 | Date | Conflict | Resolution |
 |---|---|---|
+| 2026-12-12 | Principles ask for a calm, bordered, compact collection screen with small rounded controls. Form uses a large title, 100 px pill buttons, 19 px soft blocks and no borders on blocks. | Form wins for Knowledge. Tokens are scoped to `.knowledge-form`. Other Studio and CRM screens keep their look. |
+| 2026-12-12 | Principles put secondary creation behind compact actions on the first viewport. Form puts an artwork tile (placeholder until 1.7d) at the top right of the subject page. | Form wins. The tile is decoration (`aria-hidden`) and does not push content below the first viewport at 1280 px. |
+| 2026-12-12 | Principles keep Studio visuals on `--studio-*` tokens and the light canvas. Form has its own `--form-*` tokens and a true dark mode. | Form wins. `--form-*` tokens hold Form values. Inside the scope `--studio-*` point to them, so shared parts follow Form. |
+| 2026-12-12 | Principles use dense 13 px controls. Form uses 40 px controls and 17 px reading text. | Form wins. Touch targets stay at least 40 px. |
+| 2026-12-12 | Form shows Edit (E) and Discuss with AI in review. Principles forbid dead controls. | Principles win here. Edit and Discuss exist only for the earlier saved-update path, so v2 review omits them. |
 
 ## Model switches and usage notes
 

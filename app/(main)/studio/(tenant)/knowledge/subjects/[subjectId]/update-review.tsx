@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ArrowLeft, ArrowRight, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { undoDisabledReason } from "@/lib/studio/knowledge-screens-presenter";
 import type { getInlineUpdate } from "@/lib/studio/knowledge-inline-updates";
@@ -15,10 +15,11 @@ import { useOptionalKnowledgeChatPanel } from "../../../../_components/knowledge
 import { InlineUpdateCard } from "./inline-updates";
 import { V2ChangeReview } from "./v2-change-review";
 
-const action = "studio-action studio-action-compact";
+const action = "studio-action";
 
-export function UpdateToolbar({ locationId, start, exit, previous, next, position, total, keepable, history, recent }: {
-  locationId: string; start?: string; recent?: { href: string; count: number }; exit?: string; previous?: string; next?: string;
+/** The Form review bar: "Review 3 of 12", Prev and Next, close. Arrow keys and [ ] move between proposals. */
+export function UpdateToolbar({ locationId, exit, previous, next, position, total, keepable, history }: {
+  locationId: string; exit: string; previous?: string; next?: string;
   position: number; total: number; keepable?: string[]; history: boolean;
 }) {
   const panel = useOptionalKnowledgeChatPanel();
@@ -29,11 +30,12 @@ export function UpdateToolbar({ locationId, start, exit, previous, next, positio
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
-    if (!exit || busy || confirm) return;
+    if (busy || confirm) return;
     function pageUpdate(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest("input,textarea,select,[role=dialog]"))) return;
-      const href = event.key === "[" ? previous : event.key === "]" ? next : undefined;
+      if (event.target instanceof HTMLElement && (event.target.isContentEditable
+        || event.target.closest("input,textarea,select,[role=dialog],[role=alertdialog],[role=menu],[role=slider],[role=tablist],[data-ask-ai]"))) return;
+      const href = event.key === "[" || event.key === "ArrowLeft" ? previous : event.key === "]" || event.key === "ArrowRight" ? next : undefined;
       if (!href) return;
       event.preventDefault();
       panel?.discuss(null);
@@ -77,26 +79,25 @@ export function UpdateToolbar({ locationId, start, exit, previous, next, positio
     }
   }
 
-  if (!exit) return start || recent ? <div className="flex flex-wrap items-center gap-1.5">
-    {start && <Link className={action} href={start} scroll={false}>Updates <span className="studio-count">{total}</span></Link>}
-    {recent && <Link className={action} href={recent.href} scroll={false}>Recent changes <span className="studio-count">{recent.count}</span></Link>}
-  </div> : null;
-  function arrow(href: string | undefined, label: string, shortcut: string, Icon: typeof ChevronLeft) {
-    return href && !busy ? <Link className={action} href={href} scroll={false} aria-label={label} aria-keyshortcuts={shortcut} title={`${label} (${shortcut})`} onClick={() => panel?.discuss(null)}><Icon aria-hidden className="size-4" /></Link>
-      : <Button size={null} variant={null} className={action} disabled aria-label={label}><Icon aria-hidden className="size-4" /></Button>;
+  function arrow(href: string | undefined, label: string, text: string, shortcut: string, Icon: typeof ArrowLeft, after = false) {
+    const body = <>{!after && <Icon aria-hidden className="size-4" />}{text}{after && <Icon aria-hidden className="size-4" />}</>;
+    return href && !busy ? <Link className={action} href={href} scroll={false} aria-label={label} aria-keyshortcuts={shortcut} title={`${label} (${shortcut})`} onClick={() => panel?.discuss(null)}>{body}</Link>
+      : <Button size={null} variant={null} className={action} disabled aria-label={label}>{body}</Button>;
   }
-  return <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Updates">
-    {arrow(previous, "Previous update", "[", ChevronLeft)}
-    <span role="status" className="text-sm">{position ? `Update ${position} of ${total}` : history ? "Saved update" : "No updates waiting"}</span>
-    {arrow(next, "Next update", "]", ChevronRight)}
-    <Link className={action} href={exit} onClick={() => panel?.discuss(null)}>Close updates</Link>
-    {keepable && keepable.length > 1 && !confirm && <Button size={null} variant={null} className={action} disabled={busy}
-      onClick={() => setConfirm(true)}>{busy ? "Keeping…" : "Keep all"}</Button>}
-    {confirm && <span className="flex flex-wrap items-center gap-1.5 text-sm">
-      Keep {keepable?.length} updates?
-      <Button size={null} variant={null} className={action} onClick={() => void keepAll()}>Confirm</Button>
-      <Button size={null} variant={null} className={action} onClick={() => setConfirm(false)}>Cancel</Button>
-    </span>}
+  return <div className="kf-reviewbar" role="group" aria-label="Review">
+    <span role="status" className="kf-reviewbar-title">{position ? `${history ? "Change" : "Review"} ${position} of ${total}` : history ? "Saved change" : "Nothing waits for review"}</span>
+    <div className="kf-reviewbar-controls">
+      {arrow(previous, "Previous update", "Prev", "[ ArrowLeft", ArrowLeft)}
+      {arrow(next, "Next update", "Next", "] ArrowRight", ArrowRight, true)}
+      <Link className={`${action} kf-icon-action`} href={exit} aria-label="Close review" title="Close review" onClick={() => panel?.discuss(null)}><X aria-hidden className="size-4" /></Link>
+      {keepable && keepable.length > 1 && !confirm && <Button size={null} variant={null} className={action} disabled={busy}
+        onClick={() => setConfirm(true)}>{busy ? "Keeping…" : "Keep all"}</Button>}
+      {confirm && <span className="flex flex-wrap items-center gap-1.5 text-sm">
+        Keep {keepable?.length} updates?
+        <Button size={null} variant={null} className={action} onClick={() => void keepAll()}>Confirm</Button>
+        <Button size={null} variant={null} className={action} onClick={() => setConfirm(false)}>Cancel</Button>
+      </span>}
+    </div>
     {notice && <span role="status" className="basis-full text-sm">{notice}</span>}
   </div>;
 }

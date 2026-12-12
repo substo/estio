@@ -4,7 +4,7 @@ import { notificationTarget } from "../notifications/targets";
 import { parseSubjectUpdates, subjectUpdateNavigation } from "./knowledge-update-review-policy";
 import {
   describeV2Outcome, parseV2Outcome, subjectChangeHref, subjectRecentChangesHref, v2KeepDisabledReason, v2ReviewAction,
-  v2StatusLine, v2Title, v2UndoDisabledReason, type V2Change,
+  v2ContextLine, v2Headline, v2StatusLine, v2Title, v2UndoDisabledReason, type V2Change,
 } from "./knowledge-v2-review-policy";
 
 const subject = "72627b67-3bb2-4298-ba88-4ef41ca25c40";
@@ -79,4 +79,15 @@ test("a change link opens the subject page at that change, and Previous/Next wal
   // A notification for a change keeps the same address.
   assert.equal(notificationTarget({ type: "studio_knowledge_change", payload: { subjectId: subject, changeId: change } }), href);
   assert.equal(notificationTarget({ type: "studio_knowledge_change", payload: { subjectId: "../x", changeId: change } }), "/settings/notifications");
+});
+
+test("the Form context line names where a change sits and what it is", () => {
+  const base = { kind: "revise", reason: null, state: "pending", undone: false } as const;
+  assert.equal(v2ContextLine(base, "Estio", ["Knowledge"]), "Estio / Knowledge · Proposed revision");
+  assert.equal(v2ContextLine({ ...base, kind: "add" }, "Estio"), "Estio · Proposed new takeaway");
+  assert.equal(v2ContextLine({ ...base, state: "applied" }, "Estio"), "Estio · Revision applied");
+  assert.equal(v2ContextLine({ ...base, state: "applied", undone: true }, "Estio"), "Estio · Revision undone");
+  assert.equal(v2ContextLine({ ...base, reason: "conflict" }, "Estio"), "Estio · Two sources disagree");
+  assert.equal(v2Headline({ kind: "merge", reason: null }), "Takeaways merge into one");
+  assert.equal(v2Headline({ kind: "revise", reason: "conflict" }), "Two sources disagree");
 });

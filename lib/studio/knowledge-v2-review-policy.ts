@@ -123,6 +123,28 @@ export function v2Title(change: Pick<V2Change, "kind" | "reason" | "state" | "un
   return `${base} in ${subjectName}`;
 }
 
+const kindNouns: Record<V2Kind, string> = {
+  add: "new takeaway", revise: "revision", merge: "merge", link: "link", confirm: "supporting evidence",
+};
+
+/** The line above the headline: where the change sits, then what it is. For example "Estio / Knowledge · Proposed revision". */
+export function v2ContextLine(change: Pick<V2Change, "kind" | "reason" | "state" | "undone">, subjectName: string, path?: string[]) {
+  const where = [subjectName, ...(path ?? [])].join(" / ");
+  const noun = kindNouns[change.kind];
+  const what = change.state === "pending" ? `Proposed ${noun}`
+    : `${noun[0].toUpperCase()}${noun.slice(1)} ${change.undone ? "undone" : "applied"}`;
+  return `${where} · ${change.reason === "conflict" ? "Two sources disagree" : what}`;
+}
+
+const headlines: Record<V2Kind, string> = {
+  add: "A new takeaway", revise: "A takeaway changes", merge: "Takeaways merge into one", link: "Two takeaways link", confirm: "New supporting evidence",
+};
+
+/** The short headline of a change. The change record holds no statement headline, so it names what happens. */
+export function v2Headline(change: Pick<V2Change, "kind" | "reason">) {
+  return change.reason === "conflict" ? "Two sources disagree" : headlines[change.kind];
+}
+
 export function v2StatusLine(change: V2Change) {
   if (change.state === "pending") {
     if (change.stale) return "Out of date";

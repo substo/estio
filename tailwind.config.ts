@@ -69,12 +69,28 @@ const config: Config = {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
+        // Knowledge "Form" colours; light and dark values live in knowledge-form.css.
+        form: {
+          canvas: "var(--form-canvas)",
+          surface: "var(--form-surface)",
+          ink: "var(--form-ink)",
+          muted: "var(--form-muted)",
+          line: "var(--form-line)",
+          soft: "var(--form-soft)",
+          accent: "var(--form-accent)",
+        },
       },
       borderRadius: {
         lg: "var(--radius)",
         md: "calc(var(--radius) - 2px)",
         sm: "calc(var(--radius) - 4px)",
+        // Knowledge "Form" radii. The values exist only inside `.knowledge-form` (knowledge-form.css).
+        "form-pill": "var(--form-radius-pill, 100px)",
+        "form-block": "var(--form-radius-block, 19px)",
+        "form-chip": "var(--form-radius-chip, 9px)",
+        "form-tile": "var(--form-radius-tile, 28px)",
       },
+      transitionTimingFunction: { form: "var(--form-ease, cubic-bezier(0.22, 0.75, 0.19, 1))" },
       keyframes: {
         "background-shine": {
           from: {
