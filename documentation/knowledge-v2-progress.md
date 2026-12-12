@@ -56,8 +56,8 @@ Rules:
 | # | Item | Status | Owner model | Evidence |
 |---|---|---|---|---|
 | 1.1 | Statement, StatementRevision, StatementEvidence records (§3.2) with Location constraints | done | Sol | Slices 1.1a then 1.1b per [phase 1 plan](knowledge-v2-phase1-plan.md). **1.1a done** 78d49601: migration `20261219204000_knowledge_v2_statements` (inactive tables); prod rollback rehearsal passed ([record](2026-12-12/knowledge-v2-statement-history-rehearsal.md)); SQL suites + 27 tsx tests + build pass; not deployed. **1.1b done** c2fc4133: migration `20261219205000_knowledge_v2_baseline_reader`; v2 reader gate off. Prod rollback rehearsal: 308 takeaways → 308 Statements/revisions; 347/347 citations kept (25 verified, 322 unverified positions); 1,320 reader comparisons match ([record](2026-12-12/knowledge-v2-baseline-reader-rehearsal.md)). SQL suites, parity, 30 tests, focused typecheck, build pass. Not deployed. Note: repo-wide `tsc` has 360 pre-existing errors in unchanged code |
-| 1.2 | Three reading levels per revision; bullet-format validator (§3.3) | doing | Sol → Sonnet | Sol run kv2-p1-1.2-r1 stopped at the Codex usage limit with uncommitted work in `t3-c5d30150`; Sonnet 5.5 medium continues from it (task kv2-p1-1.2-r2) |
-| 1.3 | Server-verified exact quotes and positions (§3.4) | todo | Sol | Must also try to re-anchor the 322 unverified legacy citations against immutable source text (exact match only; ambiguous stays unverified) |
+| 1.2 | Three reading levels per revision; bullet-format validator (§3.3) | done | Sol → Sonnet | e9d7550c (merge 74b0f6fa): migration `20261219210000_knowledge_v2_revision_reading_levels` (deferred trigger validates headline, labelled bullets and cited spans together; citations owned by same Location/Statement/revision; 308 baseline revisions untouched). Kept all of Sol's partial diff. Prod rollback re-applied 1.1a+1.1b+1.2 cleanly ([note](2026-12-12/knowledge-v2-revision-reading-levels-rehearsal.md)); 23 tsx tests, both SQL suites, focused typecheck, full build pass. Not deployed. Process note: pushed before the build finished; build passed afterwards |
+| 1.3 | Server-verified exact quotes and positions (§3.4) | doing | Sol → Sonnet | Must also try to re-anchor the 322 unverified legacy citations against immutable source text (exact match only; ambiguous stays unverified) |
 | 1.4 | Pasted text as an import, stored first, processed by section (up to 5 MB) (§6.5) | todo | Sol | |
 | 1.5 | Six operations add/revise/merge/link/confirm/skip with expected-revision check (§6.3, §6.4) | todo | Sol | |
 | 1.6 | Automatic (default) and Ask-first modes; server applies the policy (§8.1) | todo | Sol | |
@@ -153,3 +153,4 @@ Rules:
 | Date | From | To | Reason |
 |---|---|---|---|
 | 2026-12-12 | Codex gpt-6.2-sol medium | Claude Sonnet 5.5 medium | Codex usage limit during slice 1.2 (resets 14:34). Same tier, other provider. |
+| 2026-12-12 | Codex gpt-6.2-sol medium | Claude Sonnet 5.5 medium | Slice 1.3 started before the Codex reset; stay on Sonnet. |
