@@ -179,15 +179,14 @@ print({REV!r})
         self.assertTrue(ready)
         self.assertLess(time.monotonic() - started, 2.5)
 
-    def test_probe_environment_disables_ssh_multiplexing_and_keeps_options(self):
+    def test_probe_environment_keeps_ssh_options_and_disables_prompts(self):
         with mock.patch.dict(os.environ, {'GIT_SSH_COMMAND': 'ssh -i /key'}):
             env = lease.probe_env()
-        self.assertEqual(env['GIT_SSH_COMMAND'], 'ssh -i /key -o ControlMaster=no -o ControlPath=none')
+        self.assertEqual(env['GIT_SSH_COMMAND'], 'ssh -i /key')
         self.assertEqual(env['GIT_TERMINAL_PROMPT'], '0')
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop('GIT_SSH_COMMAND', None)
-            os.environ.pop('GIT_SSH', None)
-            self.assertTrue(lease.probe_env()['GIT_SSH_COMMAND'].startswith('ssh -o ControlMaster=no'))
+            self.assertNotIn('GIT_SSH_COMMAND', lease.probe_env())
 
 
 if __name__ == '__main__':

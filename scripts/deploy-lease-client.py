@@ -11,14 +11,13 @@ import time
 
 
 def probe_env():
-    """Git environment for a probe: never prompt, never use or start an SSH control master.
+    """Git environment for a probe: never prompt.
 
-    A multiplexed `ssh` master calls setsid and keeps the probe's output descriptors open, so
-    it can outlive the probe's process group. Any existing GIT_SSH_COMMAND options are kept.
+    SSH multiplexing stays allowed: a fresh handshake per probe is too slow under build load.
+    A multiplexed master may keep inherited descriptors open, which is harmless because probe
+    output goes to temp files, not pipes.
     """
-    ssh = os.environ.get('GIT_SSH_COMMAND') or os.environ.get('GIT_SSH') or 'ssh'
-    return {**os.environ, 'GIT_TERMINAL_PROMPT': '0',
-            'GIT_SSH_COMMAND': f'{ssh} -o ControlMaster=no -o ControlPath=none'}
+    return {**os.environ, 'GIT_TERMINAL_PROMPT': '0'}
 
 
 def start_probe(command):
