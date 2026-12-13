@@ -4,11 +4,21 @@
 set -euo pipefail
 paste_socket=$1
 paste_logs=$2
+mode=${3:-ordinary}
+paste_location=fixture-paste-race
+pair_code=KBPASTER
+paste_token=$(printf '%064d' 7)
+if [[ "$mode" == privacy ]]; then
+  paste_location=fixture-erasure-race
+  paste_logs="$paste_logs/erasure-race"
+  mkdir "$paste_logs"
+  paste_token=$(printf '%064d' 7654)
+  pair_code=KBERASER
+fi
 case "$paste_socket" in */estio-studio-test.*/socket) ;; *) exit 2 ;; esac
 paste_psql=(env -u PGSERVICE -u PGHOSTADDR -u PGOPTIONS psql -X -h "$paste_socket" -p 55439 -U studio_test -d knowledge_batch_b -v ON_ERROR_STOP=1 -qAt)
 paste_id=3bdd3925-49e9-4ad0-91a7-055427584728
-paste_token=$(printf '%064d' 7)
-paste_setup=$("${paste_psql[@]}" -F ' ' --set=paste="$paste_id" --set=token="$paste_token" --file=studio/tests/knowledge-paste-race-fixture.sql)
+paste_setup=$("${paste_psql[@]}" -F ' ' --set=paste="$paste_id" --set=token="$paste_token" --set=location="$paste_location" --set=pair_code="$pair_code" --file=studio/tests/knowledge-paste-race-fixture.sql)
 read -r paste_subject paste_job paste_lease paste_part paste_stamp <<<"$paste_setup"
 [[ "$paste_stamp" =~ ^[0-9a-f]{64}$ ]]
 paste_checkpoint="studio.studio_priority_device_command('$paste_token','substo','knowledge_agent_tool',
@@ -18,8 +28,18 @@ paste_checkpoint="studio.studio_priority_device_command('$paste_token','substo',
 paste_complete="studio.studio_priority_device_command('$paste_token','substo','complete',
   jsonb_build_object('workerId','paste-race','jobId','$paste_job','leaseToken','$paste_lease',
     'result',jsonb_build_object('capability','$paste_lease','checkpointOnly',true)))"
-paste_preview="studio.studio_knowledge_paste_preview('fixture-paste-race','substo','fixture-paste-race-owner','$paste_subject','$paste_id')"
-paste_change="studio.studio_change_knowledge_paste('fixture-paste-race','substo','fixture-paste-race-owner','$paste_subject','$paste_id'"
+if [[ "$mode" == privacy ]]; then
+  paste_preview="studio.studio_preview_knowledge_erasure('$paste_location','substo','fixture-paste-race-owner','paste','$paste_id')"
+  paste_change="studio.studio_request_knowledge_erasure('$paste_location','substo','fixture-paste-race-owner',
+    'eb80171c-7745-4db4-b6dc-e5fff69a5ade','paste','$paste_id',1,STAMP)"
+  applied_outcome=accepted
+  paste_stamp=$("${paste_psql[@]}" -c "SELECT $paste_preview->>'stamp'")
+else
+  paste_preview="studio.studio_knowledge_paste_preview('$paste_location','substo','fixture-paste-race-owner','$paste_subject','$paste_id')"
+  paste_change="studio.studio_change_knowledge_paste('$paste_location','substo','fixture-paste-race-owner','$paste_subject','$paste_id',
+    'forever',STAMP,'eb80171c-7745-4db4-b6dc-e5fff69a5ade',true)"
+  applied_outcome=ok
+fi
 worker_log="$paste_logs/paste-worker.log"
 delete_log="$paste_logs/paste-delete.log"
 mkfifo "$paste_logs/paste-ready" "$paste_logs/paste-release" "$paste_logs/paste-commit"
@@ -42,7 +62,7 @@ read -r -t 20 signal <&3 || { cat "$worker_log"; exit 1; }
 SET lock_timeout='200ms';
 DO \$\$ BEGIN
   BEGIN
-    PERFORM $paste_change,'forever','$paste_stamp','eb80171c-7745-4db4-b6dc-e5fff69a5ade',true);
+    PERFORM ${paste_change/STAMP/'$paste_stamp'};
     RAISE EXCEPTION 'Deletion did not contend with the in-flight worker';
   EXCEPTION WHEN lock_not_available THEN NULL;
   END;
@@ -51,7 +71,7 @@ END \$\$;
 \! bash -c 'read -r -t 20 signal <&5'
 SET lock_timeout='3s';
 DO \$\$ BEGIN
-  ASSERT $paste_change,'forever','$paste_stamp','eb80171c-7745-4db4-b6dc-e5fff69a5ade',true)->>'outcome'='stale';
+  ASSERT ${paste_change/STAMP/'$paste_stamp'}->>'outcome'='stale';
   ASSERT EXISTS (SELECT FROM studio.studio_knowledge_paste_sections ps JOIN studio.studio_knowledge_paste_runs r
     ON (r.location_id,r.version_id)=(ps.location_id,ps.version_id) WHERE r.job_id='$paste_job');
 END \$\$;
@@ -64,7 +84,7 @@ wait "$worker_pid" || { cat "$worker_log"; exit 1; }
 "${paste_psql[@]}" >"$delete_log" 2>&1 <<SQL &
 BEGIN;
 DO \$\$ DECLARE stamp text:=$paste_preview->>'stamp'; BEGIN
-  ASSERT $paste_change,'forever',stamp,'eb80171c-7745-4db4-b6dc-e5fff69a5ade',true)->>'outcome'='ok';
+  ASSERT ${paste_change/STAMP/stamp}->>'outcome'='$applied_outcome';
 END \$\$;
 \! printf 'ready\n' >&3
 \! bash -c 'read -r -t 20 signal <&4'
@@ -100,4 +120,4 @@ SQL
 worker_pid=$!
 wait "$worker_pid" || { cat "$worker_log"; exit 1; }
 wait "$delete_pid" || { cat "$delete_log"; exit 1; }
-echo 'Paste deletion and in-flight companion race passed in both orders.'
+echo "Paste $mode and in-flight companion race passed in both orders."

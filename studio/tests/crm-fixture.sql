@@ -33,3 +33,13 @@ create table public."_LocationToUser" (
   "B" text not null references public."User"(id) on delete cascade,
   primary key ("A", "B")
 );
+
+-- The erasure command removes delivered notices through the CRM table.
+create table public."UserNotification" (
+  id text primary key,
+  "locationId" text not null,
+  type text not null,
+  title text not null,
+  body text,
+  payload jsonb
+);

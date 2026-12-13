@@ -153,6 +153,12 @@ bash studio/tests/knowledge-phase2-review-race.sh "$routing_test_dir/socket" "$r
 "${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219234000_knowledge_v2_paste_lifecycle/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_batch_b --file=studio/tests/knowledge-paste-lifecycle-assertions.sql
 bash studio/tests/knowledge-paste-lifecycle-race.sh "$routing_test_dir/socket" "$routing_test_dir"
+"${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219110000_studio_library_search/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219235000_knowledge_v2_erasure_ledger/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219236000_knowledge_v2_erasure_command/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_batch_b --file=studio/tests/knowledge-erasure-assertions.sql \
+  --file=studio/tests/knowledge-source-lifecycle-assertions.sql --file=studio/tests/knowledge-paste-lifecycle-assertions.sql
+bash studio/tests/knowledge-paste-lifecycle-race.sh "$routing_test_dir/socket" "$routing_test_dir" privacy
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_batch_b?host=$routing_test_dir/socket" npx tsx --experimental-test-module-mocks --test lib/studio/knowledge-active-outline.db.test.ts
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_batch_b?host=$routing_test_dir/socket" npx tsx --experimental-test-module-mocks --test --test-name-pattern='subject settings identify accepted sources' lib/studio/knowledge-intake.db.test.ts
 if [[ "${STUDIO_KB_PHASE2_LOCAL_EVAL:-}" == 1 ]]; then
