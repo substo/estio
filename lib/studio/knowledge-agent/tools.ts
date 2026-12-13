@@ -1,3 +1,4 @@
+import { knowledgeAnswerResult } from "./answer";
 import { knowledgeQueryEmbedding } from "../../ai/knowledge-embedding";
 import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
@@ -140,6 +141,7 @@ export const knowledgeAgentTools = {
 } as const;
 
 export type KnowledgeAgentTool = keyof typeof knowledgeAgentTools;
+export const knowledgeAnswerTools: KnowledgeAgentTool[] = ["search_knowledge", "read_section"];
 export const knowledgeAgentToolNames = Object.keys(knowledgeAgentTools) as KnowledgeAgentTool[];
 const setupOnly = new Set<KnowledgeAgentTool>(["propose_setup", "suggest_sources"]);
 const learnOnly = new Set<KnowledgeAgentTool>(["read_project_map", "save_project_progress"]);
@@ -171,6 +173,7 @@ export const knowledgeAgentCompletion = z.union([z.object({
   wallMs: z.number().int().min(0).max(900_000),
   /** The agent's plain-words answer when the owner is discussing a pending update. */
   reply: z.string().trim().min(1).max(3000).optional(),
+  answer: knowledgeAnswerResult.optional(),
 }).strict(), z.object({
   knowledgeAgent: z.literal(true),
   capability: id,

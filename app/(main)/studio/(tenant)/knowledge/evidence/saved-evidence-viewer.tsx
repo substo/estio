@@ -39,7 +39,7 @@ export function SavedEvidenceViewer({ evidence, backHref }: { evidence: SavedEvi
       <dt className="text-muted-foreground">Captured</dt><dd>{captured ? <time dateTime={captured.toISOString()}>{dateFormat.format(captured)}</time> : "Date not recorded"}</dd>
       <dt className="text-muted-foreground">Source version</dt><dd>{evidence.fingerprint ? <code title={evidence.fingerprint}>{evidence.fingerprint.slice(0, 12)}</code> : "Not recorded"}</dd>
       <dt className="text-muted-foreground">Position</dt><dd>{position ?? "Not recorded"} · {POSITION_LABELS[evidence.positionStatus]}</dd>
-      <dt className="text-muted-foreground">Authority</dt><dd className="capitalize">{evidence.authority}</dd>
+      <dt className="text-muted-foreground">Authority</dt><dd className="capitalize">{evidence.authority ?? "Not recorded"}</dd>
     </dl>
     <section aria-label="Statement at this revision" className="space-y-1">
       <h2 className="text-sm font-medium text-muted-foreground">Statement, revision {evidence.revision}</h2>

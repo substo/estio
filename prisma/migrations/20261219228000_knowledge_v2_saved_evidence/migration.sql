@@ -22,7 +22,7 @@ CREATE TABLE studio.studio_knowledge_citation_snapshots (
   source_position jsonb CHECK (source_position IS NULL OR jsonb_typeof(source_position) = 'object'),
   captured_at timestamptz,
   relation text NOT NULL,
-  authority text NOT NULL,
+  authority text, -- Legacy citations sometimes have no recorded authority.
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (location_id, statement_id, revision_no, evidence_id),
   FOREIGN KEY (location_id, statement_id, revision_no, evidence_id)
@@ -143,13 +143,13 @@ BEGIN
     'relation',e.relation,'authority',e.authority,
     'source',jsonb_build_object('name',coalesce(src.name,snap.source_name,e.snapshot->>'title'),'kind',coalesce(src.kind,snap.source_kind),
       'url',coalesce(x.meta->>'_sourceUrl',x.meta->>'url',snap.source_url),'removed',removed,'recordId',record_id,
-      'originalSaved',unit_present OR a.unit_kind='paste_unit'),
+      'originalSaved',unit_present OR coalesce(a.unit_kind='paste_unit',false)),
     'capturedAt',coalesce(e.captured_at,x.created_at,snap.captured_at),
     'fingerprint',coalesce(a.unit_hash,x.content_hash,snap.unit_hash),
     'positionStatus',status,'positionReason',CASE WHEN a.status='unverified' THEN a.reason END,
     'byteRange',CASE WHEN status IN ('verified_native','verified_text') THEN jsonb_build_object('start',coalesce(a.start_byte,snap.start_byte),'end',coalesce(a.end_byte,snap.end_byte)) END,
     'position',coalesce(x.position,snap.source_position,CASE WHEN a.paste_ordinal IS NOT NULL THEN jsonb_build_object('ordinal',a.paste_ordinal) END,'{}'::jsonb),
-    'fromSnapshot',reopened IS NULL AND NOT (unit_present OR a.unit_kind='paste_unit'));
+    'fromSnapshot',reopened IS NULL AND NOT (unit_present OR coalesce(a.unit_kind='paste_unit',false)));
 END $$;
 
 REVOKE ALL ON FUNCTION studio.studio_knowledge_snapshot_citation(text,uuid,bigint,uuid),studio.studio_snapshot_knowledge_citation(),

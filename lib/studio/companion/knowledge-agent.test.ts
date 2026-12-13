@@ -217,13 +217,17 @@ test("Ask attaches an on-device embedding outside the captured model tool argume
           assert.doesNotMatch(request.knowledgeAgent!.skill, /queryEmbedding|_queryEmbedding/);
           const socket = createConnection(request.knowledgeAgent!.args.at(-1)!);
           try {
-            for (const [name,args] of [["search_knowledge", { query: "archive window" }], ["complete_intake", skip]]) {
+            for (const [name,args] of [["search_knowledge", { query: "archive window" }], ["propose_change", {}]]) {
               const response = once(socket, "data");
               socket.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } })+"\n");
               const [bytes] = await response;
-              assert.equal(JSON.parse(String(bytes)).result.isError, false);
+              assert.equal(JSON.parse(String(bytes)).result.isError, name === "propose_change");
             }
-            return request.validate("The answer is unavailable.");
+            assert.deepEqual(request.knowledgeAgent!.tools, ["search_knowledge", "read_section"]);
+            assert.match(request.knowledgeAgent!.skill, /capability contract for knowledge_answer/);
+            assert.match(request.prompt, /How long is the archive window/);
+            assert.throws(() => request.validate('{"outcome":"known","claims":[],"reply":"60 days"}'));
+            return request.validate('{"outcome":"unknown","claims":[]}');
           } finally { socket.destroy(); }
         },
       }),
@@ -233,7 +237,11 @@ test("Ask attaches an on-device embedding outside the captured model tool argume
         return Response.json({ ok: true, data: input.tool === "search_knowledge" ? { items: [] } : { completeRequested: true } });
       },
     });
-    await handler({ ...job, payload: { subjectId: id, topicId: id, sourceRevisionId: id, capability: id, promptVersion: knowledgeAgentVersion, answerOnly: true } }, context);
+    const completion = await handler({ ...job, payload: { subjectId: id, topicId: id, sourceRevisionId: id,
+      capability: id, promptVersion: knowledgeAgentVersion, answerOnly: true, answerVersion: 1,
+      question: "How long is the archive window?", answerScope: "subject" } }, context);
+    assert.deepEqual(completion.answer, { outcome: "unknown", claims: [] });
+    assert.equal(captures.length, 1);
     assert.deepEqual(captures[0].input, { query: "archive window" });
     assert.deepEqual(captures[0].queryEmbedding, ready ? { profile: "e5-onnx-cpu-v1", vector } : undefined);
   }

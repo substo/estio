@@ -176,7 +176,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   const content = <div className="knowledge-subject-grid">
     <ReadingLevelProvider><div className="knowledge-subject-body">
       <TopicTree locationId={locationId} tree={subject.tree} selected={topicParam} editable={editable} marked={detail?.update.topicId} category={category} categoryTopics={categoryTopics} />
-      <SubjectOutline topicPaths={Object.fromEntries(options.map(option => [option.node.id, option.path]))} topicHrefs={Object.fromEntries(options.map(option => [option.node.id, subjectHref(subjectId, option.node.id)]))} locationId={locationId} canDecide={canDecide} updatesToolbar={toolbar} reviewing={editable && review.open} reviewDetail={detail}
+      <SubjectOutline topicPaths={Object.fromEntries(options.map(option => [option.node.id, option.path]))} topicHrefs={Object.fromEntries(options.map(option => [option.node.id, subjectHref(subjectId, option.node.id, undefined, 0, category)]))} locationId={locationId} canDecide={canDecide} updatesToolbar={toolbar} reviewing={editable && review.open} reviewDetail={detail}
         afterReviewDecision={hrefFor(navigation.next ?? navigation.previous) ?? (review.sourceId
           ? subjectUpdatesHref(subjectId, { sourceId: review.sourceId }) : exitReview)}
         subjectId={subjectId} initialCascades={cascades} subjectName={subject.name} headline={overview?.outline?.headline ?? overview?.headline} overviewSummary={overview?.summary} overviewBullets={overviewBullets}

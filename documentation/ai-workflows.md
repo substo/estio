@@ -282,7 +282,9 @@ The model returns short direct statements and exact proof quotes or explanation 
 
 ## Ask AI on subjects and Library records
 
-The subject panel sends every message to the Knowledge agent through `studio_ask_knowledge` (see [knowledge-reader.md](knowledge-reader.md)); it no longer uses the Studio agent turn runner. The retired Ask AI Knowledge contract (`studio.agent.v6` to `v10`, the `knowledge_chat` and `knowledge_setup` workflow contexts, `read_page_knowledge`, `record_owner_knowledge`, `learn_from_conversation`, the `knowledgeFocus` and `knowledgeSetup` send fields and `studio_record_owner_statement`) was removed in migration `20261218540000`. `studio.agent.v1` to `v5` and the general creation agent are unchanged; `v5` keeps `search_knowledge` and `read_topic_brief` for drafting. Old stored Knowledge chat turns stay in the database but nothing reads them.
+The subject panel saves questions through `studio_ask_knowledge`. Each turn records the requesting account, Location, app, and selected topic, subject, or all-subjects scope. A question waits for the requester's ready paired Mac. The Mac must advertise `knowledgeAgentAnswerVersion:1`. The admitted Codex or Claude subscription uses only scoped Knowledge search and reads. It passes a local query embedding when available. Lexical retrieval serves the same scope when the embedding route is unavailable.
+
+Search returns candidates. The answer contract accepts only an exact supporting excerpt and its Statement, revision, and evidence IDs. It produces Known, Uncertain, or Unknown. SQL checks current access before it saves each claim and again when it reads the answer or reopens the citation. The answer path has no learning, write, paid API, or web tools. Explicit source learning and subject setup keep their own commands.
 
 Library record chat retains the Source Assistant route and prompt. Recent saved messages and their results are loaded for the requesting Account, scoped to the current source, Location and app. The Knowledge tab opens validated citations using saved timing and matches them to current extraction spans when available.
 

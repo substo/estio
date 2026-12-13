@@ -1,6 +1,7 @@
 "use server";
 
 import { z } from "zod";
+import { knowledgeAnswerScope, type KnowledgeAnswerTurn } from "@/lib/studio/knowledge-agent/answer";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import { StudioCommandError } from "@/lib/studio/command-error";
 import { requireOwnStudioCommandLocation } from "@/lib/studio/paid-workspace";
@@ -48,7 +49,7 @@ export async function readUpdateDiscussion(expectedLocationId: string, input: un
   });
 }
 
-const ask = z.object({ requestId: z.string().uuid(), subjectId: z.string().uuid(), topicId: z.string().uuid().nullable().optional(), question: z.string().trim().min(1).max(2000) }).strict();
+const ask = z.object({ requestId: z.string().uuid(), subjectId: z.string().uuid(), topicId: z.string().uuid().nullable().optional(), question: z.string().trim().min(1).max(2000), scope: knowledgeAnswerScope.default("subject"), command: z.literal(true).optional() }).strict();
 const setupRequest = /^\s*(?:please\s+)?(?:(?:set\s*up|setup)\b[\s\S]{0,40}\bsubject\b|subject\s+setup\b)|\bwhat\s+should\s+(?:this|the)\s+subject\s+track\b/i;
 const learnProjectRequest = /^\s*(?:please\s+)?learn\s+(?:the\s+)?(?:project\s+overview|project)(?:\s+of\s+(.+?))?\W*$/i;
 const projectFolder = /^[A-Za-z0-9][A-Za-z0-9._ -]{0,119}$/;
@@ -65,12 +66,12 @@ export async function askKnowledge(expectedLocationId: string, input: unknown) {
   return screenActionResult(async (): Promise<{ jobId: string; setup?: true; learn?: true } | { learningRequestId: string; what: string }> => {
     const command = ask.parse(input);
     const { locationId, access } = await scoped(expectedLocationId);
-    if (setupRequest.test(command.question)) {
+    if (command.command && setupRequest.test(command.question)) {
       return queueSubjectSetup(locationId, access, command.requestId, command.subjectId,
         bareSetup.test(command.question) ? null : command.question);
     }
     // Learning a project overview runs on the same agent, reading the allowed checkout and proposing cited takeaways.
-    const learnProject = learnProjectRequest.exec(command.question);
+    const learnProject = command.command && learnProjectRequest.exec(command.question);
     if (learnProject) {
       if (!canManageStudioAi(access)) throw new StudioCommandError("A Location owner or admin is required.", 403);
       const checkouts = (await getKnowledgeCheckoutState(locationId)).checkouts.map(checkout => checkout.path.replace(/\/+$/, "").split("/").pop() ?? "");
@@ -88,7 +89,7 @@ export async function askKnowledge(expectedLocationId: string, input: unknown) {
     // A message that asks to learn a thread or the focused topic starts the existing conversation-learning job.
     const thread = /^\s*learn\s+(?:from\s+)?(t3-thread:\/\/\S+)\s*$/i.exec(command.question) ?? /^\s*learn\b[\s\S]{0,30}?\bthread\b[\s:]*([\s\S]+?)\s*$/i.exec(command.question);
     const topic = /^\s*learn\b[\s\S]{0,20}?\b(this|the (?:selected|focused)) topic\b/i.test(command.question);
-    if (thread || topic) {
+    if (command.command && (thread || topic)) {
       if (!canManageStudioAi(access)) throw new StudioCommandError("A Location owner or admin is required.", 403);
       const ref = thread?.[1].replace(/^["“'`]+|["”'`.]+$/g, "").trim();
       if (!ref && !command.topicId) throw new StudioCommandError("Focus a topic first, or name the thread to learn.", 400);
@@ -99,10 +100,20 @@ export async function askKnowledge(expectedLocationId: string, input: unknown) {
     }
     const result = await studioDb.call<{ outcome: "queued" | "unavailable"; jobId?: string }>("studio_ask_knowledge", {
       p_location: locationId, p_app: access.app, p_user: access.userId, p_request: command.requestId, p_subject: command.subjectId,
-      p_topic: command.topicId ?? null, p_question: command.question,
+      p_topic: command.scope === "topic" ? command.topicId ?? null : null, p_question: command.question, p_scope: command.scope,
     });
-    if (result.outcome !== "queued" || !result.jobId) throw new StudioCommandError("Your Mac is not ready to answer. Open Studio on the Mac and try again.", 409);
+    if (result.outcome !== "queued" || !result.jobId) throw new StudioCommandError("Ask AI is unavailable in this Location.", 409);
     return { jobId: result.jobId };
+  });
+}
+
+export async function readKnowledgeConversation(expectedLocationId: string, subjectId: string) {
+  return screenActionResult(async (): Promise<KnowledgeAnswerTurn[]> => {
+    const subject = z.string().uuid().parse(subjectId);
+    const { locationId, access } = await scoped(expectedLocationId);
+    return studioDb.call<KnowledgeAnswerTurn[]>("studio_read_knowledge_answers", {
+      p_location: locationId, p_app: access.app, p_user: access.userId, p_subject: subject,
+    });
   });
 }
 

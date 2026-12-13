@@ -16,9 +16,12 @@ export function rememberEvidenceOpener(id: string, storage: Store | null = store
 /** Focus the remembered opener once, if it is on this page. Returns whether focus moved. */
 export function restoreEvidenceFocus(find: (id: string) => HTMLElement | null, storage: Store | null = store()) {
   let id: string | null = null;
-  try { id = storage?.getItem(KEY) ?? null; storage?.removeItem(KEY); } catch { return false; }
+  try { id = storage?.getItem(KEY) ?? null; } catch { return false; }
   const target = id ? find(id) : null;
-  target?.focus();
+  if (target) {
+    try { storage?.removeItem(KEY); } catch { /* Optional storage */ }
+    target.focus();
+  }
   return Boolean(target);
 }
 

@@ -339,7 +339,7 @@ function mockClient() {
   mock.module("next/navigation", { namedExports: { useRouter: () => ({ push() {}, back() {}, replace() {}, refresh() {} }), usePathname: () => "/", useSearchParams: () => new URLSearchParams(searchQuery),
     notFound: () => { throw new Error("NEXT_NOT_FOUND"); } } });
   mock.module("./_review/actions", { namedExports: { openBulkBatch() {}, sealBulkBatch() {}, submitUpdateCommand() {}, alwaysApplyFromSource() {} } });
-  mock.module("./_review/discussion-actions", { namedExports: { askKnowledge() {}, decideKnowledgeSetupProposal() {}, readKnowledgeAnswer() {}, readKnowledgeLearning() {}, readUpdateDiscussion() {}, startUpdateDiscussion() {} } });
+  mock.module("./_review/discussion-actions", { namedExports: { askKnowledge() {}, decideKnowledgeSetupProposal() {}, readKnowledgeAnswer() {}, readKnowledgeConversation() {}, readKnowledgeLearning() {}, readUpdateDiscussion() {}, startUpdateDiscussion() {} } });
   mock.module("./subjects/actions", { namedExports: { submitChangeCommand() {}, submitSubjectCommand() {}, submitReadingLevelCommand() {}, retryCascadeStep() {} } });
 }
 
@@ -722,4 +722,41 @@ test("pagination links keep the level and every control is a real link or button
   assert.match(html, /href="\/s\?page=2&amp;level=2"[^>]*>Next/);
   assert.equal(renderToStaticMarkup(<KnowledgePagination link={LevelLink} page={0} hasNext={false} href={page => `/s?page=${page}`} />), "");
   searchQuery = "";
+});
+
+test("Ask AI opens exact revision evidence and renders supported, partial, missing and queued results", async () => {
+  mockClient();
+  const { KnowledgeAnswerCard } = await import("./subjects/[subjectId]/knowledge-ask");
+  const turn = {
+    id: statementId, scope: "all" as const, topicId: null, question: "How long?", status: "done" as const,
+    outcome: "known" as const, claims: [{ statementId, evidenceId, revision: 1, text: "Archives remain for 14 days." }],
+  };
+  const known = renderToStaticMarkup(<KnowledgeAnswerCard turn={turn} />);
+  assert.match(known, />Known</);
+  assert.match(known, new RegExp(`href="/studio/knowledge/evidence/${statementId}/1/${evidenceId}"`));
+  assert.match(known, /aria-label="Open saved evidence 1"/);
+  const uncertain = renderToStaticMarkup(<KnowledgeAnswerCard turn={{ ...turn, outcome: "uncertain" }} learn={() => {}} />);
+  assert.match(uncertain, />Uncertain</);
+  assert.match(uncertain, />Learn from a source</);
+  const unknown = renderToStaticMarkup(<KnowledgeAnswerCard turn={{ ...turn, claims: [], outcome: "unknown" }} />);
+  assert.match(unknown, />Unknown</);
+  assert.doesNotMatch(unknown, /Open saved evidence/);
+  const waiting = renderToStaticMarkup(<KnowledgeAnswerCard turn={{ ...turn, claims: [], status: "queued", outcome: null }} />);
+  assert.match(waiting, /role="status">Waiting for your paired Mac. Your question is saved./);
+  const failed = renderToStaticMarkup(<KnowledgeAnswerCard turn={{ ...turn, claims: [], status: "failed", outcome: null }} />);
+  assert.match(failed, /role="status">Ask AI stopped./);
+});
+
+test("Ask AI has a labelled scope and composer with opt-in all-subjects search", async () => {
+  mockClient();
+  const { KnowledgeAsk } = await import("./subjects/[subjectId]/knowledge-ask");
+  const { StudioTenantProvider } = await import("../../_components/studio-tenant-context");
+  const html = renderToStaticMarkup(<StudioTenantProvider locationId="kb-test">
+    <KnowledgeAsk locationId="kb-test" subjectId={statementId} setup={null} />
+  </StudioTenantProvider>);
+  assert.match(html, /<label for="[^"]+">Search scope<\/label><select/);
+  assert.match(html, /<option value="subject" selected="">This subject<\/option>/);
+  assert.match(html, /<option value="all">All subjects<\/option>/);
+  assert.match(html, /<label[^>]*>Question for Ask AI<\/label><textarea/);
+  assert.match(html, /<button[^>]*type="submit"[^>]*disabled="">Send<\/button>/);
 });

@@ -3,7 +3,10 @@ import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { z } from "zod";
 import { KnowledgeAgentToolInventoryError, withKnowledgeAgentMcp } from "../knowledge-agent/broker";
-import { knowledgeAgentPrompt, knowledgeAgentTools, knowledgeAgentSetupOutlineVersion, knowledgeAgentToolsFor, knowledgeAgentVersion } from "../knowledge-agent/tools";
+import { knowledgeAgentAnswerVersion, knowledgeAnswerResult, knowledgeAnswerScope, type KnowledgeAnswerResult } from "../knowledge-agent/answer";
+import { aiWorkflowInstructions } from "../../ai/workflow-capabilities";
+import { redactEvidenceSecrets } from "./knowledge-conversation-redaction";
+import { knowledgeAnswerTools, knowledgeAgentPrompt, knowledgeAgentTools, knowledgeAgentSetupOutlineVersion, knowledgeAgentToolsFor, knowledgeAgentVersion } from "../knowledge-agent/tools";
 import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
 import { InvalidProviderResult, type CliEventTrace } from "./cli-events";
 import type { DeviceCredentials } from "./config";
@@ -16,6 +19,8 @@ const payload = z.object({
   sourceKind: z.enum(["thread", "topic", "watch"]).optional(), discussUpdateId: z.string().uuid().optional(), answerOnly: z.boolean().optional(), setup: z.boolean().optional(),
   learn: z.boolean().optional(), update: z.boolean().optional(), part: z.enum(["slides"]).optional(), authority: z.enum(["official", "internal", "expert", "community"]).optional(), projectName: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._ -]{0,119}$/).optional(),
   pasteSubmissionId: z.string().uuid().optional(), pasteProposalVersion: z.literal(1).optional(),
+  answerVersion: z.literal(knowledgeAgentAnswerVersion).optional(), question: z.string().max(2000).nullish(),
+  answerScope: knowledgeAnswerScope.nullish(),
   setupOutlineVersion: z.literal(knowledgeAgentSetupOutlineVersion).optional(),
   subjectInstructions: z.object({
     goal: z.string().nullable(), lenses: z.array(z.string()).nullable(),
@@ -45,10 +50,19 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     if (!deps.enabled()) throw new StudioJobError("processing_paused", "Knowledge comparison is paused on the paired Mac.", false);
     const { subjectId, topicId, sourceRevisionId, capability, sourceKind, discussUpdateId, answerOnly, setup, learn, update, part, projectName, pasteSubmissionId, setupOutlineVersion, subjectInstructions } = input.data;
     if (learn && !projectName) throw new StudioJobError("invalid_job_payload", "Invalid Knowledge comparison job.", false);
+    const structuredAnswer = input.data.answerVersion === knowledgeAgentAnswerVersion;
+    const legacyAnswer = answerOnly && !setup && !learn;
+    if (structuredAnswer && (!legacyAnswer || !input.data.question || !input.data.answerScope)) {
+      throw new StudioJobError("invalid_job_payload", "Invalid Knowledge answer job.", false);
+    }
     const repositories = deps.repositories ?? (() => allowedRepositories());
     let reply = "";
-    const tools = knowledgeAgentToolsFor(Boolean(sourceKind || update), Boolean(setup), Boolean(learn), input.data.pasteProposalVersion === 1, Boolean(setupOutlineVersion));
-    const skill = knowledgeAgentPrompt(await readFile(new URL("../knowledge-agent/skill.md", import.meta.url), "utf8"), tools);
+    let answer: KnowledgeAnswerResult | undefined;
+    const tools = structuredAnswer ? knowledgeAnswerTools : legacyAnswer
+      ? [...knowledgeAnswerTools, "list_outline", "read_source_chunk", "complete_intake"] as const
+      : knowledgeAgentToolsFor(Boolean(sourceKind || update), Boolean(setup), Boolean(learn), input.data.pasteProposalVersion === 1, Boolean(setupOutlineVersion));
+    const skill = knowledgeAgentPrompt(structuredAnswer ? aiWorkflowInstructions("knowledge_answer")
+      : await readFile(new URL("../knowledge-agent/skill.md", import.meta.url), "utf8"), [...tools]);
     const request = { jobId: job.id, workerId: context.workerId, leaseToken: job.lease_token, capability };
     const runTool = async (tool: string, input: unknown) => {
       let queryEmbedding;
@@ -126,14 +140,18 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
         calls.push({ tool, ...(typeof operation === "string" ? { operation } : {}), ...(typeof response.error === "string" ? { error: response.error } : {}) });
         return response;
       }, connection => adapter.generate({
-        model: step.model, signal: context.signal, timeoutMs: 300_000, maxResultBytes: 4000,
-        prompt: JSON.stringify({ goal: pasteSection
+        model: step.model, signal: context.signal, timeoutMs: 300_000, maxResultBytes: structuredAnswer ? 12_000 : 4000,
+        prompt: JSON.stringify(structuredAnswer ? {
+          question: redactEvidenceSecrets(input.data.question!),
+          scope: input.data.answerScope,
+          goal: "Answer this question using the scoped search and exact excerpts. Search with distinct phrasing as needed. Call read_section for relevant hits. Copy each selected claim object exactly. Return JSON with outcome and claims only.",
+        } : { goal: pasteSection
           ? "Compare the current stored paste section with approved Knowledge. Use read_source_chunk once to read it. Cite exact quotes from that section. Follow the stored-paste instructions and final outcome contract. Stage the smallest durable changes and call complete_intake with this part ID and its accepted proposal IDs, or a skip reason. The queue handles subsequent sections."
           : learn ? "Learn the project overview from the source: follow the Learn a project overview steps, propose cited takeaways for the changed areas, save progress, then finish with a short plain answer saying what you proposed and what remains."
           : setup ? setupOutlineVersion
             ? "Set up this subject from the source. Call propose_setup once with the goal, lenses and outline. Suggest sources separately. Complete intake with no change receipts."
             : "This is an earlier setup job. Follow the earlier setup steps."
-          : answerOnly ? "Handle the owner's chat message in the source: answer a question from approved Knowledge and the code with section ids, or propose changes from pasted text. Finish with a short plain answer."
+          : answerOnly ? "Answer the question from approved Knowledge only. Complete intake with no proposals. Finish with a short plain answer."
           : discussUpdateId ? "Answer the owner's message about the pending update described in the source. Finish with a short plain answer."
           : update && part === "slides" ? "Read this source update: it is only the on-screen slide text of a talk whose speech an earlier run already read. Follow the Read a source update steps and the slide text rule, propose only what the slides add, then finish with a short plain answer."
           : update ? "Read this source update: follow the Read a source update steps, propose the smallest durable changes that its content supports, then finish with a short plain answer."
@@ -149,6 +167,14 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
         jsonSchema: {},
         validate: value => {
           const text = z.string().parse(value);
+          if (structuredAnswer) {
+            let parsed;
+            try { parsed = knowledgeAnswerResult.safeParse(JSON.parse(text)); }
+            catch { throw new StudioJobError("invalid_provider_result", "The model did not return a Knowledge answer object.", false); }
+            if (!parsed.success) throw new StudioJobError("invalid_provider_result", "The model returned an invalid Knowledge answer.", false);
+            answer = parsed.data;
+            return text;
+          }
           if (pasteSection) {
             // The agent may wrap its one status word in a label or markup ("status: section_ready"). Accept only that exact word.
             const outcome = pasteOutcome.safeParse(text.trim().replace(/^(?:status|outcome)\s*[:=-]\s*/i, "").replace(/^[`*"'_]+|[`*"'_.]+$/g, ""));
@@ -169,7 +195,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
         },
         onCliEvents: trace => { cli = trace; },
         onUsage: value => Object.assign(usage, value),
-      }), tools, error => {
+      }), [...tools], error => {
         if (pasteSection && pasteToolErrors.has(error)) pasteToolError ??= error;
       });
       if (pasteSection && pasteCheckpoint) {
@@ -202,6 +228,6 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     if (!result) throw new StudioJobError("subscription_capacity", "No admitted subscription was ready for Knowledge comparison.", false);
     return { knowledgeAgent: true, capability, provider: result.provider, model: result.model ?? "native-default",
       usage: result.value, wallMs: Date.now() - started,
-      ...(discussUpdateId || answerOnly) && reply.trim() ? { reply: reply.trim().slice(0, 3000) } : {} };
+      ...(answer ? { answer } : (discussUpdateId || answerOnly) && reply.trim() ? { reply: reply.trim().slice(0, 3000) } : {}) };
   };
 }

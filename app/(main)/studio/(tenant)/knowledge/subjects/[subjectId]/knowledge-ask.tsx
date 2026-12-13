@@ -2,40 +2,44 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { lensLabels } from "@/lib/studio/knowledge-screens-presenter";
 import { isKnowledgeLens } from "@/lib/studio/knowledge-base-policy";
 import { useKnowledgeRequestIds } from "../../use-knowledge-request";
-import { boldText } from "../../reading-bullet";
-import { askKnowledge, decideKnowledgeSetupProposal, readKnowledgeAnswer, readKnowledgeLearning, type KnowledgeAnswer, type SetupProposal, type SetupState } from "../../_review/discussion-actions";
+import { evidenceHref } from "@/lib/studio/knowledge-evidence-policy";
+import type { KnowledgeAnswerScope, KnowledgeAnswerTurn } from "@/lib/studio/knowledge-agent/answer";
+import { EvidenceLink, restoreEvidenceFocus } from "../../evidence/evidence-link";
+import { askKnowledge, decideKnowledgeSetupProposal, readKnowledgeAnswer, readKnowledgeConversation, readKnowledgeLearning, type SetupProposal, type SetupState } from "../../_review/discussion-actions";
 import { useOptionalKnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel";
 import { useStudioCommand } from "../../../../_components/use-studio-command";
-import { useBackoffRefresh } from "../../../../_components/auto-refresh";
+import { useAdaptiveRefresh, useBackoffRefresh } from "../../../../_components/auto-refresh";
 
-type Turn = { from: "owner" | "agent"; text: string; citations?: NonNullable<KnowledgeAnswer["citations"]>; proposed?: number; firstUpdateId?: string | null };
 const sentMessages = new WeakSet<object>();
-const uuid = /\[?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\]?/g;
+const scopeLabel = { topic: "This topic", subject: "This subject", all: "All subjects" };
+const outcomeLabel = { known: "Known", uncertain: "Uncertain", unknown: "Unknown" };
 
-/** The reply with each cited approved section shown as a numbered link; ids that are not cited sections are removed. */
-function Answer({ turn, subjectId }: { turn: Turn; subjectId: string }) {
-  const cited = turn.citations ?? [];
-  const parts: ReactNode[] = [];
-  let last = 0;
-  for (const match of turn.text.matchAll(uuid)) {
-    parts.push(turn.text.slice(last, match.index));
-    const index = cited.findIndex(item => item.id === match[1]);
-    if (index >= 0) parts.push(<Link key={match.index} href={`/studio/knowledge/${match[1]}`} className="studio-chip knowledge-bullet-citation" aria-label={`Takeaway ${index + 1}`}>{index + 1}</Link>);
-    last = (match.index ?? 0) + match[0].length;
-  }
-  parts.push(turn.text.slice(last));
-  return <>{parts.map((part, index) => typeof part === "string" ? <span key={index}>{boldText(part, { bold: false })}</span> : part)}
-    {turn.proposed ? <p className="mt-1.5 text-[length:var(--studio-text-label)]" data-testid="ask-proposed">{turn.proposed === 1 ? "1 update proposed." : `${turn.proposed} updates proposed.`}{" "}
-      <Link className="underline" href={`/studio/knowledge/subjects/${subjectId}?update=${turn.firstUpdateId}`}>Review</Link></p> : null}
-    {cited.length > 0 && <ol className="mt-1.5 space-y-0.5 border-t border-[var(--studio-line)] pt-1.5 text-[length:var(--studio-text-label)] text-[color:var(--studio-muted)]">
-      {cited.map((item, index) => <li key={item.id}><Link href={`/studio/knowledge/${item.id}`} className="underline">{index + 1}. {item.path ? `${item.path}: ` : ""}{item.text}</Link></li>)}
-    </ol>}</>;
+export function KnowledgeAnswerCard({ turn, learn }: { turn: KnowledgeAnswerTurn; learn?: () => void }) {
+  return <article className="space-y-2 break-words rounded-md border border-[var(--studio-line)] px-2.5 py-1.5">
+    {turn.status === "queued" && <p role="status">Waiting for your paired Mac. Your question is saved.</p>}
+    {turn.status === "running" && <p role="status">Reading Knowledge on your Mac…</p>}
+    {turn.status === "failed" && <p role="status">Ask AI stopped. Send the question again to retry.</p>}
+    {turn.outcome && <p className="studio-status" data-status={outcomeLabel[turn.outcome]}>{outcomeLabel[turn.outcome]}</p>}
+    {turn.outcome === "uncertain" && <p>Available evidence is incomplete or conflicts.</p>}
+    {turn.outcome === "unknown" && <p>I could not find a supported answer in the selected Knowledge.</p>}
+    {turn.claims.length > 0 && <ul className="space-y-2">
+      {turn.claims.map((claim, index) => <li key={claim.evidenceId}>
+        <span className="whitespace-pre-wrap">{claim.text}</span>{" "}
+        <EvidenceLink className="studio-chip knowledge-bullet-citation" openerId={`ask-evidence-${turn.id}-${index}`}
+          aria-label={`Open saved evidence ${index + 1}`} href={evidenceHref(claim.statementId, claim.revision, claim.evidenceId)}>
+          {index + 1}
+        </EvidenceLink>
+      </li>)}
+    </ul>}
+    {learn && (turn.outcome === "unknown" || turn.outcome === "uncertain") &&
+      <Button type="button" className="studio-action studio-action-compact" size={null} variant={null} onClick={learn}>Learn from a source</Button>}
+  </article>;
 }
 
 export function SetupProposalCard({ locationId, subjectId, proposal, onDone }: { locationId: string; subjectId: string; proposal: SetupProposal; onDone: () => void }) {
@@ -79,130 +83,218 @@ export function SetupProposalCard({ locationId, subjectId, proposal, onDone }: {
   </section>;
 }
 
-export function KnowledgeAsk({ locationId, subjectId, setup, autoSend }: { locationId: string; subjectId: string; setup: SetupState | null; autoSend?: { id: number; text: string } }) {
+type Learning = { learningRequestId: string; what: string } | { jobId: string };
+
+export function KnowledgeAsk({ locationId, subjectId, setup, autoSend }: {
+  locationId: string; subjectId: string; setup: SetupState | null; autoSend?: { id: number; text: string };
+}) {
   const router = useRouter();
   const panel = useOptionalKnowledgeChatPanel();
+  const focusTopic = panel?.knowledgeFocus?.topicId;
   const paste = useStudioCommand("/studio/knowledge/intake/api");
-  const [turns, setTurns] = useState<Turn[]>([]);
+  const ids = useKnowledgeRequestIds();
+  const field = useRef<HTMLTextAreaElement>(null);
+  const scopeId = useId();
+  const fieldId = useId();
+  const [pickedScope, setPickedScope] = useState<KnowledgeAnswerScope>();
+  const scope = pickedScope === "topic" && (!focusTopic || focusTopic === subjectId) ? "subject" : pickedScope ?? (focusTopic && focusTopic !== subjectId ? "topic" : "subject");
+  const [turns, setTurns] = useState<KnowledgeAnswerTurn[]>([]);
+  const [checked, setChecked] = useState(false);
+  const [disconnected, setDisconnected] = useState(false);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const alive = useRef(true);
+  const [pasteMode, setPasteMode] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [learning, setLearning] = useState<Learning>();
+  const [learningUpdate, setLearningUpdate] = useState<string>();
   const [decidedProposal, setDecidedProposal] = useState<string>();
+  const reading = useRef(false);
+  const newlySaved = useRef(new Map<string, KnowledgeAnswerTurn>());
   const setupActive = setup?.status === "queued" || setup?.status === "running";
-  useBackoffRefresh(setupActive);
   const [pasteRefreshUntil, setPasteRefreshUntil] = useState(0);
-  useBackoffRefresh(pasteRefreshUntil > 0);
+  useBackoffRefresh(setupActive || pasteRefreshUntil > 0);
+
   useEffect(() => {
     if (!pasteRefreshUntil) return;
     const timeout = window.setTimeout(() => setPasteRefreshUntil(0), Math.max(0, pasteRefreshUntil - Date.now()));
     return () => window.clearTimeout(timeout);
   }, [pasteRefreshUntil]);
-  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+
+  async function loadTurns() {
+    if (reading.current) return;
+    reading.current = true;
+    try {
+      const result = await readKnowledgeConversation(locationId, subjectId);
+      if (result.ok) {
+        for (const turn of result.data) newlySaved.current.delete(turn.id);
+        setTurns([...result.data, ...newlySaved.current.values()]);
+        setChecked(true);
+        setDisconnected(false);
+      } else if (result.status === 403 || result.status === 404 || result.status === 409) {
+        newlySaved.current.clear();
+        setTurns([]);
+        setChecked(true);
+        setDisconnected(false);
+        setError(result.error);
+      } else setDisconnected(true);
+    } catch { setDisconnected(true); }
+    finally { reading.current = false; }
+  }
+
+  useEffect(() => { if (!panel || panel.open) void loadTurns(); }, [locationId, subjectId, panel?.open]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    // Each message object is sent once, even if the chat remounts while the panel opens or closes.
-    if (autoSend && !sentMessages.has(autoSend) && !busy) { sentMessages.add(autoSend); void submit(autoSend.text); }
+    if (!panel || panel.open) restoreEvidenceFocus(id => {
+      const target = document.getElementById(id);
+      return target?.getClientRects().length ? target : null;
+    });
+  }, [turns, panel?.open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const working = turns.some(turn => turn.status === "queued" || turn.status === "running");
+  useAdaptiveRefresh((!panel || panel.open) && (working || disconnected || !checked), loadTurns);
+
+  useAdaptiveRefresh(Boolean(learning), async () => {
+    if (!learning) return;
+    try {
+      if ("learningRequestId" in learning) {
+        const read = await readKnowledgeLearning(locationId, { requestId: learning.learningRequestId });
+        if (!read.ok) {
+          if (read.status < 500) { setError(read.error); setLearning(undefined); }
+          return;
+        }
+        const status = read.data;
+        if (!status || status.state === "preparing") return;
+        setNotice(status.state === "ready" ? `Read ${learning.what}. Updates proposed.`
+          : status.state === "none" ? `Read ${learning.what}. Nothing new to record.`
+          : status.state === "missing" ? "The thread is unavailable."
+          : status.state === "ambiguous" ? "Several threads match. Use a more specific name." : "Learning stopped. Try again.");
+        setLearningUpdate(status.proposed ? status.href.split("update=")[1] : undefined);
+        if (status.proposed) router.refresh();
+      } else {
+        const read = await readKnowledgeAnswer(locationId, { jobId: learning.jobId });
+        if (!read.ok) {
+          if (read.status < 500) { setError(read.error); setLearning(undefined); }
+          return;
+        }
+        if (read.data.status === "working") return;
+        setNotice(read.data.status === "failed" ? "Learning stopped. Try again." : read.data.reply ?? "Project learning finished.");
+        setLearningUpdate(read.data.firstUpdateId ?? undefined);
+        if (read.data.proposed) router.refresh();
+      }
+      setLearning(undefined);
+    } catch { /* Retry on the next active refresh or reconnect. */ }
+  });
+
+  useEffect(() => {
+    if (autoSend && !sentMessages.has(autoSend) && !busy) {
+      sentMessages.add(autoSend);
+      void submit(autoSend.text, true);
+    }
   }); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function send(event: FormEvent) {
-    event.preventDefault();
-    if (paste.pending || paste.retry) return;
-    if (draft.trim().length > 2000) {
-      setError("Use Save paste for text over 2,000 characters.");
-      return;
-    }
-    await submit(draft.trim(), true);
+  async function submit(question: string, command = false) {
+    if (!question || busy || paste.pending || paste.retry) return;
+    if (question.length > 2000) { setError("Enter a question of 2,000 characters or fewer."); return; }
+    const key = JSON.stringify([subjectId, scope, focusTopic, question, command]);
+    const requestId = ids.idFor(key);
+    setBusy(true);
+    setError("");
+    try {
+      const started = await askKnowledge(locationId, { requestId, subjectId, topicId: focusTopic ?? null, scope, question, ...(command && { command: true }) });
+      if (!started.ok) { setError(started.error); return; }
+      ids.complete(key);
+      if ("learningRequestId" in started.data || "learn" in started.data) {
+        setNotice("");
+        setLearningUpdate(undefined);
+        setLearning(started.data);
+      } else if (started.data.setup) router.refresh();
+      else {
+        if (!command) setDraft("");
+        const turn: KnowledgeAnswerTurn = {
+          id: requestId, question, scope, topicId: scope === "topic" ? focusTopic ?? null : null, status: "queued", outcome: null, claims: [],
+        };
+        newlySaved.current.set(requestId, turn);
+        setTurns(previous => previous.some(item => item.id === requestId) ? previous : [...previous, turn]);
+      }
+    } catch { setError("The question could not be confirmed. Send it again to check the same request."); }
+    finally { setBusy(false); }
   }
 
   async function savePaste() {
-    if (!draft || busy || paste.pending) return;
+    if (!draft.trim() || busy || paste.pending) return;
     setError("");
     const saved = await paste.run({
-      action: "paste", requestId: crypto.randomUUID(), subjectId,
-      topicId: panel?.knowledgeFocus?.topicId ?? null, text: draft,
+      action: "paste", requestId: crypto.randomUUID(), subjectId, topicId: focusTopic ?? null, text: draft,
     });
     if (!saved?.ok) return;
     setPasteRefreshUntil(Date.now() + 90_000);
     setDraft("");
-    setTurns(previous => [...previous, { from: "agent", text: "Paste saved." }]);
+    setPasteMode(false);
+    setNotice("Paste saved.");
   }
 
-  async function submit(question: string, fromDraft = false) {
-    if (!question || busy) return;
-    if (fromDraft) setDraft("");
-    setBusy(true); setError("");
-    setTurns(previous => [...previous, { from: "owner", text: question }]);
-    try {
-      const started = await askKnowledge(locationId, { requestId: crypto.randomUUID(), subjectId, topicId: panel?.knowledgeFocus?.topicId ?? null, question });
-      if (!started.ok) { setError(started.error); return; }
-      if ("learningRequestId" in started.data) {
-        for (let attempt = 0; attempt < 120 && alive.current; attempt++) {
-          await new Promise(resolve => setTimeout(resolve, 5000));
-          const read = await readKnowledgeLearning(locationId, { requestId: started.data.learningRequestId });
-          if (!read.ok) { setError(read.error); return; }
-          const status = read.data;
-          if (!status || status.state === "preparing") continue;
-          const text = status.state === "ready" ? `Read ${started.data.what}. ${status.proposed === 1 ? "1 update" : `${status.proposed} updates`} proposed.`
-            : status.state === "none" ? `Read ${started.data.what}. Nothing new to record.`
-            : status.state === "missing" ? "I could not find that thread." : status.state === "ambiguous" ? "More than one thread matches. Name it more exactly."
-            : "Learning stopped. Try again.";
-          setTurns(previous => [...previous, { from: "agent", text, proposed: status.proposed, firstUpdateId: status.href.split("update=")[1] }]);
-          if (status.proposed) router.refresh();
-          return;
-        }
-        if (alive.current) setError("Reading is taking longer than expected. Check Updates later.");
-        return;
-      }
-      if (started.data.setup) {
-        router.refresh();
-        return;
-      }
-      for (let attempt = 0; attempt < 170 && alive.current; attempt++) {
-        await new Promise(resolve => setTimeout(resolve, 2500));
-        const read = await readKnowledgeAnswer(locationId, { jobId: (started.data as { jobId: string }).jobId });
-        if (!read.ok) { setError(read.error); return; }
-        if (read.data.status === "working") continue;
-        if (read.data.status === "failed") { setError("The agent could not answer. Try again."); return; }
-        const learn = "learn" in started.data;
-        setTurns(previous => [...previous, { from: "agent", text: read.data.reply ?? (learn ? "Project learning finished." : "Approved Knowledge does not cover this."), citations: read.data.citations, proposed: read.data.proposed, firstUpdateId: read.data.firstUpdateId }]);
-        if (read.data.proposed) router.refresh();
-        return;
-      }
-      if (alive.current) setError("The agent is taking longer than expected. Try again later.");
-    } catch { setError("The answer could not be confirmed. Try again."); } finally { if (alive.current) setBusy(false); }
+  function learn() {
+    setPasteMode(true);
+    field.current?.focus();
+  }
+
+  function send(event: FormEvent) {
+    event.preventDefault();
+    if (pasteMode) void savePaste();
+    else void submit(draft.trim());
   }
 
   return <div className="flex min-h-0 flex-1 flex-col gap-2 p-3" data-testid="knowledge-ask">
     {setup?.status === "ready" && setup.id !== decidedProposal &&
       <div className="min-h-0 overflow-y-auto"><SetupProposalCard locationId={locationId} subjectId={subjectId} proposal={setup}
         onDone={() => { setDecidedProposal(setup.id); router.refresh(); }} /></div>}
-    {setupActive && <p role="status" className="text-sm">{setup.status === "queued" ? "Waiting for your Mac to prepare the outline." : "Preparing the subject outline…"}</p>}
-    {setup?.status === "failed" && <p role="alert" className="text-sm">Setup stopped. Select Subject setup to try again.</p>}
-    <ul className="space-y-2 overflow-y-auto" aria-live="polite">
-      {turns.length === 0 && !setup && <li className="text-[length:var(--studio-text-compact)] text-[color:var(--studio-muted)]">Ask a question, describe a change, say “learn the project overview”, or say “learn this topic” or “learn thread” and its name. Use Save paste to store text up to 5 MB.</li>}
-      {turns.map((turn, index) => <li key={index} className={turn.from === "owner" ? "text-right" : ""}>
-        <span className={`inline-block max-w-full whitespace-pre-wrap break-words rounded-md px-2.5 py-1.5 text-left text-[length:var(--studio-text-control)] ${turn.from === "owner" ? "bg-[var(--studio-soft)]" : "border border-[var(--studio-line)]"}`}>
-          {turn.from === "agent" ? <Answer turn={turn} subjectId={subjectId} /> : turn.text}</span>
+    {setupActive && <p role="status">{setup.status === "queued" ? "Waiting for your Mac to prepare the outline." : "Preparing the subject outline…"}</p>}
+    {setup?.status === "failed" && <p role="alert">Setup stopped. Select Subject setup to try again.</p>}
+    <ul className="min-h-0 space-y-3 overflow-y-auto" aria-live="polite">
+      {!turns.length && !setup && !disconnected && <li className="text-muted-foreground">{checked ? "Answers use only the selected Knowledge." : "Loading questions…"}</li>}
+      {turns.map(turn => <li key={turn.id} className="space-y-1">
+        <p className="ml-auto w-fit max-w-full whitespace-pre-wrap break-words rounded-md bg-[var(--studio-soft)] px-2.5 py-1.5">{turn.question}</p>
+        <p className="text-right text-xs text-muted-foreground">{turn.scopeLabel ?? scopeLabel[turn.scope]}</p>
+        <KnowledgeAnswerCard turn={turn} learn={learn} />
       </li>)}
-      {busy && <li className="text-[length:var(--studio-text-compact)] text-[color:var(--studio-muted)]" role="status">Reading Knowledge on your Mac…</li>}
-      {paste.pending && <li className="text-[length:var(--studio-text-compact)] text-[color:var(--studio-muted)]" role="status">Saving paste…</li>}
+      {learning && <li role="status">Waiting for learning to finish on your Mac…</li>}
+      {notice && <li role="status">{notice}{learningUpdate && <> <Link className="underline" href={`/studio/knowledge/subjects/${subjectId}?update=${learningUpdate}`}>Review update</Link></>}</li>}
+      {disconnected && <li role="status">Connection unavailable. Ask AI will check again when it reconnects.</li>}
     </ul>
-    {(error || paste.error) && <p role="alert" className="text-[length:var(--studio-text-control)] text-destructive">{error || paste.error}</p>}
-    <form onSubmit={send} className="mt-auto flex flex-wrap gap-2">
-      <Textarea data-assistant-field rows={2} value={draft} disabled={busy || paste.pending || paste.retry} placeholder="Ask or paste…" onChange={event => setDraft(event.target.value)}
+    {(error || paste.error) && <p role="alert" className="text-destructive">{error || paste.error}</p>}
+    <form onSubmit={send} className="mt-auto flex flex-wrap items-center gap-2">
+      {!pasteMode && <div className="flex w-full flex-wrap items-center gap-2">
+        <label htmlFor={scopeId}>Search scope</label>
+        <select id={scopeId} value={scope} onChange={event => setPickedScope(event.target.value as KnowledgeAnswerScope)}
+          className="min-h-9 min-w-0 max-w-full rounded-md border bg-background px-2" disabled={busy}>
+          {focusTopic && focusTopic !== subjectId && <option value="topic">This topic</option>}
+          <option value="subject">This subject</option>
+          <option value="all">All subjects</option>
+        </select>
+      </div>}
+      <label className="sr-only" htmlFor={fieldId}>{pasteMode ? "Source text" : "Question for Ask AI"}</label>
+      <Textarea id={fieldId} ref={field} data-assistant-field rows={2} value={draft} disabled={busy || paste.pending || paste.retry}
+        placeholder={pasteMode ? "Paste source text…" : "Ask a question…"} onChange={event => setDraft(event.target.value)}
         onPaste={event => {
           const field = event.currentTarget;
-          // A textarea normalizes line endings. Keep the original clipboard text when it fills the field.
           if (field.selectionStart === 0 && field.selectionEnd === field.value.length && event.clipboardData.types.includes("text/plain")) {
             event.preventDefault();
             setDraft(event.clipboardData.getData("text/plain"));
           }
         }}
-        onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
-      <Button size={null} variant={null} className="studio-action studio-action-compact ml-auto" type="button" disabled={busy || paste.pending || !draft} onClick={() => void savePaste()}>
-        {paste.retry && !paste.pending ? "Retry save" : "Save paste"}
+        onKeyDown={event => {
+          if (!pasteMode && event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            event.currentTarget.form?.requestSubmit();
+          }
+        }} />
+      <Button size={null} variant={null} className="studio-action studio-action-compact ml-auto" type="button"
+        disabled={busy || paste.pending || paste.retry} onClick={pasteMode ? () => setPasteMode(false) : learn}>
+        {pasteMode ? "Back to Ask AI" : "Learn from a source"}
       </Button>
-      <Button size={null} variant={null} className="studio-action studio-action-compact studio-action-primary" type="submit" disabled={busy || paste.pending || paste.retry || !draft.trim()}>Send</Button>
+      <Button size={null} variant={null} className="studio-action studio-action-compact studio-action-primary" type="submit"
+        disabled={busy || paste.pending || !draft.trim()}>
+        {pasteMode ? (paste.pending ? "Saving…" : paste.retry ? "Retry save" : "Save paste") : busy ? "Sending…" : "Send"}
+      </Button>
     </form>
   </div>;
 }

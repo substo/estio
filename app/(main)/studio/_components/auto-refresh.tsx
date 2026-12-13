@@ -1,5 +1,5 @@
 "use client";
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 
 // One page re-render re-reads every panel's server data, so panels share it: a refresh
@@ -7,42 +7,57 @@ import { useRouter } from "next/navigation";
 let lastRefreshAt = 0;
 const SHARED_GAP_MS = 2500;
 
-/**
- * While `active`, re-read the page's server data, starting at `startMs` and slowing down
- * (x1.5 each time, up to `maxMs`) so a long or stuck background run stops loading the
- * server. Hidden tabs do not refresh; returning to the tab refreshes once and starts fast again.
- */
-export function useBackoffRefresh(active: boolean, startMs = 3000, maxMs = 30_000) {
-  const router = useRouter();
+/** Refresh active work with backoff. Resume promptly after the tab becomes visible or reconnects. */
+export function useAdaptiveRefresh(active: boolean, read: () => void | Promise<void>, startMs = 3000, maxMs = 30_000) {
+  const latest = useRef(read);
+  useEffect(() => { latest.current = read; }, [read]);
   useEffect(() => {
     if (!active) return;
     let delay = startMs;
     let timer: number | undefined;
-    const refresh = () => {
-      if (document.visibilityState !== "visible") return;
-      const now = Date.now();
-      if (now - lastRefreshAt < SHARED_GAP_MS) return;
-      lastRefreshAt = now;
-      router.refresh();
-    };
+    let pending = false;
+    let stopped = false;
     const schedule = () => {
-      timer = window.setTimeout(() => {
-        refresh();
+      if (!stopped) timer = window.setTimeout(tick, delay);
+    };
+    async function tick() {
+      if (pending || stopped) return;
+      if (document.visibilityState !== "visible" || !navigator.onLine) { schedule(); return; }
+      pending = true;
+      try { await latest.current(); }
+      finally {
+        pending = false;
         delay = Math.min(Math.round(delay * 1.5), maxMs);
         schedule();
-      }, delay);
-    };
-    const onVisible = () => {
-      if (document.visibilityState !== "visible") return;
-      refresh();
+      }
+    }
+    const resume = () => {
+      if (document.visibilityState !== "visible" || !navigator.onLine) return;
       delay = startMs;
       window.clearTimeout(timer);
-      schedule();
+      void tick();
     };
     schedule();
-    document.addEventListener("visibilitychange", onVisible);
-    return () => { window.clearTimeout(timer); document.removeEventListener("visibilitychange", onVisible); };
-  }, [active, startMs, maxMs, router]);
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("online", resume);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("online", resume);
+    };
+  }, [active, startMs, maxMs]);
+}
+
+export function useBackoffRefresh(active: boolean, startMs = 3000, maxMs = 30_000) {
+  const router = useRouter();
+  const refresh = useCallback(() => {
+    const now = Date.now();
+    if (now - lastRefreshAt < SHARED_GAP_MS) return;
+    lastRefreshAt = now;
+    router.refresh();
+  }, [router]);
+  useAdaptiveRefresh(active, refresh, startMs, maxMs);
 }
 
 /** While a background run is working, re-read the page's server data. */

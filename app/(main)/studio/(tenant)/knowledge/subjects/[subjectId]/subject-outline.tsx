@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState, type SyntheticEvent, type ReactNode } from "react";
 import { MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -111,14 +112,13 @@ export function SubjectOutline({ topicPaths, topicHrefs, locationId, canDecide, 
   emptyFilter?: string;
 }) {
   const panel = useOptionalKnowledgeChatPanel();
-  const [cascadeRead, setCascadeRead] = useState<{ subjectId: string; chains: CascadeChain[] } | null>(null);
-  const [cascadeCheck, setCascadeCheck] = useState(0);
-  const cascades = cascadeRead?.subjectId === subjectId ? cascadeRead.chains : initialCascades;
+  const router = useRouter();
+  const cascades = initialCascades;
   const activeCascades = cascades.some(isCascadeActive);
   const visibleTakeawayIds = new Set(topics.flatMap(topic => [topic, ...topic.children ?? []]).flatMap(topic => topic.sections.map(section => section.id)));
   const byTakeaway = new Map(cascades.flatMap(chain => chain.insightId && visibleTakeawayIds.has(chain.insightId) ? [[chain.insightId, chain] as const] : []));
   const looseCascades = cascades.filter(chain => !chain.insightId || !byTakeaway.has(chain.insightId));
-  const checkCascade = () => setCascadeCheck(value => value + 1);
+  const checkCascade = () => router.refresh();
   const { chosen, choose: chooseLevel } = useReadingLevel();
   const level: Level = effectiveReadingLevel(chosen, all);
   const [overrides, setOverrides] = useState<Record<string, Level>>({});
@@ -135,35 +135,7 @@ export function SubjectOutline({ topicPaths, topicHrefs, locationId, canDecide, 
     target?.scrollIntoView({ block: "start" });
   }, [targetId, topics[0]?.id]);
 
-  useEffect(() => {
-    if (!initialCascades.some(isCascadeActive) && cascadeCheck === 0) return;
-    const controller = new AbortController();
-    const query = new URLSearchParams({ locationId, subjectId });
-    let timer: number | undefined;
-    async function read() {
-      if (controller.signal.aborted) return;
-      if (document.visibilityState === "visible") {
-        try {
-          const response = await fetch(`/api/studio/knowledge/cascades?${query}`, { signal: controller.signal, cache: "no-store" });
-          if (response.status === 401 || response.status === 403 || response.status === 404) return;
-          if (response.ok) {
-            const chains: CascadeChain[] = await response.json();
-            if (controller.signal.aborted) return;
-            setCascadeRead({ subjectId, chains });
-            if (!chains.some(isCascadeActive)) return;
-          }
-        } catch {
-          if (controller.signal.aborted) return;
-        }
-      }
-      timer = window.setTimeout(read, 1000);
-    }
-    void read();
-    return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [locationId, subjectId, initialCascades, cascadeCheck]);
-
-  // Levels still being written refresh the page on the shared adaptive timer. Nothing polls the database.
-  useBackoffRefresh(Boolean(refreshingLevels) && !activeCascades, 5000);
+  useBackoffRefresh(activeCascades || Boolean(refreshingLevels));
 
   useEffect(() => setOverrides({}), [all]);
   useEffect(() => {
