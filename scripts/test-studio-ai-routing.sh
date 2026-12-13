@@ -122,8 +122,14 @@ if "${routing_psql[@]}" --set=VERBOSITY=verbose --file="$embedding_migration" >"
 fi
 rg -q '0A000: (pgvector is unavailable|Install the available pgvector extension)' "$routing_test_dir/embedding-preflight.log"
 "${routing_psql[@]}" --command='CREATE SCHEMA test_vector; CREATE EXTENSION vector WITH SCHEMA test_vector'
-"${routing_psql[@]}" --file="$embedding_migration" --file=studio/tests/knowledge-embedding-index-assertions.sql
+"${routing_psql[@]}" --file="$embedding_migration"
+"${routing_psql[@]}" --command="CREATE DATABASE knowledge_batch_b TEMPLATE postgres"
+"${routing_psql[@]}" --file=studio/tests/knowledge-embedding-index-assertions.sql
 bash studio/tests/knowledge-embedding-generation-race.sh "$routing_test_dir/socket" "$routing_test_dir"
+"${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219222000_knowledge_v2_embedding_route/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219223000_knowledge_v2_embedding_reindex/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_batch_b --file=studio/tests/knowledge-embedding-reindex-assertions.sql
+npx tsx --test lib/studio/companion/knowledge-embedding.test.ts
 if [[ "${STUDIO_KB_PHASE1_LIVE:-}" == 1 ]]; then
   # Phase 1 acceptance steps 1-9 through the real companion handler and the real local CLI (subscription only).
   STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx studio/tests/knowledge-phase1-acceptance-live.ts
