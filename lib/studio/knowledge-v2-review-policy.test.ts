@@ -4,7 +4,7 @@ import { notificationTarget } from "../notifications/targets";
 import { parseSubjectUpdates, subjectUpdateNavigation } from "./knowledge-update-review-policy";
 import {
   describeV2Outcome, parseV2Outcome, subjectChangeHref, subjectRecentChangesHref, v2KeepDisabledReason, v2ReviewAction,
-  v2ContextLine, v2Headline, v2StatusLine, v2Title, v2UndoDisabledReason, type V2Change,
+  relativeTime, v2ContextLine, v2Headline, v2ListHeadline, v2StatusLine, v2Title, v2UndoDisabledReason, type V2Change,
 } from "./knowledge-v2-review-policy";
 
 const subject = "72627b67-3bb2-4298-ba88-4ef41ca25c40";
@@ -12,7 +12,7 @@ const change = "72627b67-3bb2-4298-ba88-4ef41ca25c41";
 
 const sample: V2Change = {
   id: change, kind: "revise", state: "applied", reason: null, automatic: true, undone: false, stale: false,
-  topicId: subject, before: "$50 per month", after: "$55 per month", linked: null, retiring: [], why: "The price changed.",
+  topicId: subject, headline: "The monthly price is $55.", topicName: "Pricing", before: "$50 per month", after: "$55 per month", linked: null, retiring: [], why: "The price changed.",
   quotes: [], restored: null, authority: "official", createdAt: "2026-12-12T10:00:00.000Z", decidedAt: "2026-12-12T10:00:01.000Z",
 };
 
@@ -90,4 +90,32 @@ test("the Form context line names where a change sits and what it is", () => {
   assert.equal(v2ContextLine({ ...base, reason: "conflict" }, "Estio"), "Estio · Two sources disagree");
   assert.equal(v2Headline({ kind: "merge", reason: null }), "Takeaways merge into one");
   assert.equal(v2Headline({ kind: "revise", reason: "conflict" }), "Two sources disagree");
+});
+
+test("the review headline is the statement's own saved headline; without one the change names what happens", () => {
+  assert.equal(v2Headline(sample), "The monthly price is $55.");
+  assert.equal(v2Headline({ kind: "revise", reason: "conflict", headline: "Pricing is $55 or $50." }), "Pricing is $55 or $50.");
+  assert.equal(v2Headline({ kind: "add", reason: null, headline: null }), "A new takeaway");
+  assert.equal(v2Headline({ kind: "revise", reason: "conflict", headline: "  " }), "Two sources disagree");
+  // The topic name fills the context line when no topic path is known.
+  assert.equal(v2ContextLine({ ...sample, state: "pending" }, "Estio"), "Estio / Pricing · Proposed revision");
+  assert.equal(v2ContextLine({ ...sample, state: "pending" }, "Estio", ["Knowledge", "Pricing"]), "Estio / Knowledge / Pricing · Proposed revision");
+});
+
+test("a list line uses the headline, then the first sentence of the text, then the plain name of the change", () => {
+  assert.equal(v2ListHeadline({ kind: "revise", reason: null, headline: "One account can access several Locations." }), "One account can access several Locations.");
+  assert.equal(v2ListHeadline({ kind: "add", reason: null, headline: null, text: "Pilots need approval. Each change waits. [t:0a081964-4d60-47c9-81a4-df18e0a2a005]" }), "Pilots need approval.");
+  assert.equal(v2ListHeadline({ kind: "add", reason: null, text: `${"word ".repeat(40)}end` }).length, 108);
+  assert.equal(v2ListHeadline({ kind: "link", reason: null, headline: null, text: "" }), "Two takeaways link");
+});
+
+test("relative times read as Form shows them", () => {
+  const now = new Date("2026-12-13T12:00:00.000Z");
+  const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString();
+  assert.equal(relativeTime(ago(0), now), "Just now");
+  assert.equal(relativeTime(ago(8), now), "8 min ago");
+  assert.equal(relativeTime(ago(60), now), "1 hr ago");
+  assert.equal(relativeTime(ago(26 * 60), now), "Yesterday");
+  assert.equal(relativeTime(ago(3 * 24 * 60), now), "3 days ago");
+  assert.equal(relativeTime("2026-11-02T09:00:00.000Z", now), "2 Nov");
 });

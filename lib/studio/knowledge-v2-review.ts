@@ -10,7 +10,7 @@ import { requireOwnStudioCommandLocation } from "./paid-workspace";
 import { studioDb } from "./studio-db";
 import {
   parseV2Outcome, v2ReviewAction, V2_RECENT_DAYS, V2_RECENT_LIMIT,
-  type V2Change, type V2Kind, type V2Outcome, type V2PendingReason, type V2Quote,
+  type V2Change, type V2Kind, type V2LatestChange, type V2Outcome, type V2PendingReason, type V2Quote,
 } from "./knowledge-v2-review-policy";
 import type { ReviewEntry } from "./knowledge-update-review-policy";
 
@@ -91,7 +91,16 @@ async function revisionQuotes(locationId: string, statementId: string, revision:
   }));
 }
 
-type Head = { id: string; statement: string; version: number; topicId: string; status: string };
+type Head = { id: string; statement: string; version: number; topicId: string; status: string; headline: string | null };
+
+/** The name of a topic of this Location, or null for the subject root itself (its name is already in the context line). */
+async function topicNameOf(locationId: string, subjectId: string, topicId: string): Promise<string | null> {
+  if (topicId === subjectId || !isKnowledgeId(topicId)) return null;
+  const [row] = await studioDb.rows<{ name: string | null }>(Prisma.sql`
+    SELECT t.payload->>'name' AS name FROM studio.studio_knowledge_topics t
+    WHERE t.location_id=${locationId} AND t.subject_id=${subjectId}::uuid AND t.id=${topicId}::uuid`);
+  return row?.name?.trim() || null;
+}
 
 /** One change of a subject with its before and after text and cited quotes, or null when it is not a change of this subject. */
 export async function getV2Change(locationId: string, subjectId: string, receiptId: string): Promise<V2Change | null> {
@@ -110,7 +119,7 @@ export async function getV2Change(locationId: string, subjectId: string, receipt
   if (row.status === "pending") {
     const targets = (input.targetIds ?? []).filter(isKnowledgeId);
     const heads = targets.length ? await studioDb.rows<Head>(Prisma.sql`
-      SELECT h.id,h.statement,h.version::int AS version,h.topic_id AS "topicId",h.status
+      SELECT h.id,h.statement,h.version::int AS version,h.topic_id AS "topicId",h.status,h.levels->>'headline' AS headline
       FROM studio.studio_knowledge_statement_heads h
       WHERE h.location_id=${locationId} AND h.id=ANY(${targets}::uuid[])`) : [];
     const byId = new Map(heads.map(head => [head.id, head]));
@@ -121,9 +130,10 @@ export async function getV2Change(locationId: string, subjectId: string, receipt
     });
     const first = byId.get(targets[0] ?? "");
     const edits = row.kind === "add" || row.kind === "revise" || row.kind === "merge";
+    const pendingTopic = input.targetTopicId && isKnowledgeId(input.targetTopicId) ? input.targetTopicId : first?.topicId ?? subjectId;
     return {
       ...base, state: "pending", undone: false, stale,
-      topicId: input.targetTopicId && isKnowledgeId(input.targetTopicId) ? input.targetTopicId : first?.topicId ?? subjectId,
+      topicId: pendingTopic, headline: first?.headline?.trim() || null, topicName: await topicNameOf(locationId, subjectId, pendingTopic),
       before: row.kind === "add" || row.kind === "link" ? null : first?.statement ?? null,
       after: edits ? input.text ?? null : row.kind === "confirm" ? first?.statement ?? null : null,
       linked: row.kind === "link" ? byId.get(targets[1] ?? "")?.statement ?? null : null,
@@ -138,9 +148,10 @@ export async function getV2Change(locationId: string, subjectId: string, receipt
 
   const effects = await studioDb.rows<{
     statementId: string; role: string; previous: number | null; next: number; topicId: string; head: number; beforeText: string | null; afterText: string;
+    headline: string | null;
   }>(Prisma.sql`
     SELECT e.statement_id AS "statementId",e.role,e.previous_revision::int AS previous,e.new_revision::int AS next,st.topic_id AS "topicId",
-      st.head_revision::int AS head,pr.full_text AS "beforeText",nr.full_text AS "afterText"
+      st.head_revision::int AS head,pr.full_text AS "beforeText",nr.full_text AS "afterText",nr.levels->>'headline' AS headline
     FROM studio.studio_knowledge_change_effects e
     JOIN studio.studio_knowledge_statements st ON (st.location_id,st.id)=(e.location_id,e.statement_id)
     JOIN studio.studio_knowledge_statement_revisions nr ON (nr.location_id,nr.statement_id,nr.revision_no)=(e.location_id,e.statement_id,e.new_revision)
@@ -158,12 +169,14 @@ export async function getV2Change(locationId: string, subjectId: string, receipt
   }
   const linkOther = row.kind === "link" ? (input.targetIds ?? []) : [];
   const linkedHeads = linkOther.length ? await studioDb.rows<Head>(Prisma.sql`
-    SELECT h.id,h.statement,h.version::int AS version,h.topic_id AS "topicId",h.status FROM studio.studio_knowledge_statement_heads h
+    SELECT h.id,h.statement,h.version::int AS version,h.topic_id AS "topicId",h.status,h.levels->>'headline' AS headline FROM studio.studio_knowledge_statement_heads h
     WHERE h.location_id=${locationId} AND h.id=ANY(${linkOther.filter(isKnowledgeId)}::uuid[])`) : [];
   const linkedById = new Map(linkedHeads.map(head => [head.id, head]));
   const topicId = main?.topicId ?? (input.targetTopicId && isKnowledgeId(input.targetTopicId) ? input.targetTopicId : linkedById.get(linkOther[0] ?? "")?.topicId ?? subjectId);
+  const linkHeadline = linkedById.get(linkOther[0] ?? "")?.headline;
   return {
     ...base, state: "applied", undone: !!row.undoneBy, stale, topicId,
+    headline: (main?.headline ?? (row.kind === "link" ? linkHeadline : null))?.trim() || null, topicName: await topicNameOf(locationId, subjectId, topicId),
     before: main?.beforeText ?? (row.kind === "link" ? linkedById.get(linkOther[0] ?? "")?.statement ?? null : null),
     after: row.kind === "link" ? null : main?.afterText ?? null,
     linked: row.kind === "link" ? linkedById.get(linkOther[1] ?? "")?.statement ?? null : null,
@@ -199,4 +212,46 @@ export async function executeV2Change(locationId: string, subjectId: string, act
     if (error.code === "23505") throw new StudioCommandError("This request is already in use. Reload and review the current state.", 409);
     throw error;
   }
+}
+
+
+/**
+ * The newest changes of every subject for the Knowledge home: pending proposals and applied changes that were not undone.
+ * Each carries the statement headline (the saved one, or the proposed text when the statement has none yet) and its topic.
+ */
+export async function listLatestChanges(locationId: string, limit = 5): Promise<V2LatestChange[]> {
+  if (!await getStudioAccess(locationId)) return [];
+  const rows = await studioDb.rows<{
+    id: string; subjectId: string; subjectName: string | null; topicName: string | null; kind: V2Kind; status: "pending" | "applied";
+    conflict: boolean; pendingReason: string | null; headline: string | null; text: string | null; at: string;
+  }>(Prisma.sql`
+    SELECT c.idempotency_key AS id,c.subject_id AS "subjectId",subj.payload->>'name' AS "subjectName",c.kind,c.status,c.conflict,
+      c.result->>'reason' AS "pendingReason",coalesce(c.decided_at,c.created_at) AS at,
+      coalesce(eff.headline,hd.headline) AS headline,coalesce(eff.text,hd.text,c.receipt#>>'{input,text}') AS text,
+      CASE WHEN tp.id=c.subject_id THEN NULL ELSE tp.payload->>'name' END AS "topicName"
+    FROM studio.studio_knowledge_changes c
+    JOIN studio.studio_knowledge_topics subj ON subj.location_id=c.location_id AND subj.id=c.subject_id AND subj.subject_id=subj.id
+    LEFT JOIN LATERAL (
+      SELECT nr.levels->>'headline' AS headline,nr.full_text AS text,st.topic_id::text AS topic_id
+      FROM studio.studio_knowledge_change_effects e
+      JOIN studio.studio_knowledge_statements st ON (st.location_id,st.id)=(e.location_id,e.statement_id)
+      JOIN studio.studio_knowledge_statement_revisions nr ON (nr.location_id,nr.statement_id,nr.revision_no)=(e.location_id,e.statement_id,e.new_revision)
+      WHERE e.location_id=c.location_id AND e.change_id=c.id AND e.role<>'merged_away' ORDER BY e.statement_id LIMIT 1
+    ) eff ON true
+    LEFT JOIN LATERAL (
+      SELECT h.levels->>'headline' AS headline,h.statement AS text,h.topic_id::text AS topic_id
+      FROM studio.studio_knowledge_statement_heads h
+      WHERE c.status='pending' AND h.location_id=c.location_id AND h.id::text=c.receipt#>>'{input,targetIds,0}'
+    ) hd ON true
+    LEFT JOIN studio.studio_knowledge_topics tp ON tp.location_id=c.location_id AND tp.subject_id=c.subject_id
+      AND tp.id::text=coalesce(eff.topic_id,hd.topic_id,c.receipt#>>'{input,targetTopicId}')
+    WHERE c.location_id=${locationId} AND c.kind IN ('add','revise','merge','link','confirm') AND c.status IN ('pending','applied')
+      AND c.undone_by_change_id IS NULL
+    ORDER BY coalesce(c.decided_at,c.created_at) DESC,c.id LIMIT ${limit}`);
+  return rows.map(row => ({
+    id: row.id, subjectId: row.subjectId, subjectName: row.subjectName?.trim() || "Subject", topicName: row.topicName?.trim() || null,
+    kind: row.kind, state: row.status,
+    reason: row.status !== "pending" ? null : row.conflict || row.pendingReason === "conflict" ? "conflict" : "ask_first",
+    headline: row.headline?.trim() || null, text: row.text, at: new Date(row.at).toISOString(),
+  }));
 }

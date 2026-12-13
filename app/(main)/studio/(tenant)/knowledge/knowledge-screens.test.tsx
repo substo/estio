@@ -11,6 +11,7 @@ import { EmptyKnowledge, KnowledgeNav } from "./screen-ui";
 import { KnowledgeBriefPanel } from "./subjects/[subjectId]/brief";
 import { SubjectTakeaways } from "./subjects/[subjectId]/takeaways";
 import { SubjectCards } from "./subjects/subject-cards";
+import { SubjectArtwork } from "./subjects/subject-artwork";
 import { UpdateCard } from "./_review/update-card";
 
 Object.assign(globalThis, { React });
@@ -23,15 +24,107 @@ const evidence: KnowledgeScreenEvidence = {
   sourceUrl: "https://www.youtube.com/watch?v=i4z0kCcByY8",
 };
 
-test("Subject cards surface headlines, lens totals and the subject review link", () => {
-  const subject: KnowledgeSubjectSummary = { id, name: "Platform", subject: { template: "platform", lenses: ["offer"], is_our_business: true },
-    headline: "Three creators launched memberships.", stale: true, pending_updates: 3, lensCounts: { offer: 4 } };
-  const html = renderToStaticMarkup(<SubjectCards subjects={[subject]} />);
-  assert.match(html, /Three creators launched memberships/);
-  assert.match(html, /Offers <span[^>]*>4/);
-  assert.match(html, /Summary needs refresh/);
+const summary = (over: Partial<KnowledgeSubjectSummary> = {}): KnowledgeSubjectSummary => ({
+  id, name: "Platform", subject: { template: "platform", lenses: ["offer"], is_our_business: true },
+  headline: "Three creators launched memberships.", stale: true, pending_updates: 3, lensCounts: { offer: 4 }, topicCount: 6, sourceCount: 1, ...over,
+});
+
+test("Subject cards are Form tiles: generated artwork, title, topic and source counts, an arrow, and the waiting-updates link", () => {
+  const html = renderToStaticMarkup(<SubjectCards subjects={[summary(), summary({ id: sourceId, name: "Real estate", topicCount: 1, sourceCount: 5, pending_updates: 0, subject: { template: "platform", lenses: [], is_our_business: false } })]} />);
+  assert.match(html, /class="kf-card"[^]*class="kf-art" data-size="card"[^]*<svg[^]*<h2><a href="\/studio\/knowledge\/subjects\/72627b67-3bb2-4298-ba88-4ef41ca25c40">Platform<\/a><\/h2>/);
+  assert.match(html, /<p class="kf-card-meta">6 topics · 1 source<\/p>/);
+  assert.match(html, /<p class="kf-card-meta">1 topic · 5 sources<\/p>/);
   assert.match(html, new RegExp(`/studio/knowledge/subjects/${id}\\?updates=1`));
   assert.match(html, /3 updates waiting/);
+  assert.match(html, /Our business/);
+  // Each subject draws its own shape; the artwork is decoration, hidden from assistive tech, with no image file or data URL.
+  const art = html.match(/<svg viewBox[^]*?<\/svg>/g) ?? [];
+  assert.equal(art.length, 2);
+  assert.notEqual(art[0], art[1]);
+  assert.match(html, /class="kf-art"[^>]*aria-hidden="true"/);
+  assert.doesNotMatch(html, /<img|data:image|base64|\.png|\.webp/);
+  // The old card text is gone: Form cards carry no summary line or lens counts.
+  assert.doesNotMatch(html, /Three creators launched|Summary needs refresh|Offers/);
+});
+
+test("the artwork is the same on every render and carries both colour modes as variables", () => {
+  const first = renderToStaticMarkup(<SubjectArtwork seed={id} />);
+  assert.equal(first, renderToStaticMarkup(<SubjectArtwork seed={id} />));
+  assert.match(first, /data-size="header"/);
+  for (const name of ["--a-card1-l", "--a-card1-d", "--a1-face-l", "--a1-face-d", "--a2-side-l", "--a2-hi-d"]) assert.match(first, new RegExp(`${name}:hsl\\(`));
+  assert.notEqual(first, renderToStaticMarkup(<SubjectArtwork seed={sourceId} />));
+});
+
+const homeChange = (over: Partial<import("./knowledge-home").HomeChange> = {}) => ({
+  id: sourceId, href: `/studio/knowledge/subjects/${id}?updates=1&update=${sourceId}`, title: "One account can access several Locations.",
+  subjectName: "Platform", topicName: "Locations", when: "8 min ago", waiting: false, ...over,
+});
+const home = async (props: Partial<React.ComponentProps<typeof import("./knowledge-home").KnowledgeHome>> = {}) => {
+  mockClient();
+  const { KnowledgeHome } = await import("./knowledge-home");
+  return renderToStaticMarkup(<KnowledgeHome subjects={[summary(), summary({ id: sourceId, name: "Real estate in Cyprus", pending_updates: 0 })]}
+    changes={[homeChange(), homeChange({ id: id, title: "The pilot requires approval.", topicName: null, waiting: true, when: "1 hr ago" })]}
+    create={<button>Add subject</button>} extra={<a href="/studio/knowledge?view=takeaways">All takeaways</a>} {...props} />);
+};
+
+test("the Knowledge home in Form: title with Add subject, search first, subject cards, then the latest changes", async () => {
+  const html = await home();
+  assert.match(html, /<main class="knowledge-form kf-home studio-visual"/);
+  assert.ok(html.indexOf("<h1>Knowledge</h1>") < html.indexOf("Add subject") && html.indexOf("Add subject") < html.indexOf('role="search"')
+    && html.indexOf('role="search"') < html.indexOf("kf-cards") && html.indexOf("kf-cards") < html.indexOf("Latest changes"));
+  assert.match(html, /<input[^>]*type="search"[^>]*aria-label="Search Knowledge"[^>]*aria-keyshortcuts="\/"/);
+  assert.match(html, /<kbd aria-hidden="true">\/<\/kbd>/);
+  assert.match(html, /Real estate in Cyprus/);
+  assert.match(html, /<h2>Latest changes<\/h2>/);
+  assert.match(html, /class="kf-latest-title block">One account can access several Locations\./);
+  assert.match(html, /Platform · Locations<\/span>/);
+  assert.match(html, /Platform · Waiting for you<\/span>/);
+  assert.match(html, />8 min ago<\/span>/);
+  assert.match(html, new RegExp(`href="/studio/knowledge/subjects/${id}\\?updates=1&amp;update=${sourceId}"`));
+  assert.match(html, /All takeaways/);
+  // Only controls that work are shown: no view or filter icon, no See all.
+  assert.doesNotMatch(html, /See all|aria-label="(View|Filter)/);
+});
+
+test("the home shows no latest-changes list when nothing changed, and its cards still come first", async () => {
+  const html = await home({ changes: [] });
+  assert.doesNotMatch(html, /Latest changes/);
+  assert.match(html, /kf-cards/);
+});
+
+test("the first-run home has one clear action, no search and no cards", async () => {
+  const page = await import("node:fs").then(fs => fs.readFileSync(new URL("./page.tsx", import.meta.url), "utf8"));
+  assert.match(page, /className="kf-empty"[^]*No subjects yet[^]*\{create\}/);
+  assert.match(page, /!subjects\.length\) return/);
+});
+
+test("the home slash shortcut focuses search only when no field has the keys", async () => {
+  const { isSlashShortcut, matchesQuery } = await import("./knowledge-home");
+  const key = (over: Record<string, unknown> = {}) => ({ key: "/", ctrlKey: false, metaKey: false, altKey: false, defaultPrevented: false, target: { tagName: "BODY", closest: () => null }, ...over }) as never;
+  assert.equal(isSlashShortcut(key()), true);
+  assert.equal(isSlashShortcut(key({ target: { tagName: "INPUT" } })), false);
+  assert.equal(isSlashShortcut(key({ target: { tagName: "TEXTAREA" } })), false);
+  assert.equal(isSlashShortcut(key({ target: { tagName: "DIV", isContentEditable: true } })), false);
+  assert.equal(isSlashShortcut(key({ target: { tagName: "DIV", closest: () => ({}) } })), false);
+  assert.equal(isSlashShortcut(key({ metaKey: true })), false);
+  assert.equal(isSlashShortcut(key({ key: "a" })), false);
+  assert.equal(matchesQuery("cyp", "Real estate in Cyprus"), true);
+  assert.equal(matchesQuery("  ", "anything"), true);
+  assert.equal(matchesQuery("pricing", "Estio", null), false);
+});
+
+test("the home layout holds at 390px and in dark mode, and keeps motion off for reduced motion", async () => {
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(new URL("./knowledge-form.css", import.meta.url), "utf8");
+  // Two cards side by side on a phone, the time column drops under the title row layout, and long names wrap.
+  assert.match(css, /\.kf-cards \{ display: grid; grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
+  assert.match(css, /@media \(max-width: 620px\) \{\s*\.kf-card \{ min-height: 13\.5rem; \}[^]*?\.kf-latest a \{ grid-template-columns: auto minmax\(0, 1fr\) auto;/);
+  assert.match(css, /\.kf-card h2 \{[^}]*overflow-wrap: anywhere/);
+  // Dark mode swaps the artwork variable set; the page canvas and ink come from the dark Form tokens.
+  assert.match(css, /\.dark \.knowledge-form \.kf-art \{[^}]*--a1-face: var\(--a1-face-d\)/);
+  // The artwork's only motion is an entry fade, and the reduced-motion rule switches every animation off.
+  assert.match(css, /prefers-reduced-motion: reduce\) \{\s*\.knowledge-form \*, [^}]*animation: none !important/);
+  assert.doesNotMatch(css, /url\(|data:image/);
 });
 
 test("Knowledge home navigation keeps All takeaways reachable and the first-run action explicit", () => {
@@ -161,7 +254,7 @@ const quoteOf = (over: Partial<import("@/lib/studio/knowledge-v2-review-policy")
   position: "Pasted text, section 3", ...over,
 });
 const v2Base: import("@/lib/studio/knowledge-v2-review-policy").V2Change = {
-  id: sourceId, kind: "revise", state: "pending", reason: "ask_first", automatic: false, undone: false, stale: false, topicId: id,
+  id: sourceId, kind: "revise", state: "pending", reason: "ask_first", automatic: false, undone: false, stale: false, topicId: id, headline: "Local models fit a 16 GB Mac.", topicName: "Hardware",
   before: "Local models must fit a 12 GB Mac.", after: "Local models must fit a 16 GB Mac.", linked: null, retiring: [],
   why: "The paste raises the memory limit.", quotes: [quoteOf()], restored: null, authority: "internal",
   createdAt: "2026-12-12T10:00:00.000Z", decidedAt: null,
@@ -299,6 +392,16 @@ test("an add, a merge and a link each read as what they do", async () => {
   assert.match(link, /data-testid="v2-link"[^>]*>[^]*CRM[^]*Links to[^]*Studio/);
 });
 
+test("the review shows the statement's real headline and its topic, not a generic line", async () => {
+  const { V2ChangeView } = await import(view);
+  const real = renderToStaticMarkup(<V2ChangeView change={v2Base} subjectName="Platform" canDecide />);
+  assert.match(real, /<h2 class="kf-change-title">Local models fit a 16 GB Mac\.<\/h2>/);
+  assert.match(real, /Platform \/ Hardware · Proposed revision/);
+  assert.doesNotMatch(real, /A takeaway changes/);
+  const none = renderToStaticMarkup(<V2ChangeView change={{ ...v2Base, headline: null, topicName: null }} subjectName="Platform" canDecide />);
+  assert.match(none, /<h2 class="kf-change-title">A takeaway changes<\/h2>/);
+});
+
 test("the review controls are real buttons that wrap on a 390px screen and keep keyboard order", async () => {
   const { V2ChangeView } = await import(view);
   const html = renderToStaticMarkup(<V2ChangeView change={v2Base} subjectName="Platform" canDecide />);
@@ -391,7 +494,7 @@ test("a populated subject page shows title, lead, artwork slot, statement count,
   const html = renderToStaticMarkup(<SubjectOutline {...outlineProps({ topics: [rootTopic()] }) as never} />);
   assert.match(html, /<h1>Estio<\/h1>/);
   assert.match(html, /class="kf-lead">One account connects/);
-  assert.match(html, /class="kf-art" aria-hidden="true"/);
+  assert.match(html, /class="kf-art" data-size="header" data-family="[a-z]+" aria-hidden="true"/);
   assert.match(html, />2 statements</);
   assert.match(html, /role="group" aria-label="Reading level"[^]*Headlines[^]*Bullets[^]*Full text/);
   assert.match(html, /aria-pressed="true"[^>]*aria-keyshortcuts="2">Bullets/);

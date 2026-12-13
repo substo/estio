@@ -5,9 +5,11 @@ import { studioRouteParams } from "@/lib/studio/route-context";
 import Link from "next/link";
 import { auth } from "@clerk/nextjs/server";
 import { listSubjects } from "@/lib/studio/knowledge-base";
-import { EmptyKnowledge, KnowledgeNav, KnowledgePagination, linkClass, screenClass } from "./screen-ui";
+import { KnowledgeNav, KnowledgePagination, linkClass, screenClass } from "./screen-ui";
+import { KnowledgeHome, type HomeChange } from "./knowledge-home";
 import { NewSubject } from "./subjects/new-subject";
-import { SubjectCards } from "./subjects/subject-cards";
+import { listLatestChanges } from "@/lib/studio/knowledge-v2-review";
+import { relativeTime, subjectChangeHref, v2ListHeadline } from "@/lib/studio/knowledge-v2-review-policy";
 import { notFound } from "next/navigation";
 import { listStudioKnowledge } from "@/lib/studio/knowledge";
 import { knowledgePage, knowledgeStatus, knowledgeTopic, type KnowledgeStatus } from "@/lib/studio/knowledge-policy";
@@ -26,16 +28,22 @@ export default async function StudioKnowledgePage({ params, searchParams }: {
     if (!subjects) notFound();
     const create = session.actor ? null : <NewSubject locationId={locationId} canSetUp={Boolean(access && canManageStudioAi(access))}
       businessName={query.setup === "business" && access && canManageStudioAi(access) && !subjects.some(s => s.subject.is_our_business) ? access.locationName : undefined} />;
-    return <main className={screenClass}>
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">Knowledge</h1>
-        {subjects.length ? create : null}
-      </header>
-      <KnowledgeNav current="subjects" />
-      {subjects.length ? <SubjectCards subjects={subjects} /> : <EmptyKnowledge title="No subjects yet" action={create}>
-        Create a subject to organize cited takeaways about a product, platform, or market.
-      </EmptyKnowledge>}
+    const latest = subjects.length ? await listLatestChanges(locationId, 5) : [];
+    const now = new Date();
+    const changes: HomeChange[] = latest.map(change => ({
+      id: change.id, href: subjectChangeHref(change.subjectId, change.id), title: v2ListHeadline(change), subjectName: change.subjectName,
+      topicName: change.topicName, when: relativeTime(change.at, now), waiting: change.state === "pending",
+    }));
+    if (!subjects.length) return <main className="knowledge-form kf-home studio-visual">
+      <header className="kf-home-head"><h1>Knowledge</h1></header>
+      <section className="kf-empty" aria-label="No subjects yet">
+        <h2>No subjects yet</h2>
+        <p>Create a subject to organize cited takeaways about a product, platform, or market.</p>
+        <div className="kf-home-actions">{create}</div>
+      </section>
     </main>;
+    return <KnowledgeHome subjects={subjects} changes={changes} create={create}
+      extra={<Link href="/studio/knowledge?view=takeaways" className="studio-action">All takeaways</Link>} />;
   }
   const status = knowledgeStatus(query.status);
   const topicId = knowledgeTopic(query.topic);

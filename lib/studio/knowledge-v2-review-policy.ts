@@ -36,6 +36,9 @@ export type V2Change = {
   /** Pending: a target moved since the proposal. Applied: a later change moved a head, so Undo would not be safe. */
   stale: boolean;
   topicId: string;
+  /** The statement's saved headline, and the name of the topic it sits in. Null when the change has none (a new takeaway has no headline yet). */
+  headline: string | null;
+  topicName: string | null;
   /** The saved text before the change. Null for a new takeaway and for a link. */
   before: string | null;
   /** The text after the change, or the proposed text while pending. */
@@ -128,8 +131,8 @@ const kindNouns: Record<V2Kind, string> = {
 };
 
 /** The line above the headline: where the change sits, then what it is. For example "Estio / Knowledge · Proposed revision". */
-export function v2ContextLine(change: Pick<V2Change, "kind" | "reason" | "state" | "undone">, subjectName: string, path?: string[]) {
-  const where = [subjectName, ...(path ?? [])].join(" / ");
+export function v2ContextLine(change: Pick<V2Change, "kind" | "reason" | "state" | "undone"> & { topicName?: string | null }, subjectName: string, path?: string[]) {
+  const where = [subjectName, ...(path ?? (change.topicName ? [change.topicName] : []))].join(" / ");
   const noun = kindNouns[change.kind];
   const what = change.state === "pending" ? `Proposed ${noun}`
     : `${noun[0].toUpperCase()}${noun.slice(1)} ${change.undone ? "undone" : "applied"}`;
@@ -140,9 +143,51 @@ const headlines: Record<V2Kind, string> = {
   add: "A new takeaway", revise: "A takeaway changes", merge: "Takeaways merge into one", link: "Two takeaways link", confirm: "New supporting evidence",
 };
 
-/** The short headline of a change. The change record holds no statement headline, so it names what happens. */
-export function v2Headline(change: Pick<V2Change, "kind" | "reason">) {
+/**
+ * The headline of a change: the statement's own saved headline when it has one. Otherwise the change names what happens.
+ * A conflict without a headline says so; with a headline the context line and the status already say the sources disagree.
+ */
+export function v2Headline(change: Pick<V2Change, "kind" | "reason"> & { headline?: string | null }) {
+  const own = change.headline?.trim();
+  if (own) return own;
   return change.reason === "conflict" ? "Two sources disagree" : headlines[change.kind];
+}
+
+/** One short line for a list: the headline, else the first sentence of the text, else what the change does. */
+export function v2ListHeadline(change: Pick<V2Change, "kind" | "reason"> & { headline?: string | null; text?: string | null }) {
+  const own = change.headline?.trim();
+  if (own) return own;
+  const sentence = change.text?.replace(/\[[a-z]{1,3}:[0-9a-f-]{8,40}\]/gi, "").trim().split(/(?<=[.!?])\s/)[0]?.trim();
+  if (sentence) return sentence.length > 110 ? `${sentence.slice(0, 107).trimEnd()}…` : sentence;
+  return v2Headline(change);
+}
+
+/** A recent change of any subject, for the Knowledge home. */
+export type V2LatestChange = {
+  id: string;
+  subjectId: string;
+  subjectName: string;
+  topicName: string | null;
+  kind: V2Kind;
+  state: "pending" | "applied";
+  reason: V2PendingReason | null;
+  headline: string | null;
+  text: string | null;
+  at: string;
+};
+
+/** "8 min ago", "1 hr ago", "Yesterday", then a short date. `now` is a parameter so the answer is testable. */
+export function relativeTime(iso: string, now: Date = new Date()) {
+  const then = new Date(iso);
+  const minutes = Math.floor((now.getTime() - then.getTime()) / 60_000);
+  if (!Number.isFinite(minutes) || minutes < 1) return "Just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} hr ago`;
+  const days = Math.floor(hours / 24);
+  if (days === 1) return "Yesterday";
+  if (days < 7) return `${days} days ago`;
+  return then.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 }
 
 export function v2StatusLine(change: V2Change) {

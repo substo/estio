@@ -168,6 +168,10 @@ Rules:
 | 2026-12-12 | Principles keep Studio visuals on `--studio-*` tokens and the light canvas. Form has its own `--form-*` tokens and a true dark mode. | Form wins. `--form-*` tokens hold Form values. Inside the scope `--studio-*` point to them, so shared parts follow Form. |
 | 2026-12-12 | Principles use dense 13 px controls. Form uses 40 px controls and 17 px reading text. | Form wins. Touch targets stay at least 40 px. |
 | 2026-12-12 | Form shows Edit (E) and Discuss with AI in review. Principles forbid dead controls. | Principles win here. Edit and Discuss exist only for the earlier saved-update path, so v2 review omits them. |
+| 2026-12-13 | Principles ask the first viewport to serve browsing with compact content. Form's home uses large subject tiles (about 230 px tall at 1280 px), so Latest changes starts near the fold. | Form wins. The tiles are the existing subjects, so content still comes first; search and Add subject are above them. |
+| 2026-12-13 | Principles list status badges on collection cards (summary freshness, lens totals, summary text). Form's subject card has only artwork, name, counts and an arrow. | Form wins. The card keeps only a small "updates waiting" link and an "Our business" flag, because they lead to a decision. |
+| 2026-12-13 | Form's home shows view and filter icons beside search and a "See all" link. Principles forbid dead controls. | Principles win here. They are omitted: there is no second layout, no filter and no cross-subject history page. A working **All takeaways** link sits beside Add subject. |
+| 2026-12-13 | Form's subject artwork is a rendered image. The Form README asks for static assets or R2 and left the source open. | Owner decision 2026-12-13: a shape drawn in code from the subject ID (SVG, no image files, no cost). |
 
 ## Model switches and usage notes
 

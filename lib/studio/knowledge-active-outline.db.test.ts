@@ -16,6 +16,34 @@ mock.module(new URL("./access.ts", import.meta.url).href, { namedExports: {
   getStudioAccess: async (locationId: string) => ({ locationId, app: "substo", role: "ADMIN", userId: "kb-active-owner" }),
 } });
 
+test("the home reads the latest changes and counts, and the review reads the statement headline and topic", async () => {
+  const { listLatestChanges, getV2Change } = await import("./knowledge-v2-review");
+  const { listSubjects } = await import("./knowledge-base");
+  const locationId = "kb-active-readers";
+  const latest = await listLatestChanges(locationId, 10);
+  assert.ok(latest.length >= 1);
+  assert.ok(latest.every(change => change.subjectName && change.id && !Number.isNaN(Date.parse(change.at))));
+  assert.deepEqual([...latest].sort((a, b) => b.at.localeCompare(a.at)).map(change => change.id), latest.map(change => change.id));
+  assert.equal(latest.length, new Set(latest.map(change => change.id)).size);
+  assert.deepEqual(await listLatestChanges("another-location", 10), []);
+  const added = latest.find(change => change.kind === "add" && change.state === "applied");
+  assert.ok(added);
+  assert.equal(added.headline, "Supported change");
+  assert.ok(added.text);
+  const change = await getV2Change(locationId, added.subjectId, added.id);
+  assert.equal(change?.headline, "Supported change");
+  assert.equal(change?.topicName, added.topicName);
+  const waiting = latest.find(item => item.state === "pending");
+  if (waiting) {
+    const open = await getV2Change(locationId, waiting.subjectId, waiting.id);
+    assert.equal(open?.state, "pending");
+    assert.equal(open?.topicName, waiting.topicName);
+  }
+  const subjects = await listSubjects(locationId);
+  assert.ok(subjects && subjects.length >= 1 && subjects.every(subject => Number.isInteger(subject.topicCount) && Number.isInteger(subject.sourceCount)));
+  assert.ok(subjects.some(subject => subject.topicCount >= 1));
+});
+
 test("the subject outline reads an automatic paste and removes it after Undo", async () => {
   const { listSubjectTakeaways } = await import("./knowledge-screens-data");
   const locationId = "kb-active-readers";

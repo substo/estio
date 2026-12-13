@@ -68,7 +68,7 @@ export function NewSubject({ locationId, businessName, canSetUp }: { locationId:
   }
 
   return <Dialog open={open} onOpenChange={next => { if (!pending) setOpen(next); }}>
-    <DialogTrigger asChild><Button className="min-h-11"><Plus className="size-4" aria-hidden="true" /> Add subject</Button></DialogTrigger>
+    <DialogTrigger asChild><Button size={null} variant={null} className="studio-action"><Plus className="size-4" aria-hidden="true" /> Add subject</Button></DialogTrigger>
     <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-lg">
       <DialogHeader>
         <DialogTitle>Add subject</DialogTitle>

@@ -27,6 +27,9 @@ export interface KnowledgeSubjectSummary extends KnowledgeSubject {
   stale: boolean | null;
   pending_updates: number;
   lensCounts: KnowledgeSubjectDetail["lensCounts"];
+  /** Topics under the subject, and its named sources, for the home card line "N topics · N sources". */
+  topicCount: number;
+  sourceCount: number;
 }
 
 export interface KnowledgeTopicNode {
@@ -182,7 +185,9 @@ export async function listSubjects(locationId: string): Promise<KnowledgeSubject
         SELECT lens,count(*) AS total FROM studio.studio_knowledge_statement_heads
         WHERE location_id=t.location_id AND subject_id=t.id AND status='approved'
           AND superseded_by IS NULL AND lens IS NOT NULL GROUP BY lens
-      ) counts) AS "lensCounts"
+      ) counts) AS "lensCounts",
+      (SELECT count(*)::int FROM studio.studio_knowledge_topics c WHERE c.location_id=t.location_id AND c.subject_id=t.id AND c.depth>0) AS "topicCount",
+      (SELECT count(*)::int FROM studio.studio_knowledge_subject_sources s WHERE s.location_id=t.location_id AND s.subject_id=t.id) AS "sourceCount"
     FROM studio.studio_knowledge_topics t
     LEFT JOIN studio.studio_knowledge_briefs b ON b.location_id=t.location_id AND b.topic_id=t.id
     WHERE t.location_id=${access.locationId} AND t.subject_id=t.id

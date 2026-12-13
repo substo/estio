@@ -16,6 +16,7 @@ import type { getInlineUpdate } from "@/lib/studio/knowledge-inline-updates";
 import { isCascadeActive, type CascadeChain } from "@/lib/studio/knowledge-cascades-policy";
 import { CascadeSteps } from "./inline-updates";
 import { UpdateReview } from "./update-review";
+import { SubjectArtwork } from "../subject-artwork";
 
 type Level = 1 | 2 | 3;
 export type OutlineStatus = "Verified" | "Confirmed" | "Unconfirmed" | "Planned";
@@ -278,7 +279,7 @@ export function SubjectOutline({ topicPaths, topicHrefs, locationId, canDecide, 
             {overviewCitations.map(id => <Link key={id} href={`/studio/knowledge/${id}#citations`} className="studio-chip knowledge-bullet-citation"
               aria-label={`Takeaway ${citationNumbers.get(id)}`}>{citationNumbers.get(id)}</Link>)}</span>}</p>}
         </div>
-        <div className="kf-art" aria-hidden="true" />
+        <SubjectArtwork seed={subjectId} />
       </div>
 
       {(briefControls || (!all && overviewEditor)) && <div className="mt-3 flex flex-wrap items-center gap-2">{briefControls}{!all && overviewEditor}</div>}
