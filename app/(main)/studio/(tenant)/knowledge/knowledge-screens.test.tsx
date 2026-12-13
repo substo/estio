@@ -13,6 +13,7 @@ import { KnowledgeBriefPanel } from "./subjects/[subjectId]/brief";
 import { SubjectTakeaways } from "./subjects/[subjectId]/takeaways";
 import { SubjectCards } from "./subjects/subject-cards";
 import { SubjectArtwork } from "./subjects/subject-artwork";
+import { SourceImpactCounts } from "../../_components/source-impact-counts";
 import { UpdateCard } from "./_review/update-card";
 
 Object.assign(globalThis, { React });
@@ -787,4 +788,15 @@ test("Ask AI has a labelled scope and composer with opt-in all-subjects search",
   </StudioTenantProvider>);
   assert.match(discussion, /Discuss this proposal[\s\S]*Back to review/);
   assert.doesNotMatch(discussion, /Search scope|All subjects|Learn from a source/);
+});
+
+test("Source impact names saved histories and shared subjects without showing private content", () => {
+  const html = renderToStaticMarkup(<SourceImpactCounts impact={{
+    stamp: "private-version", libraryItems: 2, statements: 3, citations: 5, soleSupport: 1,
+    subjects: 2, restrictedSources: 1, activeJobs: 0,
+  }} />);
+  assert.match(html, /<dt>Saved citations<\/dt><dd>5<\/dd>/);
+  assert.match(html, /<dt>Subjects using this material<\/dt><dd>2<\/dd>/);
+  assert.match(html, /<dt>Statements without other support<\/dt><dd>1<\/dd>/);
+  assert.doesNotMatch(html, /private-version|Pending Knowledge jobs/);
 });

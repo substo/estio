@@ -115,7 +115,7 @@ BEGIN
     VALUES(loc,turn,'substo',actor,source_subject,'subject','How many lanterns?',answer_job,
       jsonb_build_object('outcome','known','claims',jsonb_build_array(jsonb_build_object(
         'statementId',private_st,'revision',1,'evidenceId',private_ev,'text',quote))));
-  UPDATE studio.studio_jobs SET status='succeeded' WHERE id=answer_job;
+  UPDATE studio.studio_jobs SET status='succeeded',finished_at=clock_timestamp() WHERE id=answer_job;
   BEGIN
     PERFORM studio.studio_library_delete_preview(loc,'substo',member,manual_library_id);
     RAISE EXCEPTION 'ordinary member saw restricted original preview';

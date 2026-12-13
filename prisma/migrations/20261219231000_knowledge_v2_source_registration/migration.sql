@@ -108,7 +108,8 @@ END $$;
 CREATE FUNCTION studio.studio_cancel_knowledge_source_intake(p_location text,p_subject uuid,p_bindings uuid[],p_records uuid[])
 RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path='' AS $$
   UPDATE studio.studio_jobs j
-  SET status='cancelled',lease_token=NULL,lease_owner=NULL,lease_expires_at=NULL
+  SET status='cancelled',lease_token=NULL,lease_owner=NULL,lease_expires_at=NULL,
+    finished_at=clock_timestamp(),updated_at=clock_timestamp(),last_error_code='knowledge_source_inactive'
   FROM studio.studio_knowledge_agent_intakes i
   WHERE (i.location_id,i.job_id)=(j.location_id,j.id) AND i.location_id=p_location
     AND j.status IN ('queued','running') AND (p_subject IS NULL OR j.payload->>'subjectId'=p_subject::text)

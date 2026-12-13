@@ -301,9 +301,9 @@ export function SourceButtons({ locationId, subjectId, watch, labels, checkouts,
   }
   const source = { locationId, subjectId, watchId: watch.id };
   if (watch.detached) return <div className="flex flex-wrap gap-2">
-    <SourceLifecycleButton {...source} action="reattach" />
-    <SourceLifecycleButton {...source} action="bin" />
-    <SourceLifecycleButton {...source} action="forever" />
+    <SourceLifecycleButton {...source} action="reattach" focusAfter="accepted-sources" />
+    <SourceLifecycleButton {...source} action="bin" focusAfter="accepted-sources" />
+    <SourceLifecycleButton {...source} action="forever" focusAfter="accepted-sources" />
   </div>;
   return <div className="min-w-0 space-y-3">
     {quickTest && !watch.quick_test_pending && <form action={quickRun} onSubmit={event => request(event.currentTarget)}>
@@ -340,9 +340,9 @@ export function SourceButtons({ locationId, subjectId, watch, labels, checkouts,
         <Button type="submit" size="sm" disabled={!watch.enabled || running || quickRunning || checkActive} variant={quickTest || canReview ? "outline" : "default"}>{running ? "Queueing…" : "Run now"}</Button>
       </form>}
       <SourceDialog locationId={locationId} subjectId={subjectId} labels={labels} watch={watch} checkouts={checkouts} checkoutState={checkoutState} route={route} />
-      <SourceLifecycleButton {...source} action="detach" />
-      <SourceLifecycleButton {...source} action="bin" />
-      <SourceLifecycleButton {...source} action="forever" />
+      <SourceLifecycleButton {...source} action="detach" focusAfter="accepted-sources" />
+      <SourceLifecycleButton {...source} action="bin" focusAfter="accepted-sources" />
+      <SourceLifecycleButton {...source} action="forever" focusAfter="accepted-sources" />
     </div>
     {(approvalState.error || runState.error || quickState.error) && <p role="alert" className="text-sm text-destructive [overflow-wrap:anywhere]">{approvalState.error || runState.error || quickState.error}</p>}
     {quickTest && <AnalysisRouteNote route={route} />}

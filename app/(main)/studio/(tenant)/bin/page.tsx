@@ -20,7 +20,7 @@ export default async function StudioBinPage({ params }: { params: Promise<{}> })
     <main className="mx-auto max-w-3xl space-y-6 p-6 md:p-10">
       <header className="space-y-2">
         <nav className="flex gap-4 text-sm"><Link href="/studio/library" className="text-muted-foreground hover:underline">Research library</Link><Link href="/studio/content" className="text-muted-foreground hover:underline">Content pipeline</Link></nav>
-        <h1 className="text-3xl font-semibold tracking-tight">Bin</h1>
+        <h1 id="studio-bin-title" tabIndex={-1} className="text-3xl font-semibold tracking-tight">Bin</h1>
         <p className="text-muted-foreground">Deleted pieces, footage and sources stay here for {BIN_RETENTION_DAYS} days. Restore anything you still need; the rest is deleted for good.</p>
       </header>
       {items.length ? <ul className="space-y-2">{items.map(item => (
@@ -32,7 +32,7 @@ export default async function StudioBinPage({ params }: { params: Promise<{}> })
           <div className="flex flex-wrap gap-2">
             {item.purgeStarted ? null : <BinRestoreButton locationId={locationId} kind={item.kind} id={item.id} name={item.name} />}
             {item.kind === "knowledge_source"
-            ? item.subjectId && item.watchId && <SourceLifecycleButton locationId={locationId} subjectId={item.subjectId} watchId={item.watchId} action="forever" />
+            ? item.subjectId && item.watchId && <SourceLifecycleButton locationId={locationId} subjectId={item.subjectId} watchId={item.watchId} action="forever" focusAfter="studio-bin-title" />
             : <BinPurgeButton locationId={locationId} {...item} />}
           </div>
         </li>))}</ul>

@@ -73,7 +73,7 @@ done
   --file=prisma/migrations/20261218551000_studio_knowledge_agent_web_sources/migration.sql --file=studio/tests/knowledge-agent-web-update-assertions.sql \
   --file=prisma/migrations/20261218552000_studio_knowledge_agent_all_conversation_watches/migration.sql --file=studio/tests/knowledge-agent-conversation-watch-assertions.sql \
   --file=prisma/migrations/20261218560000_studio_retire_old_knowledge_pipeline/migration.sql --file=prisma/migrations/20261218561000_studio_drop_old_knowledge_pipeline_objects/migration.sql --file=studio/tests/knowledge-retire-old-pipeline-assertions.sql
-for migration in 20261211100000_studio_video_progress 20261217100000_studio_video_slides_redo \
+for migration in 20261211100000_studio_video_progress 20261213100000_studio_source_page 20261217100000_studio_video_slides_redo \
   20261218570000_studio_import_steps_and_priority 20261218580000_studio_import_latency 20261218580000_studio_redo_saved_slides \
   20261219200000_studio_import_knowledge_agent 20261219201000_studio_import_knowledge_overlap \
   20261219202000_studio_import_knowledge_notifications 20261219203000_studio_companion_recovery \

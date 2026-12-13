@@ -69,7 +69,7 @@ export function SourcesView({ locationId, subjectId, subjectName, watches, label
     <h1 className="text-2xl font-semibold tracking-tight">Knowledge settings</h1>
     <section aria-labelledby="accepted-sources" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="accepted-sources" className="font-semibold">Accepted sources</h2>
+        <h2 id="accepted-sources" tabIndex={-1} className="font-semibold">Accepted sources</h2>
         {canEdit && <SourceDialog locationId={locationId} subjectId={subjectId} labels={labels} checkouts={checkouts}
           checkoutState={checkoutState} route={route} onSourceAdded={setAddedId} />}
       </div>

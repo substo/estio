@@ -51,9 +51,9 @@ BEGIN
   END IF;
   -- Bin and its expiry keep Knowledge. An explicit permanent removal can retire affected active heads.
   IF NOT studio.studio_library_delete(p_location_id,p_actor_app,p_clerk_user_id,p_id,p_keep_scripts,
-    NOT coalesce(p_forever,false) OR coalesce(p_keep_knowledge,true)) THEN RETURN '{"outcome":"unavailable"}'; END IF;
+    studio.studio_knowledge_v2_reader_enabled() OR NOT coalesce(p_forever,false) OR coalesce(p_keep_knowledge,true)) THEN RETURN '{"outcome":"unavailable"}'; END IF;
   IF p_forever THEN
-    IF p_keep_knowledge IS FALSE THEN
+    IF p_keep_knowledge IS FALSE AND studio.studio_knowledge_v2_reader_enabled() THEN
       SELECT ARRAY(SELECT id FROM studio.studio_knowledge_subject_sources WHERE (location_id,library_record_id)=(p_location_id,p_id))
         INTO bindings;
       PERFORM studio.studio_retire_knowledge_source_statements(p_location_id,p_actor_app,p_clerk_user_id,bindings,ARRAY[p_id]);
@@ -71,6 +71,8 @@ RETURNS uuid[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
     SELECT r.id FROM studio.studio_knowledge_source_imports(p_location,p_watch) r
     WHERE r.deleted_at IS NULL AND NOT EXISTS (SELECT FROM studio.studio_knowledge_subject_sources s
       WHERE s.location_id=p_location AND s.library_record_id=r.id AND s.subject_id IS DISTINCT FROM p_subject)
+      AND NOT EXISTS (SELECT FROM studio.studio_knowledge_imports i
+        WHERE (i.location_id,i.record_id)=(p_location,r.id) AND i.subject_id IS DISTINCT FROM p_subject)
       AND NOT EXISTS (SELECT FROM studio.studio_record_links l
         WHERE l.location_id=p_location AND (l.source_id=r.id OR l.target_id=r.id))
     ORDER BY r.id)
@@ -93,12 +95,13 @@ BEGIN
   END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('knowledge-tree:'||p_location,0));
   IF p_user IS NOT NULL THEN
+    PERFORM 1 FROM studio.studio_records r WHERE r.location_id=p_location AND r.id IN (
+      SELECT id FROM studio.studio_knowledge_source_imports(p_location,w.id)) ORDER BY r.id FOR UPDATE;
     impact:=studio.studio_knowledge_watch_impact(p_location,p_app,p_user,s.subject_id,w.id);
     IF impact IS NULL THEN RETURN '{"outcome":"unavailable"}'; END IF;
     IF impact->>'stamp' IS DISTINCT FROM p_stamp THEN RETURN jsonb_build_object('outcome','stale','impact',impact); END IF;
     IF p_keep_library IS FALSE THEN removing:=studio.studio_knowledge_watch_removable_imports(p_location,w.id,s.subject_id); END IF;
   END IF;
-  PERFORM 1 FROM studio.studio_records r WHERE r.location_id=p_location AND r.id=ANY(removing) ORDER BY r.id FOR UPDATE;
   SELECT ARRAY[s.id]||ARRAY(SELECT id FROM studio.studio_knowledge_subject_sources
     WHERE location_id=p_location AND library_record_id=ANY(removing)) INTO bindings;
   UPDATE studio.studio_knowledge_watches SET enabled=false WHERE (location_id,id)=(p_location,w.id);

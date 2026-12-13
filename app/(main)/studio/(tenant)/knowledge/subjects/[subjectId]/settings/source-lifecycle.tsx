@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { SourceImpactCounts } from "../../../../../_components/source-impact-counts";
 import { Button } from "@/components/ui/button";
@@ -22,8 +22,8 @@ const description: Record<KnowledgeSourceAction, string> = {
   forever: "Remove the saved source material. Existing answers and saved citations stay available to authorized readers.",
 };
 
-export function SourceLifecycleButton({ locationId, subjectId, watchId, action }: {
-  locationId: string; subjectId: string; watchId: string; action: KnowledgeSourceAction;
+export function SourceLifecycleButton({ locationId, subjectId, watchId, action, focusAfter }: {
+  locationId: string; subjectId: string; watchId: string; action: KnowledgeSourceAction; focusAfter?: string;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -32,13 +32,18 @@ export function SourceLifecycleButton({ locationId, subjectId, watchId, action }
   const [requestId, setRequestId] = useState("");
   const [error, setError] = useState("");
   const [pending, start] = useTransition();
+  const [loading, startPreview] = useTransition();
+  const previewVersion = useRef(0);
+  const completed = useRef(false);
   const label = sourceActionLabels[action];
 
   function load() {
     setImpact(null);
     setError("");
-    start(async () => {
+    const version = ++previewVersion.current;
+    startPreview(async () => {
       const result = await previewSourceLifecycleAction(locationId, subjectId, watchId);
+      if (previewVersion.current !== version) return;
       setError(result.error ?? "");
       if (result.impact) setImpact(result.impact);
     });
@@ -54,6 +59,7 @@ export function SourceLifecycleButton({ locationId, subjectId, watchId, action }
         setImpact(result.impact ?? null);
         return;
       }
+      completed.current = true;
       setOpen(false);
       router.refresh();
     });
@@ -61,7 +67,9 @@ export function SourceLifecycleButton({ locationId, subjectId, watchId, action }
 
   return <AlertDialog open={open} onOpenChange={next => {
     if (!next && pending) return;
+    if (!next) previewVersion.current++;
     if (next) {
+      completed.current = false;
       setRequestId(crypto.randomUUID());
       setChoices({ keepLibrary: true, keepKnowledge: true });
       load();
@@ -71,12 +79,16 @@ export function SourceLifecycleButton({ locationId, subjectId, watchId, action }
     <AlertDialogTrigger asChild>
       <Button type="button" size="sm" variant="outline">{label}</Button>
     </AlertDialogTrigger>
-    <AlertDialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-lg">
+    <AlertDialogContent onCloseAutoFocus={event => {
+      if (!completed.current || !focusAfter) return;
+      const target = document.getElementById(focusAfter);
+      if (target) { event.preventDefault(); target.focus(); }
+    }} className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-lg">
       <AlertDialogHeader>
         <AlertDialogTitle>{label}?</AlertDialogTitle>
         <AlertDialogDescription>{description[action]}</AlertDialogDescription>
       </AlertDialogHeader>
-      {pending && !impact && <p role="status" className="text-sm">Checking source impact…</p>}
+      {loading && !impact && <p role="status" className="text-sm">Checking source impact…</p>}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {impact && <SourceImpactCounts impact={impact} />}
       {action === "forever" && impact && <fieldset className="space-y-2 text-sm" disabled={pending}>
@@ -94,7 +106,7 @@ export function SourceLifecycleButton({ locationId, subjectId, watchId, action }
       </fieldset>}
       <AlertDialogFooter>
         <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-        {!impact && error ? <Button type="button" onClick={load} disabled={pending}>Refresh preview</Button>
+        {!impact && error ? <Button type="button" onClick={load} disabled={loading || pending}>Refresh preview</Button>
           : <Button type="button" variant={action === "forever" ? "destructive" : "default"} onClick={confirm} disabled={!impact || pending}>
             {pending && impact ? "Saving…" : label}
           </Button>}
