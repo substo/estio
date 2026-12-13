@@ -1,0 +1,113 @@
+{
+  "location": "kb-phase2-eval",
+  "subject": "Cedar Archive",
+  "passages": [
+    {
+      "id": "retention",
+      "scope": "subject",
+      "text": "Cedar Archive keeps deleted production folders for 14 days."
+    },
+    {
+      "id": "staging-retention",
+      "scope": "subject",
+      "text": "Cedar Archive keeps deleted staging folders for 30 days."
+    },
+    {
+      "id": "juniper-retention",
+      "scope": "other-subject",
+      "text": "Juniper Archive keeps deleted production folders for 90 days."
+    },
+    {
+      "id": "foreign-retention",
+      "scope": "other-location",
+      "text": "Cedar Archive keeps deleted production folders for 60 days."
+    },
+    {
+      "id": "email-recovery",
+      "scope": "subject",
+      "text": "Cedar Archive supports password recovery by email in the standard workspace."
+    },
+    {
+      "id": "kiosk-recovery",
+      "scope": "subject",
+      "text": "Cedar Archive does not support password recovery by email in kiosk mode."
+    },
+    {
+      "id": "invoice-export",
+      "scope": "subject",
+      "text": "Cedar Archive billing admins can export invoices as CSV."
+    },
+    {
+      "id": "juniper-invoice-delay",
+      "scope": "other-subject",
+      "text": "Juniper Archive billing admins can export invoices as CSV one day after billing."
+    },
+    {
+      "id": "juniper-key-rotation",
+      "scope": "other-subject",
+      "text": "Juniper Archive rotates encryption keys every 30 days."
+    }
+  ],
+  "groups": [
+    {
+      "id": "production-retention",
+      "status": "known",
+      "phrasings": [
+        {"id": "direct", "query": "How many days does Cedar Archive keep deleted production folders?"},
+        {"id": "reworded", "query": "What is the retention period for production folders after deletion?"},
+        {"id": "semantic", "query": "How long is the undo window after I remove a live directory?"}
+      ],
+      "facts": [
+        {"id": "duration", "claim": "Deleted production folders stay recoverable for 14 days.", "allowedPassages": ["retention"]}
+      ],
+      "negatives": [
+        {"passage": "staging-retention", "reason": "wrong-number"},
+        {"passage": "juniper-retention", "reason": "wrong-subject"},
+        {"passage": "foreign-retention", "reason": "wrong-location"}
+      ]
+    },
+    {
+      "id": "standard-recovery",
+      "status": "known",
+      "phrasings": [
+        {"id": "direct", "query": "Does Cedar Archive support email password recovery in the standard workspace?"},
+        {"id": "reworded", "query": "Can I recover a standard workspace password using email?"},
+        {"id": "semantic", "query": "If I forget my credentials, can a link in my inbox get me back in?"}
+      ],
+      "facts": [
+        {"id": "email-channel", "claim": "Email password recovery is supported in the standard workspace.", "allowedPassages": ["email-recovery"]}
+      ],
+      "negatives": [
+        {"passage": "kiosk-recovery", "reason": "negation"}
+      ]
+    },
+    {
+      "id": "invoice-availability",
+      "status": "uncertain",
+      "phrasings": [
+        {"id": "direct", "query": "How soon after billing can Cedar Archive admins export a CSV invoice?"},
+        {"id": "reworded", "query": "What is the wait before a billing admin can download an invoice CSV?"},
+        {"id": "semantic", "query": "When does the spreadsheet copy of my bill become available?"}
+      ],
+      "facts": [
+        {"id": "export-format", "claim": "Billing admins can export invoices as CSV.", "allowedPassages": ["invoice-export"]}
+      ],
+      "negatives": [
+        {"passage": "juniper-invoice-delay", "reason": "wrong-subject"}
+      ]
+    },
+    {
+      "id": "key-rotation",
+      "status": "unknown",
+      "phrasings": [
+        {"id": "direct", "query": "How often does Cedar Archive rotate encryption keys?"},
+        {"id": "reworded", "query": "What is the encryption key rotation schedule for Cedar Archive?"},
+        {"id": "semantic", "query": "When does the system replace the credentials that protect stored content?"}
+      ],
+      "facts": [],
+      "negatives": [
+        {"passage": "juniper-key-rotation", "reason": "wrong-subject"}
+      ]
+    }
+  ]
+}

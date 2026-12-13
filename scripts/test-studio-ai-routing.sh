@@ -113,6 +113,8 @@ STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host
 "${routing_psql[@]}" --single-transaction --file=prisma/migrations/20261219219000_knowledge_v2_owner_authority_paste_reads/migration.sql
 "${routing_psql[@]}" --file=studio/tests/knowledge-owner-authority-assertions.sql
 "${routing_psql[@]}" --file=studio/tests/knowledge-lexical-projection-assertions.sql
+"${routing_psql[@]}" --set=phase2_retrieval="$(cat lib/studio/knowledge-eval/phase2-retrieval.fixture.json)" --file=studio/tests/knowledge-phase2-retrieval-fixture.sql
+DIRECT_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx scripts/knowledge-search-quality.ts phase2
 if [[ "${STUDIO_KB_PHASE1_LIVE:-}" == 1 ]]; then
   # Phase 1 acceptance steps 1-9 through the real companion handler and the real local CLI (subscription only).
   STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx studio/tests/knowledge-phase1-acceptance-live.ts

@@ -1,15 +1,23 @@
 /**
  * Recall@5 of search_knowledge (through the shared reader) against a fixture of owner questions and expected takeaway ids.
  * Run with `agent` as the argument to measure one real Claude agent with the read tools (one session, all questions) instead of raw search.
- * Environment: DIRECT_URL, KNOWLEDGE_LOCATION_ID, KNOWLEDGE_SUBJECT_ID. Optional: FIXTURE path. Read-only.
+ * Run with `phase2` to score grouped synthetic questions on the seeded disposable database.
+ * Environment: DIRECT_URL. The original modes also use KNOWLEDGE_LOCATION_ID, KNOWLEDGE_SUBJECT_ID and optional FIXTURE.
  */
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { PrismaClient } from "@prisma/client";
+import {
+  lexicalTopK, phase2Retrieval, scoreLexicalPhrasing, validateRetrievalFixture,
+  type RetrievalHit,
+} from "../lib/studio/knowledge-eval/phase2-retrieval";
 
 const { DIRECT_URL, KNOWLEDGE_LOCATION_ID: location, KNOWLEDGE_SUBJECT_ID: subject } = process.env;
-if (!DIRECT_URL || !location || !subject) throw new Error("Set DIRECT_URL, KNOWLEDGE_LOCATION_ID and KNOWLEDGE_SUBJECT_ID.");
-const fixture: Array<{ q: string; kind: "exact" | "paraphrase"; expected: string[] }> = JSON.parse(readFileSync(process.env.FIXTURE ?? new URL("./knowledge-search-quality.fixture.json", import.meta.url), "utf8"));
+const phase2 = process.argv[2] === "phase2";
+if (!DIRECT_URL || (!phase2 && (!location || !subject))) {
+  throw new Error(phase2 ? "Set DIRECT_URL to the seeded disposable database." : "Set DIRECT_URL, KNOWLEDGE_LOCATION_ID and KNOWLEDGE_SUBJECT_ID.");
+}
+const fixture: Array<{ q: string; kind: "exact" | "paraphrase"; expected: string[] }> = phase2 ? [] : JSON.parse(readFileSync(process.env.FIXTURE ?? new URL("./knowledge-search-quality.fixture.json", import.meta.url), "utf8"));
 const db = new PrismaClient({ datasourceUrl: DIRECT_URL });
 
 const STOP = new Set("a an and are as at be by can do does for from how i in is it of on or our so that the this to we what when where which who why with you your should show".split(" "));
@@ -60,6 +68,52 @@ function runAgent() {
   const hits = tally.exact[0] + tally.paraphrase[0];
   console.log(JSON.stringify({ mode: "agent", recallAt5: +(hits / fixture.length).toFixed(2), exact: tally.exact, paraphrase: tally.paraphrase, searchCalls, misses }, null, 1));
 }
+async function runPhase2() {
+  const { location, subject, groups, passages } = phase2Retrieval;
+  const problems = validateRetrievalFixture(phase2Retrieval);
+  if (problems.length) throw new Error(problems.join("\n"));
+
+  const [scope] = await db.$queryRaw<{ id: string; eligible: number }[]>`
+    SELECT t.id, count(d.statement_id)::integer AS eligible
+    FROM studio.studio_knowledge_topics t
+    LEFT JOIN studio.studio_knowledge_lexical_heads d ON (d.location_id,d.subject_id)=(t.location_id,t.id)
+    WHERE t.location_id=${location} AND t.id=t.subject_id AND t.payload->>'name'=${subject}
+    GROUP BY t.id
+  `;
+  if (!scope || scope.eligible !== passages.filter(passage => passage.scope === "subject").length) {
+    throw new Error("Seed the grouped retrieval fixture on the disposable database first.");
+  }
+
+  const scores: ReturnType<typeof scoreLexicalPhrasing>[] = [];
+  for (const group of groups) {
+    for (const phrasing of group.phrasings) {
+      const input = JSON.stringify({ query: phrasing.query, limit: lexicalTopK });
+      const [{ result }] = await db.$queryRaw<{ result: { items: RetrievalHit[] } }[]>`
+        SELECT studio.studio_knowledge_read(${location}, ${scope.id}::uuid, 'search_knowledge', ${input}::jsonb, 'owner') AS result
+      `;
+      scores.push(scoreLexicalPhrasing(group, phrasing.id, result.items));
+    }
+  }
+
+  if (scores.some(score => score.hardNegatives.some(negative =>
+    negative.reason === "wrong-subject" || negative.reason === "wrong-location"))) {
+    throw new Error("The shared reader returned a scoped-out fixture passage.");
+  }
+
+  const total = (key: "supportedFacts" | "expectedFacts" | "candidateCitations" | "unsupportedCitations") =>
+    scores.reduce((sum, score) => sum + score[key], 0);
+  console.log(JSON.stringify({
+    mode: "phase2-lexical",
+    recallAt8: total("supportedFacts") / total("expectedFacts"),
+    supportedFacts: total("supportedFacts"),
+    expectedFacts: total("expectedFacts"),
+    candidateCitations: total("candidateCitations"),
+    unsupportedCitations: total("unsupportedCitations"),
+    phrasings: scores,
+  }, null, 2));
+}
+
 async function main() {
+  if (phase2) return runPhase2();
   if (process.argv[2] === "agent") return runAgent(); await run("question"); await run("keywords"); await run("longest"); }
 main().finally(() => db.$disconnect());
