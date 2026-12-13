@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import {
   AbortMultipartUploadCommand, CompleteMultipartUploadCommand, CreateMultipartUploadCommand, DeleteObjectCommand, GetObjectCommand,
-  HeadBucketCommand, HeadObjectCommand, PutObjectCommand, S3Client, UploadPartCommand,
+  HeadBucketCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client, UploadPartCommand,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
@@ -45,14 +45,15 @@ export interface StudioObjectStore {
 
 /** The real R2 store adds browser-upload signing and metadata reads. */
 export interface StudioR2Store extends StudioObjectStore {
+  listPage(prefix: string, cursor: string | null, limit: number): Promise<{ keys: string[]; next: string | null }>;
   checkBucket(signal?: AbortSignal): Promise<void>;
   presignUpload(input: { key: string; contentType: string; byteSize: number }): Promise<string>;
-  headObject(key: string): Promise<{ byteSize: number; contentType: string | null } | null>;
+  headObject(key: string, signal?: AbortSignal): Promise<{ byteSize: number; contentType: string | null } | null>;
   presignWorkerRead(key: string, seconds?: number): Promise<string>;
   /** Upload link for the paired Mac: only the content type is signed (the picture's size is not known in advance), so the size is checked after the upload. */
   presignWorkerUpload(key: string, contentType: string, seconds?: number): Promise<string>;
   /** Remove one object (an on-device voice reference when its voice is deleted). A missing object is not an error. */
-  deleteObject(key: string): Promise<void>;
+  deleteObject(key: string, signal?: AbortSignal): Promise<void>;
 }
 
 const statusOf = (error: unknown) => (error as { $metadata?: { httpStatusCode?: number } })?.$metadata?.httpStatusCode;
@@ -143,9 +144,9 @@ export function createStudioR2Store(config: StudioR2Config, client?: Sender, max
       { expiresIn: PRESIGNED_UPLOAD_SECONDS, signableHeaders: new Set(["content-type", "content-length", "if-none-match"]) });
   }
 
-  async function headObject(key: string): Promise<{ byteSize: number; contentType: string | null } | null> {
+  async function headObject(key: string, signal?: AbortSignal): Promise<{ byteSize: number; contentType: string | null } | null> {
     try {
-      const head = await s3.send(new HeadObjectCommand({ Bucket, Key: key }));
+      const head = await s3.send(new HeadObjectCommand({ Bucket, Key: key }), { abortSignal: signal });
       return { byteSize: Number(head.ContentLength), contentType: head.ContentType ?? null };
     } catch (error) {
       if (nameOf(error) === "NotFound" || nameOf(error) === "NoSuchKey" || statusOf(error) === 404) return null;
@@ -162,8 +163,8 @@ export function createStudioR2Store(config: StudioR2Config, client?: Sender, max
     return getSignedUrl(signer, new PutObjectCommand({ Bucket, Key: key, ContentType: contentType }), { expiresIn: seconds, signableHeaders: new Set(["content-type"]) });
   }
 
-  async function deleteObject(key: string) {
-    try { await s3.send(new DeleteObjectCommand({ Bucket, Key: key })); }
+  async function deleteObject(key: string, signal?: AbortSignal) {
+    try { await s3.send(new DeleteObjectCommand({ Bucket, Key: key }), { abortSignal: signal }); }
     catch (error) { if (statusOf(error) === 404 || nameOf(error) === "NoSuchKey") return; throw new StudioMediaStoreError("stored_object_delete_failed"); }
   }
 
@@ -172,5 +173,17 @@ export function createStudioR2Store(config: StudioR2Config, client?: Sender, max
     catch { throw new StudioMediaStoreError("media_bucket_unavailable"); }
   }
 
-  return { checkBucket, bucket: Bucket, readDigest, uploadCreateOnly, presignRead, presignUpload, headObject, presignWorkerRead, presignWorkerUpload, deleteObject };
+  async function listPage(prefix: string, cursor: string | null, limit: number) {
+    const page = await s3.send(new ListObjectsV2Command({
+      Bucket, Prefix: prefix, ContinuationToken: cursor ?? undefined, MaxKeys: limit,
+    }), { abortSignal: AbortSignal.timeout(8_000) });
+    const keys: string[] = (page.Contents ?? []).map((object: { Key?: string }) => object.Key);
+    const next: string | null = page.IsTruncated ? page.NextContinuationToken : null;
+    if (keys.length > limit || keys.some(key => typeof key !== "string" || !key.startsWith(prefix)) ||
+        (page.IsTruncated && (!next || next === cursor))) throw new StudioMediaStoreError("media_inventory_incomplete");
+    return { keys, next };
+  }
+
+  return { checkBucket, bucket: Bucket, readDigest, uploadCreateOnly, presignRead, presignUpload, headObject,
+    presignWorkerRead, presignWorkerUpload, deleteObject, listPage };
 }

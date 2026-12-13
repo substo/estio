@@ -67,7 +67,7 @@ export async function withCharacterSheetFiles(jobs: unknown): Promise<unknown> {
   if (!config) return jobs;
   const store = createStudioR2Store(config);
   return Promise.all(jobs.map(async raw => {
-    const job = raw as { kind?: unknown; id?: unknown; location_id?: unknown; created_by_clerk_user_id?: unknown; payload?: Record<string, unknown> };
+    const job = raw as { kind?: unknown; id?: unknown; location_id?: unknown; lease_token?: unknown; created_by_clerk_user_id?: unknown; payload?: Record<string, unknown> };
     if (job?.kind !== "studio.character_sheet" || typeof job.id !== "string" || !uuid.test(job.id) || typeof job.location_id !== "string" || typeof job.created_by_clerk_user_id !== "string") return raw;
     try {
       if (job.payload?.sheet === "transcript") {
@@ -75,9 +75,15 @@ export async function withCharacterSheetFiles(jobs: unknown): Promise<unknown> {
         const uploadId = String(job.payload.uploadId ?? "");
         if (!uuid.test(uploadId)) return raw;
         const [upload] = await studioDb.rows<{ object_key: string }>(Prisma.sql`select object_key from studio.studio_uploads where location_id = ${job.location_id} and id = ${uploadId}::uuid and status = 'uploaded' limit 1`);
-        if (!upload) return raw;
-        return { ...job, payload: { ...job.payload, media: { url: await store.presignWorkerRead(upload.object_key, 6 * 3600) },
-          uploads: [{ name: "transcript.json", url: await store.presignWorkerUpload(characterSheetKey(job.location_id, job.created_by_clerk_user_id, job.id, "transcript.json"), "application/json", 6 * 3600) }] } };
+        if (!upload || typeof job.lease_token !== "string") return raw;
+        const media = { url: await store.presignWorkerRead(upload.object_key, 6 * 3600) };
+        const target = characterSheetKey(job.location_id, job.created_by_clerk_user_id, job.id, "transcript.json");
+        const url = await store.presignWorkerUpload(target, "application/json", 6 * 3600);
+        const registered = await studioDb.call<boolean>("studio_record_erasure_transcript_object", {
+          p_location: job.location_id, p_job: job.id, p_lease: job.lease_token, p_bucket: store.bucket,
+        });
+        if (!registered) return raw;
+        return { ...job, payload: { ...job.payload, media, uploads: [{ name: "transcript.json", url }] } };
       }
       const manifest = await readCharacterManifest(store, job.location_id, job.created_by_clerk_user_id);
       const photos = await Promise.all(referenceOrder(manifest.photos).slice(0, 3).map(async p => ({

@@ -9,7 +9,7 @@ test('unified backup retains all schemas, rejects incomplete/corrupt archives an
   const root = mkdtempSync(path.join(tmpdir(), 'estio-backup-test-'));
   try {
     const bin = path.join(root, 'bin'); mkdirSync(bin);
-    writeFileSync(path.join(bin, 'pg_dump'), '#!/bin/bash\n[[ "$*" == "--format=custom --file=database.dump service=fixture" ]] || exit 9\necho fixture > database.dump\n', { mode: 0o700 });
+    writeFileSync(path.join(bin, 'pg_dump'), '#!/bin/bash\n[[ "$*" == "--format=custom --file=database.dump --exclude-table-data=studio.studio_knowledge_erasure_ready service=fixture" ]] || exit 9\necho fixture > database.dump\n', { mode: 0o700 });
     writeFileSync(path.join(bin, 'pg_restore'), `#!/bin/bash
 if [[ "$1" == --list ]]; then
  echo '1; 1 1 SCHEMA - public owner'

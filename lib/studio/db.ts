@@ -59,6 +59,15 @@ function returnsOf(row: CatalogRow): Returns {
 }
 
 export function createStudioDb(client: Pick<PrismaClient, "$queryRaw">): StudioDb {
+  async function assertReady() {
+    assertStudioMergeReady();
+    if (process.env.NODE_ENV === "production") {
+      const ledgerId = process.env.STUDIO_KNOWLEDGE_ERASURE_LEDGER_ID ?? null;
+      try {
+        await client.$queryRaw`select studio.studio_assert_knowledge_erasure_ready(${ledgerId}::uuid)`;
+      } catch (error) { throw toStudioDbError(error); }
+    }
+  }
   let catalog: Promise<Map<string, Signature[]>> | null = null;
   const signatures = () => catalog ??= client.$queryRaw<CatalogRow[]>`
     select p.proname as name,
@@ -95,7 +104,7 @@ export function createStudioDb(client: Pick<PrismaClient, "$queryRaw">): StudioD
 
   return {
     async call<T>(fn: string, args: Record<string, unknown> = {}) {
-      assertStudioMergeReady();
+      await assertReady();
       const given = Object.fromEntries(Object.entries(args).filter(([, value]) => value !== undefined));
       const sig = await signatureFor(fn, Object.keys(given));
       const used = sig.args.filter((arg) => arg.name in given);
@@ -109,12 +118,12 @@ export function createStudioDb(client: Pick<PrismaClient, "$queryRaw">): StudioD
       if (sig.returns === "void") { await run(Prisma.sql`select (${target})::text as v ${from}`); return undefined as T; }
       return run<T>(Prisma.sql`select to_jsonb(${target}) as v ${from}`);
     },
-    rows<T>(query: Prisma.Sql) {
-      assertStudioMergeReady();
+    async rows<T>(query: Prisma.Sql) {
+      await assertReady();
       return run<T[]>(Prisma.sql`select coalesce(jsonb_agg(to_jsonb(q)), '[]'::jsonb) as v from (${query}) q`);
     },
     async one<T>(query: Prisma.Sql) {
-      assertStudioMergeReady();
+      await assertReady();
       return (await run<T>(Prisma.sql`select to_jsonb(q) as v from (${query}) q limit 1`)) ?? null;
     },
   };
