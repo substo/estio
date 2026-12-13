@@ -13,6 +13,10 @@ The main orchestrator thread owns this file. Update it after every slice merges,
 
 ## Model and thread policy
 
+**Current policy from 2026-12-13.** Astra 6.3 coordinates directly. Use Sol 6.2 for implementation, with low effort for routine work and medium for coupled changes. Pause Claude for two days. Use Astra 6.3 low or medium as a delegate only if comparable work shows a lower total cost. T3 lists Luna and Sol 6.2, but no Sol 6.3. Keep one development agent. Count retries, review and rework when assessing savings. Do not start a parallel trial on the owner's allowance.
+
+The original staffing table and provider fallback below apply only where consistent with this policy and the Phase 2 execution decision.
+
 | Tier | Role | Model | When |
 |---|---|---|---|
 | 1 | Main orchestrator (owner contact, tracker, phase gates) | Claude Opus 5.5, effort medium | Always |
@@ -81,11 +85,11 @@ Plan: [knowledge-v2-phase2-plan.md](knowledge-v2-phase2-plan.md) (8c1dcbd2, Astr
 | 2.2 | Embeddings with model/version; background reindex (§5.2) | doing | Sol | 2.2a ef578f67: inactive profiles/generations/passages/vectors/receipts/checkpoints, exact cosine; prod pgvector 0.8.0 in `public`, usable by the migration role; rehearsals rolled back clean. 2.2b b724ea5a: pinned `intfloat/multilingual-e5-small` (exact revision + SHA-256, MIT, ~0.5 GB weights) on the Mac; embedding route allows only `device_local_e5`. 2.2c 8fa1e1dc: bounded backfill, delta replay, fenced shadow promotion. Prod rehearsal of the 3 migrations rolled back clean (Codex). Routing suite 94/94 + PG17/pgvector SQL suites; build passed. Not deployed |
 | 2.3 | Complete update cascade with child-revision stamps; batch regeneration (§3.3) | doing | Sol → Sonnet | Batch C (Sonnet, Codex limit; not deployed): 2.3a 9ad5d2d1 marks every affected overview dirty (move/link homes, all ancestors); 2.3b 10e20568 45 s quiet window, coalesce by target, wait for children, publish only on current stamp. Migrations 225000–227000 rehearsed on prod and rolled back (4 s). Routing suite + PG17 SQL suites, build pass ([note](2026-12-13/knowledge-v2-phase2-batch-c.md)) |
 | 2.4 | Subject navigation and AI category chips | doing | Sonnet | 2.4a 20ee08b1 AI categories on revisions through Add/Revise/Merge/Undo, case-insensitive reuse, max 7 per subject; 2.4b da9c733d chips filter/clear, reading level in URL so Back restores topic/level/category/page, `useBackoffRefresh`. 41 screen tests. Open: signed-in mobile/dark/keyboard check at 2.10; pre-existing 1 s cascade fetch loop in `subject-outline.tsx` (replace with adaptive refresh in batch D); All-topics label link drops the category filter |
-| 2.5 | Ask AI with citations; Known / Uncertain / Unknown (§5.4) | todo | Sol | |
+| 2.5 | Ask AI with citations; Known / Uncertain / Unknown (§5.4) | doing | Sol | Batch D resumed at the answer contract. No Ask AI changes were committed before the Claude limit. |
 | 2.6 | Owner-authority statements from Ask AI (§9) | todo | Sol | |
-| 2.7 | Saved evidence viewer | todo | Sonnet | |
-| 2.8 | Full review experience: Keep/Edit/Skip/Discuss with AI, keyboard, undo, auto-change history (§8.2) | todo | Sonnet | |
-| 2.9 | Source deletion preview: Turn off / Remove / Bin / Delete forever / privacy erasure (§3.5) | todo | Sonnet | |
+| 2.7 | Saved evidence viewer | doing | Sonnet → Sol | Recovered local commits e412bb54 (resolver and snapshots) and deba8670 (viewer). The first agent reported 45 screen tests passed. Group D verification and release integration remain open. |
+| 2.8 | Full review experience: Keep/Edit/Skip/Discuss with AI, keyboard, undo, auto-change history (§8.2) | todo | Sol | |
+| 2.9 | Source deletion preview: Turn off / Remove / Bin / Delete forever / privacy erasure (§3.5) | todo | Sol | |
 | 2.10 | Owner acceptance test (§16 Phase 2) | todo | Tier 1 + owner | |
 
 ## Phase 3 — Dependable execution
@@ -146,6 +150,7 @@ Plan: [knowledge-v2-phase2-plan.md](knowledge-v2-phase2-plan.md) (8c1dcbd2, Astr
 
 | Date | Decision | Source |
 |---|---|---|
+| 2026-12-13 | Pause Claude for two days. Use Sol 6.2 by default. Assess lower-cost delegation by completed task, including retries. | Owner |
 | 2026-12-12 | Adopt knowledge-v2-architecture.md as the build scope. It replaces earlier phase plans where they conflict. | Owner |
 | 2026-12-12 | Model tiers as above: Opus 5.5 top, Astra 6.2 phase sub-orchestrators, Sol 6.2 / Sonnet 5.5 implementers. | Owner |
 | 2026-12-12 | C.6: merge 1a6a4594 into release (safe one-line log flush). | Orchestrator |
@@ -185,6 +190,7 @@ Plan: [knowledge-v2-phase2-plan.md](knowledge-v2-phase2-plan.md) (8c1dcbd2, Astr
 
 | Date | From | To | Reason |
 |---|---|---|---|
+| 2026-12-13 | Claude Opus and Sonnet | Codex Astra 6.3 coordinator and Sol 6.2 implementer | Claude weekly limit during Phase 2 D. Resume the two local commits without rebuilding the viewer. |
 | 2026-12-12 | Codex gpt-6.2-sol medium | Claude Sonnet 5.5 medium | Codex usage limit during slice 1.2 (resets 14:34). Same tier, other provider. |
 | 2026-12-12 | Codex gpt-6.2-sol medium | Claude Sonnet 5.5 medium | Slice 1.3 started before the Codex reset; stay on Sonnet. |
 | 2026-12-12 | Claude Sonnet 5.5 medium | Codex gpt-6.2-sol medium | Codex limit reset; back to the default Tier 3 model from slice 1.4a. |
