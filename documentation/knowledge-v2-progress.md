@@ -77,8 +77,8 @@ Plan: [knowledge-v2-phase2-plan.md](knowledge-v2-phase2-plan.md) (8c1dcbd2, Astr
 
 | # | Item | Status | Owner model | Evidence |
 |---|---|---|---|---|
-| 2.1 | Hybrid retrieval: full-text + pgvector + reciprocal rank fusion (§5) | todo | Sol | |
-| 2.2 | Embeddings with model/version; background reindex (§5.2) | todo | Sol | |
+| 2.1 | Hybrid retrieval: full-text + pgvector + reciprocal rank fusion (§5) | doing | Sol | Batch A (not deployed): 2.1a 4edaf748 scoped GIN lexical projection + write-through (prod rehearsal backfilled 56 heads, 0 mismatches); 2.1b 09670a49 grouped-phrasing eval, lexical recall@8 7/9, 24/31 unsupported candidate citations ([note](2026-12-13/knowledge-v2-phase2-batch-a.md)). 2.1c hybrid in batch B |
+| 2.2 | Embeddings with model/version; background reindex (§5.2) | doing | Sol | 2.2a ef578f67: inactive profiles/generations/passages/vectors/receipts/checkpoints, exact cosine; prod pgvector 0.8.0 in `public`, usable by the migration role; rehearsals rolled back clean. 2.2b/2.2c in batch B (task kv2-p2-B-r1) |
 | 2.3 | Complete update cascade with child-revision stamps; batch regeneration (§3.3) | todo | Sol | |
 | 2.4 | Subject navigation and AI category chips | todo | Sonnet | |
 | 2.5 | Ask AI with citations; Known / Uncertain / Unknown (§5.4) | todo | Sol | |
