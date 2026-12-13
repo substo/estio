@@ -112,6 +112,10 @@ fi
 "${routing_psql[@]}" --file=studio/tests/knowledge-agent-setup-assertions.sql
 "${routing_psql[@]}" --single-transaction --file=prisma/migrations/20261219219000_knowledge_v2_owner_authority_paste_reads/migration.sql
 "${routing_psql[@]}" --file=studio/tests/knowledge-owner-authority-assertions.sql
+"${routing_psql[@]}" --command='CREATE DATABASE knowledge_pre_phase2 TEMPLATE postgres'
+"${routing_psql[@]}" --dbname=knowledge_pre_phase2 --command="
+  CREATE TABLE public._prisma_migrations(migration_name text, finished_at timestamptz);
+  INSERT INTO public._prisma_migrations VALUES('20261028100000_studio_schema',now());"
 "${routing_psql[@]}" --file=studio/tests/knowledge-lexical-projection-assertions.sql
 "${routing_psql[@]}" --set=phase2_retrieval="$(cat lib/studio/knowledge-eval/phase2-retrieval.fixture.json)" --file=studio/tests/knowledge-phase2-retrieval-fixture.sql
 DIRECT_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx scripts/knowledge-search-quality.ts phase2
@@ -162,7 +166,8 @@ bash studio/tests/knowledge-paste-lifecycle-race.sh "$routing_test_dir/socket" "
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction --file=prisma/migrations/20261219237000_knowledge_v2_erasure_storage/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction --file=prisma/migrations/20261219238000_knowledge_v2_erasure_clients/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-erasure-client-assertions.sql
-STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_erasure_storage?host=$routing_test_dir/socket" npx tsx --test studio/tests/knowledge-erasure-storage.test.ts
+STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_erasure_storage?host=$routing_test_dir/socket" \
+  STUDIO_TEST_PRE_PHASE2_DATABASE=knowledge_pre_phase2 npx tsx --test studio/tests/knowledge-erasure-storage.test.ts
 bash studio/tests/knowledge-paste-lifecycle-race.sh "$routing_test_dir/socket" "$routing_test_dir" privacy
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_batch_b?host=$routing_test_dir/socket" npx tsx --experimental-test-module-mocks --test lib/studio/knowledge-active-outline.db.test.ts
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_batch_b?host=$routing_test_dir/socket" npx tsx --experimental-test-module-mocks --test --test-name-pattern='subject settings identify accepted sources' lib/studio/knowledge-intake.db.test.ts

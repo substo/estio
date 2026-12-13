@@ -3,7 +3,12 @@
 set -euo pipefail
 repo_dir=$(cd "$(dirname "$0")/.." && pwd)
 umask 077
-archive_dir=${1:?Usage: drill-unified-restore.sh PRIVATE_ARCHIVE_DIRECTORY}
+if [[ $# != 1 && ( $# != 3 || "$2" != --live-inactive-service || ! "$3" =~ ^[a-zA-Z0-9_-]+$ ) ]]; then
+  echo 'Usage: drill-unified-restore.sh PRIVATE_ARCHIVE_DIRECTORY [--live-inactive-service SERVICE]' >&2
+  exit 1
+fi
+archive_dir=$1
+live_service=${3:-}
 archive_dir=$(cd "$archive_dir" && pwd)
 (cd "$archive_dir" && shasum -a 256 --check SHA256SUMS)
 root=$(mktemp -d "${TMPDIR:-/tmp}/estio-unified-restore.XXXXXX")
@@ -12,7 +17,7 @@ initdb -D "$root/db" --username=drill --no-locale --encoding=UTF8 --auth=trust >
 mkdir "$root/socket"
 pg_ctl -D "$root/db" -l "$root/server.log" -o "-k $root/socket -h '' -p 55443" -w start >/dev/null
 trap 'pg_ctl -D "$root/db" -m immediate -w stop >/dev/null' EXIT
-unset PGSERVICE PGSERVICEFILE PGHOSTADDR PGOPTIONS
+unset PGSERVICE PGHOSTADDR PGOPTIONS
 export PGHOST="$root/socket" PGPORT=55443 PGUSER=drill PGDATABASE=postgres
 psql -X -v ON_ERROR_STOP=1 > "$root/setup.log" <<'SQL'
 create role anon; create role authenticated; create role service_role; create role authenticator;
@@ -39,14 +44,17 @@ done
 # Supabase infrastructure schemas/extensions require Supabase itself. Restore all
 # application schemas, functions, sequences and constraints, with local ownership.
 pg_restore --exit-on-error --no-owner --no-acl --schema=public --schema=studio --dbname=restored "$archive_dir/database.dump" > "$root/restore.log" 2>&1
-# New application schemas can only reopen after replay against the current
-# external journal. Forward migrations also let an archive from immediately
-# before erasure support replay. Older schema prerequisites must already exist.
-watermark=()
+watermark=
 if grep -Eq ' TABLE studio studio_knowledge_erasure_ready ' "$archive_dir/database.toc"; then
   grep -Eq '  erasure-watermark.json$' "$archive_dir/SHA256SUMS"
-  watermark=("$archive_dir/erasure-watermark.json")
-else
+  watermark="$archive_dir/erasure-watermark.json"
+fi
+journal=("$repo_dir/node_modules/.bin/tsx" "$repo_dir/scripts/knowledge-erasure-journal.ts")
+if [[ -n "$live_service" ]]; then
+  # An inactive drill validates the backup at its own schema revision.
+  "${journal[@]}" verify-inactive-restore "$live_service" ${watermark:+"$watermark"} > "$root/erasure-replay.json"
+elif [[ -z "$watermark" ]]; then
+  # Active recovery of an older archive requires the preceding application migrations.
   if ! grep -Eq ' TABLE studio studio_knowledge_erasure_requests ' "$archive_dir/database.toc"; then
     for migration in 20261219235000_knowledge_v2_erasure_ledger 20261219236000_knowledge_v2_erasure_command; do
       psql -X -v ON_ERROR_STOP=1 -1 -f "$repo_dir/prisma/migrations/$migration/migration.sql" >> "$root/setup.log"
@@ -54,15 +62,19 @@ else
   fi
   psql -X -v ON_ERROR_STOP=1 -1 -f "$repo_dir/prisma/migrations/20261219237000_knowledge_v2_erasure_storage/migration.sql" >> "$root/setup.log"
 fi
-"$repo_dir/node_modules/.bin/tsx" "$repo_dir/scripts/knowledge-erasure-journal.ts" replay "${watermark[@]}" > "$root/erasure-replay.json"
+if [[ -z "$live_service" ]]; then
+  "${journal[@]}" replay ${watermark:+"$watermark"} > "$root/erasure-replay.json"
+fi
 psql -X -At -v ON_ERROR_STOP=1 > "$root/inventory.tsv" <<'SQL'
 select format('select %L, count(*), md5(coalesce(string_agg(to_jsonb(t)::text,E''\n'' order by to_jsonb(t)::text),'''')) from %I.%I t;',schemaname||'.'||tablename,schemaname,tablename)
 from pg_tables where schemaname in ('public','studio') order by schemaname,tablename \gexec
 SQL
 psql -X -At -v ON_ERROR_STOP=1 > "$root/invariants.json" <<'SQL'
 do $$ begin
- if not studio.studio_assert_knowledge_erasure_ready((select ledger_id from studio.studio_knowledge_erasure_installation)) then
-   raise exception 'Missing Knowledge erasure replay proof';
+ if to_regclass('studio.studio_knowledge_erasure_installation') is not null then
+   if not studio.studio_assert_knowledge_erasure_ready((select ledger_id from studio.studio_knowledge_erasure_installation)) then
+     raise exception 'Missing Knowledge erasure replay proof';
+   end if;
  end if;
  if exists(select 1 from pg_constraint where contype='f' and not convalidated and connamespace in ('public'::regnamespace,'studio'::regnamespace)) then raise exception 'Unvalidated application foreign key'; end if;
  if (studio.studio_readiness_snapshot()->>'schema')::integer <> 29 then raise exception 'Unexpected readiness schema'; end if;
@@ -75,4 +87,7 @@ select jsonb_build_object('authorityRows',count(*)) from studio.studio_location_
 select jsonb_build_object('unvalidatedForeignKeys',count(*)) from pg_constraint where contype='f' and not convalidated and connamespace in ('public'::regnamespace,'studio'::regnamespace);
 select jsonb_build_object('migrations',count(*)) from public."_prisma_migrations" where finished_at is not null;
 SQL
+if [[ -n "$live_service" ]]; then
+  "${journal[@]}" verify-inactive-restore "$live_service" ${watermark:+"$watermark"} > "$root/erasure-replay.json"
+fi
 printf 'Application restore passed. Private evidence and stopped disposable cluster: %s\n' "$root"

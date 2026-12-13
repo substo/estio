@@ -30,7 +30,7 @@ test("project map groups tracked files into areas with fingerprints and marks ch
 
 test("a code citation must quote the cited lines of a tracked file", async () => {
   const name = require("node:path").basename(root);
-  const ref = { codePath: "lib/studio/knowledge-agent/tools.ts", from: 1, to: 3, quote: 'import { zodToJsonSchema } from "zod-to-json-schema";' };
+  const ref = { codePath: "lib/studio/knowledge-agent/tools.ts", from: 1, to: 5, quote: 'import { zodToJsonSchema } from "zod-to-json-schema";' };
   assert.equal(await codeQuoteMatches([root], name, ref), true);
   assert.equal(await codeQuoteMatches([root], name, { ...ref, quote: "export const invented = 1;" }), false);
   assert.equal(await codeQuoteMatches([root], name, { ...ref, codePath: ".env.prod" }), false);

@@ -3,10 +3,65 @@ import { readFileSync } from "node:fs";
 import { missingErasureEntries, type ErasureJournalMark } from "../lib/studio/knowledge-erasure-db";
 import { productionErasureJournal, type ErasureJournal, type JournalPosition, type JournalRecord } from "../lib/studio/knowledge-erasure-journal";
 
-function sql(input: string): string {
+type ArchiveWatermark = JournalPosition | { inactive: true };
+
+function sql(input: string, env = process.env): string {
   return execFileSync("psql", ["-X", "-qAt", "-v", "ON_ERROR_STOP=1"], {
-    input, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], maxBuffer: 8 * 1024 * 1024,
+    env, input, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], maxBuffer: 8 * 1024 * 1024,
   }).trim();
+}
+
+function inactiveDatabaseIdentity(env = process.env): string {
+  // Use one read-only snapshot for the ledger, catalog and erasure state.
+  return sql(`BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+    SET LOCAL statement_timeout = '10s';
+    SET LOCAL lock_timeout = '1s';
+    DO $check$
+    BEGIN
+      IF pg_is_in_recovery() OR NOT EXISTS (
+        SELECT FROM public."_prisma_migrations"
+        WHERE migration_name='20261028100000_studio_schema' AND finished_at IS NOT NULL
+      ) THEN RAISE EXCEPTION 'Expected the primary unified database'; END IF;
+      IF to_regclass('studio.studio_knowledge_erasure_installation') IS NOT NULL THEN
+        IF NOT studio.studio_assert_knowledge_erasure_ready(NULL) OR
+          EXISTS (SELECT FROM studio.studio_knowledge_erasure_ready) THEN
+          RAISE EXCEPTION 'Knowledge erasure is not inactive';
+        END IF;
+      ELSIF to_regclass('studio.studio_knowledge_erasure_requests') IS NOT NULL
+        OR to_regclass('studio.studio_knowledge_erasure_ready') IS NOT NULL
+        OR EXISTS (SELECT FROM public."_prisma_migrations"
+          WHERE migration_name >= '20261219235000' AND migration_name < '20261219239000')
+      THEN RAISE EXCEPTION 'Ambiguous Knowledge erasure schema'; END IF;
+    END $check$;
+    SELECT c.system_identifier || ':' || d.oid FROM pg_control_system() c
+    JOIN pg_database d ON d.datname=current_database();
+    COMMIT;`, env);
+}
+
+class InactiveRestoreError extends Error {}
+
+function verifyInactiveRestore(service: string, required?: ArchiveWatermark) {
+  if (!service || !/^[a-zA-Z0-9_-]+$/.test(service) ||
+      process.env.STUDIO_KNOWLEDGE_ERASURE_LEDGER_ID !== undefined ||
+      (required !== undefined && (!required || !("inactive" in required) || required.inactive !== true))) {
+    throw new InactiveRestoreError("Check the inactive archive, live service name and journal configuration.");
+  }
+  const live = { ...process.env };
+  // The target often uses a local socket. Use only the named service for the
+  // live host, database and authentication settings.
+  for (const key of Object.keys(live)) {
+    if (key.startsWith("PG") && key !== "PGSERVICEFILE" && key !== "PGSYSCONFDIR") delete live[key];
+  }
+  live.PGSERVICE = service;
+  live.PGCONNECT_TIMEOUT = "6";
+  let targetIdentity: string, liveIdentity: string;
+  try { targetIdentity = inactiveDatabaseIdentity(); }
+  catch { throw new InactiveRestoreError("Could not verify the restore target's inactive state."); }
+  try { liveIdentity = inactiveDatabaseIdentity(live); }
+  catch { throw new InactiveRestoreError("Could not verify inactive state on the authoritative live primary."); }
+  if (!/^\d+:\d+$/.test(liveIdentity) || !/^\d+:\d+$/.test(targetIdentity) || liveIdentity === targetIdentity) {
+    throw new InactiveRestoreError("Live evidence must come from a separate primary database.");
+  }
 }
 function jsonArgument(value: unknown): string {
   return `convert_from(decode('${Buffer.from(JSON.stringify(value)).toString("hex")}','hex'),'UTF8')::jsonb`;
@@ -16,7 +71,6 @@ function databaseMarks(): ErasureJournalMark[] {
     SELECT location_id AS "locationId", id AS "requestId", ledger_position AS position, ledger_mac AS mac
     FROM studio.studio_knowledge_erasure_requests LIMIT 10001) x;`));
 }
-type ArchiveWatermark = JournalPosition | { inactive: true };
 
 function watermark(record: JournalRecord): JournalPosition {
   return { ledgerId: record.ledgerId, position: record.position, mac: record.mac };
@@ -86,8 +140,14 @@ export async function runErasureJournalCommand(journal: ErasureJournal, args: st
 if (require.main === module) {
   Promise.resolve().then(() => {
     const args = process.argv.slice(2);
+    if (args[0] === "verify-inactive-restore") {
+      const [, service, archive] = args;
+      verifyInactiveRestore(service, archive ? JSON.parse(readFileSync(archive, "utf8")) : undefined);
+      process.stdout.write(JSON.stringify({ inactive: true, verifiedAgainstLivePrimary: true }) + "\n");
+      return;
+    }
     // Keep exporting a unified archive before the feature is activated. An
-    // inactive archive still needs the live journal if it is restored later.
+    // inactive archive still needs current live evidence at recovery time.
     if (args[0] === "check" && !process.env.STUDIO_KNOWLEDGE_ERASURE_LEDGER_ID && sql(`
       SELECT NOT EXISTS (SELECT FROM studio.studio_knowledge_erasure_installation)
          AND NOT EXISTS (SELECT FROM studio.studio_knowledge_erasure_requests);`) === "t") {
@@ -95,8 +155,9 @@ if (require.main === module) {
       return;
     }
     return runErasureJournalCommand(productionErasureJournal(), args);
-  }).catch(() => {
+  }).catch((error: unknown) => {
     console.error("Knowledge erasure journal verification failed. Keep the recovery target isolated.");
+    if (error instanceof InactiveRestoreError) console.error(error.message);
     process.exitCode = 1;
   });
 }

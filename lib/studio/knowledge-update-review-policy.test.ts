@@ -31,7 +31,7 @@ test("source review URL round-trips the filter and an exact update", () => {
   const url = new URL(subjectUpdatesHref(subjectId, { sourceId, updateId: nextSubjectId }), "https://example.test");
   assert.equal(url.pathname, `/studio/knowledge/subjects/${subjectId}`);
   assert.deepEqual(parseSubjectUpdates(url.searchParams.get("updates"), url.searchParams.get("update")), {
-    open: true, sourceId, updateId: nextSubjectId, applied: false,
+    open: true, sourceId, updateId: nextSubjectId, applied: false, recent: false,
   });
   assert.equal(parseSubjectUpdates(`applied:${sourceId}`, null).applied, true);
   assert.equal(parseSubjectUpdates(`source:${sourceId}:other`, ["next"]).open, false);

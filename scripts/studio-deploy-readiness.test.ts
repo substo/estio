@@ -70,6 +70,6 @@ test("first activation failure leaves no Studio worker running and restores noth
 test("post-switch soak rollback also rolls the Studio worker back with the web release", async () => {
  const deploy = await readFile("deploy-local-build.sh", "utf8");
  const soak = deploy.indexOf("Post-switch soak failed. Rolling back traffic.");
- const restore = deploy.indexOf('scripts/studio-worker-restore.sh" "\\$ACTIVE_DIR" "\\$TARGET_DIR"');
+ const restore = deploy.indexOf('scripts/studio-worker-restore.sh" "\\$ACTIVE_DIR" "\\$TARGET_DIR"', soak);
  assert.ok(soak > 0 && restore > soak && restore < deploy.indexOf("Rollback complete (previous upstream port"));
 });

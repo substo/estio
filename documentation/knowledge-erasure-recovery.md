@@ -20,7 +20,31 @@ Run `scripts/backup-unified-database.sh` through the existing private service co
 
 Use `scripts/drill-unified-restore.sh` with a private archive on an isolated host. It checks the archive, restores application schemas, and replays the live journal before reporting success. An archive from before the erasure migrations needs all preceding application migrations. The drill can add the erasure migrations when those prerequisites are present.
 
+For an installation that has never enabled erasure, run the drill with
+`--live-inactive-service LIVE_PRIMARY`. Configure that private PostgreSQL
+service for the original installation's current primary. Verify the service
+identity against the serving deployment. Use an authenticated connection such
+as a trusted local socket or TLS with hostname and certificate verification.
+Use a role that can inspect the migration ledger and erasure state. The drill
+checks the current primary over a separate read-only connection and checks the
+restored copy at its archived schema revision. This also covers a pre-Phase-2
+archive without a watermark.
+
+An inactive watermark describes the archive. Use the current primary to
+establish that erasure is still inactive. An unreachable primary, replica,
+ambiguous schema, or evidence of activation blocks this path. Use the
+authenticated journal after activation, including when restoring an archive
+from before activation.
+
 For an approved recovery, freeze the old service and keep all routes, scheduled tasks, and workers away from the restored database. Use a fresh, isolated target and apply current forward migrations. Run `node_modules/.bin/tsx scripts/knowledge-erasure-journal.ts replay /absolute/archive/erasure-watermark.json` with the target's private owner `PGSERVICE`. Use the live journal namespace for the original database. For an older archive without a watermark, omit the watermark only when its backup format predates the storage migration. Preserve the existing validation, migration and cutover checks.
+
+For an approved recovery while erasure is inactive, keep deployment and journal
+activation frozen too. After forward migrations, run
+`node_modules/.bin/tsx scripts/knowledge-erasure-journal.ts verify-inactive-restore LIVE_PRIMARY /absolute/archive/erasure-watermark.json`
+against the isolated target. Omit the watermark argument only for an archive
+that predates the storage migration. Keep the primary available for the
+read-only check. If you cannot establish its current state, keep the target
+isolated until you can verify the original installation's authenticated journal.
 
 Replay suppresses the recorded dependencies and verifies the journal head again. It writes readiness only after verification. Readiness binds to the target PostgreSQL cluster and database. An unclean PostgreSQL restart can clear readiness. Keep Studio closed until the replay command succeeds again. Keep the old service frozen until cutover completes so another database cannot admit a later erasure during verification.
 

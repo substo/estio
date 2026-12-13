@@ -74,7 +74,11 @@ test("owned purge, journal failures and unified restore use only disposable stor
   const url = new URL(databaseUrl!);
   const pgHost = url.searchParams.get("host")!;
   const serviceFile = join(root, "pg_service.conf");
-  writeFileSync(serviceFile, `[fixture]\nhost=${pgHost}\nport=${url.port}\nuser=${url.username}\ndbname=${url.pathname.slice(1)}\n`, { mode: 0o600 });
+  const service = (name: string, database: string) =>
+    `[${name}]\nhost=${pgHost}\nport=${url.port}\nuser=${url.username}\ndbname=${database}\n`;
+  const prePhase2 = process.env.STUDIO_TEST_PRE_PHASE2_DATABASE;
+  writeFileSync(serviceFile, service("fixture", url.pathname.slice(1)) +
+    (prePhase2 ? service("pre-phase2", prePhase2) : ""), { mode: 0o600 });
   const keys = new Map<string, string>();
   const deleted: string[] = [];
   let rejectAppend = false;
@@ -163,13 +167,76 @@ test("owned purge, journal failures and unified restore use only disposable stor
       },
     });
     productionErasureJournal(env); // Check the production configuration is accepted.
+    await fixture.$executeRaw`CREATE TABLE IF NOT EXISTS public."_prisma_migrations"(migration_name text, finished_at timestamptz)`;
+    await fixture.$executeRaw`INSERT INTO public."_prisma_migrations" VALUES('20261028100000_studio_schema',now())`;
+    const inactiveEnv = { ...env, STUDIO_KNOWLEDGE_ERASURE_LEDGER_ID: undefined };
+    const mergeReceipt = join(root, "merge.json");
+    const digest = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
+    writeFileSync(mergeReceipt, JSON.stringify({
+      version: 1, verified: true, database: digest(databaseUrl!),
+      copyDigest: digest("fixture"),
+      migrationDigest: digest(readFileSync("prisma/migrations/20261028100000_studio_schema/migration.sql")),
+    }));
+    async function checkStudioWithoutJournal(activated: boolean) {
+      const settings = { NODE_ENV: "production", STUDIO_MERGE_STATE_FILE: mergeReceipt,
+        DATABASE_URL: databaseUrl, STUDIO_KNOWLEDGE_ERASURE_LEDGER_ID: undefined };
+      const previous = Object.keys(settings).map(key => [key, process.env[key]] as const);
+      const set = (key: string, value: string | undefined) => {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      };
+      Object.entries(settings).forEach(([key, value]) => set(key, value));
+      try {
+        const read = db.call<{ schema: number }>("studio_readiness_snapshot");
+        const claim = db.call<unknown[]>("studio_claim_jobs", {
+          p_worker_id: "inactive-journal-fixture", p_limit: 1, p_lease_seconds: 60,
+        });
+        if (activated) await Promise.all([assert.rejects(read, { code: "KW011" }), assert.rejects(claim, { code: "KW011" })]);
+        else {
+          assert.equal((await read).schema, 29);
+          assert(Array.isArray(await claim));
+        }
+      } finally {
+        previous.forEach(([key, value]) => set(key, value));
+      }
+    }
+    await checkStudioWithoutJournal(false);
     const dormantArchive = join(root, "dormant");
-    const dormant = await run("bash", ["scripts/backup-unified-database.sh", "fixture", dormantArchive],
-      { ...env, STUDIO_KNOWLEDGE_ERASURE_LEDGER_ID: undefined });
+    const dormant = await run("bash", ["scripts/backup-unified-database.sh", "fixture", dormantArchive], inactiveEnv);
     assert.equal(dormant.code, 0, dormant.output);
     assert.equal(JSON.parse(readFileSync(join(dormantArchive, "erasure-watermark.json"), "utf8")).inactive, true);
+    async function inactiveDrill(archive: string, serviceName: string, pass: boolean) {
+      const result = await run("bash", ["scripts/drill-unified-restore.sh", archive,
+        "--live-inactive-service", serviceName], inactiveEnv);
+      if (!pass) {
+        assert.notEqual(result.code, 0, result.output);
+        assert.match(result.output, /journal verification failed/);
+        return;
+      }
+      assert.equal(result.code, 0, result.output);
+      const location = result.output.match(/stopped disposable cluster: (.+)/)?.[1];
+      assert(location, result.output);
+      assert.deepEqual(JSON.parse(readFileSync(join(location, "erasure-replay.json"), "utf8")),
+        { inactive: true, verifiedAgainstLivePrimary: true });
+    }
+    await inactiveDrill(dormantArchive, "fixture", true);
+    await inactiveDrill(dormantArchive, "service-does-not-exist", false);
+    assert.notEqual((await run("bash", ["scripts/drill-unified-restore.sh", dormantArchive], inactiveEnv)).code, 0);
+    const olderArchive = join(root, "pre-phase2");
+    if (prePhase2) {
+      const older = await run("bash", ["scripts/backup-unified-database.sh", "pre-phase2", olderArchive], inactiveEnv);
+      assert.equal(older.code, 0, older.output);
+      assert(!readFileSync(join(olderArchive, "SHA256SUMS"), "utf8").includes("erasure-watermark.json"));
+      await inactiveDrill(olderArchive, "pre-phase2", true);
+    }
     await journal.initialize();
     await db.call("studio_set_knowledge_erasure_ready", { p_ledger: ledgerId });
+    await checkStudioWithoutJournal(true);
+    const blockedBackup = await run("bash", ["scripts/backup-unified-database.sh", "fixture", join(root, "blocked")], inactiveEnv);
+    assert.notEqual(blockedBackup.code, 0);
+    assert.match(blockedBackup.output, /journal verification failed/);
+    await inactiveDrill(dormantArchive, "fixture", false);
+    if (prePhase2) await inactiveDrill(olderArchive, "fixture", false);
     const otherLocation = randomUUID();
     await db.call("studio_create_substo_location", { p_location_id: actor.locationId, p_name: "Storage fixture", p_clerk_user_id: actor.userId });
     await db.call("studio_create_substo_location", { p_location_id: otherLocation, p_name: "Independent fixture", p_clerk_user_id: actor.userId });
@@ -189,8 +256,6 @@ test("owned purge, journal failures and unified restore use only disposable stor
     for (const [key, body] of [[ownKey, marker], [sharedKey, "shared"], [outsideKey, "outside"], [unrelatedKey, "unrelated"]]) keys.set(key, body);
     await fixture.$executeRaw`INSERT INTO studio.studio_media_objects(location_id,bucket_id,object_key,original_filename,legacy_key_prefix)
       VALUES(${otherLocation},${bucket},${sharedKey},'shared.ogg',${actor.locationId}::uuid)`;
-    await fixture.$executeRaw`CREATE TABLE IF NOT EXISTS public."_prisma_migrations"(migration_name text, finished_at timestamptz)`;
-    await fixture.$executeRaw`INSERT INTO public."_prisma_migrations" VALUES('20261028100000_studio_schema',now())`;
     const archive = join(root, "archive");
     const backup = await run("bash", ["scripts/backup-unified-database.sh", "fixture", archive], env);
     assert.equal(backup.code, 0, backup.output);
