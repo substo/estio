@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { getStudioAccess } from "./access";
 import { studioDb } from "./studio-db";
 import type { ExcerptView, SubjectSource, SubjectSourceKind } from "./knowledge-subject-sources-policy";
+import { evidenceUuid, type SavedEvidence } from "./knowledge-evidence-policy";
 
 const iso = (value: unknown) => value instanceof Date ? value.toISOString() : typeof value === "string" ? value : null;
 
@@ -48,4 +49,19 @@ export async function countKnowledgeCitations(locationId: string, recordId: stri
     JOIN studio.studio_knowledge_statement_evidence e ON (e.location_id,e.statement_id,e.revision_no)=(h.location_id,h.id,h.version)
     WHERE h.location_id=${locationId} AND e.source_id=${recordId}::uuid AND h.status='approved' AND h.superseded_by IS NULL`);
   return row?.count ?? 0;
+}
+
+/**
+ * A saved citation by Statement, revision number and evidence id. SQL checks membership and scopes every table to the
+ * Location, so a guessed, cross-Location or unquoted tuple returns null and reveals no title, quote or link.
+ */
+export async function getSavedEvidence(locationId: string, statementId: string, revision: number, evidenceId: string): Promise<SavedEvidence | null> {
+  if (!evidenceUuid.test(statementId) || !evidenceUuid.test(evidenceId) || !Number.isSafeInteger(revision) || revision < 1) return null;
+  const access = await getStudioAccess(locationId);
+  if (!access) return null;
+  const result = await studioDb.call<SavedEvidence & { status: string }>("studio_knowledge_resolve_evidence", {
+    p_location: access.locationId, p_app: access.app, p_user: access.userId, p_statement: statementId, p_revision: revision, p_evidence: evidenceId,
+  }).catch(() => null);
+  if (!result || result.status !== "ok") return null;
+  return { ...result, byteRange: result.byteRange ?? null, position: result.position ?? {} };
 }

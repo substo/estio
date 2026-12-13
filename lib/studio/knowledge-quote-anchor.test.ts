@@ -33,3 +33,14 @@ test("a saved range still matches its saved unit after the live source changes",
   assert.ok(quoteMatchesRange(upstream, quote, 27, 36), "the changed edition is a new unit; this only shows the range is edition-specific");
   assert.equal(quoteMatchesRange(`Intro. ${upstream}`, quote, 27, 36), false);
 });
+
+test("text at a range is the exact bytes and rejects a split character", async () => {
+  const { textAtRange } = await import("./knowledge-quote-anchor");
+  const unit = "Prix: café ☕ chaud.";
+  const range = quoteRange(unit, "café ☕");
+  assert.ok(range);
+  assert.equal(textAtRange(unit, range.startByte, range.endByte), "café ☕");
+  assert.equal(textAtRange(unit, range.startByte, range.endByte - 1), null);
+  assert.equal(textAtRange(unit, 0, 999), null);
+  assert.equal(textAtRange(unit, 3, 3), null);
+});

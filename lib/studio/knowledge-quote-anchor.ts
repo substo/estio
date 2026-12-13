@@ -27,3 +27,12 @@ export function quoteMatchesRange(unitText: string, quote: string, startByte: nu
   return wanted.length > 0 && Number.isInteger(startByte) && Number.isInteger(endByte) && startByte >= 0
     && endByte > startByte && endByte <= body.length && body.subarray(startByte, endByte).equals(wanted);
 }
+
+/** The exact text at a half-open UTF-8 byte range, or null when the range is empty, outside the unit or splits a character. */
+export function textAtRange(unitText: string, startByte: number, endByte: number): string | null {
+  const body = Buffer.from(unitText, "utf8");
+  if (!Number.isInteger(startByte) || !Number.isInteger(endByte) || startByte < 0 || endByte <= startByte || endByte > body.length) return null;
+  const slice = body.subarray(startByte, endByte);
+  const text = slice.toString("utf8");
+  return Buffer.from(text, "utf8").equals(slice) ? text : null;
+}
