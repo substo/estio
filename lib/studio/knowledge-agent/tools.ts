@@ -25,8 +25,14 @@ const pasteTargets = {
  */
 const independentClaims = z.array(text(300)).min(1).max(8).describe(
   "Every separate assertion the text makes: each part that could be true or false on its own, one entry per assertion. More than one entry is rejected; split the text into one proposal per assertion.");
+/**
+ * The agent's own label for how this subject groups the fact. It reuses a label already shown in list_outline when one fits
+ * and otherwise names the group in the source's own words. The contract holds no vocabulary; blank means no label.
+ */
+const category = z.string().max(48).refine(value => !/[\p{Cc}]/u.test(value), "A category has no control characters").describe(
+  "Optional. A short label (at most 48 characters) for the group this fact belongs to in this subject. Reuse a label from list_outline categories when it fits; otherwise name the group yourself. Omit it when no group fits.");
 const pasteStatement = {
-  text: text(4000), levels: preparedReadingLevels, independentClaims,
+  text: text(4000), levels: preparedReadingLevels, independentClaims, category: category.optional(),
 };
 const pasteEvidence = z.array(z.object({ chunkId: id, quote: z.string().min(1).max(1200) }).strict()).min(1).max(8);
 const pasteChangeFields = { requestKey: text(100), ...pasteTargets, evidenceRefs: pasteEvidence, reason: text(600) };
@@ -94,7 +100,7 @@ export const knowledgeAgentTools = {
     input: z.object({
       ...pasteChangeFields, operation: z.enum(["add", "revise", "merge", "confirm"]),
       targetIds: z.array(id).min(1).max(8).optional(), text: pasteStatement.text.optional(),
-      levels: pasteStatement.levels.optional(), independentClaims: independentClaims.optional(),
+      levels: pasteStatement.levels.optional(), independentClaims: independentClaims.optional(), category: pasteStatement.category,
       conflict: z.literal(true).optional(), effectiveDate: date.optional(),
     }).strict().pipe(pasteChange),
   },

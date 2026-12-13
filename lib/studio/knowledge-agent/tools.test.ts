@@ -198,3 +198,40 @@ test("stored paste exposes six operations and validates their transport inputs",
   assert.equal(knowledgeAgentTools.propose_paste_change.input.safeParse({ ...confirm, text: fullText }).success, false);
   assert.equal(knowledgeAgentTools.propose_paste_change.input.safeParse({ ...confirm, evidenceRefs: [] }).success, false);
 });
+
+test("a paste proposal may carry the agent's own category and the contract holds no vocabulary", async () => {
+  const a = "72627b67-3bb2-4298-ba88-4ef41ca25c40";
+  const b = "72627b67-3bb2-4298-ba88-4ef41ca25c41";
+  const part = "72627b67-3bb2-4298-ba88-4ef41ca25c42";
+  const fullText = "Edits support clips, sound and captions.";
+  const base = {
+    requestKey: "paste", targetTopicId: a, baseVersions: { [a]: 1, [b]: 4 },
+    evidenceRefs: [{ chunkId: part, quote: "Edits support clips, sound and captions." }], reason: "The paste supports the change.",
+    text: fullText, independentClaims: [fullText],
+    levels: { headline: "Edit media", bullets: [
+      { text: "**Edit clips:** Edits support clips.", citations: [0] },
+      { text: "**Edit sound:** Edits support sound.", citations: [0] },
+      { text: "**Edit captions:** Edits support captions.", citations: [0] },
+    ], sentenceSpans: [{ start: 0, end: Array.from(fullText).length, citations: [0] }] },
+  };
+  const parse = (input: object) => knowledgeAgentTools.propose_paste_change.input.safeParse(input).success;
+  for (const category of ["Editing", "  Safety rules  ", "", "Équipement de sécurité", "x".repeat(48)]) {
+    assert.ok(parse({ ...base, operation: "add", category }), JSON.stringify(category));
+    assert.ok(parse({ ...base, operation: "revise", targetIds: [a], category }));
+    assert.ok(parse({ ...base, operation: "merge", targetIds: [a, b], category }));
+  }
+  assert.ok(parse({ ...base, operation: "add" }), "the category is optional");
+  assert.equal(parse({ ...base, operation: "add", category: "x".repeat(49) }), false);
+  assert.equal(parse({ ...base, operation: "add", category: "Bad\u0007label" }), false);
+  assert.equal(parse({ ...base, operation: "add", category: 7 }), false);
+  const { text: _t, levels: _l, independentClaims: _c, ...confirm } = base;
+  assert.equal(parse({ ...confirm, operation: "confirm", targetIds: [a], category: "Editing" }), false);
+  assert.match(JSON.stringify(knowledgeAgentMcpTools.find(tool => tool.name === "propose_paste_change")!.inputSchema), /"category"/);
+  const instructions = await skill;
+  assert.match(instructions, /\*\*Category\*\*[^\n]*categories[^\n]*list_outline/);
+  // No label list in the contract: the agent reads the subject's own labels.
+  const advertised = knowledgeAgentMcpTools.find(tool => tool.name === "propose_paste_change")!.inputSchema as { properties: { category: { description: string; maxLength: number } } };
+  assert.equal(advertised.properties.category.maxLength, 48);
+  assert.match(advertised.properties.category.description, /Reuse a label from list_outline/);
+  assert.doesNotMatch(advertised.properties.category.description, /\b(Safety|Pricing|Setup)\b/);
+});

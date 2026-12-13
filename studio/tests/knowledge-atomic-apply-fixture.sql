@@ -37,6 +37,7 @@ BEGIN
         'sentenceSpans',jsonb_build_array(jsonb_build_object('start',0,'end',char_length(changed),'citations','[0]'::jsonb)));
       input := input||jsonb_build_object('text',changed,'levels',levels,'independentClaims',jsonb_build_array(changed));
     END IF;
+    IF item ? 'category' THEN input := input||jsonb_build_object('category',item->'category'); END IF;
     IF item->'conflict'='true'::jsonb THEN input := input||'{"conflict":true}'; END IF;
     IF op='link' THEN input := input||'{"relation":"related_to"}'; ELSE input := input||jsonb_build_object('operation',op); END IF;
     result := studio.studio_priority_device_command(token,'substo','knowledge_agent_tool',body||jsonb_build_object(

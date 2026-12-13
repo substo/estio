@@ -72,7 +72,7 @@ export async function listSubjectTakeaways(locationId: string, subjectId: string
     ), approved AS (
       SELECT i.id,i.location_id,i.source_id,i.topic_id,i.statement,i.version,
         i.payload->>'origin'='owner_authored' AS "ownerConfirmed",i.payload->>'kind' AS kind,i.lens,i.authority,i.valid_from,i.levels,i.unconfirmed,
-        coalesce(i.payload->>'category', ${JSON.stringify(lensLabels)}::jsonb->>i.lens) AS category
+        coalesce(i.category, ${JSON.stringify(lensLabels)}::jsonb->>i.lens) AS category
       FROM studio.studio_knowledge_statement_heads i JOIN branch b ON b.id=i.topic_id
       WHERE i.location_id=${access.locationId} AND i.subject_id=${subjectId}::uuid
         AND i.status='approved' AND i.superseded_by IS NULL
