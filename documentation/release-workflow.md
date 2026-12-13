@@ -12,6 +12,13 @@ For a non-T3 checkout, pass the documented owning session or operator in `--sess
 
 ### Routine compiler-cache cleanup
 
+The owner gives standing approval to reclaim verified, regenerable Estio build output between deployments. Apply the checks below after each task build handoff and before the next build, even when the phase has a single deployment. The orchestrator owns this check. Use the existing scripts first. A separate cleanup agent is optional for a larger inventory.
+
+1. After each build, record the result and release the task's own disposable fixtures. Preserve evidence and any build needed for deployment or recovery.
+2. At handoff, review the finished task from another checkout. Clear its eligible compiler cache. If the entire preview build is disposable, use the reviewed full build procedure below. Retain the checkout when needed.
+3. Before another build, check both volumes and reclaim eligible caches as needed. Measure actual free bytes again. Defer any checkout that fails verification. Never lower the companion reserve to pass the check.
+4. Report space recovered and any remaining shortfall. No repeat approval is needed for routine cleanup within this scope. Ask before removing anything outside it. Protect committed files, unpublished work, active sessions, user data, credentials, dependency links, backups and the shared, canonical and companion checkouts.
+
 The agent infers whether a registered task is finished from Git, the recorded T3 thread and current process use. A completed T3 thread that still points to its checkout can qualify. An active, queued, waiting, missing or mismatched thread defers. Automatic cleanup requires a positively verified T3 registration because the installed CLI cannot provide a complete checkout ownership index. Register historical candidates only when their actual thread confirms the exact branch and path.
 
 ```bash

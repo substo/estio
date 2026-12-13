@@ -150,6 +150,7 @@ Plan: [knowledge-v2-phase2-plan.md](knowledge-v2-phase2-plan.md) (8c1dcbd2, Astr
 
 | Date | Decision | Source |
 |---|---|---|
+| 2026-12-13 | Check disk space after build handoffs and before subsequent builds. Reclaim verified disposable Estio build output under standing approval. Keep evidence, source work, protected checkouts and recovery artifacts. Ask about removals outside routine build cleanup. A cleanup agent is optional. See the [closeout procedure](release-workflow.md#routine-compiler-cache-cleanup). | Owner |
 | 2026-12-13 | The first implementation restricts explicit privacy erasure to Location owners for both single and shared sources. This extends the cross-subject default because erasure can remove sealed history, answers and backups. Routine source permissions stay unchanged. | Orchestrator |
 | 2026-12-13 | Pause Claude for two days. Use Sol 6.2 by default. Assess lower-cost delegation by completed task, including retries. | Owner |
 | 2026-12-12 | Adopt knowledge-v2-architecture.md as the build scope. It replaces earlier phase plans where they conflict. | Owner |
