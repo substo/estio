@@ -1,9 +1,20 @@
+import { ListToolsResultSchema } from "@modelcontextprotocol/sdk/types.js";
+import { mcpReply } from "./broker";
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
 import { createLocalTextAdapter, type LocalProvider } from "../companion/providers";
 import { readDeviceCommand, safeDeviceCapabilities } from "../devices-policy";
 import { isAdmittedKnowledgeAgentCli, knowledgeAgentMcpTools, knowledgeAgentPrompt, knowledgeAgentTools, knowledgeAgentToolsFor, knowledgeAgentVersion } from "./tools";
+
+test("the MCP client accepts every tool served by the companion", async () => {
+  const names = Object.keys(knowledgeAgentTools) as (keyof typeof knowledgeAgentTools)[];
+  const response = await mcpReply(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    names, async () => assert.fail("Listing must not dispatch a tool"));
+  assert.ok(response && "result" in response);
+  const result = ListToolsResultSchema.parse(response.result);
+  assert.deepEqual(result.tools.map(tool => tool.name), names);
+});
 
 const skill = readFile(new URL("./skill.md", import.meta.url), "utf8");
 
@@ -16,6 +27,10 @@ for (const provider of ["codex", "claude"] as const) {
 }
 test("Claude's live inventory check fails closed if a file tool is declared", async () => {
   await assert.rejects(capture("claude", true), /invalid_provider_result/);
+});
+
+test("Codex rejects a harness error even when the turn reports completion", async () => {
+  await assert.rejects(capture("codex", true, false, true), /invalid_provider_result/);
 });
 
 async function capture(provider: LocalProvider, ambient: boolean, conversation = false, paste = false) {
@@ -52,7 +67,8 @@ async function capture(provider: LocalProvider, ambient: boolean, conversation =
       'web_search="disabled"', "features.shell_tool=false", "features.view_image=false", "features.hooks=false",
       "features.plugins=false", "features.skip_host_skill_discovery=true"]) assert.ok(args.includes(arg), arg);
     assert.ok(args.includes(`mcp_servers.knowledge.enabled_tools=${JSON.stringify(names)}`));
-    return reply('{"type":"item.completed","item":{"type":"agent_message","text":"Done."}}\n{"type":"turn.completed"}');
+    const error = ambient ? '{"type":"item.completed","item":{"type":"error","message":"Required MCP tool unavailable"}}\n' : "";
+    return reply(error + '{"type":"item.completed","item":{"type":"agent_message","text":"Done."}}\n{"type":"turn.completed"}');
   });
   assert.equal(await native.generate({ prompt: "fixture only", knowledgeAgent: pilot, signal: new AbortController().signal,
     jsonSchema: {}, validate: value => value }), "Done.");

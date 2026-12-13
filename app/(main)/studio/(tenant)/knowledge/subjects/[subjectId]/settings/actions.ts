@@ -1,6 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { setSubjectLearningMode } from "@/lib/studio/knowledge-learning-mode";
+import type { LearningModeState } from "./learning-mode";
 import { StudioCommandError } from "@/lib/studio/command-error";
 import type { KnowledgeWatchSource } from "@/lib/studio/knowledge-base";
 import type { KnowledgeAuthority } from "@/lib/studio/knowledge-base-policy";
@@ -94,4 +96,18 @@ export async function changeCheckoutAction(locationId: string, change: { allow: 
 export async function describeCurationRouteAction(locationId: string) {
   const { describeKnowledgeAnalysisRoute } = await import("@/lib/studio/knowledge-analysis-route");
   return describeKnowledgeAnalysisRoute(locationId);
+}
+
+
+export async function saveSubjectLearningModeAction(
+  locationId: string, subjectId: string, previous: LearningModeState, form: FormData,
+): Promise<LearningModeState> {
+  try {
+    const mode = await setSubjectLearningMode(locationId, subjectId, form.get("learningMode"));
+    revalidatePath(`/studio/knowledge/subjects/${subjectId}/settings`);
+    return { mode, saved: true };
+  } catch (error) {
+    return { mode: previous.mode, error: error instanceof StudioCommandError
+      ? error.message : "The learning mode could not be saved. Try again." };
+  }
 }

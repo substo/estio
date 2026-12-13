@@ -3,12 +3,13 @@ import { once } from "node:events";
 import { createConnection } from "node:net";
 import test from "node:test";
 import { knowledgeAgentCompletion, knowledgeAgentVersion } from "../knowledge-agent/tools";
+import { StudioJobError } from "../worker/handlers";
 import { createKnowledgeAgentHandler } from "./knowledge-agent";
 
 const id = "ac000000-0000-4000-8000-000000000001";
 const job = {
   id, location_id: "fixture", kind: "studio.knowledge_agent", lease_token: id, attempts: 1, max_attempts: 5,
-  payload: { subjectId: id, topicId: id, sourceRevisionId: id, capability: id, pasteSubmissionId: id, promptVersion: knowledgeAgentVersion },
+  payload: { subjectId: id, topicId: id, sourceRevisionId: id, capability: id, pasteSubmissionId: id, pasteProposalVersion: 1, promptVersion: knowledgeAgentVersion },
   route: { candidates: [{ kind: "device_codex" }] },
 };
 const context = { workerId: "test", signal: new AbortController().signal };
@@ -17,7 +18,7 @@ const base = {
   enabled: () => true, usage: async () => ({ codex: { remaining: 80, windows: [], at: new Date().toISOString() } }),
 };
 
-test("a lease processes one bounded paste section through the Knowledge broker", async () => {
+async function pasteFixture(run: (call: (name: string, args: object) => Promise<Record<string, unknown>>) => Promise<string>) {
   const calls: string[] = [];
   const section = { partId: id, ordinal: 2, startByte: 65_536, endByte: 70_000, sourceBytes: 120_000, text: "The current section.", coverage: "partial" };
   const subjectInstructions = {
@@ -39,6 +40,7 @@ test("a lease processes one bounded paste section through the Knowledge broker",
         assert.doesNotMatch(request.prompt, /The current section/);
         assert.deepEqual(JSON.parse(request.prompt).subjectInstructions, subjectInstructions);
         assert.match(JSON.parse(request.prompt).placement, /Read the current outline/);
+        assert.ok(request.knowledgeAgent!.tools.includes("propose_paste_change"));
         const socket = createConnection(request.knowledgeAgent!.args.at(-1)!);
         try {
           const call = async (name: string, args: object) => {
@@ -48,17 +50,62 @@ test("a lease processes one bounded paste section through the Knowledge broker",
             return JSON.parse(JSON.parse(String(bytes)).result.content[0].text);
           };
           assert.deepEqual(await call("read_source_chunk", { sourceRevisionId: id }), section);
-          assert.equal((await call("complete_intake", { processedPartIds: [id], proposalIds: [], skipReason: "No new change." })).coverage, "partial");
-          return request.validate("Section saved.");
+          const outcome = await run(call);
+          assert.deepEqual(calls, ["read_source_chunk"], "Coverage must wait for the provider outcome");
+          return request.validate(outcome);
         } finally {
           socket.destroy();
         }
       },
     }),
   });
-  const result = knowledgeAgentCompletion.parse(await handler({ ...job, payload: { ...job.payload, subjectInstructions } }, context));
-  assert.equal("provider" in result && result.provider, "codex");
+  return { calls, result: handler({ ...job, payload: { ...job.payload, subjectInstructions } }, context) };
+}
+
+const skip = { processedPartIds: [id], proposalIds: [], skipReason: "No new change." };
+
+test("a lease saves a legitimate pure Skip after the provider confirms success", async () => {
+  const { calls, result } = await pasteFixture(async call => {
+    assert.equal((await call("complete_intake", skip)).completionPending, true);
+    return "section_ready";
+  });
+  const completion = knowledgeAgentCompletion.parse(await result);
+  assert.equal("provider" in completion && completion.provider, "codex");
   assert.deepEqual(calls, ["read_source_chunk", "complete_intake"]);
+});
+
+for (const [outcome, code] of [
+  ["required_tool_unavailable", "knowledge_tool_unavailable"],
+  ["tool_error", "knowledge_tool_error"],
+  ["The proposal tool was unavailable.", "knowledge_tool_error"],
+] as const) {
+  test(`a paste agent outcome of ${outcome} fails without recording coverage`, async () => {
+    const { calls, result } = await pasteFixture(async call => {
+      await call("complete_intake", skip);
+      return outcome;
+    });
+    await assert.rejects(result, error => error instanceof StudioJobError && error.code === code);
+    assert.deepEqual(calls, ["read_source_chunk"]);
+  });
+}
+
+test("a missing MCP tool fails even if the agent claims success", async () => {
+  const { calls, result } = await pasteFixture(async call => {
+    assert.equal((await call("propose_change", {})).error, "unknown_tool");
+    await call("complete_intake", skip);
+    return "section_ready";
+  });
+  await assert.rejects(result, error => error instanceof StudioJobError && error.code === "knowledge_tool_unavailable");
+  assert.deepEqual(calls, ["read_source_chunk"]);
+});
+
+test("a provider harness failure after requesting completion records no coverage", async () => {
+  const { calls, result } = await pasteFixture(async call => {
+    await call("complete_intake", skip);
+    throw new Error("invalid_provider_result");
+  });
+  await assert.rejects(result, error => error instanceof StudioJobError && error.code === "knowledge_comparison_failed");
+  assert.deepEqual(calls, ["read_source_chunk"]);
 });
 
 test("recovery after the final acknowledged section skips provider generation", async () => {

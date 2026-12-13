@@ -195,7 +195,7 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
             const text = messages.at(-1)?.text;
             if (typeof text !== "string" || Buffer.byteLength(text) > maxResultBytes) throw new Error();
             if (pilot && events.some(e => String(e.type).startsWith("item.") && object.safeParse(e.item).success
-              && !["agent_message", "reasoning", "error", "todo_list"].includes(String(object.parse(e.item).type))
+              && !["agent_message", "reasoning", "todo_list"].includes(String(object.parse(e.item).type))
               && (object.parse(e.item).type !== "mcp_tool_call" || object.parse(e.item).server !== "knowledge"
                 || !pilot.tools.includes(String(object.parse(e.item).tool))))) throw new Error();
             value = pilot ? text : JSON.parse(text);

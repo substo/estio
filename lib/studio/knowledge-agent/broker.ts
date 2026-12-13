@@ -1,3 +1,4 @@
+import { ListToolsResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { createServer, type Socket } from "node:net";
 import { createInterface } from "node:readline";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -6,9 +7,15 @@ import { tmpdir } from "node:os";
 import { z } from "zod";
 import { knowledgeAgentMcpTools, knowledgeAgentToolsFor, knowledgeAgentTools, knowledgeAgentWriteTools, type KnowledgeAgentTool } from "./tools";
 
+const toolList = (names: KnowledgeAgentTool[]) => ({ tools: knowledgeAgentMcpTools.filter(tool => names.includes(tool.name)) });
+
+export class KnowledgeAgentToolInventoryError extends Error {}
+
 type Dispatch = (name: KnowledgeAgentTool, input: unknown) => Promise<Record<string, unknown>>;
 
-export async function withKnowledgeAgentMcp<T>(dispatch: Dispatch, run: (connection: { command: string; args: string[] }) => Promise<T>, names = knowledgeAgentToolsFor(false)): Promise<T> {
+export async function withKnowledgeAgentMcp<T>(dispatch: Dispatch, run: (connection: { command: string; args: string[] }) => Promise<T>, names = knowledgeAgentToolsFor(false),
+  onToolError?: (code: string) => void): Promise<T> {
+  if (!ListToolsResultSchema.safeParse(toolList(names)).success) throw new KnowledgeAgentToolInventoryError();
   // The shim carries only a private Unix socket path. The device and run credentials stay in this process.
   const root = await mkdtemp(join(tmpdir(), "kb-"));
   const path = join(root, "rpc");
@@ -23,7 +30,11 @@ export async function withKnowledgeAgentMcp<T>(dispatch: Dispatch, run: (connect
     socket.once("close", () => sockets.delete(socket));
     const input = createInterface({ input: socket, crlfDelay: Infinity });
     input.on("line", line => {
-      if (Buffer.byteLength(line) > 24_000 || budget-- <= 0) { socket.destroy(); return; }
+      if (Buffer.byteLength(line) > 24_000 || budget-- <= 0) {
+        onToolError?.("transport_limit");
+        socket.destroy();
+        return;
+      }
       pending = pending.then(async () => {
         if (socket.destroyed) return;
         const reply = await mcpReply(line, names, async (name, args) => {
@@ -32,9 +43,12 @@ export async function withKnowledgeAgentMcp<T>(dispatch: Dispatch, run: (connect
           const result = await dispatch(name, args);
           if (reading) responseBytes += Buffer.byteLength(JSON.stringify(result));
           return result;
-        });
+        }, onToolError);
         if (reply) socket.write(JSON.stringify(reply) + "\n");
-      }).catch(() => { socket.destroy(); });
+      }).catch(() => {
+        onToolError?.("transport_error");
+        socket.destroy();
+      });
     });
   });
   try {
@@ -53,7 +67,7 @@ export async function withKnowledgeAgentMcp<T>(dispatch: Dispatch, run: (connect
 }
 
 const rpc = z.object({ jsonrpc: z.literal("2.0"), id: z.union([z.string(), z.number()]).optional(), method: z.string(), params: z.record(z.unknown()).optional() });
-export async function mcpReply(line: string, names: KnowledgeAgentTool[], dispatch: Dispatch) {
+export async function mcpReply(line: string, names: KnowledgeAgentTool[], dispatch: Dispatch, onToolError?: (code: string) => void) {
   const request = rpc.safeParse(JSON.parse(line));
   if (!request.success) return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid request" } };
   const { id, method, params } = request.data;
@@ -65,7 +79,7 @@ export async function mcpReply(line: string, names: KnowledgeAgentTool[], dispat
     capabilities: { tools: {} }, serverInfo: { name: "knowledge", version: "1" },
   } };
   if (method === "ping") return { ...envelope, result: {} };
-  if (method === "tools/list") return { ...envelope, result: { tools: knowledgeAgentMcpTools.filter(tool => names.includes(tool.name)) } };
+  if (method === "tools/list") return { ...envelope, result: toolList(names) };
   if (method !== "tools/call") return { ...envelope, error: { code: -32601, message: "Method unavailable" } };
   const name = params?.name as KnowledgeAgentTool;
   const parsed = names.includes(name) ? knowledgeAgentTools[name].input.safeParse(params?.arguments ?? {}) : null;
@@ -76,5 +90,6 @@ export async function mcpReply(line: string, names: KnowledgeAgentTool[], dispat
     try { result = await dispatch(name, parsed.data); }
     catch { result = { error: "unavailable", message: "Studio could not process this call. Retry within this run." }; }
   }
+  if (typeof result.error === "string") onToolError?.(result.error);
   return { ...envelope, result: { isError: Boolean(result.error), content: [{ type: "text", text: JSON.stringify(result) }] } };
 }

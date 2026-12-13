@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { KnowledgeSubjectSummary } from "@/lib/studio/knowledge-base";
 import type { TopicLayers } from "@/lib/studio/knowledge-synthesis";
 import type { KnowledgeScreenEvidence, KnowledgeTakeaway, KnowledgeUpdateCard } from "@/lib/studio/knowledge-screens-data";
+import { SubjectLearningMode } from "./subjects/[subjectId]/settings/learning-mode";
 import KnowledgeError from "./error";
 import KnowledgeLoading from "./loading";
 import { EmptyKnowledge, KnowledgeNav } from "./screen-ui";
@@ -551,4 +552,18 @@ test("the setup review shows a nested outline and one acceptance separate from s
   assert.match(html, /Planting and soil<ul[^>]*><li>Irrigation<\/li>/);
   assert.equal(html.match(/Accept setup/g)?.length, 1);
   assert.match(html, /settings">Review suggested sources/);
+});
+
+
+test("Knowledge settings shows the subject learning mode and restricts editing", () => {
+  const save = async () => ({ mode: "auto" as const });
+  const automatic = renderToStaticMarkup(<SubjectLearningMode mode="auto" save={save} />);
+  const ask = renderToStaticMarkup(<SubjectLearningMode mode="ask" save={save} />);
+  assert.match(automatic, /<option value="auto" selected="">Automatic \(default\)<\/option>/);
+  assert.match(ask, /<option value="ask" selected="">Ask first<\/option>/);
+  assert.match(ask, /name="learningMode"/);
+  assert.match(ask, /<button type="submit"[^>]*>Save learning mode<\/button>/);
+  const readOnly = renderToStaticMarkup(<SubjectLearningMode mode="ask" />);
+  assert.match(readOnly, />Ask first<\/p>/);
+  assert.doesNotMatch(readOnly, /<form|<select/);
 });

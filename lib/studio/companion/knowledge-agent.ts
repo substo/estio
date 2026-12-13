@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { z } from "zod";
-import { withKnowledgeAgentMcp } from "../knowledge-agent/broker";
+import { KnowledgeAgentToolInventoryError, withKnowledgeAgentMcp } from "../knowledge-agent/broker";
 import { knowledgeAgentPrompt, knowledgeAgentSetupOutlineVersion, knowledgeAgentToolsFor, knowledgeAgentVersion } from "../knowledge-agent/tools";
 import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
 import type { DeviceCredentials } from "./config";
@@ -21,6 +21,9 @@ const payload = z.object({
   }).nullish(),
   sourceRevisionId: z.string().uuid(), capability: z.string().uuid(), promptVersion: z.literal(knowledgeAgentVersion),
 });
+
+const pasteOutcome = z.enum(["section_ready", "required_tool_unavailable", "tool_error"]);
+const pasteToolErrors = new Set(["unknown_tool", "unavailable", "budget_exhausted", "lease_lost", "transport_limit", "transport_error"]);
 
 export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
   credentials: DeviceCredentials;
@@ -55,6 +58,8 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       throw new StudioJobError("knowledge_comparison_failed", "The current paste section is unavailable.", true);
     }
     let completed = false;
+    let pasteCheckpoint: unknown;
+    let pasteToolError: string | undefined;
     const calls: Array<{ tool: string; operation?: string; error?: string }> = [];
     const started = Date.now();
     let result;
@@ -62,6 +67,13 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       const usage = { input: 0, cached: 0, output: 0 };
       reply = await withKnowledgeAgentMcp(async (tool, args) => {
         context.signal.throwIfAborted();
+        if (pasteSection && tool === "complete_intake") {
+          // SQL checkpoints the section and can apply its proposals immediately.
+          // Wait for the provider's final outcome before sending this request.
+          pasteCheckpoint = args;
+          calls.push({ tool });
+          return { completionPending: true };
+        }
         if (tool === "read_code") {
           const roots = await repositories();
           const local = await readCode(args as { query?: string; path?: string; from?: number; to?: number },
@@ -98,7 +110,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       }, connection => adapter.generate({
         model: step.model, signal: context.signal, timeoutMs: 300_000, maxResultBytes: 4000,
         prompt: JSON.stringify({ goal: pasteSection
-          ? "Compare the current stored paste section with approved Knowledge. Use read_source_chunk once to read it. Cite exact quotes from that section. Follow the stored-paste instructions when propose_paste_change is available. Stage the smallest durable changes and call complete_intake with this part ID and its accepted proposal IDs, or a skip reason. The queue handles subsequent sections."
+          ? "Compare the current stored paste section with approved Knowledge. Use read_source_chunk once to read it. Cite exact quotes from that section. Follow the stored-paste instructions and final outcome contract. Stage the smallest durable changes and call complete_intake with this part ID and its accepted proposal IDs, or a skip reason. The queue handles subsequent sections."
           : learn ? "Learn the project overview from the source: follow the Learn a project overview steps, propose cited takeaways for the changed areas, save progress, then finish with a short plain answer saying what you proposed and what remains."
           : setup ? setupOutlineVersion
             ? "Set up this subject from the source. Call propose_setup once with the goal, lenses and outline. Suggest sources separately. Complete intake with no change receipts."
@@ -119,9 +131,32 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
         jsonSchema: {},
         validate: value => z.string().parse(value),
         onUsage: value => Object.assign(usage, value),
-      }), tools);
+      }), tools, error => {
+        if (pasteSection && pasteToolErrors.has(error)) pasteToolError ??= error;
+      });
+      if (pasteSection) {
+        const outcome = pasteOutcome.safeParse(reply.trim());
+        if (pasteToolError === "unknown_tool" || outcome.data === "required_tool_unavailable") {
+          throw new StudioJobError("knowledge_tool_unavailable", "A required Knowledge tool was unavailable on the paired Mac.", true);
+        }
+        if (pasteToolError || !outcome.success || outcome.data === "tool_error") {
+          throw new StudioJobError("knowledge_tool_error", "A tool error or an incomplete agent response stopped Knowledge comparison.", true);
+        }
+        if (pasteCheckpoint) {
+          context.signal.throwIfAborted();
+          const response = await runTool("complete_intake", pasteCheckpoint);
+          completed = response.completeRequested === true;
+          if (!completed) throw new StudioJobError("knowledge_checkpoint_failed", "Studio could not save the Knowledge section checkpoint.", true);
+        }
+      }
       return usage;
-    }, () => { throw new StudioJobError("knowledge_comparison_failed", "The paired Mac stopped before finishing Knowledge comparison.", Boolean(pasteSubmissionId)); });
+    }, error => {
+      if (error instanceof StudioJobError) throw error;
+      if (error instanceof KnowledgeAgentToolInventoryError) {
+        throw new StudioJobError("knowledge_tool_unavailable", "The paired Mac could not load the required Knowledge tools.", false);
+      }
+      throw new StudioJobError("knowledge_comparison_failed", "The paired Mac could not finish the Knowledge agent session.", Boolean(pasteSubmissionId));
+    });
     } finally { deps.trace?.({ jobId: job.id, calls }); }
     if (!result) throw new StudioJobError("subscription_capacity", "No admitted subscription was ready for Knowledge comparison.", false);
     if (!completed) throw new StudioJobError("knowledge_comparison_incomplete", "The run did not complete source coverage.", Boolean(pasteSubmissionId));

@@ -82,8 +82,13 @@ export const knowledgeAgentTools = {
     }),
   },
   propose_paste_change: {
-    description: 'Stage Add, Revise, Merge or Confirm for a stored paste. Search Knowledge and read the full text of every statement you compare. Include those revisions in baseVersions and cite exact quotes from the current paste section. For Merge list the survivor first. Confirm supplies evidence and keeps the text. If equally credible evidence conflicts, set conflict on Revise for review. For new text give a headline, 3–6 labelled bullets, and full-text spans with zero-based evidenceRefs indexes. Span offsets count Unicode code points and exclude the end.',
-    input: pasteChange,
+    description: 'Stage Add, Revise, Merge or Confirm for a stored paste. Search Knowledge and read the full text of every statement you compare. Include those revisions in baseVersions and cite exact quotes from the current paste section. For Merge list the survivor first. Confirm supplies evidence and keeps the text. If equally credible evidence conflicts, set conflict on Revise for review. Add, Revise and Merge require text and levels. Revise and Confirm require one target ID, and Merge requires two to eight. Only Revise accepts conflict or effectiveDate. For new text give a headline, 3–6 labelled bullets, and full-text spans with zero-based evidenceRefs indexes. Span offsets count Unicode code points and exclude the end.',
+    // Publish a flat MCP object. The operation-specific parser still enforces the full contract.
+    input: z.object({
+      ...pasteChangeFields, operation: z.enum(["add", "revise", "merge", "confirm"]),
+      targetIds: z.array(id).min(1).max(8).optional(), text: pasteStatement.text.optional(),
+      levels: pasteStatement.levels.optional(), conflict: z.literal(true).optional(), effectiveDate: date.optional(),
+    }).strict().pipe(pasteChange),
   },
   read_code: tool("Find where something is rendered in the product's code. Give a query to search file names and code, or a path with from and to line numbers to read a short span. The code is the authority for where things are now.", {
     query: text(120).optional(), path: text(300).optional(), from: z.number().int().min(1).max(1_000_000).optional(), to: z.number().int().min(1).max(1_000_000).optional(),
@@ -134,7 +139,7 @@ export const knowledgeAgentWriteTools = new Set<KnowledgeAgentTool>(["propose_ch
 export const knowledgeAgentMcpTools = knowledgeAgentToolNames.map(name => ({
   name,
   description: knowledgeAgentTools[name].description,
-  inputSchema: zodToJsonSchema(knowledgeAgentTools[name].input, { $refStrategy: "none" }),
+  inputSchema: zodToJsonSchema(knowledgeAgentTools[name].input, { $refStrategy: "none", pipeStrategy: "input" }),
   annotations: { readOnlyHint: !knowledgeAgentWriteTools.has(name), destructiveHint: false },
 }));
 

@@ -388,6 +388,12 @@ One `studio_knowledge_change` notice records a completed paste run with automati
 
 Keep, automatic apply and Undo mark the affected briefs and ancestors stale. The existing synthesis sweep queues stale topics and newly occupied topics from the current heads. Each job saves its child revision stamp outside the model input. The save calls `studio_knowledge_record_overview_stamp` and rejects stale work. Phase 2 row 2.3 still owns the full reviewable reading-level cascade and batch regeneration.
 
+### Stored paste reliability and Learning mode (slice 1.10)
+
+Open the subject's **···** menu, then select **Knowledge settings**. In **Learning mode**, a Location owner or admin can save **Automatic (default)** or **Ask first**. Automatic applies eligible changes. Ask first sends them to **Updates** for review. Conflicts always wait for a decision-maker. Other members can see the saved subject mode.
+
+Companion 73 validates the Knowledge MCP tool list before starting a run. A stored paste checkpoint reaches Studio after the provider confirms a successful comparison. A complete comparison that finds no change can still save a Skip with its reason. If a required tool is absent or the harness fails, Studio Jobs shows the failure reason and the section remains incomplete. Earlier saved sections survive a retry.
+
 ### Form UI: tokens, subject page, in-place review (slice 1.7c)
 
 Owner decision 2026-12-12: Form is the Knowledge UI target (`documentation/knowledge-v2-ui/form/`).

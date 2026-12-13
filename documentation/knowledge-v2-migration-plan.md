@@ -52,6 +52,8 @@ Phase 1 slice 1.7b adds [active Statement readers and change notices](../prisma/
 
 Phase 1 slice 1.8 adds [AI subject outline](../prisma/migrations/20261219218000_knowledge_v2_subject_outline/migration.sql). It extends the existing setup proposal and stores the accepted topic IDs. Acceptance uses the Knowledge tree lock and the existing child-topic writer in one transaction. Each admitted Knowledge agent lease receives the subject instructions at claim. A setup job waits for the requesting account's eligible, compatible Mac. Companion 72 advertises the outline setup tool schema. Suggested sources still require their own authorization. [Verification and rollback rehearsal](2026-12-12/knowledge-v2-subject-outline-rehearsal.md)
 
+Phase 1 slice 1.10 repairs the [acceptance blockers](2026-12-13/knowledge-v2-phase1-acceptance-run.md). The companion publishes a flat MCP object for `propose_paste_change` and keeps operation-specific validation. It validates each tool list before opening a run. It waits for the provider's final outcome before it sends a stored paste checkpoint to SQL. A missing required tool or a harness failure leaves the section available for retry. A completed comparison with a Skip reason still earns coverage. The subject's Learning mode form calls the existing 1.6 settings commands. This slice needs no migration. [Verification](2026-12-13/knowledge-v2-phase1-blocker-verification.md)
+
 ### Cutover runbook (do not run without owner approval)
 
 Rehearsal record: [documentation/2026-12-12/knowledge-v2-cutover-rehearsal.md](2026-12-12/knowledge-v2-cutover-rehearsal.md).
