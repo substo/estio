@@ -90,7 +90,8 @@ Plan: [knowledge-v2-phase2-plan.md](knowledge-v2-phase2-plan.md) (8c1dcbd2, Astr
 | 2.7 | Saved evidence viewer | doing | Sonnet → Sol | e412bb54 and deba8670 integrated at 689dce45. The ten pending migrations ran inside a rollback on production. All 420 snapshots matched the saved quotes. A new connection confirmed rollback. Verify surviving citations after ordinary deletion with F and 2.10. |
 | 2.8 | Full review experience with Keep/Edit/Skip/Discuss with AI, keyboard, undo and auto-change history (§8.2) | doing | Sol | 95499c8e added attributed Edit (1,200 characters), scoped discussion, session drafts, Skip replay protection, History and version-checked Undo. 148 tests, PG17 routing, changed types and full build passed. A lock timeout rolled back. All 11 migrations passed on retry inside rollback. A new connection confirmed baseline. Signed-in C.5 remains open. [Evidence](2026-12-13/knowledge-v2-phase2-batch-e.md). |
 | 2.9 | Source deletion preview, Turn off, Remove, Bin, Delete forever and privacy erasure (§3.5) | doing | Sol | Group F local through 65c9df59. See [checkpoints and test evidence](2026-12-13/knowledge-v2-phase2-batch-f.md) and [recovery runbook](knowledge-erasure-recovery.md). Integrated build, rollback rehearsal and push pending. Journal off until configured. |
-| 2.10 | Owner acceptance test (§16 Phase 2) | todo | Tier 1 + owner | |
+| 2.10 | Owner acceptance test (§16 Phase 2) | todo | Tier 1 + owner | For this deployment, verify that production offers no privacy erasure confirmation. Run erasure and recovery tests on disposable data only. Keep the ordinary source deletion and retained citation checks. |
+| 2.11 | Enable privacy erasure separately before public launch | todo | Tier 1 + owner | Follow the [recovery runbook](knowledge-erasure-recovery.md) in a separate approved change. Verify protection, activation, recovery and pending retention states before launch. This is outside the Phase 2 deployment. |
 
 ### Group F integration checks
 
@@ -157,6 +158,7 @@ Plan: [knowledge-v2-phase2-plan.md](knowledge-v2-phase2-plan.md) (8c1dcbd2, Astr
 
 | Date | Decision | Source |
 |---|---|---|
+| 2026-12-13 | Keep production privacy erasure disabled for this deployment. Do not initialize the journal or change R2 retention. Verify erasure with disposable data and activate it separately before public launch. | Owner |
 | 2026-12-13 | Check disk space after build handoffs and before subsequent builds. Reclaim verified disposable Estio build output under standing approval. Keep evidence, source work, protected checkouts and recovery artifacts. Ask about removals outside routine build cleanup. A cleanup agent is optional. See the [closeout procedure](release-workflow.md#routine-compiler-cache-cleanup). | Owner |
 | 2026-12-13 | The first implementation restricts explicit privacy erasure to Location owners for both single and shared sources. This extends the cross-subject default because erasure can remove sealed history, answers and backups. Routine source permissions stay unchanged. | Orchestrator |
 | 2026-12-13 | Pause Claude for two days. Use Sol 6.2 by default. Assess lower-cost delegation by completed task, including retries. | Owner |
