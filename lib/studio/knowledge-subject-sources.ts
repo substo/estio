@@ -1,9 +1,16 @@
 import "server-only";
+import { auth } from "@clerk/nextjs/server";
 import { Prisma } from "@prisma/client";
 import { getStudioAccess } from "./access";
 import { studioDb } from "./studio-db";
 import type { SubjectSource, SubjectSourceKind } from "./knowledge-subject-sources-policy";
 import { evidenceUuid, type SavedEvidence } from "./knowledge-evidence-policy";
+
+import { requireOwnStudioCommandLocation } from "./paid-workspace";
+import { StudioCommandError } from "./command-error";
+import { purgeClaimedBinItem, requireBinPurgeStore } from "./bin";
+import type { PurgePlanItem } from "./bin-policy";
+import type { KnowledgeSourceAction, KnowledgeSourceImpact, SourceRetentionChoices } from "./knowledge-source-lifecycle-policy";
 
 const iso = (value: unknown) => value instanceof Date ? value.toISOString() : typeof value === "string" ? value : null;
 
@@ -15,7 +22,7 @@ export async function listSubjectSources(locationId: string, subjectId: string):
       (SELECT count(*)::int FROM studio.studio_knowledge_excerpts x WHERE x.location_id=s.location_id AND x.source_id=s.id) AS excerpts,
       (SELECT max(x.created_at) FROM studio.studio_knowledge_excerpts x WHERE x.location_id=s.location_id AND x.source_id=s.id) AS last_excerpt
     FROM studio.studio_knowledge_subject_sources s
-    WHERE s.location_id=${locationId} AND s.subject_id=${subjectId}::uuid
+    WHERE s.location_id=${locationId} AND s.subject_id=${subjectId}::uuid AND s.retired_at IS NULL AND s.binned_at IS NULL
     ORDER BY s.enabled DESC,lower(s.name),s.id`);
   return rows.map(row => {
     const read = row.cursor?.checkedAt;
@@ -47,4 +54,34 @@ export async function getSavedEvidence(locationId: string, statementId: string, 
   }).catch(() => null);
   if (!result || result.status !== "ok") return null;
   return { ...result, byteRange: result.byteRange ?? null, position: result.position ?? {} };
+}
+
+async function sourceIdentity(locationId: string, subjectId: string, watchId: string) {
+  if (!evidenceUuid.test(subjectId) || !evidenceUuid.test(watchId)) throw new StudioCommandError("Invalid source.");
+  const access = await requireOwnStudioCommandLocation(locationId);
+  if ((await auth()).actor) throw new StudioCommandError("Use your own account to change sources.", 403);
+  return { p_location: access.locationId, p_app: access.app, p_user: access.userId, p_subject: subjectId, p_watch: watchId };
+}
+
+export async function previewKnowledgeSource(locationId: string, subjectId: string, watchId: string) {
+  return studioDb.call<KnowledgeSourceImpact | null>("studio_knowledge_watch_impact", await sourceIdentity(locationId, subjectId, watchId));
+}
+
+export async function changeKnowledgeSource(locationId: string, subjectId: string, watchId: string,
+  action: KnowledgeSourceAction, stamp: string, requestId: string, choices: SourceRetentionChoices) {
+  if (!/^[a-f0-9]{64}$/.test(stamp) || !evidenceUuid.test(requestId)) throw new StudioCommandError("Reload the source preview.");
+  const identity = await sourceIdentity(locationId, subjectId, watchId);
+  const deletingImports = action === "forever" && choices?.keepLibrary === false;
+  const store = deletingImports ? requireBinPurgeStore() : null;
+  const result = action === "forever"
+    ? await studioDb.call<{ outcome: string; impact?: KnowledgeSourceImpact; plans?: PurgePlanItem[] }>("studio_delete_knowledge_source_checked", {
+      ...identity, p_stamp: stamp, p_keep_library: !deletingImports, p_keep_knowledge: choices?.keepKnowledge !== false,
+    })
+    : await studioDb.call<{ outcome: string; impact?: KnowledgeSourceImpact }>("studio_change_knowledge_watch_registration", {
+      ...identity, p_stamp: stamp, p_request: requestId, p_action: action,
+    });
+  if (store && "plans" in result && Array.isArray(result.plans)) {
+    for (const plan of result.plans) await purgeClaimedBinItem(plan, store);
+  }
+  return { outcome: result.outcome, impact: result.impact };
 }

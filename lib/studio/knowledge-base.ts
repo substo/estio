@@ -158,6 +158,7 @@ export interface KnowledgeWatch {
   verified?: { sha: string; date: string } | null;
   check_status?: "queued" | "running" | null;
   quick_test_pending?: boolean;
+  detached?: boolean;
   proposal_count?: number;
 }
 

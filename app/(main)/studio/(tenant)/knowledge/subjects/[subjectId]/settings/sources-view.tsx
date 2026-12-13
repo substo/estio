@@ -134,7 +134,7 @@ export function SourcesView({ locationId, subjectId, subjectName, watches, label
                   <span className="capitalize">{watch.authority}</span>
                   <span aria-hidden> · </span>
                   {watch.cadence_hours === 168 ? "Every 7 days" : `Every ${watch.cadence_hours} hours`}
-                  {!canEdit && <span>{watch.enabled ? " · Enabled" : " · Paused"}</span>}
+                  <span>{watch.detached ? " · Removed from subject" : watch.enabled ? " · On" : " · Off"}</span>
                 </p>
                 {!canEdit && <p className="text-sm">Approval · {watch.trust_auto_apply ? "Apply automatically" : "Ask me first"}</p>}
                 <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">

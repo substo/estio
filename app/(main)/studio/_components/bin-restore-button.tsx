@@ -1,9 +1,10 @@
 "use client";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import type { BinKind } from "@/lib/studio/bin-policy";
 import { restoreItemAction } from "../bin-actions";
 
-export function BinRestoreButton({ locationId, kind, id, name }: { locationId: string; kind: "content" | "upload" | "library"; id: string; name: string }) {
+export function BinRestoreButton({ locationId, kind, id, name }: { locationId: string; kind: BinKind; id: string; name: string }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();

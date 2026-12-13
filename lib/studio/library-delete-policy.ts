@@ -1,3 +1,5 @@
+import type { KnowledgeSourceImpact } from "./knowledge-source-lifecycle-policy";
+
 /** What deleting a Library item takes with it, as the preview shows it. Pure: shared by the server action, the dialog and the tests. */
 export interface LibraryCascadeScript { id: string; title: string; hasScript: boolean }
 export interface LibraryCascadePoint { id: string; status: "approved" | "pending"; onlyThisSource: boolean; statement: string }
@@ -8,6 +10,8 @@ export interface LibraryCascade {
   uploads: { count: number; names: string[] }; highlights: number;
   knowledge: { excerpts: number; points: number; approved: number; pending: number; onlyThisApproved: number; onlyThisPending: number; samples: LibraryCascadePoint[] };
   scripts: LibraryCascadeScript[]; linkedRecords: number;
+  impact?: KnowledgeSourceImpact;
+  impactVersion?: string;
 }
 export interface LibraryDeleteChoice { keepScripts: string[]; keepKnowledge: boolean }
 

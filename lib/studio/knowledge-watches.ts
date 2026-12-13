@@ -57,14 +57,6 @@ export function updateKnowledgeWatch(locationId: string, input: ExistingWatchReq
   return watchCommand(locationId, input, "approval", { trustAutoApply: input.trustAutoApply });
 }
 
-export function setKnowledgeWatchEnabled(locationId: string, input: ExistingWatchRequest & { enabled: boolean }) {
-  return watchCommand(locationId, input, "enable", { enabled: input.enabled });
-}
-
-export function deleteKnowledgeWatch(locationId: string, input: ExistingWatchRequest) {
-  return watchCommand(locationId, input, "delete");
-}
-
 /** Process one small batch (the recent owner-heavy conversation). The backfill cursor and schedule are untouched. */
 export function quickTestKnowledgeWatch(locationId: string, input: ExistingWatchRequest) {
   return watchCommand(locationId, input, "quick_test");
@@ -88,7 +80,7 @@ export async function listKnowledgeWatches(locationId: string, subjectId: string
     )
     SELECT w.id,w.subject_id,w.source_type,w.target-'_watch' AS target,w.authority,w.cadence_hours,
       coalesce(s.title,c.label,nullif(w.target->>'title','')) AS source_name,s.platform AS source_platform,
-      w.trust_auto_apply,w.enabled,w.last_checked_at,w.last_fingerprint,w.next_run_at,w.last_error,
+      w.trust_auto_apply,w.enabled,(src.detached_at IS NOT NULL) AS detached,w.last_checked_at,w.last_fingerprint,w.next_run_at,w.last_error,
       CASE WHEN w.source_type IN ('agent_conversations','code_changes') THEN w.target#>'{_watch,frontier,1}' END AS progress,
       CASE WHEN w.source_type='code_changes' THEN w.target#>'{_watch,frontier,4}' END AS verified,
       CASE WHEN (j.status='running' AND j.lease_expires_at>now())
@@ -99,6 +91,7 @@ export async function listKnowledgeWatches(locationId: string, subjectId: string
       coalesce(j.status IN ('queued','running') AND w.target#>>'{_watch,quickTest}'='true',false) AS quick_test_pending,
       coalesce(p.total,0) AS proposal_count
     FROM studio.studio_knowledge_watches w
+    LEFT JOIN studio.studio_knowledge_subject_sources src ON (src.location_id,src.watch_id)=(w.location_id,w.id)
     LEFT JOIN studio.studio_jobs j ON j.location_id=w.location_id AND j.kind='studio.knowledge_watch'
       AND j.idempotency_key='knowledge-watch:'||(w.target#>>'{_watch,token}')
       AND (w.target#>>'{_watch,leaseUntil}')::timestamptz>now()
@@ -113,7 +106,7 @@ export async function listKnowledgeWatches(locationId: string, subjectId: string
         AND s.status='accepted' AND s.url=w.target->>'url'
       ORDER BY s.decided_at DESC NULLS LAST,s.id LIMIT 1
     ) s ON true
-    WHERE w.location_id=${access.locationId} AND w.subject_id=${subjectId}::uuid AND w.source_type<>'code_changes' AND NOT w.target ? '_learning' ORDER BY w.enabled DESC,w.source_type,w.id`);
+    WHERE w.location_id=${access.locationId} AND w.subject_id=${subjectId}::uuid AND src.binned_at IS NULL AND w.source_type<>'code_changes' AND NOT w.target ? '_learning' ORDER BY w.enabled DESC,w.source_type,w.id`);
 }
 
 /** Local checkouts used for a learned project or a code check, without exposing internal watch controls. */

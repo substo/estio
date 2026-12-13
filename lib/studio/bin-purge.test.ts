@@ -62,3 +62,35 @@ test("an empty bin purges nothing", async () => {
   const h = harness([]);
   assert.deepEqual(await runStudioBinPurge({ db: h.db, store: h.store }), { purged: 0, failed: 0, objectsDeleted: 0 });
 });
+
+test("resuming a Library purge skips acknowledged objects and finishes the claim", async () => {
+  const item: PurgePlanItem = {
+    ...piece, kind: "library", jobs: [],
+    objects: [
+      { bucket: "bkt", key: `${LOC}/uploads/u1/original` },
+      { bucket: "bkt", key: `${LOC}/uploads/u2/original` },
+    ],
+  };
+  const receipts: string[] = [];
+  const deleted: string[] = [];
+  let interrupted = true;
+  let finished = false;
+  const db = { async call<T>(fn: string, args?: Record<string, unknown>) {
+    if (fn === "studio_bin_purge_candidates") return [item] as T;
+    if (fn === "studio_bin_claim_purge") return { ...item, removedObjectDigests: [...receipts] } as T;
+    if (fn === "studio_ack_library_bin_object") receipts.push(String(args?.p_digest));
+    if (fn === "studio_bin_finish_claimed_purge") finished = true;
+    return true as T;
+  } };
+  const store = { bucket: "bkt", async deleteObject(key: string) {
+    if (interrupted && key.includes("/u2/")) throw new Error("interrupted");
+    deleted.push(key);
+  } };
+  assert.deepEqual(await runStudioBinPurge({ db, store }), { purged: 0, failed: 1, objectsDeleted: 1 });
+  assert.equal(finished, false);
+  assert.equal(receipts.length, 1);
+  interrupted = false;
+  assert.deepEqual(await runStudioBinPurge({ db, store }), { purged: 1, failed: 0, objectsDeleted: 1 });
+  assert.equal(finished, true);
+  assert.deepEqual(deleted, item.objects.map(object => object.key));
+});

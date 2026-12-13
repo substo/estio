@@ -6,8 +6,7 @@ import { getStudioAccess } from "./access";
 import { StudioCommandError } from "./command-error";
 import { StudioDbError } from "./db";
 import { getStudioLibraryRecord, saveStudioLibraryRecord } from "./library";
-import type { LibraryCascade } from "./library-delete-policy";
-import { toDeleteArguments, type LibraryDeleteChoice } from "./library-delete-policy";
+import type { LibraryCascade, LibraryDeleteChoice } from "./library-delete-policy";
 import { studioDb } from "./studio-db";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -25,20 +24,18 @@ export async function previewLibraryDelete(locationId: string, recordId: string)
   return studioDb.call<LibraryCascade | null>("studio_library_delete_preview", { ...identity(access), p_id: recordId });
 }
 
-/** Moves the item (and the scripts the user did not keep) to the Bin. The cascade is recomputed on the server; the browser only says what to keep. */
-export async function deleteLibraryItem(locationId: string, recordId: string, choice: LibraryDeleteChoice, forever = false): Promise<boolean> {
+/** Applies the previously confirmed impact. The database recomputes it under the mutation locks. */
+export async function deleteLibraryItem(locationId: string, recordId: string, choice: LibraryDeleteChoice, impactVersion: string, forever = false) {
   const access = await requireMember(locationId, recordId);
-  const preview = await studioDb.call<LibraryCascade | null>("studio_library_delete_preview", { ...identity(access), p_id: recordId });
-  if (!preview) return false;
-  const keep = toDeleteArguments(preview, choice);
+  if (!/^[a-f0-9]{64}$/.test(impactVersion)) throw new StudioCommandError("Reload the deletion preview.", 409);
+  const store = forever ? requireBinPurgeStore() : null;
   try {
-    const args = { ...identity(access), p_id: recordId, p_keep_scripts: keep.keepScripts, p_keep_knowledge: keep.keepKnowledge };
-    if (!forever) return await studioDb.call<boolean>("studio_library_delete", args);
-    const store = requireBinPurgeStore();
-    const item = await studioDb.call<PurgePlanItem | null>("studio_library_begin_delete_forever", args);
-    if (!item) return false;
-    await purgeClaimedBinItem(item, store);
-    return true;
+    const result = await studioDb.call<{ outcome: string; plan?: PurgePlanItem; preview?: LibraryCascade }>("studio_library_delete_checked", {
+      ...identity(access), p_id: recordId, p_stamp: impactVersion, p_keep_scripts: choice.keepScripts.filter(id => uuid.test(id)),
+      p_keep_knowledge: choice.keepKnowledge, p_forever: forever,
+    });
+    if (result.plan && store) await purgeClaimedBinItem(result.plan, store);
+    return result;
   } catch (error) {
     if (error instanceof StudioDbError && error.code === "LB001") throw new StudioCommandError("This source is still being processed. Stop or wait for it to finish, then delete it.");
     throw error;

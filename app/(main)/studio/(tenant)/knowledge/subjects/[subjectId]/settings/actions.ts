@@ -2,6 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { setSubjectLearningMode } from "@/lib/studio/knowledge-learning-mode";
+import { changeKnowledgeSource, previewKnowledgeSource } from "@/lib/studio/knowledge-subject-sources";
+import { sourceActionLabels, type KnowledgeSourceAction, type SourceRetentionChoices } from "@/lib/studio/knowledge-source-lifecycle-policy";
 import type { LearningModeState } from "./learning-mode";
 import { StudioCommandError } from "@/lib/studio/command-error";
 import type { KnowledgeWatchSource } from "@/lib/studio/knowledge-base";
@@ -9,7 +11,7 @@ import type { KnowledgeAuthority } from "@/lib/studio/knowledge-base-policy";
 import { LOCAL_PROJECT } from "@/lib/studio/knowledge-conversations-policy";
 import { readWatchCadence } from "@/lib/studio/knowledge-watches-policy";
 import {
-  changeKnowledgeCheckout, createKnowledgeWatch, deleteKnowledgeWatch, quickTestKnowledgeWatch, runKnowledgeWatchNow, setKnowledgeWatchEnabled, updateKnowledgeWatch,
+  changeKnowledgeCheckout, createKnowledgeWatch, quickTestKnowledgeWatch, runKnowledgeWatchNow, updateKnowledgeWatch,
 } from "@/lib/studio/knowledge-watches";
 
 export type SourceActionState = { error?: string; success?: string; requestId?: string; watchId?: string };
@@ -58,13 +60,12 @@ export async function saveSourceAction(
 }
 
 export async function changeSourceAction(
-  locationId: string, subjectId: string, watchId: string, action: "enable" | "pause" | "run" | "delete" | "approval" | "quick_test",
+  locationId: string, subjectId: string, watchId: string, action: "run" | "approval" | "quick_test",
   _state: SourceActionState, form: FormData,
 ): Promise<SourceActionState> {
   const requestId = String(form.get("requestId") || "");
   const input = { subjectId, watchId, requestId };
   try {
-    if (action === "enable" || action === "pause") await setKnowledgeWatchEnabled(locationId, { ...input, enabled: action === "enable" });
     if (action === "approval") {
       const mode = form.get("approval");
       if (mode !== "auto" && mode !== "ask") throw new StudioCommandError("Choose an approval mode.");
@@ -72,10 +73,9 @@ export async function changeSourceAction(
     }
     if (action === "run") await runKnowledgeWatchNow(locationId, input);
     if (action === "quick_test") await quickTestKnowledgeWatch(locationId, input);
-    if (action === "delete") await deleteKnowledgeWatch(locationId, input);
     revalidatePath(`/studio/knowledge/subjects/${subjectId}`);
     revalidatePath(`/studio/knowledge/subjects/${subjectId}/settings`);
-    return { success: action === "quick_test" ? "Quick test queued. Its proposals will appear in Updates." : action === "run" ? "Check queued." : action === "pause" ? "Source paused." : "Source updated.", requestId };
+    return { success: action === "quick_test" ? "Quick test queued. Its proposals will appear in Updates." : action === "run" ? "Check queued." : "Source updated.", requestId };
   } catch (error) {
     return { error: error instanceof StudioCommandError ? error.message : "The source couldn’t be updated. Try again.", requestId };
   }
@@ -109,5 +109,28 @@ export async function saveSubjectLearningModeAction(
   } catch (error) {
     return { mode: previous.mode, error: error instanceof StudioCommandError
       ? error.message : "The learning mode could not be saved. Try again." };
+  }
+}
+
+export async function previewSourceLifecycleAction(locationId: string, subjectId: string, watchId: string) {
+  try {
+    const impact = await previewKnowledgeSource(locationId, subjectId, watchId);
+    return impact ? { impact } : { error: "This source is unavailable." };
+  } catch {
+    return { error: "Studio could not check this source. Check your access and try again." };
+  }
+}
+
+export async function applySourceLifecycleAction(locationId: string, subjectId: string, watchId: string,
+  action: KnowledgeSourceAction, stamp: string, requestId: string, choices: SourceRetentionChoices) {
+  if (!Object.hasOwn(sourceActionLabels, action)) return { error: "Invalid source action." };
+  try {
+    const result = await changeKnowledgeSource(locationId, subjectId, watchId, action, stamp, requestId, choices);
+    if (result.outcome === "stale") return { error: "The impact changed. Review it and confirm again.", impact: result.impact };
+    if (result.outcome !== "ok") return { error: "This source is unavailable." };
+    revalidatePath("/studio", "layout");
+    return { success: true };
+  } catch (error) {
+    return { error: error instanceof StudioCommandError ? error.message : "Studio could not change this source. Check its current state and try again." };
   }
 }

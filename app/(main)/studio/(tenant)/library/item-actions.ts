@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { StudioCommandError } from "@/lib/studio/command-error";
 import type { LibraryCascade, LibraryDeleteChoice } from "@/lib/studio/library-delete-policy";
 
-type Failure = { ok: false; error: string };
+type Failure = { ok: false; error: string; cascade?: LibraryCascade };
 const fail = (error: unknown): Failure => ({ ok: false, error: error instanceof StudioCommandError ? error.message : "Studio could not do that. Try again." });
 
 /** What deleting this item would take with it. Read-only. */
@@ -15,13 +15,14 @@ export async function previewLibraryDeleteAction(locationId: string, recordId: s
   } catch (error) { return fail(error); }
 }
 
-export async function deleteLibraryItemAction(locationId: string, recordId: string, choice: LibraryDeleteChoice, forever = false): Promise<{ ok: true } | Failure> {
+export async function deleteLibraryItemAction(locationId: string, recordId: string, choice: LibraryDeleteChoice, impactVersion: string, forever = false): Promise<{ ok: true } | Failure> {
   try {
-    const moved = await (await import("@/lib/studio/library-delete")).deleteLibraryItem(locationId, recordId, {
+    const result = await (await import("@/lib/studio/library-delete")).deleteLibraryItem(locationId, recordId, {
       keepScripts: Array.isArray(choice?.keepScripts) ? choice.keepScripts.filter(id => typeof id === "string").slice(0, 100) : [],
       keepKnowledge: choice?.keepKnowledge !== false,
-    }, forever === true);
-    if (!moved) return { ok: false, error: "That item is already gone or in the Bin." };
+    }, impactVersion, forever === true);
+    if (result.outcome === "stale") return { ok: false, error: "The impact changed. Review it and confirm again.", cascade: result.preview };
+    if (result.outcome !== "ok") return { ok: false, error: "That item is already gone or in the Bin." };
   } catch (error) {
     if (forever === true) revalidatePath("/studio", "layout");
     return fail(error);

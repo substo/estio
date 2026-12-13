@@ -7,10 +7,6 @@ import { startTransition, useActionState, useEffect, useId, useState } from "rea
 import { AlertTriangle, FlaskConical, Github, Globe2, ListTree, MessageSquare, MessagesSquare, Plus, Rss, Trash2, Youtube } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import {
-  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
-  AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -18,6 +14,7 @@ import { CONVERSATION_AGENTS, CONVERSATION_AGENT_LABELS, isLocalProjectType, LOC
 import type { KnowledgeCheckoutState } from "@/lib/studio/knowledge-watches";
 import type { AnalysisRouteSummary } from "@/lib/studio/knowledge-analysis-route-policy";
 import type { KnowledgeWatch, KnowledgeWatchSource } from "@/lib/studio/knowledge-base";
+import { SourceLifecycleButton } from "./source-lifecycle";
 import { changeCheckoutAction, changeSourceAction, saveSourceAction } from "./actions";
 
 type Labels = Record<KnowledgeWatchSource, string>;
@@ -281,13 +278,11 @@ export function SourceDialog({ locationId, subjectId, labels, watch, checkouts: 
 export function SourceButtons({ locationId, subjectId, watch, labels, checkouts, checkoutState, route }: Identity & {
   watch: KnowledgeWatch; labels: Labels; checkouts?: Checkout[]; checkoutState?: KnowledgeCheckoutState; route?: AnalysisRouteSummary | null;
 }) {
-  const [state, action, pending] = useActionState(changeSourceAction.bind(null, locationId, subjectId, watch.id, watch.enabled ? "pause" : "enable"), {});
   const [approvalState, changeApproval, changingApproval] = useActionState(
     changeSourceAction.bind(null, locationId, subjectId, watch.id, "approval"), {},
   );
   const [runState, run, running] = useActionState(changeSourceAction.bind(null, locationId, subjectId, watch.id, "run"), {});
   const [quickState, quickRun, quickRunning] = useActionState(changeSourceAction.bind(null, locationId, subjectId, watch.id, "quick_test"), {});
-  const [deleteState, remove, deleting] = useActionState(changeSourceAction.bind(null, locationId, subjectId, watch.id, "delete"), {});
   const conversation = watch.source_type === "agent_conversations";
   const quickTest = conversation;
   const canReview = (watch.proposal_count ?? 0) > 0;
@@ -304,6 +299,12 @@ export function SourceButtons({ locationId, subjectId, watch, labels, checkouts,
     const input = form?.elements.namedItem("requestId") as HTMLInputElement | null;
     if (input) input.value = crypto.randomUUID();
   }
+  const source = { locationId, subjectId, watchId: watch.id };
+  if (watch.detached) return <div className="flex flex-wrap gap-2">
+    <SourceLifecycleButton {...source} action="reattach" />
+    <SourceLifecycleButton {...source} action="bin" />
+    <SourceLifecycleButton {...source} action="forever" />
+  </div>;
   return <div className="min-w-0 space-y-3">
     {quickTest && !watch.quick_test_pending && <form action={quickRun} onSubmit={event => request(event.currentTarget)}>
       <input type="hidden" name="requestId" />
@@ -333,36 +334,17 @@ export function SourceButtons({ locationId, subjectId, watch, labels, checkouts,
           <option value="auto">Apply automatically</option>
         </select>
       </form>
-      <form action={action} onSubmit={event => request(event.currentTarget)} className="mr-2">
-        <input type="hidden" name="requestId" />
-        <div className="flex items-center gap-2">
-          <span className="text-sm text-muted-foreground">{watch.enabled ? "Enabled" : "Paused"}</span>
-          <Button type="submit" size="sm" variant="outline" disabled={pending}>
-            {watch.enabled ? "Pause source" : "Enable source"}
-          </Button>
-        </div>
-      </form>
+      <SourceLifecycleButton {...source} action={watch.enabled ? "off" : "on"} />
       {!isLocalProjectType(watch.source_type) && <form action={run} onSubmit={event => request(event.currentTarget)}>
         <input type="hidden" name="requestId" />
         <Button type="submit" size="sm" disabled={!watch.enabled || running || quickRunning || checkActive} variant={quickTest || canReview ? "outline" : "default"}>{running ? "Queueing…" : "Run now"}</Button>
       </form>}
       <SourceDialog locationId={locationId} subjectId={subjectId} labels={labels} watch={watch} checkouts={checkouts} checkoutState={checkoutState} route={route} />
-      <AlertDialog>
-        <AlertDialogTrigger asChild><Button type="button" size="sm" variant="ghost">Remove</Button></AlertDialogTrigger>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Remove this source?</AlertDialogTitle>
-            <AlertDialogDescription>Studio will stop checking this source. Previously saved Library records will stay available.</AlertDialogDescription>
-          </AlertDialogHeader>
-          <form action={remove} onSubmit={event => request(event.currentTarget)}>
-            <input type="hidden" name="requestId" />
-            {deleteState.error && <p role="alert" className="mb-3 text-sm text-destructive">{deleteState.error}</p>}
-            <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><Button type="submit" variant="destructive" disabled={deleting}>{deleting ? "Removing…" : "Remove source"}</Button></AlertDialogFooter>
-          </form>
-        </AlertDialogContent>
-      </AlertDialog>
+      <SourceLifecycleButton {...source} action="detach" />
+      <SourceLifecycleButton {...source} action="bin" />
+      <SourceLifecycleButton {...source} action="forever" />
     </div>
-    {(approvalState.error || state.error || runState.error || quickState.error) && <p role="alert" className="text-sm text-destructive [overflow-wrap:anywhere]">{approvalState.error || state.error || runState.error || quickState.error}</p>}
+    {(approvalState.error || runState.error || quickState.error) && <p role="alert" className="text-sm text-destructive [overflow-wrap:anywhere]">{approvalState.error || runState.error || quickState.error}</p>}
     {quickTest && <AnalysisRouteNote route={route} />}
   </div>;
 }

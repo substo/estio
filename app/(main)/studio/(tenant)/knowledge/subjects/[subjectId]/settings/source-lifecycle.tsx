@@ -1,0 +1,104 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { SourceImpactCounts } from "../../../../../_components/source-impact-counts";
+import { Button } from "@/components/ui/button";
+import {
+  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
+  AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import {
+  sourceActionLabels, type KnowledgeSourceAction, type KnowledgeSourceImpact,
+} from "@/lib/studio/knowledge-source-lifecycle-policy";
+import { applySourceLifecycleAction, previewSourceLifecycleAction } from "./actions";
+
+const description: Record<KnowledgeSourceAction, string> = {
+  off: "Stop new learning and cancel pending checks. Existing material and saved citations stay.",
+  on: "Resume checks using the current source settings and permissions.",
+  detach: "Stop learning from this source in this subject. Other subjects and saved citations stay.",
+  reattach: "Reconnect this source to the subject. Turn it on separately when ready.",
+  bin: "Stop processing and move the source to the Studio Bin for 30 days.",
+  forever: "Remove the saved source material. Existing answers and saved citations stay available to authorized readers.",
+};
+
+export function SourceLifecycleButton({ locationId, subjectId, watchId, action }: {
+  locationId: string; subjectId: string; watchId: string; action: KnowledgeSourceAction;
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [impact, setImpact] = useState<KnowledgeSourceImpact | null>(null);
+  const [choices, setChoices] = useState({ keepLibrary: true, keepKnowledge: true });
+  const [requestId, setRequestId] = useState("");
+  const [error, setError] = useState("");
+  const [pending, start] = useTransition();
+  const label = sourceActionLabels[action];
+
+  function load() {
+    setImpact(null);
+    setError("");
+    start(async () => {
+      const result = await previewSourceLifecycleAction(locationId, subjectId, watchId);
+      setError(result.error ?? "");
+      if (result.impact) setImpact(result.impact);
+    });
+  }
+
+  function confirm() {
+    if (!impact) return;
+    setError("");
+    start(async () => {
+      const result = await applySourceLifecycleAction(locationId, subjectId, watchId, action, impact.stamp, requestId, choices);
+      if (result.error) {
+        setError(result.error);
+        setImpact(result.impact ?? null);
+        return;
+      }
+      setOpen(false);
+      router.refresh();
+    });
+  }
+
+  return <AlertDialog open={open} onOpenChange={next => {
+    if (!next && pending) return;
+    if (next) {
+      setRequestId(crypto.randomUUID());
+      setChoices({ keepLibrary: true, keepKnowledge: true });
+      load();
+    }
+    setOpen(next);
+  }}>
+    <AlertDialogTrigger asChild>
+      <Button type="button" size="sm" variant="outline">{label}</Button>
+    </AlertDialogTrigger>
+    <AlertDialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-lg">
+      <AlertDialogHeader>
+        <AlertDialogTitle>{label}?</AlertDialogTitle>
+        <AlertDialogDescription>{description[action]}</AlertDialogDescription>
+      </AlertDialogHeader>
+      {pending && !impact && <p role="status" className="text-sm">Checking source impact…</p>}
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {impact && <SourceImpactCounts impact={impact} />}
+      {action === "forever" && impact && <fieldset className="space-y-2 text-sm" disabled={pending}>
+        <legend className="mb-1 font-medium">Keep existing material</legend>
+        {impact.libraryItems > 0 && <label className="flex items-start gap-2">
+          <input type="checkbox" className="mt-1 accent-primary" checked={choices.keepLibrary}
+            onChange={event => setChoices(previous => ({ ...previous, keepLibrary: event.target.checked }))} />
+          Imported Library items. Shared and linked items always stay.
+        </label>}
+        <label className="flex items-start gap-2">
+          <input type="checkbox" className="mt-1 accent-primary" checked={choices.keepKnowledge}
+            onChange={event => setChoices(previous => ({ ...previous, keepKnowledge: event.target.checked }))} />
+          Current Statements supported only by the selected material.
+        </label>
+      </fieldset>}
+      <AlertDialogFooter>
+        <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
+        {!impact && error ? <Button type="button" onClick={load} disabled={pending}>Refresh preview</Button>
+          : <Button type="button" variant={action === "forever" ? "destructive" : "default"} onClick={confirm} disabled={!impact || pending}>
+            {pending && impact ? "Saving…" : label}
+          </Button>}
+      </AlertDialogFooter>
+    </AlertDialogContent>
+  </AlertDialog>;
+}

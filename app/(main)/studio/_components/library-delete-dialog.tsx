@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { BIN_RETENTION_DAYS } from "@/lib/studio/bin-retention";
 import { defaultChoice, pointsRejectedWithoutKeep, travellingParts, type LibraryCascade, type LibraryDeleteChoice } from "@/lib/studio/library-delete-policy";
+import { SourceImpactCounts } from "./source-impact-counts";
 import { deleteLibraryItemAction, previewLibraryDeleteAction } from "../(tenant)/library/item-actions";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -39,12 +40,21 @@ export function LibraryDeleteDialog({ locationId, recordId, title, open, onOpenC
   }, [open, locationId, recordId]);
 
   const confirm = (permanent: boolean) => {
+    const stamp = cascade?.impactVersion;
+    if (!stamp) return;
     setForever(permanent);
     setError(null);
     start(async () => {
       try {
-        const result = await deleteLibraryItemAction(locationId, recordId, choice, permanent);
-        if (!result.ok) { setError(result.error); return; }
+        const result = await deleteLibraryItemAction(locationId, recordId, choice, stamp, permanent);
+        if (!result.ok) {
+          setError(result.error);
+          if (result.cascade) {
+            setCascade(result.cascade);
+            setChoice(defaultChoice(result.cascade));
+          }
+          return;
+        }
         onOpenChange(false);
         if (afterDelete) router.push(afterDelete);
         router.refresh();
@@ -78,17 +88,18 @@ export function LibraryDeleteDialog({ locationId, recordId, title, open, onOpenC
               : <p className="text-muted-foreground">The saved details only. No transcript, slides or files.</p>}
             <p className="text-xs text-muted-foreground">These only make sense with the {cascade.kind === "channel" ? "channel" : "video"}, so they cannot be kept on their own.</p>
           </section>
-          {k && (k.excerpts > 0 || k.points > 0) ? <section aria-label="Knowledge" className="space-y-2 rounded-md border p-3">
+          {cascade.impact && <SourceImpactCounts impact={cascade.impact} />}
+          {k && (k.excerpts > 0 || k.points > 0 || Boolean(cascade.impact?.statements)) ? <section aria-label="Knowledge" className="space-y-2 rounded-md border p-3">
             <h3 className="font-medium">Knowledge</h3>
             <p className="text-muted-foreground">{plural(k.excerpts, "saved excerpt")} cited by {k.approved ? plural(k.approved, "approved point") : ""}{k.approved && k.pending ? " and " : ""}{k.pending ? plural(k.pending, "pending point") : ""}{!k.approved && !k.pending ? "no active points" : ""}.</p>
             {k.samples.length ? <ul className="space-y-0.5 pl-5 text-xs text-muted-foreground [list-style:disc]">{k.samples.slice(0, 3).map(s => <li key={s.id} className="break-words">{s.statement}{s.status === "pending" ? " (pending)" : ""}</li>)}</ul> : null}
             <label className="flex cursor-pointer items-start gap-2"><input type="checkbox" className={box} checked={choice.keepKnowledge} onChange={event => setChoice(c => ({ ...c, keepKnowledge: event.target.checked }))} />
-              <span><span className="font-medium">Keep these Knowledge points</span> <span className="text-muted-foreground">(recommended)</span></span></label>
+              <span><span className="font-medium">Keep current Knowledge</span> <span className="text-muted-foreground">(recommended)</span></span></label>
             <p className="text-xs text-muted-foreground">{choice.keepKnowledge
-              ? "Points stay in Knowledge. Each keeps its saved excerpt and shows “Source removed” where it cited this item, because excerpts are copies made when the point was written."
+              ? "Saved answers and exact citations stay available. Citations show when the original has been removed."
               : pointsRejectedWithoutKeep(cascade) > 0
-                ? `${plural(pointsRejectedWithoutKeep(cascade), "point")} that rest only on this item will be rejected,. Restoring from the Bin brings them back. Points with another source stay.`
-                : "Every point also has another source, so all of them stay."}</p>
+                ? `${plural(pointsRejectedWithoutKeep(cascade), "point")} that rely only on this item may retire when you delete forever. Moving to the Bin keeps Knowledge.`
+                : `${plural(cascade.impact?.soleSupport ?? 0, "Statement")} may retire when you delete forever. Moving to the Bin keeps Knowledge.`}</p>
           </section> : null}
           {cascade.scripts.length ? <section aria-label="Scripts and content" className="space-y-2 rounded-md border p-3">
             <h3 className="font-medium">Scripts and content made from it</h3>
@@ -103,8 +114,8 @@ export function LibraryDeleteDialog({ locationId, recordId, title, open, onOpenC
       </div>
       <DialogFooter className="gap-2 sm:gap-2">
         <Button type="button" variant="outline" disabled={pending} onClick={() => onOpenChange(false)}>Cancel</Button>
-        <Button type="button" variant="secondary" disabled={!cascade || loading || pending || blocked} onClick={() => confirm(false)}>{pending && !forever ? "Moving…" : "Move to Bin"}</Button>
-        <Button type="button" variant="destructive" disabled={!cascade || loading || pending || blocked} onClick={() => confirm(true)}>{pending && forever ? "Deleting…" : "Delete forever"}</Button>
+        <Button type="button" variant="secondary" disabled={!cascade?.impactVersion || loading || pending || blocked} onClick={() => confirm(false)}>{pending && !forever ? "Moving…" : "Move to Bin"}</Button>
+        <Button type="button" variant="destructive" disabled={!cascade?.impactVersion || loading || pending || blocked} onClick={() => confirm(true)}>{pending && forever ? "Deleting…" : "Delete forever"}</Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>;
