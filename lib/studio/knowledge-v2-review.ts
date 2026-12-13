@@ -4,7 +4,7 @@ import { getStudioAccess } from "./access";
 import { StudioCommandError } from "./command-error";
 import { StudioDbError } from "./db";
 import type { KnowledgeAuthority } from "./knowledge-base-policy";
-import { excerptHref } from "./knowledge-subject-sources-policy";
+import { evidenceHref } from "./knowledge-evidence-policy";
 import { isKnowledgeId } from "./knowledge-policy";
 import { requireOwnStudioCommandLocation } from "./paid-workspace";
 import { studioDb } from "./studio-db";
@@ -86,7 +86,7 @@ async function revisionQuotes(locationId: string, statementId: string, revision:
   return rows.map(row => ({
     id: row.id, quote: row.anchorQuote ?? row.quote, title: row.title || "Saved source", authority: asAuthority(row.authority),
     anchored: row.anchorStatus === "verified",
-    href: row.excerptId ? excerptHref(row.excerptId) : null,
+    href: row.quote || row.anchorQuote ? evidenceHref(statementId, revision, row.id) : null,
     position: row.unitKind === "paste_unit" ? pastePosition(row.ordinal) : row.anchorStatus === "verified" ? "Exact saved position" : "Saved quote",
   }));
 }

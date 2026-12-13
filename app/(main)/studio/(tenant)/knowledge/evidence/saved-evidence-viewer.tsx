@@ -1,0 +1,55 @@
+import Link from "next/link";
+import { knowledgeCitationHref } from "@/lib/studio/citation-navigation";
+import { describeEvidencePosition, POSITION_LABELS, RELATION_LABELS, type SavedEvidence } from "@/lib/studio/knowledge-evidence-policy";
+import { safeStudioSourceUrl } from "@/lib/studio/library-policy";
+import { SUBJECT_SOURCE_LABELS, type SubjectSourceKind } from "@/lib/studio/knowledge-subject-sources-policy";
+import { EvidenceBackButton } from "./evidence-link";
+
+const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
+
+/**
+ * One saved citation, the same everywhere: the exact quote, how it relates to the Statement, the source and when it was
+ * captured, the source version, and the position to the precision that was recorded. The quote comes from the saved
+ * citation, never from today's source, so a removed original or a newer edition changes nothing here.
+ */
+export function SavedEvidenceViewer({ evidence, backHref }: { evidence: SavedEvidence; backHref?: string | null }) {
+  const position = describeEvidencePosition(evidence);
+  const kind = evidence.source.kind && evidence.source.kind in SUBJECT_SOURCE_LABELS ? SUBJECT_SOURCE_LABELS[evidence.source.kind as SubjectSourceKind] : "Saved source";
+  const url = evidence.source.removed ? null : safeStudioSourceUrl(evidence.source.url);
+  const library = evidence.source.recordId ? knowledgeCitationHref(evidence.source.recordId, evidence.evidenceId) : null;
+  const captured = evidence.capturedAt ? new Date(evidence.capturedAt) : null;
+  const originalMissing = evidence.source.removed || !evidence.source.originalSaved;
+  return <article aria-label="Saved evidence" className="space-y-4" data-testid="saved-evidence">
+    <header className="space-y-1">
+      <p className="text-sm text-muted-foreground">{RELATION_LABELS[evidence.relation] ?? RELATION_LABELS.unspecified} · {kind}</p>
+      <h1 className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">{evidence.source.name ?? "Saved source"}</h1>
+    </header>
+    {evidence.historical && <p role="status" className="studio-chip" data-testid="evidence-historical">
+      Earlier revision {evidence.revision}. The current revision is {evidence.headRevision}.</p>}
+    <blockquote className="whitespace-pre-wrap break-words rounded-lg border-l-2 bg-card p-4 leading-relaxed" data-testid="evidence-quote">{evidence.quote}</blockquote>
+    {originalMissing && <p role="status" className="text-sm" data-testid="evidence-original-missing">
+      {evidence.source.removed ? "The original item was removed." : "The original text is no longer saved."} This quote, source name and position come from the saved citation.</p>}
+    {(evidence.positionStatus === "unverified" || evidence.positionStatus === "quote_only") && <p role="status" className="text-sm" data-testid="evidence-position-unverified">
+      {evidence.positionStatus === "unverified"
+        ? `The position in the source is not verified${evidence.positionReason ? `: ${evidence.positionReason}` : ""}.`
+        : "Only the saved quote is available. The position in the source was not recorded."}</p>}
+    <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[10rem_1fr]">
+      <dt className="text-muted-foreground">Relation</dt><dd>{RELATION_LABELS[evidence.relation] ?? RELATION_LABELS.unspecified}</dd>
+      <dt className="text-muted-foreground">Source</dt><dd className="[overflow-wrap:anywhere]">{evidence.source.name ?? "Saved source"} · {kind}</dd>
+      <dt className="text-muted-foreground">Captured</dt><dd>{captured ? <time dateTime={captured.toISOString()}>{dateFormat.format(captured)}</time> : "Date not recorded"}</dd>
+      <dt className="text-muted-foreground">Source version</dt><dd>{evidence.fingerprint ? <code title={evidence.fingerprint}>{evidence.fingerprint.slice(0, 12)}</code> : "Not recorded"}</dd>
+      <dt className="text-muted-foreground">Position</dt><dd>{position ?? "Not recorded"} · {POSITION_LABELS[evidence.positionStatus]}</dd>
+      <dt className="text-muted-foreground">Authority</dt><dd className="capitalize">{evidence.authority}</dd>
+    </dl>
+    <section aria-label="Statement at this revision" className="space-y-1">
+      <h2 className="text-sm font-medium text-muted-foreground">Statement, revision {evidence.revision}</h2>
+      <p className="whitespace-pre-wrap break-words">{evidence.statementText}</p>
+    </section>
+    <div className="flex flex-wrap items-center gap-4 text-sm">
+      <EvidenceBackButton fallbackHref={backHref ?? "/studio/knowledge"} />
+      {library && <Link className="text-primary hover:underline" href={library}>Open original</Link>}
+      {!library && url && <a className="text-primary hover:underline" href={url} target="_blank" rel="noopener noreferrer">Open original</a>}
+      {evidence.subjectId && <Link className="text-primary hover:underline" href={`/studio/knowledge/subjects/${evidence.subjectId}`}>Open subject</Link>}
+    </div>
+  </article>;
+}

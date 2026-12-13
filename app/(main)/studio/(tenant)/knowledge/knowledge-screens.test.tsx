@@ -215,37 +215,104 @@ test("Sources list shows pasted notes and Library items by name without schedule
   assert.equal(renderToStaticMarkup(<SubjectSourcesList sources={[]} />), "");
 });
 
-test("A citation to Knowledge evidence opens the excerpt; a Library item opens its record", async () => {
+const statementId = "72627b67-3bb2-4298-ba88-4ef41ca25c42";
+const evidenceId = "72627b67-3bb2-4298-ba88-4ef41ca25c43";
+const savedEvidence = (over: Record<string, unknown> = {}, source: Record<string, unknown> = {}) => ({
+  statementId, revision: 2, evidenceId, subjectId: id, topicId: id, headRevision: 2, historical: false, statementText: "Members pay $97 a month.",
+  quote: "Our $97 membership launched.", relation: "supports", authority: "expert",
+  source: { name: "Creator walkthrough", kind: "library_item", url: null, removed: false, recordId: sourceId, originalSaved: true, ...source },
+  capturedAt: "2026-12-01T10:00:00Z", fingerprint: "a".repeat(64), positionStatus: "verified_text" as const, positionReason: null,
+  byteRange: { start: 12, end: 41 }, position: { start_sec: 65 }, fromSnapshot: false, ...over,
+});
+
+test("A saved citation opens the saved evidence viewer; a source without one opens its Library record", async () => {
   const { EvidenceQuote } = await import("./screen-ui");
-  const knowledge = renderToStaticMarkup(<ul><EvidenceQuote evidence={{ ...evidence, savedSource: false, id: null, title: "Pasted notes" }} /></ul>);
-  assert.match(knowledge, new RegExp(`href="/studio/knowledge/excerpts/${sourceId}"`));
-  assert.doesNotMatch(knowledge, /\/studio\/library\//);
+  const viewer = renderToStaticMarkup(<ul><EvidenceQuote evidence={{ ...evidence, statementId, revision: 2 }} /></ul>);
+  assert.match(viewer, new RegExp(`href="/studio/knowledge/evidence/${statementId}/2/${id}"[^>]*>Creator walkthrough`));
+  assert.match(viewer, new RegExp(`id="evidence-open-${id}"`));
+  assert.doesNotMatch(viewer, /\/studio\/library\//);
   const library = renderToStaticMarkup(<ul><EvidenceQuote evidence={{ ...evidence, id: null }} /></ul>);
   assert.match(library, new RegExp(`href="/studio/library/${sourceId}"`));
+  const none = renderToStaticMarkup(<ul><EvidenceQuote evidence={{ ...evidence, id: null, savedSource: false, title: "Pasted notes" }} /></ul>);
+  assert.doesNotMatch(none, /href="\/studio\/(library|knowledge\/evidence)/);
 });
 
-test("Excerpt view shows the content, position and source name", async () => {
-  const { ExcerptDetail } = await import("./excerpts/[excerptId]/excerpt-detail");
-  const html = renderToStaticMarkup(<ExcerptDetail excerpt={{ id, content: "We chose Postgres.", position: { path: "docs/db.md", line_start: 4, line_end: 9 },
-    createdAt: "2026-12-01T10:00:00Z", sourceName: "Estio repo docs", sourceKind: "local_project", subjectId: id, libraryRecordId: null, url: null }} />);
-  assert.match(html, /Estio repo docs/);
-  assert.match(html, /docs\/db\.md · Lines 4-9/);
-  assert.match(html, /<blockquote[^>]*>We chose Postgres\./);
-  assert.doesNotMatch(html, /Open in Library/);
+test("The saved evidence viewer shows the quote, relation, source, capture date, version and position", async () => {
+  mockClient();
+  const { SavedEvidenceViewer } = await import("./evidence/saved-evidence-viewer");
+  const html = renderToStaticMarkup(<SavedEvidenceViewer evidence={savedEvidence()} />);
+  assert.match(html, /<blockquote[^>]*data-testid="evidence-quote"[^>]*>Our \$97 membership launched\./);
+  assert.match(html, /<h1[^>]*>Creator walkthrough<\/h1>/);
+  assert.match(html, /Relation<\/dt><dd>Supports/);
+  assert.match(html, /Library item/);
+  assert.match(html, /Dec 1, 2026/);
+  assert.match(html, /<code title="a{64}">a{12}<\/code>/);
+  assert.match(html, /1:05 · Bytes 12–41 · Quote matched exactly in the saved text/);
+  assert.match(html, /Statement, revision 2/);
+  assert.match(html, new RegExp(`href="/studio/library/${sourceId}\\?citationEvidence=${evidenceId}#transcript"[^>]*>Open original`));
+  assert.doesNotMatch(html, /evidence-historical|evidence-original-missing|evidence-position-unverified/);
+  assert.match(html, />Back<\/button>/);
 });
 
-test("A citation to a deleted Library item opens its saved excerpt and says the source was removed", async () => {
-  const { EvidenceQuote } = await import("./screen-ui");
-  const { ExcerptDetail } = await import("./excerpts/[excerptId]/excerpt-detail");
-  const excerptId = "11111111-1111-4111-8111-111111111111";
-  const gone = renderToStaticMarkup(<ul><EvidenceQuote evidence={{ ...evidence, savedSource: false, id: null, excerptId, title: "Old video" }} /></ul>);
-  assert.match(gone, new RegExp(`href="/studio/knowledge/excerpts/${excerptId}"`));
-  assert.doesNotMatch(gone, /\/studio\/library\//);
-  const html = renderToStaticMarkup(<ExcerptDetail excerpt={{ id: excerptId, content: "The quoted passage.", position: {}, createdAt: "2026-12-01T10:00:00Z",
-    sourceName: "Old video", sourceKind: "library_item", subjectId: id, libraryRecordId: null, url: null, sourceRemoved: true }} />);
-  assert.match(html, /Source removed/);
-  assert.match(html, /The quoted passage\./);
-  assert.doesNotMatch(html, /Open in Library/);
+test("A historical revision says so and still shows its own quote and statement text", async () => {
+  mockClient();
+  const { SavedEvidenceViewer } = await import("./evidence/saved-evidence-viewer");
+  const html = renderToStaticMarkup(<SavedEvidenceViewer evidence={savedEvidence({ revision: 1, headRevision: 3, historical: true, statementText: "Members pay $79 a month.", quote: "The old price was $79." })} />);
+  assert.match(html, /data-testid="evidence-historical"[^>]*>Earlier revision 1\. The current revision is 3\./);
+  assert.match(html, /The old price was \$79\./);
+  assert.match(html, /Members pay \$79 a month\./);
+});
+
+test("A removed or missing original keeps the saved quote, names the source and offers no original link", async () => {
+  mockClient();
+  const { SavedEvidenceViewer } = await import("./evidence/saved-evidence-viewer");
+  const removed = renderToStaticMarkup(<SavedEvidenceViewer evidence={savedEvidence({}, { removed: true, recordId: null, url: "https://example.com/video" })} />);
+  assert.match(removed, /data-testid="evidence-original-missing"[^>]*>The original item was removed\. This quote, source name and position/);
+  assert.match(removed, /Creator walkthrough/);
+  assert.doesNotMatch(removed, /Open original/);
+  const gone = renderToStaticMarkup(<SavedEvidenceViewer evidence={savedEvidence({ fromSnapshot: true }, { originalSaved: false, recordId: null })} />);
+  assert.match(gone, /The original text is no longer saved\./);
+  assert.match(gone, /Our \$97 membership launched\./);
+  assert.doesNotMatch(gone, /Open original/);
+  const safe = renderToStaticMarkup(<SavedEvidenceViewer evidence={savedEvidence({}, { recordId: null, url: "javascript:alert(1)" })} />);
+  assert.doesNotMatch(safe, /javascript:/);
+});
+
+test("An unverified or quote-only position is labelled and carries no byte range", async () => {
+  mockClient();
+  const { SavedEvidenceViewer } = await import("./evidence/saved-evidence-viewer");
+  const unverified = renderToStaticMarkup(<SavedEvidenceViewer evidence={savedEvidence({ positionStatus: "unverified", byteRange: null, positionReason: "quote occurs more than once in saved source text", position: {} })} />);
+  assert.match(unverified, /data-testid="evidence-position-unverified"[^>]*>The position in the source is not verified: quote occurs more than once/);
+  assert.doesNotMatch(unverified, /Bytes /);
+  const only = renderToStaticMarkup(<SavedEvidenceViewer evidence={savedEvidence({ positionStatus: "quote_only", byteRange: null, position: {} })} />);
+  assert.match(only, /Only the saved quote is available/);
+  assert.match(only, /Not recorded|Saved quote only/);
+});
+
+test("A reader without access, or a guessed address, gets not-found and no title, quote or link", async () => {
+  const lookups: unknown[][] = [];
+  mockClient();
+  mock.module("@/lib/studio/route-context", { namedExports: { studioRouteParams: async (params: Promise<object>) => ({ ...(await params), locationId: "loc" }) } });
+  mock.module("@/lib/studio/knowledge-subject-sources", { namedExports: { getSavedEvidence: async (...args: unknown[]) => { lookups.push(args); return null; } } });
+  const { default: Page } = await import("./evidence/[statementId]/[revision]/[evidenceId]/page");
+  await assert.rejects(() => Page({ params: Promise.resolve({ statementId, revision: "2", evidenceId }) }), /NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/);
+  await assert.rejects(() => Page({ params: Promise.resolve({ statementId, revision: "2x", evidenceId }) }), /NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/);
+  assert.equal(lookups.length, 1, "a malformed revision never reaches the database");
+});
+
+test("Focus returns to the control that opened a citation, once", async () => {
+  const { rememberEvidenceOpener, restoreEvidenceFocus } = await import("./evidence/evidence-link");
+  const data = new Map<string, string>();
+  const storage = { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => void data.set(key, value), removeItem: (key: string) => void data.delete(key) };
+  let focused = "";
+  const find = (opener: string) => opener === "evidence-open-1" ? { focus() { focused = opener; } } as HTMLElement : null;
+  assert.equal(restoreEvidenceFocus(find, storage), false);
+  rememberEvidenceOpener("evidence-open-1", storage);
+  assert.equal(restoreEvidenceFocus(find, storage), true);
+  assert.equal(focused, "evidence-open-1");
+  assert.equal(restoreEvidenceFocus(find, storage), false, "the opener is forgotten after use");
+  rememberEvidenceOpener("evidence-open-gone", storage);
+  assert.equal(restoreEvidenceFocus(find, storage), false);
 });
 
 // ---- Knowledge v2: review and undo in place on the subject page (slice 1.7) ----
@@ -269,7 +336,8 @@ let searchQuery = "";
 function mockClient() {
   if (mocked) return;
   mocked = true;
-  mock.module("next/navigation", { namedExports: { useRouter: () => ({ push() {}, replace() {}, refresh() {} }), usePathname: () => "/", useSearchParams: () => new URLSearchParams(searchQuery) } });
+  mock.module("next/navigation", { namedExports: { useRouter: () => ({ push() {}, back() {}, replace() {}, refresh() {} }), usePathname: () => "/", useSearchParams: () => new URLSearchParams(searchQuery),
+    notFound: () => { throw new Error("NEXT_NOT_FOUND"); } } });
   mock.module("./_review/actions", { namedExports: { openBulkBatch() {}, sealBulkBatch() {}, submitUpdateCommand() {}, alwaysApplyFromSource() {} } });
   mock.module("./_review/discussion-actions", { namedExports: { askKnowledge() {}, decideKnowledgeSetupProposal() {}, readKnowledgeAnswer() {}, readKnowledgeLearning() {}, readUpdateDiscussion() {}, startUpdateDiscussion() {} } });
   mock.module("./subjects/actions", { namedExports: { submitChangeCommand() {}, submitSubjectCommand() {}, submitReadingLevelCommand() {}, retryCascadeStep() {} } });
@@ -295,11 +363,12 @@ test("a waiting proposal reads as Form: context line, Before and After blocks, s
   assert.doesNotMatch(html, />Edit|Discuss with AI/);
 });
 
-test("a saved excerpt quote opens its saved position; a change without a saved quote says so", async () => {
+test("a saved quote opens the saved evidence viewer; a change without a saved quote says so", async () => {
   const { V2ChangeView } = await import(view);
+  const href = `/studio/knowledge/evidence/${statementId}/2/${evidenceId}`;
   const withLink = renderToStaticMarkup(<V2ChangeView canDecide subjectName="Platform"
-    change={{ ...v2Base, quotes: [quoteOf({ href: `/studio/knowledge/excerpts/${sourceId}`, position: "Exact saved position" })] }} />);
-  assert.match(withLink, new RegExp(`href="/studio/knowledge/excerpts/${sourceId}"[^>]*>Open saved position`));
+    change={{ ...v2Base, quotes: [quoteOf({ href, position: "Exact saved position" })] }} />);
+  assert.match(withLink, new RegExp(`href="${href}"[^>]*>Open saved position`));
   const none = renderToStaticMarkup(<V2ChangeView canDecide subjectName="Platform" change={{ ...v2Base, quotes: [] }} />);
   assert.match(none, /No quote was saved with this change/);
 });

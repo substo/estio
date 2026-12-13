@@ -24,6 +24,7 @@ import { type CascadeChain } from "@/lib/studio/knowledge-cascades-policy";
 import { lensLabels, presentKnowledgeStatement, subjectHref, topicOptions } from "@/lib/studio/knowledge-screens-presenter";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import { KnowledgePagination } from "../../screen-ui";
+import { EvidenceFocusReturn } from "../../evidence/evidence-link";
 import { KnowledgeBriefPanel } from "./brief";
 import { BriefEditor, OurBusinessToggle, SubjectControl } from "./subject-controls";
 import { SubjectOutline, type OutlineSection, type OutlineTopic } from "./subject-outline";
@@ -187,6 +188,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     </div></ReadingLevelProvider>
   </div>;
   return <main className="studio-visual knowledge-subject knowledge-form">
+    <EvidenceFocusReturn />
     {canChat ? <KnowledgeChatPanel key={subjectId} contextKey={`subject:${subjectId}`}
       description={subject.name} initialFocus={!allTopics ? { topicId: selectedTopic, label: topic.path.join(" › ") || "Overview" } : undefined} initiallyOpen={query.chat === "setup"} toolbar={crumbs} subjectActions={actions}
       chat={<SubjectKnowledgeChat locationId={locationId} subjectId={subjectId} setup={setup} />}>

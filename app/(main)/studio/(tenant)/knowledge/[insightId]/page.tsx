@@ -1,7 +1,8 @@
 import { studioRouteParams } from "@/lib/studio/route-context";
 import Link from "next/link";
-import { knowledgeCitationHref, proposalFocusQuery } from "@/lib/studio/citation-navigation";
-import { excerptHref } from "@/lib/studio/knowledge-subject-sources-policy";
+import { proposalFocusQuery } from "@/lib/studio/citation-navigation";
+import { evidenceHref } from "@/lib/studio/knowledge-evidence-policy";
+import { EvidenceFocusReturn, EvidenceLink } from "../evidence/evidence-link";
 import { notFound } from "next/navigation";
 import { getStudioKnowledgeInsight } from "@/lib/studio/knowledge";
 import { knowledgePage } from "@/lib/studio/knowledge-policy";
@@ -34,6 +35,7 @@ export default async function StudioKnowledgeInsightPage({ params, searchParams 
   const imported = insight.payload;
   return (
     <main className="mx-auto max-w-5xl space-y-8 p-6 md:p-10">
+      <EvidenceFocusReturn />
       <header className="space-y-3">
         <nav className="flex flex-wrap gap-4 text-sm"><Link href={`${root}/knowledge`} className="text-muted-foreground hover:underline">Knowledge</Link><Link href={root} className="text-muted-foreground hover:underline">{result.access.locationName}</Link></nav>
         <div className="flex flex-wrap gap-3 text-sm text-muted-foreground"><span>Current status: {insight.status}</span><span>Revision {insight.version}</span><span>{text(imported.kind)?.replaceAll("_", " ") || "Finding"}</span>{topic ? <span>Topic: {text(topic.payload.name) || topic.id}</span> : text(imported.suggested_topic) ? <span>Suggested topic: {text(imported.suggested_topic)}</span> : null}</div>
@@ -62,10 +64,8 @@ export default async function StudioKnowledgeInsightPage({ params, searchParams 
             {quote ? <blockquote className="whitespace-pre-wrap border-l-2 pl-4">{quote}</blockquote> : <p className="text-sm text-muted-foreground">No quote text saved.</p>}
             <p className="text-sm text-muted-foreground">{evidenceType === "ocr" ? "On-screen text · " : evidenceType === "speech" ? "Speech · " : evidenceType === "text" ? "Saved text · " : ""}{start !== null ? `Start ${start}s` : "No start time"}{end !== null ? ` · End ${end}s` : ""}{text(entry.payload.observed_at) ? ` · Observed ${text(entry.payload.observed_at)}` : ""}</p>
             {entry.payload.origin === "hosted_extraction" ? <p className="text-sm text-muted-foreground">Saved source version {numberText(entry.payload.source_version)} · {rangeEnd ? "units" : "unit"} {text(entry.payload.unit_id)}{rangeEnd ? `–${rangeEnd}` : ""}{numberText(entry.payload.char_start)!==null ? ` · characters ${numberText(entry.payload.char_start)}–${numberText(entry.payload.char_end)} (end exclusive)` : rangeEnd ? " · playback covers the cited units" : " · time range refers to the whole cited unit"}{extractionId ? <Link href={`${root}/knowledge/extractions/${extractionId}`} className="ml-2 text-primary hover:underline">Extraction provenance</Link> : null}</p> : null}
-            {quote && entry.source_id && entry.record_kind === "reference" ? <Link href={knowledgeCitationHref(entry.source_id, entry.id)}
-              className="mr-3 text-sm text-primary hover:underline">Open cited passage</Link> : null}
-            {quote && entry.source_id && entry.record_kind !== "reference" ? <Link href={excerptHref(entry.source_id)}
-              className="mr-3 text-sm text-primary hover:underline">Open excerpt</Link> : null}
+            {quote ? <EvidenceLink openerId={`evidence-open-${entry.id}`} href={evidenceHref(insightId, insight.version, entry.id)}
+              className="mr-3 text-sm text-primary hover:underline">Open saved evidence</EvidenceLink> : null}
             {citationUrl ? <a href={citationUrl} target="_blank" rel="noopener noreferrer" className="text-sm text-primary hover:underline">Open citation URL</a> : null}
             {frame && result.verifiedFrames.evidence.has(entry.id)
               // eslint-disable-next-line @next/next/no-img-element

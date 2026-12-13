@@ -22,6 +22,9 @@ export interface KnowledgeScreenEvidence {
   savedSource: boolean;
   /** The Knowledge excerpt the citation points at; it keeps the quote when the imported item was removed. */
   excerptId?: string | null;
+  /** With `id`, the saved citation's Statement and revision: its one destination is the saved evidence viewer. */
+  statementId?: string | null;
+  revision?: number | null;
   authority: KnowledgeAuthority | null;
   citation: Record<string, unknown>;
   sourceUrl: string | null;
@@ -119,7 +122,7 @@ export async function listSubjectTakeaways(locationId: string, subjectId: string
     ) entities ON true
     LEFT JOIN LATERAL (
       WITH ranked AS (
-        SELECT e.evidence_id AS id,e.source_id AS "sourceId",
+        SELECT e.evidence_id AS id,e.source_id AS "sourceId",e.statement_id AS "statementId",e.revision_no::int AS revision,
           e.payload || CASE WHEN x.meta#>>'{importEvidence,sourceType}'='repository_docs' OR EXISTS (
             SELECT 1 FROM studio.studio_knowledge_watches w WHERE w.location_id=e.location_id
               AND w.source_type='repository_docs' AND w.id::text=x.meta#>>'{knowledgeWatch,id}'

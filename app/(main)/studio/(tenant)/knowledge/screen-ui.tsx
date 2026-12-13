@@ -4,7 +4,8 @@ import { ArrowLeft, ArrowRight, BookOpenText, ChevronDown } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { knowledgeCitationHref, youtubeCitationHref } from "@/lib/studio/citation-navigation";
-import { excerptHref } from "@/lib/studio/knowledge-subject-sources-policy";
+import { evidenceHref } from "@/lib/studio/knowledge-evidence-policy";
+import { EvidenceLink } from "./evidence/evidence-link";
 import { safeStudioSourceUrl } from "@/lib/studio/library-policy";
 import { canonicalYoutubeVideo, formatTimestamp } from "@/lib/studio/video-transcription-policy";
 import type { KnowledgeAuthority } from "@/lib/studio/knowledge-base-policy";
@@ -63,7 +64,7 @@ const normalizeQuote = (value: string) => value.normalize("NFKC").toLowerCase()
 export function EvidenceQuote({ evidence, sourceDetails, statement }: {
   evidence: KnowledgeScreenEvidence; sourceDetails?: ReactNode; statement?: string;
 }) {
-  const { citation, title, authority, savedSource, sourceId, id, excerptId } = evidence;
+  const { citation, title, authority, sourceId, id, statementId, revision } = evidence;
   const quote = typeof citation.quote === "string" ? citation.quote : null;
   const rawTime = citation.start_sec;
   const time = typeof rawTime === "number" || (typeof rawTime === "string" && rawTime.trim()) ? Number(rawTime) : NaN;
@@ -71,20 +72,22 @@ export function EvidenceQuote({ evidence, sourceDetails, statement }: {
   const url = safeStudioSourceUrl(citation.source_url) ?? safeStudioSourceUrl(evidence.sourceUrl);
   const video = canonicalYoutubeVideo(url);
   const timedUrl = start !== null && video ? youtubeCitationHref(video.url, start) : null;
-  // A Library item opens its record; Knowledge evidence opens the excerpt the citation points at.
-  const savedExcerpt = excerptId ?? sourceId;
-  const savedHref = savedSource && sourceId
-    ? id ? knowledgeCitationHref(sourceId, id) : `/studio/library/${sourceId}`
-    : savedExcerpt ? excerptHref(savedExcerpt) : null;
+  // A saved citation has one destination: the saved evidence viewer. A source without one opens its Library record.
+  const viewerHref = id && statementId && revision ? evidenceHref(statementId, revision, id) : null;
+  const savedHref = viewerHref ?? (evidence.savedSource && sourceId ? id ? knowledgeCitationHref(sourceId, id) : `/studio/library/${sourceId}` : null);
+  const open = (className: string, children: ReactNode) => viewerHref
+    ? <EvidenceLink openerId={`evidence-open-${id}`} href={viewerHref} className={className}>{children}</EvidenceLink>
+    : <Link href={savedHref!} className={className}>{children}</Link>;
   const normalizedStatement = statement ? normalizeQuote(statement) : "";
   if (quote && normalizedStatement && normalizeQuote(quote).includes(normalizedStatement)) {
     const label = `${title} · ${authority ? authority[0].toUpperCase() + authority.slice(1) : "Unclassified"}`;
     const href = savedHref ?? timedUrl ?? url;
-    return <li>{href ? <Link className="studio-chip" href={href}>{label}</Link> : <span className="studio-chip">{label}</span>}</li>;
+    return <li>{viewerHref ? <EvidenceLink openerId={`evidence-open-${id}`} className="studio-chip" href={viewerHref}>{label}</EvidenceLink>
+      : href ? <Link className="studio-chip" href={href}>{label}</Link> : <span className="studio-chip">{label}</span>}</li>;
   }
   return <li className="space-y-1 break-words border-l-2 border-border pl-3 text-sm">
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      {savedHref ? <Link href={savedHref} className={cn(linkClass, "min-w-0 max-w-full break-words font-medium")}>{title}</Link>
+      {savedHref ? open(cn(linkClass, "min-w-0 max-w-full break-words font-medium"), title)
         : url ? <a href={url} target="_blank" rel="noreferrer" className={cn(linkClass, "min-w-0 max-w-full break-words font-medium")}>{title}</a>
         : <span className="min-w-0 max-w-full break-words font-medium">{title}</span>}
       <AuthorityBadge authority={authority} />

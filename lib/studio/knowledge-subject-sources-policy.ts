@@ -26,20 +26,6 @@ export function excerptCountLabel(count: number) {
   return `${count} ${count === 1 ? "excerpt" : "excerpts"}`;
 }
 
-export interface ExcerptView {
-  id: string;
-  content: string;
-  position: Record<string, unknown>;
-  createdAt: string;
-  sourceName: string;
-  sourceKind: SubjectSourceKind;
-  subjectId: string | null;
-  libraryRecordId: string | null;
-  url: string | null;
-  /** The imported Library item this excerpt came from was deleted. The saved quote remains. */
-  sourceRemoved?: boolean;
-}
-
 /** A readable position such as "Lines 12-30", "Page 3" or "1:05" from the collector's position object. */
 export function describeExcerptPosition(position: Record<string, unknown>): string | null {
   const num = (key: string) => typeof position[key] === "number" && Number.isFinite(position[key]) ? position[key] as number : null;
@@ -59,4 +45,3 @@ export function describeExcerptPosition(position: Record<string, unknown>): stri
   return parts.length ? parts.join(" · ") : null;
 }
 
-export const excerptHref = (excerptId: string) => `/studio/knowledge/excerpts/${excerptId}`;

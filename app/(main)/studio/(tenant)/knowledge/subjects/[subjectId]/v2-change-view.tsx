@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { Check, Undo2 } from "lucide-react";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
@@ -9,6 +8,7 @@ import {
   type V2Change, type V2Feedback, type V2Quote,
 } from "@/lib/studio/knowledge-v2-review-policy";
 import { AuthorityBadge } from "../../screen-ui";
+import { EvidenceLink } from "../../evidence/evidence-link";
 
 const buttonClass = "studio-action";
 
@@ -19,7 +19,7 @@ export function V2Quotes({ quotes, label, heading = "Saved evidence" }: { quotes
   return <section aria-label={label} className="grid gap-1">
     <div className="kf-evidence-head">
       <h3>{heading}</h3>
-      {single?.href ? <Link href={single.href} className="kf-evidence-link">Open saved position <span aria-hidden="true">↗</span></Link> : null}
+      {single?.href ? <EvidenceLink openerId={`evidence-open-${single.id}`} href={single.href} className="kf-evidence-link">Open saved position <span aria-hidden="true">↗</span></EvidenceLink> : null}
     </div>
     <ul className="kf-evidence-list">{quotes.map(item => <li key={item.id} data-testid="v2-quote" className="kf-quote">
       {item.quote ? <blockquote>{item.quote}</blockquote> : null}
@@ -28,7 +28,7 @@ export function V2Quotes({ quotes, label, heading = "Saved evidence" }: { quotes
         <span>· {item.position}{item.anchored ? "" : " · position not verified"}</span>
         <AuthorityBadge authority={item.authority} />
       </div>
-      {item.href && item !== single ? <Link href={item.href} className="kf-evidence-link mt-1 inline-flex min-h-8 items-center">Open saved position <span aria-hidden="true">↗</span></Link> : null}
+      {item.href && item !== single ? <EvidenceLink openerId={`evidence-open-${item.id}`} href={item.href} className="kf-evidence-link mt-1 inline-flex min-h-8 items-center">Open saved position <span aria-hidden="true">↗</span></EvidenceLink> : null}
     </li>)}</ul>
   </section>;
 }
