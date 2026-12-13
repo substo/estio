@@ -190,3 +190,4 @@ Plan: [knowledge-v2-phase2-plan.md](knowledge-v2-phase2-plan.md) (8c1dcbd2, Astr
 | 2026-12-12 | Claude Sonnet 5.5 medium | Codex gpt-6.2-sol medium | Codex limit reset; back to the default Tier 3 model from slice 1.4a. |
 | 2026-12-12 | Codex gpt-6.2-sol medium | Claude Sonnet 5.5 medium | Codex usage limit at the start of slice 1.5b (resets 20:00). |
 | 2026-12-13 | Codex gpt-6.2-sol medium | Claude Sonnet 5.5 medium | Codex usage limit at the start of slice 1.12 (r2 did no work; resets 12:27). Same tier, other provider (task kv2-p1-1.12-r3). |
+| 2026-12-13 | Codex gpt-6.2-sol medium | Claude Sonnet 5.5 medium | Codex usage limit (resets 17:32) during batch B after its 3 commits (9cd872cc, a742d61d, 8c7436c0) and the prod migration rehearsal, before the build and push. Sonnet finishes in the same worktree (task kv2-p2-B-r2). |
