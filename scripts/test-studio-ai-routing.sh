@@ -110,4 +110,10 @@ fi
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx --experimental-test-module-mocks --test lib/studio/knowledge-active-outline.db.test.ts
 "${routing_psql[@]}" --single-transaction --file=prisma/migrations/20261219218000_knowledge_v2_subject_outline/migration.sql
 "${routing_psql[@]}" --file=studio/tests/knowledge-agent-setup-assertions.sql
+"${routing_psql[@]}" --single-transaction --file=prisma/migrations/20261219219000_knowledge_v2_owner_authority_paste_reads/migration.sql
+"${routing_psql[@]}" --file=studio/tests/knowledge-owner-authority-assertions.sql
+if [[ "${STUDIO_KB_PHASE1_LIVE:-}" == 1 ]]; then
+  # Phase 1 acceptance steps 1-9 through the real companion handler and the real local CLI (subscription only).
+  STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx studio/tests/knowledge-phase1-acceptance-live.ts
+fi
 echo 'Studio AI routing disposable database tests passed.'

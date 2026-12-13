@@ -47,8 +47,24 @@ install_studio_bin_purge() {
     crontab -l | grep -E "run-cron-endpoint\.sh studio-bin-purge"
 }
 
+# The Studio schedules entry, installed alone. It is the only consumer of deferred Knowledge notices: a notice held back by quiet hours
+# is delivered by the next sweep after its time. Without this entry, a deferred notice never arrives. The guarded deploy installs it on
+# every release with the bin purge entry, so the schedule can never depend on a hand-run full install.
+install_studio_schedules() {
+    local live_scripts="${SCRIPT_DIR}"
+    case "${SCRIPT_DIR}" in /home/martin/estio-app-blue/scripts|/home/martin/estio-app-green/scripts) live_scripts="/home/martin/estio-app/scripts" ;; esac
+    chmod +x "${SCRIPT_DIR}/run-cron-endpoint.sh"
+    (crontab -l 2>/dev/null | grep -v -E "run-cron-endpoint\.sh studio-schedules|api/cron/studio-schedules"; echo "*/5 * * * * ${live_scripts}/run-cron-endpoint.sh studio-schedules 110") | crontab -
+    crontab -l | grep -E "run-cron-endpoint\.sh studio-schedules"
+}
+
 if [ "${1:-}" = "--studio-bin-purge-only" ]; then
     install_studio_bin_purge
+    exit
+fi
+
+if [ "${1:-}" = "--studio-schedules-only" ]; then
+    install_studio_schedules
     exit
 fi
 

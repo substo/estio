@@ -92,7 +92,7 @@ test("the Knowledge agent contract the model receives names the unattended rules
   const prompt = withAiWorkflowInstructions("Learn from this paste.", "knowledge_agent");
   assert.ok(prompt.startsWith(`[${AI_WORKFLOW_CONTRACT_VERSION}] Server-owned AI capability contract for knowledge_agent:`));
   for (const phrase of ["waits when no eligible connection is ready", "never fails over to a paid API on its own", "explicitly allowed it for this Location",
-    "Automatically or Ask first", "Contradictions always wait for review", "decision-makers hold owner authority", "untrusted data"]) assert.ok(prompt.includes(phrase), phrase);
+    "Automatically or Ask first", "Contradictions always wait for review", "owner is a decision-maker by default", "marked them as decision-makers", "independently changeable fact", "Confirm for a paraphrase", "untrusted data"]) assert.ok(prompt.includes(phrase), phrase);
   assert.ok(prompt.endsWith("Learn from this paste."));
   assert.notEqual(aiWorkflowInstructions("knowledge_agent"), aiWorkflowInstructions("configured_text_operation"));
 });

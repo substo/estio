@@ -11,7 +11,7 @@ import { type ProcessRunner } from "./process";
 import { createLocalTextAdapter, type CliReadiness, type LocalProvider } from "./providers";
 
 // Bump when restricted launch settings, stream validation, or the MCP contract changes incompatibly.
-const contract = 2;
+const contract = 3;
 export const knowledgeCliVersion = /^\d{1,5}\.\d{1,5}\.\d{1,5}(?:[-+][\w.-]{1,30})?$/;
 const providers = ["codex", "claude"] as const;
 const entry = z.object({ version: z.string().regex(knowledgeCliVersion), result: z.enum(["admitted", "failed", "checking"]), retryAt: z.number().finite() });
@@ -61,7 +61,7 @@ export async function probeKnowledgeCli(provider: LocalProvider, version: string
     knowledgeAgent: { ...connection, tools, skill: [
       "Use only the supplied Knowledge MCP tools to test their contract. This is a private synthetic fixture.",
       `Call read_source_chunk with sourceRevisionId "${source}". Use its partId as chunkId and copy the exact sentence as the quote.`,
-      `Call propose_paste_change with requestKey "cli-test", operation "add", targetTopicId "${topic}", baseVersions {}, reason "Synthetic check", text equal to the exact sentence, and evidenceRefs of [{chunkId, quote}].`,
+      `Call propose_paste_change with requestKey "cli-test", operation "add", targetTopicId "${topic}", baseVersions {}, reason "Synthetic check", text equal to the exact sentence, independentClaims of [the exact sentence], and evidenceRefs of [{chunkId, quote}].`,
       "For levels, use headline 'Orchard measurements', these bullets each with citations [0]: '**Orchard journal:** The orchard journal records measurements.', '**Soil measurements:** The journal records soil measurements.', '**CSV export:** The journal exports measurements as CSV.', and one sentenceSpan with start 0, end equal to the exact sentence length and citations [0].",
       "Call complete_intake with processedPartIds containing that partId and proposalIds containing the returned proposalId. Then reply with exactly section_ready.",
     ].join("\n") },

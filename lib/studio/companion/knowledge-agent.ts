@@ -137,7 +137,8 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
         validate: value => {
           const text = z.string().parse(value);
           if (pasteSection) {
-            const outcome = pasteOutcome.safeParse(text.trim());
+            // The agent may wrap its one status word in a label or markup ("status: section_ready"). Accept only that exact word.
+            const outcome = pasteOutcome.safeParse(text.trim().replace(/^(?:status|outcome)\s*[:=-]\s*/i, "").replace(/^[`*"'_]+|[`*"'_.]+$/g, ""));
             if (pasteToolError === "unknown_tool" || outcome.data === "required_tool_unavailable") {
               throw new StudioJobError("knowledge_tool_unavailable", "A required Knowledge tool was unavailable on the paired Mac.", true);
             }

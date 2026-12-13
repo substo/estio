@@ -63,10 +63,20 @@ test("admission exercises the restricted launch, paste broker and job parser bef
     const socket = createConnection(setting("mcp_servers.knowledge.args").at(-1));
     try {
       const rpc = async (method: string, params = {}) => {
-        const response = once(socket, "data");
+        // A reply is one line; a large tool list can arrive in several chunks.
+        const line = new Promise<string>((resolve, reject) => {
+          let buffer = "";
+          const onData = (bytes: Buffer) => {
+            buffer += String(bytes);
+            if (!buffer.endsWith("\n")) return;
+            socket.off("data", onData);
+            resolve(buffer);
+          };
+          socket.on("data", onData);
+          socket.once("error", reject);
+        });
         socket.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) + "\n");
-        const [bytes] = await response;
-        return JSON.parse(String(bytes)).result;
+        return JSON.parse(await line).result;
       };
       const inventory = await rpc("tools/list");
       assert.deepEqual(inventory.tools.map((tool: { name: string }) => tool.name), tools);
@@ -74,7 +84,7 @@ test("admission exercises the restricted launch, paste broker and job parser bef
         JSON.parse((await rpc("tools/call", { name, arguments: args })).content[0].text);
       const { partId, text } = await call("read_source_chunk", { sourceRevisionId });
       const { proposalId } = await call("propose_paste_change", {
-        requestKey: "cli-test", operation: "add", targetTopicId, baseVersions: {}, text, reason: "Synthetic check",
+        requestKey: "cli-test", operation: "add", targetTopicId, baseVersions: {}, text, independentClaims: [text], reason: "Synthetic check",
         evidenceRefs: [{ chunkId: partId, quote: text }],
         levels: {
           headline: "Orchard measurements",

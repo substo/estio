@@ -165,7 +165,7 @@ test("stored paste exposes six operations and validates their transport inputs",
     { text: "**Edit sound:** Edits support sound.", citations: [0] },
     { text: "**Edit captions:** Edits support captions.", citations: [0] },
   ], sentenceSpans: [{ start: 0, end: Array.from(fullText).length, citations: [0] }] };
-  const content = { text: fullText, levels };
+  const content = { text: fullText, levels, independentClaims: [fullText] };
   for (const [tool, input] of [
     ["propose_paste_change", { ...change, ...content, operation: "add" }],
     ["propose_paste_change", { ...change, ...content, operation: "revise", targetIds: [a], conflict: true }],
@@ -177,6 +177,22 @@ test("stored paste exposes six operations and validates their transport inputs",
     const request = { tool, input, workerId: "kb-unit", jobId: a, leaseToken: b, capability: b };
     assert.deepEqual(readDeviceCommand("knowledge_agent_tool", request), request);
   }
+  // A text that bundles separate facts goes back to the agent with a request to split it.
+  const bundled = knowledgeAgentTools.propose_paste_change.input.safeParse({ ...change, ...content, operation: "add",
+    independentClaims: ["Edits support clips.", "Edits support captions."] });
+  assert.equal(bundled.success, false);
+  assert.match(bundled.error?.issues.map(issue => issue.message).join(" ") ?? "", /2 independent claims.*Split it/);
+  // Add, Revise and Merge must declare their claims; Confirm keeps the text and needs none.
+  for (const operation of ["add", "revise", "merge"] as const) {
+    const { independentClaims: _omitted, ...withoutClaims } = content;
+    assert.equal(knowledgeAgentTools.propose_paste_change.input.safeParse({ ...change, ...withoutClaims, operation,
+      ...(operation === "add" ? {} : { targetIds: operation === "merge" ? [a, b] : [a] }) }).success, false, operation);
+  }
+  const advertisedSchema = JSON.stringify(knowledgeAgentMcpTools.find(tool => tool.name === "propose_paste_change")!.inputSchema);
+  assert.match(advertisedSchema, /independentClaims/);
+  assert.match(knowledgeAgentTools.propose_paste_change.description, /one independently changeable fact/);
+  assert.match(knowledgeAgentTools.propose_paste_change.description, /different words/);
+  assert.match(knowledgeAgentTools.propose_paste_change.description, /waits in Review/);
   const confirm = { ...change, operation: "confirm", targetIds: [a] };
   assert.equal(knowledgeAgentTools.propose_paste_change.input.safeParse({ ...confirm, baseVersions: {} }).success, false);
   assert.equal(knowledgeAgentTools.propose_paste_change.input.safeParse({ ...confirm, text: fullText }).success, false);

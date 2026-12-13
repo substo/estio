@@ -3,7 +3,7 @@ import { redactEvidenceSecrets } from "../companion/knowledge-conversation-redac
 
 const errors: Record<string, [string, string]> = {
   KA001: ["denied_scope", "The requested ID is unavailable in this run's subject or source scope."],
-  KA002: ["stale_revision", "A supplied base version changed or is missing. Read the current section and retry."],
+  KA002: ["stale_revision", "A base version is stale, or this run has not yet searched Knowledge or read that statement in full. Search the subject, call read_section with each statement ID you compare, then retry with the revision it returned in baseVersions."],
   KA003: ["invalid_evidence", "Read the cited part and copy an exact quote or use an available approved citation."],
   KA004: ["invalid_input", "Check the cursor, target count, destination, change fields or request key for this operation."],
   KA005: ["unavailable", "The pinned source revision or requested part is unavailable."],

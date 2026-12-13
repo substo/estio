@@ -1367,10 +1367,12 @@ DRAIN_EOF
         fi
     fi
 
-    # Studio schedules are part of the release: the guarded deploy installs/refreshes only the Studio bin purge crontab entry (idempotent, other
+    # Studio schedules are part of the release: the guarded deploy installs/refreshes only the Studio bin purge and Studio schedules crontab entries (idempotent, other
     # entries untouched). DEPLOY_CRON_RUN_ONCE=studio-bin-purge|studio-schedules also runs that job once and prints its log, as the hand-run check.
     echo "📅 Ensuring the Studio bin purge cron entry..."
     bash "\$SYMLINK_PATH/scripts/install-cron.sh" --studio-bin-purge-only || record_post_cutover_failure "Studio bin purge cron entry could not be installed"
+    echo "📅 Ensuring the Studio schedules cron entry (delivers deferred Knowledge notices)..."
+    bash "\$SYMLINK_PATH/scripts/install-cron.sh" --studio-schedules-only || record_post_cutover_failure "Studio schedules cron entry could not be installed"
     if [ -n "\$CRON_RUN_ONCE" ]; then
         echo "▶️  Running \$CRON_RUN_ONCE once"
         if ! bash "\$SYMLINK_PATH/scripts/run-cron-endpoint.sh" "\$CRON_RUN_ONCE" 280; then

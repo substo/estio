@@ -17,8 +17,15 @@ const pasteTargets = {
   targetTopicId: id,
   baseVersions: z.record(id, revision).refine(versions => Object.keys(versions).length <= 32),
 };
+/**
+ * A Statement is one independently changeable fact. The agent lists the separate claims its text makes; the contract accepts
+ * exactly one, so a text that bundles several facts is sent back with a request to split it. The agent judges what counts as
+ * a separate claim; the contract holds no word lists.
+ */
+const independentClaims = z.array(text(300)).min(1).max(8).describe(
+  "Every separate assertion the text makes: each part that could be true or false on its own, one entry per assertion. More than one entry is rejected; split the text into one proposal per assertion.");
 const pasteStatement = {
-  text: text(4000), levels: preparedReadingLevels,
+  text: text(4000), levels: preparedReadingLevels, independentClaims,
 };
 const pasteEvidence = z.array(z.object({ chunkId: id, quote: z.string().min(1).max(1200) }).strict()).min(1).max(8);
 const pasteChangeFields = { requestKey: text(100), ...pasteTargets, evidenceRefs: pasteEvidence, reason: text(600) };
@@ -36,6 +43,9 @@ const pasteChange = z.discriminatedUnion("operation", [
     for (const issue of preparedReadingLevelIssues(input.levels, input.text, input.evidenceRefs.length)) {
       ctx.addIssue({ code: "custom", path: ["levels"], message: issue });
     }
+  }
+  if ("independentClaims" in input && input.independentClaims.length > 1) {
+    ctx.addIssue({ code: "custom", path: ["independentClaims"], message: `This text states ${input.independentClaims.length} independent claims (${input.independentClaims.map(claim => `"${claim}"`).join("; ")}). A Statement is one independently changeable fact that can later be confirmed, revised or contradicted on its own. Split it: propose one change per claim, each with its own text, levels and quote.` });
   }
 });
 
@@ -78,12 +88,13 @@ export const knowledgeAgentTools = {
     }),
   },
   propose_paste_change: {
-    description: 'Stage Add, Revise, Merge or Confirm for a stored paste. Search Knowledge and read the full text of every statement you compare. Include those revisions in baseVersions and cite exact quotes from the current paste section. For Merge list the survivor first. Confirm supplies evidence and keeps the text. If equally credible evidence conflicts, set conflict on Revise for review. Add, Revise and Merge require text and levels. Revise and Confirm require one target ID, and Merge requires two to eight. Only Revise accepts conflict or effectiveDate. For new text give a headline, 3–6 labelled bullets, and full-text spans with zero-based evidenceRefs indexes. Span offsets count Unicode code points and exclude the end.',
+    description: 'Stage Add, Revise, Merge or Confirm for a stored paste. Search Knowledge and read the full text of every statement you compare. Include those revisions in baseVersions and cite exact quotes from the current paste section. A Statement is one independently changeable fact: if two parts of the text could later be confirmed, revised or contradicted separately, they are two facts and need two proposals. List every separate assertion of Add, Revise and Merge text in independentClaims (each part that could be true or false on its own, such as two editions, two policies or two limits that share a sentence); a list with more than one entry is rejected until you split the text. A proposal is not saved until complete_intake lists its proposal ID. When the paste restates or supports an existing statement in different words or with a new detail, call Confirm and quote the paste: Confirm adds evidence and keeps the statement text. Record Skip (complete_intake with a reason, no proposal) only for the same wording the subject has already learned or for material that supports nothing. For Merge list the survivor first. When the paste contradicts a current statement, set conflict on Revise if the paste is a lower or equally credible source than the statement or its authority is unclear; the change then waits in Review and the statement stays current. A correction the pasting person states as their own decision, when pastedBy is decision_maker, applies as a plain Revise without conflict. Add, Revise and Merge require text and levels. Revise and Confirm require one target ID, and Merge requires two to eight. Only Revise accepts conflict or effectiveDate. For new text give a headline, 3–6 labelled bullets, and full-text spans with zero-based evidenceRefs indexes. Span offsets count Unicode code points and exclude the end.',
     // Publish a flat MCP object. The operation-specific parser still enforces the full contract.
     input: z.object({
       ...pasteChangeFields, operation: z.enum(["add", "revise", "merge", "confirm"]),
       targetIds: z.array(id).min(1).max(8).optional(), text: pasteStatement.text.optional(),
-      levels: pasteStatement.levels.optional(), conflict: z.literal(true).optional(), effectiveDate: date.optional(),
+      levels: pasteStatement.levels.optional(), independentClaims: independentClaims.optional(),
+      conflict: z.literal(true).optional(), effectiveDate: date.optional(),
     }).strict().pipe(pasteChange),
   },
   read_code: tool("Find where something is rendered in the product's code. Give a query to search file names and code, or a path with from and to line numbers to read a short span. The code is the authority for where things are now.", {

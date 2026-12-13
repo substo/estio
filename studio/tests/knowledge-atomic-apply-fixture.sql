@@ -35,7 +35,7 @@ BEGIN
         jsonb_build_object('text','**Product detail:** '||changed,'citations','[0]'::jsonb),
         jsonb_build_object('text','**Related detail:** '||changed,'citations','[0]'::jsonb)),
         'sentenceSpans',jsonb_build_array(jsonb_build_object('start',0,'end',char_length(changed),'citations','[0]'::jsonb)));
-      input := input||jsonb_build_object('text',changed,'levels',levels);
+      input := input||jsonb_build_object('text',changed,'levels',levels,'independentClaims',jsonb_build_array(changed));
     END IF;
     IF item->'conflict'='true'::jsonb THEN input := input||'{"conflict":true}'; END IF;
     IF op='link' THEN input := input||'{"relation":"related_to"}'; ELSE input := input||jsonb_build_object('operation',op); END IF;

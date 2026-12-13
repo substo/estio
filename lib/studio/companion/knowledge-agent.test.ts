@@ -68,6 +68,21 @@ async function pasteFixture(run: (call: (name: string, args: object) => Promise<
 
 const skip = { processedPartIds: [id], proposalIds: [], skipReason: "No new change." };
 
+test("a status word wrapped in a label or markup still counts, and other text never does", async () => {
+  for (const reply of ["status: section_ready", "`section_ready`", "**section_ready**.", "Outcome - section_ready"]) {
+    const { result } = await pasteFixture(async call => {
+      assert.equal((await call("complete_intake", skip)).completionPending, true);
+      return reply;
+    });
+    assert.ok(await result, reply);
+  }
+  const rejected = await pasteFixture(async call => {
+    assert.equal((await call("complete_intake", skip)).completionPending, true);
+    return "I staged the section, so section_ready.";
+  });
+  await assert.rejects(rejected.result);
+});
+
 test("a lease saves a legitimate pure Skip after the provider confirms success", async () => {
   const { calls, result } = await pasteFixture(async call => {
     assert.equal((await call("complete_intake", skip)).completionPending, true);

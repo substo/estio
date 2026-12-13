@@ -85,11 +85,12 @@ export async function mcpReply(line: string, names: KnowledgeAgentTool[], dispat
   const parsed = names.includes(name) ? knowledgeAgentTools[name].input.safeParse(params?.arguments ?? {}) : null;
   let result: Record<string, unknown>;
   if (!parsed) result = { error: "unknown_tool", message: "Use a tool listed by this server." };
-  else if (!parsed.success) result = { error: "invalid_input", message: parsed.error.issues.map(issue => issue.path.join(".") + ": " + issue.code).join("; ") };
+  else if (!parsed.success) result = { error: "invalid_input", message: parsed.error.issues.map(issue => issue.path.join(".") + ": " + (issue.code === "custom" ? issue.message : issue.code)).join("; ") };
   else {
     try { result = await dispatch(name, parsed.data); }
     catch { result = { error: "unavailable", message: "Studio could not process this call. Retry within this run." }; }
   }
   if (typeof result.error === "string") onToolError?.(result.error);
+  if (name === "propose_paste_change" && typeof result.error !== "string") result = { ...result, next: "This proposal covers one sentence. Before complete_intake, check that every other fact-stating sentence of the paste, including an unrelated new fact, has its own proposal or a reasoned Skip. Then call the complete_intake tool listing every proposal ID. Your reply is a tool error unless that call happens first, and the reply is then only the status word." };
   return { ...envelope, result: { isError: Boolean(result.error), content: [{ type: "text", text: JSON.stringify(result) }] } };
 }
