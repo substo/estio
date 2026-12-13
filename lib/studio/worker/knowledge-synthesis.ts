@@ -1,4 +1,3 @@
-import { Prisma } from "@prisma/client";
 import type { CrmRoutePlan } from "../../ai/crm-routing";
 import { loadCrmRoutePlan, runLocationCrmRoute } from "../../ai/crm-route-loader";
 import { executeCrmRouteStep } from "../../ai/llm";
@@ -21,11 +20,11 @@ export function createKnowledgeSynthesisHandler(db: StudioDb): StudioJobHandler 
     if (promptVersion !== KNOWLEDGE_SYNTHESIS_PROMPT || snapshot?.mode !== operation) {
       throw new StudioJobError("invalid_job_payload", "Unsupported Knowledge synthesis snapshot.", false);
     }
-    const current = await db.one<{ current: boolean }>(Prisma.sql`
-      SELECT true AS current FROM studio.studio_knowledge_briefs
-      WHERE location_id=${job.location_id} AND topic_id=${topicId}::uuid
-        AND version=${briefVersion}::bigint AND updated_at=${briefUpdatedAt}::timestamptz
-        AND model IS DISTINCT FROM ':owner-pinned'`);
+    // Skip before any model call when the brief moved on, or a Statement revision or child generation changed.
+    const current = await db.call<boolean>("studio_knowledge_synthesis_current", {
+      p_location: job.location_id, p_topic: topicId, p_version: briefVersion, p_updated_at: briefUpdatedAt,
+      p_children: job.payload.overviewChildren ?? null,
+    });
     if (!current) return { skippedStale: true };
     if (!snapshot.takeaways.length && !snapshot.children.some(child => child.citedInsightIds.length)) {
       return { output: { headline: "", summary: "", brief: "", cited_insight_ids: [] }, model: null };

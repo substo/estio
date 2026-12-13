@@ -134,6 +134,9 @@ npx tsx --test lib/studio/companion/knowledge-embedding.test.ts lib/studio/compa
 "${routing_psql[@]}" --dbname=knowledge_batch_b --file=studio/tests/knowledge-hybrid-reader-assertions.sql
 "${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219225000_knowledge_v2_affected_overviews/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_batch_b --file=studio/tests/knowledge-affected-overviews-assertions.sql
+"${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219226000_knowledge_v2_batched_regeneration/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_batch_b --file=studio/tests/knowledge-batched-synthesis-assertions.sql
+DATABASE_URL=postgresql://studio_test@localhost/studio_test DIRECT_URL=postgresql://studio_test@localhost/studio_test npx tsx --test lib/studio/worker/knowledge-synthesis.test.ts
 if [[ "${STUDIO_KB_PHASE2_LOCAL_EVAL:-}" == 1 ]]; then
   DIRECT_URL="postgresql://studio_test@localhost:55439/knowledge_batch_b?host=$routing_test_dir/socket" npx tsx scripts/studio-knowledge/eval-hybrid.ts
 fi
