@@ -130,6 +130,12 @@ export async function executeStudioDeviceCommand(token: string, brand: "estio" |
     try { body = { ...body, result: { ...readDiscoveryResult({ sources: discoverySources }), ...attribution } }; }
     catch { throw new StudioCommandError("Invalid Knowledge Discovery result."); }
   }
+  if (operation === "knowledge_embedding_claim") return studioDb.call<unknown>("studio_claim_knowledge_embeddings", {
+    p_token_hash: tokenHash, p_app: brand, p_estio_authorized_by: estioAuthorizedBy,
+  });
+  if (operation === "knowledge_embedding_return") return studioDb.call<boolean>("studio_return_knowledge_embeddings", {
+    p_token_hash: tokenHash, p_app: brand, p_estio_authorized_by: estioAuthorizedBy, p_body: body,
+  });
   if (operation === "knowledge_agent_tool") return executeKnowledgeAgentTool(studioDb, tokenHash, brand, estioAuthorizedBy, body);
   // The Knowledge agent fences its own run and delegates other operations to the existing device chain.
   const call = (observed?: unknown) => studioDb.call<unknown>("studio_priority_device_command", { p_token_hash: tokenHash, p_app: brand, p_operation: operation, p_body: body, p_estio_authorized_by: estioAuthorizedBy, p_observed: observed });

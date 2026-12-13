@@ -17,7 +17,7 @@ const failure = (error: unknown) => {
   if (error instanceof SettingsVersionConflictError) return json({ error: "AI settings changed. Reload and try again." }, 409);
   throw error;
 };
-const body = z.object({ chain: z.unknown(), taskDefaults: z.unknown().optional(), version: z.number().int().min(0), monthlyCap: z.string().max(12).optional() }).strict();
+const body = z.object({ chain: z.unknown(), taskDefaults: z.unknown().optional(), knowledgeEmbeddingOrder: z.unknown().optional(), version: z.number().int().min(0), monthlyCap: z.string().max(12).optional() }).strict();
 
 export const GET = withStudioRoute(async (request, { params }) => {
   const { locationId } = await studioRouteParams(params, request);
@@ -36,7 +36,7 @@ export const PUT = withStudioRoute(async (request, { params }) => {
   if (!parsed?.success) return json({ error: "Invalid request." }, 400);
   try {
     const monthlyCapMicros = parsed.data.monthlyCap === undefined ? undefined : readMonthlyBudget(parsed.data.monthlyCap);
-    return json(await saveLocationAiRouting(locationId, { chain: parsed.data.chain, taskDefaults: parsed.data.taskDefaults, expectedVersion: parsed.data.version, monthlyCapMicros }));
+    return json(await saveLocationAiRouting(locationId, { chain: parsed.data.chain, taskDefaults: parsed.data.taskDefaults, knowledgeEmbeddingOrder: parsed.data.knowledgeEmbeddingOrder, expectedVersion: parsed.data.version, monthlyCapMicros }));
   } catch (error) {
     if (error instanceof Error && error.message.startsWith("Enter a monthly budget") || error instanceof Error && error.message.startsWith("The monthly budget")) return json({ error: error.message }, 400);
     return failure(error);

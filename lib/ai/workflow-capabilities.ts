@@ -3,6 +3,8 @@
  * Keep documentation/ai-workflows.md aligned when adapters change. */
 export const AI_WORKFLOW_CONTRACT_VERSION = "ai-workflows.2026-12-12.v21";
 export const AI_WORKFLOW_CAPABILITIES = {
+  knowledge_embedding: { routes: ["location_paired_mac_e5_onnx"], modalities: ["approved_statement_passage", "knowledge_query"],
+    capability: "knowledgeEmbeddingProfile:e5-onnx-cpu-v1", order: "location_knowledge_embedding_order", paidApi: false, tools: false, whenUnavailable: "wait_for_indexing_and_read_lexically" },
   studio_text: { operations: ["knowledge_extract", "idea_review", "script_brief", "video_template", "source_assist"], routes: ["account_paired_mac_codex_or_claude", "location_openai_api"], modalities: ["saved_text"], tools: false, approval: "human_review_before_apply" },
   knowledge_agent: { routes: ["account_paired_mac_codex_or_claude"], modalities: ["pasted_text", "approved_subject", "connector_items"], tools: "run_scoped_knowledge_mcp", capability: "knowledgeAgentVersion:1", approval: "source_learning_mode_then_server_policy", paidApi: false,
     unattended: "requesting_account_or_subscription_owner_opt_in", whenUnavailable: "wait", learningModes: ["auto", "ask"], defaultLearningMode: "auto", conflicts: "always_pending", ownerAuthority: "authorised_decision_makers_only" },

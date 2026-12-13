@@ -19,6 +19,7 @@ export const aiRoutingSettingsSchema = z.object({
   version: z.literal(AI_ROUTING_VERSION).default(AI_ROUTING_VERSION),
   chain: z.array(aiRouteStepSchema).max(AI_CONNECTION_KINDS.length)
     .refine(steps => new Set(steps.map(s => s.kind)).size === steps.length, "Each connection can appear once in the order."),
+  knowledgeEmbeddingOrder: z.tuple([z.literal("device_local_e5")]).or(z.tuple([])).optional(),
   /** Model per task family and connection kind, e.g. extraction → { device_codex: "gpt-5.5" }. Overrides the step's model. */
   taskDefaults: z.record(z.enum(AI_TASK_FAMILIES), z.record(z.enum(AI_CONNECTION_KINDS), model).default({})).default({}),
 }).strict();

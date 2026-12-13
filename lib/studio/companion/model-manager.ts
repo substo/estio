@@ -1,3 +1,4 @@
+import { knowledgeEmbedding } from "../../ai/knowledge-embedding";
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -6,10 +7,11 @@ import { runNativeProcess, type ProcessRunner } from "./process";
 
 export const modelRoot = (home = homedir()) => join(home, "Library", "Application Support", "Estio", "StudioCompanion");
 export const modelVenv = (home = homedir()) => join(modelRoot(home), "tts-venv");
+export const embeddingVenv = (home = homedir()) => join(modelRoot(home), "knowledge-embedding-venv");
 export const hubDirectory = (home = homedir(), env: NodeJS.ProcessEnv = process.env) => join(env.HF_HOME || join(home, ".cache", "huggingface"), "hub");
 /** What each runtime needs in the isolated environment before its weights are fetched. Fixed here, never server-supplied. */
-const pipPackages: Record<CatalogModel["runtime"], string[]> = { "mlx-audio": ["mlx-audio"], "parakeet-mlx": ["huggingface_hub"] };
-const downloadScript = "import sys; from huggingface_hub import snapshot_download; snapshot_download(sys.argv[1], revision=sys.argv[2])";
+const pipPackages: Record<CatalogModel["runtime"], string[]> = { "mlx-audio": ["mlx-audio"], "parakeet-mlx": ["huggingface_hub"], "e5-onnx": [...knowledgeEmbedding.packages] };
+const downloadScript = "import sys; from huggingface_hub import snapshot_download; snapshot_download(sys.argv[1], revision=sys.argv[2], allow_patterns=sys.argv[3:] or None)";
 
 export type Detection = "pinned" | "other" | null;
 /** Installed only if every required file resolves (cache links followed) and is big enough; a folder alone or a partial download is not installed. */
@@ -19,6 +21,7 @@ export async function detectModel(model: CatalogModel, hub: string): Promise<Det
   try { revisions = await readdir(snapshots); } catch { return null; }
   const ordered = [...revisions.filter(r => r === model.revision), ...revisions.filter(r => r !== model.revision)];
   for (const revision of ordered) {
+    if (model.runtime === "e5-onnx" && revision !== model.revision) continue;
     try {
       for (const file of model.files) if ((await stat(join(snapshots, revision, file.path))).size < file.minBytes) throw new Error("small");
       return revision === model.revision ? "pinned" : "other";
@@ -67,7 +70,13 @@ export class ModelManager {
   /** Re-scan the disk. Cheap: a few stat calls per catalog entry. */
   async refresh() {
     await this.load();
-    for (const model of MODEL_CATALOG) this.detected.set(model.id, await detectModel(model, this.hub));
+    for (const model of MODEL_CATALOG) {
+      if (model.runtime === "e5-onnx" && !await stat(join(embeddingVenv(this.options.home), "bin", "python")).catch(() => null)) {
+        this.detected.set(model.id, null);
+        continue;
+      }
+      this.detected.set(model.id, await detectModel(model, this.hub));
+    }
   }
   /** What to put in the heartbeat: every catalog model with its state. */
   states(): ReportedModel[] {
@@ -117,12 +126,13 @@ export class ModelManager {
     })();
   }
   private async install(model: CatalogModel, signal: AbortSignal) {
-    const python = join(this.venv, "bin", "python");
+    const venv = model.runtime === "e5-onnx" ? embeddingVenv(this.options.home) : this.venv;
+    const python = join(venv, "bin", "python");
     const base = { cwd: this.options.home ?? homedir(), signal, maxOutputBytes: 64 * 1024 };
     try { await stat(python); }
-    catch { await this.run({ ...base, command: this.options.python3 ?? "python3", args: ["-m", "venv", this.venv], timeoutMs: 120_000 }); }
+    catch { await this.run({ ...base, command: this.options.python3 ?? (model.runtime === "e5-onnx" ? "python3.12" : "python3"), args: ["-m", "venv", venv], timeoutMs: 120_000 }); }
     await this.run({ ...base, command: python, args: ["-m", "pip", "install", "--quiet", "--upgrade", ...pipPackages[model.runtime]], timeoutMs: 30 * 60_000 });
-    await this.run({ ...base, command: python, args: ["-c", downloadScript, model.repo, model.revision], timeoutMs: 120 * 60_000 });
+    await this.run({ ...base, command: python, args: ["-c", downloadScript, model.repo, model.revision, ...(model.runtime === "e5-onnx" ? model.files.map(file => file.path) : [])], timeoutMs: 120 * 60_000 });
     const verdict = await detectModel(model, this.hub);
     if (verdict !== "pinned") throw new Error("The download did not complete. Try again.");
     await this.load(); this.managed[model.id] = { revision: model.revision, installedAt: new Date().toISOString() }; await this.save();

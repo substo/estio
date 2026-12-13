@@ -1,3 +1,4 @@
+import { knowledgeEmbedding, knowledgeEmbeddingReturn } from "../ai/knowledge-embedding";
 import { knowledgeAgentCompletion, knowledgeAgentToolNames, knowledgeAgentTools, type KnowledgeAgentTool } from "./knowledge-agent/tools";
 import { codeResult } from "./knowledge-code-policy";
 import { CONVERSATION_RESULT_BYTES, conversationResult } from "./knowledge-conversations-policy";
@@ -15,7 +16,7 @@ import { readDesiredModels, readReportedModels } from "./local-models";
 import { COMPANION_METRIC_FEATURES, COMPANION_METRIC_STAGES, COMPANION_METRIC_UNITS } from "./device-metrics";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const modelPattern = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/;
-export const deviceOperations = ["heartbeat", "claim", "extend", "complete", "fail", "command", "video_transcript_chunk", "video_transcript_saved", "video_frames_reserve", "video_frames_verify", "video_progress", "video_meta", "source_details_batch", "storyboard_progress", "knowledge_agent_tool", "video_export_reserve", "video_export_verify"] as const;
+export const deviceOperations = ["heartbeat", "claim", "extend", "complete", "fail", "command", "video_transcript_chunk", "video_transcript_saved", "video_frames_reserve", "video_frames_verify", "video_progress", "video_meta", "source_details_batch", "storyboard_progress", "knowledge_agent_tool", "knowledge_embedding_claim", "knowledge_embedding_return", "video_export_reserve", "video_export_verify"] as const;
 export type DeviceOperation = typeof deviceOperations[number];
 export const devicePairingOperations = ["start", "poll"] as const;
 export type DevicePairingOperation = typeof devicePairingOperations[number];
@@ -151,6 +152,7 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
   if (v.studioAgentVersion === 1 || v.studioAgentVersion === 2 || v.studioAgentVersion === 3 || v.studioAgentVersion === 4) result.studioAgentVersion = v.studioAgentVersion;
   if (v.knowledgeCurationVersion === 1) result.knowledgeCurationVersion = 1;
   if (v.knowledgeCuratorVersion === 1) result.knowledgeCuratorVersion = 1;
+  if (v.knowledgeEmbeddingProfile === knowledgeEmbedding.adapter) result.knowledgeEmbeddingProfile = knowledgeEmbedding.adapter;
   if (v.knowledgeEvidenceVersion === 2) result.knowledgeEvidenceVersion = 2;
   if (v.knowledgeOutlineVersion === 2) result.knowledgeOutlineVersion = 2;
   // Route-aware companion: runs the provider/model each job carries instead of only Setup's (lib/ai/routing.ts).
@@ -385,6 +387,12 @@ export function readExportReserve(v: Record<string, unknown>) {
 }
 export function readDeviceCommand(operation: DeviceOperation, value: unknown): Record<string, unknown> {
   const v = object(value);
+  if (operation === "knowledge_embedding_claim") { valid(Object.keys(v).length === 0); return {}; }
+  if (operation === "knowledge_embedding_return") {
+    const result = knowledgeEmbeddingReturn.safeParse(v);
+    valid(result.success);
+    return result.data;
+  }
   valid(typeof v.workerId === "string" && /^[A-Za-z0-9:._-]{1,100}$/.test(v.workerId));
   const out: Record<string, unknown> = { workerId: v.workerId };
   if (operation === "heartbeat") {

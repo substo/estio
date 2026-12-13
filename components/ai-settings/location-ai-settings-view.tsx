@@ -72,12 +72,14 @@ export function LocationAiSettingsView({ locationId, routing: initial, openAiKey
   const [routing, setRouting] = useState(initial);
   const [chain, setChain] = useState<AiRouteStep[]>(initial.chain);
   const [taskDefaults, setTaskDefaults] = useState<TaskDefaults>(initial.taskDefaults);
+  const embeddingEnabled = (view: LocationAiRoutingView) => view.knowledgeEmbeddingOrder?.length !== 0;
+  const [embeddings, setEmbeddings] = useState(embeddingEnabled(initial));
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<{ error?: string; saved?: string; conflict?: boolean }>({});
   const [announcement, setAnnouncement] = useState("");
   const canManage = routing.canManage;
   const kinds = summarizeKinds(routing.connections);
-  const dirty = !sameRouting({ chain, taskDefaults }, routing);
+  const dirty = !sameRouting({ chain, taskDefaults }, routing) || embeddings !== embeddingEnabled(routing);
   if (initial !== previousInitial) {
     setPreviousInitial(initial);
     // Server actions refresh connection and budget data. Preserve unsaved routing edits and their version fence.
@@ -87,6 +89,7 @@ export function LocationAiSettingsView({ locationId, routing: initial, openAiKey
       setRouting(initial);
       setChain(initial.chain);
       setTaskDefaults(initial.taskDefaults);
+      setEmbeddings(embeddingEnabled(initial));
     }
   }
   const edit = <T,>(setter: (value: T) => void) => (value: T) => { setter(value); setResult({}); };
@@ -96,12 +99,12 @@ export function LocationAiSettingsView({ locationId, routing: initial, openAiKey
     const body = await response.json().catch(() => ({}));
     return { ok: response.ok, status: response.status, body };
   }
-  function apply(view: LocationAiRoutingView) { setRouting(view); setChain(view.chain); setTaskDefaults(view.taskDefaults); }
+  function apply(view: LocationAiRoutingView) { setRouting(view); setChain(view.chain); setTaskDefaults(view.taskDefaults); setEmbeddings(embeddingEnabled(view)); }
 
   async function save() {
     setSaving(true); setResult({});
     try {
-      const { ok, status, body } = await request({ method: "PUT", body: JSON.stringify(routingPayload(chain, taskDefaults, routing.version)) });
+      const { ok, status, body } = await request({ method: "PUT", body: JSON.stringify({ ...routingPayload(chain, taskDefaults, routing.version), knowledgeEmbeddingOrder: embeddings ? ["device_local_e5"] : [] }) });
       if (ok) { apply(body as LocationAiRoutingView); setResult({ saved: "AI order and models saved." }); }
       else setResult({ error: typeof body.error === "string" ? body.error : "Could not save. Try again.", conflict: status === 409 });
     } catch { setResult({ error: "Could not reach the server. Check your connection and try again." }); }
@@ -120,11 +123,19 @@ export function LocationAiSettingsView({ locationId, routing: initial, openAiKey
     <div className="space-y-6" inert={saving}>
       <ModelsSection chain={chain} taskDefaults={taskDefaults} kinds={kinds} canManage={canManage} onChange={edit(setTaskDefaults)} />
       <OrderSection chain={chain} saved={routing.saved || dirty} kinds={kinds} canManage={canManage} capMicros={routing.budget.capMicros} onChange={edit(setChain)} announce={setAnnouncement} />
+      <section className="space-y-2">
+        <h2 className="text-sm font-semibold">Knowledge embeddings</h2>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={embeddings} disabled={!canManage} onChange={event => edit(setEmbeddings)(event.target.checked)} />
+          Use Multilingual E5 Small on a paired Mac
+        </label>
+        <p className="text-sm text-muted-foreground">Install the model in <Link className="underline" href="/settings/computer">Connected computer</Link>. Indexing waits when the Mac is offline. This operation uses no subscription or API credits.</p>
+      </section>
     </div>
     <p aria-live="polite" className="sr-only">{announcement}</p>
     {canManage ? <div className={cn("flex flex-wrap items-center gap-3 rounded-xl border bg-background p-3", dirty && "sticky bottom-2 z-10 shadow-md")}>
       <Button type="button" onClick={save} disabled={!dirty || saving}>{saving ? "Saving…" : "Save order and models"}</Button>
-      {dirty ? <Button type="button" variant="ghost" onClick={() => { setChain(routing.chain); setTaskDefaults(routing.taskDefaults); setResult({}); }} disabled={saving}>Discard changes</Button> : null}
+      {dirty ? <Button type="button" variant="ghost" onClick={() => { setChain(routing.chain); setTaskDefaults(routing.taskDefaults); setEmbeddings(embeddingEnabled(routing)); setResult({}); }} disabled={saving}>Discard changes</Button> : null}
       {result.error ? <p role="alert" className="text-sm text-destructive">{result.error}{result.conflict ? <> <Button type="button" variant="link" size="sm" className="h-auto px-1" onClick={reload}>Reload</Button></> : null}</p>
         : result.saved ? <p role="status" className="text-sm text-muted-foreground">{result.saved}</p>
         : dirty ? <p className="text-sm text-muted-foreground">Unsaved changes</p> : null}

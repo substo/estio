@@ -17,7 +17,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ope
     const brand = resolveHostBrand(request.headers.get("host"), getHostBrandConfig());
     const token = request.headers.get("authorization")?.match(/^Bearer (studio_device_[A-Za-z0-9_-]{43})$/)?.[1];
     if (!token || brand === "tenant") return deviceJson({ ok: false, error: "Device authentication required." }, 401);
-    const body = readDeviceCommand(operation as DeviceOperation, await readDeviceJson(request, operation === "video_frames_reserve" ? VIDEO_FRAME_RESERVE_BYTES : operation === "source_details_batch" ? 60_000 : operation === "knowledge_agent_tool" ? 28_000 : operation === "complete" ? CONVERSATION_RESULT_BYTES + 5_000 : undefined));
+    const body = readDeviceCommand(operation as DeviceOperation, await readDeviceJson(request, operation === "video_frames_reserve" ? VIDEO_FRAME_RESERVE_BYTES : operation === "source_details_batch" ? 60_000 : operation === "knowledge_agent_tool" ? 28_000 : operation === "knowledge_embedding_return" ? 90_000 : operation === "complete" ? CONVERSATION_RESULT_BYTES + 5_000 : undefined));
     const data = await executeStudioDeviceCommand(token, brand, operation as DeviceOperation, body);
     if (operation === "complete" && data === true && body.result && typeof body.result === "object"
       && "outcome" in body.result && body.result.outcome === "transcribed") after(publishHostedClaimWake);

@@ -1,3 +1,5 @@
+import { knowledgeEmbedding } from "../lib/ai/knowledge-embedding";
+import { LocalKnowledgeEncoder, runKnowledgeEmbeddingBatch } from "../lib/studio/companion/knowledge-embedding";
 #!/usr/bin/env tsx
 import { knowledgeAgentPasteVersion, knowledgeAgentSetupOutlineVersion } from "../lib/studio/knowledge-agent/tools";
 import { loadKnowledgeCliAdmission } from "../lib/studio/companion/knowledge-cli-admission";
@@ -134,11 +136,16 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     };
     // On-device models the owner chose in Settings -> Local models: detect, install, remove, report. One download at a time.
     const models = new ModelManager({ onChange: () => pulse() });
+    const encoder = new LocalKnowledgeEncoder();
+    let encoderReady = false;
+    const embeddingEnabled = () => gate().processing && encoderReady && (settings.config.models ?? []).includes(knowledgeEmbedding.id);
     const reconcileModels = async () => {
       if (controller.signal.aborted || settings.appliedVersion === 0) return;
       const hw = discovery.hardware;
       await models.reconcile(settings.config.models ?? [], { memoryGb: hw.memoryGb, freeDiskGb: hw.freeDiskGb }, settings.config.resources.allowOnBattery || hw.power.source === "ac")
         .catch(() => log({ event: "model_reconcile_failed" }));
+      const ready = models.isInstalled(knowledgeEmbedding.id) && await encoder.ready();
+      if (encoderReady !== ready) { encoderReady = ready; pulse(); }
     };
     await models.refresh().catch(() => {});
     const knowledgeRepositoryReady = () => gate().processing && configuredKnowledgeRepositories().length > 0;
@@ -146,7 +153,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     let knowledgeT3Conversations = await knowledgeT3ConversationCapability();
     setInterval(() => { void knowledgeT3ConversationCapability().then(value => { knowledgeT3Conversations = value; }).catch(() => undefined); }, 5 * 60_000).unref();
     let projectCandidates: ProjectCandidate[] = await discoverProjectCandidates({ allowedCheckouts: configuredKnowledgeRepositories() }).catch(() => []);
-    const capabilities = () => ({ instanceId, modelStates: models.states(), platform: os.platform(), arch: os.arch(), version, metrics: metrics.summary(), knowledgeAgentVersion: 1, knowledgeAgentConversationVersion: 1, knowledgeAgentPasteVersion, knowledgeAgentSetupOutlineVersion, knowledgeTakeawayModelVersion: 1,
+    const capabilities = () => ({ ...(embeddingEnabled() ? { knowledgeEmbeddingProfile: knowledgeEmbedding.adapter } : {}), instanceId, modelStates: models.states(), platform: os.platform(), arch: os.arch(), version, metrics: metrics.summary(), knowledgeAgentVersion: 1, knowledgeAgentConversationVersion: 1, knowledgeAgentPasteVersion, knowledgeAgentSetupOutlineVersion, knowledgeTakeawayModelVersion: 1,
       knowledgeAgentProviders: (["codex", "claude"] as const).filter(p => providers[p].ready && admission.admitted(p, providers[p].version)),
       knowledgeCliChecks: admission.report(providers),
       knowledgeOutlineVersion: 2, knowledgeEvidenceVersion: 2, knowledgeRepositoryVersion: 1, knowledgeCodeVersion: 1, knowledgeOwnerVersion: 1, knowledgeConversationLearningVersion: 1, knowledgeConversationsVersion: 1, knowledgeConversationBackfillVersion: 1, knowledgeT3Version: 1, knowledgeRepositoryManageVersion: 1, knowledgeProjectCandidates: projectCandidates, knowledgeT3Conversations, knowledgeConversationCheckouts: configuredKnowledgeRepositories().map(path => path.replace(/\/+$/, "") || "/"), knowledgeRepositoryReady: knowledgeRepositoryReady(), knowledgeCurationVersion: 1, knowledgeCuratorVersion: 1, knowledgeReadingLevelsVersion: 3, knowledgeSynthesisVersion: 1, knowledgeWebResearchVersion: 1, knowledgeDiscoveryVersion: 1, knowledgeTriageVersion: 1, stagedCreationVersion: 1, studioAgentVersion: 4, videoTemplateVersion: 1, sourceAssistVersion: 1, slidesVersion: 1, textRouteVersion: TEXT_ROUTE_VERSION, deviceAiRouteVersion: 1, handlers: ["studio.diagnostic", "studio.library_summary", "studio.onboarding_research", "studio.text_run", "studio.video_transcribe", "studio.youtube_search", "studio.video_assemble", "studio.character_sheet", "studio.source_details", "studio.knowledge_repository", "studio.knowledge_discover", "studio.knowledge_agent"], sourceDetailsReady: sourceDetailsTools(), videoAssembly: { ready: assemblyReady(), missing: assembly.missing, sourceClips: 1 }, voicePreview: { ready: previewReady() }, characterSheet: { ready: sheetReady() }, transcribeUpload: { ready: Boolean(videoTools.paths.python && videoTools.paths.ffmpeg && videoTools.report.tools.model === "downloaded") }, youtubeSearch: { ready: youtubeReady(), signedIn: youtubeSignedIn, rank: researchReady() }, ...providers, ...discovery, video: videoTools.report,
@@ -223,6 +230,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     let last: Parameters<StudioQueue["heartbeat"]> | undefined; let pulsing = false;
     pulse = () => { if (!last || pulsing) return; pulsing = true; void sendHeartbeat(...last).catch(() => {}).finally(() => { pulsing = false; }); };
     let lastReasons = "";
+    let nextEmbeddingPoll = 0;
     const queue: StudioQueue = { ...inner,
       heartbeat: (...args) => { last = args; return sendHeartbeat(...args); },
       claim: async (id, limit, leaseSeconds, alongside) => {
@@ -230,7 +238,14 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
         const current = gate();
         const reasons = current.reasons.join(",");
         if (reasons !== lastReasons) { lastReasons = reasons; log({ event: "local_gate", diagnostics: current.diagnostics, processing: current.processing, reasons: current.reasons }); }
-        return current.diagnostics ? inner.claim(id, limit, leaseSeconds, alongside) : [];
+        if (!current.diagnostics) return [];
+        const jobs = await inner.claim(id, limit, leaseSeconds, alongside);
+        if (!jobs.length && !alongside && !once && embeddingEnabled() && Date.now() >= nextEmbeddingPoll) {
+          nextEmbeddingPoll = Date.now() + 10_000;
+          await runKnowledgeEmbeddingBatch(credentials, encoder, embeddingEnabled, controller.signal)
+            .catch(error => log({ event: "knowledge_embedding_batch_failed", ...deviceFailureDetails(error) }));
+        }
+        return jobs;
       } };
     const diagnostic = createCompanionDiagnostic(provider => adapters[provider]);
     const summary = createLibrarySummaryHandler({ adapter: p => adapters[p], enabled: () => settings.config.features.text && gate().processing, usage: usageNow, config: () => settings.config, deviceId: config.deviceId, reportRoute });

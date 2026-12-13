@@ -1,11 +1,13 @@
+import { knowledgeEmbedding } from "../ai/knowledge-embedding";
+
 /**
  * Reviewed catalog of models a paired Mac may install and run itself (Settings -> Connected computer -> Local models).
  * Shared by the server (validation, UI) and the companion (detection, install). Everything here is fixed code: the server only
  * ever names catalog ids, never repos, commands or paths. Bump MODEL_CATALOG_VERSION when an entry's repo/revision changes.
  */
-export const MODEL_CATALOG_VERSION = 1;
-export type ModelTask = "voice" | "transcription" | "music" | "effects";
-export type ModelRuntime = "mlx-audio" | "parakeet-mlx";
+export const MODEL_CATALOG_VERSION = 2;
+export type ModelTask = "voice" | "transcription" | "music" | "effects" | "embedding";
+export type ModelRuntime = "mlx-audio" | "parakeet-mlx" | "e5-onnx";
 export interface CatalogModel {
   id: string; task: ModelTask; title: string; summary: string;
   /** Hugging Face repo and the exact revision that was tested. */
@@ -13,7 +15,7 @@ export interface CatalogModel {
   sizeGb: number; minMemoryGb: number; minFreeDiskGb: number;
   languages: readonly string[]; licence: string; runtime: ModelRuntime;
   /** Files that must exist (after resolving cache links) and be at least this large for the model to count as installed. */
-  files: readonly { path: string; minBytes: number }[];
+  files: readonly { path: string; minBytes: number; sha256?: string }[];
   /** Built-in speakers, for voice models that ship named voices. */
   voices?: readonly string[]; defaultVoice?: string;
   /** Zero-shot voice cloning from a short reference clip and its transcript (no built-in speakers). */
@@ -22,6 +24,9 @@ export interface CatalogModel {
   terms?: readonly { label: string; url: string }[];
 }
 export const MODEL_CATALOG: readonly CatalogModel[] = Object.freeze([
+  { id: knowledgeEmbedding.id, task: "embedding", title: "Multilingual E5 Small", summary: "Semantic search for approved Knowledge on this Mac.",
+    repo: knowledgeEmbedding.model, revision: knowledgeEmbedding.revision, runtime: "e5-onnx",
+    sizeGb: 0.5, minMemoryGb: 8, minFreeDiskGb: 2, languages: [], licence: "MIT", files: knowledgeEmbedding.files },
   { id: "qwen3-tts-0.6b-4bit", task: "voice", title: "Qwen3-TTS 0.6B (4-bit)", summary: "On-device narration with built-in speakers. Slower than a hosted voice, free to run, nothing leaves the Mac.",
     repo: "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-4bit", revision: "08c72cad5e2fd0f41730c8bd1f28149585e46361",
     sizeGb: 1.0, minMemoryGb: 8, minFreeDiskGb: 6, languages: ["en", "zh", "ja", "ko", "de", "fr", "ru", "pt", "es", "it"], licence: "Apache-2.0", runtime: "mlx-audio",
@@ -48,7 +53,7 @@ export const MODEL_CATALOG: readonly CatalogModel[] = Object.freeze([
 ] satisfies CatalogModel[]);
 export const catalogIds = MODEL_CATALOG.map(m => m.id);
 export const catalogModel = (id: unknown): CatalogModel | undefined => MODEL_CATALOG.find(m => m.id === id);
-export const modelTaskLabel: Record<ModelTask, string> = { voice: "Voices (narration)", transcription: "Transcription", music: "Music", effects: "Sound effects" };
+export const modelTaskLabel: Record<ModelTask, string> = { voice: "Voices (narration)", transcription: "Transcription", music: "Music", effects: "Sound effects", embedding: "Knowledge search" };
 /** Hugging Face cache folder name for a repo, e.g. models--mlx-community--parakeet-tdt-0.6b-v3. */
 export const hubFolder = (repo: string) => `models--${repo.replace("/", "--")}`;
 

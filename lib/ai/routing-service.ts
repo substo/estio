@@ -25,6 +25,7 @@ export type LocationAiRoutingView = {
   connections: AiClientConnection[];
   chain: AiRoutingSettings["chain"];
   taskDefaults: AiRoutingSettings["taskDefaults"];
+  knowledgeEmbeddingOrder?: AiRoutingSettings["knowledgeEmbeddingOrder"];
   /** False until an admin saves an order; the chain shown is then the no-paid default. */
   saved: boolean;
   /** Settings document version for optimistic saves. */
@@ -47,21 +48,24 @@ export async function getLocationAiRouting(locationId: string): Promise<Location
   const [{ settings, saved, version }, ai, budget, actor] = await Promise.all([
     readRouting(access.locationId), getAiConnections(access.locationId), getLocationAiBudget(access.locationId), auth().then(a => a.actor ?? null)]);
   const visible = (ai.connections ?? []).filter(c => c.scope !== "device" || c.ownerUserId === access.userId);
-  return { connections: visible.map(c => toClientConnection(c, access.userId)), chain: settings.chain, taskDefaults: settings.taskDefaults, saved, version, budget,
+  return { connections: visible.map(c => toClientConnection(c, access.userId)), chain: settings.chain, taskDefaults: settings.taskDefaults, knowledgeEmbeddingOrder: settings.knowledgeEmbeddingOrder, saved, version, budget,
     canManage: canManageStudioAi(access) && !actor };
 }
 
 /** Save the order and per-task models. The monthly cap is saved through the existing budget command (atomic, AI-manager locked). */
-export async function saveLocationAiRouting(locationId: string, input: { chain: unknown; taskDefaults?: unknown; expectedVersion: number; monthlyCapMicros?: number }) {
+export async function saveLocationAiRouting(locationId: string, input: { chain: unknown; taskDefaults?: unknown; knowledgeEmbeddingOrder?: unknown; expectedVersion: number; monthlyCapMicros?: number }) {
   const access = await requireAccess(locationId);
   if ((await auth()).actor || !canManageStudioAi(access)) throw new AiRoutingError("Only a Location admin, signed in as themselves, can change AI settings.", 403);
-  const parsed = aiRoutingSettingsSchema.safeParse({ version: 1, chain: input.chain, taskDefaults: input.taskDefaults ?? {} });
+  const parsed = aiRoutingSettingsSchema.safeParse({ version: 1, chain: input.chain, taskDefaults: input.taskDefaults ?? {}, knowledgeEmbeddingOrder: input.knowledgeEmbeddingOrder });
   if (!parsed.success) throw new AiRoutingError(parsed.error.issues[0]?.message ?? "Invalid AI order.");
   const actorUserId = (await db.user.findFirst({ where: { clerkId: access.userId, authRealm: access.app }, select: { id: true } }))?.id ?? null;
   const current = await settingsService.getDocument<Record<string, unknown>>(routingDoc(access.locationId));
   // A new document needs the AI domain's one required field; 90 days is the CRM settings default.
   const base = current?.payload ?? { whatsappTranscriptRetentionDays: 90 };
-  await settingsService.upsertDocument({ ...routingDoc(access.locationId), payload: { ...base, aiRouting: parsed.data }, actorUserId, expectedVersion: input.expectedVersion, schemaVersion: 1 });
+  const embeddingOrder = parsed.data.knowledgeEmbeddingOrder ?? aiRoutingSettingsSchema.safeParse(base.aiRouting).data?.knowledgeEmbeddingOrder;
+  const aiRouting = { version: parsed.data.version, chain: parsed.data.chain, taskDefaults: parsed.data.taskDefaults,
+    ...(embeddingOrder !== undefined ? { knowledgeEmbeddingOrder: embeddingOrder } : {}) };
+  await settingsService.upsertDocument({ ...routingDoc(access.locationId), payload: { ...base, aiRouting }, actorUserId, expectedVersion: input.expectedVersion, schemaVersion: 1 });
   if (input.monthlyCapMicros !== undefined)
     await studioDb.call("studio_set_ai_budget", { p_location_id: access.locationId, p_actor_app: access.app, p_clerk_user_id: access.userId, p_monthly_budget_micros: input.monthlyCapMicros });
   return getLocationAiRouting(access.locationId);
