@@ -73,7 +73,7 @@ Rules:
 
 ## Phase 2 — Read and ask
 
-Plan: [knowledge-v2-phase2-plan.md](knowledge-v2-phase2-plan.md) (8c1dcbd2, Astra high): 22 slices in batches A–F. Execution (orchestrator, 2026-12-13, after the owner asked to speed up): one sub-agent task per batch (several slices each), deploy every second batch (A+B, C+D, E+F = 3 deploys), local end-to-end on the real companion CLIs before each deploy, production acceptance only at 2.10.
+Plan: [knowledge-v2-phase2-plan.md](knowledge-v2-phase2-plan.md) (8c1dcbd2, Astra high): 22 slices in batches A–F. Execution (owner, 2026-12-13): one sub-agent task per batch (several slices each), each pushes to release without deploying. Build the whole phase (A–F), then deploy once, run the production acceptance test (2.10), and fix every failure in one round. No mandatory local real-CLI end-to-end gate (unit/SQL tests + full build stay mandatory). One development sub-agent at a time; a deploy may run in the background in parallel. Scope unchanged.
 
 | # | Item | Status | Owner model | Evidence |
 |---|---|---|---|---|
@@ -179,7 +179,7 @@ Plan: [knowledge-v2-phase2-plan.md](knowledge-v2-phase2-plan.md) (8c1dcbd2, Astr
 | 2026-12-13 | Form's home shows view and filter icons beside search and a "See all" link. Principles forbid dead controls. | Principles win here. They are omitted: there is no second layout, no filter and no cross-subject history page. A working **All takeaways** link sits beside Add subject. |
 | 2026-12-13 | Form's subject artwork is a rendered image. The Form README asks for static assets or R2 and left the source open. | Owner decision 2026-12-13: a shape drawn in code from the subject ID (SVG, no image files, no cost). |
 | 2026-12-13 | Owner authority ("decision-makers only"): a Location owner is a decision-maker by default; other members need an explicit designation. Run 3 showed the paired owner had none, so their correction became a conflict and Skip was refused (42501). | Orchestrator (applies owner §20 rule) |
-| 2026-12-13 | Process speed-up (owner asked): batch-sized sub-agent tasks, 3 deploys per phase, local real-CLI end-to-end gate before deploy, short plans. Privacy erasure across several subjects: Location owner only (plan default; owner may override). | Orchestrator |
+| 2026-12-13 | Process (owner): batch-sized sub-agent tasks; whole phase built before one deploy; production acceptance then one fix round; no mandatory local real-CLI end-to-end gate (it caused CLI/domain friction before; revisit before go-live); phase scope unchanged; one dev sub-agent, background deploy allowed in parallel. Privacy erasure across several subjects: Location owner only (plan default; owner may override). | Orchestrator |
 
 ## Model switches and usage notes
 
