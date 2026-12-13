@@ -115,6 +115,15 @@ STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host
 "${routing_psql[@]}" --file=studio/tests/knowledge-lexical-projection-assertions.sql
 "${routing_psql[@]}" --set=phase2_retrieval="$(cat lib/studio/knowledge-eval/phase2-retrieval.fixture.json)" --file=studio/tests/knowledge-phase2-retrieval-fixture.sql
 DIRECT_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx scripts/knowledge-search-quality.ts phase2
+embedding_migration=prisma/migrations/20261219221000_knowledge_v2_embedding_index/migration.sql
+if "${routing_psql[@]}" --set=VERBOSITY=verbose --file="$embedding_migration" >"$routing_test_dir/embedding-preflight.log" 2>&1; then
+  echo 'Embedding migration accepted a database without pgvector.'
+  exit 1
+fi
+rg -q '0A000: (pgvector is unavailable|Install the available pgvector extension)' "$routing_test_dir/embedding-preflight.log"
+"${routing_psql[@]}" --command='CREATE SCHEMA test_vector; CREATE EXTENSION vector WITH SCHEMA test_vector'
+"${routing_psql[@]}" --file="$embedding_migration" --file=studio/tests/knowledge-embedding-index-assertions.sql
+bash studio/tests/knowledge-embedding-generation-race.sh "$routing_test_dir/socket" "$routing_test_dir"
 if [[ "${STUDIO_KB_PHASE1_LIVE:-}" == 1 ]]; then
   # Phase 1 acceptance steps 1-9 through the real companion handler and the real local CLI (subscription only).
   STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx studio/tests/knowledge-phase1-acceptance-live.ts
