@@ -246,3 +246,39 @@ test("Ask attaches an on-device embedding outside the captured model tool argume
     assert.deepEqual(captures[0].queryEmbedding, ready ? { profile: "e5-onnx-cpu-v1", vector } : undefined);
   }
 });
+
+test("the context answer contract classifies the saved message and offers only read tools", async () => {
+  const cases = [
+    { question: "What if loans lasted nine days?", outcome: { outcome: "unknown", claims: [] } },
+    { question: "A visitor said “Loans last nine days.”", outcome: { outcome: "unknown", claims: [] } },
+    { question: "How long is the loan, and what is the late fee?", outcome: { outcome: "uncertain", claims: [], missing: "the late fee" } },
+    { question: "Which passage supports the sleeve colour?", discussionId: id,
+      outcome: { outcome: "known", claims: [], discussionQuotes: ["Borrowed maps come in blue sleeves."] } },
+  ];
+  for (const fixture of cases) {
+    const handler = createKnowledgeAgentHandler({
+      ...base,
+      adapter: () => ({
+        provider: "codex",
+        readiness: async () => ({ installed: true, authenticated: true, ready: true, loginMethod: "chatgpt", models: [] }),
+        generate: async request => {
+          assert.equal(JSON.parse(request.prompt).question, fixture.question);
+          assert.deepEqual(request.knowledgeAgent!.tools, fixture.discussionId ? ["read_section"] : ["search_knowledge", "read_section"]);
+          assert.match(request.knowledgeAgent!.skill, /actual settled decision by the speaker/);
+          assert.match(request.knowledgeAgent!.skill, /hypotheticals, examples, reports or quotations/);
+          assert.match(request.knowledgeAgent!.skill, /missing, one exact phrase from the question/);
+          assert.doesNotMatch(request.knowledgeAgent!.skill, /propose_change/);
+          if (fixture.discussionId) {
+            assert.equal(JSON.parse(request.prompt).discussionId, fixture.discussionId);
+            assert.match(request.knowledgeAgent!.skill, /Leave decision absent/);
+          }
+          return request.validate(JSON.stringify(fixture.outcome));
+        },
+      }),
+    });
+    const completion = await handler({ ...job, payload: { subjectId: id, topicId: id, sourceRevisionId: id,
+      capability: id, promptVersion: knowledgeAgentVersion, answerOnly: true, answerVersion: 2,
+      question: fixture.question, answerScope: "subject", discussionId: fixture.discussionId } }, context);
+    assert.deepEqual(completion.answer, fixture.outcome);
+  }
+});

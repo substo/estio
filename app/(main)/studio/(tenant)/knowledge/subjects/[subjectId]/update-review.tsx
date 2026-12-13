@@ -32,7 +32,8 @@ export function UpdateToolbar({ locationId, exit, previous, next, position, tota
   useEffect(() => {
     if (busy || confirm) return;
     function pageUpdate(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (event.repeat || document.querySelector('[data-review-command-pending="true"]')
+        || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       if (event.target instanceof HTMLElement && (event.target.isContentEditable
         || event.target.closest("input,textarea,select,[role=dialog],[role=alertdialog],[role=menu],[role=slider],[role=tablist],[data-ask-ai]"))) return;
       const href = event.key === "[" || event.key === "ArrowLeft" ? previous : event.key === "]" || event.key === "ArrowRight" ? next : undefined;

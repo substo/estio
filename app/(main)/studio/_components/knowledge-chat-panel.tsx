@@ -59,7 +59,7 @@ export function KnowledgeChatPanel({ contextKey, description, initialFocus, init
     const media = window.matchMedia(desktopQuery);
     let saved: string | null = null;
     try { saved = sessionStorage.getItem(preference); } catch { /* Optional preference */ }
-    const next = saved === null ? initiallyOpen || (openOnDesktop && media.matches) : saved === "open";
+    const next = initiallyOpen || (saved === null ? openOnDesktop && media.matches : saved === "open");
     setOpen(next);
     if (next) setOpenedOnce(true);
   }, [initiallyOpen, openOnDesktop, preference]);
@@ -127,7 +127,11 @@ export function KnowledgeChatPanel({ contextKey, description, initialFocus, init
     },
     discuss(node: ReactNode | null, from?: HTMLElement) {
       setDiscussion(node);
-      if (node && !open) { origin.current = from ?? opener.current; focusOnOpen.current = true; remember(true); }
+      if (node) {
+        origin.current = from ?? opener.current;
+        if (!open) { focusOnOpen.current = true; remember(true); }
+        else requestAnimationFrame(() => visibleComposer(host)?.focus());
+      }
     },
     reveal(action: () => void) {
       if (desktop || !open) action();

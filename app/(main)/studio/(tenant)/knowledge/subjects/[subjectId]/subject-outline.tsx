@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type SyntheticEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type SyntheticEvent, type ReactNode } from "react";
 import { MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { readingBulletText, type ReadingLevelBullet } from "@/lib/studio/knowledge-reading-levels-policy";
@@ -135,6 +135,13 @@ export function SubjectOutline({ topicPaths, topicHrefs, locationId, canDecide, 
     target?.scrollIntoView({ block: "start" });
   }, [targetId, topics[0]?.id]);
 
+  const wasReviewing = useRef(reviewing);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (wasReviewing.current && !reviewing) heading.current?.focus({ preventScroll: true });
+    wasReviewing.current = reviewing;
+  }, [reviewing]);
+
   useBackoffRefresh(activeCascades || Boolean(refreshingLevels));
 
   useEffect(() => setOverrides({}), [all]);
@@ -242,7 +249,7 @@ export function SubjectOutline({ topicPaths, topicHrefs, locationId, canDecide, 
     <div className="knowledge-reading">
       <div className="kf-title">
         <div className="min-w-0">
-          <h1>{title}</h1>
+          <h1 ref={heading} tabIndex={-1}>{title}</h1>
           {lead && <p className="kf-lead">{lead}{overviewId && overviewCitations.length > 0 && <span className="kf-cites">
             {overviewCitations.map(id => <Link key={id} href={`/studio/knowledge/${id}#citations`} className="studio-chip knowledge-bullet-citation"
               aria-label={`Takeaway ${citationNumbers.get(id)}`}>{citationNumbers.get(id)}</Link>)}</span>}</p>}

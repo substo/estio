@@ -2,6 +2,7 @@ import { Check, Undo2 } from "lucide-react";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { diffWords, hasChanges, type DiffPart } from "@/lib/studio/knowledge-text-diff";
+import { readingBulletText } from "@/lib/studio/knowledge-reading-levels-policy";
 import { presentKnowledgeStatement } from "@/lib/studio/knowledge-screens-presenter";
 import {
   v2ContextLine, v2Headline, v2KeepDisabledReason, v2StatusLine, v2Title, v2UndoDisabledReason,
@@ -11,6 +12,7 @@ import { AuthorityBadge } from "../../screen-ui";
 import { EvidenceLink } from "../../evidence/evidence-link";
 
 const buttonClass = "studio-action";
+const historyDate = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
 
 /** The exact saved quotes of a change, each with where it sits. A quote with a saved excerpt opens that position. */
 export function V2Quotes({ quotes, label, heading = "Saved evidence" }: { quotes: V2Quote[]; label: string; heading?: string }) {
@@ -74,13 +76,14 @@ export function undoConfirmCopy(change: Pick<V2Change, "kind">) {
     : "The takeaway goes back to its earlier text and quotes. The change stays in the history.";
 }
 
-export type Busy = "keep" | "skip" | "undo" | null;
+export type Busy = "keep" | "edit" | "skip" | "undo" | null;
 
 /** The change as it reads on the page (Form). It holds no state, so every state of the review renders the same way everywhere. */
-export function V2ChangeView({ change, subjectName, path, canDecide, busy = null, feedback = null, error = "", confirmUndo = false, onConfirmUndo, onDecide }: {
+export function V2ChangeView({ change, subjectName, path, canDecide, busy = null, feedback = null, error = "", confirmUndo = false, onConfirmUndo, onDecide, onEdit, onDiscuss }: {
   change: V2Change; subjectName: string; path?: string[]; canDecide: boolean;
   busy?: Busy; feedback?: V2Feedback | null; error?: string;
   confirmUndo?: boolean; onConfirmUndo?: (open: boolean) => void; onDecide?: (action: "keep" | "skip" | "undo") => void;
+  onEdit?: (origin: HTMLElement) => void; onDiscuss?: (origin: HTMLElement) => void;
 }) {
   const keepReason = v2KeepDisabledReason(change, canDecide);
   const undoReason = v2UndoDisabledReason(change, canDecide);
@@ -93,6 +96,9 @@ export function V2ChangeView({ change, subjectName, path, canDecide, busy = null
     <div className="grid gap-1.5">
       <p className="kf-context" data-testid="v2-context">{v2ContextLine(change, subjectName, path)}</p>
       <h2 className="kf-change-title">{v2Headline(change)}</h2>
+      {change.decidedAt && change.attribution && <p className="kf-reason">
+        {change.attribution} · {change.route} · <time dateTime={change.decidedAt}>{historyDate.format(new Date(change.decidedAt))} UTC</time>
+      </p>}
       {change.why && <p className="kf-reason" data-testid="update-why"><span className="sr-only">Why this was proposed: </span>{change.why}</p>}
       <div className="kf-status-row">
         <span className="studio-status" data-status={v2StatusLine(change)}>{v2StatusLine(change)}</span>
@@ -102,6 +108,11 @@ export function V2ChangeView({ change, subjectName, path, canDecide, busy = null
 
     {changed ? <ChangeBlocks change={change} /> : <div className="kf-blocks"><div className="kf-block" data-tone="plain"><p>{presentKnowledgeStatement(change.after ?? change.before ?? "")}</p></div></div>}
 
+    {change.levels && <details className="kf-block min-w-0" data-tone="plain">
+      <summary className="cursor-pointer text-sm font-medium">Reading levels</summary>
+      <p className="my-1 break-words font-medium">{change.levels.headline}</p>
+      <ul>{change.levels.bullets.map((bullet, index) => <li key={index}>{presentKnowledgeStatement(readingBulletText(bullet))}</li>)}</ul>
+    </details>}
     <V2Quotes quotes={change.quotes} label="Cited quotes" />
 
     {change.restored && <section aria-label="Restored text" className="kf-restored" data-testid="v2-restored">
@@ -119,14 +130,19 @@ export function V2ChangeView({ change, subjectName, path, canDecide, busy = null
     {pending ? !decided && (canDecide ? <div className="kf-actions">
       <Button size={null} variant={null} className={`${buttonClass} studio-action-primary`} disabled={!!busy || !!keepReason} aria-keyshortcuts="K"
         title={keepReason ?? undefined} onClick={() => onDecide?.("keep")}>{busy === "keep" ? "Saving…" : <>Keep <kbd aria-hidden="true">K</kbd></>}</Button>
+      {onEdit && <Button id={`edit-change-${change.id}`} size={null} variant={null} className={buttonClass} disabled={!!busy} aria-keyshortcuts="E"
+        onClick={event => onEdit(event.currentTarget)}>Edit <kbd aria-hidden="true">E</kbd></Button>}
       <Button size={null} variant={null} className={buttonClass} disabled={!!busy} aria-keyshortcuts="S"
         onClick={() => onDecide?.("skip")}>{busy === "skip" ? "Skipping…" : <>Skip <kbd aria-hidden="true">S</kbd></>}</Button>
     </div> : <p className="kf-reason">An owner or admin can review this change.</p>)
-      : change.automatic && !change.undone ? <div className="kf-actions">
+      : change.state === "applied" && !change.undone && canDecide ? <div className="kf-actions">
         <Button size={null} variant={null} className={buttonClass} disabled={!!undoReason || !!busy} onClick={() => onConfirmUndo?.(true)}>
           <Undo2 aria-hidden className="mr-1 size-3.5" />{busy === "undo" ? "Undoing…" : "Undo"}</Button>
         {undoReason && <span className="kf-reason" data-testid="v2-undo-reason">{undoReason}</span>}
       </div> : null}
+
+    {pending && !decided && onDiscuss && <Button size={null} variant={null} className={`${buttonClass} w-fit`} disabled={!!busy}
+      onClick={event => onDiscuss(event.currentTarget)}>Discuss with AI</Button>}
 
     <AlertDialog open={confirmUndo} onOpenChange={open => onConfirmUndo?.(open)}>
       <AlertDialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-lg">

@@ -90,15 +90,17 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   const category = detail ? undefined : normalizeKnowledgeCategory(query.category)?.toLowerCase()
     ?? (isKnowledgeLens(query.lens) ? lensLabels[query.lens].toLowerCase() : undefined);
   const page = detail ? 0 : knowledgePage(query.page);
-  const canChat = editable && canManageStudioAi(access);
+  const canChat = editable;
+  const canLearn = editable && canManageStudioAi(access);
+  const turnId = knowledgeTopic(query.chat) ?? undefined;
   const isAdmin = access.role === "ADMIN";
   const [result, categoryTopics, brief, checkoutState, learning, setup] = await Promise.all([
     listSubjectTakeaways(locationId, subject.id, activeTopic, category, page, true),
     category ? listSubjectCategoryTopics(locationId, subject.id, category) : [],
     getTopicLayers(locationId, activeTopic),
-    canChat ? getKnowledgeCheckoutState(locationId) : null,
-    canChat ? readTopicLearning(access, subjectId, options.map(({ node }) => node)) : null,
-    canChat ? studioDb.call<SetupState | null>("studio_read_knowledge_setup", {
+    canLearn ? getKnowledgeCheckoutState(locationId) : null,
+    canLearn ? readTopicLearning(access, subjectId, options.map(({ node }) => node)) : null,
+    canLearn ? studioDb.call<SetupState | null>("studio_read_knowledge_setup", {
       p_location: locationId, p_app: access.app, p_user: access.userId, p_subject: subjectId,
     }) : null,
   ]);
@@ -128,7 +130,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     const savedLevels = savedBrief?.outline;
     return {
       id: node.id, name: node.name || path.at(-1) || "Overview", route: node.route, kind: node.kind, href: subjectHref(subjectId, node.id),
-      learning: node.id !== subjectId && canChat ? <LearnTopicMenu key={node.id} locationId={locationId}
+      learning: node.id !== subjectId && canLearn ? <LearnTopicMenu key={node.id} locationId={locationId}
         subjectId={subjectId} topicId={node.id} name={node.name} freshness={learning?.[node.id] ?? { lastLearned: null, newConversations: 0 }} /> : null,
       headline: savedLevels?.headline ?? savedBrief?.headline,
       bullets: savedLevels?.bullets ?? [],
@@ -159,7 +161,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     {canDecide
       ? <OurBusinessToggle locationId={locationId} subjectId={subjectId} marked={subject.subject.is_our_business} />
       : subject.subject.is_our_business && <span className="studio-chip"><Check aria-hidden className="size-4 text-emerald-600 dark:text-emerald-400" />Our business</span>}
-    {canChat && <LearnProjectControl checkoutState={checkoutState ?? undefined} initiallyOpen={query.learn === "1"} />}
+    {canLearn && <LearnProjectControl checkoutState={checkoutState ?? undefined} initiallyOpen={query.learn === "1"} />}
     <Link href={`/studio/knowledge/subjects/${subjectId}/settings`} className="studio-action">Knowledge settings</Link>
   </>;
   const actions = <SubjectTabs tabs={tabs} more={more} />;
@@ -189,9 +191,9 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   </div>;
   return <main className="studio-visual knowledge-subject knowledge-form">
     <EvidenceFocusReturn />
-    {canChat ? <KnowledgeChatPanel key={subjectId} contextKey={`subject:${subjectId}`}
-      description={subject.name} initialFocus={!allTopics ? { topicId: selectedTopic, label: topic.path.join(" › ") || "Overview" } : undefined} initiallyOpen={query.chat === "setup"} toolbar={crumbs} subjectActions={actions}
-      chat={<SubjectKnowledgeChat locationId={locationId} subjectId={subjectId} setup={setup} />}>
+    {canChat ? <KnowledgeChatPanel key={turnId ?? subjectId} contextKey={`subject:${subjectId}`}
+      description={subject.name} initialFocus={!allTopics ? { topicId: selectedTopic, label: topic.path.join(" › ") || "Overview" } : undefined} initiallyOpen={query.chat === "setup" || !!turnId} toolbar={crumbs} subjectActions={actions}
+      chat={<SubjectKnowledgeChat locationId={locationId} subjectId={subjectId} setup={setup} canLearn={canLearn} turnId={turnId} draftScope={access.userId} />}>
       {content}
     </KnowledgeChatPanel> : <><header className="knowledge-subject-header">{crumbs}{actions}</header>{content}</>}
   </main>;

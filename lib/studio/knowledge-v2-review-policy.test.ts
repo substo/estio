@@ -41,7 +41,7 @@ test("Undo is allowed only for an automatic, current change; Keep only for a cur
   assert.equal(v2UndoDisabledReason(sample, false), "Requires owner or admin access");
   assert.equal(v2UndoDisabledReason({ ...sample, stale: true }, true), "A takeaway has changed since this change");
   assert.equal(v2UndoDisabledReason({ ...sample, undone: true }, true), "Already undone");
-  assert.equal(v2UndoDisabledReason({ ...sample, automatic: false }, true), "Only automatic changes can be undone");
+  assert.equal(v2UndoDisabledReason({ ...sample, automatic: false }, true), null);
   const waiting: V2Change = { ...sample, state: "pending", reason: "ask_first", automatic: false, decidedAt: null };
   assert.equal(v2KeepDisabledReason(waiting, true), null);
   assert.match(v2KeepDisabledReason({ ...waiting, stale: true }, true) ?? "", /changed after this proposal/);

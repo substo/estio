@@ -115,10 +115,11 @@ export function stripCitationTokens(text: string): string {
 /** Legacy strings may still hold markers. Invalid shapes read as "no levels". */
 export function cleanReadingLevels(value: unknown): ReadingLevels | null {
   if (!value || typeof value !== "object") return null;
-  const { headline, bullets } = value as { headline?: unknown; bullets?: unknown };
+  const { headline, bullets, format } = value as { headline?: unknown; bullets?: unknown; format?: unknown };
   if (typeof headline !== "string" || !Array.isArray(bullets)) return null;
   const cleaned = bullets.map(bullet => typeof bullet === "string" ? stripCitationTokens(bullet) : bullet);
-  const parsed = readingLevels.safeParse({ headline: stripCitationTokens(headline), bullets: cleaned.filter(bullet => bullet !== "") });
+  const schema = format === "exact_edit" ? readingLevels.extend({ bullets: z.array(citedBullet).length(1) }) : readingLevels;
+  const parsed = schema.safeParse({ headline: stripCitationTokens(headline), bullets: cleaned.filter(bullet => bullet !== "") });
   return parsed.success ? parsed.data : null;
 }
 /** Show the proposal wording before its evidence indexes resolve to saved citation IDs. */

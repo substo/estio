@@ -19,6 +19,7 @@ export type SavedEvidence = {
   authority: string | null;
   source: { name: string | null; kind: string | null; url: string | null; removed: boolean; recordId: string | null; originalSaved: boolean };
   capturedAt: string | null;
+  conversationTurnId?: string;
   fingerprint: string | null;
   positionStatus: EvidencePositionStatus;
   positionReason: string | null;

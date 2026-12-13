@@ -282,9 +282,13 @@ The model returns short direct statements and exact proof quotes or explanation 
 
 ## Ask AI on subjects and Library records
 
-The subject panel saves questions through `studio_ask_knowledge`. Each turn records the requesting account, Location, app, and selected topic, subject, or all-subjects scope. A question waits for the requester's ready paired Mac. The Mac must advertise `knowledgeAgentAnswerVersion:1`. The admitted Codex or Claude subscription uses only scoped Knowledge search and reads. It passes a local query embedding when available. Lexical retrieval serves the same scope when the embedding route is unavailable.
+The subject panel saves each user message through `studio_ask_knowledge`. The turn fixes the Account, Location, app, server time and topic, subject or all-subjects scope. New turns wait for the requester’s ready Mac with `knowledgeAgentAnswerVersion:2`. Version 2 can also finish version 1 jobs. The native Codex or Claude adapter uses scoped search and reads. It passes a local query embedding when available. Lexical retrieval serves the same scope when the embedding route is unavailable.
 
-Search returns candidates. The answer contract accepts only an exact supporting excerpt and its Statement, revision, and evidence IDs. It produces Known, Uncertain, or Unknown. SQL checks current access before it saves each claim and again when it reads the answer or reopens the citation. The answer path has no learning, write, paid API, or web tools. Explicit source learning and subject setup keep their own commands.
+Answers use exact supporting excerpts with saved Statement, revision and evidence IDs. An Uncertain answer can identify an unsupported phrase from the question. The reader shows accessible disputed quotes apart from accepted facts and rechecks access each time it opens a saved answer or citation.
+
+The version 2 prompt can return an explicit decision receipt. The Mac has no write tool. At leased completion, SQL verifies the speaker’s current authority, an exact quote from the immutable user turn, and the expected revision for a correction. Questions, suggestions, hypotheticals, quotations and assistant replies have no decision receipt. Admission uses subject learning mode and the conflict rule. The citation retains the author, server time and original turn. The reader can open their own original message from the citation.
+
+Discuss with AI attaches one proposal to the saved turn. Its only model tool reads that proposal and the evidence available to the speaker. Completion cannot apply a change. Editing during review saves attributed text and derives literal reading levels in the versioned writer. These routes have no paid API or web fallback.
 
 Library record chat retains the Source Assistant route and prompt. Recent saved messages and their results are loaded for the requesting Account, scoped to the current source, Location and app. The Knowledge tab opens validated citations using saved timing and matches them to current extraction spans when available.
 

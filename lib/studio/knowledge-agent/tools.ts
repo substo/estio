@@ -1,4 +1,4 @@
-import { knowledgeAnswerResult } from "./answer";
+import { knowledgeAnswerWithContext } from "./answer";
 import { knowledgeQueryEmbedding } from "../../ai/knowledge-embedding";
 import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
@@ -173,7 +173,7 @@ export const knowledgeAgentCompletion = z.union([z.object({
   wallMs: z.number().int().min(0).max(900_000),
   /** The agent's plain-words answer when the owner is discussing a pending update. */
   reply: z.string().trim().min(1).max(3000).optional(),
-  answer: knowledgeAnswerResult.optional(),
+  answer: knowledgeAnswerWithContext.optional(),
 }).strict(), z.object({
   knowledgeAgent: z.literal(true),
   capability: id,

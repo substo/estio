@@ -41,13 +41,13 @@ export async function retryCascadeStep(expectedLocationId: string, chainId: stri
  * Keep, Skip or Undo one Knowledge change on the subject page. The answer is the command's outcome object
  * (applied, stale, pending, dismissed, undone or already_undone). A stale or pending answer is a result, not an error.
  */
-export async function submitChangeCommand(expectedLocationId: string, input: { action: ChangeAction; subjectId: string; changeId: string; requestId: string }) {
+export async function submitChangeCommand(expectedLocationId: string, input: { action: ChangeAction; subjectId: string; changeId: string; requestId: string; text?: string }) {
   const { locationId } = await studioRouteParams(Promise.resolve({}));
   return screenActionResult(async () => {
     if (locationId !== expectedLocationId) throw new StudioCommandError("The selected workspace changed. Reload before submitting.", 409);
-    if (!["keep", "skip", "undo"].includes(input.action)) throw new StudioCommandError("Check the Knowledge fields and try again.");
+    if (!["keep", "edit", "skip", "undo"].includes(input.action)) throw new StudioCommandError("Check the Knowledge fields and try again.");
     const { executeV2Change } = await import("@/lib/studio/knowledge-v2-review");
-    const outcome = await executeV2Change(locationId, input.subjectId, input.action, input.changeId, input.requestId);
+    const outcome = await executeV2Change(locationId, input.subjectId, input.action, input.changeId, input.requestId, input.text);
     revalidatePath("/studio/knowledge", "layout");
     return outcome;
   });

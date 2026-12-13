@@ -547,11 +547,12 @@ test("the review bar shows the position, Prev and Next with their keys, and a cl
   assert.match(renderToStaticMarkup(<UpdateToolbar locationId="loc" exit="/s" previous="/p" position={2} total={5} history />), /Change 2 of 5/);
 });
 
+type SubjectOutlineProps = Parameters<typeof import("./subjects/[subjectId]/subject-outline").SubjectOutline>[0];
 const outlineProps = (over: Record<string, unknown> = {}) => ({
   locationId: "loc", canDecide: true, subjectId: id, subjectName: "Estio", initialCascades: [], all: false, overviewId: id,
   headline: "One account connects each team to its own contacts.", overviewBullets: [], overviewSummary: undefined, topics: [] as unknown[],
   topicPaths: { [id]: [] }, ...over,
-});
+}) as SubjectOutlineProps;
 const sections = [
   { id: "t1", topicId: id, topicLabel: "Locations", text: "One account can access several Locations.", headline: "One account can access several Locations.",
     bullets: ["**Shared account** — Switch businesses without signing in again."], href: "/studio/knowledge/t1#citations", pendingUpdateId: "u1" },
@@ -559,11 +560,25 @@ const sections = [
 ];
 const rootTopic = (over: Record<string, unknown> = {}) => ({ id, name: "Estio", href: "/s", bullets: [], sections, ...over });
 
+test("review exposes editing and discussion alongside the prepared levels", async () => {
+  mockClient();
+  const { V2ChangeView } = await import("./subjects/[subjectId]/v2-change-view");
+  const change = { ...v2Base, levels: { headline: "Prepared headline", bullets: ["Prepared bullet."] } };
+  const html = renderToStaticMarkup(<V2ChangeView change={change} subjectName="Platform" canDecide onEdit={() => {}} onDiscuss={() => {}} />);
+  assert.match(html, /aria-keyshortcuts="E"[^>]*>Edit/);
+  assert.match(html, />Discuss with AI<\/button>/);
+  assert.match(html, /Reading levels[\s\S]*Prepared headline[\s\S]*Prepared bullet/);
+  const applied = renderToStaticMarkup(<V2ChangeView change={{ ...change, state: "applied", edited: true, reason: null }}
+    subjectName="Platform" canDecide />);
+  assert.match(applied, /Edited and kept/);
+  assert.match(applied, />Undo<\/button>/);
+});
+
 test("a populated subject page shows title, lead, artwork slot, statement count, levels and statements with topic labels", async () => {
   mockClient();
   const { SubjectOutline } = await import("./subjects/[subjectId]/subject-outline");
-  const html = renderToStaticMarkup(<SubjectOutline {...outlineProps({ topics: [rootTopic()] }) as never} />);
-  assert.match(html, /<h1>Estio<\/h1>/);
+  const html = renderToStaticMarkup(<SubjectOutline {...outlineProps({ topics: [rootTopic()] })} />);
+  assert.match(html, /<h1 tabindex="-1">Estio<\/h1>/);
   assert.match(html, /class="kf-lead">One account connects/);
   assert.match(html, /class="kf-art" data-size="header" data-family="[a-z]+" aria-hidden="true"/);
   assert.match(html, />2 statements</);
@@ -581,12 +596,12 @@ test("a populated subject page shows title, lead, artwork slot, statement count,
 test("an empty subject says so, in the same place, without a statement control", async () => {
   mockClient();
   const { SubjectOutline } = await import("./subjects/[subjectId]/subject-outline");
-  const html = renderToStaticMarkup(<SubjectOutline {...outlineProps({ headline: undefined, topics: [rootTopic({ sections: [] })] }) as never} />);
-  assert.match(html, /<h1>Estio<\/h1>/);
+  const html = renderToStaticMarkup(<SubjectOutline {...outlineProps({ headline: undefined, topics: [rootTopic({ sections: [] })] })} />);
+  assert.match(html, /<h1 tabindex="-1">Estio<\/h1>/);
   assert.match(html, /No overview yet/);
   assert.match(html, /No takeaways here yet/);
   assert.doesNotMatch(html, /aria-label="Reading level"/);
-  assert.match(renderToStaticMarkup(<SubjectOutline {...outlineProps({ emptyFilter: "Decisions", topics: [rootTopic({ sections: [] })] }) as never} />), /No takeaways in Decisions/);
+  assert.match(renderToStaticMarkup(<SubjectOutline {...outlineProps({ emptyFilter: "Decisions", topics: [rootTopic({ sections: [] })] })} />), /No takeaways in Decisions/);
 });
 
 test("the review replaces the reading page: bar, the change in place, nothing else", async () => {
@@ -594,11 +609,11 @@ test("the review replaces the reading page: bar, the change in place, nothing el
   const { SubjectOutline } = await import("./subjects/[subjectId]/subject-outline");
   const detail = { v2: v2Base, update: { id: sourceId, topicId: id, path: [] }, subjectId: id, subjectName: "Estio", card: null };
   const html = renderToStaticMarkup(<SubjectOutline {...outlineProps({ reviewing: true, reviewDetail: detail, topics: [rootTopic()],
-    updatesToolbar: <div className="kf-reviewbar">bar</div> }) as never} />);
+    updatesToolbar: <div className="kf-reviewbar">bar</div> })} />);
   assert.ok(html.indexOf("kf-reviewbar") < html.indexOf("v2-context"));
   assert.match(html, /Estio \/ Proposed|Estio · Proposed revision/);
   assert.doesNotMatch(html, /<h1>|kf-statements|aria-label="Reading level"/);
-  const none = renderToStaticMarkup(<SubjectOutline {...outlineProps({ reviewing: true, reviewDetail: null, topics: [rootTopic()], updatesToolbar: <div className="kf-reviewbar">bar</div> }) as never} />);
+  const none = renderToStaticMarkup(<SubjectOutline {...outlineProps({ reviewing: true, reviewDetail: null, topics: [rootTopic()], updatesToolbar: <div className="kf-reviewbar">bar</div> })} />);
   assert.match(none, /Nothing waits for review/);
 });
 
@@ -703,7 +718,7 @@ test("the subject outline follows the URL reading level and its topic label link
   const { SubjectOutline } = await import("./subjects/[subjectId]/subject-outline");
   const { ReadingLevelProvider } = await import("./subjects/[subjectId]/reading-level");
   const render = () => renderToStaticMarkup(<ReadingLevelProvider><SubjectOutline {...outlineProps({ all: true,
-    topicHrefs: { [id]: "/studio/knowledge/subjects/x?topic=a" }, topics: [rootTopic()] }) as never} /></ReadingLevelProvider>);
+    topicHrefs: { [id]: "/studio/knowledge/subjects/x?topic=a" }, topics: [rootTopic()] })} /></ReadingLevelProvider>);
   assert.match(render(), /aria-pressed="true"[^>]*aria-keyshortcuts="1">Headlines/);
   searchQuery = "level=3";
   const full = render();
@@ -738,6 +753,14 @@ test("Ask AI opens exact revision evidence and renders supported, partial, missi
   const uncertain = renderToStaticMarkup(<KnowledgeAnswerCard turn={{ ...turn, outcome: "uncertain" }} learn={() => {}} />);
   assert.match(uncertain, />Uncertain</);
   assert.match(uncertain, />Learn from a source</);
+  const partial = renderToStaticMarkup(<KnowledgeAnswerCard turn={{ ...turn, outcome: "uncertain", missing: "the late fee" }} />);
+  assert.match(partial, /Missing evidence for <q>the late fee<\/q>/);
+  assert.doesNotMatch(partial, /Available evidence is incomplete/);
+  const disputed = renderToStaticMarkup(<KnowledgeAnswerCard turn={{ ...turn, outcome: "uncertain",
+    disputes: [{ id: evidenceId, quotes: ["A newsletter reports 21 days."] }],
+  }} />);
+  assert.match(disputed, /Accepted evidence[\s\S]*14 days[\s\S]*Disputed evidence[\s\S]*A newsletter reports 21 days/);
+  assert.doesNotMatch(known, /21 days|Disputed evidence/);
   const unknown = renderToStaticMarkup(<KnowledgeAnswerCard turn={{ ...turn, claims: [], outcome: "unknown" }} />);
   assert.match(unknown, />Unknown</);
   assert.doesNotMatch(unknown, /Open saved evidence/);
@@ -759,4 +782,9 @@ test("Ask AI has a labelled scope and composer with opt-in all-subjects search",
   assert.match(html, /<option value="all">All subjects<\/option>/);
   assert.match(html, /<label[^>]*>Question for Ask AI<\/label><textarea/);
   assert.match(html, /<button[^>]*type="submit"[^>]*disabled="">Send<\/button>/);
+  const discussion = renderToStaticMarkup(<StudioTenantProvider locationId="kb-test">
+    <KnowledgeAsk locationId="kb-test" subjectId={statementId} discussionId={evidenceId} setup={null} />
+  </StudioTenantProvider>);
+  assert.match(discussion, /Discuss this proposal[\s\S]*Back to review/);
+  assert.doesNotMatch(discussion, /Search scope|All subjects|Learn from a source/);
 });

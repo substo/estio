@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { lensLabels } from "@/lib/studio/knowledge-screens-presenter";
 import { isKnowledgeLens } from "@/lib/studio/knowledge-base-policy";
 import { useKnowledgeRequestIds } from "../../use-knowledge-request";
+import { subjectChangeHref } from "@/lib/studio/knowledge-v2-review-policy";
 import { evidenceHref } from "@/lib/studio/knowledge-evidence-policy";
 import type { KnowledgeAnswerScope, KnowledgeAnswerTurn } from "@/lib/studio/knowledge-agent/answer";
 import { EvidenceLink, restoreEvidenceFocus } from "../../evidence/evidence-link";
@@ -20,14 +21,24 @@ const sentMessages = new WeakSet<object>();
 const scopeLabel = { topic: "This topic", subject: "This subject", all: "All subjects" };
 const outcomeLabel = { known: "Known", uncertain: "Uncertain", unknown: "Unknown" };
 
-export function KnowledgeAnswerCard({ turn, learn }: { turn: KnowledgeAnswerTurn; learn?: () => void }) {
+export function KnowledgeAnswerCard({ turn, learn, subjectId }: { turn: KnowledgeAnswerTurn; learn?: () => void; subjectId?: string }) {
   return <article className="space-y-2 break-words rounded-md border border-[var(--studio-line)] px-2.5 py-1.5">
     {turn.status === "queued" && <p role="status">Waiting for your paired Mac. Your question is saved.</p>}
     {turn.status === "running" && <p role="status">Reading Knowledge on your Mac…</p>}
     {turn.status === "failed" && <p role="status">Ask AI stopped. Send the question again to retry.</p>}
     {turn.outcome && <p className="studio-status" data-status={outcomeLabel[turn.outcome]}>{outcomeLabel[turn.outcome]}</p>}
-    {turn.outcome === "uncertain" && <p>Available evidence is incomplete or conflicts.</p>}
+    {turn.decision && <p role="status">{turn.decision.status === "applied" ? "Decision saved to Knowledge."
+      : turn.decision.status === "pending" ? "Decision saved for review."
+      : turn.decision.status === "authority_required" ? "A decision-maker must submit this decision."
+      : turn.decision.status === "stale" ? "Knowledge changed during this turn. Review the current takeaway and send the decision again."
+      : "Decision recording is unavailable."}
+      {turn.decision.receiptId && subjectId && ["applied", "pending"].includes(turn.decision.status) && <>{" "}
+        <Link className="underline" href={subjectChangeHref(subjectId, turn.decision.receiptId)}>Open change</Link></>}
+    </p>}
+    {turn.outcome === "uncertain" && turn.missing && <p>Missing evidence for <q>{turn.missing}</q>.</p>}
+    {turn.outcome === "uncertain" && !turn.missing && !turn.disputes?.length && <p>Available evidence is incomplete or conflicts.</p>}
     {turn.outcome === "unknown" && <p>I could not find a supported answer in the selected Knowledge.</p>}
+    {turn.claims.length > 0 && !!(turn.disputes?.length || turn.discussionQuotes?.length) && <h3 className="font-medium">Accepted evidence</h3>}
     {turn.claims.length > 0 && <ul className="space-y-2">
       {turn.claims.map((claim, index) => <li key={claim.evidenceId}>
         <span className="whitespace-pre-wrap">{claim.text}</span>{" "}
@@ -37,6 +48,18 @@ export function KnowledgeAnswerCard({ turn, learn }: { turn: KnowledgeAnswerTurn
         </EvidenceLink>
       </li>)}
     </ul>}
+    {!!turn.disputes?.length && <section aria-label="Disputed evidence">
+      <h3 className="font-medium">Disputed evidence</h3>
+      <ul className="space-y-2">{turn.disputes.map(dispute => <li key={dispute.id} className="border-l-2 border-[var(--studio-line)] pl-2">
+        {dispute.quotes.map((quote, index) => <blockquote key={index} className="whitespace-pre-wrap">{quote}</blockquote>)}
+        {dispute.statementId && dispute.revision && <EvidenceLink className="studio-chip"
+          openerId={`ask-dispute-${turn.id}-${dispute.id}`} href={evidenceHref(dispute.statementId, dispute.revision, dispute.id)}>Open disputed citation</EvidenceLink>}
+      </li>)}</ul>
+    </section>}
+    {!!turn.discussionQuotes?.length && <section aria-label="Proposal evidence">
+      <h3 className="font-medium">Proposal evidence</h3>
+      {turn.discussionQuotes.map((quote, index) => <blockquote key={index} className="whitespace-pre-wrap">{quote}</blockquote>)}
+    </section>}
     {learn && (turn.outcome === "unknown" || turn.outcome === "uncertain") &&
       <Button type="button" className="studio-action studio-action-compact" size={null} variant={null} onClick={learn}>Learn from a source</Button>}
   </article>;
@@ -85,8 +108,9 @@ export function SetupProposalCard({ locationId, subjectId, proposal, onDone }: {
 
 type Learning = { learningRequestId: string; what: string } | { jobId: string };
 
-export function KnowledgeAsk({ locationId, subjectId, setup, autoSend }: {
+export function KnowledgeAsk({ locationId, subjectId, setup, autoSend, discussionId, turnId, draftScope, canLearn = true, onReturn }: {
   locationId: string; subjectId: string; setup: SetupState | null; autoSend?: { id: number; text: string };
+  discussionId?: string; turnId?: string; draftScope?: string; canLearn?: boolean; onReturn?: () => void;
 }) {
   const router = useRouter();
   const panel = useOptionalKnowledgeChatPanel();
@@ -97,11 +121,22 @@ export function KnowledgeAsk({ locationId, subjectId, setup, autoSend }: {
   const scopeId = useId();
   const fieldId = useId();
   const [pickedScope, setPickedScope] = useState<KnowledgeAnswerScope>();
-  const scope = pickedScope === "topic" && (!focusTopic || focusTopic === subjectId) ? "subject" : pickedScope ?? (focusTopic && focusTopic !== subjectId ? "topic" : "subject");
+  const scope = discussionId ? "subject" : pickedScope === "topic" && (!focusTopic || focusTopic === subjectId) ? "subject" : pickedScope ?? (focusTopic && focusTopic !== subjectId ? "topic" : "subject");
   const [turns, setTurns] = useState<KnowledgeAnswerTurn[]>([]);
   const [checked, setChecked] = useState(false);
   const [disconnected, setDisconnected] = useState(false);
   const [draft, setDraft] = useState("");
+  const draftKey = draftScope ? `studio:ask-draft:v1:${draftScope}:${locationId}:${subjectId}:${discussionId ?? "subject"}` : undefined;
+  useEffect(() => {
+    if (!draftKey) return;
+    try { setDraft(sessionStorage.getItem(draftKey) ?? ""); } catch { /* Optional draft restoration. */ }
+  }, [draftKey]);
+
+  function updateDraft(text: string) {
+    setDraft(text);
+    if (!draftKey) return;
+    try { if (text) sessionStorage.setItem(draftKey, text); else sessionStorage.removeItem(draftKey); } catch { /* Optional draft restoration. */ }
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [pasteMode, setPasteMode] = useState(false);
@@ -110,6 +145,7 @@ export function KnowledgeAsk({ locationId, subjectId, setup, autoSend }: {
   const [learningUpdate, setLearningUpdate] = useState<string>();
   const [decidedProposal, setDecidedProposal] = useState<string>();
   const reading = useRef(false);
+  const pendingDecisions = useRef(new Set<string>());
   const newlySaved = useRef(new Map<string, KnowledgeAnswerTurn>());
   const setupActive = setup?.status === "queued" || setup?.status === "running";
   const [pasteRefreshUntil, setPasteRefreshUntil] = useState(0);
@@ -125,10 +161,16 @@ export function KnowledgeAsk({ locationId, subjectId, setup, autoSend }: {
     if (reading.current) return;
     reading.current = true;
     try {
-      const result = await readKnowledgeConversation(locationId, subjectId);
+      const result = await readKnowledgeConversation(locationId, subjectId, turnId, discussionId);
       if (result.ok) {
         for (const turn of result.data) newlySaved.current.delete(turn.id);
         setTurns([...result.data, ...newlySaved.current.values()]);
+        let changed = false;
+        for (const turn of result.data) {
+          if (turn.status !== "done" && turn.status !== "failed") continue;
+          if (pendingDecisions.current.delete(turn.id) && (turn.decision?.status === "pending" || turn.decision?.status === "applied")) changed = true;
+        }
+        if (changed) router.refresh();
         setChecked(true);
         setDisconnected(false);
       } else if (result.status === 403 || result.status === 404 || result.status === 409) {
@@ -142,13 +184,19 @@ export function KnowledgeAsk({ locationId, subjectId, setup, autoSend }: {
     finally { reading.current = false; }
   }
 
-  useEffect(() => { if (!panel || panel.open) void loadTurns(); }, [locationId, subjectId, panel?.open]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!panel || panel.open) void loadTurns(); }, [locationId, subjectId, turnId, discussionId, panel?.open]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!panel || panel.open) restoreEvidenceFocus(id => {
       const target = document.getElementById(id);
       return target?.getClientRects().length ? target : null;
     });
   }, [turns, panel?.open]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!turnId || !panel?.open || !turns.some(turn => turn.id === turnId)) return;
+    const message = document.getElementById(`ask-turn-${turnId}`);
+    message?.focus({ preventScroll: true });
+    message?.scrollIntoView({ block: "nearest" });
+  }, [turnId, checked, panel?.open]); // eslint-disable-line react-hooks/exhaustive-deps
   const working = turns.some(turn => turn.status === "queued" || turn.status === "running");
   useAdaptiveRefresh((!panel || panel.open) && (working || disconnected || !checked), loadTurns);
 
@@ -194,12 +242,12 @@ export function KnowledgeAsk({ locationId, subjectId, setup, autoSend }: {
   async function submit(question: string, command = false) {
     if (!question || busy || paste.pending || paste.retry) return;
     if (question.length > 2000) { setError("Enter a question of 2,000 characters or fewer."); return; }
-    const key = JSON.stringify([subjectId, scope, focusTopic, question, command]);
+    const key = JSON.stringify([subjectId, scope, focusTopic, question, command, discussionId]);
     const requestId = ids.idFor(key);
     setBusy(true);
     setError("");
     try {
-      const started = await askKnowledge(locationId, { requestId, subjectId, topicId: focusTopic ?? null, scope, question, ...(command && { command: true }) });
+      const started = await askKnowledge(locationId, { requestId, subjectId, topicId: focusTopic ?? null, scope, question, ...(command && { command: true }), ...(discussionId && { discussionId }) });
       if (!started.ok) { setError(started.error); return; }
       ids.complete(key);
       if ("learningRequestId" in started.data || "learn" in started.data) {
@@ -208,7 +256,8 @@ export function KnowledgeAsk({ locationId, subjectId, setup, autoSend }: {
         setLearning(started.data);
       } else if (started.data.setup) router.refresh();
       else {
-        if (!command) setDraft("");
+        if (!command) updateDraft("");
+        if (!discussionId) pendingDecisions.current.add(requestId);
         const turn: KnowledgeAnswerTurn = {
           id: requestId, question, scope, topicId: scope === "topic" ? focusTopic ?? null : null, status: "queued", outcome: null, claims: [],
         };
@@ -227,7 +276,7 @@ export function KnowledgeAsk({ locationId, subjectId, setup, autoSend }: {
     });
     if (!saved?.ok) return;
     setPasteRefreshUntil(Date.now() + 90_000);
-    setDraft("");
+    updateDraft("");
     setPasteMode(false);
     setNotice("Paste saved.");
   }
@@ -244,17 +293,21 @@ export function KnowledgeAsk({ locationId, subjectId, setup, autoSend }: {
   }
 
   return <div className="flex min-h-0 flex-1 flex-col gap-2 p-3" data-testid="knowledge-ask">
+    {discussionId && <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="font-medium">Discuss this proposal</h3>
+      <Button type="button" className="studio-action studio-action-compact" size={null} variant={null} onClick={onReturn}>Back to review</Button>
+    </div>}
     {setup?.status === "ready" && setup.id !== decidedProposal &&
       <div className="min-h-0 overflow-y-auto"><SetupProposalCard locationId={locationId} subjectId={subjectId} proposal={setup}
         onDone={() => { setDecidedProposal(setup.id); router.refresh(); }} /></div>}
     {setupActive && <p role="status">{setup.status === "queued" ? "Waiting for your Mac to prepare the outline." : "Preparing the subject outline…"}</p>}
     {setup?.status === "failed" && <p role="alert">Setup stopped. Select Subject setup to try again.</p>}
     <ul className="min-h-0 space-y-3 overflow-y-auto" aria-live="polite">
-      {!turns.length && !setup && !disconnected && <li className="text-muted-foreground">{checked ? "Answers use only the selected Knowledge." : "Loading questions…"}</li>}
-      {turns.map(turn => <li key={turn.id} className="space-y-1">
+      {!turns.length && !setup && !disconnected && <li className="text-muted-foreground">{checked ? discussionId ? "Ask about the proposal and its evidence." : "Answers use only the selected Knowledge." : "Loading questions…"}</li>}
+      {turns.map(turn => <li key={turn.id} id={`ask-turn-${turn.id}`} tabIndex={turn.id === turnId ? -1 : undefined} className="space-y-1">
         <p className="ml-auto w-fit max-w-full whitespace-pre-wrap break-words rounded-md bg-[var(--studio-soft)] px-2.5 py-1.5">{turn.question}</p>
-        <p className="text-right text-xs text-muted-foreground">{turn.scopeLabel ?? scopeLabel[turn.scope]}</p>
-        <KnowledgeAnswerCard turn={turn} learn={learn} />
+        {!discussionId && <p className="text-right text-xs text-muted-foreground">{turn.scopeLabel ?? scopeLabel[turn.scope]}</p>}
+        <KnowledgeAnswerCard turn={turn} subjectId={subjectId} learn={canLearn && !discussionId ? learn : undefined} />
       </li>)}
       {learning && <li role="status">Waiting for learning to finish on your Mac…</li>}
       {notice && <li role="status">{notice}{learningUpdate && <> <Link className="underline" href={`/studio/knowledge/subjects/${subjectId}?update=${learningUpdate}`}>Review update</Link></>}</li>}
@@ -262,7 +315,7 @@ export function KnowledgeAsk({ locationId, subjectId, setup, autoSend }: {
     </ul>
     {(error || paste.error) && <p role="alert" className="text-destructive">{error || paste.error}</p>}
     <form onSubmit={send} className="mt-auto flex flex-wrap items-center gap-2">
-      {!pasteMode && <div className="flex w-full flex-wrap items-center gap-2">
+      {!pasteMode && !discussionId && <div className="flex w-full flex-wrap items-center gap-2">
         <label htmlFor={scopeId}>Search scope</label>
         <select id={scopeId} value={scope} onChange={event => setPickedScope(event.target.value as KnowledgeAnswerScope)}
           className="min-h-9 min-w-0 max-w-full rounded-md border bg-background px-2" disabled={busy}>
@@ -273,12 +326,12 @@ export function KnowledgeAsk({ locationId, subjectId, setup, autoSend }: {
       </div>}
       <label className="sr-only" htmlFor={fieldId}>{pasteMode ? "Source text" : "Question for Ask AI"}</label>
       <Textarea id={fieldId} ref={field} data-assistant-field rows={2} value={draft} disabled={busy || paste.pending || paste.retry}
-        placeholder={pasteMode ? "Paste source text…" : "Ask a question…"} onChange={event => setDraft(event.target.value)}
+        placeholder={pasteMode ? "Paste source text…" : "Ask a question…"} onChange={event => updateDraft(event.target.value)}
         onPaste={event => {
           const field = event.currentTarget;
           if (field.selectionStart === 0 && field.selectionEnd === field.value.length && event.clipboardData.types.includes("text/plain")) {
             event.preventDefault();
-            setDraft(event.clipboardData.getData("text/plain"));
+            updateDraft(event.clipboardData.getData("text/plain"));
           }
         }}
         onKeyDown={event => {
@@ -287,10 +340,10 @@ export function KnowledgeAsk({ locationId, subjectId, setup, autoSend }: {
             event.currentTarget.form?.requestSubmit();
           }
         }} />
-      <Button size={null} variant={null} className="studio-action studio-action-compact ml-auto" type="button"
+      {canLearn && !discussionId && <Button size={null} variant={null} className="studio-action studio-action-compact ml-auto" type="button"
         disabled={busy || paste.pending || paste.retry} onClick={pasteMode ? () => setPasteMode(false) : learn}>
         {pasteMode ? "Back to Ask AI" : "Learn from a source"}
-      </Button>
+      </Button>}
       <Button size={null} variant={null} className="studio-action studio-action-compact studio-action-primary" type="submit"
         disabled={busy || paste.pending || !draft.trim()}>
         {pasteMode ? (paste.pending ? "Saving…" : paste.retry ? "Retry save" : "Save paste") : busy ? "Sending…" : "Send"}

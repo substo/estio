@@ -1,3 +1,4 @@
+import type { ReadingLevels } from "./knowledge-reading-levels-policy";
 import type { KnowledgeAuthority } from "./knowledge-base-policy";
 import { subjectUpdatesHref } from "./knowledge-update-review-policy";
 
@@ -28,7 +29,12 @@ export type V2Change = {
   /** The receipt ID. Every command uses it. */
   id: string;
   kind: V2Kind;
-  state: "pending" | "applied";
+  state: "pending" | "applied" | "dismissed";
+  draftScope?: string;
+  edited?: boolean;
+  attribution?: string;
+  route?: string;
+  levels?: ReadingLevels | null;
   reason: V2PendingReason | null;
   /** Applied without a decision from the owner. */
   automatic: boolean;
@@ -81,7 +87,7 @@ export type V2Feedback = {
 };
 
 /** One sentence for each answer to Keep, Skip and Undo. Stale never raises: it explains and refreshes in place. */
-export function describeV2Outcome(action: "keep" | "skip" | "undo", result: V2Outcome | null): V2Feedback {
+export function describeV2Outcome(action: "keep" | "edit" | "skip" | "undo", result: V2Outcome | null): V2Feedback {
   if (!result) return { tone: "info", message: "The result could not be confirmed. Try again to check the same request.", refresh: false };
   switch (result.outcome) {
     case "applied": return { tone: "done", message: result.replayed ? "Already saved." : "Saved.", refresh: true };
@@ -103,7 +109,7 @@ export function describeV2Outcome(action: "keep" | "skip" | "undo", result: V2Ou
 
 export function v2UndoDisabledReason(change: V2Change, canDecide: boolean) {
   if (change.undone) return "Already undone";
-  if (change.state !== "applied" || !change.automatic) return "Only automatic changes can be undone";
+  if (change.state !== "applied") return "Only applied changes can be undone";
   if (!canDecide) return "Requires owner or admin access";
   if (change.stale) return "A takeaway has changed since this change";
   return null;
@@ -135,7 +141,7 @@ export function v2ContextLine(change: Pick<V2Change, "kind" | "reason" | "state"
   const where = [subjectName, ...(path ?? (change.topicName ? [change.topicName] : []))].join(" / ");
   const noun = kindNouns[change.kind];
   const what = change.state === "pending" ? `Proposed ${noun}`
-    : `${noun[0].toUpperCase()}${noun.slice(1)} ${change.undone ? "undone" : "applied"}`;
+    : `${noun[0].toUpperCase()}${noun.slice(1)} ${change.undone ? "undone" : change.state === "dismissed" ? "skipped" : "applied"}`;
   return `${where} · ${change.reason === "conflict" ? "Two sources disagree" : what}`;
 }
 
@@ -195,7 +201,9 @@ export function v2StatusLine(change: V2Change) {
     if (change.stale) return "Out of date";
     return change.reason === "conflict" ? "Two sources disagree" : "Waiting for you";
   }
+  if (change.state === "dismissed") return "Skipped";
   if (change.undone) return "Undone";
+  if (change.edited) return "Edited and kept";
   return change.automatic ? "Applied automatically" : "Kept";
 }
 
@@ -211,7 +219,7 @@ export function subjectChangeHref(subjectId: string, changeId: string) {
   return subjectUpdatesHref(subjectId, { updateId: changeId });
 }
 
-/** Recent changes of a subject: the automatic ones from the last days, each with Undo. */
+/** Recent decisions of a subject, with Undo available for applied changes. */
 export function subjectRecentChangesHref(subjectId: string) {
   return subjectUpdatesHref(subjectId, { recent: true });
 }

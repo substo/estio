@@ -47,6 +47,8 @@ export function SavedEvidenceViewer({ evidence, backHref }: { evidence: SavedEvi
     </section>
     <div className="flex flex-wrap items-center gap-4 text-sm">
       <EvidenceBackButton fallbackHref={backHref ?? "/studio/knowledge"} />
+      {evidence.conversationTurnId && <Link className="text-primary hover:underline"
+        href={`/studio/knowledge/subjects/${evidence.subjectId}?chat=${evidence.conversationTurnId}`}>Open original Ask AI message</Link>}
       {library && <Link className="text-primary hover:underline" href={library}>Open original</Link>}
       {!library && url && <a className="text-primary hover:underline" href={url} target="_blank" rel="noopener noreferrer">Open original</a>}
       {evidence.subjectId && <Link className="text-primary hover:underline" href={`/studio/knowledge/subjects/${evidence.subjectId}`}>Open subject</Link>}

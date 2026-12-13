@@ -138,11 +138,14 @@ npx tsx --test lib/studio/companion/knowledge-embedding.test.ts lib/studio/compa
 DATABASE_URL=postgresql://studio_test@localhost/studio_test DIRECT_URL=postgresql://studio_test@localhost/studio_test npx tsx --test lib/studio/worker/knowledge-synthesis.test.ts
 "${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219227000_knowledge_v2_ai_categories/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_batch_b --file=studio/tests/knowledge-ai-categories-assertions.sql
-STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_batch_b?host=$routing_test_dir/socket" npx tsx --experimental-test-module-mocks --test lib/studio/knowledge-active-outline.db.test.ts
 "${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219228000_knowledge_v2_saved_evidence/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_batch_b --file=studio/tests/knowledge-saved-evidence-assertions.sql
 "${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219229000_knowledge_v2_answers/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_batch_b --set=phase2_retrieval="$(cat lib/studio/knowledge-eval/phase2-retrieval.fixture.json)" --file=studio/tests/knowledge-answer-assertions.sql
+"${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219230000_knowledge_v2_attributed_review/migration.sql
+STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_batch_b?host=$routing_test_dir/socket" npx tsx --experimental-test-module-mocks --test lib/studio/knowledge-active-outline.db.test.ts
+"${routing_psql[@]}" --dbname=knowledge_batch_b --file=studio/tests/knowledge-phase2-review-assertions.sql >"$routing_test_dir/phase2-review.log" 2>&1 || { cat "$routing_test_dir/phase2-review.log"; exit 1; }
+bash studio/tests/knowledge-phase2-review-race.sh "$routing_test_dir/socket" "$routing_test_dir"
 if [[ "${STUDIO_KB_PHASE2_LOCAL_EVAL:-}" == 1 ]]; then
   DIRECT_URL="postgresql://studio_test@localhost:55439/knowledge_batch_b?host=$routing_test_dir/socket" npx tsx scripts/studio-knowledge/eval-hybrid.ts
 fi
