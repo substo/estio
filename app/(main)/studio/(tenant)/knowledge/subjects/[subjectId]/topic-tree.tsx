@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { BookOpen, CircleDashed, FileText, ListTree, MoreHorizontal } from "lucide-react";
@@ -15,11 +14,14 @@ import type { SubjectCommand } from "@/lib/studio/knowledge-screen-commands";
 import { subjectHref, topicOptions } from "@/lib/studio/knowledge-screens-presenter";
 import { useKnowledgeRequestIds } from "../../use-knowledge-request";
 import { submitSubjectCommand } from "../actions";
+import { LevelLink as Link } from "./reading-level";
 
 type Operation = "rename" | "move" | "merge";
 
-export function TopicTree({ locationId, tree, selected, editable, marked }: {
+export function TopicTree({ locationId, tree, selected, editable, marked, category, categoryTopics }: {
   locationId: string; tree: KnowledgeTopicNode; selected: string; editable: boolean;
+  /** The chosen AI category. A rail link keeps it only for topics whose branch has takeaways of that category. */
+  category?: string; categoryTopics?: string[];
   /** The topic a change waits in. The rail marks it with a dot while a change is under review. */
   marked?: string;
 }) {
@@ -98,7 +100,9 @@ export function TopicTree({ locationId, tree, selected, editable, marked }: {
 
   const title = editor?.operation === "rename" ? editor.node.id === tree.id ? "Rename subject" : "Rename topic"
     : editor?.operation === "move" ? "Move topic" : "Merge topic";
-  const branchProps = { selected, marked, subjectId: tree.id, editable, onSelect: () => setSheet(false), onEdit: edit };
+  const keep = category ? new Set(categoryTopics) : undefined;
+  const hrefFor = (id: string) => subjectHref(tree.id, id, undefined, 0, keep?.has(id) ? category : undefined);
+  const branchProps = { hrefFor, selected, marked, subjectId: tree.id, editable, onSelect: () => setSheet(false), onEdit: edit };
   const pageGroups = new Map<string, KnowledgeTopicNode[]>();
   const aspectGroups = new Map<string, KnowledgeTopicNode[]>();
   for (const child of tree.children) {
@@ -110,7 +114,7 @@ export function TopicTree({ locationId, tree, selected, editable, marked }: {
       aspectGroups.set(group, [...(aspectGroups.get(group) ?? []), child]);
     }
   }
-  const allTopicsLink = <Link href={subjectHref(tree.id, "all")} aria-current={selected === "all" ? "page" : undefined}
+  const allTopicsLink = <Link href={hrefFor("all")} aria-current={selected === "all" ? "page" : undefined}
     onClick={() => setSheet(false)} className="knowledge-rail-item">All topics</Link>;
   const treeView = <nav aria-label="Topics" className="space-y-3.5">
     <ul>
@@ -141,12 +145,12 @@ export function TopicTree({ locationId, tree, selected, editable, marked }: {
     </aside>
     <div className="knowledge-rail-mobile">
       <div className="knowledge-rail-strip" ref={stripRef} role="navigation" aria-label="Topic shortcuts">
-        <Link className="knowledge-rail-item" href={subjectHref(tree.id, tree.id)}
+        <Link className="knowledge-rail-item" href={hrefFor(tree.id)}
           aria-current={selected === tree.id ? "page" : undefined}>Overview{marked === tree.id ? <ChangeDot /> : null}</Link>
         {tree.children.length ? allTopicsLink : null}
         {options.slice(1).map(({ node }) => {
           const Icon = node.kind === "page" ? FileText : CircleDashed;
-          return <Link key={node.id} className="knowledge-rail-item" href={subjectHref(tree.id, node.id)} scroll={node.depth < 2}
+          return <Link key={node.id} className="knowledge-rail-item" href={hrefFor(node.id)} scroll={node.depth < 2}
             aria-current={selected === node.id ? "page" : undefined}>
             <Icon className="size-3.5 shrink-0" aria-hidden="true" />
             {node.name}{marked === node.id ? <ChangeDot /> : null}
@@ -221,8 +225,8 @@ function ChangeDot() {
   return <><span className="kf-dot" aria-hidden="true" /><span className="sr-only"> (a change waits here)</span></>;
 }
 
-function TopicBranch({ node, selected, marked, subjectId, editable, onEdit, onSelect }: {
-  node: KnowledgeTopicNode; selected: string; marked?: string; subjectId: string; editable: boolean;
+function TopicBranch({ node, hrefFor, selected, marked, subjectId, editable, onEdit, onSelect }: {
+  node: KnowledgeTopicNode; hrefFor: (id: string) => string; selected: string; marked?: string; subjectId: string; editable: boolean;
   onEdit: (node: KnowledgeTopicNode, operation: Operation, trigger: HTMLButtonElement | null) => void; onSelect: () => void;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
@@ -231,7 +235,7 @@ function TopicBranch({ node, selected, marked, subjectId, editable, onEdit, onSe
   const Icon = !node.parent_id ? BookOpen : node.kind === "page" ? FileText : CircleDashed;
   return <li>
     <div className="group/rail flex items-start gap-0.5">
-      <Link href={subjectHref(subjectId, node.id)} scroll={node.depth < 2} aria-current={selected === node.id ? "page" : undefined} onClick={onSelect}
+      <Link href={hrefFor(node.id)} scroll={node.depth < 2} aria-current={selected === node.id ? "page" : undefined} onClick={onSelect}
         className="knowledge-rail-item min-w-0 flex-1"><Icon className="size-3.5 shrink-0" aria-hidden="true" />
         <span className="min-w-0 [overflow-wrap:anywhere]">{node.parent_id ? node.name : "Overview"}</span>{marked === node.id ? <ChangeDot /> : null}
       </Link>
@@ -247,7 +251,7 @@ function TopicBranch({ node, selected, marked, subjectId, editable, onEdit, onSe
       </DropdownMenu> : null}
     </div>
     {node.children.length ? <ul className="ml-2 border-l pl-1">
-      {node.children.map(child => <TopicBranch key={child.id} node={child} selected={selected} marked={marked} subjectId={subjectId}
+      {node.children.map(child => <TopicBranch key={child.id} node={child} hrefFor={hrefFor} selected={selected} marked={marked} subjectId={subjectId}
         editable={editable} onEdit={onEdit} onSelect={onSelect} />)}
     </ul> : null}
   </li>;

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, ComponentType, ReactNode } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, BookOpenText, ChevronDown } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -44,12 +44,12 @@ export function EmptyKnowledge({ title, children, action }: { title: string; chi
   </section>;
 }
 
-export function KnowledgePagination({ page, hasNext, href }: { page: number; hasNext: boolean; href: (page: number) => string }) {
+export function KnowledgePagination({ page, hasNext, href, link: PageLink = Link }: { page: number; hasNext: boolean; href: (page: number) => string; link?: ComponentType<ComponentProps<typeof Link>> }) {
   if (page === 0 && !hasNext) return null;
   return <nav aria-label="Pages" className="flex flex-wrap items-center gap-4 text-sm">
-    {page > 0 ? <Link className={cn(linkClass, "inline-flex min-h-11 items-center gap-1")} href={href(page - 1)}><ArrowLeft className="size-4" aria-hidden="true" /> Previous</Link> : null}
+    {page > 0 ? <PageLink className={cn(linkClass, "inline-flex min-h-11 items-center gap-1")} href={href(page - 1)}><ArrowLeft className="size-4" aria-hidden="true" /> Previous</PageLink> : null}
     <span className="text-muted-foreground">Page {page + 1}</span>
-    {hasNext ? <Link className={cn(linkClass, "inline-flex min-h-11 items-center gap-1")} href={href(page + 1)}>Next <ArrowRight className="size-4" aria-hidden="true" /></Link> : null}
+    {hasNext ? <PageLink className={cn(linkClass, "inline-flex min-h-11 items-center gap-1")} href={href(page + 1)}>Next <ArrowRight className="size-4" aria-hidden="true" /></PageLink> : null}
   </nav>;
 }
 

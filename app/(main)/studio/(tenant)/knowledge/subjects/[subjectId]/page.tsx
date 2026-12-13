@@ -12,7 +12,7 @@ import { isKnowledgeLens, normalizeKnowledgeCategory } from "@/lib/studio/knowle
 import { knowledgePage, knowledgeTopic } from "@/lib/studio/knowledge-policy";
 import { getKnowledgeCheckoutState } from "@/lib/studio/knowledge-watches";
 import { getTopicLayers } from "@/lib/studio/knowledge-synthesis";
-import { listSubjectTakeaways } from "@/lib/studio/knowledge-screens-data";
+import { listSubjectCategoryTopics, listSubjectTakeaways } from "@/lib/studio/knowledge-screens-data";
 import { listReviewEntries } from "@/lib/studio/knowledge-update-review";
 import { getInlineUpdate } from "@/lib/studio/knowledge-inline-updates";
 import { countV2Changes, listV2ReviewEntries } from "@/lib/studio/knowledge-v2-review";
@@ -31,6 +31,8 @@ import { SubjectCrumbs, SubjectTabs, type SubjectTab } from "./subject-header";
 
 import { ReadingLevelEditor } from "./takeaway-levels";
 import { TopicTree } from "./topic-tree";
+import { CategoryChips } from "./category-chips";
+import { LevelLink, ReadingLevelProvider } from "./reading-level";
 import { studioDb } from "@/lib/studio/studio-db";
 import { readTopicLearning } from "@/lib/studio/knowledge-conversation-learning";
 import { LearnTopicMenu } from "./learn-topic-menu";
@@ -89,8 +91,9 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   const page = detail ? 0 : knowledgePage(query.page);
   const canChat = editable && canManageStudioAi(access);
   const isAdmin = access.role === "ADMIN";
-  const [result, brief, checkoutState, learning, setup] = await Promise.all([
+  const [result, categoryTopics, brief, checkoutState, learning, setup] = await Promise.all([
     listSubjectTakeaways(locationId, subject.id, activeTopic, category, page, true),
+    category ? listSubjectCategoryTopics(locationId, subject.id, category) : [],
     getTopicLayers(locationId, activeTopic),
     canChat ? getKnowledgeCheckoutState(locationId) : null,
     canChat ? readTopicLearning(access, subjectId, options.map(({ node }) => node)) : null,
@@ -170,8 +173,8 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     review => review?.state === "derive" && !review.jobId || review?.jobStatus === "queued" || review?.jobStatus === "running");
   const fullBrief = !allTopics && brief?.brief ? <KnowledgeBriefPanel embedded brief={brief} controls={null} /> : null;
   const content = <div className="knowledge-subject-grid">
-    <div className="knowledge-subject-body">
-      <TopicTree locationId={locationId} tree={subject.tree} selected={topicParam} editable={editable} marked={detail?.update.topicId} />
+    <ReadingLevelProvider><div className="knowledge-subject-body">
+      <TopicTree locationId={locationId} tree={subject.tree} selected={topicParam} editable={editable} marked={detail?.update.topicId} category={category} categoryTopics={categoryTopics} />
       <SubjectOutline topicPaths={Object.fromEntries(options.map(option => [option.node.id, option.path]))} topicHrefs={Object.fromEntries(options.map(option => [option.node.id, subjectHref(subjectId, option.node.id)]))} locationId={locationId} canDecide={canDecide} updatesToolbar={toolbar} reviewing={editable && review.open} reviewDetail={detail}
         afterReviewDecision={hrefFor(navigation.next ?? navigation.previous) ?? (review.sourceId
           ? subjectUpdatesHref(subjectId, { sourceId: review.sourceId }) : exitReview)}
@@ -179,18 +182,9 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
         topics={outlines} all={allTopics} targetId={!detail && selectedTopic !== activeTopic ? selectedTopic : undefined} overviewId={activeTopic === subjectId ? subjectId : undefined}
         fullBrief={fullBrief} briefControls={briefControls} overviewEditor={overviewEditor} refreshingLevels={refreshingLevels}
         emptyFilter={selectedCategory?.label ?? category}
-        filter={category || result.categories.length > 1 && result.categories.some(item => item.count > 1) ? <nav className="flex flex-wrap gap-1.5" aria-label="Takeaway categories">
-          <Link className="studio-chip" href={subjectHref(subject.id, topicParam)} aria-current={category ? undefined : "true"}>All</Link>
-          {result.categories.map(item => <Link className="studio-chip" key={item.key}
-            href={subjectHref(subject.id, topicParam, undefined, 0, category === item.key ? undefined : item.key)}
-            aria-current={category === item.key ? "true" : undefined}
-            aria-label={category === item.key ? `Clear ${item.label} filter, ${item.count} takeaways` : undefined}>
-            {item.label} <span>{item.count}</span>{category === item.key ? <span aria-hidden="true">×</span> : null}
-          </Link>)}
-          {category && !selectedCategory && <Link className="studio-chip" href={subjectHref(subject.id, topicParam)}>Clear filter</Link>}
-        </nav> : null}
-        footer={<KnowledgePagination page={page} hasNext={result.hasNext} href={next => subjectHref(subject.id, topicParam, undefined, next, category)} />} />
-    </div>
+        filter={<CategoryChips subjectId={subject.id} topic={topicParam} categories={result.categories} selected={category} />}
+        footer={<KnowledgePagination link={LevelLink} page={page} hasNext={result.hasNext} href={next => subjectHref(subject.id, topicParam, undefined, next, category)} />} />
+    </div></ReadingLevelProvider>
   </div>;
   return <main className="studio-visual knowledge-subject knowledge-form">
     {canChat ? <KnowledgeChatPanel key={subjectId} contextKey={`subject:${subjectId}`}

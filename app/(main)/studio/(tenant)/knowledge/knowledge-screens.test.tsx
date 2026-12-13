@@ -265,10 +265,11 @@ const view = "./subjects/[subjectId]/v2-change-view";
 
 /** Client parts that call the router or server actions. Each is mocked once, before the first import of the part. */
 let mocked = false;
+let searchQuery = "";
 function mockClient() {
   if (mocked) return;
   mocked = true;
-  mock.module("next/navigation", { namedExports: { useRouter: () => ({ push() {}, replace() {}, refresh() {} }), usePathname: () => "/", useSearchParams: () => new URLSearchParams() } });
+  mock.module("next/navigation", { namedExports: { useRouter: () => ({ push() {}, replace() {}, refresh() {} }), usePathname: () => "/", useSearchParams: () => new URLSearchParams(searchQuery) } });
   mock.module("./_review/actions", { namedExports: { openBulkBatch() {}, sealBulkBatch() {}, submitUpdateCommand() {}, alwaysApplyFromSource() {} } });
   mock.module("./_review/discussion-actions", { namedExports: { askKnowledge() {}, decideKnowledgeSetupProposal() {}, readKnowledgeAnswer() {}, readKnowledgeLearning() {}, readUpdateDiscussion() {}, startUpdateDiscussion() {} } });
   mock.module("./subjects/actions", { namedExports: { submitChangeCommand() {}, submitSubjectCommand() {}, submitReadingLevelCommand() {}, retryCascadeStep() {} } });
@@ -566,4 +567,90 @@ test("Knowledge settings shows the subject learning mode and restricts editing",
   const readOnly = renderToStaticMarkup(<SubjectLearningMode mode="ask" />);
   assert.match(readOnly, />Ask first<\/p>/);
   assert.doesNotMatch(readOnly, /<form|<select/);
+});
+
+test("reading level helpers: the level lives in the URL and defaults by page", async () => {
+  const { readingLevelParam, effectiveReadingLevel, withReadingLevel, subjectHref } = await import("@/lib/studio/knowledge-screens-presenter");
+  assert.equal(readingLevelParam("3"), 3);
+  assert.equal(readingLevelParam("9"), undefined);
+  assert.equal(readingLevelParam(null), undefined);
+  assert.equal(effectiveReadingLevel(undefined, true), 1);
+  assert.equal(effectiveReadingLevel(undefined, false), 2);
+  assert.equal(effectiveReadingLevel(3, true), 3);
+  assert.equal(withReadingLevel("/s", undefined), "/s");
+  assert.equal(withReadingLevel("/s", 3), "/s?level=3");
+  const href = withReadingLevel(subjectHref("sub", "top", undefined, 2, "decisions"), 1);
+  const query = new URL(href, "https://x.test").searchParams;
+  assert.deepEqual([query.get("topic"), query.get("category"), query.get("page"), query.get("level")], ["top", "decisions", "2", "1"]);
+});
+
+test("category chips filter, clear, and keep the topic and the reading level", async () => {
+  mockClient();
+  const { CategoryChips } = await import("./subjects/[subjectId]/category-chips");
+  const { ReadingLevelProvider } = await import("./subjects/[subjectId]/reading-level");
+  const withLevel = (node: React.ReactNode) => renderToStaticMarkup(<ReadingLevelProvider>{node}</ReadingLevelProvider>);
+  const categories = [{ key: "decisions", label: "Decisions", count: 4 }, { key: "rules", label: "Rules", count: 2 }];
+  searchQuery = "level=3";
+  const open = withLevel(<CategoryChips subjectId={id} topic={sourceId} categories={categories} />);
+  assert.match(open, /aria-label="Takeaway categories"/);
+  assert.match(open, /aria-current="true"[^>]*>All</);
+  assert.match(open, /href="[^"]*category=decisions[^"]*"[^>]*>Decisions <span>4<\/span>/);
+  assert.match(open, /level=3/);
+  assert.doesNotMatch(open, /Clear/);
+  const picked = withLevel(<CategoryChips subjectId={id} topic={sourceId} categories={categories} selected="decisions" />);
+  assert.match(picked, /aria-label="Clear Decisions filter, 4 takeaways"/);
+  const clear = picked.match(/<a[^>]*aria-label="Clear Decisions filter[^>]*>/)?.[0] ?? "";
+  assert.doesNotMatch(clear, /category=/);
+  assert.match(clear, /topic=/);
+  assert.match(clear, /level=3/);
+  // A category the branch no longer has offers a way out. One category alone offers no filter.
+  const gone = withLevel(<CategoryChips subjectId={id} topic={sourceId} categories={categories} selected="old" />);
+  assert.match(gone, /Clear filter/);
+  assert.equal(withLevel(<CategoryChips subjectId={id} topic={sourceId} categories={[categories[0]]} />), "");
+  searchQuery = "";
+});
+
+test("the rail keeps a category only for topics that hold it, carries the level, and the phone strip matches", async () => {
+  mockClient();
+  const { TopicTree } = await import("./subjects/[subjectId]/topic-tree");
+  const { ReadingLevelProvider } = await import("./subjects/[subjectId]/reading-level");
+  const node = (nodeId: string, name: string, parent: string | null, children: unknown[] = []) => ({ id: nodeId, name, parent_id: parent, depth: parent ? 1 : 0, kind: "page", group: "Studio", route: null, children });
+  const tree = node(id, "Platform", null, [node(sourceId, "Knowledge", id), node("33333333-3333-4333-8333-333333333333", "Billing", id)]) as never;
+  searchQuery = "level=1";
+  const html = renderToStaticMarkup(<ReadingLevelProvider><TopicTree locationId="loc" tree={tree} selected={id} editable={false} category="decisions" categoryTopics={[id, sourceId]} /></ReadingLevelProvider>);
+  const links = [...html.matchAll(/<a[^>]*href="([^"]+)"[^>]*>/g)].map(match => match[1].replace(/&amp;/g, "&"));
+  const withCategory = links.filter(href => href.includes("category=decisions"));
+  assert.ok(withCategory.some(href => href.includes(`topic=${sourceId}`)));
+  assert.ok(!links.some(href => href.includes("33333333") && href.includes("category=")));
+  assert.ok(links.filter(href => href.includes("topic=") || href.includes("level")).every(href => href.includes("level=1")));
+  assert.ok(links.every(href => !/page=[1-9]/.test(href)));
+  assert.match(html, /class="knowledge-rail-strip"/);
+  assert.match(html, /aria-label="Topic shortcuts"/);
+  searchQuery = "";
+});
+
+test("the subject outline follows the URL reading level and its topic label links open the topic", async () => {
+  mockClient();
+  const { SubjectOutline } = await import("./subjects/[subjectId]/subject-outline");
+  const { ReadingLevelProvider } = await import("./subjects/[subjectId]/reading-level");
+  const render = () => renderToStaticMarkup(<ReadingLevelProvider><SubjectOutline {...outlineProps({ all: true,
+    topicHrefs: { [id]: "/studio/knowledge/subjects/x?topic=a" }, topics: [rootTopic()] }) as never} /></ReadingLevelProvider>);
+  assert.match(render(), /aria-pressed="true"[^>]*aria-keyshortcuts="1">Headlines/);
+  searchQuery = "level=3";
+  const full = render();
+  assert.match(full, /aria-pressed="true"[^>]*aria-keyshortcuts="3">Full text/);
+  assert.match(full, /<a[^>]*href="\/studio\/knowledge\/subjects\/x\?topic=a&amp;level=3"[^>]*kf-topic-label|kf-topic-label[^>]*href="\/studio\/knowledge\/subjects\/x\?topic=a&amp;level=3"/);
+  searchQuery = "";
+});
+
+test("pagination links keep the level and every control is a real link or button", async () => {
+  mockClient();
+  const { KnowledgePagination } = await import("./screen-ui");
+  const { LevelLink, ReadingLevelProvider } = await import("./subjects/[subjectId]/reading-level");
+  searchQuery = "level=2";
+  const html = renderToStaticMarkup(<ReadingLevelProvider><KnowledgePagination link={LevelLink} page={1} hasNext href={page => `/s?page=${page}`} /></ReadingLevelProvider>);
+  assert.match(html, /href="\/s\?page=0&amp;level=2"/);
+  assert.match(html, /href="\/s\?page=2&amp;level=2"[^>]*>Next/);
+  assert.equal(renderToStaticMarkup(<KnowledgePagination link={LevelLink} page={0} hasNext={false} href={page => `/s?page=${page}`} />), "");
+  searchQuery = "";
 });

@@ -1,8 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition, type SyntheticEvent, type ReactNode } from "react";
+import { useEffect, useState, type SyntheticEvent, type ReactNode } from "react";
 import { MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { readingBulletText, type ReadingLevelBullet } from "@/lib/studio/knowledge-reading-levels-policy";
@@ -14,6 +13,9 @@ import { ASK_AI } from "@/lib/branding/ask-ai";
 import { subjectUpdatesHref } from "@/lib/studio/knowledge-update-review-policy";
 import type { getInlineUpdate } from "@/lib/studio/knowledge-inline-updates";
 import { isCascadeActive, type CascadeChain } from "@/lib/studio/knowledge-cascades-policy";
+import { useBackoffRefresh } from "../../../../_components/auto-refresh";
+import { effectiveReadingLevel } from "@/lib/studio/knowledge-screens-presenter";
+import { LevelLink, useReadingLevel } from "./reading-level";
 import { CascadeSteps } from "./inline-updates";
 import { UpdateReview } from "./update-review";
 import { SubjectArtwork } from "../subject-artwork";
@@ -108,22 +110,21 @@ export function SubjectOutline({ topicPaths, topicHrefs, locationId, canDecide, 
   footer?: ReactNode;
   emptyFilter?: string;
 }) {
-  const router = useRouter();
   const panel = useOptionalKnowledgeChatPanel();
   const [cascadeRead, setCascadeRead] = useState<{ subjectId: string; chains: CascadeChain[] } | null>(null);
   const [cascadeCheck, setCascadeCheck] = useState(0);
-  const [pageRefreshing, refreshPage] = useTransition();
   const cascades = cascadeRead?.subjectId === subjectId ? cascadeRead.chains : initialCascades;
   const activeCascades = cascades.some(isCascadeActive);
   const visibleTakeawayIds = new Set(topics.flatMap(topic => [topic, ...topic.children ?? []]).flatMap(topic => topic.sections.map(section => section.id)));
   const byTakeaway = new Map(cascades.flatMap(chain => chain.insightId && visibleTakeawayIds.has(chain.insightId) ? [[chain.insightId, chain] as const] : []));
   const looseCascades = cascades.filter(chain => !chain.insightId || !byTakeaway.has(chain.insightId));
   const checkCascade = () => setCascadeCheck(value => value + 1);
-  const [level, setLevel] = useState<Level>(all ? 1 : 2);
+  const { chosen, choose: chooseLevel } = useReadingLevel();
+  const level: Level = effectiveReadingLevel(chosen, all);
   const [overrides, setOverrides] = useState<Record<string, Level>>({});
   const [highlight, setHighlight] = useState<{ topic: OutlineTopic; text: string } | null>(null);
   function choose(next: Level) {
-    setLevel(next);
+    chooseLevel(next);
     setOverrides({});
   }
 
@@ -161,15 +162,10 @@ export function SubjectOutline({ topicPaths, topicHrefs, locationId, canDecide, 
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, [locationId, subjectId, initialCascades, cascadeCheck]);
 
-  useEffect(() => {
-    if (!refreshingLevels || activeCascades || pageRefreshing) return;
-    const timer = window.setTimeout(() => {
-      if (document.visibilityState === "visible") refreshPage(() => router.refresh());
-    }, 5000);
-    return () => window.clearTimeout(timer);
-  }, [refreshingLevels, activeCascades, pageRefreshing, router]);
+  // Levels still being written refresh the page on the shared adaptive timer. Nothing polls the database.
+  useBackoffRefresh(Boolean(refreshingLevels) && !activeCascades, 5000);
 
-  useEffect(() => choose(all ? 1 : 2), [all]);
+  useEffect(() => setOverrides({}), [all]);
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
@@ -229,7 +225,7 @@ export function SubjectOutline({ topicPaths, topicHrefs, locationId, canDecide, 
         if (!event.shiftKey || !event.key.startsWith("Arrow")) return;
         selectText(event, topic);
       }}>
-      {section.topicLabel && (all && section.topicId ? <Link href={topicHrefs?.[section.topicId] ?? "#"} className="kf-topic-label hover:underline">{section.topicLabel}</Link>
+      {section.topicLabel && (all && section.topicId ? <LevelLink href={topicHrefs?.[section.topicId] ?? "#"} className="kf-topic-label hover:underline">{section.topicLabel}</LevelLink>
         : <p className="kf-topic-label">{section.topicLabel}</p>)}
       <div className="kf-headline">
         <span>{title}</span>

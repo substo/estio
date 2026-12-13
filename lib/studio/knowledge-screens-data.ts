@@ -59,6 +59,23 @@ const evidenceSourceJoins = Prisma.sql`
   LEFT JOIN studio.studio_knowledge_excerpts x ON x.location_id=e.location_id AND x.id=e.excerpt_id
   LEFT JOIN studio.studio_knowledge_subject_sources ss ON ss.location_id=x.location_id AND ss.id=x.source_id`;
 
+/** The topics, ancestors included, whose branch holds an approved Statement of this category. The rail keeps the category for them. */
+export async function listSubjectCategoryTopics(locationId: string, subjectId: string, category: string) {
+  const access = await getStudioAccess(locationId);
+  if (!access) return [];
+  const rows = await studioDb.rows<{ id: string }>(Prisma.sql`
+    WITH RECURSIVE homes AS (
+      SELECT DISTINCT i.topic_id AS id FROM studio.studio_knowledge_statement_heads i
+      WHERE i.location_id=${access.locationId} AND i.subject_id=${subjectId}::uuid AND i.status='approved' AND i.superseded_by IS NULL
+        AND lower(coalesce(i.category, ${JSON.stringify(lensLabels)}::jsonb->>i.lens))=${category}
+    ), up AS (
+      SELECT t.id,t.parent_id FROM studio.studio_knowledge_topics t JOIN homes h ON h.id=t.id WHERE t.location_id=${access.locationId}
+      UNION
+      SELECT t.id,t.parent_id FROM studio.studio_knowledge_topics t JOIN up ON up.parent_id=t.id WHERE t.location_id=${access.locationId}
+    ) SELECT id FROM up`);
+  return rows.map(row => row.id);
+}
+
 export async function listSubjectTakeaways(locationId: string, subjectId: string, topicId: string, category: string | undefined, page: number, includeDescendants = true) {
   const access = await getStudioAccess(locationId);
   if (!access) return null;

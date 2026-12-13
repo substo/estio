@@ -107,7 +107,6 @@ if [[ "${STUDIO_KB_AGENT_LIVE:-}" == 1 ]]; then
 fi
 "${routing_psql[@]}" --single-transaction --file=prisma/migrations/20261219217000_knowledge_v2_active_readers/migration.sql
 "${routing_psql[@]}" --file=studio/tests/knowledge-active-readers-assertions.sql
-STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx --experimental-test-module-mocks --test lib/studio/knowledge-active-outline.db.test.ts
 "${routing_psql[@]}" --single-transaction --file=prisma/migrations/20261219218000_knowledge_v2_subject_outline/migration.sql
 "${routing_psql[@]}" --file=studio/tests/knowledge-agent-setup-assertions.sql
 "${routing_psql[@]}" --single-transaction --file=prisma/migrations/20261219219000_knowledge_v2_owner_authority_paste_reads/migration.sql
@@ -139,6 +138,7 @@ npx tsx --test lib/studio/companion/knowledge-embedding.test.ts lib/studio/compa
 DATABASE_URL=postgresql://studio_test@localhost/studio_test DIRECT_URL=postgresql://studio_test@localhost/studio_test npx tsx --test lib/studio/worker/knowledge-synthesis.test.ts
 "${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219227000_knowledge_v2_ai_categories/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_batch_b --file=studio/tests/knowledge-ai-categories-assertions.sql
+STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_batch_b?host=$routing_test_dir/socket" npx tsx --experimental-test-module-mocks --test lib/studio/knowledge-active-outline.db.test.ts
 if [[ "${STUDIO_KB_PHASE2_LOCAL_EVAL:-}" == 1 ]]; then
   DIRECT_URL="postgresql://studio_test@localhost:55439/knowledge_batch_b?host=$routing_test_dir/socket" npx tsx scripts/studio-knowledge/eval-hybrid.ts
 fi

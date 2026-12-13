@@ -14,6 +14,24 @@ export const updateLabels: Record<KnowledgeUpdateAction, string> = {
   contradict: "Contradiction", retire: "Retirement",
 };
 
+/** The reading level: 1 headlines, 2 bullets, 3 full text. It lives in the page URL so Back and reload restore it. */
+export type ReadingLevel = 1 | 2 | 3;
+export function readingLevelParam(value: unknown): ReadingLevel | undefined {
+  return value === "1" || value === "2" || value === "3" ? Number(value) as ReadingLevel : undefined;
+}
+/** The chosen level, or the page default: headlines for all topics, bullets for one topic. */
+export function effectiveReadingLevel(chosen: ReadingLevel | undefined, all: boolean): ReadingLevel {
+  return chosen ?? (all ? 1 : 2);
+}
+/** Carry the chosen reading level into a link inside the subject page. */
+export function withReadingLevel(href: string, level?: ReadingLevel) {
+  if (!level) return href;
+  const at = href.indexOf("?");
+  const params = new URLSearchParams(at < 0 ? "" : href.slice(at + 1));
+  params.set("level", String(level));
+  return `${at < 0 ? href : href.slice(0, at)}?${params}`;
+}
+
 export function subjectHref(subjectId: string, topicId?: string, lens?: KnowledgeLens, page = 0, category?: string) {
   const params = new URLSearchParams();
   if (topicId && topicId !== subjectId) params.set("topic", topicId);
