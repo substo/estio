@@ -12,9 +12,10 @@ import { parseDf, parseGpu, parseMemoryGb, parseOsVersion, parsePmset, versionOf
 import { applyDesiredConfig, DeviceSettings, localGate, withinWorkingHours } from "./settings";
 import { executeProviderCommand, parseLoginOutput, runLoginProcess, type LoginProcessRunner } from "./commands";
 import { defaultDeviceConfig } from "../devices-policy";
-import { createLocalTextAdapter } from "./providers";
+import { createLocalTextAdapter, type LocalProvider } from "./providers";
+import { InvalidProviderResult, type CliEventTrace } from "./cli-events";
 import { createCompanionDiagnostic, diagnosticMessage } from "./diagnostic";
-import { nativeLoginEnvironment, runNativeProcess, type ProcessRunner, type ProcessRequest } from "./process";
+import { CompanionProcessError, nativeLoginEnvironment, runNativeProcess, type ProcessRunner, type ProcessRequest } from "./process";
 
 const id = "00000000-0000-4000-8000-000000000001";
 const config: CompanionConfig = { version: 2, origin: "https://studio.example", name: "Test Mac", deviceId: id };
@@ -431,4 +432,100 @@ test("heartbeat failure telemetry only exposes the failure class and HTTP status
       return true;
     });
   }
+});
+
+const toolNames = ["propose_paste_change", "complete_intake"];
+const startupWarning = { type: "item.completed", item: { id: "item_0", type: "error", message: "private diagnostic" } };
+// Event order from the 0.177.3 reproduction. IDs and content are synthetic.
+const codexTurn = [
+  { type: "turn.started" },
+  ...toolNames.map((tool, i) => ({ type: "item.completed", item: { id: `item_${i + 1}`, type: "mcp_tool_call", server: "knowledge", tool, status: "completed" } })),
+  { type: "item.completed", item: { id: "item_3", type: "agent_message", text: "section_ready" } },
+];
+const codexCompletion = { type: "turn.completed", usage: { input_tokens: 100, cached_input_tokens: 0, output_tokens: 20 } };
+const claudeInit = { type: "system", subtype: "init", skills: [], tools: toolNames.map(name => `mcp__knowledge__${name}`),
+  mcp_servers: [{ name: "knowledge", status: "connected" }] };
+const claudeTurn = toolNames.map(name => ({ type: "assistant", message: { content: [{ type: "tool_use", name: `mcp__knowledge__${name}`, input: { private: "private source" } }] } }));
+const claudeCompletion = { type: "result", subtype: "success", is_error: false, result: "section_ready", usage: { input_tokens: 100, output_tokens: 20 } };
+
+function knowledgeStream(provider: LocalProvider, events: unknown[], exitWithError = false) {
+  const calls: ProcessRequest[] = [];
+  const usage: unknown[] = [];
+  const traces: CliEventTrace[] = [];
+  const version = provider === "codex" ? "0.177.3" : "2.1.346";
+  const adapter = createLocalTextAdapter(provider, async request => {
+    calls.push(request);
+    if (request.args[0] === "--version") return { stdout: version, stderr: "" };
+    if (request.args.includes("--help")) return { stdout: "--ignore-user-config --ignore-rules --ephemeral --output-schema --json --safe-mode --restricted --tools --strict-mcp-config --json-schema --no-session-persistence", stderr: "" };
+    if (request.args[0] === "login") return { stdout: "", stderr: "Logged in using ChatGPT" };
+    if (request.args[0] === "auth") return { stdout: '{"loggedIn":true,"authMethod":"claude.ai"}', stderr: "" };
+    const stdout = events.map(event => JSON.stringify(event)).join("\n");
+    if (exitWithError) {
+      request.onFailureStdout?.(stdout);
+      throw new CompanionProcessError("cli_failed", "private stderr");
+    }
+    return { stdout, stderr: "" };
+  }, installed => installed === version);
+  const generate = () => adapter.generate({
+    prompt: "Synthetic paste comparison", jsonSchema: {}, validate: value => value, signal: context.signal,
+    onUsage: value => usage.push(value), onCliEvents: trace => traces.push(trace),
+    knowledgeAgent: { command: "mock", args: [], tools: toolNames, skill: "Synthetic check" },
+  });
+  return { calls, usage, traces, generate };
+}
+
+for (const warning of [false, true]) {
+  test(`Codex 0.177.3 completes with ${warning ? "a" : "no"} startup warning item`, async () => {
+    const { generate, calls, traces, usage } = knowledgeStream("codex", [
+      { type: "thread.started", thread_id: "redacted" },
+      ...(warning ? [startupWarning] : []), ...codexTurn, codexCompletion,
+    ]);
+    assert.equal(await generate(), "section_ready");
+    assert.ok(calls.at(-1)?.args.includes("suppress_unstable_features_warning=true"));
+    assert.deepEqual(usage, [{ input: 100, cached: 0, output: 20 }]);
+    assert.deepEqual(traces[0]?.events.filter(event => event.diagnostic), warning
+      ? [{ type: "item.completed", phase: "startup", itemType: "error", message: "[redacted]", diagnostic: true }] : []);
+  });
+}
+
+test("Claude 2.1.346 accepts a successful result after startup warnings and a retry", async () => {
+  const { generate, usage } = knowledgeStream("claude", [
+    claudeInit, { type: "system", subtype: "warning", message: "private diagnostic" },
+    ...claudeTurn, { type: "system", subtype: "api_retry", error: "overloaded" }, claudeCompletion,
+  ]);
+  assert.equal(await generate(), "section_ready");
+  assert.deepEqual(usage, [{ input: 100, cached: 0, output: 20 }]);
+});
+
+for (const [provider, reason, events, nonzero] of [
+  ["codex", "turn_failed", [...codexTurn, { type: "turn.failed", error: { message: "private Codex error" } }], true],
+  ["codex", "in_turn_error", [codexTurn[0], startupWarning, ...codexTurn.slice(1), codexCompletion], false],
+  ["codex", "missing_completion", [startupWarning, ...codexTurn], false],
+  ["codex", "missing_final_result", [...codexTurn.slice(0, -1), codexCompletion], false],
+  ["codex", "cli_failed", [...codexTurn, codexCompletion], true],
+  ["claude", "result_failed", [claudeInit, ...claudeTurn, { ...claudeCompletion, subtype: "error_during_execution", is_error: true }], true],
+  ["claude", "harness_error", [claudeInit, ...claudeTurn, { type: "assistant", error: "overloaded" }, claudeCompletion], false],
+  ["claude", "missing_completion", [claudeInit, ...claudeTurn], false],
+  ["claude", "missing_final_result", [claudeInit, ...claudeTurn, { ...claudeCompletion, result: "" }], false],
+] as const) {
+  test(`${provider} rejects ${reason} without reporting successful token usage`, async () => {
+    const { generate, traces, usage } = knowledgeStream(provider, [...events], nonzero);
+    await assert.rejects(generate(), error => error instanceof InvalidProviderResult && error.reason === reason);
+    assert.deepEqual(usage, []);
+    assert.deepEqual(traces.at(-1)?.count, events.length);
+    assert.doesNotMatch(JSON.stringify(traces), /private|section_ready/);
+  });
+}
+
+test("Knowledge retains the first and last CLI events while suppressing all arbitrary fields", async () => {
+  const additional = Array.from({ length: 60 }, () => ({
+    type: "private-event-type", subtype: "private-subtype", item: { type: "private-item-type", message: "private message" },
+  }));
+  const { generate, traces } = knowledgeStream("codex", [startupWarning, ...additional, ...codexTurn]);
+  await assert.rejects(generate(), error => error instanceof InvalidProviderResult && error.reason === "missing_completion");
+  assert.equal(traces[0]?.count, 61 + codexTurn.length);
+  assert.equal(traces[0]?.events.length, 32);
+  assert.equal(traces[0]?.events.at(0)?.diagnostic, true);
+  assert.equal(traces[0]?.events.at(-1)?.itemType, "agent_message");
+  assert.doesNotMatch(JSON.stringify(traces[0]), /private|section_ready/);
 });

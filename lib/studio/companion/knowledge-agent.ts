@@ -4,6 +4,7 @@ import { z } from "zod";
 import { KnowledgeAgentToolInventoryError, withKnowledgeAgentMcp } from "../knowledge-agent/broker";
 import { knowledgeAgentPrompt, knowledgeAgentSetupOutlineVersion, knowledgeAgentToolsFor, knowledgeAgentVersion } from "../knowledge-agent/tools";
 import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
+import { InvalidProviderResult, type CliEventTrace } from "./cli-events";
 import type { DeviceCredentials } from "./config";
 import { allowedRepositories, codeQuoteMatches, readCode, readProjectMap } from "./knowledge-read-code";
 import { deviceCall } from "./http-queue";
@@ -33,7 +34,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
   repositories?: () => Promise<string[]>;
   fetcher?: typeof fetch;
   /** Content-free call summary (tool, operation, error code) so a run can be diagnosed without storing source text. */
-  trace?: (summary: { jobId: string; calls: Array<{ tool: string; operation?: string; error?: string }> }) => void;
+  trace?: (summary: { jobId: string; calls: Array<{ tool: string; operation?: string; error?: string }>; cli?: CliEventTrace; failure?: string }) => void;
 }): StudioJobHandler {
   return async (job, context) => {
     const input = payload.safeParse(job.payload);
@@ -58,9 +59,12 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       throw new StudioJobError("knowledge_comparison_failed", "The current paste section is unavailable.", true);
     }
     let completed = false;
+    let setupProposed = false;
     let pasteCheckpoint: unknown;
     let pasteToolError: string | undefined;
     const calls: Array<{ tool: string; operation?: string; error?: string }> = [];
+    let cli: CliEventTrace | undefined;
+    let failure: string | undefined;
     const started = Date.now();
     let result;
     try { result = await runLocalRoute(route.steps, deps, context.signal, async (adapter, step) => {
@@ -104,6 +108,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
           return map;
         }
         if (tool === "complete_intake" && response.completeRequested === true) completed = true;
+        if (tool === "propose_setup" && typeof response.proposalId === "string") setupProposed = true;
         const operation = args && typeof args === "object" && "operation" in args ? args.operation : undefined;
         calls.push({ tool, ...(typeof operation === "string" ? { operation } : {}), ...(typeof response.error === "string" ? { error: response.error } : {}) });
         return response;
@@ -129,37 +134,58 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
           review: "Owner review required" }),
         knowledgeAgent: { ...connection, tools, skill },
         jsonSchema: {},
-        validate: value => z.string().parse(value),
+        validate: value => {
+          const text = z.string().parse(value);
+          if (pasteSection) {
+            const outcome = pasteOutcome.safeParse(text.trim());
+            if (pasteToolError === "unknown_tool" || outcome.data === "required_tool_unavailable") {
+              throw new StudioJobError("knowledge_tool_unavailable", "A required Knowledge tool was unavailable on the paired Mac.", true);
+            }
+            if (pasteToolError || !outcome.success || outcome.data === "tool_error") {
+              throw new StudioJobError("knowledge_tool_error", "A tool error or an incomplete agent response stopped Knowledge comparison.", true);
+            }
+          }
+          if (setupOutlineVersion && !setupProposed) {
+            throw new StudioJobError("knowledge_comparison_incomplete", "The run did not save a subject setup proposal.", false);
+          }
+          if (pasteSection ? !pasteCheckpoint : !completed) {
+            throw new StudioJobError("knowledge_comparison_incomplete", "The run did not complete source coverage.", Boolean(pasteSubmissionId));
+          }
+          return text;
+        },
+        onCliEvents: trace => { cli = trace; },
         onUsage: value => Object.assign(usage, value),
       }), tools, error => {
         if (pasteSection && pasteToolErrors.has(error)) pasteToolError ??= error;
       });
-      if (pasteSection) {
-        const outcome = pasteOutcome.safeParse(reply.trim());
-        if (pasteToolError === "unknown_tool" || outcome.data === "required_tool_unavailable") {
-          throw new StudioJobError("knowledge_tool_unavailable", "A required Knowledge tool was unavailable on the paired Mac.", true);
-        }
-        if (pasteToolError || !outcome.success || outcome.data === "tool_error") {
-          throw new StudioJobError("knowledge_tool_error", "A tool error or an incomplete agent response stopped Knowledge comparison.", true);
-        }
-        if (pasteCheckpoint) {
-          context.signal.throwIfAborted();
-          const response = await runTool("complete_intake", pasteCheckpoint);
-          completed = response.completeRequested === true;
-          if (!completed) throw new StudioJobError("knowledge_checkpoint_failed", "Studio could not save the Knowledge section checkpoint.", true);
-        }
+      if (pasteSection && pasteCheckpoint) {
+        context.signal.throwIfAborted();
+        const response = await runTool("complete_intake", pasteCheckpoint);
+        completed = response.completeRequested === true;
+        if (!completed) throw new StudioJobError("knowledge_checkpoint_failed", "Studio could not save the Knowledge section checkpoint.", true);
       }
       return usage;
     }, error => {
-      if (error instanceof StudioJobError) throw error;
+      if (error instanceof InvalidProviderResult) {
+        failure = `invalid_provider_result: ${error.reason}`;
+        throw new StudioJobError("invalid_provider_result", failure, Boolean(pasteSubmissionId));
+      }
+      if (error instanceof StudioJobError) {
+        failure = error.code;
+        throw error;
+      }
       if (error instanceof KnowledgeAgentToolInventoryError) {
         throw new StudioJobError("knowledge_tool_unavailable", "The paired Mac could not load the required Knowledge tools.", false);
       }
+      failure = "knowledge_comparison_failed";
       throw new StudioJobError("knowledge_comparison_failed", "The paired Mac could not finish the Knowledge agent session.", Boolean(pasteSubmissionId));
     });
-    } finally { deps.trace?.({ jobId: job.id, calls }); }
+    } finally {
+      const diagnostics = cli?.events.filter(event => event.diagnostic);
+      const eventTrace = failure ? cli : diagnostics?.length && cli ? { count: cli.count, events: diagnostics } : undefined;
+      deps.trace?.({ jobId: job.id, calls, ...(eventTrace && { cli: eventTrace }), ...(failure && { failure }) });
+    }
     if (!result) throw new StudioJobError("subscription_capacity", "No admitted subscription was ready for Knowledge comparison.", false);
-    if (!completed) throw new StudioJobError("knowledge_comparison_incomplete", "The run did not complete source coverage.", Boolean(pasteSubmissionId));
     return { knowledgeAgent: true, capability, provider: result.provider, model: result.model ?? "native-default",
       usage: result.value, wallMs: Date.now() - started,
       ...(discussUpdateId || answerOnly) && reply.trim() ? { reply: reply.trim().slice(0, 3000) } : {} };

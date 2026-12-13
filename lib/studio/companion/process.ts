@@ -44,6 +44,8 @@ export interface ProcessRequest {
   /** Interactive servers (Codex app-server): keep stdin open and stop the process once stdout satisfies this. */
   until?: (stdout: string) => boolean;
   onStdout?: (chunk: Buffer) => void;
+  /** Inspect bounded stdout on failure before it is discarded. */
+  onFailureStdout?: (stdout: string) => void;
   /** Launch before the input is available, then deliver it and close stdin. */
   deferredInput?: Promise<string>;
 }
@@ -105,7 +107,9 @@ export const runNativeProcess: ProcessRunner = request => new Promise((resolve, 
   else sendInput(request.input ?? "");
   const cleanup = () => { clearInterval(memoryTimer); sampleMemory(); clearTimeout(timer); clearTimeout(killTimer); request.signal?.removeEventListener("abort", abort); killGroup("SIGKILL"); };
   child.once("error", () => { cleanup(); reject(new CompanionProcessError("cli_unavailable")); });
-  child.once("close", code => { cleanup(); if (failure) reject(failure);
+  child.once("close", code => { cleanup();
+    if (failure || code !== 0 && !satisfied) request.onFailureStdout?.(stdout);
+    if (failure) reject(failure);
     else if (request.until) { if (satisfied) resolve({ stdout, stderr }); else reject(new CompanionProcessError("cli_failed")); }
     else if (code !== 0) reject(request.subscriptionGeneration && completedRateLimit(stdout, code, request.subscriptionGeneration) ? new StudioProviderRejectedError("rate_limited", "Subscription rejected the request before generation.", true, undefined, "before_generation") : new CompanionProcessError("cli_failed", stderr.slice(-4000))); else resolve({ stdout, stderr }); });
 });

@@ -6,10 +6,10 @@ import { join } from "node:path";
 import { z } from "zod";
 import { NATIVE_REJECTION_BACKOFF_MS } from "../subscription-readiness";
 import { ResultValidationError } from "../result-validation";
-import { StudioProviderRejectedError } from "../worker/handlers";
-import { runNativeProcess, type ProcessRunner } from "./process";
-import { isAdmittedKnowledgeAgentCli } from "../knowledge-agent/tools";
+import { StudioJobError, StudioProviderRejectedError } from "../worker/handlers";
+import { CompanionProcessError, runNativeProcess, type ProcessRunner } from "./process";
 import { observeCompanionMetricUnits } from "./metrics";
+import { claudeResult, cliEventObject, codexKnowledgeResult, InvalidProviderResult, readCliEvents, summarizeCliEvents, type CliEventTrace } from "./cli-events";
 
 export type LocalProvider = "codex" | "claude";
 export type LoginMethod = "chatgpt" | "api_key" | "claudeai" | "console" | "unknown";
@@ -36,6 +36,7 @@ export interface TextRequest<T> {
   repositoryRoot?: string;
   /** A closed, per-run MCP inventory for the Knowledge comparison pilot. */
   knowledgeAgent?: { command: string; args: string[]; tools: readonly string[]; skill: string };
+  onCliEvents?: (trace: CliEventTrace) => void;
   quickDerivation?: boolean;
   onTiming?: (timing: { startupMs: number | null; generationMs: number; validationMs: number; providerMs: number | null }) => void;
   onUsage?: (usage: { input: number; cached: number; output: number }) => void;
@@ -50,7 +51,7 @@ export interface LocalTextAdapter {
   generate<T>(request: TextRequest<T>): Promise<T>;
 }
 export const modelPattern = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/;
-const object = z.record(z.unknown());
+const object = cliEventObject;
 const MAX_MODELS = 50;
 /** Claude Code has no list call: the curated aliases and current full ids (shared with the server's fallback list). */
 export const claudeModelIds = CLAUDE_MODELS.map(m => m.id).filter(id => modelPattern.test(id));
@@ -81,7 +82,7 @@ async function isolated<T>(work: (cwd: string) => Promise<T>) {
  * T3 CodexAdapterV2/ClaudeAdapterV2 inspired model, tool, env and cancellation boundaries;
  * exec and print flags below are verified against the installed native CLIs' help. */
 export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunner = runNativeProcess,
-  knowledgeAdmitted = (version?: string) => isAdmittedKnowledgeAgentCli(provider, version)): LocalTextAdapter {
+  knowledgeAdmitted: (version?: string) => boolean = () => false): LocalTextAdapter {
   if (provider !== "codex" && provider !== "claude") throw new Error("unsupported_provider");
   const listModels = async (cwd: string, signal?: AbortSignal): Promise<string[]> => {
     if (provider === "claude") return [...claudeModelIds];
@@ -137,7 +138,7 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
             ...(request.repositoryRoot ? [] : ["-c", "features.shell_tool=false", "-c", "features.unified_exec=false"]),
             "-c", "features.apps=false", "-c", "features.plugins=false", "-c", "features.hooks=false", "-c", "features.multi_agent=false",
             "-c", "features.code_mode=false", "-c", "features.skill_search=false", "-c", "features.skip_host_skill_discovery=true",
-            ...(pilot ? ["-c", "features.multi_agent_v2=false", "-c", "features.sleep_tool=false",
+            ...(pilot ? ["-c", "suppress_unstable_features_warning=true", "-c", "features.multi_agent_v2=false", "-c", "features.sleep_tool=false",
               "-c", "features.view_image=false", "-c", "features.goals=false", "-c", "features.image_generation=false",
               "-c", "features.shell_snapshot=false", "-c", "features.skill_mcp_dependency_install=false",
               "-c", `developer_instructions=${JSON.stringify(pilot.skill)}`,
@@ -157,16 +158,65 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
         // Web search adds tool events to the stream, so research allows a larger (still bounded) output.
         const startedAt = performance.now();
         let firstOutputAt: number | undefined;
-        const { stdout } = await run({ command: provider, args, cwd, onStdout: request.onTiming ? () => { firstOutputAt ??= performance.now(); } : undefined, input: request.workflowContext ? withAiWorkflowInstructions(request.prompt, request.workflowContext) : request.prompt, signal: request.signal, timeoutMs, maxOutputBytes: pilot || webSearch ? 4 * 1024 * 1024 : 256 * 1024, subscriptionGeneration: provider }).catch(error => {
+        let providerMs: number | null = null;
+        const parse = (stdout: string) => {
+          const events = readCliEvents(stdout);
+          if (pilot && request.onCliEvents) request.onCliEvents(summarizeCliEvents(events));
+          if (events.some(event => !event || typeof event.type !== "string")) throw new InvalidProviderResult("malformed_event");
+          const validEvents = events.filter(event => event !== null);
+          let value: unknown;
+          if (provider === "codex") {
+            if (pilot) value = codexKnowledgeResult(validEvents, pilot.tools);
+            else {
+              if (validEvents.some(event => event.type === "turn.failed")) throw new InvalidProviderResult("turn_failed");
+              if (validEvents.some(event => event.type === "error")) throw new InvalidProviderResult("harness_error");
+              if (!validEvents.some(event => event.type === "turn.completed")) throw new InvalidProviderResult("missing_completion");
+              const messages = validEvents.filter(event => event.type === "item.completed")
+                .map(event => object.safeParse(event.item).data).filter(item => item?.type === "agent_message");
+              const text = messages.at(-1)?.text;
+              if (typeof text !== "string") throw new InvalidProviderResult("missing_final_result");
+              if (Buffer.byteLength(text) > maxResultBytes) throw new InvalidProviderResult("result_too_large");
+              try { value = JSON.parse(text); } catch { throw new InvalidProviderResult("invalid_final_result"); }
+            }
+          } else {
+            const result = claudeResult(validEvents, pilot?.tools);
+            if (typeof result.duration_api_ms === "number") providerMs = result.duration_api_ms;
+            value = pilot ? result.result : result.structured_output;
+          }
+          if (value === undefined || pilot && (typeof value !== "string" || !value.trim()))
+            throw new InvalidProviderResult("missing_final_result");
+          if (Buffer.byteLength(pilot && typeof value === "string" ? value : JSON.stringify(value)) > maxResultBytes)
+            throw new InvalidProviderResult("result_too_large");
+          return { events: validEvents, value };
+        };
+        let failedStdout: string | undefined;
+        const { stdout } = await run({
+          command: provider, args, cwd, input: request.workflowContext ? withAiWorkflowInstructions(request.prompt, request.workflowContext) : request.prompt,
+          signal: request.signal, timeoutMs, maxOutputBytes: pilot || webSearch ? 4 * 1024 * 1024 : 256 * 1024,
+          subscriptionGeneration: provider,
+          onStdout: request.onTiming ? () => { firstOutputAt ??= performance.now(); } : undefined,
+          onFailureStdout: pilot ? output => { failedStdout = output; } : undefined,
+        }).catch(error => {
           if (error instanceof StudioProviderRejectedError && error.code === "rate_limited" && error.stage === "before_generation")
             quotaRetryAt = Date.now() + NATIVE_REJECTION_BACKOFF_MS;
+          if (pilot && error instanceof CompanionProcessError) {
+            const { code } = error;
+            if (code === "cli_failed" && failedStdout?.trim()) parse(failedStdout);
+            if (code === "cli_failed" || code === "cli_timeout" || code === "cli_output_limit") {
+              if (request.onCliEvents) request.onCliEvents(summarizeCliEvents(readCliEvents(failedStdout ?? "")));
+              throw new InvalidProviderResult(code);
+            }
+          }
           throw error;
         });
         const exitedAt = performance.now();
-        let providerMs: number | null = null;
-        let value: unknown;
         try {
-          const events = stdout.trim().split("\n").filter(Boolean).map(line => object.parse(JSON.parse(line)));
+          const { events, value } = parse(stdout);
+          let validated: T;
+          try { validated = request.validate(value); } catch (error) {
+            if ((pilot && error instanceof StudioJobError) || error instanceof ResultValidationError) throw error;
+            throw new ResultValidationError(["schema"]);
+          }
           if (request.onUsage) {
             const total = { input: 0, cached: 0, output: 0 };
             const completions = events.filter(event => event.type === (provider === "codex" ? "turn.completed" : "result"));
@@ -181,44 +231,12 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
             request.onUsage(total);
           }
           const usageEvents = events.flatMap(event => {
-            const usage = event.usage && typeof event.usage === "object" && !Array.isArray(event.usage) ? event.usage as Record<string, unknown>
-              : event.message && typeof event.message === "object" && !Array.isArray(event.message) && (event.message as Record<string, unknown>).usage && typeof (event.message as Record<string, unknown>).usage === "object"
-                ? (event.message as Record<string, unknown>).usage as Record<string, unknown> : null;
+            const usage = object.safeParse(event.usage).data ?? object.safeParse(object.safeParse(event.message).data?.usage).data;
             const tokens = usage?.output_tokens;
             return typeof tokens === "number" && Number.isFinite(tokens) && tokens > 0 ? [tokens] : [];
           });
           if (usageEvents.length) observeCompanionMetricUnits("tokens", Math.max(...usageEvents));
-          if (provider === "codex") {
-            if (!events.some(e => e.type === "turn.completed") || events.some(e => e.type === "turn.failed" || e.type === "error")) throw new Error();
-            const messages = events.filter(e => e.type === "item.completed" && object.safeParse(e.item).success)
-              .map(e => object.parse(e.item)).filter(item => item.type === "agent_message");
-            const text = messages.at(-1)?.text;
-            if (typeof text !== "string" || Buffer.byteLength(text) > maxResultBytes) throw new Error();
-            if (pilot && events.some(e => String(e.type).startsWith("item.") && object.safeParse(e.item).success
-              && !["agent_message", "reasoning", "todo_list"].includes(String(object.parse(e.item).type))
-              && (object.parse(e.item).type !== "mcp_tool_call" || object.parse(e.item).server !== "knowledge"
-                || !pilot.tools.includes(String(object.parse(e.item).tool))))) throw new Error();
-            value = pilot ? text : JSON.parse(text);
-          } else {
-            const results = events.filter(e => e.type === "result");
-            if (results.length !== 1 || results[0].is_error !== false || results[0].subtype !== "success") throw new Error();
-            if (pilot) {
-              const init = events.find(e => e.type === "system" && e.subtype === "init");
-              const expected = pilot.tools.map(name => `mcp__knowledge__${name}`).sort();
-              if (!Array.isArray(init?.tools) || JSON.stringify([...init.tools].sort()) !== JSON.stringify(expected)
-                || !Array.isArray(init.skills) || init.skills.length !== 0
-                || !Array.isArray(init.mcp_servers) || init.mcp_servers.length !== 1
-                || init.mcp_servers[0]?.name !== "knowledge" || init.mcp_servers[0]?.status !== "connected") throw new Error();
-            }
-            const duration = results[0].duration_api_ms;
-            if (typeof duration === "number") providerMs = duration;
-            value = pilot ? results[0].result : results[0].structured_output;
-          }
-          if (value === undefined || Buffer.byteLength(JSON.stringify(value)) > maxResultBytes) throw new Error();
-        } catch { throw new Error("invalid_provider_result"); }
-        try { return request.validate(value); } catch (error) {
-          if (error instanceof ResultValidationError) throw error;
-          throw new ResultValidationError(["schema"]);
+          return validated;
         } finally {
           request.onTiming?.({
             startupMs: firstOutputAt === undefined ? null : Math.round(firstOutputAt - startedAt),

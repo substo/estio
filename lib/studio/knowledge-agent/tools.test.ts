@@ -5,7 +5,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
 import { createLocalTextAdapter, type LocalProvider } from "../companion/providers";
 import { readDeviceCommand, safeDeviceCapabilities } from "../devices-policy";
-import { isAdmittedKnowledgeAgentCli, knowledgeAgentMcpTools, knowledgeAgentPrompt, knowledgeAgentTools, knowledgeAgentToolsFor, knowledgeAgentVersion } from "./tools";
+import { knowledgeAgentMcpTools, knowledgeAgentPrompt, knowledgeAgentTools, knowledgeAgentToolsFor, knowledgeAgentVersion } from "./tools";
 
 test("the MCP client accepts every tool served by the companion", async () => {
   const names = Object.keys(knowledgeAgentTools) as (keyof typeof knowledgeAgentTools)[];
@@ -68,8 +68,8 @@ async function capture(provider: LocalProvider, ambient: boolean, conversation =
       "features.plugins=false", "features.skip_host_skill_discovery=true"]) assert.ok(args.includes(arg), arg);
     assert.ok(args.includes(`mcp_servers.knowledge.enabled_tools=${JSON.stringify(names)}`));
     const error = ambient ? '{"type":"item.completed","item":{"type":"error","message":"Required MCP tool unavailable"}}\n' : "";
-    return reply(error + '{"type":"item.completed","item":{"type":"agent_message","text":"Done."}}\n{"type":"turn.completed"}');
-  });
+    return reply('{"type":"turn.started"}\n' + error + '{"type":"item.completed","item":{"type":"agent_message","text":"Done."}}\n{"type":"turn.completed"}');
+  }, version => version === (provider === "claude" ? "2.1.334" : "0.172.0"));
   assert.equal(await native.generate({ prompt: "fixture only", knowledgeAgent: pilot, signal: new AbortController().signal,
     jsonSchema: {}, validate: value => value }), "Done.");
 }
@@ -116,15 +116,6 @@ test("setup tools are offered only to setup runs and validate lenses and URLs", 
   assert.ok(knowledgeAgentTools.suggest_sources.input.safeParse({ sources: [source] }).success);
   assert.equal(knowledgeAgentTools.suggest_sources.input.safeParse({ sources: [{ ...source, url: "file:///etc/passwd" }] }).success, false);
   assert.match(knowledgeAgentPrompt("skill", knowledgeAgentToolsFor(false, true)), /propose_setup/);
-});
-
-test("Knowledge agent admits only verified CLI builds", () => {
-  assert.equal(isAdmittedKnowledgeAgentCli("claude", "2.1.334"), true);
-  assert.equal(isAdmittedKnowledgeAgentCli("claude", "2.1.340"), true);
-  assert.equal(isAdmittedKnowledgeAgentCli("claude", "2.1.341"), false);
-  assert.equal(isAdmittedKnowledgeAgentCli("codex", "0.172.0"), true);
-  assert.equal(isAdmittedKnowledgeAgentCli("codex", "0.175.0"), true); // live library-import run passed 2026-12-11
-  assert.equal(isAdmittedKnowledgeAgentCli("codex", "0.176.0"), false);  assert.equal(isAdmittedKnowledgeAgentCli("codex", null), false);
 });
 
 test("project tools are offered only to learn runs and validate areas and code citations", () => {

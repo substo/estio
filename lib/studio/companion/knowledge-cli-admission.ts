@@ -4,39 +4,42 @@ import { constants } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { withKnowledgeAgentMcp } from "../knowledge-agent/broker";
-import { isAdmittedKnowledgeAgentCli, knowledgeAgentCompletion, knowledgeAgentTools, knowledgeAgentToolsFor } from "../knowledge-agent/tools";
+import { knowledgeAgentTools, knowledgeAgentToolsFor } from "../knowledge-agent/tools";
 import { StudioProviderRejectedError } from "../worker/handlers";
 import { defaultConfigDir } from "./config";
+import { type ProcessRunner } from "./process";
 import { createLocalTextAdapter, type CliReadiness, type LocalProvider } from "./providers";
 
 // Bump when restricted launch settings, stream validation, or the MCP contract changes incompatibly.
-const contract = 1;
+const contract = 2;
 export const knowledgeCliVersion = /^\d{1,5}\.\d{1,5}\.\d{1,5}(?:[-+][\w.-]{1,30})?$/;
 const providers = ["codex", "claude"] as const;
 const entry = z.object({ version: z.string().regex(knowledgeCliVersion), result: z.enum(["admitted", "failed", "checking"]), retryAt: z.number().finite() });
 const cacheSchema = z.object({ contract: z.literal(contract), codex: entry.optional(), claude: entry.optional() });
 type Cache = z.infer<typeof cacheSchema>;
 
-export async function probeKnowledgeCli(provider: LocalProvider, version: string, signal: AbortSignal) {
+export async function probeKnowledgeCli(provider: LocalProvider, version: string, signal: AbortSignal, run?: ProcessRunner) {
   const part = randomUUID();
   const topic = randomUUID();
+  const source = randomUUID();
   const receipt = randomUUID();
-  const capability = randomUUID();
   const quote = "The sample orchard journal exports soil measurements as CSV.";
-  const tools = knowledgeAgentToolsFor(true);
+  const tools = knowledgeAgentToolsFor(false, false, false, true);
   let read = false;
   let proposed = false;
   let completed = false;
-  const adapter = createLocalTextAdapter(provider, undefined, installed => installed === version);
+  const adapter = createLocalTextAdapter(provider, run, installed => installed === version);
   await withKnowledgeAgentMcp(async (tool, args) => {
-    if (tool === "read_thread") {
+    if (tool === "read_source_chunk") {
+      const input = knowledgeAgentTools.read_source_chunk.input.parse(args);
+      if (input.sourceRevisionId !== source) return { error: "invalid_source" };
       read = true;
-      return { parts: [{ partId: part, text: quote }], nextCursor: null };
+      return { partId: part, text: quote };
     }
-    if (tool === "propose_change") {
-      const input = knowledgeAgentTools.propose_change.input.parse(args);
-      if (!read || input.operation !== "insert" || input.targetTopicId !== topic || !input.levels ||
-        !input.evidenceRefs.some(ref => "chunkId" in ref && ref.chunkId === part && ref.quote === quote))
+    if (tool === "propose_paste_change") {
+      const input = knowledgeAgentTools.propose_paste_change.input.parse(args);
+      if (!read || input.operation !== "add" || input.targetTopicId !== topic
+        || input.evidenceRefs.length !== 1 || input.evidenceRefs[0].chunkId !== part || input.evidenceRefs[0].quote !== quote)
         return { error: "invalid_evidence" };
       proposed = true;
       return { proposalId: receipt };
@@ -45,22 +48,24 @@ export async function probeKnowledgeCli(provider: LocalProvider, version: string
       const input = knowledgeAgentTools.complete_intake.input.parse(args);
       completed = proposed && input.processedPartIds.length === 1 && input.processedPartIds[0] === part
         && input.proposalIds.length === 1 && input.proposalIds[0] === receipt;
-      return completed ? { completeRequested: true } : { error: "incomplete_coverage" };
+      return completed ? { completionPending: true } : { error: "incomplete_coverage" };
     }
     return { error: "unavailable" };
   }, connection => adapter.generate({
     prompt: "Run the synthetic Knowledge contract check described in the system instructions.",
     signal, timeoutMs: 65_000, maxResultBytes: 512, quickDerivation: true, jsonSchema: {},
-    validate: value => z.string().parse(value),
+    validate: value => {
+      if (!completed) throw new Error("knowledge_cli_contract_incomplete");
+      return z.literal("section_ready").parse(z.string().parse(value).trim());
+    },
     knowledgeAgent: { ...connection, tools, skill: [
       "Use only the supplied Knowledge MCP tools to test their contract. This is a private synthetic fixture.",
-      "Call read_thread. Use its partId as chunkId and copy the exact sentence as the quote.",
-      `Call propose_change with requestKey "cli-test", operation "insert", targetTopicId "${topic}", a short reason and text, the evidenceRefs, and levels with a headline, three concise cited bullets and cited sentenceSpans, using the tool schema.`,
-      "Call complete_intake with processedPartIds containing that partId and proposalIds containing the returned proposalId. Then reply with a short confirmation.",
+      `Call read_source_chunk with sourceRevisionId "${source}". Use its partId as chunkId and copy the exact sentence as the quote.`,
+      `Call propose_paste_change with requestKey "cli-test", operation "add", targetTopicId "${topic}", baseVersions {}, reason "Synthetic check", text equal to the exact sentence, and evidenceRefs of [{chunkId, quote}].`,
+      "For levels, use headline 'Orchard measurements', these bullets each with citations [0]: '**Orchard journal:** The orchard journal records measurements.', '**Soil measurements:** The journal records soil measurements.', '**CSV export:** The journal exports measurements as CSV.', and one sentenceSpan with start 0, end equal to the exact sentence length and citations [0].",
+      "Call complete_intake with processedPartIds containing that partId and proposalIds containing the returned proposalId. Then reply with exactly section_ready.",
     ].join("\n") },
   }), tools);
-  if (!completed) throw new Error("knowledge_cli_contract_incomplete");
-  knowledgeAgentCompletion.parse({ knowledgeAgent: true, capability, provider, model: "native-default", usage: { input: 0, cached: 0, output: 0 }, wallMs: 0 });
 }
 
 export async function loadKnowledgeCliAdmission(options: {
@@ -79,14 +84,14 @@ export async function loadKnowledgeCliAdmission(options: {
     } finally { await handle.close(); }
   } catch { /* Missing or untrusted proof requires the canary again. */ }
   const admitted = (provider: LocalProvider, version?: string) =>
-    isAdmittedKnowledgeAgentCli(provider, version) || Boolean(version && cache[provider]?.version === version && cache[provider]?.result === "admitted");
+    Boolean(version && cache[provider]?.version === version && cache[provider]?.result === "admitted");
   let checking = false;
   return {
     admitted,
     report(status: Record<LocalProvider, CliReadiness>) {
       return providers.flatMap(provider => {
         const version = status[provider].version;
-        if (!status[provider].ready || !version || !knowledgeCliVersion.test(version) || isAdmittedKnowledgeAgentCli(provider, version)) return [];
+        if (!status[provider].ready || !version || !knowledgeCliVersion.test(version)) return [];
         const result = admitted(provider, version) ? "admitted" : cache[provider]?.version === version ? cache[provider]?.result : "checking";
         return [{ provider, version, result }];
       });

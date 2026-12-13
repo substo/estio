@@ -4,6 +4,7 @@ import { createConnection } from "node:net";
 import test from "node:test";
 import { knowledgeAgentCompletion, knowledgeAgentVersion } from "../knowledge-agent/tools";
 import { StudioJobError } from "../worker/handlers";
+import { InvalidProviderResult } from "./cli-events";
 import { createKnowledgeAgentHandler } from "./knowledge-agent";
 
 const id = "ac000000-0000-4000-8000-000000000001";
@@ -20,12 +21,14 @@ const base = {
 
 async function pasteFixture(run: (call: (name: string, args: object) => Promise<Record<string, unknown>>) => Promise<string>) {
   const calls: string[] = [];
+  const traces: unknown[] = [];
   const section = { partId: id, ordinal: 2, startByte: 65_536, endByte: 70_000, sourceBytes: 120_000, text: "The current section.", coverage: "partial" };
   const subjectInstructions = {
     goal: "Teach orchard care", lenses: ["how_to"], outline: [{ id, parentId: id, name: "Planting and soil" }],
   };
   const handler = createKnowledgeAgentHandler({
     ...base,
+    trace: trace => traces.push(trace),
     fetcher: async (_url, init) => {
       const body = JSON.parse(String(init?.body));
       assert.equal(body.leaseToken, job.lease_token);
@@ -50,6 +53,7 @@ async function pasteFixture(run: (call: (name: string, args: object) => Promise<
             return JSON.parse(JSON.parse(String(bytes)).result.content[0].text);
           };
           assert.deepEqual(await call("read_source_chunk", { sourceRevisionId: id }), section);
+          request.onCliEvents?.({ count: 1, events: [{ type: "turn.failed", phase: "turn", message: "[redacted]" }] });
           const outcome = await run(call);
           assert.deepEqual(calls, ["read_source_chunk"], "Coverage must wait for the provider outcome");
           return request.validate(outcome);
@@ -59,7 +63,7 @@ async function pasteFixture(run: (call: (name: string, args: object) => Promise<
       },
     }),
   });
-  return { calls, result: handler({ ...job, payload: { ...job.payload, subjectInstructions } }, context) };
+  return { calls, traces, result: handler({ ...job, payload: { ...job.payload, subjectInstructions } }, context) };
 }
 
 const skip = { processedPartIds: [id], proposalIds: [], skipReason: "No new change." };
@@ -99,12 +103,24 @@ test("a missing MCP tool fails even if the agent claims success", async () => {
   assert.deepEqual(calls, ["read_source_chunk"]);
 });
 
-test("a provider harness failure after requesting completion records no coverage", async () => {
-  const { calls, result } = await pasteFixture(async call => {
+test("a provider harness failure keeps a redacted trace and shows the reason in Jobs", async () => {
+  const { calls, traces, result } = await pasteFixture(async call => {
     await call("complete_intake", skip);
-    throw new Error("invalid_provider_result");
+    throw new InvalidProviderResult("turn_failed");
   });
-  await assert.rejects(result, error => error instanceof StudioJobError && error.code === "knowledge_comparison_failed");
+  await assert.rejects(result, error => error instanceof StudioJobError && error.code === "invalid_provider_result"
+    && error.message === "invalid_provider_result: turn_failed");
+  assert.deepEqual(calls, ["read_source_chunk"]);
+  assert.deepEqual(traces, [{
+    jobId: id, calls: [{ tool: "read_source_chunk" }, { tool: "complete_intake" }],
+    failure: "invalid_provider_result: turn_failed",
+    cli: { count: 1, events: [{ type: "turn.failed", phase: "turn", message: "[redacted]" }] },
+  }]);
+});
+
+test("a successful reply without complete_intake fails without recording coverage", async () => {
+  const { calls, result } = await pasteFixture(async () => "section_ready");
+  await assert.rejects(result, error => error instanceof StudioJobError && error.code === "knowledge_comparison_incomplete");
   assert.deepEqual(calls, ["read_source_chunk"]);
 });
 
@@ -117,42 +133,53 @@ test("recovery after the final acknowledged section skips provider generation", 
   assert.deepEqual(knowledgeAgentCompletion.parse(await handler(job, context)), { knowledgeAgent: true, capability: id, checkpointOnly: true });
 });
 
-test("an outline setup prompt sends the goal, lenses and topics through one proposal tool", async () => {
-  let captured: { prompt: string; skill: string; tools: readonly string[] } | undefined;
-  const handler = createKnowledgeAgentHandler({
-    ...base,
-    adapter: () => ({
-      provider: "codex",
-      readiness: async () => ({ installed: true, authenticated: true, ready: true, loginMethod: "chatgpt", models: [] }),
-      generate: async request => {
-        captured = { prompt: request.prompt, skill: request.knowledgeAgent!.skill, tools: request.knowledgeAgent!.tools };
-        const socket = createConnection(request.knowledgeAgent!.args.at(-1)!);
-        try {
-          const response = once(socket, "data");
-          socket.write(JSON.stringify({
-            jsonrpc: "2.0", id: 1, method: "tools/call", params: {
-              name: "complete_intake", arguments: { processedPartIds: [id], proposalIds: [], skipReason: "Subject setup." },
-            },
-          }) + "\n");
-          await response;
-          return request.validate("Setup proposed.");
-        } finally {
-          socket.destroy();
-        }
-      },
-    }),
-    fetcher: async () => Response.json({ ok: true, data: { completeRequested: true, coverage: "complete" } }),
+for (const propose of [true, false]) {
+  test(propose ? "outline setup sends the goal, lenses and topics through one proposal tool" : "outline setup requires an accepted proposal", async () => {
+    let captured: { prompt: string; skill: string; tools: readonly string[] } | undefined;
+    const handler = createKnowledgeAgentHandler({
+      ...base,
+      adapter: () => ({
+        provider: "codex",
+        readiness: async () => ({ installed: true, authenticated: true, ready: true, loginMethod: "chatgpt", models: [] }),
+        generate: async request => {
+          captured = { prompt: request.prompt, skill: request.knowledgeAgent!.skill, tools: request.knowledgeAgent!.tools };
+          const socket = createConnection(request.knowledgeAgent!.args.at(-1)!);
+          try {
+            const call = async (name: string, args: object) => {
+              const response = once(socket, "data");
+              socket.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) + "\n");
+              const [bytes] = await response;
+              const result = JSON.parse(String(bytes)).result;
+              assert.equal(result.isError, false);
+            };
+            if (propose) await call("propose_setup", { goal: "Teach orchard care", lenses: ["how_to"], reason: "Synthetic setup", outline: [{ name: "Orchard care" }] });
+            await call("complete_intake", { processedPartIds: [id], proposalIds: [], skipReason: "Subject setup." });
+            return request.validate("Setup proposed.");
+          } finally {
+            socket.destroy();
+          }
+        },
+      }),
+      fetcher: async (_url, init) => Response.json({
+        ok: true, data: JSON.parse(String(init?.body)).tool === "propose_setup" ? { proposalId: id } : { completeRequested: true, coverage: "complete" },
+      }),
+    });
+    const result = handler({
+      ...job,
+      payload: { subjectId: id, topicId: id, sourceRevisionId: id, capability: id, promptVersion: knowledgeAgentVersion,
+        setup: true, answerOnly: true, setupOutlineVersion: 1 },
+    }, context);
+    if (!propose) {
+      await assert.rejects(result, error => error instanceof StudioJobError && error.code === "knowledge_comparison_incomplete");
+      return;
+    }
+    const completion = await result;
+    assert.ok(captured);
+    assert.match(JSON.parse(captured.prompt).goal, /Call propose_setup once with the goal, lenses and outline/);
+    assert.match(captured.skill, /parentIndex/);
+    assert.ok(captured.tools.includes("propose_setup"));
+    assert.ok(captured.tools.includes("suggest_sources"));
+    assert.ok(!captured.tools.includes("propose_change"));
+    assert.equal("reply" in completion && completion.reply, "Setup proposed.");
   });
-  const result = await handler({
-    ...job,
-    payload: { subjectId: id, topicId: id, sourceRevisionId: id, capability: id, promptVersion: knowledgeAgentVersion,
-      setup: true, answerOnly: true, setupOutlineVersion: 1 },
-  }, context);
-  assert.ok(captured);
-  assert.match(JSON.parse(captured.prompt).goal, /Call propose_setup once with the goal, lenses and outline/);
-  assert.match(captured.skill, /parentIndex/);
-  assert.ok(captured.tools.includes("propose_setup"));
-  assert.ok(captured.tools.includes("suggest_sources"));
-  assert.ok(!captured.tools.includes("propose_change"));
-  assert.equal("reply" in result && result.reply, "Setup proposed.");
-});
+}

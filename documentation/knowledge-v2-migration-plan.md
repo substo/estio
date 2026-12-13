@@ -54,6 +54,8 @@ Phase 1 slice 1.8 adds [AI subject outline](../prisma/migrations/20261219218000_
 
 Phase 1 slice 1.10 repairs the [acceptance blockers](2026-12-13/knowledge-v2-phase1-acceptance-run.md). The companion publishes a flat MCP object for `propose_paste_change` and keeps operation-specific validation. It validates each tool list before opening a run. It waits for the provider's final outcome before it sends a stored paste checkpoint to SQL. A missing required tool or a harness failure leaves the section available for retry. A completed comparison with a Skip reason still earns coverage. The subject's Learning mode form calls the existing 1.6 settings commands. This slice needs no migration. [Verification](2026-12-13/knowledge-v2-phase1-blocker-verification.md)
 
+Phase 1 slice 1.11 fixes native CLI result parsing. A Codex configuration warning outside the turn can no longer block a valid Knowledge result. Fatal stream errors and missing outcomes fail the job before the companion saves a paste checkpoint. Studio Jobs shows a reason code, and the companion keeps a bounded trace with private fields removed. Companion 74 rechecks installed CLI versions with the production parser and a synthetic paste broker. This slice needs no migration. [Run 2 diagnosis](2026-12-13/knowledge-v2-phase1-acceptance-run-2.md#diagnosis)
+
 ### Cutover runbook (do not run without owner approval)
 
 Rehearsal record: [documentation/2026-12-12/knowledge-v2-cutover-rehearsal.md](2026-12-12/knowledge-v2-cutover-rehearsal.md).
