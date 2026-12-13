@@ -7,6 +7,7 @@ export interface KnowledgeSourceImpact {
   subjects: number;
   restrictedSources: number;
   activeJobs: number;
+  pendingChanges?: number;
 }
 
 export type KnowledgeSourceAction = "off" | "on" | "detach" | "reattach" | "bin" | "forever";
@@ -24,3 +25,15 @@ export interface SourceRetentionChoices {
   keepLibrary: boolean;
   keepKnowledge: boolean;
 }
+
+export type KnowledgeSourceTarget = "watch" | "paste";
+
+export interface KnowledgePasteOriginal {
+  id: string;
+  name: string;
+  detached: boolean;
+  canOpen: boolean;
+}
+
+export const knowledgePasteHref = (subjectId: string, pasteId: string, ordinal = 0) =>
+  `/studio/knowledge/subjects/${subjectId}/pastes/${pasteId}${ordinal ? `?section=${ordinal + 1}` : ""}`;

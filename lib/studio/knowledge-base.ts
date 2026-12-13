@@ -181,7 +181,8 @@ export async function listSubjects(locationId: string): Promise<KnowledgeSubject
       ((SELECT count(*) FROM studio.studio_knowledge_updates u
        WHERE u.location_id=t.location_id AND u.subject_id=t.id AND u.status='proposed')
        + (SELECT count(*) FROM studio.studio_knowledge_changes c
-       WHERE c.location_id=t.location_id AND c.subject_id=t.id AND c.status='pending')) AS pending_updates,
+       WHERE c.location_id=t.location_id AND c.subject_id=t.id AND c.status='pending'
+          AND studio.studio_knowledge_paste_version_active(c.location_id,c.paste_version_id))) AS pending_updates,
       (SELECT coalesce(jsonb_object_agg(lens,total),'{}') FROM (
         SELECT lens,count(*) AS total FROM studio.studio_knowledge_statement_heads
         WHERE location_id=t.location_id AND subject_id=t.id AND status='approved'
@@ -205,7 +206,8 @@ export async function getSubject(locationId: string, subjectId: string): Promise
   }>(Prisma.sql`
     SELECT root.id,root.payload->>'name' AS name,root.payload->'subject' AS subject,root.discovery_enabled AS "discoveryEnabled",
       ((SELECT count(*) FROM studio.studio_knowledge_updates u WHERE u.location_id=root.location_id AND u.subject_id=root.id AND u.status='proposed')
-        + (SELECT count(*) FROM studio.studio_knowledge_changes c WHERE c.location_id=root.location_id AND c.subject_id=root.id AND c.status='pending'))::integer AS "pendingUpdates",
+        + (SELECT count(*) FROM studio.studio_knowledge_changes c WHERE c.location_id=root.location_id AND c.subject_id=root.id AND c.status='pending'
+          AND studio.studio_knowledge_paste_version_active(c.location_id,c.paste_version_id)))::integer AS "pendingUpdates",
       detail.topics,detail."lensCounts",detail.briefs
     FROM studio.studio_knowledge_topics root
     CROSS JOIN LATERAL (

@@ -299,7 +299,7 @@ export function SourceButtons({ locationId, subjectId, watch, labels, checkouts,
     const input = form?.elements.namedItem("requestId") as HTMLInputElement | null;
     if (input) input.value = crypto.randomUUID();
   }
-  const source = { locationId, subjectId, watchId: watch.id };
+  const source = { locationId, subjectId, sourceId: watch.id };
   if (watch.detached) return <div className="flex flex-wrap gap-2">
     <SourceLifecycleButton {...source} action="reattach" focusAfter="accepted-sources" />
     <SourceLifecycleButton {...source} action="bin" focusAfter="accepted-sources" />

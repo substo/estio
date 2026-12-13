@@ -27,13 +27,15 @@ export default async function StudioBinPage({ params }: { params: Promise<{}> })
         <li key={`${item.kind}:${item.id}`} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-3">
           <div className="min-w-0">
             <p className="break-words font-medium">{item.name}</p>
-            <p className="text-xs text-muted-foreground">{item.kind === "content" ? `Piece${Number(item.detail) ? ` · ${item.detail} ${Number(item.detail) === 1 ? "upload" : "uploads"}` : ""}` : item.kind === "library" ? String(item.detail ?? "Library source") : item.kind === "knowledge_source" ? "Knowledge source" : `Footage from “${item.detail}”`} · deleted {day(item.deletedAt)} · {item.purgeStarted ? "Permanent deletion started" : `${daysLeft(item.purgesAt)} ${daysLeft(item.purgesAt) === 1 ? "day" : "days"} left`}</p>
+            <p className="text-xs text-muted-foreground">{item.kind === "content" ? `Piece${Number(item.detail) ? ` · ${item.detail} ${Number(item.detail) === 1 ? "upload" : "uploads"}` : ""}` : item.kind === "library" ? String(item.detail ?? "Library source") : item.kind === "knowledge_source" ? "Knowledge source" : item.kind === "knowledge_paste" ? "Pasted original" : `Footage from “${item.detail}”`} · deleted {day(item.deletedAt)} · {item.purgeStarted ? "Permanent deletion started" : `${daysLeft(item.purgesAt)} ${daysLeft(item.purgesAt) === 1 ? "day" : "days"} left`}</p>
           </div>
           <div className="flex flex-wrap gap-2">
             {item.purgeStarted ? null : <BinRestoreButton locationId={locationId} kind={item.kind} id={item.id} name={item.name} />}
-            {item.kind === "knowledge_source"
-            ? item.subjectId && item.watchId && <SourceLifecycleButton locationId={locationId} subjectId={item.subjectId} watchId={item.watchId} action="forever" focusAfter="studio-bin-title" />
-            : <BinPurgeButton locationId={locationId} {...item} />}
+            {item.kind === "knowledge_source" || item.kind === "knowledge_paste"
+              ? item.subjectId && (item.watchId || item.kind === "knowledge_paste") && <SourceLifecycleButton locationId={locationId}
+                subjectId={item.subjectId} sourceId={item.watchId ?? item.id} name={item.name}
+                target={item.kind === "knowledge_paste" ? "paste" : "watch"} action="forever" focusAfter="studio-bin-title" />
+              : <BinPurgeButton locationId={locationId} {...item} />}
           </div>
         </li>))}</ul>
         : <p className="rounded-lg border p-6 text-sm text-muted-foreground">The Bin is empty. Deleted pieces, footage and sources will appear here.</p>}

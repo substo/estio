@@ -94,3 +94,17 @@ test("resuming a Library purge skips acknowledged objects and finishes the claim
   assert.equal(finished, true);
   assert.deepEqual(deleted, item.objects.map(object => object.key));
 });
+
+test("an expired paste uses the database-only original purge", async () => {
+  const calls: string[] = [];
+  const db = { async call<T>(fn: string, args?: Record<string, unknown>) {
+    calls.push(fn);
+    if (fn === "studio_bin_paste_purge_candidates") return [{ kind: "knowledge_paste", locationId: LOC, id: piece.id }] as T;
+    assert.equal(fn, "studio_expire_knowledge_paste");
+    assert.deepEqual(args, { p_location: LOC, p_id: piece.id, p_cutoff: "2026-12-01T00:00:00.000Z" });
+    return true as T;
+  } };
+  const result = await runStudioBinPurge({ db, store: null, now: new Date("2026-12-31T00:00:00Z") });
+  assert.deepEqual(result, { purged: 1, failed: 0, objectsDeleted: 0 });
+  assert.equal(calls.length, 2);
+});

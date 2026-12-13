@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { setSubjectLearningMode } from "@/lib/studio/knowledge-learning-mode";
 import { changeKnowledgeSource, previewKnowledgeSource } from "@/lib/studio/knowledge-subject-sources";
-import { sourceActionLabels, type KnowledgeSourceAction, type SourceRetentionChoices } from "@/lib/studio/knowledge-source-lifecycle-policy";
+import { sourceActionLabels, type KnowledgeSourceAction, type KnowledgeSourceTarget, type SourceRetentionChoices } from "@/lib/studio/knowledge-source-lifecycle-policy";
 import type { LearningModeState } from "./learning-mode";
 import { StudioCommandError } from "@/lib/studio/command-error";
 import type { KnowledgeWatchSource } from "@/lib/studio/knowledge-base";
@@ -112,20 +112,21 @@ export async function saveSubjectLearningModeAction(
   }
 }
 
-export async function previewSourceLifecycleAction(locationId: string, subjectId: string, watchId: string) {
+export async function previewSourceLifecycleAction(locationId: string, subjectId: string, sourceId: string, target: KnowledgeSourceTarget) {
+  if (target !== "watch" && target !== "paste") return { error: "Invalid source." };
   try {
-    const impact = await previewKnowledgeSource(locationId, subjectId, watchId);
+    const impact = await previewKnowledgeSource(locationId, subjectId, sourceId, target);
     return impact ? { impact } : { error: "This source is unavailable." };
   } catch {
     return { error: "Studio could not check this source. Check your access and try again." };
   }
 }
 
-export async function applySourceLifecycleAction(locationId: string, subjectId: string, watchId: string,
-  action: KnowledgeSourceAction, stamp: string, requestId: string, choices: SourceRetentionChoices) {
-  if (!Object.hasOwn(sourceActionLabels, action)) return { error: "Invalid source action." };
+export async function applySourceLifecycleAction(locationId: string, subjectId: string, sourceId: string,
+  action: KnowledgeSourceAction, stamp: string, requestId: string, choices: SourceRetentionChoices, target: KnowledgeSourceTarget) {
+  if ((target !== "watch" && target !== "paste") || !Object.hasOwn(sourceActionLabels, action)) return { error: "Invalid source action." };
   try {
-    const result = await changeKnowledgeSource(locationId, subjectId, watchId, action, stamp, requestId, choices);
+    const result = await changeKnowledgeSource(locationId, subjectId, sourceId, action, stamp, requestId, choices, target);
     if (result.outcome === "stale") return { error: "The impact changed. Review it and confirm again.", impact: result.impact };
     if (result.outcome !== "ok") return { error: "This source is unavailable." };
     revalidatePath("/studio", "layout");

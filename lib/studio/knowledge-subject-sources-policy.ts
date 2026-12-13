@@ -44,4 +44,3 @@ export function describeExcerptPosition(position: Record<string, unknown>): stri
   if (!parts.length && index !== null) parts.push(`Part ${index + 1}`);
   return parts.length ? parts.join(" · ") : null;
 }
-

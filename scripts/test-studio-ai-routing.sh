@@ -144,13 +144,16 @@ DATABASE_URL=postgresql://studio_test@localhost/studio_test DIRECT_URL=postgresq
 "${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219229000_knowledge_v2_answers/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_batch_b --set=phase2_retrieval="$(cat lib/studio/knowledge-eval/phase2-retrieval.fixture.json)" --file=studio/tests/knowledge-answer-assertions.sql
 "${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219230000_knowledge_v2_attributed_review/migration.sql
-STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_batch_b?host=$routing_test_dir/socket" npx tsx --experimental-test-module-mocks --test lib/studio/knowledge-active-outline.db.test.ts
 "${routing_psql[@]}" --dbname=knowledge_batch_b --file=studio/tests/knowledge-phase2-review-assertions.sql >"$routing_test_dir/phase2-review.log" 2>&1 || { cat "$routing_test_dir/phase2-review.log"; exit 1; }
 bash studio/tests/knowledge-phase2-review-race.sh "$routing_test_dir/socket" "$routing_test_dir"
 "${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219231000_knowledge_v2_source_registration/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219232000_knowledge_v2_source_retention/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219233000_knowledge_v2_source_bin/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_batch_b --file=studio/tests/knowledge-source-lifecycle-assertions.sql
+"${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219234000_knowledge_v2_paste_lifecycle/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_batch_b --file=studio/tests/knowledge-paste-lifecycle-assertions.sql
+bash studio/tests/knowledge-paste-lifecycle-race.sh "$routing_test_dir/socket" "$routing_test_dir"
+STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_batch_b?host=$routing_test_dir/socket" npx tsx --experimental-test-module-mocks --test lib/studio/knowledge-active-outline.db.test.ts
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_batch_b?host=$routing_test_dir/socket" npx tsx --experimental-test-module-mocks --test --test-name-pattern='subject settings identify accepted sources' lib/studio/knowledge-intake.db.test.ts
 if [[ "${STUDIO_KB_PHASE2_LOCAL_EVAL:-}" == 1 ]]; then
   DIRECT_URL="postgresql://studio_test@localhost:55439/knowledge_batch_b?host=$routing_test_dir/socket" npx tsx scripts/studio-knowledge/eval-hybrid.ts

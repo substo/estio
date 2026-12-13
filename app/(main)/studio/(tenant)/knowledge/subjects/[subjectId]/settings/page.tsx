@@ -12,7 +12,7 @@ import { getTriagePreferences } from "@/lib/studio/knowledge-triage";
 import { ReviewPreferences } from "../../../review-preferences";
 import { ReadingLevelPolicy } from "./reading-level-policy";
 import { WeeklyDiscovery } from "./weekly-discovery";
-import { listSubjectSources } from "@/lib/studio/knowledge-subject-sources";
+import { listSubjectPastes, listSubjectSources } from "@/lib/studio/knowledge-subject-sources";
 import { readSubjectLearningMode } from "@/lib/studio/knowledge-learning-mode";
 import { saveSubjectLearningModeAction } from "./actions";
 import { SubjectLearningMode } from "./learning-mode";
@@ -26,10 +26,10 @@ export default async function KnowledgeSubjectSettingsPage({ params, searchParam
   params: Promise<{ subjectId: string }>; searchParams: Promise<{ added?: string }>;
 }) {
   const { locationId, subjectId } = await studioRouteParams(params);
-  const [access, subject, watches, discovery, session, projectPaths, subjectSources] = await Promise.all([
+  const [access, subject, watches, discovery, session, projectPaths, subjectSources, pastes] = await Promise.all([
     getStudioAccess(locationId), getSubject(locationId, subjectId), listKnowledgeWatches(locationId, subjectId),
     getKnowledgeDiscovery(locationId, subjectId), auth(), listSubjectProjectPaths(locationId, subjectId),
-    listSubjectSources(locationId, subjectId),
+    listSubjectSources(locationId, subjectId), listSubjectPastes(locationId, subjectId),
   ]);
   if (!access || !subject || !watches || !discovery) notFound();
   const { added } = await searchParams;
@@ -42,7 +42,7 @@ export default async function KnowledgeSubjectSettingsPage({ params, searchParam
     ? saveSubjectLearningModeAction.bind(null, locationId, subjectId) : undefined;
   const last = discovery.lastRun;
   return <SourcesView locationId={locationId} subjectId={subjectId} subjectName={subject.name}
-    initialAddedId={watches.find(watch => watch.id === added)?.id} watches={watches} subjectSources={subjectSources} labels={WATCH_SOURCE_LABELS} canEdit={canEdit}
+    initialAddedId={watches.find(watch => watch.id === added)?.id} watches={watches} subjectSources={subjectSources} pastes={pastes} labels={WATCH_SOURCE_LABELS} canEdit={canEdit}
     checkoutState={checkoutState} route={route} discovery={discovery} projectPaths={projectPaths} githubRepos={checkoutState?.githubRepos}>
     <SubjectLearningMode mode={learningMode} save={saveLearningMode} />
     <section aria-labelledby="weekly-discovery" className="space-y-1 rounded-lg border p-4">

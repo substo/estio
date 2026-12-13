@@ -9,7 +9,7 @@ import {
   AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import {
-  sourceActionLabels, type KnowledgeSourceAction, type KnowledgeSourceImpact,
+  sourceActionLabels, type KnowledgeSourceAction, type KnowledgeSourceImpact, type KnowledgeSourceTarget,
 } from "@/lib/studio/knowledge-source-lifecycle-policy";
 import { applySourceLifecycleAction, previewSourceLifecycleAction } from "./actions";
 
@@ -22,8 +22,16 @@ const description: Record<KnowledgeSourceAction, string> = {
   forever: "Remove the saved source material. Existing answers and saved citations stay available to authorized readers.",
 };
 
-export function SourceLifecycleButton({ locationId, subjectId, watchId, action, focusAfter }: {
-  locationId: string; subjectId: string; watchId: string; action: KnowledgeSourceAction; focusAfter?: string;
+const pasteDescription: Partial<Record<KnowledgeSourceAction, string>> = {
+  detach: "Pause learning from this paste and remove access to its original. Saved citations stay.",
+  reattach: "Make the original available again and resume unfinished learning.",
+  bin: "Pause learning and move this original to the Studio Bin for 30 days. Saved citations stay.",
+  forever: "Permanently remove this original and discard its pending proposals. Authorized readers can still open saved answers and citations.",
+};
+
+export function SourceLifecycleButton({ locationId, subjectId, sourceId, action, focusAfter, target = "watch", name }: {
+  locationId: string; subjectId: string; sourceId: string; action: KnowledgeSourceAction; focusAfter?: string;
+  target?: KnowledgeSourceTarget; name?: string;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -42,7 +50,7 @@ export function SourceLifecycleButton({ locationId, subjectId, watchId, action, 
     setError("");
     const version = ++previewVersion.current;
     startPreview(async () => {
-      const result = await previewSourceLifecycleAction(locationId, subjectId, watchId);
+      const result = await previewSourceLifecycleAction(locationId, subjectId, sourceId, target);
       if (previewVersion.current !== version) return;
       setError(result.error ?? "");
       if (result.impact) setImpact(result.impact);
@@ -53,7 +61,7 @@ export function SourceLifecycleButton({ locationId, subjectId, watchId, action, 
     if (!impact) return;
     setError("");
     start(async () => {
-      const result = await applySourceLifecycleAction(locationId, subjectId, watchId, action, impact.stamp, requestId, choices);
+      const result = await applySourceLifecycleAction(locationId, subjectId, sourceId, action, impact.stamp, requestId, choices, target);
       if (result.error) {
         setError(result.error);
         setImpact(result.impact ?? null);
@@ -77,7 +85,7 @@ export function SourceLifecycleButton({ locationId, subjectId, watchId, action, 
     setOpen(next);
   }}>
     <AlertDialogTrigger asChild>
-      <Button type="button" size="sm" variant="outline">{label}</Button>
+      <Button type="button" size="sm" variant="outline" aria-label={name ? `${label}: ${name}` : undefined}>{label}</Button>
     </AlertDialogTrigger>
     <AlertDialogContent onCloseAutoFocus={event => {
       if (!completed.current || !focusAfter) return;
@@ -85,15 +93,15 @@ export function SourceLifecycleButton({ locationId, subjectId, watchId, action, 
       if (target) { event.preventDefault(); target.focus(); }
     }} className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-lg">
       <AlertDialogHeader>
-        <AlertDialogTitle>{label}?</AlertDialogTitle>
-        <AlertDialogDescription>{description[action]}</AlertDialogDescription>
+        <AlertDialogTitle>{name ? `${label}: ${name}?` : `${label}?`}</AlertDialogTitle>
+        <AlertDialogDescription>{target === "paste" ? pasteDescription[action] : description[action]}</AlertDialogDescription>
       </AlertDialogHeader>
       {loading && !impact && <p role="status" className="text-sm">Checking source impact…</p>}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      {impact && <SourceImpactCounts impact={impact} />}
-      {action === "forever" && impact && <fieldset className="space-y-2 text-sm" disabled={pending}>
+      {impact && <SourceImpactCounts impact={impact} target={target} />}
+      {action === "forever" && impact && (target !== "paste" || impact.soleSupport > 0) && <fieldset className="space-y-2 text-sm" disabled={pending}>
         <legend className="mb-1 font-medium">Keep existing material</legend>
-        {impact.libraryItems > 0 && <label className="flex items-start gap-2">
+        {target !== "paste" && impact.libraryItems > 0 && <label className="flex items-start gap-2">
           <input type="checkbox" className="mt-1 accent-primary" checked={choices.keepLibrary}
             onChange={event => setChoices(previous => ({ ...previous, keepLibrary: event.target.checked }))} />
           Imported Library items. Shared and linked items always stay.

@@ -14,10 +14,11 @@ export async function GET(request: Request) {
   // Idempotent retention prune of unused Knowledge excerpts. A failure here must not block the bin purge.
   const excerpts = await studioDb.call<number>("studio_knowledge_prune_all_excerpts").catch(() => null);
   const config = readStudioR2Config();
-  if (!config) return Response.json({ skipped: true, reason: "Media storage is not configured.", excerptsPruned: excerpts }, { headers: { "Cache-Control": "no-store" } });
   try {
-    const result = await runStudioBinPurge({ db: studioDb, store: createStudioR2Store(config), log: message => console.error(`[studio-bin] ${message}`) });
-    return Response.json({ ...result, excerptsPruned: excerpts }, { status: result.failed ? 503 : 200, headers: { "Cache-Control": "no-store" } });
+    const store = config ? createStudioR2Store(config) : null;
+    const result = await runStudioBinPurge({ db: studioDb, store, log: message => console.error(`[studio-bin] ${message}`) });
+    const skipped = store ? {} : { mediaSkipped: true, reason: "Media storage is not configured." };
+    return Response.json({ ...result, ...skipped, excerptsPruned: excerpts }, { status: result.failed ? 503 : 200, headers: { "Cache-Control": "no-store" } });
   } catch {
     return Response.json({ error: "Studio bin purge could not run." }, { status: 503, headers: { "Cache-Control": "no-store" } });
   }

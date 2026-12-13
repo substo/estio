@@ -2,6 +2,7 @@ import "server-only";
 import { auth } from "@clerk/nextjs/server";
 import { Prisma } from "@prisma/client";
 import { getStudioAccess } from "./access";
+import { redactEvidenceSecrets } from "./companion/knowledge-conversation-redaction";
 import { studioDb } from "./studio-db";
 import type { SubjectSource, SubjectSourceKind } from "./knowledge-subject-sources-policy";
 import { evidenceUuid, type SavedEvidence } from "./knowledge-evidence-policy";
@@ -10,7 +11,7 @@ import { requireOwnStudioCommandLocation } from "./paid-workspace";
 import { StudioCommandError } from "./command-error";
 import { purgeClaimedBinItem, requireBinPurgeStore } from "./bin";
 import type { PurgePlanItem } from "./bin-policy";
-import type { KnowledgeSourceAction, KnowledgeSourceImpact, SourceRetentionChoices } from "./knowledge-source-lifecycle-policy";
+import type { KnowledgePasteOriginal, KnowledgeSourceAction, KnowledgeSourceImpact, KnowledgeSourceTarget, SourceRetentionChoices } from "./knowledge-source-lifecycle-policy";
 
 const iso = (value: unknown) => value instanceof Date ? value.toISOString() : typeof value === "string" ? value : null;
 
@@ -56,29 +57,59 @@ export async function getSavedEvidence(locationId: string, statementId: string, 
   return { ...result, byteRange: result.byteRange ?? null, position: result.position ?? {} };
 }
 
-async function sourceIdentity(locationId: string, subjectId: string, watchId: string) {
-  if (!evidenceUuid.test(subjectId) || !evidenceUuid.test(watchId)) throw new StudioCommandError("Invalid source.");
+export async function listSubjectPastes(locationId: string, subjectId: string): Promise<KnowledgePasteOriginal[]> {
+  const access = await getStudioAccess(locationId);
+  if (!access || !evidenceUuid.test(subjectId)) return [];
+  return studioDb.call("studio_list_knowledge_pastes", {
+    p_location: access.locationId, p_app: access.app, p_user: access.userId, p_subject: subjectId,
+  });
+}
+
+export async function readKnowledgePaste(locationId: string, subjectId: string, pasteId: string, ordinal: number) {
+  if (!evidenceUuid.test(subjectId) || !evidenceUuid.test(pasteId) || !Number.isInteger(ordinal) || ordinal < 0 || ordinal > 999) return null;
+  const access = await getStudioAccess(locationId);
+  if (!access) return null;
+  const paste = await studioDb.call<{ name: string; text: string; sectionCount: number; maskOnRead: boolean } | null>("studio_read_knowledge_paste", {
+    p_location: access.locationId, p_app: access.app, p_user: access.userId, p_subject: subjectId, p_paste: pasteId, p_ordinal: ordinal,
+  });
+  if (!paste) return null;
+  const { name, text, sectionCount, maskOnRead } = paste;
+  return { name, text: maskOnRead ? redactEvidenceSecrets(text, true) : text, sectionCount };
+}
+
+async function sourceIdentity(locationId: string, subjectId: string, sourceId: string) {
+  if (!evidenceUuid.test(subjectId) || !evidenceUuid.test(sourceId)) throw new StudioCommandError("Invalid source.");
   const access = await requireOwnStudioCommandLocation(locationId);
   if ((await auth()).actor) throw new StudioCommandError("Use your own account to change sources.", 403);
-  return { p_location: access.locationId, p_app: access.app, p_user: access.userId, p_subject: subjectId, p_watch: watchId };
+  return { p_location: access.locationId, p_app: access.app, p_user: access.userId, p_subject: subjectId };
 }
 
-export async function previewKnowledgeSource(locationId: string, subjectId: string, watchId: string) {
-  return studioDb.call<KnowledgeSourceImpact | null>("studio_knowledge_watch_impact", await sourceIdentity(locationId, subjectId, watchId));
+export async function previewKnowledgeSource(locationId: string, subjectId: string, sourceId: string, target: KnowledgeSourceTarget = "watch") {
+  const identity = await sourceIdentity(locationId, subjectId, sourceId);
+  return target === "paste"
+    ? studioDb.call<KnowledgeSourceImpact | null>("studio_knowledge_paste_preview", { ...identity, p_paste: sourceId })
+    : studioDb.call<KnowledgeSourceImpact | null>("studio_knowledge_watch_impact", { ...identity, p_watch: sourceId });
 }
 
-export async function changeKnowledgeSource(locationId: string, subjectId: string, watchId: string,
-  action: KnowledgeSourceAction, stamp: string, requestId: string, choices: SourceRetentionChoices) {
+export async function changeKnowledgeSource(locationId: string, subjectId: string, sourceId: string,
+  action: KnowledgeSourceAction, stamp: string, requestId: string, choices: SourceRetentionChoices, target: KnowledgeSourceTarget = "watch") {
   if (!/^[a-f0-9]{64}$/.test(stamp) || !evidenceUuid.test(requestId)) throw new StudioCommandError("Reload the source preview.");
-  const identity = await sourceIdentity(locationId, subjectId, watchId);
+  const identity = await sourceIdentity(locationId, subjectId, sourceId);
+  if (target === "paste") {
+    return studioDb.call<{ outcome: string; impact?: KnowledgeSourceImpact }>("studio_change_knowledge_paste", {
+      ...identity, p_paste: sourceId, p_stamp: stamp, p_request: requestId, p_action: action,
+      p_keep_knowledge: choices?.keepKnowledge !== false,
+    });
+  }
+  const watch = { ...identity, p_watch: sourceId };
   const deletingImports = action === "forever" && choices?.keepLibrary === false;
   const store = deletingImports ? requireBinPurgeStore() : null;
   const result = action === "forever"
     ? await studioDb.call<{ outcome: string; impact?: KnowledgeSourceImpact; plans?: PurgePlanItem[] }>("studio_delete_knowledge_source_checked", {
-      ...identity, p_stamp: stamp, p_keep_library: !deletingImports, p_keep_knowledge: choices?.keepKnowledge !== false,
+      ...watch, p_stamp: stamp, p_keep_library: !deletingImports, p_keep_knowledge: choices?.keepKnowledge !== false,
     })
     : await studioDb.call<{ outcome: string; impact?: KnowledgeSourceImpact }>("studio_change_knowledge_watch_registration", {
-      ...identity, p_stamp: stamp, p_request: requestId, p_action: action,
+      ...watch, p_stamp: stamp, p_request: requestId, p_action: action,
     });
   if (store && "plans" in result && Array.isArray(result.plans)) {
     for (const plan of result.plans) await purgeClaimedBinItem(plan, store);

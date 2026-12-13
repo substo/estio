@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { knowledgeCitationHref } from "@/lib/studio/citation-navigation";
 import { describeEvidencePosition, POSITION_LABELS, RELATION_LABELS, type SavedEvidence } from "@/lib/studio/knowledge-evidence-policy";
+import { knowledgePasteHref } from "@/lib/studio/knowledge-source-lifecycle-policy";
 import { safeStudioSourceUrl } from "@/lib/studio/library-policy";
 import { SUBJECT_SOURCE_LABELS, type SubjectSourceKind } from "@/lib/studio/knowledge-subject-sources-policy";
 import { EvidenceBackButton } from "./evidence-link";
@@ -17,6 +18,10 @@ export function SavedEvidenceViewer({ evidence, backHref }: { evidence: SavedEvi
   const kind = evidence.source.kind && evidence.source.kind in SUBJECT_SOURCE_LABELS ? SUBJECT_SOURCE_LABELS[evidence.source.kind as SubjectSourceKind] : "Saved source";
   const url = evidence.source.removed ? null : safeStudioSourceUrl(evidence.source.url);
   const library = evidence.source.recordId ? knowledgeCitationHref(evidence.source.recordId, evidence.evidenceId) : null;
+  const paste = !evidence.source.removed && evidence.subjectId && evidence.source.pasteId
+    ? knowledgePasteHref(evidence.subjectId, evidence.source.pasteId,
+      typeof evidence.position.ordinal === "number" ? evidence.position.ordinal : 0)
+    : null;
   const captured = evidence.capturedAt ? new Date(evidence.capturedAt) : null;
   const originalMissing = evidence.source.removed || !evidence.source.originalSaved;
   return <article aria-label="Saved evidence" className="space-y-4" data-testid="saved-evidence">
@@ -49,6 +54,7 @@ export function SavedEvidenceViewer({ evidence, backHref }: { evidence: SavedEvi
       <EvidenceBackButton fallbackHref={backHref ?? "/studio/knowledge"} />
       {evidence.conversationTurnId && <Link className="text-primary hover:underline"
         href={`/studio/knowledge/subjects/${evidence.subjectId}?chat=${evidence.conversationTurnId}`}>Open original Ask AI message</Link>}
+      {paste && <Link className="text-primary hover:underline" href={paste}>Open original paste</Link>}
       {library && <Link className="text-primary hover:underline" href={library}>Open original</Link>}
       {!library && url && <a className="text-primary hover:underline" href={url} target="_blank" rel="noopener noreferrer">Open original</a>}
       {evidence.subjectId && <Link className="text-primary hover:underline" href={`/studio/knowledge/subjects/${evidence.subjectId}`}>Open subject</Link>}

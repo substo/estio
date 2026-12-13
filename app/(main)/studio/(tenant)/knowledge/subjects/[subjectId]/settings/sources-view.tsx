@@ -16,6 +16,8 @@ import type { AnalysisRouteSummary } from "@/lib/studio/knowledge-analysis-route
 import type { SubjectSource } from "@/lib/studio/knowledge-subject-sources-policy";
 import { SubjectSourcesList } from "./subject-sources-list";
 import { SourceButtons, SourceDialog, SourceTypeIcon } from "./source-controls";
+import { SourceLifecycleButton } from "./source-lifecycle";
+import { knowledgePasteHref, type KnowledgePasteOriginal } from "@/lib/studio/knowledge-source-lifecycle-policy";
 
 type Labels = Record<KnowledgeWatch["source_type"], string>;
 
@@ -24,10 +26,10 @@ const dateFormat = new Intl.DateTimeFormat("en", {
 });
 const time = (value: string | null) => value ? <time dateTime={value}>{dateFormat.format(new Date(value))}</time> : "Never";
 
-export function SourcesView({ locationId, subjectId, subjectName, watches, labels, canEdit, discovery, checkouts, checkoutState, route, initialAddedId, subjectSources = [], projectPaths = [], githubRepos = {}, children }: {
+export function SourcesView({ locationId, subjectId, subjectName, watches, labels, canEdit, discovery, checkouts, checkoutState, route, initialAddedId, subjectSources = [], pastes = [], projectPaths = [], githubRepos = {}, children }: {
   locationId: string; subjectId: string; subjectName: string; watches: KnowledgeWatch[]; labels: Labels; canEdit: boolean;
   checkouts?: Array<{ path: string; t3: boolean }>; checkoutState?: KnowledgeCheckoutState; route?: AnalysisRouteSummary | null;
-  initialAddedId?: string; subjectSources?: SubjectSource[];
+  initialAddedId?: string; subjectSources?: SubjectSource[]; pastes?: KnowledgePasteOriginal[];
   projectPaths?: string[]; githubRepos?: Record<string, string>; children?: ReactNode;
   discovery?: NonNullable<Awaited<ReturnType<typeof getKnowledgeDiscovery>>>;
 }) {
@@ -80,12 +82,29 @@ export function SourcesView({ locationId, subjectId, subjectName, watches, label
         <p className="text-sm text-muted-foreground">{LOCAL_PROJECT_LABEL} <ProjectRepository repo={githubRepos[path]} /></p>
       </li>)}</ul>}
       <SubjectSourcesList sources={subjectSources} />
+      {pastes.length > 0 && <section aria-labelledby="pasted-originals" className="space-y-2">
+        <h3 id="pasted-originals" className="text-sm font-medium">Pasted originals</h3>
+        <ul className="space-y-2">{pastes.map(paste => <li key={paste.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4">
+          <div className="min-w-0 text-sm">
+            {paste.canOpen ? <Link className="break-words font-medium text-primary hover:underline" href={knowledgePasteHref(subjectId, paste.id)}>
+              {paste.name}
+            </Link> : <p className="break-words font-medium">{paste.name}</p>}
+            {paste.detached && <p className="text-muted-foreground">Removed from subject</p>}
+          </div>
+          {canEdit && <div className="flex flex-wrap gap-2">
+            {([paste.detached ? "reattach" : "detach", "bin", "forever"] as const).map(action =>
+              <SourceLifecycleButton key={action} locationId={locationId} subjectId={subjectId} sourceId={paste.id} target="paste"
+                name={paste.name} action={action} focusAfter="accepted-sources" />)}
+          </div>}
+        </li>)}</ul>
+      </section>}
+
       {references.length > 0 && <ul className="space-y-2">{references.map(source => <li key={source.id} className="space-y-1 rounded-lg border bg-card p-4">
         <a className="text-sm font-medium text-primary underline-offset-2 [overflow-wrap:anywhere] hover:underline" href={source.url}
           target="_blank" rel="noreferrer">{source.title}</a>
         <p className="text-sm text-muted-foreground">{discoveryPlatforms[source.platform].kind}</p>
       </li>)}</ul>}
-      {watches.length === 0 && otherProjects.length === 0 && references.length === 0 && unwatchedSources.length === 0
+      {watches.length === 0 && otherProjects.length === 0 && references.length === 0 && unwatchedSources.length === 0 && pastes.length === 0
         ? <p className="rounded-lg border border-dashed px-4 py-6 text-sm text-muted-foreground">This subject has no accepted sources yet.</p>
         : watches.length > 0 && <ul className="space-y-2">
           {orderedWatches.map(watch => {

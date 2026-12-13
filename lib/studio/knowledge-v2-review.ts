@@ -28,7 +28,9 @@ const rowSelect = Prisma.sql`
 /** A change of this subject that a person can review: proposals that wait, or applied changes. Undo and baseline rows are history. */
 const reviewable = (locationId: string, subjectId: string) => Prisma.sql`
   c.location_id=${locationId} AND c.subject_id=${subjectId}::uuid AND c.kind IN ('add','revise','merge','link','confirm')
-  AND c.status IN ('pending','applied','dismissed')`;
+  AND c.status IN ('pending','applied','dismissed')
+  AND c.result->>'reason' IS DISTINCT FROM 'source_removed'
+  AND (c.status<>'pending' OR studio.studio_knowledge_paste_version_active(c.location_id,c.paste_version_id))`;
 
 const reasonOf = (row: ChangeRow): V2PendingReason | null =>
   row.status !== "pending" ? null : row.conflict || row.pendingReason === "conflict" ? "conflict" : "ask_first";

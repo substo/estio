@@ -800,3 +800,57 @@ test("Source impact names saved histories and shared subjects without showing pr
   assert.match(html, /<dt>Statements without other support<\/dt><dd>1<\/dd>/);
   assert.doesNotMatch(html, /private-version|Pending Knowledge jobs/);
 });
+
+test("Paste impact shows only relevant counts for a single submission", () => {
+  const html = renderToStaticMarkup(<SourceImpactCounts target="paste" impact={{
+    stamp: "fixture", libraryItems: 0, statements: 2, citations: 3, soleSupport: 1,
+    subjects: 1, restrictedSources: 0, activeJobs: 1, pendingChanges: 4,
+  }} />);
+  assert.match(html, /Current Statements<\/dt><dd>2/);
+  assert.match(html, /Saved citations<\/dt><dd>3/);
+  assert.match(html, /Statements without other support<\/dt><dd>1/);
+  assert.match(html, /Pending proposals<\/dt><dd>4/);
+  assert.match(html, /Pending Knowledge jobs<\/dt><dd>1/);
+  assert.doesNotMatch(html, /Library items|Subjects using this material|Restricted source bindings/);
+});
+
+test("A paste citation opens the cited section while its original is available", async () => {
+  mockClient();
+  const { SavedEvidenceViewer } = await import("./evidence/saved-evidence-viewer");
+  const cite = savedEvidence({ subjectId: id, position: { ordinal: 2 } },
+    { kind: "pasted_notes", name: "Pasted text", pasteId: sourceId, recordId: null, url: null });
+  const html = renderToStaticMarkup(<SavedEvidenceViewer evidence={cite} />);
+  assert.match(html, new RegExp(`/subjects/${id}/pastes/${sourceId}\\?section=3"[^>]*>Open original paste`));
+  assert.match(html, /Pasted text, section 3/);
+  const removed = renderToStaticMarkup(<SavedEvidenceViewer evidence={{ ...cite,
+    source: { ...cite.source, removed: true, originalSaved: false }, fromSnapshot: true }} />);
+  assert.match(removed, /original item was removed/);
+  assert.doesNotMatch(removed, /Open original paste/);
+});
+
+test("Settings gives each pasted original its own controls and link", async () => {
+  mockClient();
+  mock.module("./subjects/[subjectId]/settings/actions", { namedExports: {
+    changeCheckoutAction() {}, changeSourceAction() {}, saveSourceAction() {}, applySourceLifecycleAction() {}, previewSourceLifecycleAction() {},
+  } });
+  mock.module("./subjects/discovery-actions", { namedExports: { submitDiscoveryCommand() {} } });
+  const { SourcesView } = await import("./subjects/[subjectId]/settings/sources-view");
+  const props = { locationId: "fixture", subjectId: id, subjectName: "Platform", watches: [], labels: {} as never };
+  const pastes = [{ id: sourceId, name: "Original A", canOpen: true, detached: false },
+    { id: statementId, name: "Original B", canOpen: false, detached: true }];
+  const html = renderToStaticMarkup(<SourcesView {...props} canEdit pastes={pastes} />);
+  assert.match(html, new RegExp(`/subjects/${id}/pastes/${sourceId}"[^>]*>Original A`));
+  assert.doesNotMatch(html, new RegExp(`/pastes/${statementId}`));
+  assert.match(html, /aria-label="Remove from subject: Original A"/);
+  assert.match(html, /aria-label="Reattach: Original B"/);
+  for (const name of ["Original A", "Original B"]) {
+    assert.match(html, new RegExp(`aria-label="Move to Bin: ${name}"`));
+    assert.match(html, new RegExp(`aria-label="Delete forever: ${name}"`));
+  }
+  assert.doesNotMatch(html, /Check now|Turn off|Turn on/);
+  const readonly = renderToStaticMarkup(<SourcesView {...props} canEdit={false} pastes={pastes} />);
+  assert.doesNotMatch(readonly, /aria-label="(?:Reattach|Move to Bin|Delete forever):/);
+  const empty = renderToStaticMarkup(<SourcesView {...props} canEdit={false} />);
+  assert.match(empty, /This subject has no accepted sources yet/);
+  assert.doesNotMatch(empty, /Pasted originals/);
+});
