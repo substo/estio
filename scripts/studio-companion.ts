@@ -1,6 +1,6 @@
+#!/usr/bin/env tsx
 import { knowledgeEmbedding } from "../lib/ai/knowledge-embedding";
 import { LocalKnowledgeEncoder, runKnowledgeEmbeddingBatch } from "../lib/studio/companion/knowledge-embedding";
-#!/usr/bin/env tsx
 import { knowledgeAgentPasteVersion, knowledgeAgentSetupOutlineVersion } from "../lib/studio/knowledge-agent/tools";
 import { loadKnowledgeCliAdmission } from "../lib/studio/companion/knowledge-cli-admission";
 import { createKnowledgeAgentHandler } from "../lib/studio/companion/knowledge-agent";
@@ -293,6 +293,11 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     const knowledgeDiscovery = createKnowledgeDiscoveryHandler({ adapter: p => adapters[p], usage: usageNow, deviceId: config.deviceId, enabled: () => gate().processing });
     const rawHandlers: Record<string, StudioJobHandler> = { "studio.knowledge_discover": withShutdown(knowledgeDiscovery), "studio.knowledge_triage": withShutdown(knowledgeTriage), "studio.knowledge_repository": withShutdown(knowledgeRepository), "studio.source_details": withShutdown(sourceDetails), "studio.character_sheet": withShutdown(characterSheet), "studio.voice_preview": withShutdown(voicePreview), "studio.video_assemble": withShutdown(videoAssemble), "studio.video_edit": withShutdown(videoEdit), "studio.open_editor": withShutdown(openEditor), "studio.video_transcribe": withShutdown(video), "studio.youtube_search": withShutdown(youtubeSearch), "studio.text_run": withShutdown(textRun), "studio.library_summary": summary, "studio.onboarding_research": withShutdown(research), "studio.diagnostic": withShutdown(diagnostic) };
     rawHandlers["studio.knowledge_agent"] = withShutdown(createKnowledgeAgentHandler({
+      encodeQuery: async (query, signal) => {
+        if (!embeddingEnabled()) throw new Error("knowledge_encoder_unavailable");
+        const [vector] = await encoder.encode("query", [query], signal);
+        return vector;
+      },
       adapter: provider => adapters[provider], usage: usageNow, deviceId: config.deviceId, credentials,
       enabled: () => settings.config.features.text && gate().processing,
       trace: summary => log({ event: "knowledge_agent_calls", ...summary }),

@@ -198,3 +198,43 @@ for (const propose of [true, false]) {
     assert.equal("reply" in completion && completion.reply, "Setup proposed.");
   });
 }
+
+test("Ask attaches an on-device embedding outside the captured model tool arguments", async () => {
+  const vector = [1, ...Array(383).fill(0)];
+  for (const ready of [true, false]) {
+    const captures: Record<string, unknown>[] = [];
+    const handler = createKnowledgeAgentHandler({
+      ...base,
+      encodeQuery: async query => {
+        assert.equal(query, "archive window");
+        if (!ready) throw new Error("offline");
+        return vector;
+      },
+      adapter: () => ({
+        provider: "codex",
+        readiness: async () => ({ installed: true, authenticated: true, ready: true, loginMethod: "chatgpt", models: [] }),
+        generate: async request => {
+          assert.doesNotMatch(request.knowledgeAgent!.skill, /queryEmbedding|_queryEmbedding/);
+          const socket = createConnection(request.knowledgeAgent!.args.at(-1)!);
+          try {
+            for (const [name,args] of [["search_knowledge", { query: "archive window" }], ["complete_intake", skip]]) {
+              const response = once(socket, "data");
+              socket.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } })+"\n");
+              const [bytes] = await response;
+              assert.equal(JSON.parse(String(bytes)).result.isError, false);
+            }
+            return request.validate("The answer is unavailable.");
+          } finally { socket.destroy(); }
+        },
+      }),
+      fetcher: async (_url, init) => {
+        const input = JSON.parse(String(init?.body));
+        captures.push(input);
+        return Response.json({ ok: true, data: input.tool === "search_knowledge" ? { items: [] } : { completeRequested: true } });
+      },
+    });
+    await handler({ ...job, payload: { subjectId: id, topicId: id, sourceRevisionId: id, capability: id, promptVersion: knowledgeAgentVersion, answerOnly: true } }, context);
+    assert.deepEqual(captures[0].input, { query: "archive window" });
+    assert.deepEqual(captures[0].queryEmbedding, ready ? { profile: "e5-onnx-cpu-v1", vector } : undefined);
+  }
+});

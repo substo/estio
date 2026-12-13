@@ -1,8 +1,9 @@
+import { knowledgeEmbedding } from "../../ai/knowledge-embedding";
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { z } from "zod";
 import { KnowledgeAgentToolInventoryError, withKnowledgeAgentMcp } from "../knowledge-agent/broker";
-import { knowledgeAgentPrompt, knowledgeAgentSetupOutlineVersion, knowledgeAgentToolsFor, knowledgeAgentVersion } from "../knowledge-agent/tools";
+import { knowledgeAgentPrompt, knowledgeAgentTools, knowledgeAgentSetupOutlineVersion, knowledgeAgentToolsFor, knowledgeAgentVersion } from "../knowledge-agent/tools";
 import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
 import { InvalidProviderResult, type CliEventTrace } from "./cli-events";
 import type { DeviceCredentials } from "./config";
@@ -33,6 +34,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
   /** The allow-listed repositories. Defaults to the Mac's repositories file; tests pass a fixture checkout. */
   repositories?: () => Promise<string[]>;
   fetcher?: typeof fetch;
+  encodeQuery?: (query: string, signal: AbortSignal) => Promise<number[]>;
   /** Content-free call summary (tool, operation, error code) so a run can be diagnosed without storing source text. */
   trace?: (summary: { jobId: string; calls: Array<{ tool: string; operation?: string; error?: string }>; cli?: CliEventTrace; failure?: string }) => void;
 }): StudioJobHandler {
@@ -48,9 +50,20 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     const tools = knowledgeAgentToolsFor(Boolean(sourceKind || update), Boolean(setup), Boolean(learn), input.data.pasteProposalVersion === 1, Boolean(setupOutlineVersion));
     const skill = knowledgeAgentPrompt(await readFile(new URL("../knowledge-agent/skill.md", import.meta.url), "utf8"), tools);
     const request = { jobId: job.id, workerId: context.workerId, leaseToken: job.lease_token, capability };
-    const runTool = (tool: string, input: unknown) =>
-      deviceCall(deps.credentials.origin, deps.credentials.token, "knowledge_agent_tool",
-        { ...request, tool, input }, z.record(z.unknown()), { fetcher: deps.fetcher });
+    const runTool = async (tool: string, input: unknown) => {
+      let queryEmbedding;
+      if (answerOnly && !setup && !pasteSubmissionId && tool === "search_knowledge" && deps.encodeQuery) {
+        const search = knowledgeAgentTools.search_knowledge.input.safeParse(input);
+        if (search.success && !search.data.asOf && !search.data.cursor && !search.data.relatedTo) {
+          const vector = await deps.encodeQuery(search.data.query, context.signal).catch(() => undefined);
+          if (vector) queryEmbedding = { profile: knowledgeEmbedding.adapter, vector };
+        }
+      }
+      context.signal.throwIfAborted();
+      return deviceCall(deps.credentials.origin, deps.credentials.token, "knowledge_agent_tool",
+        { ...request, tool, input, ...(queryEmbedding ? { queryEmbedding } : {}) },
+        z.record(z.unknown()), { fetcher: deps.fetcher });
+    };
     const pasteSection = pasteSubmissionId ? await runTool("read_source_chunk", { sourceRevisionId }) : undefined;
     if (pasteSection?.completeRequested === true) {
       return { knowledgeAgent: true, capability, checkpointOnly: true };

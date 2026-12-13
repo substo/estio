@@ -1,3 +1,4 @@
+import { knowledgeQueryEmbedding } from "../../ai/knowledge-embedding";
 import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
 import { KNOWLEDGE_LENSES } from "../knowledge-base-policy";
@@ -169,3 +170,11 @@ export const knowledgeAgentCompletion = z.union([z.object({
   capability: id,
   checkpointOnly: z.literal(true),
 }).strict()]);
+
+// The device attaches this outside the MCP arguments. The subscription model never supplies numbers.
+export function readKnowledgeSearchEmbedding(tool: KnowledgeAgentTool, input: unknown, embedding: unknown) {
+  if (tool !== "search_knowledge" || embedding === undefined) return undefined;
+  const args = knowledgeAgentTools.search_knowledge.input.safeParse(input);
+  if (!args.success || args.data.asOf || args.data.cursor || args.data.relatedTo) return undefined;
+  return knowledgeQueryEmbedding.safeParse(embedding);
+}

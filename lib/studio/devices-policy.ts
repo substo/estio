@@ -1,5 +1,5 @@
 import { knowledgeEmbedding, knowledgeEmbeddingReturn } from "../ai/knowledge-embedding";
-import { knowledgeAgentCompletion, knowledgeAgentToolNames, knowledgeAgentTools, type KnowledgeAgentTool } from "./knowledge-agent/tools";
+import { knowledgeAgentCompletion, knowledgeAgentToolNames, knowledgeAgentTools, readKnowledgeSearchEmbedding, type KnowledgeAgentTool } from "./knowledge-agent/tools";
 import { codeResult } from "./knowledge-code-policy";
 import { CONVERSATION_RESULT_BYTES, conversationResult } from "./knowledge-conversations-policy";
 import { readWebResearchSources } from "./knowledge-consumer-policy";
@@ -426,7 +426,10 @@ export function readDeviceCommand(operation: DeviceOperation, value: unknown): R
     valid(knowledgeAgentToolNames.includes(tool) && typeof v.capability === "string" && uuid.test(v.capability));
     const input = knowledgeAgentTools[tool].input.safeParse(v.input);
     valid(input.success);
-    return { ...out, capability: v.capability, tool, input: input.data };
+    const embedding = readKnowledgeSearchEmbedding(tool, input.data, v.queryEmbedding);
+    valid(v.queryEmbedding === undefined || embedding?.success === true);
+    return { ...out, capability: v.capability, tool,
+      input: embedding?.success ? { ...input.data, _queryEmbedding: embedding.data } : input.data };
   }
   if (operation === "complete" && v.result && typeof v.result === "object" && "knowledgeAgent" in v.result) {
     const result = knowledgeAgentCompletion.safeParse(v.result);

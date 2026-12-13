@@ -129,7 +129,12 @@ bash studio/tests/knowledge-embedding-generation-race.sh "$routing_test_dir/sock
 "${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219222000_knowledge_v2_embedding_route/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219223000_knowledge_v2_embedding_reindex/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_batch_b --file=studio/tests/knowledge-embedding-reindex-assertions.sql
-npx tsx --test lib/studio/companion/knowledge-embedding.test.ts
+npx tsx --test lib/studio/companion/knowledge-embedding.test.ts lib/studio/companion/knowledge-agent.test.ts
+"${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219224000_knowledge_v2_hybrid_reader/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_batch_b --file=studio/tests/knowledge-hybrid-reader-assertions.sql
+if [[ "${STUDIO_KB_PHASE2_LOCAL_EVAL:-}" == 1 ]]; then
+  DIRECT_URL="postgresql://studio_test@localhost:55439/knowledge_batch_b?host=$routing_test_dir/socket" npx tsx scripts/studio-knowledge/eval-hybrid.ts
+fi
 if [[ "${STUDIO_KB_PHASE1_LIVE:-}" == 1 ]]; then
   # Phase 1 acceptance steps 1-9 through the real companion handler and the real local CLI (subscription only).
   STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx studio/tests/knowledge-phase1-acceptance-live.ts

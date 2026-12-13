@@ -28,3 +28,7 @@ export const knowledgeEmbeddingReturn = z.object({
   profile: z.literal(knowledgeEmbedding.adapter),
   vectors: z.array(knowledgeEmbeddingVector).min(1).max(8),
 }).strict();
+
+export const knowledgeQueryEmbedding = z.object({
+  profile: z.literal(knowledgeEmbedding.adapter), vector: knowledgeEmbeddingVector,
+}).strict();
