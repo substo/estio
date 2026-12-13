@@ -4,6 +4,8 @@ import { studioRouteParams } from "@/lib/studio/route-context";
 import { knowledgePasteHref } from "@/lib/studio/knowledge-source-lifecycle-policy";
 import { readKnowledgePaste } from "@/lib/studio/knowledge-subject-sources";
 
+import { KnowledgeErasureControl } from "../../../../../../_components/knowledge-erasure-control";
+
 export const dynamic = "force-dynamic";
 
 export default async function KnowledgePastePage({ params, searchParams }: {
@@ -19,6 +21,7 @@ export default async function KnowledgePastePage({ params, searchParams }: {
   return <main className="mx-auto w-full min-w-0 max-w-3xl space-y-4 p-4 sm:p-6 md:p-8">
     <Link className="text-sm text-primary hover:underline" href={`/studio/knowledge/subjects/${subjectId}/settings`}>Subject settings</Link>
     <h1 className="text-2xl font-semibold [overflow-wrap:anywhere]">{original.name}</h1>
+    <KnowledgeErasureControl locationId={locationId} kind="paste" originalId={pasteId} name={original.name} />
     <p className="whitespace-pre-wrap break-words rounded-lg border bg-card p-4">{original.text}</p>
     {original.sectionCount > 1 && <nav aria-label="Paste sections" className="flex flex-wrap gap-4 text-sm">
       {ordinal > 0 && <Link className="text-primary hover:underline" href={knowledgePasteHref(subjectId, pasteId, ordinal - 1)}>Previous section</Link>}

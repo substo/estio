@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { StringDecoder } from "node:string_decoder";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -56,6 +57,7 @@ export interface VideoTranscribeDeps {
   jitterMs?: () => number;
   /** Where metadata and captions already fetched for a video are kept, so a re-run asks YouTube for nothing. Off when unset. */
   cacheDir?: string;
+  ownedCacheDirectory?: (locationId: string, recordId: string) => Promise<string | undefined>;
   /** Where a downloaded video is kept (a few, for a limited time) so redoing one stage never downloads it again. Off when unset. */
   mediaCacheDir?: string;
   /** Diagnostic line for the companion log (never shown to users). */
@@ -88,10 +90,17 @@ const defaultJitterMs = () => 5_000 + Math.floor(Math.random() * 15_000);
 export const MEDIA_CACHE_KEEP = 2;
 export const MEDIA_CACHE_DAYS = 14;
 /** Keep the newest few downloaded videos for a limited time; anything older goes. Best effort. */
-export async function pruneMediaCache(dir: string, nowMs = Date.now()) {
+export async function pruneMediaCache(dir: string, nowMs = Date.now(), scoped = false) {
   const names = await readdir(dir).catch(() => [] as string[]);
-  const files = (await Promise.all(names.filter(n => /^[A-Za-z0-9_-]{11}(?:\.ocr)?\.(mp4|mkv|webm)$/.test(n)).map(async name => ({ name, at: (await stat(join(dir, name)).catch(() => null))?.mtimeMs ?? 0 })))).sort((a, b) => b.at - a.at);
-  await Promise.all(files.filter((f, i) => i >= MEDIA_CACHE_KEEP || nowMs - f.at > MEDIA_CACHE_DAYS * 86_400_000).map(f => rm(join(dir, f.name), { force: true })));
+  const format = scoped ? /^[a-f0-9-]{36}\.ocr\.(mp4|mkv|webm)$/i : /^[A-Za-z0-9_-]{11}(?:\.ocr)?\.(mp4|mkv|webm)$/;
+  const files = (await Promise.all(names.filter(name => format.test(name)).map(async name => {
+    const path = join(dir, name);
+    const file = await (scoped ? lstat(path) : stat(path)).catch(() => null);
+    if (scoped && (!file?.isFile() || file.nlink !== 1 || file.uid !== process.getuid?.())) return null;
+    return { path, at: file?.mtimeMs ?? 0 };
+  }))).filter(file => file !== null).sort((a, b) => b.at - a.at);
+  await Promise.all(files.filter((file, index) => index >= MEDIA_CACHE_KEEP || nowMs - file.at > MEDIA_CACHE_DAYS * 86_400_000)
+    .map(file => rm(file.path, { force: true })));
 }
 export const baseYtDlp = (tools: VideoTools, client: string | null = null, youtubeArgs: string[] = []) => ["--ignore-config", "--no-playlist", "--no-cache-dir", "--quiet", "--no-progress", "--socket-timeout", "30", "--retries", "3",
   "--sleep-requests", "1", "--restrict-filenames", ...(tools.paths.ffmpeg ? ["--ffmpeg-location", dirname(tools.paths.ffmpeg)] : []),
@@ -186,12 +195,16 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
   const now = deps.now ?? Date.now;
   const { pace, coolingDown, block } = deps.youtubePacing ?? createYoutubePacing(deps);
   let workingClient: string | null | undefined;
-  const cachePath = (videoId: string) => deps.cacheDir ? join(deps.cacheDir, `${videoId}.json`) : null;
   return async (job, context) => {
     const parsed = payloadSchema.safeParse(job.payload);
     const video = parsed.success ? canonicalYoutubeVideo(parsed.data.url) : null;
     if (!parsed.success || !video || video.videoId !== parsed.data.videoId || video.url !== parsed.data.url) fail("invalid_job_payload", "This transcription job is invalid.");
     const payload = parsed.data;
+    const scopedDirectory = () => deps.ownedCacheDirectory?.(job.location_id, payload.recordId).catch(() => undefined);
+    const scopedCache = await scopedDirectory();
+    const cacheDir = deps.ownedCacheDirectory ? scopedCache : deps.cacheDir;
+    const mediaCacheDir = deps.ownedCacheDirectory ? scopedCache : deps.mediaCacheDir;
+    const cacheId = deps.ownedCacheDirectory ? payload.recordId : video.videoId;
     const lease: VideoLease = { jobId: job.id, workerId: context.workerId, leaseToken: job.lease_token };
     /** Live progress for the Source page. It never affects the job, but a report the server missed (the link to it is sometimes slow) is sent again a few times,
      * so a page never sits on "Starting" while the Mac is already working. The first report is made before any local check. */
@@ -242,18 +255,26 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
     const maxMediaMb = payload.limits.maxMediaMb;
     const maxMediaBytes = maxMediaMb * MB;
     const mediaCached = async (): Promise<string | null> => {
-      if (!deps.mediaCacheDir) return null;
+      if (!mediaCacheDir) return null;
       for (const ext of ["mp4", "mkv", "webm"]) {
-        const path = join(deps.mediaCacheDir, `${video.videoId}.ocr.${ext}`);
-        const file = await stat(path).catch(() => null);
-        if (file?.isFile() && file.size > 0 && file.size <= maxMediaBytes && Date.now() - file.mtimeMs <= MEDIA_CACHE_DAYS * 86_400_000) return path;
+        const path = join(mediaCacheDir, `${cacheId}.ocr.${ext}`);
+        const file = await (scopedCache ? lstat(path) : stat(path)).catch(() => null);
+        if (file?.isFile() && (!scopedCache || file.nlink === 1 && file.uid === process.getuid?.()) && file.size > 0 && file.size <= maxMediaBytes && Date.now() - file.mtimeMs <= MEDIA_CACHE_DAYS * 86_400_000) return path;
       }
       return null;
     };
     const cachedMedia = visualToolsReady ? await mediaCached() : null;
-    const cacheFile = cachePath(video.videoId);
+    const cacheFile = cacheDir ? join(cacheDir, `${cacheId}.json`) : null;
     let cached: { meta: { title: string; description: string; channel: string; duration: number; live: boolean }; captions: { segments: TranscriptSegment[]; language?: string }; source?: SourceMeta } | null = null;
-    if (cacheFile && !slidesOnly) cached = await readFile(cacheFile, "utf8").then(text => { const c = JSON.parse(String(text)); return Array.isArray(c?.captions?.segments) && c?.meta?.duration > 0 ? c : null; }).catch(() => null);
+    if (cacheFile && !slidesOnly) cached = await (async () => {
+      if (scopedCache) {
+        const file = await lstat(cacheFile);
+        if (!file.isFile() || file.nlink !== 1 || file.uid !== process.getuid?.()) return null;
+      }
+      const text = await readFile(cacheFile, scopedCache ? { encoding: "utf8", flag: constants.O_NOFOLLOW | constants.O_RDONLY } : "utf8");
+      const data = JSON.parse(text);
+      return Array.isArray(data?.captions?.segments) && data?.meta?.duration > 0 ? data : null;
+    })().catch(() => null);
     /** During a cool-down nothing asks YouTube; a video whose captions are already stored still gets its transcript (only the slide download waits). */
     /** An older cache entry has no comments; it is only reused while cooling down, otherwise the one metadata request is made again so the page gets them. */
     if (cached && !cached.source && coolingDown() <= 0) cached = null;
@@ -326,7 +347,20 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
       if ((await stat(join(work, picked.file))).size > 8 * MB) return null;
       const segments = normalizeSegments(captionsFromJson3(JSON.parse(String(await read(join(work, picked.file), "utf8")))), meta.duration + 60);
       const found = segments.map(s => s.text).join(" ").length >= 20 ? { segments, ...(picked.language ? { language: picked.language } : {}) } : null;
-      if (found && cacheFile) await mkdir(dirname(cacheFile), { recursive: true }).then(() => writeFile(cacheFile, JSON.stringify({ meta, captions: found, ...(source ? { source } : {}) }))).catch(() => {});
+      if (found && cacheFile && !signal.aborted) {
+        const value = JSON.stringify({ meta, captions: found, ...(source ? { source } : {}) });
+        if (scopedCache) {
+          if (await scopedDirectory() !== scopedCache) return found;
+          const partial = `${cacheFile}.${basename(work)}.part`;
+          await writeFile(partial, value, { flag: "wx", mode: 0o600 })
+            .then(async () => {
+              if (await scopedDirectory() === scopedCache) await rename(partial, cacheFile);
+              else await rm(partial, { force: true });
+            }).catch(() => {});
+        } else {
+          await mkdir(dirname(cacheFile), { recursive: true }).then(() => writeFile(cacheFile, value)).catch(() => {});
+        }
+      }
       return found;
     })();
     const mediaLimits = ["--match-filter", `duration < ${VIDEO_LIMITS.maxSeconds}`, "--max-filesize", `${maxMediaMb}M`];
@@ -376,15 +410,21 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
       const detail = slideMediaDetail(probe.stdout);
       if (cachedMedia) {
         await utimes(path, new Date(), new Date()).catch(() => undefined);
-      } else if (deps.mediaCacheDir) {
+      } else if (mediaCacheDir && !signal.aborted) {
         const ext = path.slice(path.lastIndexOf("."));
-        const target = join(deps.mediaCacheDir, `${video.videoId}.ocr${ext}`);
+        const target = join(mediaCacheDir, `${cacheId}.ocr${ext}`);
         const partial = `${target}.${basename(work)}.part`;
         try {
-          await mkdir(deps.mediaCacheDir, { recursive: true });
-          await copyFile(path, partial);
-          await rename(partial, target);
-          await pruneMediaCache(deps.mediaCacheDir);
+          if (!scopedCache) await mkdir(mediaCacheDir, { recursive: true });
+          if (!scopedCache || await scopedDirectory() === scopedCache) {
+            await copyFile(path, partial, scopedCache ? constants.COPYFILE_EXCL : undefined);
+            if (!scopedCache || await scopedDirectory() === scopedCache) {
+              await rename(partial, target);
+              await pruneMediaCache(mediaCacheDir, Date.now(), !!scopedCache);
+            } else {
+              await rm(partial, { force: true });
+            }
+          }
         } catch { await rm(partial, { force: true }).catch(() => undefined); }
       }
       return { path, detail };

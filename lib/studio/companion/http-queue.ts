@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { erasureCacheHeartbeat, type ErasureCacheWork } from "../knowledge-erasure-device-policy";
 import type { StudioQueue } from "../worker/queue";
 import { appOrigin, deviceTokenPattern, type DeviceCredentials } from "./config";
 
@@ -10,7 +11,7 @@ const job = z.object({ id: z.string().uuid(), location_id: z.string().min(1).max
 export const providerCommand = z.object({ id: z.string().uuid(), kind: z.enum(["provider_login", "provider_logout"]), provider: z.enum(["codex", "claude"]) });
 export type ProviderCommand = z.infer<typeof providerCommand>;
 export const heartbeatState = z.object({ processingEnabled: z.boolean(), paused: z.boolean(),
-  config: z.object({ version: z.number().int().nonnegative(), value: z.unknown() }), commands: z.array(providerCommand).max(20) });
+  config: z.object({ version: z.number().int().nonnegative(), value: z.unknown() }), commands: z.array(providerCommand).max(20), erasureCache: erasureCacheHeartbeat.optional() });
 export type HeartbeatState = z.infer<typeof heartbeatState>;
 export interface ConfigAck { version: number; status: "applied" | "error"; unsupported?: Record<string, string>; error?: string }
 export interface CommandStatus {
@@ -91,8 +92,9 @@ export function createDeviceStudioQueue(credentials: DeviceCredentials, options:
   capabilities?: () => Record<string, unknown>;
   /** Pending config acknowledgement to piggyback on the next heartbeat. */
   configAck?: () => ConfigAck | undefined;
+  erasureCacheAck?: () => ErasureCacheWork[];
   /** Called with the server's device state after each successful heartbeat (null for an older server). */
-  onHeartbeat?: (state: HeartbeatState | null, sentAck: ConfigAck | undefined) => void;
+  onHeartbeat?: (state: HeartbeatState | null, sentAck: ConfigAck | undefined, sentErasure?: ErasureCacheWork[]) => void;
 } = {}): StudioQueue {
   const { origin, token } = credentials;
   appOrigin(origin);
@@ -106,9 +108,10 @@ export function createDeviceStudioQueue(credentials: DeviceCredentials, options:
     fail: (jobId, workerId, failure, leaseToken) => call("fail", { jobId, workerId, failure, leaseToken }, z.enum(["retry_scheduled", "failed", "lease_lost"])),
     heartbeat: async (workerId, release, startedAt, report) => {
       const configAck = options.configAck?.();
+      const erasureCache = options.erasureCacheAck?.();
       const data = await call("heartbeat", { workerId, release, startedAt: startedAt.toISOString(), report: { ...options.capabilities?.(), ...report },
-        ...(configAck ? { configAck } : {}) }, z.union([z.null(), z.boolean(), heartbeatState]));
-      options.onHeartbeat?.(typeof data === "object" ? data : null, configAck);
+        ...(configAck ? { configAck } : {}), ...(erasureCache ? { erasureCache } : {}) }, z.union([z.null(), z.boolean(), heartbeatState]));
+      options.onHeartbeat?.(typeof data === "object" ? data : null, configAck, erasureCache);
     },
   };
 }

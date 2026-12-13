@@ -20,7 +20,8 @@ import { configuredKnowledgeRepositories, createKnowledgeRepositoryHandler } fro
 import os from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { appOrigin } from "../lib/studio/companion/config";
+import { createKnowledgeErasureCache } from "../lib/studio/companion/knowledge-erasure-cache";
+import { appOrigin, defaultConfigDir } from "../lib/studio/companion/config";
 import { createDeviceStudioQueue, deviceFailureDetails, postCommandStatus, type ProviderCommand } from "../lib/studio/companion/http-queue";
 import { createCompanionDiagnostic } from "../lib/studio/companion/diagnostic";
 import { createLocalTextAdapter, type LocalProvider } from "../lib/studio/companion/providers";
@@ -62,7 +63,7 @@ import { detectModel, hubDirectory, ModelManager, modelVenv } from "../lib/studi
 import { createPlaywrightYoutubeBrowser, createYoutubeSearchHandler, findChrome, openYoutubeLogin, youtubeBrowserProfile } from "../lib/studio/companion/youtube-search";
 import { CompanionMetrics, featureForStudioJob } from "../lib/studio/companion/metrics";
 
-const version = "studio-companion-74";
+const version = "studio-companion-75";
 const rediscoverMs = 10 * 60_000;
 const usage = "Usage: npm run start:studio-companion -- pair --origin <https origin> [--name 'My Mac'] | start [--once] | readiness | youtube-login\nRun in the background: bash scripts/studio-companion-launchagent.sh install";
 const messages: Record<string, string> = {
@@ -207,9 +208,14 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
         cwd: os.tmpdir(), env: { ...process.env, ...videoProcessEnvironment(videoTools) },
         signal: controller.signal, timeoutMs: 55_000 }).then(() => log({ event: "video_vision_ready" }), () => undefined);
     };
+    const erasureCache = createKnowledgeErasureCache(defaultConfigDir(), config.origin, config.deviceId);
     const inner = createDeviceStudioQueue(credentials, { capabilities, textReady: () => settings.config.features.text && gate().processing, summaryReady: () => settings.config.features.text && gate().processing, researchReady: () => gate().processing, videoReady, youtubeReady, assembleReady: assemblyReady, previewReady, sheetReady, knowledgeRepositoryReady, knowledgeAgentReady: () => settings.config.features.text && gate().processing &&
       (["codex", "claude"] as const).some(p => capacity()[p] && admission.admitted(p, providers[p].version)), knowledgeDiscoveryReady: researchReady, knowledgeTriageReady: researchReady, sourceDetailsReady: () => sourceDetailsTools() && gate().processing, configAck: () => settings.pendingAck,
-      onHeartbeat: (state, sentAck) => {
+      erasureCacheAck: erasureCache.acknowledgements,
+      onHeartbeat: (state, sentAck, sentErasure) => {
+        if (state?.erasureCache) void erasureCache.reconcile(state.erasureCache, sentErasure).catch(() => {
+          log({ event: "knowledge_erasure_cache_check_failed" });
+        });
         if (settings.update(state, sentAck)) {
           log({ event: "config_applied", version: settings.appliedVersion, status: settings.pendingAck?.status });
           // The owner's allowlist choices arrive in the saved setup. The Mac owns the file and writes it atomically with mode 600.
@@ -263,7 +269,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
       if (known.report.ready && known.paths.ytDlp && known.paths.python && known.paths.ffmpeg) return known;
       videoTools = await discoverVideoTools(); return videoTools;
     };
-    const video = createVideoTranscribeHandler({ youtubePacing, cacheDir: join(os.homedir(), "Library", "Application Support", "Estio", "StudioCompanion", "youtube-cache"), mediaCacheDir: join(os.homedir(), "Library", "Application Support", "Estio", "StudioCompanion", "video-cache"), log, tools: freshVideoTools, api: createVideoDeviceApi(credentials), enabled: () => gate().processing, config: () => settings.config,
+    const video = createVideoTranscribeHandler({ youtubePacing, ownedCacheDirectory: erasureCache.directory, log, tools: freshVideoTools, api: createVideoDeviceApi(credentials), enabled: () => gate().processing, config: () => settings.config,
       adapter: p => adapters[p], usage: usageNow, deviceId: config.deviceId, reportRoute, scriptsDir: fileURLToPath(new URL("./studio-video", import.meta.url)) });
     const youtubeSearchInner = createYoutubeSearchHandler({ deviceId: config.deviceId, enabled: () => gate().processing, models: { adapter: p => adapters[p], usage: usageNow, config: () => settings.config }, browser: async () => {
       chromePath = await findChrome();
@@ -292,7 +298,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     const knowledgeTriage = createKnowledgeTriageHandler({ adapter: p => adapters[p], usage: usageNow, deviceId: config.deviceId, enabled: () => gate().processing });
     const knowledgeFeatureCard = createKnowledgeFeatureCardHandler({ adapter: p => adapters[p], usage: usageNow, deviceId: config.deviceId, enabled: () => gate().processing });
     const knowledgeDiscovery = createKnowledgeDiscoveryHandler({ adapter: p => adapters[p], usage: usageNow, deviceId: config.deviceId, enabled: () => gate().processing });
-    const rawHandlers: Record<string, StudioJobHandler> = { "studio.knowledge_discover": withShutdown(knowledgeDiscovery), "studio.knowledge_triage": withShutdown(knowledgeTriage), "studio.knowledge_repository": withShutdown(knowledgeRepository), "studio.source_details": withShutdown(sourceDetails), "studio.character_sheet": withShutdown(characterSheet), "studio.voice_preview": withShutdown(voicePreview), "studio.video_assemble": withShutdown(videoAssemble), "studio.video_edit": withShutdown(videoEdit), "studio.open_editor": withShutdown(openEditor), "studio.video_transcribe": withShutdown(video), "studio.youtube_search": withShutdown(youtubeSearch), "studio.text_run": withShutdown(textRun), "studio.library_summary": summary, "studio.onboarding_research": withShutdown(research), "studio.diagnostic": withShutdown(diagnostic) };
+    const rawHandlers: Record<string, StudioJobHandler> = { "studio.knowledge_discover": withShutdown(knowledgeDiscovery), "studio.knowledge_triage": withShutdown(knowledgeTriage), "studio.knowledge_repository": withShutdown(knowledgeRepository), "studio.source_details": withShutdown(sourceDetails), "studio.character_sheet": withShutdown(characterSheet), "studio.voice_preview": withShutdown(voicePreview), "studio.video_assemble": withShutdown(videoAssemble), "studio.video_edit": withShutdown(videoEdit), "studio.open_editor": withShutdown(openEditor), "studio.video_transcribe": erasureCache.wrap(withShutdown(video)), "studio.youtube_search": withShutdown(youtubeSearch), "studio.text_run": withShutdown(textRun), "studio.library_summary": summary, "studio.onboarding_research": withShutdown(research), "studio.diagnostic": withShutdown(diagnostic) };
     rawHandlers["studio.knowledge_agent"] = withShutdown(createKnowledgeAgentHandler({
       encodeQuery: async (query, signal) => {
         if (!embeddingEnabled()) throw new Error("knowledge_encoder_unavailable");

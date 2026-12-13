@@ -6,6 +6,7 @@ import { Archive, ArchiveRestore, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { archiveLibraryItemAction } from "../(tenant)/library/item-actions";
+import { KnowledgeErasureControl } from "./knowledge-erasure-control";
 import { LibraryDeleteDialog } from "./library-delete-dialog";
 
 export function LibraryItemActions({ locationId, recordId, title, archived, afterDelete, className = "" }: {
@@ -41,6 +42,7 @@ export function LibraryItemActions({ locationId, recordId, title, archived, afte
         <TooltipContent>Delete</TooltipContent>
       </Tooltip>
     </TooltipProvider>
+    <KnowledgeErasureControl locationId={locationId} kind="library" originalId={recordId} name={title} compact />
     {error ? <span role="alert" className="absolute right-0 top-10 z-10 w-56 rounded-md border bg-background p-2 text-xs text-destructive shadow">{error}</span> : null}
     <LibraryDeleteDialog locationId={locationId} recordId={recordId} title={title} open={deleting} onOpenChange={setDeleting} afterDelete={afterDelete} returnFocus={() => trigger.current?.focus()} />
   </span>;

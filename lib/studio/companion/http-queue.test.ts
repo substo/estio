@@ -32,3 +32,23 @@ test("Discovery advertises readiness and preserves the leased job and route acro
     assert.deepEqual(await queue.claim("worker", 1, 120), [job]);
     assert.equal(await queue.complete(job.id, "worker", result, job.lease_token), true);
 });
+
+test("the companion sends bounded cache receipts on its existing heartbeat and accepts an older response", async () => {
+    const id = "11111111-1111-4111-8111-111111111111";
+    const work = { requestId: id, recordId: id, challenge: id, store: "video_cache" as const };
+    const device = { locationId: "fixture", deviceId: id, work: [work] };
+    const state = { processingEnabled: false, paused: true, config: { version: 0, value: {} }, commands: [] };
+    const seen: unknown[] = [];
+    let called = 0;
+    const queue = createDeviceStudioQueue({ origin: "https://studio-fixture.invalid", token: "studio_device_" + "a".repeat(43) }, {
+        erasureCacheAck: () => [work],
+        onHeartbeat: (data, _ack, sent) => seen.push([data?.erasureCache, sent]),
+        fetcher: async (_url, init) => {
+            assert.deepEqual(JSON.parse(String(init?.body)).erasureCache, [work]);
+            return Response.json({ ok: true, data: called++ === 0 ? state : { ...state, erasureCache: device } });
+        },
+    });
+    await queue.heartbeat("mac:test", null, new Date(0));
+    await queue.heartbeat("mac:test", null, new Date(0));
+    assert.deepEqual(seen, [[undefined, [work]], [device, [work]]]);
+});

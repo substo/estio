@@ -20,6 +20,7 @@ export type KnowledgeErasureStatus = KnowledgeErasureOriginal & {
   outcome: "accepted";
   requestId: string;
   databaseAppliedAt: string;
+  verifiedDeviceCaches?: number;
   pending: Partial<Record<KnowledgeErasureStore, number>>;
   pendingReasons?: Partial<Record<KnowledgeErasureStore, Record<string, number>>>;
 };

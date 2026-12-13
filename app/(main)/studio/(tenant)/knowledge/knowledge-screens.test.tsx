@@ -339,6 +339,9 @@ function mockClient() {
   mocked = true;
   mock.module("next/navigation", { namedExports: { useRouter: () => ({ push() {}, back() {}, replace() {}, refresh() {} }), usePathname: () => "/", useSearchParams: () => new URLSearchParams(searchQuery),
     notFound: () => { throw new Error("NEXT_NOT_FOUND"); } } });
+  mock.module("../../_components/knowledge-erasure-actions", { namedExports: {
+    previewStudioErasure() {}, readStudioErasureStatus() {}, submitStudioErasure() {}, readStudioErasureBrowserEpoch() {},
+  } });
   mock.module("./_review/actions", { namedExports: { openBulkBatch() {}, sealBulkBatch() {}, submitUpdateCommand() {}, alwaysApplyFromSource() {} } });
   mock.module("./_review/discussion-actions", { namedExports: { askKnowledge() {}, decideKnowledgeSetupProposal() {}, readKnowledgeAnswer() {}, readKnowledgeConversation() {}, readKnowledgeLearning() {}, readUpdateDiscussion() {}, startUpdateDiscussion() {} } });
   mock.module("./subjects/actions", { namedExports: { submitChangeCommand() {}, submitSubjectCommand() {}, submitReadingLevelCommand() {}, retryCascadeStep() {} } });
@@ -853,4 +856,16 @@ test("Settings gives each pasted original its own controls and link", async () =
   const empty = renderToStaticMarkup(<SourcesView {...props} canEdit={false} />);
   assert.match(empty, /This subject has no accepted sources yet/);
   assert.doesNotMatch(empty, /Pasted originals/);
+});
+
+
+test("An erased saved answer displays only a content-free notice", async () => {
+  mockClient();
+  const { KnowledgeAnswerCard } = await import("./subjects/[subjectId]/knowledge-ask");
+  const html = renderToStaticMarkup(<KnowledgeAnswerCard turn={{
+    id, erased: true, question: "fixture-erased-question", outcome: "known", status: "done", topicId: null, scope: "subject",
+    claims: [{ statementId: id, revision: 1, evidenceId: sourceId, text: "fixture-erased-claim" }],
+  }} />);
+  assert.match(html, /privacy erasure removed this saved answer/);
+  assert.doesNotMatch(html, /fixture-erased|Open saved evidence|Learn from a source/);
 });

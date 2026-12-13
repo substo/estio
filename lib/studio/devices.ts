@@ -142,6 +142,16 @@ export async function executeStudioDeviceCommand(token: string, brand: "estio" |
   if (operation === "video_meta") return studioDb.call<unknown>("studio_video_save_meta", { p_token_hash: tokenHash, p_app: brand, p_body: body, p_estio_authorized_by: estioAuthorizedBy });
   if (operation === "storyboard_progress") return studioDb.call<unknown>("studio_report_storyboard_progress", { p_token_hash: tokenHash, p_app: brand, p_body: body, p_estio_authorized_by: estioAuthorizedBy });
   if (operation === "video_progress") return studioDb.call<unknown>("studio_video_report_progress", { p_token_hash: tokenHash, p_app: brand, p_body: body, p_estio_authorized_by: estioAuthorizedBy });
+  if (operation === "heartbeat" && Array.isArray(body.erasureCache)) {
+    const { erasureCache, ...report } = body;
+    body = report;
+    const state = await call();
+    if (!state || typeof state !== "object") return state;
+    const erasure = await studioDb.call<unknown>("studio_knowledge_erasure_cache_heartbeat", {
+      p_token_hash: tokenHash, p_app: brand, p_estio_authorized_by: estioAuthorizedBy, p_ack: erasureCache,
+    });
+    return { ...state, erasureCache: erasure };
+  }
   if (operation === "video_frames_reserve" || operation === "video_frames_verify") return executeVideoFrameOperation(operation, call);
   if (operation === "video_export_reserve" || operation === "video_export_verify") return executeExportOperation(operation, call);
   return operation === "claim" ? withCharacterSheetFiles(await withCharacterSheetReferences(await withStoryboardAvatar(await withStoryboardPreviews(await withVoiceReferences(await withAssemblyDownloads(await call())))))) : call();

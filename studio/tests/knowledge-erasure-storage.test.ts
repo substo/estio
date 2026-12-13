@@ -198,6 +198,11 @@ test("owned purge, journal failures and unified restore use only disposable stor
     const preview = await previewKnowledgeErasure(db, actor, { kind: "library", originalId });
     assert(preview);
     const requestId = randomUUID();
+    await fixture.$transaction(async tx => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended('knowledge-erasure:'||${actor.locationId},0))`;
+      await assert.rejects(requestKnowledgeErasure(fixture, journal, actor, requestId, preview), { code: "55P03" });
+    });
+    assert.equal(await readKnowledgeErasure(db, actor, requestId), null);
     rejectAppend = true;
     await assert.rejects(requestKnowledgeErasure(fixture, journal, actor, requestId, preview));
     assert.equal(await readKnowledgeErasure(db, actor, requestId), null);

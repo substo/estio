@@ -14,6 +14,7 @@ import type { KnowledgeAnswerScope, KnowledgeAnswerTurn } from "@/lib/studio/kno
 import { EvidenceLink, restoreEvidenceFocus } from "../../evidence/evidence-link";
 import { askKnowledge, decideKnowledgeSetupProposal, readKnowledgeAnswer, readKnowledgeConversation, readKnowledgeLearning, type SetupProposal, type SetupState } from "../../_review/discussion-actions";
 import { useOptionalKnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel";
+import { useKnowledgeDraftsReady } from "../../../../_components/knowledge-erasure-browser";
 import { useStudioCommand } from "../../../../_components/use-studio-command";
 import { useAdaptiveRefresh, useBackoffRefresh } from "../../../../_components/auto-refresh";
 
@@ -22,6 +23,7 @@ const scopeLabel = { topic: "This topic", subject: "This subject", all: "All sub
 const outcomeLabel = { known: "Known", uncertain: "Uncertain", unknown: "Unknown" };
 
 export function KnowledgeAnswerCard({ turn, learn, subjectId }: { turn: KnowledgeAnswerTurn; learn?: () => void; subjectId?: string }) {
+  if (turn.erased) return <p role="status">A privacy erasure removed this saved answer.</p>;
   return <article className="space-y-2 break-words rounded-md border border-[var(--studio-line)] px-2.5 py-1.5">
     {turn.status === "queued" && <p role="status">Waiting for your paired Mac. Your question is saved.</p>}
     {turn.status === "running" && <p role="status">Reading Knowledge on your Mac…</p>}
@@ -126,15 +128,16 @@ export function KnowledgeAsk({ locationId, subjectId, setup, autoSend, discussio
   const [checked, setChecked] = useState(false);
   const [disconnected, setDisconnected] = useState(false);
   const [draft, setDraft] = useState("");
+  const draftsReady = useKnowledgeDraftsReady();
   const draftKey = draftScope ? `studio:ask-draft:v1:${draftScope}:${locationId}:${subjectId}:${discussionId ?? "subject"}` : undefined;
   useEffect(() => {
-    if (!draftKey) return;
+    if (!draftKey || !draftsReady) return;
     try { setDraft(sessionStorage.getItem(draftKey) ?? ""); } catch { /* Optional draft restoration. */ }
-  }, [draftKey]);
+  }, [draftKey, draftsReady]);
 
   function updateDraft(text: string) {
     setDraft(text);
-    if (!draftKey) return;
+    if (!draftKey || !draftsReady) return;
     try { if (text) sessionStorage.setItem(draftKey, text); else sessionStorage.removeItem(draftKey); } catch { /* Optional draft restoration. */ }
   }
   const [busy, setBusy] = useState(false);
@@ -305,8 +308,8 @@ export function KnowledgeAsk({ locationId, subjectId, setup, autoSend, discussio
     <ul className="min-h-0 space-y-3 overflow-y-auto" aria-live="polite">
       {!turns.length && !setup && !disconnected && <li className="text-muted-foreground">{checked ? discussionId ? "Ask about the proposal and its evidence." : "Answers use only the selected Knowledge." : "Loading questions…"}</li>}
       {turns.map(turn => <li key={turn.id} id={`ask-turn-${turn.id}`} tabIndex={turn.id === turnId ? -1 : undefined} className="space-y-1">
-        <p className="ml-auto w-fit max-w-full whitespace-pre-wrap break-words rounded-md bg-[var(--studio-soft)] px-2.5 py-1.5">{turn.question}</p>
-        {!discussionId && <p className="text-right text-xs text-muted-foreground">{turn.scopeLabel ?? scopeLabel[turn.scope]}</p>}
+        {!turn.erased && <p className="ml-auto w-fit max-w-full whitespace-pre-wrap break-words rounded-md bg-[var(--studio-soft)] px-2.5 py-1.5">{turn.question}</p>}
+        {!turn.erased && !discussionId && <p className="text-right text-xs text-muted-foreground">{turn.scopeLabel ?? scopeLabel[turn.scope]}</p>}
         <KnowledgeAnswerCard turn={turn} subjectId={subjectId} learn={canLearn && !discussionId ? learn : undefined} />
       </li>)}
       {learning && <li role="status">Waiting for learning to finish on your Mac…</li>}

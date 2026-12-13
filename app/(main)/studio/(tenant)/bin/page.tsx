@@ -8,13 +8,16 @@ import { BinRestoreButton } from "../../_components/bin-restore-button";
 
 import { SourceLifecycleButton } from "../knowledge/subjects/[subjectId]/settings/source-lifecycle";
 
+import { KnowledgeErasureControl } from "../../_components/knowledge-erasure-control";
+import { PrivacyErasures } from "./privacy-erasures";
+
 export const dynamic = "force-dynamic";
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 const daysLeft = (iso: string) => Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / 86_400_000));
 
-export default async function StudioBinPage({ params }: { params: Promise<{}> }) {
+export default async function StudioBinPage({ params, searchParams }: { params: Promise<{}>; searchParams: Promise<{ privacy?: string; after?: string; erasure?: string }> }) {
   const { locationId } = await studioRouteParams(params);
-  const items = await listBin(locationId);
+  const [items, query] = await Promise.all([listBin(locationId), searchParams]);
   if (!items) notFound();
   return (
     <main className="mx-auto max-w-3xl space-y-6 p-6 md:p-10">
@@ -30,6 +33,10 @@ export default async function StudioBinPage({ params }: { params: Promise<{}> })
             <p className="text-xs text-muted-foreground">{item.kind === "content" ? `Piece${Number(item.detail) ? ` · ${item.detail} ${Number(item.detail) === 1 ? "upload" : "uploads"}` : ""}` : item.kind === "library" ? String(item.detail ?? "Library source") : item.kind === "knowledge_source" ? "Knowledge source" : item.kind === "knowledge_paste" ? "Pasted original" : `Footage from “${item.detail}”`} · deleted {day(item.deletedAt)} · {item.purgeStarted ? "Permanent deletion started" : `${daysLeft(item.purgesAt)} ${daysLeft(item.purgesAt) === 1 ? "day" : "days"} left`}</p>
           </div>
           <div className="flex flex-wrap gap-2">
+            {item.kind === "knowledge_source" && item.watchId && <KnowledgeErasureControl
+              locationId={locationId} kind="watch" originalId={item.watchId} name={item.name} />}
+            {(item.kind === "knowledge_paste" || item.kind === "library") && <KnowledgeErasureControl
+              locationId={locationId} kind={item.kind === "library" ? "library" : "paste"} originalId={item.id} name={item.name} />}
             {item.purgeStarted ? null : <BinRestoreButton locationId={locationId} kind={item.kind} id={item.id} name={item.name} />}
             {item.kind === "knowledge_source" || item.kind === "knowledge_paste"
               ? item.subjectId && (item.watchId || item.kind === "knowledge_paste") && <SourceLifecycleButton locationId={locationId}
@@ -39,6 +46,7 @@ export default async function StudioBinPage({ params }: { params: Promise<{}> })
           </div>
         </li>))}</ul>
         : <p className="rounded-lg border p-6 text-sm text-muted-foreground">The Bin is empty. Deleted pieces, footage and sources will appear here.</p>}
+      <PrivacyErasures locationId={locationId} category={query?.privacy} cursor={query?.after} requestId={query?.erasure} />
     </main>
   );
 }

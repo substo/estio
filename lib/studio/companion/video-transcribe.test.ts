@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { captionsFromJson3, classifyYtDlpFailure, createVideoTranscribeHandler, pickCaptionFile, YOUTUBE_CLIENT_ORDER, YOUTUBE_COOLDOWN_SECONDS, type VideoTranscribeDeps } from "./video-transcribe";
+import { createKnowledgeErasureCache } from "./knowledge-erasure-cache";
 import { createLocalTextAdapter, type LocalTextAdapter } from "./providers";
 import { CompanionProcessError, type ProcessRequest } from "./process";
 import type { VideoTools } from "./video-tools";
@@ -627,4 +628,25 @@ test("settled speech is delivered during inference and the final transcript reco
   };
   await createVideoTranscribeHandler(deps)(job(), context());
   assert.deepEqual(staged.get(0), segments);
+});
+
+test("a real handler writes a scoped cache, which erasure removes without touching the old cache", async () => {
+  const root = await mkdtemp(join(tmpdir(), "studio-transcription-erasure-test-"));
+  try {
+    const deviceId = randomUUID();
+    const cache = createKnowledgeErasureCache(root, "https://studio-fixture.invalid", deviceId);
+    const video = job();
+    const cacheDir = (await cache.directory(video.location_id, id))!;
+    const old = join(root, "aaaaaaaaaaa.json");
+    await writeFile(old, "Independent older cache");
+    const f = fixture({ captions: true, parakeetFails: true });
+    const handle = cache.wrap(createVideoTranscribeHandler({ ...f.deps(), ownedCacheDirectory: cache.directory }));
+    await handle(video, context());
+    assert.match(await readFile(join(cacheDir, `${id}.json`), "utf8"), /Caption words from YouTube/);
+    const work = { store: "video_cache" as const, recordId: id, requestId: randomUUID(), challenge: randomUUID() };
+    await cache.reconcile({ deviceId, locationId: video.location_id, work: [work] });
+    assert.deepEqual(cache.acknowledgements(), [work]);
+    assert.deepEqual(await readdir(cacheDir), [`${id}.erased`]);
+    assert.equal(await readFile(old, "utf8"), "Independent older cache");
+  } finally { await rm(root, { recursive: true, force: true }); }
 });

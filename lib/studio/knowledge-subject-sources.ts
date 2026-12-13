@@ -1,6 +1,8 @@
 import "server-only";
 import { auth } from "@clerk/nextjs/server";
 import { Prisma } from "@prisma/client";
+import { getKnowledgeErasureOwner } from "./knowledge-erasure";
+import type { KnowledgeErasureOriginal } from "./knowledge-erasure-db";
 import { getStudioAccess } from "./access";
 import { redactEvidenceSecrets } from "./companion/knowledge-conversation-redaction";
 import { studioDb } from "./studio-db";
@@ -46,15 +48,21 @@ export async function countKnowledgeCitations(locationId: string, recordId: stri
  * A saved citation by Statement, revision number and evidence id. SQL checks membership and scopes every table to the
  * Location, so a guessed, cross-Location or unquoted tuple returns null and reveals no title, quote or link.
  */
-export async function getSavedEvidence(locationId: string, statementId: string, revision: number, evidenceId: string): Promise<SavedEvidence | null> {
+export async function getSavedEvidence(locationId: string, statementId: string, revision: number, evidenceId: string): Promise<(SavedEvidence & { retained?: KnowledgeErasureOriginal[] }) | "erased" | null> {
   if (!evidenceUuid.test(statementId) || !evidenceUuid.test(evidenceId) || !Number.isSafeInteger(revision) || revision < 1) return null;
   const access = await getStudioAccess(locationId);
   if (!access) return null;
-  const result = await studioDb.call<SavedEvidence & { status: string }>("studio_knowledge_resolve_evidence", {
+  const result = await studioDb.call<(SavedEvidence & { status: "ok" }) | { status: "erased" | "unavailable" }>("studio_knowledge_resolve_evidence", {
     p_location: access.locationId, p_app: access.app, p_user: access.userId, p_statement: statementId, p_revision: revision, p_evidence: evidenceId,
   }).catch(() => null);
+  if (result?.status === "erased") return "erased";
   if (!result || result.status !== "ok") return null;
-  return { ...result, byteRange: result.byteRange ?? null, position: result.position ?? {} };
+  const owner = await getKnowledgeErasureOwner(locationId);
+  const retained = owner ? await studioDb.call<KnowledgeErasureOriginal[]>("studio_knowledge_retained_citation_origins", {
+    p_location: owner.locationId, p_app: owner.app, p_user: owner.userId,
+    p_statement: statementId, p_revision: revision, p_evidence: evidenceId,
+  }).catch(() => undefined) : undefined;
+  return { ...result, retained, byteRange: result.byteRange ?? null, position: result.position ?? {} };
 }
 
 export async function listSubjectPastes(locationId: string, subjectId: string): Promise<KnowledgePasteOriginal[]> {

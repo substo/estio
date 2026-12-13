@@ -16,6 +16,7 @@ import type { AnalysisRouteSummary } from "@/lib/studio/knowledge-analysis-route
 import type { SubjectSource } from "@/lib/studio/knowledge-subject-sources-policy";
 import { SubjectSourcesList } from "./subject-sources-list";
 import { SourceButtons, SourceDialog, SourceTypeIcon } from "./source-controls";
+import { KnowledgeErasureControl } from "../../../../../_components/knowledge-erasure-control";
 import { SourceLifecycleButton } from "./source-lifecycle";
 import { knowledgePasteHref, type KnowledgePasteOriginal } from "@/lib/studio/knowledge-source-lifecycle-policy";
 
@@ -95,6 +96,7 @@ export function SourcesView({ locationId, subjectId, subjectName, watches, label
             {([paste.detached ? "reattach" : "detach", "bin", "forever"] as const).map(action =>
               <SourceLifecycleButton key={action} locationId={locationId} subjectId={subjectId} sourceId={paste.id} target="paste"
                 name={paste.name} action={action} focusAfter="accepted-sources" />)}
+            <KnowledgeErasureControl locationId={locationId} kind="paste" originalId={paste.id} name={paste.name} />
           </div>}
         </li>)}</ul>
       </section>}
@@ -169,7 +171,10 @@ export function SourcesView({ locationId, subjectId, subjectName, watches, label
                   </Button>}
                 </div>
               </div>
-              {canEdit && <SourceButtons locationId={locationId} subjectId={subjectId} watch={watch} labels={labels} checkouts={checkouts} checkoutState={checkoutState} route={route} />}
+              {canEdit && <div className="space-y-1">
+                <SourceButtons locationId={locationId} subjectId={subjectId} watch={watch} labels={labels} checkouts={checkouts} checkoutState={checkoutState} route={route} />
+                <KnowledgeErasureControl locationId={locationId} kind="watch" originalId={watch.id} name={name} />
+              </div>}
             </li>;
           })}
         </ul>}

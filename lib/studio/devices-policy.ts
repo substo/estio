@@ -1,3 +1,4 @@
+import { erasureCacheWorkBatch } from "./knowledge-erasure-device-policy";
 import { knowledgeEmbedding, knowledgeEmbeddingReturn } from "../ai/knowledge-embedding";
 import { knowledgeAgentCompletion, knowledgeAgentToolNames, knowledgeAgentTools, readKnowledgeSearchEmbedding, type KnowledgeAgentTool } from "./knowledge-agent/tools";
 import { codeResult } from "./knowledge-code-policy";
@@ -399,7 +400,9 @@ export function readDeviceCommand(operation: DeviceOperation, value: unknown): R
   if (operation === "heartbeat") {
     valid(v.release === null || typeof v.release === "string" && v.release.length <= 100);
     valid(typeof v.startedAt === "string" && Number.isFinite(Date.parse(v.startedAt)) && Date.parse(v.startedAt) <= Date.now() + 300000);
-    return compact({ ...out, release: v.release, startedAt: v.startedAt, report: safeDeviceCapabilities(v.report ?? {}),
+    const erasure = v.erasureCache === undefined ? undefined : erasureCacheWorkBatch.safeParse(v.erasureCache);
+    if (erasure) valid(erasure.success);
+    return compact({ ...out, erasureCache: erasure?.success ? erasure.data : undefined, release: v.release, startedAt: v.startedAt, report: safeDeviceCapabilities(v.report ?? {}),
       configAck: v.configAck === undefined || v.configAck === null ? undefined : readConfigAck(v.configAck) });
   }
   if (operation === "command") {

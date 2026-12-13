@@ -46,6 +46,7 @@ export const knowledgeAnswerWithContext = z.object({
 export type KnowledgeAnswerResult = z.infer<typeof knowledgeAnswerWithContext>;
 export type KnowledgeAnswerTurn = {
   id: string;
+  erased?: boolean;
   question: string;
   scope: KnowledgeAnswerScope;
   scopeLabel?: string | null;

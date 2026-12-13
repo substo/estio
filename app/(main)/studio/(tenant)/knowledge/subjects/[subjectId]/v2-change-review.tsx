@@ -1,5 +1,6 @@
 "use client";
 
+import { useKnowledgeDraftsReady } from "../../../../_components/knowledge-erasure-browser";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -27,6 +28,7 @@ export function V2ChangeReview({ change, locationId, subjectId, subjectName, pat
   const [confirmUndo, setConfirmUndo] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
+  const draftsReady = useKnowledgeDraftsReady();
   const draftKey = `studio:knowledge-edit:v1:${change.draftScope ?? ""}:${locationId}:${subjectId}:${change.id}`;
   const field = useRef<HTMLTextAreaElement>(null);
   const editOrigin = useRef<HTMLElement | null>(null);
@@ -52,6 +54,7 @@ export function V2ChangeReview({ change, locationId, subjectId, subjectName, pat
   function openEdit(origin?: HTMLElement) {
     if (inFlight.current) return;
     editOrigin.current = origin ?? document.getElementById(`edit-change-${change.id}`);
+    if (!draftsReady) return;
     let saved: string | null = null;
     try { saved = sessionStorage.getItem(draftKey); } catch { /* Optional draft restoration. */ }
     setDraft(saved ?? change.after ?? "");
