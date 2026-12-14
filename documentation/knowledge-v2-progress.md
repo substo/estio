@@ -192,14 +192,14 @@ After Phase 4 integration the superseded Phase 3 build was in private temporary 
 
 ## Phase 5 — Software projects
 
-[Implementation plan and synthetic reader checks](knowledge-v2-phase5-plan.md). The reader returned unpublished edits and an unredacted fictional marker while its project map showed no change. Correct both before testing private material.
+[Implementation plan and synthetic reader checks](knowledge-v2-phase5-plan.md). At baseline, project reads included unpublished edits and an unredacted fictional marker. Local checks now pass. Companion 77 must drain before migration. Start the new companion only after the server rollout. The legacy feature-card pilot and external MCP entry point are disabled in this candidate. Replace external access in 5.6.
 
 | # | Item | Status | Owner model | Evidence |
 |---|---|---|---|---|
-| 5.1 | Registered project folders, exclusions, local redaction (§10, §14.2) | doing | Sol | [Code tool baseline](2026-12-14/knowledge-v2-phase5-read-boundary.md) confirmed unbound Library tool availability. Require explicit project scope, committed reads and redaction before any egress. |
-| 5.2 | Project overview pass; conversation index (§10.1) | todo | Sol | |
+| 5.1 | Registered project folders, exclusions, local redaction (§10, §14.2) | doing | Sol | [Code tool baseline](2026-12-14/knowledge-v2-phase5-read-boundary.md) confirmed unbound Library tool availability. [Local 0e38760b](2026-12-14/knowledge-v2-phase5-project-access-verification.md) passed 48 focused and 57 rendered tests and PG17. Independent rerun passed 15 checks. Library, default, setup and paste advertised zero project tools. Authorized learning uses the redacted commit. Companion 79 enforces the grant. Local-only registrations currently save without dispatch. |
+| 5.2 | Project overview pass; conversation index (§10.1) | doing | Sol | Start from the registered snapshot. Avoid loading every blob or conversation. Prove complete pagination beyond 60 areas. |
 | 5.3 | Learn this topic (§10.2); whole-exchange reading | todo | Sol | Test the 64,000-byte collector limit in `lib/studio/companion/knowledge-conversations.ts`. Check for a larger authorized context that fits the complete exchange. If none qualifies, explain the limit and keep the last complete cursor. |
-| 5.4 | Commit and conversation cursors (§10.3) | todo | Sol | |
+| 5.4 | Commit and conversation cursors (§10.3) | doing | Sol | Local 0e38760b stages the map cursor until success. Cover comparisons beyond 300 changes, deleted areas, rewritten history and conversation positions. |
 | 5.5 | Code vs conversation authority rules (§7.2) | todo | Sol | |
 | 5.6 | Read-only MCP/API for coding agents (§10.4) | todo | Sol | |
 | 5.7 | Owner acceptance test (§16 Phase 5) | todo | Tier 1 + owner | |
