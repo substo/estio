@@ -176,10 +176,10 @@ The post-build cleanup check deferred this active checkout and cleared zero byte
 
 | # | Item | Status | Owner model | Evidence |
 |---|---|---|---|---|
-| 4.1 | Common source interface; SourceItem / SourceVersion / SourceUnit / SourceCursor (§13) | doing | Sol | Verify durable processing outcomes, retries and versioned skips at the existing intake boundary. |
-| 4.2 | Library items, video transcripts, slides/OCR as sources (reuse existing pipeline) | doing | Sol | Preserve exact version, timestamp and slide positions across retries. |
-| 4.3 | Website imports; watched channels and websites | todo | Sol | Reproduced missed discovery after 200 known pages and missed feed revisions at a known URL. The nine existing tests passed. |
-| 4.4 | Import results ("Added 3 · Updated 2") and notifications link to the result | todo | Sol | |
+| 4.1 | Common source interface; SourceItem / SourceVersion / SourceUnit / SourceCursor (§13) | doing | Sol | [Local f2dd825c](2026-12-14/knowledge-v2-phase4-source-intake.md) separates discovery from committed outcomes. PG17 covered failed work, lost replies, goal changes, revoked access, Bin and Location isolation. The routing suite passed with 112 TypeScript tests. Check channel provenance in 4.3. |
+| 4.2 | Library items, video transcripts, slides/OCR as sources (reuse existing pipeline) | doing | Sol | Local f2dd825c pins the transcript and slides separately. Old quotes and media positions survived a newer import. The 26 focused agent and worker tests and seven evidence viewer checks passed. Verify the signed-in player at acceptance. |
+| 4.3 | Website imports; watched channels and websites | doing | Sol | Reproduced missed discovery after 200 known pages and missed feed revisions at a known URL. The nine existing tests passed. |
+| 4.4 | Import results ("Added 3 · Updated 2") and notifications link to the result | todo | Sol | Five target tests passed. Verify counts after Undo, filtered v2 review, deferred delivery and the reason for zero changes. See the [baseline](2026-12-14/knowledge-v2-phase4-baseline.md). |
 | 4.5 | Owner acceptance test (§16 Phase 4) | todo | Tier 1 + owner | |
 
 ## Phase 5 — Software projects
