@@ -1,5 +1,6 @@
 "use client";
 
+import type { ProjectSourcePolicy } from "@/lib/studio/knowledge-agent/project-policy";
 import { createContext, useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { MessageSquare, PanelRightClose, X } from "lucide-react";
@@ -7,6 +8,9 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 
 import { ASK_AI } from "@/lib/branding/ask-ai";
+
+export type KnowledgeProjectSelection = { deviceId: string; policy: ProjectSourcePolicy };
+export type KnowledgePanelMessage = { id: number; text: string; project?: KnowledgeProjectSelection };
 
 export type KnowledgePanelFocus = { topicId: string; section?: string; excerpt?: string; label: string };
 const desktopQuery = "(min-width: 1024px)";
@@ -19,8 +23,8 @@ const PanelContext = createContext<{
   /** Host a conversation about one pending update in the panel instead of the general chat. Pass null to return to the chat. */
   discuss: (node: ReactNode | null, from?: HTMLElement) => void;
   /** Open the chat and send this message to the agent, as if the owner had typed it. */
-  send: (text: string, from?: HTMLElement) => void;
-  outbox: { id: number; text: string } | null;
+  send: (text: string, from?: HTMLElement, project?: KnowledgeProjectSelection) => void;
+  outbox: KnowledgePanelMessage | null;
 } | null>(null);
 
 export const useOptionalKnowledgeChatPanel = () => useContext(PanelContext);
@@ -51,7 +55,7 @@ export function KnowledgeChatPanel({ contextKey, description, initialFocus, init
   const desktopSlot = useRef<HTMLDivElement>(null);
   const mobileSlot = useRef<HTMLDivElement>(null);
   const [discussion, setDiscussion] = useState<ReactNode | null>(null);
-  const [outbox, setOutbox] = useState<{ id: number; text: string } | null>(null);
+  const [outbox, setOutbox] = useState<KnowledgePanelMessage | null>(null);
   const focusOnOpen = useRef(false);
   const mobileTitle = useRef<HTMLHeadingElement>(null);
 
@@ -120,9 +124,9 @@ export function KnowledgeChatPanel({ contextKey, description, initialFocus, init
       remember(true);
     },
     outbox,
-    send(text: string, from?: HTMLElement) {
+    send(text: string, from?: HTMLElement, project?: KnowledgeProjectSelection) {
       setDiscussion(null);
-      setOutbox(previous => ({ id: (previous?.id ?? 0) + 1, text }));
+      setOutbox(previous => ({ id: (previous?.id ?? 0) + 1, text, project }));
       origin.current = from ?? opener.current; focusOnOpen.current = true; remember(true);
     },
     discuss(node: ReactNode | null, from?: HTMLElement) {

@@ -1,7 +1,7 @@
 const patterns = [
   /-----BEGIN [^-\r\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-\r\n]*PRIVATE KEY-----|$)/gi,
   /(?:\b[a-z][a-z0-9+.-]*:\/\/[^\s/"'<>]+@[^\s"'<>]+|\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqps?|mssql):\/\/[^\s"'<>]+)/gi,
-  /\b(?:password|passwd|pwd|passphrase|api[ _-]?key|client[ _-]?secret|secret(?:[ _-]?key)?|access[ _-]?token|refresh[ _-]?token|auth[ _-]?token|token|authorization|cookie|credentials?|connection[ _-]?string|database[ _-]?url)\b["']?\s*(?::|=|\bis\b)\s*(?:Bearer\s+|Basic\s+)?(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}\])`]+)/gi,
+  /\b(?:password|passwd|pwd|passphrase|api[ _-]?key|client[ _-]?secret|private[ _-]?key|secret(?:[ _-]?key)?|access[ _-]?token|refresh[ _-]?token|auth[ _-]?token|token|authorization|cookie|credentials?|connection[ _-]?string|database[ _-]?url)\b["']?\s*(?::|=|\bis\b)\s*(?:Bearer\s+|Basic\s+)?(?:"(?:\\[^\r\n]|[^"\\\r\n])*"|'(?:\\[^\r\n]|[^'\\\r\n])*'|`(?:\\[\s\S]|[^`\\])*`|[^\s,;}\])`]+)/gi,
   /\b(?:bearer|basic)\s+[A-Za-z0-9._~+\/=:-]{8,}/gi,
   /\b(?:eyJ[\w-]+\.[\w-]+\.[\w-]*|(?:sk[-_]|pk_(?:live|test)_|cfut_|whsec_|gh[pousr]_|github_pat_|xox[baprs]-|AIza|AKIA|ASIA|npm_|hf_|pplx-|glpat-|dop_v1_|lin_api_|rk_live_)[A-Za-z0-9_-]{10,})\b/g,
   /(?<![\w.!#$%&'*+/=?^\x60{|}~-])[\w.!#$%&'*+/=?^\x60{|}~-]+@[\w-]+(?:\.[\w-]+)+/gi,
@@ -9,8 +9,9 @@ const patterns = [
   /(?<![\w/.-])(?:[a-fA-F0-9]{32,}|(?<!\+)[A-Za-z0-9+/_-]{32,}={1,2}|(?=[A-Za-z0-9_-]*[a-z])(?=[A-Za-z0-9_-]*[A-Z])(?=[A-Za-z0-9_-]*[0-9+/])[A-Za-z0-9+/_-]{28,}={0,2})(?![\w/.-])/g,
 ];
 /** Redact credentials while preserving Markdown and other evidence formatting. */
-export function redactEvidenceSecrets(text: string, preserveOffsets = false) {
+export function redactEvidenceSecrets(text: string, preserveOffsets: boolean | "lines" = false) {
   const replacement = (match: string) => {
+    if (preserveOffsets === "lines") return match.replace(/[^\r\n]+/g, "[redacted]");
     if (!preserveOffsets) return "[redacted]";
     const length = Array.from(match).length;
     return length < "[redacted]".length ? "*".repeat(length) : "[redacted]".padEnd(length, " ");

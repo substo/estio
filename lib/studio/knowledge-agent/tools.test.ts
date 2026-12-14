@@ -119,11 +119,26 @@ test("setup tools are offered only to setup runs and validate lenses and URLs", 
   assert.match(knowledgeAgentPrompt("skill", knowledgeAgentToolsFor(false, true)), /propose_setup/);
 });
 
-test("project tools are offered only to learn runs and validate areas and code citations", () => {
-  for (const [conversation, setup] of [[false, false], [true, false], [false, true]] as const) {
-    assert.ok(!knowledgeAgentToolsFor(conversation, setup).includes("read_project_map"));
-    assert.ok(!knowledgeAgentToolsFor(conversation, setup).includes("save_project_progress"));
+test("unbound Library, watch, topic, setup and paste runs have no project tools or instructions", async () => {
+  for (const flags of [
+    [false], [true], [false, true], [false, false, false, true], [false, true, false, false, true],
+  ] as Parameters<typeof knowledgeAgentToolsFor>[]) {
+    const tools = knowledgeAgentToolsFor(...flags);
+    for (const name of ["read_code", "read_project_map", "save_project_progress"] as const) assert.ok(!tools.includes(name));
+    const prompt = knowledgeAgentPrompt(await skill, tools);
+    assert.doesNotMatch(prompt, /read_code|read_project_map|save_project_progress|## Learn a project overview/);
+    assert.match(prompt, /## Read a source update/);
+    for (const name of ["read_code", "read_project_map", "save_project_progress"]) {
+      const request = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {} } });
+      let dispatched = false;
+      const result = await mcpReply(request, tools, async () => { dispatched = true; return {}; });
+      assert.equal(dispatched, false);
+      assert.match(JSON.stringify(result), /unknown_tool/);
+    }
   }
+});
+
+test("registered project learning validates areas and code citations", () => {
   const names = knowledgeAgentToolsFor(false, false, true);
   assert.ok(names.includes("read_project_map") && names.includes("save_project_progress") && names.includes("read_code"));
   assert.ok(knowledgeAgentTools.save_project_progress.input.safeParse({ areas: { "app/(main)": "0123456789abcdef" }, commit: "abcdef1" }).success);

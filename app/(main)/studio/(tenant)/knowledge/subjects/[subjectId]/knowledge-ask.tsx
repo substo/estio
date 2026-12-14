@@ -13,7 +13,7 @@ import { evidenceHref } from "@/lib/studio/knowledge-evidence-policy";
 import type { KnowledgeAnswerScope, KnowledgeAnswerTurn } from "@/lib/studio/knowledge-agent/answer";
 import { EvidenceLink, restoreEvidenceFocus } from "../../evidence/evidence-link";
 import { askKnowledge, decideKnowledgeSetupProposal, readKnowledgeAnswer, readKnowledgeConversation, readKnowledgeLearning, type SetupProposal, type SetupState } from "../../_review/discussion-actions";
-import { useOptionalKnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel";
+import { useOptionalKnowledgeChatPanel, type KnowledgePanelMessage, type KnowledgeProjectSelection } from "../../../../_components/knowledge-chat-panel";
 import { useKnowledgeDraftsReady } from "../../../../_components/knowledge-erasure-browser";
 import { useStudioCommand } from "../../../../_components/use-studio-command";
 import { useAdaptiveRefresh, useBackoffRefresh } from "../../../../_components/auto-refresh";
@@ -111,7 +111,7 @@ export function SetupProposalCard({ locationId, subjectId, proposal, onDone }: {
 type Learning = { learningRequestId: string; what: string } | { jobId: string };
 
 export function KnowledgeAsk({ locationId, subjectId, setup, autoSend, discussionId, turnId, draftScope, canLearn = true, onReturn }: {
-  locationId: string; subjectId: string; setup: SetupState | null; autoSend?: { id: number; text: string };
+  locationId: string; subjectId: string; setup: SetupState | null; autoSend?: KnowledgePanelMessage;
   discussionId?: string; turnId?: string; draftScope?: string; canLearn?: boolean; onReturn?: () => void;
 }) {
   const router = useRouter();
@@ -228,7 +228,10 @@ export function KnowledgeAsk({ locationId, subjectId, setup, autoSend, discussio
           return;
         }
         if (read.data.status === "working") return;
-        setNotice(read.data.status === "failed" ? "Learning stopped. Try again." : read.data.reply ?? "Project learning finished.");
+        const completed = read.data.reply ?? "Project learning finished.";
+        const provider = read.data.provider === "codex" ? "Codex" : read.data.provider === "claude" ? "Claude" : null;
+        setNotice(read.data.status === "failed" ? "Learning stopped. Check Studio Jobs for the reason." :
+          provider ? `Used ${provider}. ${completed}` : completed);
         setLearningUpdate(read.data.firstUpdateId ?? undefined);
         if (read.data.proposed) router.refresh();
       }
@@ -239,22 +242,25 @@ export function KnowledgeAsk({ locationId, subjectId, setup, autoSend, discussio
   useEffect(() => {
     if (autoSend && !sentMessages.has(autoSend) && !busy) {
       sentMessages.add(autoSend);
-      void submit(autoSend.text, true);
+      void submit(autoSend.text, true, autoSend.project);
     }
   }); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function submit(question: string, command = false) {
+  async function submit(question: string, command = false, project?: KnowledgeProjectSelection) {
     if (!question || busy || paste.pending || paste.retry) return;
     if (question.length > 2000) { setError("Enter a question of 2,000 characters or fewer."); return; }
-    const key = JSON.stringify([subjectId, scope, focusTopic, question, command, discussionId]);
+    const key = JSON.stringify([subjectId, scope, focusTopic, question, command, discussionId, project]);
     const requestId = ids.idFor(key);
     setBusy(true);
     setError("");
     try {
-      const started = await askKnowledge(locationId, { requestId, subjectId, topicId: focusTopic ?? null, scope, question, ...(command && { command: true }), ...(discussionId && { discussionId }) });
+      const started = await askKnowledge(locationId, { requestId, subjectId, topicId: focusTopic ?? null, scope, question, ...(command && { command: true }), ...(project && { project }), ...(discussionId && { discussionId }) });
       if (!started.ok) { setError(started.error); return; }
       ids.complete(key);
-      if ("learningRequestId" in started.data || "learn" in started.data) {
+      if ("projectSaved" in started.data) {
+        setNotice("Local-only scope saved. Project learning waits for a local model that can read code.");
+        router.refresh();
+      } else if ("learningRequestId" in started.data || "learn" in started.data) {
         setNotice("");
         setLearningUpdate(undefined);
         setLearning(started.data);

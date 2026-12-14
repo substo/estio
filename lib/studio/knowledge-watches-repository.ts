@@ -2,6 +2,7 @@ import { MAX_REPOSITORY_FILE_BYTES, repositoryWatchPathPattern, repositoryWatchR
 import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { redactEvidenceSecrets } from "./companion/knowledge-conversation-redaction";
 import { defaultConfigDir } from "./companion/config";
 import { realpath } from "node:fs/promises";
 import { promisify } from "node:util";
@@ -11,7 +12,7 @@ import { MAX_WATCH_ITEMS, readRepositoryTarget, watchFingerprint } from "./knowl
 const run = promisify(execFile);
 const PAGE_BYTES = 24_000;
 export function repositoryWatchPathMatches(path: string, globs: string[]) {
-  if (!repositoryWatchPathPattern.test(path) || path.split("/").some(part => part.startsWith("."))) return false;
+  if (redactEvidenceSecrets(path) !== path || !repositoryWatchPathPattern.test(path) || path.split("/").some(part => part.startsWith("."))) return false;
   return globs.some(glob => {
     const pattern = glob.split(/(\*\*\/|\*|\?)/).map(piece => {
       if (piece === "**/") return "(?:[^/]+/)*";
@@ -38,7 +39,7 @@ export function createKnowledgeRepositoryHandler(deps: { enabled: () => boolean;
     const { repoPath, includeGlobs } = readRepositoryTarget(job.payload);
     const approved = await Promise.all((deps.repositories ?? configuredKnowledgeRepositories)().map(path => realpath(path).catch(() => null)));
     const root = await realpath(repoPath).catch(() => null);
-    if (!root || !approved.includes(root)) throw invalid("Allow this checkout in the Mac’s Studio repository configuration.");
+    if (!root || root !== repoPath || !approved.includes(root)) throw invalid("Allow this checkout in the Mac’s Studio repository configuration.");
     const git = async (args: string[], maxBuffer: number) => (await run("/usr/bin/git", [
       "--no-pager", "--no-replace-objects", "--literal-pathspecs", "-c", "core.hooksPath=/dev/null", ...args,
     ], {
@@ -60,7 +61,7 @@ export function createKnowledgeRepositoryHandler(deps: { enabled: () => boolean;
     let bytes = 0;
     for (const file of entries.filter(file => file.path > requested)) {
       signal.throwIfAborted();
-      const text = (await git(["cat-file", "blob", file.oid], MAX_REPOSITORY_FILE_BYTES + 1)).replace(/\u0000/g, "").trim();
+      const text = redactEvidenceSecrets((await git(["cat-file", "blob", file.oid], MAX_REPOSITORY_FILE_BYTES + 1)).replace(/\u0000/g, ""), "lines").trim();
       if (text && known[file.path] !== watchFingerprint(text)) {
         const size = Buffer.byteLength(JSON.stringify({ path: file.path, text }));
         if (files.length && (files.length >= 12 || bytes + size > PAGE_BYTES)) {
@@ -80,7 +81,7 @@ export function createKnowledgeRepositoryHandler(deps: { enabled: () => boolean;
       if (!files.length) return "";
       const since = typeof job.payload.since === "string" && Number.isFinite(Date.parse(job.payload.since))
         ? new Date(job.payload.since).toISOString() : "30 days ago";
-      return (await git(["log", "-8", `--since=${since}`, "--format=%h %s", head, "--", ...files.map(file => file.path)], 12_000)).trim().slice(0, 800);
+      return redactEvidenceSecrets(await git(["log", "-8", `--since=${since}`, "--format=%h %s", head, "--", ...files.map(file => file.path)], 12_000), "lines").trim().slice(0, 800);
     }
   };
 }

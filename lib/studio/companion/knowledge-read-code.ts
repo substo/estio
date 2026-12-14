@@ -1,13 +1,15 @@
-import { execFile } from "node:child_process";
-import { readFile, realpath } from "node:fs/promises";
+import { lstat, readFile, realpath, stat } from "node:fs/promises";
 import { createHash } from "node:crypto";
-import { basename, isAbsolute, join, relative } from "node:path";
-import { promisify } from "node:util";
+import { redactEvidenceSecrets } from "./knowledge-conversation-redaction";
+import { createCodeGit, readCodeSnapshot, type CodeSnapshot } from "./knowledge-code";
 import { repositoryAllowlistFile } from "./repositories-file";
+import { projectOid, type ProjectSourcePolicy } from "../knowledge-agent/project-policy";
+import { StudioJobError } from "../worker/handlers";
 
-const run = promisify(execFile);
-const secretPath = /(^|\/)(\.env[^/]*|.*secret[^/]*|.*credential[^/]*|.*\.pem|.*\.key|id_rsa[^/]*)$/i;
-const codePath = /\.(tsx?|jsx?|mjs|cjs|sql|md|json|css|swift)$/;
+const secretPath = /(?:^|\/)(?:\.env[^/]*|[^/]*(?:secret|credential|password)[^/]*|[^/]*\.(?:pem|key|p12|pfx)|id_(?:rsa|ed25519)[^/]*|\.git|\.ssh|\.aws)(?:\/|$)/i;
+const codePath = /\.(tsx?|jsx?|mjs|cjs|sql|md|json|css|swift|ya?ml|toml|py|rs|go|sh)$/i;
+const safePath = /^[A-Za-z0-9_./()@+ [\]-]{1,255}$/;
+const within = (path: string, prefix: string) => path === prefix || path.startsWith(prefix + "/");
 
 export async function allowedRepositories(file = repositoryAllowlistFile()): Promise<string[]> {
   try {
@@ -16,48 +18,122 @@ export async function allowedRepositories(file = repositoryAllowlistFile()): Pro
   } catch { return []; }
 }
 
-async function git(root: string, args: string[]) {
-  try { return (await run("git", ["-C", root, ...args], { maxBuffer: 2_000_000, timeout: 15_000 })).stdout; } catch (error) {
-    const out = (error as { stdout?: string }).stdout; return typeof out === "string" ? out : "";
+function includeProjectPath(path: string, policy: ProjectSourcePolicy) {
+  return safePath.test(path) && !path.includes("..") && !path.startsWith("/") && codePath.test(path) && !secretPath.test(path)
+    && redactEvidenceSecrets(path) === path
+    && (!policy.include.length || policy.include.some(prefix => within(path, prefix)))
+    && !policy.exclude.some(prefix => within(path, prefix));
+}
+
+const unavailable = () => new StudioJobError("knowledge_project_unavailable", "The registered checkout or branch is unavailable on this Mac.", false);
+
+/** Opaque identity of this checkout on the registered Mac, including Git's checkout entry. */
+export async function projectRootIdentity(root: string) {
+  if (await realpath(root) !== root) return null;
+  const [directory, gitEntry] = await Promise.all([stat(root, { bigint: true }), lstat(`${root}/.git`, { bigint: true })]);
+  if (!directory.isDirectory() || !gitEntry.isDirectory() && !gitEntry.isFile()) return null;
+  // A worktree uses a .git file. Bind it to the authorized worktree as well as its directory.
+  const link = gitEntry.isFile() && gitEntry.size <= BigInt(4096) ? await readFile(`${root}/.git`, "utf8") : "";
+  if (gitEntry.isFile() && !link.startsWith("gitdir: ")) return null;
+  return createHash("sha256").update(`${root}\0${directory.dev}:${directory.ino}\0${gitEntry.dev}:${gitEntry.ino}\0${link}`).digest("hex");
+}
+
+export async function projectRootInventory(roots: string[]) {
+  return Object.fromEntries((await Promise.all(roots.slice(0, 20).map(async root => {
+    const identity = await projectRootIdentity(root).catch(() => null);
+    return identity ? [[root, identity] as const] : [];
+  }))).flat());
+}
+
+export async function openProjectSnapshot(policy: ProjectSourcePolicy, rootId: string, repositories: () => Promise<string[]>, signal?: AbortSignal) {
+  const { root, ref } = policy;
+  const git = createCodeGit(root, signal);
+  const stillAllowed = async () => {
+    if (!(await repositories()).includes(root) || await projectRootIdentity(root).catch(() => null) !== rootId) throw unavailable();
+  };
+  try {
+    await stillAllowed();
+    if ((await git(["rev-parse", "--show-toplevel"], { maxBuffer: 4096 })).trimEnd() !== root) throw unavailable();
+    const snapshot = await readCodeSnapshot(root, ref, git, signal, null, false, path => includeProjectPath(path, policy));
+    await stillAllowed();
+    const redacted = redactProjectSnapshot(snapshot);
+    return {
+      ...redacted,
+      stillAllowed,
+      /** Compare only a commit reachable from this session's authorized ref, with the same path and redaction policy. */
+      async compare(previous: string) {
+        try {
+          await stillAllowed();
+          if (!projectOid.safeParse(previous).success ||
+              !await git(["merge-base", "--is-ancestor", previous, snapshot.commit], { maxBuffer: 512 }).then(() => true, () => false)) {
+            return { rebuild: true as const, commit: snapshot.commit };
+          }
+          const before = await readCodeSnapshot(root, ref, git, signal, previous, true, path => includeProjectPath(path, policy));
+          await stillAllowed();
+          const prior = new Map(before.files.map(file => [file.path, file.blob]));
+          const changes = snapshot.files.flatMap(file => {
+            const blob = prior.get(file.path);
+            prior.delete(file.path);
+            return file.blob === blob ? [] : [{ path: file.path, blob: file.blob, previousBlob: blob ?? null }];
+          });
+          return { rebuild: false as const, commit: snapshot.commit, previous,
+            changes: [...changes, ...[...prior].map(([path, previousBlob]) => ({ path, blob: null, previousBlob }))].slice(0, 300),
+            more: changes.length + prior.size > 300 };
+        } catch {
+          signal?.throwIfAborted();
+          throw unavailable();
+        }
+      },
+    };
+  } catch {
+    // Git and fs errors may include source text, command output and local paths.
+    signal?.throwIfAborted();
+    throw unavailable();
   }
 }
 
-/** Read-only look at the allow-listed repositories: search file names and code, or read a short span of one tracked file. */
-export async function readCode(input: { query?: string; path?: string; from?: number; to?: number }, roots: string[]): Promise<Record<string, unknown>> {
-  if (!roots.length) return { error: "no_repository", message: "No code repository is available on this Mac." };
+function redactProjectSnapshot(snapshot: CodeSnapshot): CodeSnapshot {
+  return { ...snapshot, files: snapshot.files.map(file => ({
+    ...file, text: redactEvidenceSecrets(file.text, "lines").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, ""),
+  })) };
+}
+
+type CodeReadInput = { query?: string; path?: string; from?: number; to?: number };
+function fileSpan(snapshot: CodeSnapshot, path: string, from = 1, to = from + 79) {
+  const file = snapshot.files.find(item => item.path === path);
+  if (!file || from < 1 || to < from) return;
+  const lines = file.text.split(/\r?\n/);
+  if (from > lines.length) return;
+  to = Math.min(lines.length, to, from + 149);
+  return { path, from, to, totalLines: lines.length, blob: file.blob, commit: snapshot.commit,
+    lines: lines.slice(from - 1, to).map(line => line.slice(0, 240)) };
+}
+
+export function readCode(input: CodeReadInput, snapshot: CodeSnapshot): Record<string, unknown> {
   if (input.path) {
-    for (const root of roots) {
-      const full = join(root, input.path);
-      const real = await realpath(full).catch(() => null);
-      const rel = real ? relative(root, real) : "";
-      if (!real || rel.startsWith("..") || isAbsolute(rel) || secretPath.test(rel) || !codePath.test(rel)) continue;
-      if (!(await git(root, ["ls-files", "--", rel])).trim()) continue;
-      const lines = (await readFile(real, "utf8")).split("\n");
-      const from = Math.max(1, input.from ?? 1), to = Math.min(lines.length, input.to ?? from + 79, from + 149);
-      return { path: rel, from, to, totalLines: lines.length, text: lines.slice(from - 1, to).map((line, index) => `${from + index}: ${line.slice(0, 240)}`).join("\n") };
-    }
-    return { error: "not_found", message: "That path is not a tracked source file." };
+    const span = fileSpan(snapshot, input.path, input.from, input.to);
+    if (!span) return { error: "not_found", message: "That span is outside the authorized snapshot." };
+    const { lines, ...anchor } = span;
+    return { ...anchor, text: lines.map((line, index) => `${anchor.from + index}: ${line}`).join("\n") };
   }
-  const query = input.query?.trim();
+  const query = input.query?.trim().toLowerCase();
   if (!query) return { error: "invalid_input", message: "Give a query or a path." };
-  const results: Array<{ path: string; line?: number; text?: string }> = [];
-  for (const root of roots) {
-    const files = (await git(root, ["ls-files"])).split("\n").filter(file => codePath.test(file) && !secretPath.test(file));
-    for (const file of files.filter(file => file.toLowerCase().includes(query.toLowerCase())).slice(0, 10)) results.push({ path: file });
-    const grep = await git(root, ["grep", "-n", "-I", "-i", "-F", "--max-count=2", "-e", query, "--", "app", "components", "lib"]);
-    for (const line of grep.split("\n").slice(0, 40)) {
-      const match = /^([^:]+):(\d+):(.*)$/.exec(line);
-      if (match && codePath.test(match[1]) && !secretPath.test(match[1]) && !/\.test\./.test(match[1])) results.push({ path: match[1], line: Number(match[2]), text: match[3].trim().slice(0, 160) });
-      if (results.length >= 30) break;
+  const names = snapshot.files.filter(file => file.path.toLowerCase().includes(query)).slice(0, 10);
+  const results: Array<{ path: string; blob: string; line?: number; text?: string }> = names.map(({ path, blob }) => ({ path, blob }));
+  for (const { path, blob, text } of snapshot.files) {
+    if (results.length >= 30) break;
+    let matches = 0;
+    const lines = text.split(/\r?\n/);
+    for (const [index, line] of lines.entries()) {
+      if (!line.toLowerCase().includes(query)) continue;
+      results.push({ path, blob, line: index + 1, text: line.slice(0, 160) });
+      if (++matches >= 2 || results.length >= 30) break;
     }
   }
-  return { results: results.slice(0, 30), note: results.length ? "Read a path with from and to to see the component." : "No match." };
+  return { commit: snapshot.commit, results };
 }
 
 const deepAreas = new Set(["app", "pages", "src", "lib", "components"]);
-const testPath = /\.test\./;
-
-/** The area a tracked file belongs to: its top folder, or two or three levels under the usual source folders. */
 export function projectArea(path: string): string {
   const parts = path.split("/");
   if (parts.length === 1) return "(root files)";
@@ -66,36 +142,23 @@ export function projectArea(path: string): string {
   return parts.slice(0, depth).join("/");
 }
 
-/**
- * Read-only map of one allow-listed checkout: its areas with file counts and a fingerprint of their tracked content
- * (blob hashes), so a later run can learn only the areas that changed. Saved fingerprints come from the Knowledge cursor.
- */
-export async function readProjectMap(roots: string[], projectName: string, saved: Record<string, { fingerprint?: string } | undefined>): Promise<Record<string, unknown>> {
-  const root = roots.find(candidate => basename(candidate) === projectName);
-  if (!root) return { error: "no_repository", message: "That project folder is not an allowed repository on this Mac." };
-  const files = new Map<string, Array<{ path: string; blob: string }>>();
-  for (const line of (await git(root, ["ls-files", "-s"])).split("\n")) {
-    const match = /^\d+ ([a-f0-9]{40,64}) \d\t(.+)$/.exec(line);
-    if (!match || !codePath.test(match[2]) || secretPath.test(match[2]) || testPath.test(match[2])) continue;
-    const area = projectArea(match[2]);
-    files.set(area, [...files.get(area) ?? [], { path: match[2], blob: match[1] }]);
+export function readProjectMap(snapshot: CodeSnapshot, saved: Record<string, { fingerprint?: string } | undefined>) {
+  const files = new Map<string, CodeSnapshot["files"]>();
+  for (const file of snapshot.files) {
+    if (/\.test\./.test(file.path)) continue;
+    const area = projectArea(file.path);
+    if (!files.has(area)) files.set(area, []);
+    files.get(area)!.push(file);
   }
   const all = [...files].map(([area, list]) => {
-    const fingerprint = createHash("sha256").update(list.map(file => `${file.path} ${file.blob}`).sort().join("\n")).digest("hex").slice(0, 16);
-    return { area, files: list.length, fingerprint, changed: saved[area]?.fingerprint !== fingerprint, sample: list.map(file => file.path).sort().slice(0, 5) };
-  }).sort((a, b) => b.files - a.files || a.area.localeCompare(b.area));
-  const commit = (await git(root, ["rev-parse", "HEAD"])).trim();
-  return { projectName, commit: /^[a-f0-9]{7,64}$/.test(commit) ? commit : null, areas: all.slice(0, 60), omittedAreas: Math.max(0, all.length - 60),
-    changedAreas: all.filter(item => item.changed).length };
+    const fingerprint = createHash("sha256").update(list.map(file => `${file.path} ${file.blob}`).join("\n")).digest("hex").slice(0, 16);
+    return { area, files: list.length, fingerprint, changed: saved[area]?.fingerprint !== fingerprint, sample: list.slice(0, 5).map(file => file.path) };
+  }).sort((a, b) => Number(b.changed) - Number(a.changed) || b.files - a.files || a.area.localeCompare(b.area));
+  return { commit: snapshot.commit, areas: all.slice(0, 60), omittedAreas: Math.max(0, all.length - 60), changedAreas: all.filter(item => item.changed).length };
 }
 
-/** True when the quote appears within the cited lines of a tracked file, so a code citation cannot be invented. */
-export async function codeQuoteMatches(roots: string[], projectName: string, ref: { codePath: string; from: number; to: number; quote: string }): Promise<boolean> {
-  const root = roots.find(candidate => basename(candidate) === projectName);
-  if (!root) return false;
-  const result = await readCode({ path: ref.codePath, from: ref.from, to: Math.min(ref.to, ref.from + 149) }, [root]);
-  if (typeof result.text !== "string") return false;
-  const lines = result.text.split("\n").map(line => line.replace(/^\d+: /, ""));
-  const haystack = lines.join("\n").replace(/\s+/g, " ");
-  return haystack.includes(ref.quote.replace(/\s+/g, " ").trim());
+export function codeQuoteAnchor(snapshot: CodeSnapshot, ref: { codePath: string; from: number; to: number; quote: string }) {
+  const span = fileSpan(snapshot, ref.codePath, ref.from, ref.to);
+  if (!span || span.to !== ref.to || !ref.quote.trim() || !span.lines.join("\n").includes(ref.quote)) return null;
+  return { ...ref, blob: span.blob };
 }

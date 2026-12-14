@@ -3,10 +3,11 @@ import { KnowledgeOllama } from "../lib/studio/companion/knowledge-ollama";
 import { knowledgeAgentAnswerVersion } from "../lib/studio/knowledge-agent/answer";
 import { knowledgeEmbedding } from "../lib/ai/knowledge-embedding";
 import { LocalKnowledgeEncoder, runKnowledgeEmbeddingBatch } from "../lib/studio/companion/knowledge-embedding";
-import { knowledgeAgentBudgetVersion, knowledgeAgentPasteVersion, knowledgeAgentSetupOutlineVersion } from "../lib/studio/knowledge-agent/tools";
+import { knowledgeAgentBudgetVersion, knowledgeAgentPasteVersion, knowledgeAgentSetupOutlineVersion, knowledgeProjectAccessVersion } from "../lib/studio/knowledge-agent/tools";
 import { loadKnowledgeCliAdmission } from "../lib/studio/companion/knowledge-cli-admission";
 import { createKnowledgeAgentHandler } from "../lib/studio/companion/knowledge-agent";
 import { discoverProjectCandidates, type ProjectCandidate } from "../lib/studio/companion/project-discovery";
+import { allowedRepositories, projectRootInventory } from "../lib/studio/companion/knowledge-read-code";
 import { writeKnowledgeRepositories } from "../lib/studio/companion/repositories-file";
 import { createKnowledgeCodeHandler } from "../lib/studio/companion/knowledge-code";
 import { createKnowledgeConversationsHandler, knowledgeT3ConversationCapability } from "../lib/studio/companion/knowledge-conversations";
@@ -42,7 +43,6 @@ import { nativeSubscriptionBlocked, nativeSubscriptionReady } from "../lib/studi
 import { createLibrarySummaryHandler } from "../lib/studio/companion/library-summary";
 import { createKnowledgeDiscoveryHandler } from "../lib/studio/companion/knowledge-discovery";
 import { createKnowledgeTriageHandler } from "../lib/studio/companion/knowledge-triage";
-import { createKnowledgeFeatureCardHandler } from "../lib/studio/companion/knowledge-feature-card";
 import { createOnboardingResearchHandler } from "../lib/studio/companion/onboarding-research";
 import { DEVICE_BLOCK_REASONS } from "../lib/studio/devices-policy";
 import { runNativeProcess } from "../lib/studio/companion/process";
@@ -64,7 +64,7 @@ import { detectModel, hubDirectory, ModelManager, modelVenv } from "../lib/studi
 import { createPlaywrightYoutubeBrowser, createYoutubeSearchHandler, findChrome, openYoutubeLogin, youtubeBrowserProfile } from "../lib/studio/companion/youtube-search";
 import { CompanionMetrics, featureForStudioJob, readCompanionResources } from "../lib/studio/companion/metrics";
 
-const version = "studio-companion-78";
+const version = "studio-companion-79";
 const rediscoverMs = 10 * 60_000;
 const usage = "Usage: npm run start:studio-companion -- pair --origin <https origin> [--name 'My Mac'] | start [--once] | readiness | youtube-login\nRun in the background: bash scripts/studio-companion-launchagent.sh install";
 const messages: Record<string, string> = {
@@ -169,7 +169,8 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     // T3 Code can be installed or updated while the companion runs, so the schema probe is repeated rather than fixed at startup.
     let knowledgeT3Conversations: Awaited<ReturnType<typeof knowledgeT3ConversationCapability>> = "unavailable";
     let projectCandidates: ProjectCandidate[] = await discoverProjectCandidates({ allowedCheckouts: configuredKnowledgeRepositories() }).catch(() => []);
-    const capabilities = () => ({ ...(embeddingEnabled() ? { knowledgeEmbeddingProfile: knowledgeEmbedding.adapter } : {}), instanceId, modelStates: models.states(), platform: os.platform(), arch: os.arch(), version, metrics: metrics.summary(), knowledgeAgentVersion: 1, knowledgeAgentBudgetVersion, knowledgeAgentConversationVersion: 1, knowledgeAgentAnswerVersion, knowledgeAgentPasteVersion, knowledgeAgentSetupOutlineVersion, knowledgeTakeawayModelVersion: 1,
+    let knowledgeProjectRoots = await projectRootInventory(await allowedRepositories());
+    const capabilities = () => ({ ...(embeddingEnabled() ? { knowledgeEmbeddingProfile: knowledgeEmbedding.adapter } : {}), instanceId, modelStates: models.states(), platform: os.platform(), arch: os.arch(), version, metrics: metrics.summary(), knowledgeAgentVersion: 1, knowledgeProjectAccessVersion, knowledgeProjectRoots, knowledgeAgentBudgetVersion, knowledgeAgentConversationVersion: 1, knowledgeAgentAnswerVersion, knowledgeAgentPasteVersion, knowledgeAgentSetupOutlineVersion, knowledgeTakeawayModelVersion: 1,
       knowledgeAgentProviders: (["codex", "claude"] as const).filter(p => providers[p].ready && admission.admitted(p, providers[p].version)),
       knowledgeCliChecks: admission.report(providers), knowledgeOllamaModels, knowledgeResourceVersion: companionResourceVersion, knowledgeBackgroundWait: resources.waitReason(),
       knowledgeOutlineVersion: 2, knowledgeEvidenceVersion: 2, knowledgeRepositoryVersion: 1, knowledgeCodeVersion: 1, knowledgeOwnerVersion: 1, knowledgeConversationLearningVersion: 1, knowledgeConversationsVersion: 1, knowledgeConversationBackfillVersion: 1, knowledgeT3Version: 1, knowledgeRepositoryManageVersion: 1, knowledgeProjectCandidates: projectCandidates, knowledgeT3Conversations, knowledgeConversationCheckouts: configuredKnowledgeRepositories().map(path => path.replace(/\/+$/, "") || "/"), knowledgeRepositoryReady: knowledgeRepositoryReady(), knowledgeCurationVersion: 1, knowledgeCuratorVersion: 1, knowledgeReadingLevelsVersion: 3, knowledgeSynthesisVersion: 2, knowledgeWebResearchVersion: 1, knowledgeDiscoveryVersion: 1, knowledgeTriageVersion: 1, stagedCreationVersion: 1, studioAgentVersion: 4, videoTemplateVersion: 1, sourceAssistVersion: 1, slidesVersion: 1, textRouteVersion: TEXT_ROUTE_VERSION, deviceAiRouteVersion: 1, handlers: ["studio.diagnostic", "studio.library_summary", "studio.onboarding_research", "studio.text_run", "studio.video_transcribe", "studio.youtube_search", "studio.video_assemble", "studio.character_sheet", "studio.source_details", "studio.knowledge_repository", "studio.knowledge_discover", "studio.knowledge_agent"], sourceDetailsReady: sourceDetailsTools(), videoAssembly: { ready: assemblyReady(), missing: assembly.missing, sourceClips: 1 }, voicePreview: { ready: previewReady() }, characterSheet: { ready: sheetReady() }, transcribeUpload: { ready: Boolean(videoTools.paths.python && videoTools.paths.ffmpeg && videoTools.report.tools.model === "downloaded") }, youtubeSearch: { ready: youtubeReady(), signedIn: youtubeSignedIn, rank: researchReady() }, ...providers, ...discovery, video: videoTools.report,
@@ -237,12 +238,13 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
           log({ event: "config_applied", version: settings.appliedVersion, status: settings.pendingAck?.status });
           // The owner's allowlist choices arrive in the saved setup. The Mac owns the file and writes it atomically with mode 600.
           const allowed = settings.config.knowledgeRepositories;
-          if (allowed) void writeKnowledgeRepositories(allowed).then(() => { log({ event: "knowledge_repositories_written", count: allowed.length }); pulse(); }).catch(() => log({ event: "knowledge_repositories_failed" }));
+          if (allowed) void writeKnowledgeRepositories(allowed).then(async roots => { knowledgeProjectRoots = await projectRootInventory(roots); log({ event: "knowledge_repositories_written", count: roots.length }); pulse(); }).catch(() => log({ event: "knowledge_repositories_failed" }));
           nextModelRefresh = 0; pulse();
         }
         if (state && !once) for (const cmd of state.commands) runCommand(cmd);
       } });
     const sendHeartbeat: StudioQueue["heartbeat"] = async (...args) => {
+      knowledgeProjectRoots = await projectRootInventory(await allowedRepositories());
       try { await inner.heartbeat(...args); }
       catch (error) {
         log({ event: "device_heartbeat_failure", ...deviceFailureDetails(error) });
@@ -338,7 +340,6 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     const knowledgeRepository: StudioJobHandler = (job, context) =>
       (job.payload.sourceType === "code_changes" ? livingCode : job.payload.sourceType === "agent_conversations" ? codingConversations : repositoryDocs)(job, context);
     const knowledgeTriage = createKnowledgeTriageHandler({ adapter: p => adapters[p], usage: usageNow, deviceId: config.deviceId, enabled: () => gate().processing });
-    const knowledgeFeatureCard = createKnowledgeFeatureCardHandler({ adapter: p => adapters[p], usage: usageNow, deviceId: config.deviceId, enabled: () => gate().processing });
     const knowledgeDiscovery = createKnowledgeDiscoveryHandler({ adapter: p => adapters[p], usage: usageNow, deviceId: config.deviceId, enabled: () => gate().processing });
     const rawHandlers: Record<string, StudioJobHandler> = { "studio.knowledge_discover": withShutdown(knowledgeDiscovery), "studio.knowledge_triage": withShutdown(knowledgeTriage), "studio.knowledge_repository": withShutdown(knowledgeRepository), "studio.source_details": withShutdown(sourceDetails), "studio.character_sheet": withShutdown(characterSheet), "studio.voice_preview": withShutdown(voicePreview), "studio.video_assemble": withShutdown(videoAssemble), "studio.video_edit": withShutdown(videoEdit), "studio.open_editor": withShutdown(openEditor), "studio.video_transcribe": erasureCache.wrap(withShutdown(video)), "studio.youtube_search": withShutdown(youtubeSearch), "studio.text_run": withShutdown(textRun), "studio.library_summary": summary, "studio.onboarding_research": withShutdown(research), "studio.diagnostic": withShutdown(diagnostic) };
     rawHandlers["studio.knowledge_agent"] = withShutdown(createKnowledgeAgentHandler({
@@ -352,9 +353,8 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
       enabled: () => settings.config.features.text && gate().processing,
       trace: summary => log({ event: "knowledge_agent_calls", ...summary }),
     }));
-    rawHandlers["studio.knowledge_feature_card"] = withShutdown(knowledgeFeatureCard);
     const handlers = Object.fromEntries(Object.entries(rawHandlers).map(([kind, handler]) => [kind, metrics.wrap(featureForStudioJob, handler)]));
-    const report = { instanceId, handlers: Object.keys(handlers), knowledgeFeatureCardVersion: 1 };
+    const report = { instanceId, handlers: Object.keys(handlers) };
     await resources.refresh();
     const sample = setInterval(() => { void resources.refresh(); }, 5000);
     const quick = setInterval(() => { void Promise.all([

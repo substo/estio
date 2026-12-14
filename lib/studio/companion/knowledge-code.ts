@@ -7,7 +7,7 @@ import {
 import { configuredKnowledgeRepositories } from "../knowledge-watches-repository";
 import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
 import { buildCodeMap, isCodeSourcePath, renderDigest, type CodeMap, type SourceFile } from "./knowledge-code-map";
-import { redactConversation } from "./knowledge-conversation-redaction";
+import { redactConversation, redactEvidenceSecrets } from "./knowledge-conversation-redaction";
 
 const run = promisify(execFile);
 const MAX_BATCH_FEATURES = 12;
@@ -119,19 +119,25 @@ export async function readCodeCommits(git: CodeGit, tip: string, input: { cursor
 }
 
 /** Hunk summaries for one commit: changed line ranges mapped to the functions they touch, with a few redacted lines. */
-async function readHunks(git: CodeGit, sha: string, paths: string[], map: CodeMap, atMapCommit: boolean) {
+async function readHunks(git: CodeGit, sha: string, paths: string[], map: CodeMap, snapshot: CodeSnapshot) {
   const symbols = new Map<string, Set<string>>();
   const snippets = new Map<string, string[]>();
+  const atMapCommit = sha === snapshot.commit;
+  const selected = paths.slice(0, 40);
+  const sources = new Map(atMapCommit ? snapshot.files.filter(file => selected.includes(file.path))
+    .map(file => [file.path, file.text.split(/\r?\n/)]) : []);
   if (!paths.length) return { symbols, snippets };
-  const diff = await git(["show", "--format=", "--diff-merges=first-parent", "--unified=0", "--no-renames", "--no-ext-diff", "--no-textconv", sha, "--", ...paths.slice(0, 40)], { maxBuffer: 3_000_000 }).catch(() => "");
+  const diff = await git(["show", "--format=", "--diff-merges=first-parent", "--unified=0", "--no-renames", "--no-ext-diff", "--no-textconv", sha, "--", ...selected], { maxBuffer: 3_000_000 }).catch(() => "");
   let path = "";
   let lines = 0;
-  for (const line of diff.split("\n")) {
+  let position = 0;
+  for (const line of redactEvidenceSecrets(diff, "lines").split("\n")) {
     const file = line.match(/^\+\+\+ b\/(.+)$/);
     if (file) { path = file[1]; lines = 0; continue; }
     const hunk = line.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@(?: (.*))?/);
     if (hunk && path) {
       const from = Number(hunk[1]), to = from + Math.max(0, Number(hunk[2] ?? 1) - 1);
+      position = from;
       for (const fn of map.files.get(path)?.exports ?? []) {
         const heading = hunk[3]?.match(/\b([A-Za-z_$][\w$]*)\s*\(/)?.[1];
         if (atMapCommit ? fn.from <= to && fn.to >= from : fn.name === heading) {
@@ -141,9 +147,14 @@ async function readHunks(git: CodeGit, sha: string, paths: string[], map: CodeMa
         }
       }
       lines = 0;
-    } else if (path && (line.startsWith("+") || line.startsWith("-")) && !line.startsWith("+++") && !line.startsWith("---") && lines < 2) {
-      const text = redactConversation(line.slice(1).trim()).text.replace(/(["'`])(?:\\.|(?!\1).)*?\1/g, "[literal]");
-      if (text.length > 2 && !/process\.env|(?:secret|token|password|credential|api.?key)\s*[:=]/i.test(text)) { (snippets.get(path) ?? snippets.set(path, []).get(path)!).push(`${line[0]}${text.slice(0, 90)}`); lines++; }
+    } else if (path && line.startsWith("+") && !line.startsWith("+++")) {
+      const excerpt = sources.get(path)?.[position++ - 1];
+      if (!excerpt || lines >= 2) continue;
+      const text = redactConversation(excerpt.trim()).text.replace(/(["'`])(?:\\.|(?!\1).)*?\1/g, "[literal]");
+      if (text.length > 2 && !/process\.env|(?:secret|token|password|credential|api.?key)\s*[:=]/i.test(text)) {
+        (snippets.get(path) ?? snippets.set(path, []).get(path)!).push(`+${text.slice(0, 90)}`);
+        lines++;
+      }
     }
   }
   return { symbols, snippets };
@@ -161,6 +172,8 @@ export interface CodeCollectInput {
 export async function collectKnowledgeCode(input: CodeCollectInput, deps: { git: CodeGit; root: string; signal?: AbortSignal }): Promise<CodeBatch> {
   const { git, root, signal } = deps;
   const snapshot = await readCodeSnapshot(root, input.target.ref, git, signal, input.quickTest ? null : input.snapshotCommit);
+  snapshot.files = snapshot.files.filter(file => redactEvidenceSecrets(file.path) === file.path)
+    .map(file => ({ ...file, text: redactEvidenceSecrets(file.text, "lines") }));
   const capabilities = snapshot.files.find(file => file.path === "lib/ai/workflow-capabilities.ts");
   const map = buildCodeMap(snapshot.files, { workflows: codeWorkflowNames(capabilities?.text ?? "") });
   const { commits } = await readCodeCommits(git, snapshot.commit, { cursor: input.cursor, backfill: input.target.backfill, quickTest: input.quickTest });
@@ -191,7 +204,7 @@ export async function collectCodeBatch(input: CodeCollectInput, { git, signal, s
   async function summarize(commit: RawCommit, changed: RawCommit["files"]): Promise<CodeCommit> {
     let hunks = hunkCache.get(commit.sha);
     if (!hunks && hunkCommits < 60) {
-      hunks = await readHunks(git, commit.sha, commit.files.map(file => file.path).filter(path => map.files.has(path)), map, commit.sha === snapshot.commit);
+      hunks = await readHunks(git, commit.sha, commit.files.map(file => file.path).filter(path => map.files.has(path)), map, snapshot);
       hunkCache.set(commit.sha, hunks);
       hunkCommits++;
     }
@@ -216,7 +229,7 @@ export async function collectCodeBatch(input: CodeCollectInput, { git, signal, s
   let changeOffset = Math.min(input.changeOffset ?? 0, commits.length);
   for (const commit of commits.slice().reverse().slice(changeOffset, changeOffset + 36)) {
     signal?.throwIfAborted();
-    const changed = commit.files.filter(file => isCodeSourcePath(file.path));
+    const changed = commit.files.filter(file => isCodeSourcePath(file.path) && redactEvidenceSecrets(file.path) === file.path);
     const affected = [...new Set(changed.flatMap(file => map.fileFeatures.get(file.path) ?? []))].slice(0, 35);
     const change = { ...await summarize(commit, changed), affected };
     if (input.quickTest) {
@@ -277,7 +290,7 @@ export function createKnowledgeCodeHandler(deps: { enabled: () => boolean; repos
     try { target = readCodeTarget(job.payload); } catch { throw unavailable("Choose a checkout and a Git branch for this source."); }
     const approved = await Promise.all((deps.repositories ?? configuredKnowledgeRepositories)().map(path => realpath(path).catch(() => null)));
     const root = await realpath(target.repoPath).catch(() => null);
-    if (!root || !approved.includes(root)) throw unavailable();
+    if (!root || root !== target.repoPath || !approved.includes(root)) throw unavailable();
     const git = createCodeGit(root, signal);
     if ((await git(["rev-parse", "--show-toplevel"], { maxBuffer: 4096 })).trim() !== root) throw unavailable("Use the checkout’s root path.");
     const positions = codePositions.safeParse(job.payload.positions ?? {});

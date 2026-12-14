@@ -47,6 +47,7 @@ export async function executeKnowledgeAgentTool(
     const result = await db.call<Record<string, unknown>>("studio_knowledge_agent_device_command", {
       p_token_hash: tokenHash, p_app: app, p_operation: "knowledge_agent_tool", p_body: body, p_estio_authorized_by: actor,
     });
+    if (body.tool === "project_access") return result;
     const { scanText, startChar, ...response } = result;
     if (typeof scanText === "string" && typeof startChar === "number" && typeof response.text === "string") {
       // Scan the full source so credentials crossing a part boundary are masked before the broker sees either half.

@@ -5,39 +5,119 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
+import { projectSourcePolicy, type ProjectSourcePolicy } from "@/lib/studio/knowledge-agent/project-policy";
 import type { KnowledgeCheckoutState } from "@/lib/studio/knowledge-watches";
 import { useOptionalKnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel";
 
-const folderName = (path: string) => path.replace(/\/+$/, "").split("/").pop() ?? path;
+const list = (value: FormDataEntryValue | null) => [...new Set(String(value ?? "").split(/\r?\n/).map(line => line.trim()).filter(Boolean))];
 
-/** Starts learning the project overview on the Knowledge agent by sending it a chat message for the chosen allowed folder. */
-export function LearnProjectControl({ checkoutState, initiallyOpen = false }: { checkoutState?: KnowledgeCheckoutState; initiallyOpen?: boolean }) {
+export function LearnProjectControl({ checkoutState, initiallyOpen = false, saved = [] }: {
+  checkoutState?: KnowledgeCheckoutState; initiallyOpen?: boolean; saved?: ProjectSourcePolicy[];
+}) {
   const panel = useOptionalKnowledgeChatPanel();
-  const names = [...new Set(checkoutState?.checkouts.map(checkout => folderName(checkout.path)) ?? [])];
+  const checkouts = checkoutState?.checkouts ?? [];
+  const deviceId = checkoutState?.mac?.id;
   const [open, setOpen] = useState(initiallyOpen);
-  const [folder, setFolder] = useState(names[0] ?? "");
+  const [root, setRoot] = useState(checkouts[0]?.path ?? "");
+  const first = saved.find(policy => policy.root === checkouts[0]?.path);
+  const [selectedRef, setSelectedRef] = useState(first?.ref ?? "");
+  const [localOnly, setLocalOnly] = useState(first?.localOnly ?? false);
+  const [error, setError] = useState("");
   const trigger = useRef<HTMLButtonElement>(null);
-  const start = (name: string) => { setOpen(false); panel?.send(`Learn the project overview of ${name}`, trigger.current ?? undefined); };
+  const savedForRoot = saved.filter(policy => policy.root === root);
+  const policy = savedForRoot.find(policy => policy.ref === selectedRef);
 
-  if (!names.length) return <Link href="/settings/computer" className="studio-action">Allow a project folder to learn</Link>;
-  if (names.length === 1) return <Button ref={trigger} type="button" variant={null} size={null} className="studio-action studio-action-primary"
-    disabled={!panel} onClick={() => start(names[0])}>Learn project overview</Button>;
+  function start(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!deviceId || !panel) return;
+    const data = new FormData(event.currentTarget);
+    const branch = String(data.get("ref") ?? "").trim();
+    const settings = projectSourcePolicy.safeParse({
+      root, ref: branch.startsWith("refs/") ? branch : `refs/heads/${branch}`,
+      localOnly, providers: localOnly ? policy?.providers ?? [] : data.getAll("providers"), exclude: list(data.get("exclude")), include: list(data.get("include")),
+      preferences: String(data.get("preferences") ?? ""), conversationRoots: list(data.get("conversationRoots")), conversationProviders: data.getAll("conversationProviders"),
+    });
+    if (!settings.success || !localOnly && !settings.data.providers.length) {
+      setError("Enter a valid branch and paths. Select a subscription or choose Local only.");
+      return;
+    }
+    setOpen(false);
+    panel.send("Learn the project overview", trigger.current ?? undefined, { deviceId, policy: settings.data });
+  }
+
+  if (!checkouts.length) return <Link href="/settings/computer" className="studio-action">Allow a project folder to learn</Link>;
   return <Dialog open={open} onOpenChange={setOpen}>
-    <DialogTrigger asChild><Button ref={trigger} variant={null} size={null} className="studio-action studio-action-primary">Learn project overview</Button></DialogTrigger>
+    <DialogTrigger asChild><Button ref={trigger} variant={null} size={null} className="studio-action studio-action-primary"
+      disabled={!panel}>Learn project overview</Button></DialogTrigger>
     <DialogContent className="studio-visual-dialog max-h-[90dvh] overflow-y-auto">
       <DialogHeader>
         <DialogTitle>Learn project overview</DialogTitle>
-        <DialogDescription>The Knowledge agent reads this folder on your Mac, then proposes cited takeaways for you to review. A later run learns only what changed.</DialogDescription>
+        <DialogDescription>Studio reads committed files on your Mac and saves redacted citation excerpts in Estio. Codex and Claude can send redacted project content to OpenAI or Anthropic.</DialogDescription>
       </DialogHeader>
-      <form className="space-y-4" onSubmit={(event: FormEvent) => { event.preventDefault(); if (folder) start(folder); }}>
+      {checkoutState?.projectAccessVersion !== 1 ? <p>Update the Studio companion on your Mac to enable project learning.</p> :
+      <form className="space-y-4" onSubmit={start}>
         <div className="grid gap-1">
           <Label htmlFor="learn-folder">Project folder</Label>
-          <select id="learn-folder" className="min-h-11 w-full rounded-md border bg-background px-2 text-sm" required value={folder} onChange={event => setFolder(event.target.value)}>
-            {names.map(name => <option key={name} value={name}>{name}</option>)}
+          <select id="learn-folder" className="min-h-11 w-full rounded-md border bg-background px-2 text-sm" required value={root}
+            onChange={event => {
+              const next = event.target.value;
+              const first = saved.find(item => item.root === next);
+              setRoot(next);
+              setSelectedRef(first?.ref ?? "");
+              setLocalOnly(first?.localOnly ?? false);
+              setError("");
+            }}>
+            {checkouts.map(({ path }) => <option key={path} value={path}>{path}</option>)}
           </select>
         </div>
-        <DialogFooter><Button type="submit" disabled={!folder}>Learn project overview</Button></DialogFooter>
-      </form>
+        {savedForRoot.length > 0 && <div className="grid gap-1">
+          <Label htmlFor="learn-scope">Saved scope</Label>
+          <select id="learn-scope" className="min-h-11 rounded-md border bg-background px-2 text-sm" value={selectedRef} onChange={event => {
+            const next = event.target.value;
+            setSelectedRef(next);
+            setLocalOnly(savedForRoot.find(item => item.ref === next)?.localOnly ?? false);
+          }}>
+            <option value="">New branch scope</option>
+            {savedForRoot.map(item => <option key={item.ref} value={item.ref}>{item.ref}</option>)}
+          </select>
+        </div>}
+        <div key={root + selectedRef} className="space-y-4">
+          <div className="grid gap-1">
+            <Label htmlFor="learn-ref">Git branch</Label>
+            <Input id="learn-ref" name="ref" required maxLength={160} placeholder="main" defaultValue={policy?.ref ?? ""} readOnly={Boolean(policy)} />
+          </div>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={localOnly} onChange={event => setLocalOnly(event.target.checked)} /> Local only</label>
+          {localOnly && <p className="text-sm text-muted-foreground">Save this scope for local processing. Project learning needs a supported local model before it can run.</p>}
+          <fieldset hidden={localOnly} disabled={localOnly} className="space-y-2">
+            <legend className="font-medium">Permitted subscriptions</legend>
+            <p className="text-sm text-muted-foreground">If you select both, Studio follows the Research order and can switch before generation starts.</p>
+            <label className="mr-4"><input type="checkbox" name="providers" value="codex" defaultChecked={policy?.providers.includes("codex")} /> Codex</label>
+            <label><input type="checkbox" name="providers" value="claude" defaultChecked={policy?.providers.includes("claude")} /> Claude</label>
+          </fieldset>
+          <details className="space-y-3">
+            <summary className="cursor-pointer">Paths and learning preferences</summary>
+            <div className="grid gap-2">
+              <Label htmlFor="learn-include">Include only these relative paths, one per line</Label>
+              <textarea id="learn-include" name="include" className="rounded-md border bg-background p-2" rows={2} defaultValue={policy?.include.join("\n")} />
+              <Label htmlFor="learn-exclude">Exclude relative paths, one per line</Label>
+              <textarea id="learn-exclude" name="exclude" className="rounded-md border bg-background p-2" rows={2} defaultValue={policy?.exclude.join("\n")} />
+              <Label htmlFor="learn-preferences">Learning preferences</Label>
+              <textarea id="learn-preferences" name="preferences" className="rounded-md border bg-background p-2" rows={2} maxLength={600} defaultValue={policy?.preferences} />
+              <Label htmlFor="learn-conversation-roots">Permitted conversation locations, one absolute path per line</Label>
+              <textarea id="learn-conversation-roots" name="conversationRoots" className="rounded-md border bg-background p-2" rows={2} defaultValue={policy?.conversationRoots.join("\n")} />
+              <fieldset>
+                <legend className="text-sm">Permitted conversation providers for future learning</legend>
+                {[["t3", "T3 Code"], ["codex", "Codex"], ["claude", "Claude"]].map(([value, name]) =>
+                  <label key={value} className="mr-4"><input type="checkbox" name="conversationProviders" value={value}
+                    defaultChecked={policy?.conversationProviders.some(provider => provider === value)} /> {name}</label>)}
+              </fieldset>
+            </div>
+          </details>
+        </div>
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        <DialogFooter><Button type="submit">{localOnly ? "Save local-only scope" : "Learn project overview"}</Button></DialogFooter>
+      </form>}
     </DialogContent>
   </Dialog>;
 }

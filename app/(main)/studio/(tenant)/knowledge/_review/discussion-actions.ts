@@ -8,7 +8,7 @@ import { requireOwnStudioCommandLocation } from "@/lib/studio/paid-workspace";
 import { screenActionResult } from "@/lib/studio/knowledge-screen-mutations";
 import { studioDb } from "@/lib/studio/studio-db";
 import { canManageStudioAi } from "@/lib/studio/ai-settings-policy";
-import { getKnowledgeCheckoutState } from "@/lib/studio/knowledge-watches";
+import { projectSourcePolicy } from "@/lib/studio/knowledge-agent/project-policy";
 import { learningError, readConversationLearning, requestConversationLearning } from "@/lib/studio/knowledge-conversation-learning";
 
 const start = z.object({ requestId: z.string().uuid(), updateId: z.string().uuid(), message: z.string().trim().min(1).max(2000) }).strict();
@@ -49,21 +49,20 @@ export async function readUpdateDiscussion(expectedLocationId: string, input: un
   });
 }
 
-const ask = z.object({ requestId: z.string().uuid(), subjectId: z.string().uuid(), topicId: z.string().uuid().nullable().optional(), question: z.string().trim().min(1).max(2000), scope: knowledgeAnswerScope.default("subject"), discussionId: z.string().uuid().optional(), command: z.literal(true).optional() }).strict();
+const ask = z.object({ requestId: z.string().uuid(), subjectId: z.string().uuid(), topicId: z.string().uuid().nullable().optional(), question: z.string().trim().min(1).max(2000), scope: knowledgeAnswerScope.default("subject"), discussionId: z.string().uuid().optional(), command: z.literal(true).optional(), project: z.object({ deviceId: z.string().uuid(), policy: projectSourcePolicy }).strict().optional() }).strict();
 const setupRequest = /^\s*(?:please\s+)?(?:(?:set\s*up|setup)\b[\s\S]{0,40}\bsubject\b|subject\s+setup\b)|\bwhat\s+should\s+(?:this|the)\s+subject\s+track\b/i;
 const learnProjectRequest = /^\s*(?:please\s+)?learn\s+(?:the\s+)?(?:project\s+overview|project)(?:\s+of\s+(.+?))?\W*$/i;
-const projectFolder = /^[A-Za-z0-9][A-Za-z0-9._ -]{0,119}$/;
 const bareSetup = /^\s*(?:please\s+)?(?:set\s*up\s+(?:this|the)\s+subject|subject\s+setup)\W*$/i;
 export type SetupProposal = {
   status: "ready"; id: string; goal: string; lenses: string[]; reason: string;
   outline: Array<{ name: string; parentIndex: number | null }>;
 };
 export type SetupState = SetupProposal | { status: "queued" | "running" | "failed" };
-export type KnowledgeAnswer = { status: "working" | "done" | "failed"; reply?: string | null; proposed?: number; firstUpdateId?: string | null; citations?: Array<{ id: string; text: string; path: string | null }> };
+export type KnowledgeAnswer = { provider?: "codex" | "claude"; status: "working" | "done" | "failed"; reply?: string | null; proposed?: number; firstUpdateId?: string | null; citations?: Array<{ id: string; text: string; path: string | null }> };
 
 /** A question about a subject, answered by the Knowledge agent from approved Knowledge with citations. */
 export async function askKnowledge(expectedLocationId: string, input: unknown) {
-  return screenActionResult(async (): Promise<{ jobId: string; setup?: true; learn?: true } | { learningRequestId: string; what: string }> => {
+  return screenActionResult(async (): Promise<{ jobId: string; setup?: true; learn?: true } | { learningRequestId: string; what: string } | { projectSaved: true }> => {
     const command = ask.parse(input);
     const { locationId, access } = await scoped(expectedLocationId);
     if (!command.discussionId && command.command && setupRequest.test(command.question)) {
@@ -74,16 +73,13 @@ export async function askKnowledge(expectedLocationId: string, input: unknown) {
     const learnProject = !command.discussionId && command.command && learnProjectRequest.exec(command.question);
     if (learnProject) {
       if (!canManageStudioAi(access)) throw new StudioCommandError("A Location owner or admin is required.", 403);
-      const checkouts = (await getKnowledgeCheckoutState(locationId)).checkouts.map(checkout => checkout.path.replace(/\/+$/, "").split("/").pop() ?? "");
-      const named = learnProject[1]?.trim().replace(/^["'`]|["'`]$/g, "");
-      const project = named || (checkouts.length === 1 ? checkouts[0] : "");
-      if (!project || !projectFolder.test(project) || (checkouts.length > 0 && !checkouts.includes(project))) {
-        throw new StudioCommandError(checkouts.length ? `Say which folder: "learn the project overview of ${checkouts[0]}". Allowed folders: ${checkouts.join(", ")}.` : "No project folder is allowed on your Mac yet. Add one in Settings > Computer.", 409);
-      }
-      const started = await studioDb.call<{ outcome: "queued" | "unavailable"; jobId?: string }>("studio_start_knowledge_learn_project", {
-        p_location: locationId, p_app: access.app, p_user: access.userId, p_request: command.requestId, p_subject: command.subjectId, p_project: project,
+      if (!command.project) throw new StudioCommandError("Use Learn project overview to choose the exact folder, branch and processing permissions.", 409);
+      const started = await studioDb.call<{ outcome: "queued" | "unavailable" | "local_only"; jobId?: string }>("studio_start_knowledge_learn_project", {
+        p_location: locationId, p_app: access.app, p_user: access.userId, p_request: command.requestId, p_subject: command.subjectId,
+        p_project: command.project.policy, p_device: command.project.deviceId,
       });
-      if (started.outcome !== "queued" || !started.jobId) throw new StudioCommandError("Your Mac is not ready to learn the project. Open Studio on the Mac and try again.", 409);
+      if (started.outcome === "local_only") return { projectSaved: true };
+      if (started.outcome !== "queued" || !started.jobId) throw new StudioCommandError("No permitted subscription is ready on the registered Mac. Check the Mac and the Location's Research order.", 409);
       return { jobId: started.jobId, learn: true };
     }
     // A message that asks to learn a thread or the focused topic starts the existing conversation-learning job.

@@ -339,9 +339,7 @@ Library record chat retains the Source Assistant route and prompt. Recent saved 
 
 ## Knowledge feature cards
 
-`knowledge_feature_card` uses the Research family only to choose the requesting Account's ready Codex or Claude subscription on its paired Mac. Companion `studio-companion-34` advertises `knowledgeFeatureCardVersion: 1` and runs `studio.knowledge-feature-card.v1` as a headless coding-agent job in the allowlisted checkout. There is no hosted or paid-key route. Codex receives a read-only sandbox with web search disabled; Claude receives Read, Grep and Glob plus read-only `git log`/`git show`. Both are bounded to eight minutes, a 58 KB context and a 48 KB structured card.
-
-The deterministic code map, not the model, chooses the product area and allowed file/blob set. Linked conversation exchanges are bounded supporting context selected by requested-file overlap. The companion validates the structured result, and SQL validates that every statement has citations, that code citations match allowed path/blob anchors, and that conversation references were supplied to the job. Whole-card review remains an explicit owner action. Automatic stale rebuilds are allowed only on the same subscription route when the Local project source is set to Apply automatically. [Living Knowledge Base](knowledge-base.md#phase-15-status)
+Existing feature cards remain available. Phase 5 disables the legacy job and pilot that gave subscription CLIs working-tree access. Use **Learn project overview** for new committed code evidence.
 
 ### Local project and Learn project stages (retired)
 
@@ -355,7 +353,11 @@ The `knowledge_local_project` and `knowledge_learn_project` operations, their co
 
 A native result that fails its validator stops at stage `result_validation` with `issueCodes` (for example `schema`) and `issuePaths`: the field or rule that failed, such as `tool.topicId` or `reply.citation`. Paths name parts of the contract only and never carry model or owner content. They appear in the job error message (`Validation issues: schema (at tool.topicId).`) and the companion log. The Studio agent validator reports them; older validators report codes alone.
 
-The Knowledge subject chat tools (`read_topic_brief` on `studio.agent.v6` to `v9`, `record_owner_knowledge` and `learn_from_conversation` on `v10`) were retired with the Ask AI contract. The Knowledge agent reads with `list_outline`, `search_knowledge`, `read_section` and `read_code`, and its pasted or thread input is a message sent through `studio_ask_knowledge` or `studio_request_conversation_learning`.
+The Knowledge subject chat tools (`read_topic_brief` on `studio.agent.v6` to `v9`, `record_owner_knowledge` and `learn_from_conversation` on `v10`) were retired with the Ask AI contract. Ordinary Knowledge runs read approved Knowledge and their lease-scoped sources. They have no project tools. Pasted or thread input uses `studio_ask_knowledge` or `studio_request_conversation_learning`.
+
+**Registered project reads.** Companion 79 reports `knowledgeProjectAccessVersion: 1` and supplies it on claim. A project grant binds one Location, app, subject, requesting Account, paired device, checkout identity, Git ref and source policy. A root removal, identity change or config change invalidates the grant. The companion requests authorization before opening the checkout, then binds one commit to the lease. Code reads, search, map and quote checks use the same locally redacted snapshot. Estio saves citation excerpts with commit, blob and original line span. Progress commits with the completed intake.
+
+The Research order considers only the subscriptions selected for the project. Those CLIs may send redacted material to their vendors. Local-only scopes cannot start a subscription job. Project code learning currently has no local-model adapter. Authorized conversation locations and providers are saved for the later conversation learning phase. No conversation files are opened by the project overview.
 
 Thread learning (a message such as "learn from the thread …", the `learn_from_conversation` tool before its retirement) queues a scoped run of the authorized Local project watch on the paired Mac. It resolves a link, ID or title, follows T3 child threads, and resumes saved positions for each member. For opted-in Locations, Companion 53 hands each bounded redacted conversation source to the leased Knowledge agent, which reads it through `read_thread` with an exact evidence part for each citation. Named-thread proposals stay staged until the last batch. Later evidence can supersede an earlier draft before it reaches review.
 

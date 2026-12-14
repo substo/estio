@@ -206,4 +206,6 @@ bash studio/tests/knowledge-paid-budget-race.sh "$routing_test_dir/socket" "$rou
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-phase4-server-results-fixture.sql
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_erasure_storage?host=$routing_test_dir/socket" \
   npx tsx --experimental-test-module-mocks --test studio/tests/knowledge-phase4-server-results.test.ts
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction --file=prisma/migrations/20261219251000_knowledge_v2_project_access/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-project-access-assertions.sql
 echo 'Studio AI routing disposable database tests passed.'

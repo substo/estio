@@ -100,7 +100,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     listSubjectTakeaways(locationId, subject.id, activeTopic, category, page, true),
     category ? listSubjectCategoryTopics(locationId, subject.id, category) : [],
     getTopicLayers(locationId, activeTopic),
-    canLearn ? getKnowledgeCheckoutState(locationId) : null,
+    canLearn ? getKnowledgeCheckoutState(locationId, subjectId) : null,
     canLearn ? readTopicLearning(access, subjectId, options.map(({ node }) => node)) : null,
     canLearn ? studioDb.call<SetupState | null>("studio_read_knowledge_setup", {
       p_location: locationId, p_app: access.app, p_user: access.userId, p_subject: subjectId,
@@ -163,7 +163,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     {canDecide
       ? <OurBusinessToggle locationId={locationId} subjectId={subjectId} marked={subject.subject.is_our_business} />
       : subject.subject.is_our_business && <span className="studio-chip"><Check aria-hidden className="size-4 text-emerald-600 dark:text-emerald-400" />Our business</span>}
-    {canLearn && <LearnProjectControl checkoutState={checkoutState ?? undefined} initiallyOpen={query.learn === "1"} />}
+    {canLearn && <LearnProjectControl checkoutState={checkoutState ?? undefined} saved={checkoutState?.projectScopes} initiallyOpen={query.learn === "1"} />}
     <Link href={`/studio/knowledge/subjects/${subjectId}/settings`} className="studio-action">Knowledge settings</Link>
   </>;
   const actions = <SubjectTabs tabs={tabs} more={more} />;

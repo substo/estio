@@ -12,6 +12,7 @@ import { canManageStudioAi } from "./ai-settings-policy";
 import { deviceOnline, readDeviceConfig, safeDeviceCapabilities, defaultDeviceConfig, type StudioDeviceConfig } from "./devices-policy";
 import { executeStudioDeviceManagement } from "./devices";
 import { checkoutAvailability, nextCheckoutAllowlist, withCheckoutAllowlist, type CheckoutAvailability, type ProjectCandidateView } from "./knowledge-checkouts-policy";
+import { projectSourcePolicy, type ProjectSourcePolicy } from "./knowledge-agent/project-policy";
 import { readWatchConfiguration, type WatchConfiguration } from "./knowledge-watches-policy";
 
 interface WatchRequest { subjectId: string; requestId: string }
@@ -138,6 +139,8 @@ export interface KnowledgeCheckoutState {
   availability: CheckoutAvailability;
   mac: { id: string; name: string } | null;
   checkouts: Array<{ path: string; t3: boolean }>;
+  projectAccessVersion?: 1;
+  projectScopes?: ProjectSourcePolicy[];
   candidates: ProjectCandidateView[];
   githubRepos?: Record<string, string>;
   canManage: boolean;
@@ -152,7 +155,7 @@ async function ownDevice(locationId: string, access: { app: string; userId: stri
 }
 
 /** The signed-in Account's own paired Mac: allowed checkouts, discovered candidates and why changing them may be unavailable. */
-export async function getKnowledgeCheckoutState(locationId: string): Promise<KnowledgeCheckoutState> {
+export async function getKnowledgeCheckoutState(locationId: string, subjectId?: string): Promise<KnowledgeCheckoutState> {
   const access = await getStudioAccess(locationId);
   const empty = { mac: null, checkouts: [], candidates: [], canManage: false };
   if (!access) return { availability: "no_mac", ...empty };
@@ -166,10 +169,21 @@ export async function getKnowledgeCheckoutState(locationId: string): Promise<Kno
   const projects = Array.isArray(caps.knowledgeProjectCandidates) ? caps.knowledgeProjectCandidates as ProjectCandidateView[] : [];
   const candidates = projects.filter(item => !allowed.has(item.path));
   const githubRepos = Object.fromEntries(projects.flatMap(item => allowed.has(item.path) && item.githubRepo ? [[item.path, item.githubRepo]] : []));
+  const canManage = canManageStudioAi(access) && !(await auth()).actor;
+  const scopes = subjectId && canManage && caps.knowledgeProjectAccessVersion === 1
+    ? await studioDb.rows<{ policy: unknown }>(Prisma.sql`
+      SELECT locator#>'{grant,policy}' AS policy FROM studio.studio_knowledge_subject_sources
+      WHERE location_id=${locationId} AND subject_id=${subjectId}::uuid AND kind='local_project' AND enabled
+        AND locator#>>'{grant,requester}'=${access.userId} AND locator#>>'{grant,app}'=${access.app}
+        AND locator#>>'{grant,deviceId}'=${device.id} ORDER BY created_at,id`) : [];
+  const projectScopes = scopes.flatMap(({ policy }) => {
+    const parsed = projectSourcePolicy.safeParse(policy);
+    return parsed.success && allowed.has(parsed.data.root) ? [parsed.data] : [];
+  });
   return {
     availability: checkoutAvailability({ online, manageVersion: caps.knowledgeRepositoryManageVersion === 1 }),
     mac: { id: device.id, name: device.name }, checkouts: reported.map(path => ({ path, t3 })), candidates, githubRepos,
-    canManage: canManageStudioAi(access) && !(await auth()).actor,
+    canManage, projectScopes, ...(caps.knowledgeProjectAccessVersion === 1 ? { projectAccessVersion: 1 } : {}),
   };
 }
 

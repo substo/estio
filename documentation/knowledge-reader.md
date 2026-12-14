@@ -1,13 +1,11 @@
 # Shared approved Knowledge reader
 
-Ask AI, the companion's read tools and Knowledge MCP use `studio.studio_knowledge_read(location, subject, tool, input, audience)`. Its v2 branch reads approved current Statements. It returns section IDs and revision numbers for citations. `read_code` reads allowed repositories on the paired Mac.
+Ask AI and the companion's approved Knowledge tools use `studio.studio_knowledge_read(location, subject, tool, input, audience)`. Its v2 branch reads approved current Statements. It returns section IDs and revision numbers for citations. Only a registered project learning run can use the companion’s `read_code` tool. It reads a redacted committed snapshot on the paired Mac.
 
 - **Audience.** `owner` returns evidence references and saved citation quotes. `public` returns an empty outline and search, and refuses section and source reads. Public pages serve Website publications.
 - **Ask AI.** The subject panel's **Ask** tab calls `studio_ask_knowledge`, which runs the single Knowledge agent on the owner's Mac. The reply cites sections by id, and `studio_read_knowledge_answer` keeps only ids that are approved sections of the subject. **Paste & setup** keeps the earlier conversation for pasting a source, thread learning and setup, so the old Ask AI contract stays until those move to the agent (Phase 4).
 - **Video and script research.** `studio_our_business_context` now adds an `outline` read through the owner reader for the authorized Location, next to the Our business summary and brief.
-- **Coding agents.** `scripts/knowledge-mcp.ts` is a read-only MCP server over the same reader plus `read_code` for the repository it runs in. Enable it in Claude Code with
-  `claude mcp add estio-knowledge -e DIRECT_URL=… -e KNOWLEDGE_LOCATION_ID=… -e KNOWLEDGE_SUBJECT_ID=… -- npx tsx scripts/knowledge-mcp.ts`
-  (take `DIRECT_URL` from `.env.prod`; do not commit it). For Codex add the same command under `[mcp_servers.estio-knowledge]` in `~/.codex/config.toml`.
+- **Coding agents.** The old `scripts/knowledge-mcp.ts` executable is disabled. Phase 5.6 will add a project-scoped, authenticated reader.
 
 ## Search quality and local embeddings
 

@@ -8,6 +8,7 @@ import { preparedReadingLevels, preparedReadingLevelIssues } from "../knowledge-
 export const knowledgeAgentPasteVersion = 2;
 export const knowledgeAgentBudgetVersion = 1;
 export const knowledgeAgentSetupOutlineVersion = 1;
+export const knowledgeProjectAccessVersion = 1;
 export const knowledgeAgentVersion = "studio.knowledge-agent.v1";
 const id = z.string().uuid();
 const cursor = z.string().regex(/^[A-Za-z0-9_-]+$/).max(2048).optional();
@@ -133,8 +134,8 @@ export const knowledgeAgentTools = {
       sourceType: z.enum(["web_page", "web_section", "rss"]).nullable().optional(),
     }).strict()).min(1).max(10),
   }),
-  read_project_map: tool("Project learning runs only. List the project's areas with the number of files, a fingerprint of their current content and whether each changed since it was last learned. Learn changed areas only; save each finished area with save_project_progress.", {}),
-  save_project_progress: tool("Project learning runs only. Record the areas you finished learning, as area name to the fingerprint read_project_map gave. At most 8 areas per call. A later run skips an area whose fingerprint is unchanged.", {
+  read_project_map: tool("Project learning runs only. List the project's areas with the number of files, a fingerprint of their committed content and whether each changed since it was last learned. Learn changed areas only; save each finished area with save_project_progress.", {}),
+  save_project_progress: tool("Project learning runs only. Stage the area names and fingerprints returned by read_project_map. Studio saves them when the run completes. Stage at most 8 areas per run.", {
     areas: z.record(z.string().regex(/^[A-Za-z0-9_./()\[\]@+ -]{1,120}$/), z.string().regex(/^[a-f0-9]{8,64}$/)).refine(value => Object.keys(value).length >= 1 && Object.keys(value).length <= 8 && Object.keys(value).every(key => !key.includes("..") && !key.startsWith("/"))),
     commit: z.string().regex(/^[a-f0-9]{7,64}$/).optional(),
   }),
@@ -149,9 +150,9 @@ export type KnowledgeAgentTool = keyof typeof knowledgeAgentTools;
 export const knowledgeAnswerTools: KnowledgeAgentTool[] = ["search_knowledge", "read_section"];
 export const knowledgeAgentToolNames = Object.keys(knowledgeAgentTools) as KnowledgeAgentTool[];
 const setupOnly = new Set<KnowledgeAgentTool>(["propose_setup", "suggest_sources"]);
-const learnOnly = new Set<KnowledgeAgentTool>(["read_project_map", "save_project_progress"]);
+export const knowledgeProjectTools = new Set<KnowledgeAgentTool>(["read_code", "read_project_map", "save_project_progress"]);
 export const knowledgeAgentToolsFor = (conversation: boolean, setup = false, learn = false, paste = false, setupOutline = false) => knowledgeAgentToolNames.filter(name =>
-  name !== "submit_answer" && (setup || !setupOnly.has(name)) && (learn || !learnOnly.has(name))
+  name !== "submit_answer" && (setup || !setupOnly.has(name)) && (learn || !knowledgeProjectTools.has(name))
   && (!setupOutline || (name !== "propose_change" && name !== "read_code"))
   && (paste ? name !== "propose_change" && name !== "read_thread" && name !== "read_code" : name !== "propose_paste_change"
     && (conversation ? name !== "read_source_chunk" : name !== "read_thread" && name !== "link")));
@@ -165,7 +166,9 @@ export const knowledgeAgentMcpTools = knowledgeAgentToolNames.map(name => ({
 }));
 
 export function knowledgeAgentPrompt(skill: string, names = knowledgeAgentToolsFor(false)) {
-  return `${knowledgeAgentVersion}\n\n${skill.trim()}\n\n## Available tools\n\n${knowledgeAgentMcpTools.filter(tool => names.includes(tool.name))
+  const scopedSkill = names.includes("read_project_map") ? skill : skill.split(/(?=^## )/m)
+    .filter(section => !section.startsWith("## Learn a project overview\n")).join("");
+  return `${knowledgeAgentVersion}\n\n${scopedSkill.trim()}\n\n## Available tools\n\n${knowledgeAgentMcpTools.filter(tool => names.includes(tool.name))
     .map(({ name, description, inputSchema }) => `${name}\n${description}\n${JSON.stringify(inputSchema)}`).join("\n\n")}`;
 }
 
