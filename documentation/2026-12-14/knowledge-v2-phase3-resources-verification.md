@@ -16,8 +16,19 @@ Ollama admission uses the installed model size and architecture metadata. It est
 - The focused TypeScript suites passed 146 tests. Changed-module type checking and `git diff --check` passed. The Python slide suite passed 10 tests. FFmpeg decoded 126 seconds of generated audio in a scratch fixture. Simulated inference verified the 120-second window, overlap and final 21-second window.
 - The read-only sampler on the 8 GiB Mac returned normal pressure, 55% reclaimable memory, 2,540.56 MiB of existing swap and 0.43 load per logical CPU. The tests used injected pressure.
 
+## Offline model check on the 8 GiB Mac
+
+The orchestrator ran the production transcription script at f7ca2dd5 twice. Both runs used synthetic speech, FFmpeg and the installed offline Parakeet model on Metal. Each clip included three short phrases with silence between them. The second phrase began in the overlap at 110 seconds. Each expected marker occurred exactly once. The last phrase started at 121 seconds in the short clip and 211 seconds in the longer clip.
+
+| Audio duration | Detected starts in seconds | Model load | Inference | Peak MLX memory |
+|---|---|---|---|---|
+| 126 s | 0.08, 109.76, 120.68 | 2.657 s | 4.213 s | 2,295 MiB |
+| 216 s | 0.08, 109.76, 210.76 | 1.515 s | 7.178 s | 2,295 MiB |
+
+Both processes exited. The macOS pressure level was normal before both runs. It rose to level 2 after the longer run and returned to level 1 on the next check. These point samples do not establish peak system pressure or memory release time. The check used no live companion jobs. The generated audio and transcript files were removed after each run.
+
 ## Release boundaries
 
-Apply migration `20261219246000_knowledge_v2_mac_resources` and deploy the matching API before upgrading the Mac. Companion 78 uses the new claim endpoint. Older companions keep their prior scheduling. Real model inference and memory release, physical sleep or restart, and signed-in UI checks remain open. A stop before transcript acknowledgement can repeat that transcription stage. The local gate covers the companion process. Independent programs on the Mac can still use resources.
+Apply migration `20261219246000_knowledge_v2_mac_resources` and deploy the matching API before upgrading the Mac. Companion 78 uses the new claim endpoint. Older companions keep their prior scheduling. Live model unloading across jobs, physical sleep or restart, and signed-in UI checks remain open. A stop before transcript acknowledgement can repeat that transcription stage. The local gate covers the companion process. Independent programs on the Mac can still use resources.
 
 Full build, rollback rehearsal, push and deployment belong to phase integration.
