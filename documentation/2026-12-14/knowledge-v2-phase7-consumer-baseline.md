@@ -58,3 +58,9 @@ The existing 21 tests passed with an empty environment apart from local executio
 ```sh
 node --import tsx --test lib/substo-sites/{policy,request}.test.ts lib/website/{action-authority,hosted-content,settings}.test.ts lib/website/shared-rendering.test.tsx lib/public-site-domains/hostname.test.ts
 ```
+
+## Disposable Website database control at 49866994
+
+The Studio routing fixture uses a reduced public schema. Its Location table has six columns and it lacks ContentPage. For the publication tests, use the actual Prisma definitions for the relevant Website tables and Location fields in the synthetic setup. Keep these out of production migrations. The existing public domain table maps to `public_site_domains`.
+
+I generated SQL from the current Prisma schema offline. I added the Website columns, ContentPage, the public domain registry, related types, indexes and foreign keys to the disposable Studio database. Two synthetic Substo Locations could each reserve the slug `orchard`. A second page in the first Location failed the unique constraint even though its existing page was unpublished. The transaction rolled back. This establishes the existing collision rule before snapshot publication.
