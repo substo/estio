@@ -1,5 +1,5 @@
 /** Pure: the plain-English status line for a Mac transcription on a Library source (shared by the page and its tests). */
-export type VideoWaiting = null | "mac_offline" | "mac_paused" | "processing_off" | "tools_missing" | "mac_busy";
+export type VideoWaiting = null | "mac_offline" | "mac_paused" | "processing_off" | "tools_missing" | "mac_busy" | "mac_resources";
 interface Run {
   status: string; method: string | null; error_code: string | null; error_message: string | null; segment_count: number; visual_status: string; visual_error: string | null;
   relevance: { score: number; reason: string } | null;
@@ -37,6 +37,7 @@ export const waitingText: Record<NonNullable<VideoWaiting>, string> = {
   mac_paused: "Waiting: your Mac is paused in Setup. Resume it and this starts by itself.",
   processing_off: "Waiting: Mac processing is off in Setup. Turn it on and this starts by itself.",
   tools_missing: "Waiting: your Mac is missing transcription tools. Follow the Setup guide on the Mac page.",
+  mac_resources: "Waiting for resources on your Mac. Transcription starts automatically when capacity returns.",
   mac_busy: "Waiting for your Mac to finish its current job. This starts by itself next; you do not need to do anything.",
 };
 /** Pure: which finished stages a saved run kept, and the one stage that can be redone alone (so nothing already done is repeated). */

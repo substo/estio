@@ -364,7 +364,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
               throw new StudioJobError("invalid_job_payload", "Invalid local Knowledge model.", false);
             }
             const choice = { model: parsed.data, ollama: deps.ollama };
-            try { await choice.ollama.admit(choice.model, AbortSignal.any([context.signal, AbortSignal.timeout(Math.max(1, Math.floor(timeLeft())))])); }
+            try { choice.model = await choice.ollama.admit(choice.model, AbortSignal.any([context.signal, AbortSignal.timeout(Math.max(1, Math.floor(timeLeft())))])); }
             catch (error) {
               if (!(error instanceof StudioJobError)) throw error;
               localUnavailable = error;

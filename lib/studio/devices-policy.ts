@@ -1,3 +1,4 @@
+import { companionResourceVersion, resourceWaitReasons } from "./companion/capacity";
 import { ollamaKnowledgeModel } from "./companion/knowledge-ollama-policy";
 import { erasureCacheWorkBatch } from "./knowledge-erasure-device-policy";
 import { knowledgeEmbedding, knowledgeEmbeddingReturn } from "../ai/knowledge-embedding";
@@ -18,7 +19,7 @@ import { readDesiredModels, readReportedModels } from "./local-models";
 import { COMPANION_METRIC_FEATURES, COMPANION_METRIC_STAGES, COMPANION_METRIC_UNITS } from "./device-metrics";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const modelPattern = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/;
-export const deviceOperations = ["heartbeat", "claim", "extend", "complete", "fail", "command", "video_transcript_chunk", "video_transcript_saved", "video_frames_reserve", "video_frames_verify", "video_progress", "video_meta", "source_details_batch", "storyboard_progress", "knowledge_agent_tool", "knowledge_embedding_claim", "knowledge_embedding_return", "video_export_reserve", "video_export_verify"] as const;
+export const deviceOperations = ["heartbeat", "claim", "claim_scheduled", "extend", "complete", "fail", "command", "video_transcript_chunk", "video_transcript_saved", "video_frames_reserve", "video_frames_verify", "video_progress", "video_meta", "source_details_batch", "storyboard_progress", "knowledge_agent_tool", "knowledge_embedding_claim", "knowledge_embedding_return", "video_export_reserve", "video_export_verify"] as const;
 export type DeviceOperation = typeof deviceOperations[number];
 export const devicePairingOperations = ["start", "poll"] as const;
 export type DevicePairingOperation = typeof devicePairingOperations[number];
@@ -39,6 +40,10 @@ export const DEVICE_BLOCK_REASONS = {
   outside_working_hours: "Outside the working hours in Setup",
   low_disk_space: "Less free disk than Setup requires",
 } as const;
+export const deviceBackgroundWait = (capabilities: Record<string, unknown>) =>
+  capabilities.knowledgeResourceVersion === companionResourceVersion &&
+  resourceWaitReasons.some(reason => reason === capabilities.knowledgeBackgroundWait);
+
 /** Explain the local gate from a heartbeat without trusting device-supplied prose. */
 export function deviceProcessingBlock(capabilities: Record<string, unknown>): string | null {
   const reasons = capabilities.processingBlocked;
@@ -211,6 +216,10 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
   if (v.knowledgeTakeawayModelVersion === 1) result.knowledgeTakeawayModelVersion = 1;
   if (v.knowledgeAgentVersion === 1) {
     result.knowledgeAgentVersion = 1;
+    if (v.knowledgeResourceVersion === companionResourceVersion) {
+      result.knowledgeResourceVersion = companionResourceVersion;
+      if (resourceWaitReasons.some(reason => reason === v.knowledgeBackgroundWait)) result.knowledgeBackgroundWait = v.knowledgeBackgroundWait;
+    }
     if (v.knowledgeAgentBudgetVersion === 1) result.knowledgeAgentBudgetVersion = 1;
     if (Array.isArray(v.knowledgeOllamaModels)) result.knowledgeOllamaModels = v.knowledgeOllamaModels.slice(0, 20).flatMap(model => {
       const parsed = ollamaKnowledgeModel.safeParse(model);
@@ -425,9 +434,14 @@ export function readDeviceCommand(operation: DeviceOperation, value: unknown): R
     if (v.error !== undefined && v.error !== null) { valid(v.status === "failed" && typeof v.error === "string" && v.error.length <= 300); out.error = v.error; }
     return out;
   }
-  if (operation === "claim" || operation === "extend") {
+  if (operation === "claim" || operation === "claim_scheduled" || operation === "extend") {
     valid(Number.isInteger(v.leaseSeconds) && Number(v.leaseSeconds) >= 10 && Number(v.leaseSeconds) <= 3600);
     out.leaseSeconds = v.leaseSeconds;
+  }
+  if (operation === "claim_scheduled") {
+    valid(v.limit === 1 && (v.resourceMode === "normal" || v.resourceMode === "interactive" || v.resourceMode === "light"));
+    const { importKnowledgeOnly, ownerVideoOnly, waitForOwnerVideo, ...claim } = readDeviceCommand("claim", v);
+    return { ...claim, resourceMode: v.resourceMode };
   }
   if (operation === "claim") { valid(Number.isInteger(v.limit) && Number(v.limit) >= 1 && Number(v.limit) <= 50); return { ...out, limit: v.limit, ...(v.waitForOwnerVideo === true ? { waitForOwnerVideo: true } : {}), ...(v.importKnowledgeOnly === true ? { importKnowledgeOnly: true } : {}), ...(v.ownerVideoOnly === true ? { ownerVideoOnly: true } : {}), textReady: v.textReady === true, summaryReady: v.summaryReady === true, researchReady: v.researchReady === true, videoReady: v.videoReady === true, youtubeReady: v.youtubeReady === true, assembleReady: v.assembleReady === true, previewReady: v.previewReady === true, sheetReady: v.sheetReady === true, sourceDetailsReady: v.sourceDetailsReady === true, ...(v.knowledgeAgentReady === true ? { knowledgeAgentReady: true } : {}), ...(v.knowledgeDiscoveryReady === true ? { knowledgeDiscoveryReady: true } : {}), ...(v.knowledgeTriageReady === true ? { knowledgeTriageReady: true } : {}), ...(v.knowledgeRepositoryReady === true ? { knowledgeRepositoryReady: true } : {}) }; }
   valid(typeof v.jobId === "string" && uuid.test(v.jobId) && typeof v.leaseToken === "string" && uuid.test(v.leaseToken));

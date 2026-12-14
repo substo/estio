@@ -55,6 +55,7 @@ export function queuedWaitDetail(waiting: VideoWaiting, mac: ImportStepsInput["m
     case "mac_paused": return { detail: `${mac.name} is paused in Setup. Resume it and this starts by itself.`, fix: FIX_MAC };
     case "processing_off": return { detail: `Mac processing is off in Setup for ${mac.name}.`, fix: FIX_MAC };
     case "tools_missing": return { detail: `${mac.name} is missing transcription tools. Follow the Setup guide.`, fix: FIX_MAC };
+    case "mac_resources": return { detail: `${mac.name} is waiting for resources. The import starts automatically when capacity returns.` };
     case "mac_busy": return { detail: `${mac.name} is busy${busyWith ? ` ${busyWith}` : " with another job"}; this starts next.` };
     default: return { detail: `${mac.name} is online and waiting for the import.` };
   }

@@ -7,7 +7,9 @@ It never downloads code or weights, and writes only OUTPUT_JSON.
 """
 import json
 import os
+import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -39,39 +41,53 @@ def serialize_segments(sentences):
     return [{"start": float(part.start), "end": float(part.end), "text": part.text.strip()} for part in sentences]
 
 
-def transcribe(model, path, report):
-    # Decode once to the model's 16 kHz mono PCM input. Keep the upstream
-    # overlap and alignment algorithm so a change in I/O cannot change words.
+def decode_audio(path, pcm, sample_rate):
+    # Bound decoded media on disk. A source over the limit must fail with its tail intact.
+    max_seconds = 7260
+    subprocess.run([
+        os.environ.get("STUDIO_FFMPEG", "ffmpeg"), "-nostdin", "-hide_banner", "-loglevel", "error",
+        "-threads", "2", "-i", path, "-map", "0:a:0", "-ac", "1", "-ar", str(sample_rate),
+        "-t", str(max_seconds + 1), "-f", "f32le", "pipe:1",
+    ], stdout=pcm, check=True)
+    total = pcm.tell() // 4
+    if total > max_seconds * sample_rate:
+        raise ValueError("Decoded audio exceeds the supported duration")
+    return total
+
+
+def transcribe(model, pcm, total, report):
     import mlx.core as mx
+    import numpy as np
     from parakeet_mlx.alignment import (
         merge_longest_common_subsequence, merge_longest_contiguous,
         sentences_to_result, tokens_to_sentences,
     )
-    from parakeet_mlx.audio import get_logmel, load_audio
+    from parakeet_mlx.audio import get_logmel
     from parakeet_mlx.parakeet import DecodingConfig
 
     config = model.preprocessor_config
     decoding = DecodingConfig()
-    started = time.monotonic()
-    audio = load_audio(Path(path), config.sample_rate)
-    mx.eval(audio)
-    report("audio_conversion", started, audioSeconds=len(audio) / config.sample_rate)
-    if len(audio) < config.hop_length:
+    if total < config.hop_length:
         raise ValueError("Too few audio samples")
+
+    def infer(start, end):
+        pcm.seek(start * 4)
+        window = np.frombuffer(pcm.read((end - start) * 4), dtype="<f4")
+        return model.generate(get_logmel(mx.array(window), config), decoding_config=decoding)[0]
 
     started = time.monotonic()
     window = 120 * config.sample_rate
     overlap = 15 * config.sample_rate
-    if len(audio) <= window:
-        result = model.generate(get_logmel(audio, config), decoding_config=decoding)[0]
+    if total <= window:
+        result = infer(0, total)
     else:
         tokens = []
         emitted = 0
-        for start in range(0, len(audio), window - overlap):
-            end = min(start + window, len(audio))
+        for start in range(0, total, window - overlap):
+            end = min(start + window, total)
             if end - start < config.hop_length:
                 break
-            result = model.generate(get_logmel(audio[start:end], config), decoding_config=decoding)[0]
+            result = infer(start, end)
             offset = start / config.sample_rate
             for token in result.tokens:
                 token.start += offset
@@ -80,16 +96,15 @@ def transcribe(model, path, report):
                 tokens = merge_longest_contiguous(tokens, result.tokens, overlap_duration=15)
             except RuntimeError:
                 tokens = merge_longest_common_subsequence(tokens, result.tokens, overlap_duration=15)
-            # A later window can revise its overlap and the open sentence.
-            # Leave both out of the preview and reconcile against the final result.
-            if end < len(audio):
+            # Later windows can revise the overlap and the open sentence.
+            if end < total:
                 cutoff = (end - 2 * overlap) / config.sample_rate
                 sentences = tokens_to_sentences(tokens, decoding.sentence)
                 stable = [part for part in sentences[:-1] if part.end < cutoff]
                 if len(stable) > emitted:
                     print(json.dumps({"segments": serialize_segments(stable[emitted:])}, ensure_ascii=False), flush=True)
                     emitted = len(stable)
-            report("progress", started, current=end, total=len(audio))
+            report("progress", started, current=end, total=total)
         result = sentences_to_result(tokens_to_sentences(tokens, decoding.sentence))
     report("inference", started, gpuPeakMb=round(mx.get_peak_memory() / 1024**2))
     return result
@@ -123,15 +138,17 @@ def main():
         except OSError:
             pass
 
-    model = load_model(offline=True)
-    mx.eval(model.parameters())
-    report("model_load", started, device="metal")
-    # The companion can start loading the model while yt-dlp checks the video.
-    # EOF means the job could not supply media.
-    audio_path = sys.stdin.read() if sys.argv[1] == "--wait-for-audio" else sys.argv[1]
-    if not audio_path:
-        return
-    result = transcribe(model, audio_path, report)
+    with tempfile.TemporaryFile(dir=Path(sys.argv[2]).parent) as pcm:
+        sample_rate = 16000
+        total = decode_audio(sys.argv[1], pcm, sample_rate)
+        report("audio_conversion", started, audioSeconds=total / sample_rate)
+        started = time.monotonic()
+        model = load_model(offline=True)
+        if model.preprocessor_config.sample_rate != sample_rate:
+            raise RuntimeError("The transcription model requires a different sample rate")
+        mx.eval(model.parameters())
+        report("model_load", started, device="metal")
+        result = transcribe(model, pcm, total, report)
     output = {
         "text": result.text.strip(),
         "language": "",

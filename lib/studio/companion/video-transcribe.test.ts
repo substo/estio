@@ -88,7 +88,6 @@ function fixture(options: Options = {}) {
       }
       if (command === "/tools/ffprobe") return { stdout: JSON.stringify({ streams: [{ width: 1920, height: 1080, codec_name: "av1" }] }), stderr: "" };
       if (command === "/venv/bin/python" && args[1].endsWith("transcribe-local.py")) {
-        if (args[2] === "--wait-for-audio" && !await request.deferredInput) return { stdout: "", stderr: "" };
         if (options.parakeetFails) throw new CompanionProcessError("cli_failed");
         await writeFile(args[3], JSON.stringify({ text: "x", language: "", segments })); return { stdout: "", stderr: "" };
       }
@@ -185,8 +184,7 @@ test("long, live and unreadable videos are refused before any media download", a
     const probe = f.runs.find(isAudioDownload);
     assert.ok(probe?.args.includes("!is_live & duration > 0 & duration <= 7200"));
     assert.ok(!f.runs.some(isSlideDownload));
-    const preload = f.runs.find(r => r.args[1]?.endsWith("transcribe-local.py"));
-    assert.equal(await preload?.deferredInput, "", "preloaded process never gets media for a refused video");
+    assert.ok(!f.runs.some(r => r.args[1]?.endsWith("transcribe-local.py")), "refused videos never load the model");
   }
 });
 
@@ -339,9 +337,9 @@ test("the Mac transcript is primary: Parakeet runs and YouTube captions are neve
   assert.ok(video.args.includes("bv*[filesize<=?500M][filesize_approx<=?500M]"));
   assert.ok(video.args.includes("res:2160,hdr:sdr,+vcodec:avc,fps:30"));
   const asr = f.runs.find(r => r.args[1]?.endsWith("transcribe-local.py"))!;
-  assert.equal(asr.args[2], "--wait-for-audio");
-  assert.match(await asr.deferredInput ?? "", /\/audio\.m4a$/);
-  assert.ok(f.runs.indexOf(asr) < f.runs.indexOf(audio), "starts model loading before checking YouTube");
+  assert.match(asr.args[2], /\/audio\.m4a$/);
+  assert.ok(f.runs.indexOf(audio) < f.runs.indexOf(asr), "downloads audio before loading the model");
+  assert.ok(f.runs.indexOf(asr) < f.runs.indexOf(video), "starts slide work after transcription");
   assert.ok(f.runs.find(r => r.args[1]?.endsWith("extract-frames.py"))?.args[2].endsWith("/video.mp4"));
   assert.ok(cookieFree(f.runs));
 });
@@ -573,30 +571,21 @@ test("the first progress report is made before the tools are looked at, and a re
   assert.equal(seen[0].detail, "Picked up by your Mac");
 });
 
-test("the slide transfer overlaps Parakeet and its actual codec is reported after the transcript saves", async () => {
+test("the slide transfer starts after Parakeet exits and the transcript is saved", async () => {
   const f = fixture();
   const deps = f.deps();
   const run = deps.run!;
   const progress: Array<{ phase: string; detail?: string }> = [];
   deps.api.progress = async (_lease, p) => { progress.push(p); };
-  let releaseVideo!: () => void;
-  const waitForTranscript = new Promise<void>(resolve => { releaseVideo = resolve; });
-  let videoStarted!: () => void;
-  const waitForVideo = new Promise<void>(resolve => { videoStarted = resolve; });
+  let transcriptionExited = false;
+  let transcriptSaved = false;
   deps.run = async request => {
-    if (isSlideDownload(request)) {
-      videoStarted();
-      await waitForTranscript;
-    }
-    if (request.args[1]?.endsWith("transcribe-local.py")) await waitForVideo;
-    return run(request);
+    if (isSlideDownload(request)) assert.ok(transcriptionExited && transcriptSaved);
+    const result = await run(request);
+    if (request.args[1]?.endsWith("transcribe-local.py")) transcriptionExited = true;
+    return result;
   };
-  const chunk = deps.api.chunk;
-  deps.api.chunk = async (...args) => {
-    await chunk(...args);
-    assert.ok(!progress.some(p => p.phase.startsWith("slides_")));
-    releaseVideo();
-  };
+  deps.api.transcriptSaved = async () => { transcriptSaved = true; };
   await createVideoTranscribeHandler(deps)(job(), context());
   assert.equal(f.chunks.length, 1);
   assert.match(progress.at(-1)?.detail ?? "", /yt-dlp, 1080p AV1/);
@@ -615,7 +604,6 @@ test("settled speech is delivered during inference and the final transcript reco
   };
   deps.run = async request => {
     if (request.args[1]?.endsWith("transcribe-local.py")) {
-      await request.deferredInput;
       const first = { ...segments[0], text: "Welcome — to pricing." };
       const line = Buffer.from(JSON.stringify({ segments: [first] }) + "\n");
       const split = line.indexOf(Buffer.from("—")) + 1;

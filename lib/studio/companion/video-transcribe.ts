@@ -288,9 +288,9 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
         if (active && p.phase && (VIDEO_PHASES as readonly string[]).includes(p.phase)) report(p.phase as VideoPhase, typeof p.percent === "number" ? p.percent : undefined, p.detail); }).catch(() => undefined); }, 2000);
       try { return await run(file); } finally { active = false; clearInterval(timer); }
     };
-    const exec = async (command: string, args: string[], timeoutMs: number, maxOutputBytes = 64 * 1024, withEnv = false, extraEnv: Record<string, string> = {}, processSignal = signal, onStdout?: ProcessRequest["onStdout"], deferredInput?: ProcessRequest["deferredInput"]) => {
+    const exec = async (command: string, args: string[], timeoutMs: number, maxOutputBytes = 64 * 1024, withEnv = false, extraEnv: Record<string, string> = {}, processSignal = signal, onStdout?: ProcessRequest["onStdout"]) => {
       if (signal.aborted) fail("worker_lease_lost", "The Mac lost its job lease.", true);
-      try { return await run({ command, args, cwd: work, signal: processSignal, timeoutMs, maxOutputBytes, onStdout, deferredInput, ...(command === tools.paths.python ? { niceness: 10 } : {}), ...(withEnv ? { env: { ...process.env, ...env, ...extraEnv } } : {}) }); }
+      try { return await run({ command, args, cwd: work, signal: processSignal, timeoutMs, maxOutputBytes, onStdout, ...(command === tools.paths.python ? { niceness: 10 } : {}), ...(withEnv ? { env: { ...process.env, ...env, ...extraEnv } } : {}) }); }
       catch (error) {
         if (signal.aborted) fail("worker_lease_lost", "The Mac lost its job lease.", true);
         throw error instanceof CompanionProcessError ? error : new Error("process_failed");
@@ -433,8 +433,6 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
     let source: SourceMeta | undefined;
     let downloadedAudio: string | undefined;
     let combinedAudioFailure: unknown;
-    let supplyAudio: ((path: string) => void) | undefined;
-    let preloadedAsr: Promise<{ stdout: string; stderr: string }> | undefined;
     const resultFile = join(work, "transcript.json");
     const setMetadata = (json: Record<string, unknown>, stderr: string) => {
       meta = { title: String(json.title ?? ""), description: String(json.description ?? ""), channel: String(json.channel ?? json.uploader ?? ""), duration: Number(json.duration ?? 0), live: json.is_live === true };
@@ -475,9 +473,9 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
         } catch { /* diagnostic output cannot affect a finished transcript */ }
       }
     };
-    const startAsr = (file: string, input?: Promise<string>) =>
+    const startAsr = (file: string) =>
       withProgress(progressFile => exec(tools.paths.python!, ["-I", resolve(deps.scriptsDir, "transcribe-local.py"), file, resultFile],
-        40 * 60_000, 4 * MB, true, { STUDIO_PROGRESS_FILE: progressFile }, signal, onAsrOutput, input));
+        40 * 60_000, 4 * MB, true, { STUDIO_PROGRESS_FILE: progressFile }, signal, onAsrOutput));
     try {
       if (slidesOnly) {
         // Only the slide/frame stage runs: the transcript is already saved on the server, and the video comes from this Mac's cache when it is there.
@@ -497,9 +495,6 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
       // Discovery still checks metadata and relevance before it touches media.
       if (cached) { meta = cached.meta; source = cached.source; }
       else if (!payload.gate) {
-        const audio = new Promise<string>(resolve => { supplyAudio = resolve; });
-        preloadedAsr = startAsr("--wait-for-audio", audio);
-        void preloadedAsr.catch(() => undefined);
         try {
           const limits = ["--match-filter", `!is_live & duration > 0 & duration <= ${Math.min(payload.limits.maxSeconds, VIDEO_LIMITS.maxSeconds)}`, "--max-filesize", `${maxMediaMb}M`];
           const savePlayback = visualToolsReady && !cachedMedia;
@@ -521,7 +516,6 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
         } catch (error) {
           if (signal.aborted || error instanceof StudioJobError) throw error;
           combinedAudioFailure = error;
-          supplyAudio?.("");
         }
       }
       if (!meta) try {
@@ -592,10 +586,8 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
       try {
         if (combinedAudioFailure) throw combinedAudioFailure;
         const file = downloadedAudio ?? await downloadAudio();
-        if (visualToolsReady) void media().catch(() => undefined);
         report("transcribe", 0, "Transcribing on your Mac");
-        supplyAudio?.(file);
-        await (preloadedAsr ?? startAsr(file));
+        await startAsr(file);
         const size = (await stat(resultFile)).size; if (size > 8 * MB) throw new Error("transcript_too_large");
         const result = JSON.parse(String(await read(resultFile, "utf8"))) as { segments?: unknown; language?: unknown };
         segments = normalizeSegments(result.segments, meta.duration + 60);
@@ -628,7 +620,7 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
         await uploadChunk(index, chunk).catch(() => fail("video_network", "Could not reach Studio to save the transcript.", !relevance, 120));
       }
 
-      // The transcript is complete on the server. Say so now: Knowledge starts reading it while the slides are scanned.
+      // Record the completed transcript before slides so a later claim can use the saved transcript.
       // Best effort. The final result applies the same transcript if this call never arrives.
       await deps.api.transcriptSaved?.(lease, chunks.length).catch((error: unknown) => deps.log?.({ event: "video_transcript_saved_failed", jobId: job.id, ...describeError(error) }));
 
@@ -647,8 +639,6 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
       finished = true;
       logPhase();
       slidesController.abort();
-      supplyAudio?.("");
-      await preloadedAsr?.catch(() => undefined);
       await mediaMemo?.catch(() => undefined);
       await rm(work, { recursive: true, force: true });
     }

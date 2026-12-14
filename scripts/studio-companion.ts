@@ -32,11 +32,11 @@ import { loadCredentials } from "../lib/studio/companion/keychain";
 import { pairDevice, type PairingDeps } from "../lib/studio/companion/pairing";
 import { DeviceSettings, localGate } from "../lib/studio/companion/settings";
 import { executeProviderCommand } from "../lib/studio/companion/commands";
-import { companionLeaseSeconds, runStudioJob, runStudioWorker } from "../lib/studio/worker/runner";
+import { companionLeaseSeconds, runStudioWorker } from "../lib/studio/worker/runner";
 import type { StudioQueue } from "../lib/studio/worker/queue";
 import type { StudioJobHandler } from "../lib/studio/worker/handlers";
 
-import { createCapacityTracker } from "../lib/studio/companion/capacity";
+import { companionResourceVersion, createCapacityTracker, createCompanionResourceAdmission } from "../lib/studio/companion/capacity";
 import { readNativeUsage } from "../lib/studio/companion/native-usage";
 import { nativeSubscriptionBlocked, nativeSubscriptionReady } from "../lib/studio/subscription-readiness";
 import { createLibrarySummaryHandler } from "../lib/studio/companion/library-summary";
@@ -62,9 +62,9 @@ import { ensureVoiceReference } from "../lib/studio/companion/voice-profiles";
 import { createVoicePreviewHandler } from "../lib/studio/companion/voice-preview";
 import { detectModel, hubDirectory, ModelManager, modelVenv } from "../lib/studio/companion/model-manager";
 import { createPlaywrightYoutubeBrowser, createYoutubeSearchHandler, findChrome, openYoutubeLogin, youtubeBrowserProfile } from "../lib/studio/companion/youtube-search";
-import { CompanionMetrics, featureForStudioJob } from "../lib/studio/companion/metrics";
+import { CompanionMetrics, featureForStudioJob, readCompanionResources } from "../lib/studio/companion/metrics";
 
-const version = "studio-companion-77";
+const version = "studio-companion-78";
 const rediscoverMs = 10 * 60_000;
 const usage = "Usage: npm run start:studio-companion -- pair --origin <https origin> [--name 'My Mac'] | start [--once] | readiness | youtube-login\nRun in the background: bash scripts/studio-companion-launchagent.sh install";
 const messages: Record<string, string> = {
@@ -107,14 +107,25 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
       claude: createLocalTextAdapter("claude", undefined, (v, m, signal) => admission.admitModel("claude", v, m, signal)) };
     // Capability reports carry the advisory model lists (Codex app-server `model/list`, Claude curated); job checks skip them.
     const readiness = async () => ({ codex: await adapters.codex.readiness(controller.signal, { listModels: true }), claude: await adapters.claude.readiness(controller.signal, { listModels: true }) });
-    let [providers, discovery, videoTools]: [Awaited<ReturnType<typeof readiness>>, Discovery, VideoTools] = await Promise.all([readiness(), discover(), discoverVideoTools()]);
-    if (command === "readiness") { console.log(JSON.stringify({ ...providers, ...discovery, video: videoTools.report })); return; }
+    let [discovery, videoTools]: [Discovery, VideoTools] = await Promise.all([discover(), discoverVideoTools()]);
+    if (command === "readiness") { console.log(JSON.stringify({ ...await readiness(), ...discovery, video: videoTools.report })); return; }
     const { config, credentials, migrated } = await loadCredentials().catch(error => {
       throw error instanceof Error && error.message === "keychain_write_failed" ? error : new Error("not_paired"); });
     const log = (event: Record<string, unknown>) => console.log(JSON.stringify({ at: new Date().toISOString(), ...event }));
     let pulse: () => void = () => {};
     const metrics = new CompanionMetrics({ file: join(os.homedir(), "Library", "Logs", "Estio", "studio-metrics.jsonl"), onChange: () => pulse() });
     await metrics.load();
+    const resources = createCompanionResourceAdmission(readCompanionResources, { onChange: reason => {
+      log({ event: "local_resource_wait", reason: reason ?? "ready" });
+      pulse();
+    } });
+    await resources.refresh();
+    const unready = { installed: false, ready: false, authenticated: false, models: [] };
+    let providers: Awaited<ReturnType<typeof readiness>> = { codex: unready, claude: unready };
+    // Startup discovery has no concurrent job. Skip the native model-list probe during pressure.
+    const startup = resources.acquire();
+    try { if (startup.mode === "normal") providers = await readiness(); }
+    finally { startup.release(); }
     const reportRoute: ReportLocalRoute = (jobId, { provider, model, firstLocalStep, switchReason }) => log({
       event: "local_text_route", jobId, provider, model: model ?? "native-default", firstLocalStep, switchReason,
     });
@@ -122,13 +133,12 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     const instanceId = randomUUID();
     const workerId = `mac:${config.deviceId}:${process.pid}`;
     const settings = new DeviceSettings();
-    const ollama = new KnowledgeOllama();
+    const ollama = new KnowledgeOllama(undefined, resources.current);
     let knowledgeOllamaModels = await ollama.discover(controller.signal);
     const localKnowledgeReady = () => knowledgeOllamaModels.length > 0;
 
     const tracker = createCapacityTracker(() => readNativeUsage(undefined, controller.signal));
     const usageNow = async () => tracker.snapshot();
-    void tracker.usage();
     let chromePath: string | null = await findChrome();
     let youtubeSignedIn: boolean | undefined;
     const gate = () => localGate({ state: settings.state, config: settings.config, power: discovery.hardware.power, freeDiskGb: discovery.hardware.freeDiskGb });
@@ -143,7 +153,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     };
     // On-device models the owner chose in Settings -> Local models: detect, install, remove, report. One download at a time.
     const models = new ModelManager({ onChange: () => pulse() });
-    const encoder = new LocalKnowledgeEncoder();
+    const encoder = new LocalKnowledgeEncoder(undefined, undefined, undefined, os.totalmem() <= 8 * 1024 ** 3 ? 2 : 8);
     let encoderReady = false;
     const embeddingEnabled = () => gate().processing && encoderReady && (settings.config.models ?? []).includes(knowledgeEmbedding.id);
     const reconcileModels = async () => {
@@ -157,17 +167,16 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     await models.refresh().catch(() => {});
     const knowledgeRepositoryReady = () => gate().processing && configuredKnowledgeRepositories().length > 0;
     // T3 Code can be installed or updated while the companion runs, so the schema probe is repeated rather than fixed at startup.
-    let knowledgeT3Conversations = await knowledgeT3ConversationCapability();
-    setInterval(() => { void knowledgeT3ConversationCapability().then(value => { knowledgeT3Conversations = value; }).catch(() => undefined); }, 5 * 60_000).unref();
+    let knowledgeT3Conversations: Awaited<ReturnType<typeof knowledgeT3ConversationCapability>> = "unavailable";
     let projectCandidates: ProjectCandidate[] = await discoverProjectCandidates({ allowedCheckouts: configuredKnowledgeRepositories() }).catch(() => []);
     const capabilities = () => ({ ...(embeddingEnabled() ? { knowledgeEmbeddingProfile: knowledgeEmbedding.adapter } : {}), instanceId, modelStates: models.states(), platform: os.platform(), arch: os.arch(), version, metrics: metrics.summary(), knowledgeAgentVersion: 1, knowledgeAgentBudgetVersion, knowledgeAgentConversationVersion: 1, knowledgeAgentAnswerVersion, knowledgeAgentPasteVersion, knowledgeAgentSetupOutlineVersion, knowledgeTakeawayModelVersion: 1,
       knowledgeAgentProviders: (["codex", "claude"] as const).filter(p => providers[p].ready && admission.admitted(p, providers[p].version)),
-      knowledgeCliChecks: admission.report(providers), knowledgeOllamaModels,
+      knowledgeCliChecks: admission.report(providers), knowledgeOllamaModels, knowledgeResourceVersion: companionResourceVersion, knowledgeBackgroundWait: resources.waitReason(),
       knowledgeOutlineVersion: 2, knowledgeEvidenceVersion: 2, knowledgeRepositoryVersion: 1, knowledgeCodeVersion: 1, knowledgeOwnerVersion: 1, knowledgeConversationLearningVersion: 1, knowledgeConversationsVersion: 1, knowledgeConversationBackfillVersion: 1, knowledgeT3Version: 1, knowledgeRepositoryManageVersion: 1, knowledgeProjectCandidates: projectCandidates, knowledgeT3Conversations, knowledgeConversationCheckouts: configuredKnowledgeRepositories().map(path => path.replace(/\/+$/, "") || "/"), knowledgeRepositoryReady: knowledgeRepositoryReady(), knowledgeCurationVersion: 1, knowledgeCuratorVersion: 1, knowledgeReadingLevelsVersion: 3, knowledgeSynthesisVersion: 2, knowledgeWebResearchVersion: 1, knowledgeDiscoveryVersion: 1, knowledgeTriageVersion: 1, stagedCreationVersion: 1, studioAgentVersion: 4, videoTemplateVersion: 1, sourceAssistVersion: 1, slidesVersion: 1, textRouteVersion: TEXT_ROUTE_VERSION, deviceAiRouteVersion: 1, handlers: ["studio.diagnostic", "studio.library_summary", "studio.onboarding_research", "studio.text_run", "studio.video_transcribe", "studio.youtube_search", "studio.video_assemble", "studio.character_sheet", "studio.source_details", "studio.knowledge_repository", "studio.knowledge_discover", "studio.knowledge_agent"], sourceDetailsReady: sourceDetailsTools(), videoAssembly: { ready: assemblyReady(), missing: assembly.missing, sourceClips: 1 }, voicePreview: { ready: previewReady() }, characterSheet: { ready: sheetReady() }, transcribeUpload: { ready: Boolean(videoTools.paths.python && videoTools.paths.ffmpeg && videoTools.report.tools.model === "downloaded") }, youtubeSearch: { ready: youtubeReady(), signedIn: youtubeSignedIn, rank: researchReady() }, ...providers, ...discovery, video: videoTools.report,
       nativeSubscriptionVersion: 1, nativeRetryAt: nativeRetryAt(), capacity: capacity(), usage: tracker.snapshot(), processingBlocked: gate().reasons.filter(reason => reason in DEVICE_BLOCK_REASONS) });
-    const checkKnowledgeClis = () => {
+    const checkKnowledgeClis = async () => {
       if (once || !settings.config.features.text || !gate().processing) return;
-      void admission.check(providers, provider => capacity()[provider], controller.signal, (provider, cliVersion, result) => {
+      await admission.check(providers, provider => !resources.waitReason() && capacity()[provider], controller.signal, (provider, cliVersion, result) => {
         log({ event: "knowledge_cli_check", provider, version: cliVersion, result });
         pulse();
       });
@@ -185,7 +194,6 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     const refreshLocalVoice = async () => { localVoiceInstalled = (await localTtsReady().catch(() => false)) || (await localCloneReady().catch(() => false)); };
     await refreshLocalVoice();
     const previewReady = () => localVoiceInstalled && gate().processing;
-    setInterval(() => { if (!controller.signal.aborted) { void refreshAssembly(); void refreshLocalVoice(); } }, 60_000).unref();
     const assemblyReady = () => assembly.ready && gate().processing;
     const videoReady = () => settings.config.features.transcription && gate().processing && videoTools.report.ready;
 
@@ -198,17 +206,19 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
       const task = executeProviderCommand(cmd, { signal: controller.signal, readiness: provider => adapters[provider].readiness(),
         post: status => postCommandStatus(credentials, workerId, status) })
         .then(async status => { log({ event: "provider_command_finished", kind: cmd.kind, provider: cmd.provider, status });
-          providers = await readiness(); pulse(); })
+          providers = { ...providers, [cmd.provider]: await adapters[cmd.provider].readiness(controller.signal) };
+          nextDiscovery = 0;
+          pulse(); })
         .catch(() => log({ event: "provider_command_failed", provider: cmd.provider }))
         .finally(() => active.delete(cmd.provider));
       active.set(cmd.provider, task);
     };
     let visionPreparing = false;
-    const prepareVision = () => {
+    const prepareVision = async () => {
       if (visionPreparing || once || process.platform !== "darwin" || !videoTools.paths.python || !videoReady()) return;
       visionPreparing = true;
       // Device settings arrive in the first heartbeat. Prepare only while local processing is allowed.
-      void runNativeProcess({ command: videoTools.paths.python,
+      await runNativeProcess({ command: videoTools.paths.python,
         args: ["-I", fileURLToPath(new URL("./studio-video/extract-frames.py", import.meta.url)), "--prepare-vision"],
         cwd: os.tmpdir(), env: { ...process.env, ...videoProcessEnvironment(videoTools) },
         signal: controller.signal, timeoutMs: 55_000 }).then(() => log({ event: "video_vision_ready" }), () => undefined);
@@ -228,10 +238,8 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
           // The owner's allowlist choices arrive in the saved setup. The Mac owns the file and writes it atomically with mode 600.
           const allowed = settings.config.knowledgeRepositories;
           if (allowed) void writeKnowledgeRepositories(allowed).then(() => { log({ event: "knowledge_repositories_written", count: allowed.length }); pulse(); }).catch(() => log({ event: "knowledge_repositories_failed" }));
-          pulse(); void reconcileModels();
+          nextModelRefresh = 0; pulse();
         }
-        prepareVision();
-        checkKnowledgeClis();
         if (state && !once) for (const cmd of state.commands) runCommand(cmd);
       } });
     const sendHeartbeat: StudioQueue["heartbeat"] = async (...args) => {
@@ -243,24 +251,51 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     };
     let last: Parameters<StudioQueue["heartbeat"]> | undefined; let pulsing = false;
     pulse = () => { if (!last || pulsing) return; pulsing = true; void sendHeartbeat(...last).catch(() => {}).finally(() => { pulsing = false; }); };
-    let lastReasons = "";
+    const queue: StudioQueue = { ...inner, heartbeat: (...args) => { last = args; return sendHeartbeat(...args); } };
+    let nextDiscovery = providers.codex === unready ? 0 : Date.now() + rediscoverMs;
+    let nextModelRefresh = 0;
+    let nextCliCheck = 0;
     let nextEmbeddingPoll = 0;
-    const queue: StudioQueue = { ...inner,
-      heartbeat: (...args) => { last = args; return sendHeartbeat(...args); },
-      claim: async (id, limit, leaseSeconds, alongside) => {
-        // Local policy before claiming. Processing kinds are only requested (summaryReady/researchReady) when gate.processing allows.
-        const current = gate();
-        const reasons = current.reasons.join(",");
-        if (reasons !== lastReasons) { lastReasons = reasons; log({ event: "local_gate", diagnostics: current.diagnostics, processing: current.processing, reasons: current.reasons }); }
-        if (!current.diagnostics) return [];
-        const jobs = await inner.claim(id, limit, leaseSeconds, alongside);
-        if (!jobs.length && !alongside && !once && embeddingEnabled() && Date.now() >= nextEmbeddingPoll) {
-          nextEmbeddingPoll = Date.now() + 10_000;
-          await runKnowledgeEmbeddingBatch(credentials, encoder, embeddingEnabled, controller.signal)
-            .catch(error => log({ event: "knowledge_embedding_batch_failed", ...deviceFailureDetails(error) }));
-        }
-        return jobs;
-      } };
+    const readinessDue = () => !once && (Date.now() >= nextDiscovery || gate().processing && Date.now() >= nextCliCheck);
+    const runMaintenance = () => {
+      const now = Date.now();
+      if (now >= nextDiscovery) {
+        nextDiscovery = now + rediscoverMs;
+        return async () => {
+          providers = await readiness();
+          discovery = await discover();
+          videoTools = await discoverVideoTools();
+          chromePath = await findChrome();
+          projectCandidates = await discoverProjectCandidates({ allowedCheckouts: configuredKnowledgeRepositories() }).catch(() => projectCandidates);
+          pulse();
+        };
+      }
+      if (gate().processing && now >= nextCliCheck) {
+        nextCliCheck = now + 60_000;
+        return async () => {
+          await tracker.usage();
+          knowledgeT3Conversations = await knowledgeT3ConversationCapability();
+          await checkKnowledgeClis();
+          pulse();
+        };
+      }
+      if (now >= nextModelRefresh) {
+        nextModelRefresh = now + 60_000;
+        return async () => {
+          await refreshAssembly();
+          await refreshLocalVoice();
+          await reconcileModels();
+          await models.idle();
+          knowledgeOllamaModels = await ollama.discover(controller.signal);
+          pulse();
+        };
+      }
+      if (!visionPreparing && process.platform === "darwin" && videoTools.paths.python && videoReady()) return prepareVision;
+      if (embeddingEnabled() && now >= nextEmbeddingPoll) {
+        nextEmbeddingPoll = now + 10_000;
+        return () => runKnowledgeEmbeddingBatch(credentials, encoder, embeddingEnabled, controller.signal);
+      }
+    };
     const diagnostic = createCompanionDiagnostic(provider => adapters[provider]);
     const summary = createLibrarySummaryHandler({ adapter: p => adapters[p], enabled: () => settings.config.features.text && gate().processing, usage: usageNow, config: () => settings.config, deviceId: config.deviceId, reportRoute });
     // Research needs processing On (its grant), not the text-feature setup; web search is enabled only inside this handler.
@@ -309,7 +344,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     rawHandlers["studio.knowledge_agent"] = withShutdown(createKnowledgeAgentHandler({
       ollama,
       encodeQuery: async (query, signal) => {
-        if (!embeddingEnabled()) throw new Error("knowledge_encoder_unavailable");
+        if (!embeddingEnabled() || resources.waitReason()) throw new Error("knowledge_encoder_unavailable");
         const [vector] = await encoder.encode("query", [query], signal);
         return vector;
       },
@@ -320,29 +355,21 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     rawHandlers["studio.knowledge_feature_card"] = withShutdown(knowledgeFeatureCard);
     const handlers = Object.fromEntries(Object.entries(rawHandlers).map(([kind, handler]) => [kind, metrics.wrap(featureForStudioJob, handler)]));
     const report = { instanceId, handlers: Object.keys(handlers), knowledgeFeatureCardVersion: 1 };
-    if (once) {
-      const startedAt = new Date();
-      await queue.heartbeat(workerId, version, startedAt, { ...report, healthy: true, draining: false });
-      try {
-        const jobs = await queue.claim(workerId, 1, 120);
-        for (const job of jobs) await runStudioJob(job, { queue, handlers, workerId, leaseSeconds: 120, leaseSecondsFor: companionLeaseSeconds, log });
-        log({ event: "companion_once_complete", claimed: jobs.length });
-      } finally { await queue.heartbeat(workerId, version, startedAt, { ...report, healthy: false, draining: true }); }
-      return;
-    }
-    // Rediscover hardware and CLI login on the slow interval. Refresh local readiness with the minute-level device gates.
-    let refreshing = false;
-    const refresh = setInterval(() => { if (!refreshing && !controller.signal.aborted) {
-      refreshing = true; void Promise.all([readiness(), discover(), discoverVideoTools(), findChrome(), discoverProjectCandidates({ allowedCheckouts: configuredKnowledgeRepositories() }).catch(() => projectCandidates)]).then(([p, d, v, c, projects]) => { providers = p; discovery = d; videoTools = v; chromePath = c; projectCandidates = projects; }).catch(() => {}).finally(() => { refreshing = false; });
-    } }, rediscoverMs);
-    const modelTick = setInterval(() => { void reconcileModels(); }, 60_000);
-    const quick = setInterval(() => { if (!refreshing) void Promise.all([discoverPowerAndDisk().then(v => { discovery = { ...discovery, hardware: { ...discovery.hardware, ...v } }; }), tracker.usage(), metrics.refreshMemory(), ollama.discover(controller.signal).then(result => { knowledgeOllamaModels = result; })]).then(() => pulse()).catch(() => {}); }, 60_000);
-    try { await runStudioWorker({ queue, handlers, workerId, release: version, report, concurrency: 1, leaseSecondsFor: companionLeaseSeconds,
-      importKnowledgeAlongside: job => job.kind === "studio.video_transcribe" && !job.payload.gate && job.payload.pass !== "slides",
-      ownerVideoAlongside: job => job.kind === "studio.source_details" || job.kind === "studio.knowledge_repository",
-      // Sign-in commands still ride on the 30s heartbeat. Idle claims stay responsive to interactive work.
-      heartbeatMs: 30_000, pollMs: 2000, idlePollMaxMs: 3000, signal: controller.signal, log }); }
-    finally { clearInterval(refresh); clearInterval(quick); clearInterval(modelTick); await Promise.allSettled(active.values()); }
+    await resources.refresh();
+    const sample = setInterval(() => { void resources.refresh(); }, 5000);
+    const quick = setInterval(() => { void Promise.all([
+      discoverPowerAndDisk().then(v => { discovery = { ...discovery, hardware: { ...discovery.hardware, ...v } }; }),
+      metrics.refreshMemory(),
+    ]).then(() => pulse()).catch(() => {}); }, 60_000);
+    try { await runStudioWorker({
+      queue, handlers, workerId, release: version, report, concurrency: 1, once, leaseSecondsFor: companionLeaseSeconds,
+      resourceAdmission: { acquire: resources.acquire, preferMaintenance: readinessDue, onIdle: () => {
+        const work = runMaintenance();
+        if (work) resources.startBackground(work, error => log({ event: "companion_maintenance_failed", ...deviceFailureDetails(error) }));
+      } },
+      heartbeatMs: 30_000, pollMs: 2000, idlePollMaxMs: 3000, signal: controller.signal, log,
+    }); }
+    finally { clearInterval(sample); clearInterval(quick); await Promise.allSettled([...active.values(), resources.drain()]); }
   } finally { process.off("SIGINT", shutdown); process.off("SIGTERM", shutdown); }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -7,7 +7,7 @@ import { studioDb } from "./studio-db";
 import { StudioDbError } from "./db";
 import { StudioCommandError } from "./command-error";
 import { createStudioR2Store, readStudioR2Config } from "./media-r2";
-import { deviceOnline } from "./devices-policy";
+import { deviceBackgroundWait, deviceOnline } from "./devices-policy";
 import { canonicalYoutubeVideo, normalizeSegments, timestampedTranscript, type SlideOccurrence } from "./video-transcription-policy";
 import { runVideoFrameOperation } from "./video-frames";
 import { videoNotQueuedMessages, type VideoNotQueuedReason, type VideoWaiting } from "./video-state-text";
@@ -127,7 +127,7 @@ export async function getVideoStatus(locationId: string, recordId: string): Prom
       const online = deviceOnline(d.seen_at, d.report);
       mac = { name: d.name, online, lastSeenAt: d.seen_at };
       if (latest.status === "queued") waiting = !online ? "mac_offline" : d.paused ? "mac_paused" : !d.processing_enabled ? "processing_off"
-        : (d.report as { video?: { ready?: boolean } }).video?.ready === false || latest.error_code === "video_tools_missing" ? "tools_missing" : null;
+        : (d.report as { video?: { ready?: boolean } }).video?.ready === false || latest.error_code === "video_tools_missing" ? "tools_missing" : deviceBackgroundWait(d.report) ? "mac_resources" : null;
       if (latest.status === "queued" && !waiting) {
         const busy = await studioDb.one<{ kind: string }>(Prisma.sql`select kind from studio.studio_jobs where device_id=${latest.device_id}::uuid and status='running' and lease_expires_at>clock_timestamp() order by updated_at desc limit 1`).catch(() => null);
         if (busy) { waiting = "mac_busy"; busyWith = busyLabel[busy.kind] ?? null; }

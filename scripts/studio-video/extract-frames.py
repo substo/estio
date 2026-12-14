@@ -12,7 +12,6 @@ import tempfile
 import time
 import unicodedata
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
 from difflib import SequenceMatcher
 from pathlib import Path
 
@@ -50,7 +49,7 @@ def run(args, timeout=240, **kwargs):
 def decode(video, args, timeout, seek=None):
     # VideoToolbox is selected per input. In particular older Apple Silicon
     # falls back to software when the cached rendition is AV1.
-    command = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-threads", "4", "-filter_threads", "2"]
+    command = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-threads", "2", "-filter_threads", "1"]
     if sys.platform == "darwin":
         command += ["-hwaccel", "auto"]
     if seek is not None:
@@ -269,7 +268,7 @@ def grab(video, output, candidates, length):
         return
     if len(candidates) <= (64 if length > 120 else 3):
         # Sparse candidates on long inputs spend less time seeking than
-        # replaying the entire video. Keep seeks bounded and parallel.
+        # replaying the entire video. Decode one frame at a time.
         def capture(item):
             path = output / f'candidate-{item["index"]:05d}.jpg'
             decode(video, ["-frames:v", "1", "-q:v", "3", "-threads", "1", str(path)],
@@ -277,8 +276,8 @@ def grab(video, output, candidates, length):
             if not path.is_file():
                 raise ValueError("Missing selected video frame")
             item["path"] = path
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            list(pool.map(capture, candidates))
+        for item in candidates:
+            capture(item)
         return
     indexes = sorted(item["index"] for item in candidates)
     # Average source clips produce a small select list. Use a filter file so a
@@ -366,10 +365,9 @@ def read_text(candidates, output):
         item["lines"] = normalized_lines(text)
         item["ocr"] = " ".join(text.split())[:1200]
 
-    workers = min(4, max(1, (os.cpu_count() or 2) // 2))
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        for index, _ in enumerate(pool.map(read_one, candidates), 1):
-            progress("slides_read", 100 * index / len(candidates), f"Reading slide text ({index} of {len(candidates)})")
+    for index, item in enumerate(candidates, 1):
+        read_one(item)
+        progress("slides_read", 100 * index / len(candidates), f"Reading slide text ({index} of {len(candidates)})")
 
 
 def normalized_lines(text):

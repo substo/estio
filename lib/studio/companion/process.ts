@@ -46,8 +46,6 @@ export interface ProcessRequest {
   onStdout?: (chunk: Buffer) => void;
   /** Inspect bounded stdout on failure before it is discarded. */
   onFailureStdout?: (stdout: string) => void;
-  /** Launch before the input is available, then deliver it and close stdin. */
-  deferredInput?: Promise<string>;
 }
 export type ProcessRunner = (request: ProcessRequest) => Promise<{ stdout: string; stderr: string }>;
 /** Allowlist only local runtime/login locations. No API keys, endpoint overrides, inherited
@@ -99,12 +97,9 @@ export const runNativeProcess: ProcessRunner = request => new Promise((resolve, 
     });
   }
   child.stdin.on("error", () => {}); // An early CLI exit may close stdin before the prompt is written.
-  const sendInput = (input: string) => {
-    if (failure || child.stdin.destroyed) return;
-    if (request.until) child.stdin.write(input); else child.stdin.end(input);
-  };
-  if (request.deferredInput) void request.deferredInput.then(sendInput, () => stop("cli_cancelled"));
-  else sendInput(request.input ?? "");
+  if (!failure && !child.stdin.destroyed) {
+    if (request.until) child.stdin.write(request.input ?? ""); else child.stdin.end(request.input ?? "");
+  }
   const cleanup = () => { clearInterval(memoryTimer); sampleMemory(); clearTimeout(timer); clearTimeout(killTimer); request.signal?.removeEventListener("abort", abort); killGroup("SIGKILL"); };
   child.once("error", () => { cleanup(); reject(new CompanionProcessError("cli_unavailable")); });
   child.once("close", code => { cleanup();

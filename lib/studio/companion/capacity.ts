@@ -1,6 +1,8 @@
 import { usageSpec, type Usage } from "../../build/contract";
 import { nativeAllowance, usageBuckets } from "../subscription-readiness";
 import type { LocalProvider } from "./providers";
+import type { ResourceSample } from "./metrics";
+import type { ResourceClaimMode } from "../worker/queue";
 
 /**
  * Why a subscription does or does not have capacity, reported with the heartbeat so a waiting Studio page can say
@@ -74,5 +76,68 @@ export function createCapacityTracker(read: () => Promise<Usage>, options: { now
     snapshot: () => merged,
     report,
     async usage() { if (now() - checkedAt >= (needsRetry() ? retryMs : steadyMs)) await refresh(); else if (inflight) await inflight; return merged; },
+  };
+}
+
+export const companionResourceVersion = 1;
+export const resourceWaitReasons = ["memory_pressure", "cpu_pressure", "resource_check"] as const;
+export type ResourceWaitReason = typeof resourceWaitReasons[number];
+
+/** One heavy operation across job slots and companion maintenance. */
+export function createCompanionResourceAdmission(read: () => Promise<ResourceSample | undefined>,
+  options: { now?: () => number; onChange?: (reason: ResourceWaitReason | undefined) => void } = {}) {
+  const now = options.now ?? Date.now;
+  const sampleMs = 5_000;
+  let reading: ResourceSample | undefined;
+  let sampledAt = -Infinity;
+  let reason: ResourceWaitReason | undefined;
+  let steady = 0;
+  let critical = true;
+  let checking: Promise<void> | undefined;
+  let reserved = false;
+  let background: Promise<void> | undefined;
+  const current = () => {
+    const age = now() - sampledAt;
+    return age >= 0 && age <= 2 * sampleMs ? reading : undefined;
+  };
+  const waitReason = () => current() ? reason : "resource_check";
+  const refresh = async () => {
+    if (checking) return checking;
+    const started = now();
+    if (started >= sampledAt && started - sampledAt < sampleMs) return;
+    checking = (async () => {
+      const previous = current();
+      const previousReason = waitReason();
+      reading = await read().catch(() => undefined);
+      sampledAt = started;
+      const swapGrowth = reading && previous ? reading.swapUsedMb - previous.swapUsedMb : 0;
+      critical = !reading || reading.level === 4 || reading.freePercent < 7 || reading.cpuLoad >= 1.5 || swapGrowth >= 512;
+      const blocked = !reading ? "resource_check" :
+        reading.level !== 1 || reading.freePercent < 18 || swapGrowth >= 128 ? "memory_pressure" :
+          reading.cpuLoad >= 0.9 ? "cpu_pressure" : undefined;
+      const recovered = reading?.level === 1 && reading.freePercent >= 23 && reading.cpuLoad <= 0.7 && swapGrowth < 32;
+      steady = recovered ? Math.min(3, steady + 1) : 0;
+      if (blocked || critical) reason = blocked ?? "cpu_pressure";
+      else if (steady === 3) reason = undefined;
+      if (reason !== previousReason) options.onChange?.(reason);
+    })().finally(() => { checking = undefined; });
+    return checking;
+  };
+  const acquire = (lightOnly = false) => {
+    const light = lightOnly || reserved || critical || !current();
+    const mode: ResourceClaimMode = light ? "light" : reason ? "interactive" : "normal";
+    if (!light) reserved = true;
+    return {
+      mode,
+      release: () => { if (!light) reserved = false; },
+    };
+  };
+  return { refresh, acquire, waitReason, current,
+    startBackground(work: () => Promise<void>, onError: (error: unknown) => void) {
+      const permit = acquire();
+      if (permit.mode !== "normal") { permit.release(); return; }
+      background = Promise.resolve().then(work).catch(onError).finally(() => { permit.release(); background = undefined; });
+    },
+    drain: () => background,
   };
 }

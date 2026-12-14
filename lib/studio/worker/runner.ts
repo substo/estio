@@ -1,5 +1,5 @@
 import { StudioJobError, type StudioJobHandler } from "./handlers";
-import { StudioCompletionPending, type StudioJob, type StudioQueue } from "./queue";
+import { isLightStudioJob, StudioCompletionPending, type ResourceClaimMode, type StudioJob, type StudioQueue } from "./queue";
 import { pollDelay } from "../poll-backoff";
 
 export interface StudioWorkerOptions {
@@ -9,6 +9,14 @@ export interface StudioWorkerOptions {
   /** Only the device runner opts in, for resource-light jobs. */
   ownerVideoAlongside?: (job: StudioJob) => boolean;
   importKnowledgeAlongside?: (job: StudioJob) => boolean;
+  /** One heavy slot shared with local maintenance. An occupied slot can still claim a connection check. */
+  resourceAdmission?: {
+    acquire(lightOnly?: boolean): { mode: ResourceClaimMode; release(): void };
+    /** Give due readiness probes a turn after checking for an interactive question. */
+    preferMaintenance?: () => boolean;
+    onIdle?: () => void;
+  };
+  once?: boolean;
   claimWakeSignal?: () => AbortSignal;
   signal: AbortSignal; log?: (event: Record<string, unknown>) => void; sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   /** Test seam for the short final-report retry loop. */ reportSleep?: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -126,15 +134,19 @@ export async function runStudioWorker(options: StudioWorkerOptions): Promise<voi
   let claimHealthy = false;
   let pulse: Promise<void> | null = null;
   let idleStreak = 0, failureStreak = 0;
-  const heartbeat = (draining = false): Promise<void> => {
+  const heartbeat = (draining = false, required = false): Promise<void> => {
     if (pulse) return pulse;
     pulse = queue.heartbeat(workerId, options.release ?? null, startedAt,
       options.report ? { ...options.report, healthy: claimHealthy && !draining, draining } : undefined)
-      .then(() => { heartbeatConfirmed = true; }, () => { heartbeatConfirmed = false; log({ event: "heartbeat_failed" }); })
+      .then(() => { heartbeatConfirmed = true; }, (error: unknown) => {
+        heartbeatConfirmed = false;
+        log({ event: "heartbeat_failed" });
+        if (required) throw error;
+      })
       .finally(() => { pulse = null; });
     return pulse;
   };
-  await heartbeat();
+  await heartbeat(false, options.once);
   // Independent of job-slot saturation: long paid calls must not hide a live worker.
   const heartbeatTimer = setInterval(() => { if (!signal.aborted) void heartbeat(); }, heartbeatMs);
   try {
@@ -142,15 +154,22 @@ export async function runStudioWorker(options: StudioWorkerOptions): Promise<voi
       const wake = options.claimWakeSignal?.();
       let claimed: StudioJob[] = [];
       const current = running.size === 1 ? running.values().next().value : undefined;
-      const alongside = current && (options.importKnowledgeAlongside?.(current) ? "importKnowledge" : options.ownerVideoAlongside?.(current) || undefined);
-      if (heartbeatConfirmed && (running.size < concurrency || alongside)) {
+      const admission = options.resourceAdmission;
+      const alongside = !admission && current && (options.importKnowledgeAlongside?.(current) ? "importKnowledge" : options.ownerVideoAlongside?.(current) || undefined);
+      const lightAlongside = admission && current && !isLightStudioJob(current);
+      if (heartbeatConfirmed && (running.size < concurrency || alongside || lightAlongside)) {
+        const permit = admission?.acquire(running.size > 0);
+        const mode = permit?.mode === "normal" && admission?.preferMaintenance?.() ? "interactive" : permit?.mode;
         let claimSucceeded = false;
-        claimed = await queue.claim(workerId, alongside ? 1 : concurrency - running.size, leaseSeconds, alongside).then(jobs => { claimSucceeded = true; return jobs; }, (error: unknown) => {
+        claimed = await queue.claim(workerId, admission || alongside ? 1 : concurrency - running.size, leaseSeconds, mode ?? (alongside || undefined)).then(jobs => { claimSucceeded = true; return jobs; }, (error: unknown) => {
           const kind = (error as { kind?: unknown } | null)?.kind, status = (error as { status?: unknown } | null)?.status;
           log({ event: "claim_failed", reason: error instanceof Error && /^device_[a-z0-9_]+_failed$/.test(error.message) ? error.message : "claim_error",
             ...(typeof kind === "string" ? { failure: kind } : {}), ...(typeof status === "number" ? { status } : {}), failureStreak: failureStreak + 1 });
+          if (options.once) { permit?.release(); throw error; }
           return [];
         });
+        const heavyClaim = claimed.some(job => !isLightStudioJob(job));
+        if (!heavyClaim) permit?.release();
         if (!claimSucceeded) failureStreak += 1;
         else { failureStreak = 0; idleStreak = claimed.length ? 0 : idleStreak + 1; }
         const changed = claimHealthy !== claimSucceeded;
@@ -158,9 +177,19 @@ export async function runStudioWorker(options: StudioWorkerOptions): Promise<voi
         if (changed) await heartbeat();
         // Drain an already-confirmed claim even if shutdown arrived while its response was in flight.
         for (const job of claimed) {
-          const task = runStudioJob(job, { ...options, leaseSeconds }).finally(() => running.delete(task));
+          const task = runStudioJob(job, { ...options, leaseSeconds }).finally(() => {
+            if (!isLightStudioJob(job)) permit?.release();
+            running.delete(task);
+          });
           running.set(task, job);
         }
+        if (!options.once && claimSucceeded && !claimed.length && permit?.mode === "normal" &&
+            !signal.aborted && queue.canRunMaintenance?.()) admission?.onIdle?.();
+      }
+      if (options.once) {
+        await Promise.allSettled(running.keys());
+        log({ event: "companion_once_complete", claimed: claimed.length });
+        break;
       }
       if (running.size >= concurrency) await Promise.race([...running.keys(), sleep(pollMs, signal)]);
       else if (!claimed.length) {

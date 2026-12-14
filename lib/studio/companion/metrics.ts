@@ -10,11 +10,28 @@ import {
   COMPANION_METRIC_FEATURES, COMPANION_METRIC_STAGES, COMPANION_METRIC_UNITS,
   type CompanionMetricFeature, type CompanionMetricStage, type CompanionMetricSummaryItem, type CompanionMetricUnit,
 } from "../device-metrics";
+import { discoverMemoryPressure } from "./discovery";
 export type CompanionMetricStatus = "running" | "succeeded" | "failed";
 
 export interface MemoryPressure {
   swapUsedMb: number;
   freePercent: number;
+}
+export interface ResourceSample extends MemoryPressure {
+  level: number;
+  totalBytes: number;
+  cpuLoad: number;
+}
+
+export async function readCompanionResources(): Promise<ResourceSample | undefined> {
+  const totalBytes = os.totalmem();
+  const cpuLoad = os.loadavg()[0] / os.availableParallelism();
+  if (process.platform === "darwin") {
+    const memory = await discoverMemoryPressure();
+    return memory && { ...memory, totalBytes, cpuLoad };
+  }
+  // The supported companion runs on macOS. Leave heavy work off without a reliable pressure reading.
+  return undefined;
 }
 export interface CompanionMetricRun {
   runId: string;

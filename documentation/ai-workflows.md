@@ -43,6 +43,8 @@ The model returns one JSON tool request at a time. The companion calls the exist
 
 **Use an installed model on my Mac for this paste** limits processing of the original to Ollama. The first claim pins the paste to the requester's Mac. If that Mac or model is unavailable, the job waits. Proposals go to manual review. Discuss with AI is unavailable for those proposals. Keeping a proposal admits its text and citations to shared Knowledge. This processing option does not change how Studio stores the original or how approved Knowledge is used.
 
+Companion 78 checks installed weight size and architecture metadata to cap context for the Mac's available memory. It requests immediate model unload after each reply. A paste waits if the model cannot fit and the job has no other admitted route.
+
 Ollama supports saved paste comparison only. Knowledge embeddings keep the E5 adapter. Questions, discovery, reading levels, code, conversation imports and other operations keep their current adapters. An oversized whole conversation exchange waits at the saved cursor with its size and the supported limit.
 
 ### Knowledge subscription checks
@@ -50,6 +52,10 @@ Ollama supports saved paste comparison only. Knowledge embeddings keep the E5 ad
 The companion tests a changed Codex or Claude version with synthetic material. It checks subscription authentication, noninteractive launch, the restricted tool inventory, structured parsing and reported usage. The native process runner also checks cancellation and timeout on a synthetic child. A selected model receives its own synthetic check before it sees Knowledge. The companion keeps the version proof in private local state and retries a failed check automatically. Affected routes can use the next eligible connection. Computer settings and the failure notice identify the adapter or model.
 
 The companion claim remains the authoritative dispatch check. Native evidence readers keep their existing Location, source, and device scopes. A provider may finish processing a request it received before revocation. The server rejects the revoked lease's next operation.
+
+### Mac workload scheduling
+
+Companion 78 checks Mac resources before it claims work. A ready Ask AI question has priority over background work. Under pressure, background jobs stay queued and resume automatically after stable readings. A basic connection check can still run when the heavy slot is busy. Work already in progress keeps its lease and can finish. Saved completion receipts replay before fresh claims. [Phase 3 resource verification](2026-12-14/knowledge-v2-phase3-resources-verification.md)
 
 ## Manual Studio text execution
 

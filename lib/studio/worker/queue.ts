@@ -8,13 +8,19 @@ export interface StudioJob {
   route?: unknown;
 }
 export interface StudioWorkerReport { instanceId: string; handlers: string[]; healthy: boolean; draining: boolean }
+export type ResourceClaimMode = "normal" | "interactive" | "light";
+export type StudioClaimMode = true | "importKnowledge" | ResourceClaimMode;
 export interface StudioQueue {
-  claim(workerId: string, limit: number, leaseSeconds: number, alongside?: true | "importKnowledge"): Promise<StudioJob[]>;
+  claim(workerId: string, limit: number, leaseSeconds: number, mode?: StudioClaimMode): Promise<StudioJob[]>;
+  canRunMaintenance?: () => boolean;
   extend(jobId: string, workerId: string, leaseSeconds: number, leaseToken: string): Promise<boolean>;
   complete(jobId: string, workerId: string, result: Record<string, unknown>, leaseToken: string): Promise<boolean>;
   fail(jobId: string, workerId: string, failure: { code: string; message: string; retryable: boolean; retryAfterSeconds?: number; stage?: string }, leaseToken: string): Promise<string>;
   heartbeat(workerId: string, release: string | null, startedAt: Date, report?: StudioWorkerReport): Promise<void>;
 }
+
+/** A connection check has no CLI, model, browser or media work. */
+export const isLightStudioJob = (job: StudioJob) => job.kind === "studio.diagnostic" && !Object.hasOwn(job.payload, "provider");
 
 /** Queue mutations use the same CRM pool and transactional SQL lease fences. */
 export function createDbStudioQueue(db: StudioDb): StudioQueue {

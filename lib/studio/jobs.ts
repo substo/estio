@@ -25,7 +25,7 @@ export interface StudioJobRow {
   knowledgeRunUsage?: { accountedTokens: number; elapsedMs: number; unreportedAttempts: number } | null;
   isPaste: boolean;
   pasteRequester: boolean;
-  pasteWait?: "authority" | "ready" | "provider" | "mac" | "local_model" | null;
+  pasteWait?: "authority" | "ready" | "provider" | "mac" | "local_model" | "resources" | null;
   pasteProgress?: { done: number; total: number } | null;
   leaseExpired?: boolean;
   budgetExhausted: boolean;

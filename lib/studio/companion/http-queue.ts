@@ -66,7 +66,7 @@ export async function deviceCall<T>(origin: string, token: string | null, operat
       while (true) {
         const { done, value } = await reader.read(); if (done) break;
         bytes += value.byteLength;
-        if (bytes > (operation === "claim" ? 600_000 : 256 * 1024)) { await reader.cancel(); throw new Error(); }
+        if (bytes > (operation === "claim" || operation === "claim_scheduled" ? 600_000 : 256 * 1024)) { await reader.cancel(); throw new Error(); }
         chunks.push(value);
       }
     } finally { reader.releaseLock(); }
@@ -112,6 +112,7 @@ export function createDeviceStudioQueue(credentials: DeviceCredentials, options:
   if (!deviceTokenPattern.test(token)) throw new Error("invalid_device_token");
   const call = <T>(operation: string, body: unknown, schema: z.ZodType<T>) => deviceCall(origin, token, operation, body, schema, options);
   const completions = options.knowledgeCompletionDirectory ? createKnowledgeCompletionStore(options.knowledgeCompletionDirectory) : undefined;
+  let maintenanceAllowed = false;
   const fail: StudioQueue["fail"] = (jobId, workerId, failure, leaseToken) =>
     call("fail", { jobId, workerId, failure, leaseToken }, z.enum(["retry_scheduled", "failed", "lease_lost"]));
   const sendCompletion = async (body: KnowledgeCompletion, recovering: boolean) => {
@@ -138,11 +139,20 @@ export function createDeviceStudioQueue(credentials: DeviceCredentials, options:
     return recorded;
   };
   return {
-    claim: async (workerId, limit, leaseSeconds, alongside) => {
+    claim: async (workerId, limit, leaseSeconds, mode) => {
+      maintenanceAllowed = false;
       // The old worker ID is part of the receipt. Replay it before asking for a fresh lease.
       if (completions) for (const body of await completions.pending()) await sendCompletion(body, true);
-      return call("claim", { workerId, limit, leaseSeconds, ...(alongside === "importKnowledge" ? { importKnowledgeOnly: true } : alongside ? { ownerVideoOnly: true } : {}), textReady: options.textReady?.() === true, summaryReady: options.summaryReady?.() === true, researchReady: options.researchReady?.() === true, videoReady: options.videoReady?.() === true, youtubeReady: options.youtubeReady?.() === true, assembleReady: options.assembleReady?.() === true, previewReady: options.previewReady?.() === true, sheetReady: options.sheetReady?.() === true, sourceDetailsReady: options.sourceDetailsReady?.() === true, ...(options.knowledgeAgentReady?.() ? { knowledgeAgentReady: true } : {}), ...(options.knowledgeDiscoveryReady?.() ? { knowledgeDiscoveryReady: true } : {}), ...(options.knowledgeTriageReady?.() ? { knowledgeTriageReady: true } : {}), ...(options.knowledgeFeatureCardReady?.() ? { knowledgeFeatureCardReady: true } : {}), ...(options.knowledgeRepositoryReady?.() ? { knowledgeRepositoryReady: true } : {}) }, z.array(job).max(50));
+      const scheduled = mode === "normal" || mode === "interactive" || mode === "light";
+      const body = { workerId, limit, leaseSeconds,
+        ...(scheduled ? { resourceMode: mode } : mode === "importKnowledge" ? { importKnowledgeOnly: true } : mode ? { ownerVideoOnly: true } : {}),
+        textReady: options.textReady?.() === true, summaryReady: options.summaryReady?.() === true, researchReady: options.researchReady?.() === true, videoReady: options.videoReady?.() === true, youtubeReady: options.youtubeReady?.() === true, assembleReady: options.assembleReady?.() === true, previewReady: options.previewReady?.() === true, sheetReady: options.sheetReady?.() === true, sourceDetailsReady: options.sourceDetailsReady?.() === true, ...(options.knowledgeAgentReady?.() ? { knowledgeAgentReady: true } : {}), ...(options.knowledgeDiscoveryReady?.() ? { knowledgeDiscoveryReady: true } : {}), ...(options.knowledgeTriageReady?.() ? { knowledgeTriageReady: true } : {}), ...(options.knowledgeFeatureCardReady?.() ? { knowledgeFeatureCardReady: true } : {}), ...(options.knowledgeRepositoryReady?.() ? { knowledgeRepositoryReady: true } : {}) };
+      if (!scheduled) return call("claim", body, z.array(job).max(50));
+      const reply = await call("claim_scheduled", body, z.object({ jobs: z.array(job).max(1), maintenanceAllowed: z.boolean() }));
+      maintenanceAllowed = reply.maintenanceAllowed;
+      return reply.jobs;
     },
+    canRunMaintenance: () => maintenanceAllowed,
     extend: (jobId, workerId, leaseSeconds, leaseToken) => deviceCall(origin, token, "extend", { jobId, workerId, leaseSeconds, leaseToken }, z.boolean(), { ...options, timeoutMs: options.timeoutMs ?? 30_000 }),
     complete: async (jobId, workerId, { routeActual, ...result }, leaseToken) => {
       const body = { jobId, workerId, result, leaseToken, ...(routeActual ? { routeActual } : {}) };

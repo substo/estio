@@ -8,7 +8,9 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
 import { Prisma, PrismaClient } from "@prisma/client";
-import { createDeviceStudioQueue } from "../../lib/studio/companion/http-queue";
+import { createCompanionResourceAdmission } from "../../lib/studio/companion/capacity";
+import { createDeviceStudioQueue, deviceCall } from "../../lib/studio/companion/http-queue";
+import { runKnowledgeEmbeddingBatch } from "../../lib/studio/companion/knowledge-embedding";
 import { createKnowledgeAgentHandler } from "../../lib/studio/companion/knowledge-agent";
 import { KnowledgeOllama } from "../../lib/studio/companion/knowledge-ollama";
 import { createKnowledgeExtractionHandler, requestKnowledgeExtraction } from "../../lib/studio/worker/knowledge-extract";
@@ -22,13 +24,13 @@ import { runStudioWorker } from "../../lib/studio/worker/runner";
 
 const databaseUrl = process.env.STUDIO_TEST_DATABASE_URL;
 
-test("the companion resumes a numbered paste across lost acknowledgement, restart and takeover", { skip: !databaseUrl, timeout: 60_000 }, async t => {
+test("resource admission and recovery preserve every numbered paste unit across restart and takeover", { skip: !databaseUrl, timeout: 60_000 }, async t => {
   const client = new PrismaClient({ datasourceUrl: databaseUrl! });
   const db = createStudioDb(client);
   const dir = await mkdtemp(join(tmpdir(), "estio-knowledge-recovery-"));
   const loc = `kb-worker-recovery-${randomUUID()}`, actor = "recovery-requester", teammate = "recovery-teammate";
   const submission = randomUUID();
-  const report = '{"knowledgeAgentVersion":1,"knowledgeAgentPasteVersion":2,"knowledgeAgentBudgetVersion":1,"deviceAiRouteVersion":1,"knowledgeAgentProviders":["codex"],"handlers":["studio.text_run","studio.knowledge_agent"]}';
+  const report = '{"knowledgeAgentVersion":1,"knowledgeAgentPasteVersion":2,"knowledgeAgentAnswerVersion":2,"knowledgeResourceVersion":1,"knowledgeAgentBudgetVersion":1,"deviceAiRouteVersion":1,"knowledgeAgentProviders":["codex"],"handlers":["studio.text_run","studio.knowledge_agent","studio.video_transcribe"],"video":{"ready":true}}';
   const lines = Array.from({ length: 3300 }, (_, i) =>
     `Orchard record ${String(i + 1).padStart(4, "0")} has a distinct export identifier and a timestamp.\n\n`);
   const passage = lines.join("");
@@ -39,8 +41,20 @@ test("the companion resumes a numbered paste across lost acknowledgement, restar
   let committed: Record<string, unknown> | undefined;
   let nextFault: "drop" | "expire" | undefined;
   let offline = false;
+  let videoReady = true;
+  let dropScheduledClaim = false;
+  let lostClaim: StudioJob | undefined;
+  let onHeartbeat: (() => void) | undefined;
   let claims = 0;
   let replayed = 0;
+  let clock = 0;
+  let sample = { totalBytes: 8 * 1024 ** 3, freePercent: 12, swapUsedMb: 0, cpuLoad: 0.3, level: 2 };
+  const resources = createCompanionResourceAdmission(async () => sample, { now: () => clock });
+  async function sampleResources(changes: Partial<typeof sample>) {
+    sample = { ...sample, ...changes };
+    clock += 5000;
+    await resources.refresh();
+  }
   let onFirstTakeover: (() => Promise<void>) | undefined;
 
   const select = async <T>(query: Prisma.Sql): Promise<T> => (await client.$queryRaw<T[]>(query))[0];
@@ -52,19 +66,26 @@ test("the companion resumes a numbered paste across lost acknowledgement, restar
     const { device } = await select<{ device: string }>(Prisma.sql`SELECT public.test_knowledge_agent_pair(${loc},${account},${code},${hash}) AS device`);
     await client.$executeRaw`UPDATE studio.studio_devices SET report=report||${report}::jsonb WHERE id=${device}::uuid`;
     const credentials = { origin: "http://localhost", token };
-    const command = (operation: string, body: Record<string, unknown>) => db.call("studio_priority_device_command", {
-      p_token_hash: hash, p_app: "substo", p_operation: operation, p_body: body, p_estio_authorized_by: null, p_observed: null,
-    });
+    const command = (operation: string, body: Record<string, unknown>) => {
+      const auth = { p_token_hash: hash, p_app: "substo", p_estio_authorized_by: null };
+      if (operation === "knowledge_embedding_claim") return db.call("studio_poll_knowledge_embeddings", auth);
+      if (operation === "knowledge_embedding_return") return db.call("studio_return_knowledge_embeddings", { ...auth, p_body: body });
+      const args = { ...auth, p_body: body, p_observed: null };
+      return operation === "claim_scheduled" ? db.call("studio_claim_scheduled_device", args)
+        : db.call("studio_priority_device_command", { ...args, p_operation: operation });
+    };
     const fetcher: typeof fetch = async (url, init) => {
       assert.equal(new Headers(init?.headers).get("authorization"), `Bearer ${token}`);
       const operation = new URL(String(url)).pathname.split("/").at(-1) as DeviceOperation;
       const body = readDeviceCommand(operation, JSON.parse(String(init?.body)));
       if (operation === "heartbeat") {
-        await client.$executeRaw`UPDATE studio.studio_devices SET seen_at=clock_timestamp() WHERE id=${device}::uuid`;
+        await client.$executeRaw`UPDATE studio.studio_devices SET seen_at=clock_timestamp(),
+          report=(report-'knowledgeBackgroundWait')||${JSON.stringify(body.report)}::jsonb WHERE id=${device}::uuid`;
+        onHeartbeat?.();
         return Response.json({ ok: true, data: null });
       }
       if (offline) throw new Error("fixture disconnected");
-      if (operation === "claim") claims++;
+      if (operation === "claim" || operation === "claim_scheduled") claims++;
       const fault = operation === "complete" && committed?.leaseToken !== body.leaseToken ? nextFault : undefined;
       if (fault) nextFault = undefined;
       if (fault === "expire") {
@@ -76,7 +97,14 @@ test("the companion resumes a numbered paste across lost acknowledgement, restar
       try {
         data = operation === "knowledge_agent_tool" ? await executeKnowledgeAgentTool(db, hash, "substo", null, body) : await command(operation, body);
       } catch (error) {
+        const problem = error as { code?: string };
+        t.diagnostic(`Simulated ${operation} returned ${problem.code ?? "device error"}`);
         return deviceError(error);
+      }
+      if (operation === "claim_scheduled" && dropScheduledClaim) {
+        dropScheduledClaim = false;
+        lostClaim = (data as { jobs: StudioJob[] }).jobs[0];
+        throw new Error("fixture lost the claim response");
       }
       if (fault === "drop") {
         assert.equal(data, true);
@@ -90,7 +118,8 @@ test("the companion resumes a numbered paste across lost acknowledgement, restar
       return Response.json({ ok: true, data });
     };
     return { device, credentials, command, fetcher, queue: () => createDeviceStudioQueue(credentials, {
-      knowledgeAgentReady: () => true, fetcher, knowledgeCompletionDirectory: inbox,
+      knowledgeAgentReady: () => true, videoReady: () => videoReady, fetcher, knowledgeCompletionDirectory: inbox,
+      capabilities: () => ({ ...JSON.parse(report), knowledgeBackgroundWait: resources.waitReason() }),
     }) };
   };
   try {
@@ -112,6 +141,21 @@ test("the companion resumes a numbered paste across lost acknowledgement, restar
       FROM studio.studio_knowledge_paste_runs r WHERE r.submission_id=${submission}::uuid`);
     assert.ok(units >= 8);
     await client.$executeRaw`UPDATE studio.studio_jobs SET knowledge_tokens_left=192000 WHERE id=${jobId}::uuid`;
+    await client.$executeRaw`UPDATE studio.studio_devices SET
+      desired_config=jsonb_set(desired_config,'{features,transcription}','true')||'{"models":["multilingual-e5-small"]}',
+      report=report||'{"healthy":true,"knowledgeEmbeddingProfile":"e5-onnx-cpu-v1"}' WHERE id=${first.device}::uuid`;
+    const record = randomUUID();
+    await client.$executeRaw`INSERT INTO studio.studio_records(location_id,id,kind,title,payload)
+      VALUES(${loc},${record}::uuid,'reference','Synthetic orchard talk','{"url":"https://www.youtube.com/watch?v=aaaaaaaaaaa","platform":"YouTube"}')`;
+    const { video } = await select<{ video: string }>(Prisma.sql`SELECT studio.studio_enqueue_video_transcription(
+      ${loc},'substo',${actor},jsonb_build_object('requestKey','pressure-video','recordId',${record}::uuid,'origin','paste'))->>'jobId' AS video`);
+    assert.ok(video);
+    const { diagnostic } = await select<{ diagnostic: string }>(Prisma.sql`SELECT (studio.studio_enqueue_job(
+      ${loc},'studio.diagnostic','{}','pressure-light',${actor},1)).id AS diagnostic`);
+    await client.$executeRaw`UPDATE studio.studio_jobs SET execution_target='device',device_id=${first.device}::uuid
+      WHERE id=${diagnostic}::uuid`;
+    const { ask } = await select<{ ask: string }>(Prisma.sql`SELECT studio.studio_ask_knowledge(
+      ${loc},'substo',${actor},gen_random_uuid(),${subject}::uuid,NULL,'Where are the stored crop weights?','subject',NULL,2)->>'jobId' AS ask`);
     const run = async (mac: typeof first, workerId: string, stopAfter: number, targetTopicId = subject) => {
       const quit = new AbortController();
       let reported = 0;
@@ -136,6 +180,26 @@ test("the companion resumes a numbered paste across lost acknowledgement, restar
               assert.equal(response.error, undefined, name);
               return response;
             };
+            if (request.knowledgeAgent?.tools.includes("submit_answer")) {
+              const active = resources.acquire();
+              assert.equal(active.mode, "light", "Hidden maintenance cannot claim the heavy slot during Ask AI");
+              active.release();
+              const otherQueue = mac.queue();
+              const [light] = await otherQueue.claim("recovery-light", 1, 120, "normal");
+              assert.equal(light?.id, diagnostic, "The database admits only the light check during the Ask lease");
+              assert.equal(otherQueue.canRunMaintenance?.(), false);
+              assert.equal(await otherQueue.complete(light.id, "recovery-light", { ok: true }, light.lease_token), true);
+              assert.deepEqual(await otherQueue.claim("recovery-other-worker", 1, 120, "normal"), []);
+              assert.equal(otherQueue.canRunMaintenance?.(), false);
+              await sampleResources({ level: 4, freePercent: 5 });
+              assert.equal(request.signal?.aborted, false, "Mac pressure must not cancel an active provider request");
+              await new Promise<void>(resolve => { onHeartbeat = resolve; });
+              onHeartbeat = undefined;
+              await call("search_knowledge", { query: "stored crop weights" });
+              assert.equal((await call("submit_answer", { outcome: "unknown", claims: [] })).answerStaged, true);
+              request.onUsage?.({ input: 400, cached: 10, output: 100 });
+              return request.validate("answer staged");
+            }
             const { ordinal, partId, text } = await call("read_source_chunk", { sourceRevisionId: version });
             partVisits.push(ordinal);
             const quote: string = text.trim().split("\n\n").at(-1);
@@ -165,7 +229,8 @@ test("the companion resumes a numbered paste across lost acknowledgement, restar
       const timeout = setTimeout(() => quit.abort(), 4_000);
       try {
         await runStudioWorker({ queue: mac.queue(), handlers: { "studio.knowledge_agent": handler }, workerId,
-          concurrency: 1, pollMs: 5, idlePollMaxMs: 20, heartbeatMs: 500, signal: quit.signal,
+          concurrency: 1, pollMs: 5, idlePollMaxMs: 20, heartbeatMs: 50, signal: quit.signal,
+          resourceAdmission: resources,
           log(event) {
             events.push(event);
             if (["job_succeeded", "job_lease_lost", "job_completion_pending", "job_failed"].includes(String(event.event))
@@ -178,7 +243,52 @@ test("the companion resumes a numbered paste across lost acknowledgement, restar
       return events;
     };
 
+    await sampleResources({});
+    assert.equal(resources.waitReason(), "memory_pressure");
+    const answered = await run(first, "recovery-answer", 1);
+    assert.ok(answered.some(event => (event as { jobId?: string }).jobId === ask));
+    const { state, attempts, wait } = await select<{ state: string; attempts: number; wait: string }>(Prisma.sql`
+      SELECT status AS state,attempts,studio.studio_paste_job_wait(location_id,id) AS wait FROM studio.studio_jobs WHERE id=${jobId}::uuid`);
+    assert.deepEqual({ state, attempts, wait }, { state: "queued", attempts: 0, wait: "resources" });
+    assert.deepEqual(partVisits, []);
+    const { videoAttempts } = await select<{ videoAttempts: number }>(Prisma.sql`SELECT attempts AS "videoAttempts" FROM studio.studio_jobs WHERE id=${video}::uuid`);
+    assert.equal(videoAttempts, 0);
+    await sampleResources({ level: 1, freePercent: 62 });
+    await sampleResources({});
+    assert.equal(resources.waitReason(), "memory_pressure");
+    await sampleResources({});
+    assert.equal(resources.waitReason(), undefined);
+    const videoQueue = first.queue();
+    assert.deepEqual(await videoQueue.claim("recovery-probe", 1, 120, "interactive"), []);
+    assert.equal(videoQueue.canRunMaintenance?.(), true, "An idle slot can refresh readiness ahead of background work");
+    dropScheduledClaim = true;
+    await assert.rejects(videoQueue.claim("recovery-video", 1, 120, "normal"), /device_claim_scheduled_failed/);
+    const videoLease = lostClaim!;
+    assert.equal(videoLease?.id, video, "The waiting video takes a normal lease after stable recovery");
+    assert.deepEqual(await videoQueue.claim("recovery-overlap", 1, 120, "normal"), []);
+    assert.equal(videoQueue.canRunMaintenance?.(), false);
+    assert.equal(await first.command("knowledge_embedding_claim", {}), null);
+    assert.equal(await videoQueue.extend(video, "recovery-video", 120, videoLease.lease_token), true);
+    assert.equal(await videoQueue.fail(video, "recovery-video", { code: "fixture_stop", message: "Synthetic fixture complete.", retryable: false }, videoLease.lease_token), "failed");
+    videoReady = false;
     await run(first, "recovery-first", 1);
+    let embeddingBatches = 0;
+    await runKnowledgeEmbeddingBatch(first.credentials, {
+      async encode(kind, passages) {
+        embeddingBatches++;
+        assert.equal(kind, "passage");
+        assert.ok(passages.length >= 1 && passages.length <= 8);
+        const queue = first.queue();
+        assert.deepEqual(await queue.claim("recovery-during-e5", 1, 120, "normal"), []);
+        assert.equal(queue.canRunMaintenance?.(), false);
+        return passages.map(() => [1, ...Array<number>(383).fill(0)]);
+      },
+    }, () => true, new AbortController().signal,
+    (origin, token, operation, body, schema) => deviceCall(origin, token, operation, body, schema, { fetcher: first.fetcher }));
+    assert.equal(embeddingBatches, 1);
+    const { vectorCount } = await select<{ vectorCount: number }>(Prisma.sql`SELECT count(*)::int AS "vectorCount"
+      FROM studio.studio_knowledge_embedding_vectors WHERE location_id=${loc}`);
+    assert.ok(vectorCount >= 1 && vectorCount <= 8);
     nextFault = "drop";
     const dropped = await run(first, "recovery-first", 1);
     assert.ok(dropped.some(event => (event as { event: string }).event === "job_completion_pending"));
@@ -210,6 +320,12 @@ test("the companion resumes a numbered paste across lost acknowledgement, restar
     await assert.rejects(first.queue().claim("recovery-offline", 1, 120), /completion_pending/);
     assert.equal(claims, priorClaims);
     offline = false;
+    await sampleResources({ level: 4, freePercent: 5 });
+    assert.deepEqual(await first.queue().claim("recovery-pressure", 1, 120, "light"), []);
+    assert.equal(replayed, 1, "Replay must complete without reserving the heavy slot");
+    await sampleResources({ level: 1, freePercent: 62 });
+    await sampleResources({});
+    await sampleResources({});
     nextFault = "expire";
     await run(first, "recovery-restarted", 1);
     assert.equal(replayed, 1);
@@ -347,8 +463,8 @@ test("Ollama processes a pinned paste through the real lease, tool and credit bo
       const path = new URL(String(url)).pathname;
       if (path === "/api/status") return Response.json({ cloud: { disabled: cloudDisabled } });
       if (path === "/api/version") return Response.json({ version: "0.99.0" });
-      if (path === "/api/tags") return Response.json({ models: [{ name: model, digest }] });
-      if (path === "/api/show") return Response.json({ capabilities: ["completion"], model_info: { "general.architecture": "orchard", "orchard.context_length": context } });
+      if (path === "/api/tags") return Response.json({ models: [{ name: model, digest, size: 2 ** 30 }] });
+      if (path === "/api/show") return Response.json({ capabilities: ["completion"], model_info: { "general.architecture": "orchard", "orchard.context_length": context, "orchard.block_count": 24, "orchard.attention.head_count": 8, "orchard.attention.head_count_kv": 2, "orchard.embedding_length": 1024 } });
       assert.equal(path, "/api/chat");
       const body = JSON.parse(String(init?.body));
       assert.equal(body.model, model);

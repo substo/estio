@@ -147,6 +147,12 @@ export async function executeStudioDeviceCommand(token: string, brand: "estio" |
   }
   if (operation === "knowledge_agent_tool") return executeKnowledgeAgentTool(studioDb, tokenHash, brand, estioAuthorizedBy, body);
   // The Knowledge agent fences its own run and delegates other operations to the existing device chain.
+  if (operation === "claim_scheduled") {
+    const result = await studioDb.call<{ jobs: unknown; maintenanceAllowed: boolean }>("studio_claim_scheduled_device", {
+      p_token_hash: tokenHash, p_app: brand, p_body: body, p_estio_authorized_by: estioAuthorizedBy, p_observed: null,
+    });
+    return { ...result, jobs: await prepareDeviceJobs(result.jobs) };
+  }
   const call = (observed?: unknown) => studioDb.call<unknown>("studio_priority_device_command", { p_token_hash: tokenHash, p_app: brand, p_operation: operation, p_body: body, p_estio_authorized_by: estioAuthorizedBy, p_observed: observed });
   if (operation === "video_meta") return studioDb.call<unknown>("studio_video_save_meta", { p_token_hash: tokenHash, p_app: brand, p_body: body, p_estio_authorized_by: estioAuthorizedBy });
   if (operation === "storyboard_progress") return studioDb.call<unknown>("studio_report_storyboard_progress", { p_token_hash: tokenHash, p_app: brand, p_body: body, p_estio_authorized_by: estioAuthorizedBy });
@@ -163,8 +169,10 @@ export async function executeStudioDeviceCommand(token: string, brand: "estio" |
   }
   if (operation === "video_frames_reserve" || operation === "video_frames_verify") return executeVideoFrameOperation(operation, call);
   if (operation === "video_export_reserve" || operation === "video_export_verify") return executeExportOperation(operation, call);
-  return operation === "claim" ? withCharacterSheetFiles(await withCharacterSheetReferences(await withStoryboardAvatar(await withStoryboardPreviews(await withVoiceReferences(await withAssemblyDownloads(await call())))))) : call();
+  return operation === "claim" ? prepareDeviceJobs(await call()) : call();
 }
+
+const prepareDeviceJobs = async (jobs: unknown) => withCharacterSheetFiles(await withCharacterSheetReferences(await withStoryboardAvatar(await withStoryboardPreviews(await withVoiceReferences(await withAssemblyDownloads(jobs))))));
 
 export const PAIRING_POLL_SECONDS = 5;
 export function generatePairingCode() { return Array.from({ length: 8 }, () => PAIRING_CODE_ALPHABET[randomInt(PAIRING_CODE_ALPHABET.length)]).join(""); }

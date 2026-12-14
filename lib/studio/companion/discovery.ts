@@ -49,6 +49,19 @@ const quiet = async (run: ProcessRunner, command: string, args: string[], timeou
   try { const { stdout, stderr } = await run({ command, args, cwd: tmpdir(), timeoutMs, maxOutputBytes: 256 * 1024 }); return `${stdout}\n${stderr}`; }
   catch { return ""; }
 };
+/** Read the macOS pressure level and reclaimable memory without applying pressure. */
+export async function discoverMemoryPressure(run: ProcessRunner = runNativeProcess) {
+  const [values, report] = await Promise.all([
+    quiet(run, "/usr/sbin/sysctl", ["-n", "kern.memorystatus_vm_pressure_level", "vm.swapusage"], 1500),
+    quiet(run, "/usr/bin/memory_pressure", ["-Q"], 1500),
+  ]);
+  const level = Number(values.trim().split("\n")[0]);
+  const free = report.match(/System-wide memory free percentage:\s*(\d{1,3})%/);
+  const swap = values.match(/used\s*=\s*([\d.]+)([KMG])/i);
+  if (![1, 2, 4].includes(level) || !free || Number(free[1]) > 100 || !swap) return undefined;
+  const multiplier = { K: 1 / 1024, M: 1, G: 1024 }[swap[2].toUpperCase()];
+  return { level, freePercent: Number(free[1]), swapUsedMb: Number(swap[1]) * multiplier! };
+}
 export async function discoverHardware(run: ProcessRunner = runNativeProcess, home = homedir()): Promise<Hardware> {
   const [chip, memsize, os, df, batt, displays] = await Promise.all([
     quiet(run, "/usr/sbin/sysctl", ["-n", "machdep.cpu.brand_string"]), quiet(run, "/usr/sbin/sysctl", ["-n", "hw.memsize"]),

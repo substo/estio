@@ -20,6 +20,7 @@ export class LocalKnowledgeEncoder {
     private readonly snapshot = join(hubDirectory(), hubFolder(knowledgeEmbedding.model), "snapshots", knowledgeEmbedding.revision),
     private readonly python = join(embeddingVenv(), "bin", "python"),
     private readonly run = runNativeProcess,
+    private readonly batchSize = 8,
   ) {}
 
   async ready() {
@@ -48,9 +49,10 @@ export class LocalKnowledgeEncoder {
       const { stdout } = await this.run({
         command: this.python,
         args: ["-I", fileURLToPath(new URL("../../../scripts/studio-knowledge/embed.py", import.meta.url)),
-          this.snapshot, knowledgeEmbedding.prefixes[kind]],
+          this.snapshot, knowledgeEmbedding.prefixes[kind], String(this.batchSize)],
         input: JSON.stringify(texts), cwd: tmpdir(), signal, timeoutMs: 30_000, maxOutputBytes: 90_000, niceness: 10,
-        env: { PATH: "/usr/bin:/bin", HF_HUB_OFFLINE: "1" },
+        env: { PATH: "/usr/bin:/bin", HF_HUB_OFFLINE: "1", TOKENIZERS_PARALLELISM: "false",
+          OMP_NUM_THREADS: "2", VECLIB_MAXIMUM_THREADS: "2" },
       });
       return z.array(knowledgeEmbeddingVector).length(texts.length).parse(JSON.parse(stdout));
     } finally { this.running = false; }
@@ -58,7 +60,7 @@ export class LocalKnowledgeEncoder {
 }
 
 export async function runKnowledgeEmbeddingBatch(
-  credentials: DeviceCredentials, encoder: LocalKnowledgeEncoder, enabled: () => boolean, signal: AbortSignal,
+  credentials: DeviceCredentials, encoder: Pick<LocalKnowledgeEncoder, "encode">, enabled: () => boolean, signal: AbortSignal,
   call = deviceCall,
 ) {
   if (signal.aborted || !enabled()) return;

@@ -23,7 +23,7 @@ export function canAuthorizeKnowledgePaste(job: PasteRecovery & {
     Boolean(job.pasteProgress && job.pasteProgress.done < job.pasteProgress.total);
 }
 
-type KnowledgeWait = "authority" | "ready" | "provider" | "mac" | "local_model";
+type KnowledgeWait = "authority" | "ready" | "provider" | "mac" | "local_model" | "resources";
 
 export function knowledgeJobState(job: {
   status: string; kind: string; last_error_code: string | null;
@@ -39,8 +39,9 @@ export function knowledgeJobState(job: {
     return { label: "Needs attention" };
   }
   if (job.status !== "queued" && !job.leaseExpired) return null;
+  if (job.pasteWait === "resources") return { label: "Waiting for Mac resources", detail: "Learning resumes automatically when the Mac has capacity." };
   if (job.pasteWait === "authority") return { label: "Needs attention", detail: "The requester needs Location access." };
-  if (job.pasteWait === "local_model") return { label: "Waiting for Ollama", detail: "Open Ollama, disable cloud features, and choose an installed text model.", href: "/settings/ai#ai-task-research", action: "Check Research settings" };
+  if (job.pasteWait === "local_model") return { label: "Waiting for Ollama", detail: "Open Ollama with cloud features disabled. Choose an installed Research model that fits this Mac.", href: "/settings/ai#ai-task-research", action: "Check Research settings" };
   if (job.pasteWait === "provider") return { label: "Waiting for provider", href: "/settings/ai", action: "Check Research settings" };
   if (job.pasteWait === "mac") return { label: "Waiting for Mac", href: "/settings/computer", action: "Check Computer settings" };
   if (job.leaseExpired) return { label: "Waiting to resume" };
