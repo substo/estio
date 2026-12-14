@@ -22,6 +22,12 @@ Extend the [current source workspace](../studio-product-concept.md), [draft tool
 
 The [CRM learning store](../../lib/ai/location-learning.ts) supplies both the [coordinator](../../lib/ai/coordinator.ts) and [runtime](../../lib/ai/runtime/engine.ts). Keep current entries. Reuse an approved, scoped read for appropriate CRM staff work. Keep customer-facing context separate. Verify that private Knowledge cannot reach a customer message or a different Location. Do not copy entire subjects into the CRM prompt.
 
+### Staff lookup boundary
+
+The [Coordinator panel](../../app/%28main%29/admin/conversations/_components/coordinator-panel.tsx) offers an existing staff surface in both editions. A compact, on-demand search there can use the effective research reader and reopen exact citations. Require the current account to have CRM and Studio access to the same Location and app. Keep results out of the conversation history, composer, outgoing messages, CRM learning store and model context. The existing Location learning store already feeds the draft prompt at [coordinator.ts](../../lib/ai/coordinator.ts) and [the runtime](../../lib/ai/runtime/engine.ts).
+
+Test a Location switch while a request is pending. A late reply must not populate the new Location. Check the same case for an account switch and a revoked membership. Include an authorized result with a unique marker and verify the marker is absent from both customer draft paths. Keep pending, restricted, expired and future material out of current search.
+
 ## 7.2 and 7.3 Public snapshots and isolation
 
 Website owns public pages. The [existing page](../../app/%28public-site%29/%5Bdomain%5D/%5Bslug%5D/page.tsx) resolves a published page and metadata under the site's Location. The [retired public draft migration](../../prisma/migrations/20261218440000_studio_remove_knowledge_public_draft/migration.sql) preserved old drafts for recovery. Keep those drafts private.
