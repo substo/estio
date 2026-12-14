@@ -16,3 +16,11 @@ A merge retains the original topic row and resolves its ID inside the subject. I
 Apply migration `20261219257000_knowledge_v2_topic_identity` after Phase 5.6. The typed proposal and decision live in [the screen commands](../../lib/studio/knowledge-screen-commands.ts). Phase 6.4 can pass a proposal through the same preview and approval path. The preview token binds the Location, subject, proposal and current affected state.
 
 Keep the checkout active. Full routing, the canonical build, signed-in acceptance and the production rollback rehearsal remain with the release owner. The [pasted conflict regression](knowledge-v2-phase6-conflict-baseline.md) still gates rollout.
+
+## Project learning after the topic migration
+
+The earlier `unavailable` response came from the continuation capability check. In a disposable copy of the [Phase 5.3 fixture](../../studio/tests/knowledge-project-topic-assertions.sql), add `knowledgeProjectContinuationVersion: 1` to the device report and claim. Keep the existing negative controls and expectations. The [continuation migration](../../prisma/migrations/20261219254000_knowledge_v2_project_continuation/migration.sql) requires this capability. No production code or device setting changed.
+
+On the schema through 20261219257000, the original assertions then passed. A second check required a unique exact snippet for each of the five questions, an approved current Statement with the same subject, ID, revision and text, and a successful resolution of each citation with a nonempty quote. The expected current behavior, reason, unimplemented plan, recent change and unresolved question each ranked first. All six current citations reopened. The prior twelve-entry code quote also reopened after the sixteen-entry change. The [continuation](../../studio/tests/knowledge-project-continuation-assertions.sql) and [local model](../../studio/tests/knowledge-project-ollama-assertions.sql) fixtures passed on the same restored schema.
+
+These queries used the lexical `fts_trigram` route. They measure retrieval and citation availability. They do not measure semantic support, model-generated answers, or learning from a real project.
