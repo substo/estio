@@ -210,6 +210,10 @@ test("repository protocol admits only configured committed Markdown files and sk
     await assert.rejects(denied(job, context), /Allow this checkout/);
     const handler = createKnowledgeRepositoryHandler({ enabled: () => true, repositories: () => [root] });
     const result = await handler(job, context);
+    const alias = join(root, "unconfigured-alias");
+    await symlink(root, alias);
+    await assert.rejects(handler(fixtureJob("studio.knowledge_repository", { ...job.payload, repoPath: alias }), context),
+      /Allow this checkout/);
     assert.deepEqual(result.repositoryFiles, [
       { path: "README.md", text: "Readme evidence" },
       { path: "documentation/doc.md", text: "Source evidence" },

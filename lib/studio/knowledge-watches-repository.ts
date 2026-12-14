@@ -37,9 +37,12 @@ export function createKnowledgeRepositoryHandler(deps: { enabled: () => boolean;
     const invalid = (message: string) => new StudioJobError("knowledge_repository_unavailable", message, false);
     if (!deps.enabled()) throw invalid("Mac processing is paused.");
     const { repoPath, includeGlobs } = readRepositoryTarget(job.payload);
-    const approved = await Promise.all((deps.repositories ?? configuredKnowledgeRepositories)().map(path => realpath(path).catch(() => null)));
+    const configured = (deps.repositories ?? configuredKnowledgeRepositories)();
+    const approved = await Promise.all(configured.map(path => realpath(path).catch(() => null)));
     const root = await realpath(repoPath).catch(() => null);
-    if (!root || root !== repoPath || !approved.includes(root)) throw invalid("Allow this checkout in the Mac’s Studio repository configuration.");
+    if (!root || !approved.includes(root) || (root !== repoPath && !configured.includes(repoPath))) {
+      throw invalid("Allow this checkout in the Mac’s Studio repository configuration.");
+    }
     const git = async (args: string[], maxBuffer: number) => (await run("/usr/bin/git", [
       "--no-pager", "--no-replace-objects", "--literal-pathspecs", "-c", "core.hooksPath=/dev/null", ...args,
     ], {
