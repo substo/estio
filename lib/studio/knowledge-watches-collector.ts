@@ -6,7 +6,6 @@ import { Prisma } from "@prisma/client";
 import { readProfileYoutubeConnection } from "../google/profile-youtube-credentials";
 import { StudioDbError, type StudioDb } from "./db";
 import type { KnowledgeWatch } from "./knowledge-base";
-import { enqueueKnowledgeIntake } from "./knowledge-curator";
 import { MAX_WATCH_ITEMS, readConversationTarget, readRepositoryTarget, watchDiffHint, watchFingerprint } from "./knowledge-watches-policy";
 import { repositoryWatchPathMatches } from "./knowledge-watches-repository";
 import { repositoryWatchResult } from "./knowledge-watches-repository-result";
@@ -69,18 +68,16 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
         if (!record) throw unavailable("The source changed while it was being checked.");
         return record;
       };
-      // An item that could not start an agent run (no ready Mac, or too many unread updates) is not checkpointed, so the next
-      // attempt reads it again.
       const queue = async (recordId: string) => {
-        const started = await enqueueKnowledgeIntake({ locationId: job.location_id, recordId, subjectId: watch.subject_id, watchId: watch.id, authority: watch.authority },
-          { db, app: state.app, actorId: state.actor });
+        context.signal.throwIfAborted();
+        const started = await call<string | null>("studio_offer_knowledge_watch_intake", { p_source: recordId });
         if (started) return;
         if (job.attempts < job.max_attempts) throw new StudioJobError("knowledge_watch_wait", "Waiting for your Mac to read earlier updates.", true, 300);
         throw unavailable("Your paired Mac is not ready to read this update. The next check will retry.");
       };
       const intake = async (key: string, id: string, fingerprint: string) => {
-        if (!await check()) throw unavailable("The source changed while it was being checked.");
         await queue(id);
+        // This is a discovery checkpoint. SQL records the read outcome when the learning lease commits.
         await checkpoint(key, fingerprint);
       };
       const checkpoint = async (key: string, fingerprint: string) => {
@@ -140,6 +137,12 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
         if (device.status !== "succeeded") throw unavailable("The paired Mac did not finish collecting this source.");
         return device;
       };
+
+      if (["web_page", "web_section", "rss", "youtube_comments"].includes(watch.source_type)) {
+        const unread = await call<string[] | null>("studio_pending_knowledge_watch_intake");
+        if (!unread) return { obsolete: true };
+        for (const id of unread) await queue(id);
+      }
 
       let pending = false;
       let partialError: string | null = null;

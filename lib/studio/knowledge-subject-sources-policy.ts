@@ -36,8 +36,17 @@ export function describeExcerptPosition(position: Record<string, unknown>): stri
   if (from !== null) parts.push(to !== null && to !== from ? `Lines ${from}-${to}` : `Line ${from}`);
   const page = num("page");
   if (page !== null) parts.push(`Page ${page}`);
+  const slide = num("slide");
+  if (slide !== null) parts.push(`Slide ${slide}`);
   const sec = num("start_sec");
-  if (sec !== null) parts.push(`${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`);
+  const endSec = num("end_sec");
+  const time = (seconds: number) => {
+    const millis = Math.round(seconds * 1000);
+    const whole = String(Math.floor(millis / 1000) % 60).padStart(2, "0");
+    const fraction = String(millis % 1000).padStart(3, "0").replace(/0+$/, "");
+    return `${Math.floor(millis / 60000)}:${whole}${fraction ? `.${fraction}` : ""}`;
+  };
+  if (sec !== null) parts.push(endSec !== null && time(endSec) !== time(sec) ? `${time(sec)}–${time(endSec)}` : time(sec));
   const turn = num("turn");
   if (turn !== null) parts.push(`Turn ${turn}`);
   const index = num("index");

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { knowledgeCitationHref } from "@/lib/studio/citation-navigation";
-import { describeEvidencePosition, POSITION_LABELS, RELATION_LABELS, type SavedEvidence } from "@/lib/studio/knowledge-evidence-policy";
+import { describeEvidencePosition, evidenceUuid, POSITION_LABELS, RELATION_LABELS, type SavedEvidence } from "@/lib/studio/knowledge-evidence-policy";
 import { knowledgePasteHref } from "@/lib/studio/knowledge-source-lifecycle-policy";
 import { safeStudioSourceUrl } from "@/lib/studio/library-policy";
 import { SUBJECT_SOURCE_LABELS, type SubjectSourceKind } from "@/lib/studio/knowledge-subject-sources-policy";
@@ -17,7 +17,15 @@ export function SavedEvidenceViewer({ evidence, backHref }: { evidence: SavedEvi
   const position = describeEvidencePosition(evidence);
   const kind = evidence.source.kind && evidence.source.kind in SUBJECT_SOURCE_LABELS ? SUBJECT_SOURCE_LABELS[evidence.source.kind as SubjectSourceKind] : "Saved source";
   const url = evidence.source.removed ? null : safeStudioSourceUrl(evidence.source.url);
-  const library = evidence.source.recordId ? knowledgeCitationHref(evidence.source.recordId, evidence.evidenceId) : null;
+  const { type, transcriptionId, frameIndex, start_sec: seconds } = evidence.position;
+  const slide = !evidence.source.removed && type === "ocr" && typeof transcriptionId === "string" && evidenceUuid.test(transcriptionId)
+    && typeof frameIndex === "number" && Number.isInteger(frameIndex) && frameIndex >= 0 && frameIndex <= 199
+    ? `/studio/video-frames/${transcriptionId}/${frameIndex}` : null;
+  const library = evidence.source.recordId
+    ? type === "speech" && typeof seconds === "number" && Number.isFinite(seconds) && seconds >= 0
+      ? `/studio/library/${evidence.source.recordId}?t=${Math.floor(seconds)}#transcript`
+      : knowledgeCitationHref(evidence.source.recordId, evidence.evidenceId)
+    : null;
   const paste = !evidence.source.removed && evidence.subjectId && evidence.source.pasteId
     ? knowledgePasteHref(evidence.subjectId, evidence.source.pasteId,
       typeof evidence.position.ordinal === "number" ? evidence.position.ordinal : 0)
@@ -55,6 +63,7 @@ export function SavedEvidenceViewer({ evidence, backHref }: { evidence: SavedEvi
       {evidence.conversationTurnId && <Link className="text-primary hover:underline"
         href={`/studio/knowledge/subjects/${evidence.subjectId}?chat=${evidence.conversationTurnId}`}>Open original Ask AI message</Link>}
       {paste && <Link className="text-primary hover:underline" href={paste}>Open original paste</Link>}
+      {slide && <a className="text-primary hover:underline" href={slide} target="_blank" rel="noopener noreferrer">Open saved slide</a>}
       {library && <Link className="text-primary hover:underline" href={library}>Open original</Link>}
       {!library && url && <a className="text-primary hover:underline" href={url} target="_blank" rel="noopener noreferrer">Open original</a>}
       {evidence.subjectId && <Link className="text-primary hover:underline" href={`/studio/knowledge/subjects/${evidence.subjectId}`}>Open subject</Link>}

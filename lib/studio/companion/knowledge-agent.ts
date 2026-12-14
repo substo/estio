@@ -24,7 +24,7 @@ const payload = z.object({
   sourceKind: z.enum(["thread", "topic", "watch"]).optional(), discussUpdateId: z.string().uuid().optional(), answerOnly: z.boolean().optional(), setup: z.boolean().optional(),
   learn: z.boolean().optional(), update: z.boolean().optional(), part: z.enum(["slides"]).optional(), authority: z.enum(["official", "internal", "expert", "community"]).optional(), projectName: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._ -]{0,119}$/).optional(),
   localOnly: z.boolean().optional(), requiredDeviceId: z.string().uuid().optional(),
-  pasteSubmissionId: z.string().uuid().optional(), pasteProposalVersion: z.literal(1).optional(),
+  sourceIntakeVersion: z.literal(1).optional(), pasteSubmissionId: z.string().uuid().optional(), pasteProposalVersion: z.literal(1).optional(),
   answerVersion: z.union([z.literal(1), z.literal(knowledgeAgentAnswerVersion)]).optional(), discussionId: z.string().uuid().nullish(), question: z.string().max(2000).nullish(),
   answerScope: knowledgeAnswerScope.nullish(),
   setupOutlineVersion: z.literal(knowledgeAgentSetupOutlineVersion).optional(),
@@ -261,7 +261,10 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
             startByte: pasteSection.startByte, endByte: pasteSection.endByte, sourceBytes: pasteSection.sourceBytes } } : {}),
           ...(subjectInstructions ? { subjectInstructions,
             placement: "Use the accepted goal and lenses to decide what to learn. Read the current outline before proposing structural changes. Prefer existing topics and preserve their identities." } : {}),
-          review: "Owner review required" }) });
+          ...(input.data.sourceIntakeVersion === 1 ? {
+            sourceChanges: "Use insert, revise, merge, corroborate or flag_conflict. Cite exact text from the current source, within one slide when citing OCR. Read every part and record a reason for each uncovered part.",
+          } : {}),
+          review: input.data.sourceIntakeVersion === 1 ? "Studio applies the saved source and subject approval settings." : "Owner review required" }) });
         if ("ollama" in choice) {
           if (!pasteSection || !budget) throw new StudioJobError("invalid_job_payload", "Invalid local Knowledge job.", false);
           usage = await runOllamaPaste({ ...choice, tools, skill, prompt, section: pasteSection, invoke, signal, unitTokens: budget.unitTokens });

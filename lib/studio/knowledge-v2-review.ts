@@ -4,7 +4,7 @@ import { getStudioAccess } from "./access";
 import { StudioCommandError } from "./command-error";
 import { StudioDbError } from "./db";
 import type { KnowledgeAuthority } from "./knowledge-base-policy";
-import { evidenceHref } from "./knowledge-evidence-policy";
+import { describeEvidencePosition, evidenceHref } from "./knowledge-evidence-policy";
 import { cleanPreparedReadingLevels, cleanReadingLevels } from "./knowledge-reading-levels-policy";
 import { isKnowledgeId } from "./knowledge-policy";
 import { requireOwnStudioCommandLocation } from "./paid-workspace";
@@ -67,7 +67,7 @@ const asAuthority = (value: unknown): KnowledgeAuthority | null =>
 type Receipt = {
   input?: { operation?: string; text?: string; targetIds?: string[]; targetTopicId?: string; baseVersions?: Record<string, number>; levels?: unknown };
   edit?: { text?: string };
-  evidence?: Array<{ authority?: string; title?: string; origin?: string; citation?: { quote?: string; ordinal?: number; startByte?: number; endByte?: number } }>;
+  evidence?: Array<{ authority?: string; title?: string; origin?: string; citation?: Record<string, unknown> & { quote?: string; ordinal?: number } }>;
 };
 const asReceipt = (value: unknown): Receipt => value && typeof value === "object" ? value as Receipt : {};
 
@@ -87,7 +87,8 @@ async function revisionQuotes(access: NonNullable<Awaited<ReturnType<typeof getS
     anchored: saved.positionStatus === "verified_native" || saved.positionStatus === "verified_text",
     href: evidenceHref(statementId, revision, id),
     position: typeof saved.position.ordinal === "number" ? pastePosition(saved.position.ordinal)
-      : saved.positionStatus === "verified_text" || saved.positionStatus === "verified_native" ? "Exact saved position" : "Saved quote",
+      : typeof saved.position.sourceVersion === "string" ? describeEvidencePosition(saved) ?? "Saved quote"
+        : saved.positionStatus === "verified_text" || saved.positionStatus === "verified_native" ? "Exact saved position" : "Saved quote",
   }] : []);
 }
 
@@ -122,7 +123,9 @@ export async function getV2Change(locationId: string, subjectId: string, receipt
     id: row.receiptId, kind: row.kind, reason: reasonOf(row), automatic: row.mode === "auto" && row.status === "applied",
     localPaste: row.localPaste,
     attribution: row.mine ? "You" : row.actorName || "Location account",
-    route: row.localPaste ? "Paste processed by Ollama" : row.mode !== "auto" ? "Subject review" : receipt.evidence?.[0]?.origin === "owner_decision" ? "Ask AI on paired Mac" : "Paste on paired Mac",
+    route: row.localPaste ? "Paste processed by Ollama" : row.mode !== "auto" ? "Subject review"
+      : receipt.evidence?.[0]?.origin === "owner_decision" ? "Ask AI on paired Mac"
+        : receipt.evidence?.[0]?.origin === "source_intake" ? "Source read on paired Mac" : "Paste on paired Mac",
     why: row.why, createdAt: new Date(row.createdAt).toISOString(), decidedAt: row.decidedAt ? new Date(row.decidedAt).toISOString() : null,
   };
 
@@ -155,7 +158,10 @@ export async function getV2Change(locationId: string, subjectId: string, receipt
       retiring: row.kind === "merge" ? targets.slice(1).flatMap(id => byId.get(id)?.statement ?? []) : [],
       quotes: (receipt.evidence ?? []).flatMap((item, index) => item.citation?.quote && readable.includes(item.citation.quote) ? [{
         id: `${row.receiptId}:${index}`, quote: item.citation.quote, title: item.title ?? "Pasted text", authority: asAuthority(item.authority),
-        anchored: true, href: null, position: item.origin === "owner_decision" ? "Saved Ask AI message" : pastePosition(item.citation.ordinal),
+        anchored: true, href: null, position: item.origin === "owner_decision" ? "Saved Ask AI message"
+          : item.origin === "source_intake" ? describeEvidencePosition({
+            position: item.citation, positionStatus: "verified_text", byteRange: null,
+          }) ?? "Saved quote" : pastePosition(item.citation.ordinal),
       }] : []),
       restored: null, authority: asAuthority(receipt.evidence?.[0]?.authority),
     };

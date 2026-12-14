@@ -198,4 +198,6 @@ STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_era
   npx tsx --test studio/tests/knowledge-recovery.test.ts
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-spending-controls-assertions.sql
 bash studio/tests/knowledge-paid-budget-race.sh "$routing_test_dir/socket" "$routing_test_dir"
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=prisma/migrations/20261219248000_knowledge_v2_source_intake/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-phase4-source-assertions.sql
 echo 'Studio AI routing disposable database tests passed.'

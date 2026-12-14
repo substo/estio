@@ -255,6 +255,21 @@ test("The saved evidence viewer shows the quote, relation, source, capture date,
   assert.match(html, />Back<\/button>/);
 });
 
+test("Saved video evidence keeps a timestamp range and links to the original slide capture", async () => {
+  mockClient();
+  const { SavedEvidenceViewer } = await import("./evidence/saved-evidence-viewer");
+  const speech = renderToStaticMarkup(<SavedEvidenceViewer evidence={savedEvidence({
+    positionStatus: "verified_native", position: { type: "speech", start_sec: 65.125, end_sec: 71.5 },
+  })} />);
+  assert.match(speech, /1:05\.125–1:11\.5/);
+  assert.match(speech, new RegExp(`/studio/library/${sourceId}\\?t=65#transcript`));
+  const slide = renderToStaticMarkup(<SavedEvidenceViewer evidence={savedEvidence({
+    positionStatus: "verified_native", position: { type: "ocr", start_sec: 65, slide: 2, transcriptionId: evidenceId, frameIndex: 1 },
+  })} />);
+  assert.match(slide, /Slide 2 · 1:05/);
+  assert.match(slide, new RegExp(`/studio/video-frames/${evidenceId}/1"[^>]*>Open saved slide`));
+});
+
 test("A historical revision says so and still shows its own quote and statement text", async () => {
   mockClient();
   const { SavedEvidenceViewer } = await import("./evidence/saved-evidence-viewer");

@@ -115,14 +115,16 @@ test("an unchanged page bypasses both Library save and intake", async () => {
           id: watchId, subject_id: subjectId, source_type: "web_page", authority: "official",
           target: { url, _watch: { app: "substo", actor: "watch-owner", items: { [url]: fingerprint } } },
         } as T;
+        case "studio_pending_knowledge_watch_intake": return [] as T;
         case "studio_save_knowledge_watch_evidence":
           assert.equal(args?.p_fingerprint, watchFingerprint(current));
           assert.deepEqual((args?.p_patch as { importEvidence: { diff: unknown } }).importEvidence.diff,
             watchDiffHint("First edition", "Second edition"));
           return { id: recordId, version: 2 } as T;
-        case "studio_queue_knowledge_intake":
-          assert.deepEqual(args, { p_location: "fixture", p_source: recordId, p_watch: watchId, p_subject: subjectId,
-            p_authority: "official", p_app: "substo", p_actor: "watch-owner" });
+        case "studio_offer_knowledge_watch_intake":
+          assert.equal(args?.p_source, recordId);
+          assert.equal(args?.p_watch, watchId);
+          assert.ok(args?.p_worker_lease);
           intake.push(recordId);
           return randomUUID() as T;
         case "studio_checkpoint_knowledge_watch": return true as T;
@@ -136,14 +138,14 @@ test("an unchanged page bypasses both Library save and intake", async () => {
   });
   const job = fixtureJob("studio.knowledge_watch", { watchId, token: randomUUID() });
   await handler(job, context);
-  assert.deepEqual(calls, ["studio_begin_knowledge_watch", "studio_record_knowledge_watch_check"]);
+  assert.deepEqual(calls, ["studio_begin_knowledge_watch", "studio_pending_knowledge_watch_intake", "studio_record_knowledge_watch_check"]);
   assert.deepEqual(intake, []);
   calls.length = 0;
   previous = current;
   current = "Second edition";
   await handler(job, context);
-  assert.deepEqual(calls, ["studio_begin_knowledge_watch", "studio_save_knowledge_watch_evidence", "studio_begin_knowledge_watch",
-    "studio_queue_knowledge_intake", "studio_checkpoint_knowledge_watch", "studio_record_knowledge_watch_check"]);
+  assert.deepEqual(calls, ["studio_begin_knowledge_watch", "studio_pending_knowledge_watch_intake", "studio_save_knowledge_watch_evidence",
+    "studio_offer_knowledge_watch_intake", "studio_checkpoint_knowledge_watch", "studio_record_knowledge_watch_check"]);
   assert.deepEqual(intake, [recordId]);
 });
 
@@ -161,8 +163,9 @@ test("an item that could not start an agent run is not checkpointed and is retri
           id: watchId, subject_id: randomUUID(), source_type: "web_page", authority: "official",
           target: { url, _watch: { app: "substo", actor: "watch-owner", items: {} } },
         } as T;
+        case "studio_pending_knowledge_watch_intake": return [] as T;
         case "studio_save_knowledge_watch_evidence": return { id: randomUUID(), version: 1 } as T;
-        case "studio_queue_knowledge_intake": return null as T;
+        case "studio_offer_knowledge_watch_intake": return null as T;
         case "studio_record_knowledge_watch_check": return { accepted: true } as T;
         default: throw new Error(name);
       }
