@@ -226,4 +226,8 @@ BEGIN
   page:=pg_temp.phase4_tool(token,ch,'read_thread','{}');
   ASSERT page#>>'{parts,0,text}'='Dry seeds rest before packing.',page::text;
 END $$;
+\if :{?phase4_server_results}
+COMMIT;
+\else
 ROLLBACK;
+\endif

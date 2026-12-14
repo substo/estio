@@ -74,6 +74,11 @@ export async function getImportKnowledge(locationId: string, recordId: string): 
     FROM studio.studio_knowledge_imports i
     LEFT JOIN studio.studio_knowledge_topics t ON t.location_id=i.location_id AND t.id=i.subject_id
     WHERE i.location_id=${access.locationId} AND i.record_id=${recordId}::uuid AND i.app=${access.app}
+      AND (${access.role === "ADMIN"} OR NOT EXISTS (
+        SELECT FROM studio.studio_knowledge_subject_sources s
+        WHERE (s.location_id,s.subject_id,s.library_record_id)=(i.location_id,i.subject_id,i.record_id)
+          AND s.visibility='restricted'
+      ))
       AND (${importRecordVisible(access, recordId)})`);
   return row ?? null;
 }

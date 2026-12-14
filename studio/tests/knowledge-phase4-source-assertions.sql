@@ -327,4 +327,8 @@ BEGIN
   ASSERT (SELECT status='auto_applied' AND undone_at IS NOT NULL FROM studio.studio_knowledge_updates WHERE (location_id,id)=(loc,update_id));
 END $$;
 
+\if :{?phase4_server_results}
+COMMIT;
+\else
 ROLLBACK;
+\endif

@@ -36,7 +36,12 @@ LANGUAGE sql STABLE SET search_path='' AS $$
  JOIN studio.studio_jobs j ON (j.location_id,j.id)=(i.location_id,p.job_id) AND j.payload->>'subjectId'=i.subject_id::text
  LEFT JOIN studio.studio_knowledge_agent_intakes audit ON (audit.location_id,audit.job_id,audit.source_id,audit.part)=(i.location_id,j.id,i.record_id,p.part)
  LEFT JOIN studio.studio_knowledge_subject_sources s ON s.location_id=i.location_id AND s.id::text=audit.source_item->>'bindingId'
- WHERE (audit.source_item IS NULL OR (s.subject_id=i.subject_id AND s.library_record_id=i.record_id
+ WHERE (a.manages OR NOT EXISTS (
+   SELECT FROM studio.studio_knowledge_subject_sources restricted
+   WHERE (restricted.location_id,restricted.subject_id,restricted.library_record_id)=(i.location_id,i.subject_id,i.record_id)
+     AND restricted.visibility='restricted'
+ ))
+ AND (audit.source_item IS NULL OR (s.subject_id=i.subject_id AND s.library_record_id=i.record_id
    AND s.enabled AND s.retired_at IS NULL AND s.binned_at IS NULL AND (s.visibility<>'restricted' OR a.manages)
    AND studio.studio_knowledge_import_part_current(a.record,j.id,p.part,i.subject_id)))
  UNION ALL
