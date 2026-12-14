@@ -23,7 +23,7 @@ export type CompanionConfig = z.infer<typeof configSchema>;
 export interface DeviceCredentials { origin: string; token: string }
 export const defaultConfigDir = () => join(homedir(), "Library", "Application Support", "Estio", "StudioCompanion");
 
-async function privateDirectory(dir: string) {
+export async function privateDirectory(dir: string) {
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const stat = await lstat(dir);
   if (!stat.isDirectory() || stat.isSymbolicLink() || stat.uid !== process.getuid?.() || (stat.mode & 0o077) !== 0)
@@ -31,12 +31,16 @@ async function privateDirectory(dir: string) {
 }
 export async function saveConfig(input: CompanionConfig, dir = defaultConfigDir()) {
   const config = configSchema.parse(input);
+  await writePrivateJson(dir, "config.json", config);
+}
+
+export async function writePrivateJson(dir: string, name: string, value: unknown) {
   await privateDirectory(dir);
-  const temp = join(dir, `.config-${randomUUID()}`);
+  const temp = join(dir, `.pending-${randomUUID()}`);
   try {
     const file = await open(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
-    try { await file.writeFile(JSON.stringify(config)); await file.sync(); } finally { await file.close(); }
-    await rename(temp, join(dir, "config.json"));
+    try { await file.writeFile(JSON.stringify(value)); await file.sync(); } finally { await file.close(); }
+    await rename(temp, join(dir, name));
   } finally { await rm(temp, { force: true }); }
 }
 /** Returns the config and, for a slice-1 file only, the token still stored in it (to migrate). */

@@ -24,6 +24,8 @@ export function deviceError(error: unknown) {
       return Response.json({ ok: false, error: "The Knowledge allowance was reached before this unit was saved." },
         { status: 422, headers: { "Cache-Control": "private, no-store", "X-Studio-Outcome": outcome } });
     }
+    if (error.code === "KA004" || error.code === "KA007") return deviceJson({ ok: false, error: "Invalid Knowledge checkpoint." }, 400);
+    if (error.code === "KA008" || error.code === "KA001") return deviceJson({ ok: false, error: "Knowledge lease unavailable." }, 403);
     if (error.code === "42501") return deviceJson({ ok: false, error: "Access denied." }, 403);
     if (error.code === "P0002") return deviceJson({ ok: false, error: "This pairing code was not found, has expired or was already used. Start pairing again on the computer." }, 404);
     if (["23505", "40001"].includes(error.code ?? "")) return deviceJson({ ok: false, error: "Command already issued or changed. Reload before trying again." }, 409);

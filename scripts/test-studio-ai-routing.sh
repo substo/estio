@@ -182,11 +182,15 @@ if [[ "${STUDIO_KB_PHASE1_LIVE:-}" == 1 ]]; then
   # Phase 1 acceptance steps 1-9 through the real companion handler and the real local CLI (subscription only).
   STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/postgres?host=$routing_test_dir/socket" npx tsx studio/tests/knowledge-phase1-acceptance-live.ts
 fi
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-legacy-grant-fixture.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction --file=prisma/migrations/20261219241000_knowledge_v2_route_permissions/migration.sql
-"${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-route-permission-assertions.sql
 for migration in 20261219242000_knowledge_v2_paid_limits 20261219243000_knowledge_v2_run_limits; do
   "${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction --file="prisma/migrations/$migration/migration.sql"
 done
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=prisma/migrations/20261219244000_knowledge_v2_recovery/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-legacy-grant-assertions.sql --file=studio/tests/knowledge-route-permission-assertions.sql --file=studio/tests/knowledge-source-authority-assertions.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-paid-budget-assertions.sql --file=studio/tests/knowledge-run-budget-assertions.sql
 bash studio/tests/knowledge-paid-budget-race.sh "$routing_test_dir/socket" "$routing_test_dir"
+STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_erasure_storage?host=$routing_test_dir/socket" \
+  npx tsx --test studio/tests/knowledge-recovery.test.ts
 echo 'Studio AI routing disposable database tests passed.'

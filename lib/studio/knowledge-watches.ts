@@ -36,6 +36,7 @@ async function watchCommand(locationId: string, request: WatchRequest & { watchI
     if (code === "KW001") throw new StudioCommandError("Approve this channel in the current Location before adding it.", 400);
     if (code === "KW006") throw new StudioCommandError("Choose a checkout allowlisted on your paired Mac.");
     if (code === "KW007") throw new StudioCommandError("A check is already running. Try again in a minute.", 409);
+    if (code === "KW009") throw new StudioCommandError("Save the source settings to authorize automatic checks again. Mac sources need their original authorizer.", 409);
     if (code === "KW002") throw new StudioCommandError("Enable this source before checking it.", 409);
     if (code === "23505") throw new StudioCommandError("This request was already used. Reload Knowledge settings and try again.", 409);
     if (code === "22023") throw new StudioCommandError("This source configuration is invalid or the Location has reached its source limit.");

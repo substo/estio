@@ -1,9 +1,7 @@
 -- Bind the account's permission to the current membership. Rejoining requires a new grant.
 ALTER TABLE studio.studio_knowledge_subscription_optins ADD COLUMN membership_id text;
 
-UPDATE studio.studio_knowledge_subscription_optins o SET membership_id=m.id
-FROM studio.studio_location_members m
-WHERE (m.location_id,m.location_app,m.clerk_user_id)=(o.location_id,o.app,o.clerk_user_id);
+-- Historical grants have no membership identity. Retain them unbound until the owner opts in again.
 
 CREATE OR REPLACE FUNCTION studio.studio_set_knowledge_subscription_optin(p_location text,p_app text,p_user text,p_enabled boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$

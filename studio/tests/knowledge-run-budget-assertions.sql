@@ -1,4 +1,14 @@
 BEGIN;
+CREATE FUNCTION pg_temp.expire_while_checkpointing() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF current_setting('studio.fixture_expire_paste',true)='yes' THEN
+    UPDATE studio.studio_jobs SET lease_expires_at=clock_timestamp()-interval '1 second'
+    WHERE id=(SELECT job_id FROM studio.studio_knowledge_paste_runs WHERE (location_id,version_id)=(NEW.location_id,NEW.version_id));
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER fixture_expire_paste BEFORE INSERT ON studio.studio_knowledge_paste_sections
+  FOR EACH ROW EXECUTE FUNCTION pg_temp.expire_while_checkpointing();
 DO $$
 DECLARE
   loc text:='kb-budget-fixture'; actor text:='kb-budget-owner'; token text:=repeat('ac',32);
@@ -47,6 +57,16 @@ BEGIN
   claim:=studio.studio_priority_device_command(token,'substo','claim',args)->0;
   ASSERT claim#>>'{payload,runBudget,remainingTokens}'='300';
   body:=jsonb_build_object('workerId','kb-budget','jobId',job,'leaseToken',claim->'lease_token','capability',claim#>'{payload,capability}');
+  part:=studio.studio_priority_device_command(token,'substo','knowledge_agent_tool',body||jsonb_build_object(
+    'tool','read_source_chunk','input',jsonb_build_object('sourceRevisionId',version)));
+  receipt:=receipt||jsonb_build_object('capability',body->'capability','pasteCheckpoint',jsonb_build_object(
+    'processedPartIds',jsonb_build_array(part->'partId'),'proposalIds','[]'::jsonb,'skipReason','Lease expiry fixture.'));
+  PERFORM set_config('studio.fixture_expire_paste','yes',true);
+  ASSERT studio.studio_priority_device_command(token,'substo','complete',body||jsonb_build_object('result',receipt))='false'::jsonb;
+  PERFORM set_config('studio.fixture_expire_paste','no',true);
+  ASSERT (SELECT next_ordinal=1 FROM studio.studio_knowledge_paste_runs WHERE job_id=job);
+  ASSERT (SELECT completion_hash IS NULL FROM studio.studio_knowledge_run_usage
+    WHERE job_id=job AND lease_token=(claim->>'lease_token')::uuid);
   UPDATE studio.studio_knowledge_run_usage SET started_at=clock_timestamp()-interval '10 seconds', deadline=clock_timestamp()-interval '1 second'
     WHERE job_id=job AND lease_token=(claim->>'lease_token')::uuid;
   BEGIN
@@ -56,6 +76,13 @@ BEGIN
   PERFORM studio.studio_priority_device_command(token,'substo','fail',body||'{"failure":{"code":"knowledge_time_limit","message":"Knowledge time limit reached.","retryable":false}}');
   ASSERT (SELECT knowledge_tokens_left=0 AND status='failed' FROM studio.studio_jobs WHERE id=job);
   ASSERT (SELECT next_ordinal=1 FROM studio.studio_knowledge_paste_runs WHERE job_id=job);
+  ASSERT (SELECT count(*)=1 AND max(reason)='knowledge_budget_exhausted'
+    FROM studio.studio_knowledge_stop_notices WHERE job_id=job);
+  BEGIN
+    PERFORM studio.studio_member_job_action(loc,'substo',actor,job,'retry');
+    RAISE EXCEPTION 'Manual retry reset an exhausted run';
+  EXCEPTION WHEN SQLSTATE 'KA012' THEN NULL; END;
+  ASSERT studio.studio_priority_device_command(token,'substo','claim',args)='[]'::jsonb;
   ASSERT (SELECT input_tokens IS NULL AND output_tokens IS NULL FROM studio.studio_knowledge_run_usage
     WHERE job_id=job AND lease_token=(claim->>'lease_token')::uuid);
 END $$;

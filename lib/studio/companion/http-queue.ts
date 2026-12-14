@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { erasureCacheHeartbeat, type ErasureCacheWork } from "../knowledge-erasure-device-policy";
 import { StudioJobError } from "../worker/handlers";
-import type { StudioQueue } from "../worker/queue";
+import { StudioCompletionPending, type StudioQueue } from "../worker/queue";
+import { createKnowledgeCompletionStore, type KnowledgeCompletion } from "./knowledge-completions";
 import { appOrigin, deviceTokenPattern, type DeviceCredentials } from "./config";
 
 const job = z.object({ id: z.string().uuid(), location_id: z.string().min(1).max(255), kind: z.enum(["studio.diagnostic", "studio.library_summary", "studio.onboarding_research", "studio.text_run", "studio.video_transcribe", "studio.youtube_search", "studio.video_assemble", "studio.video_edit", "studio.open_editor", "studio.voice_preview", "studio.character_sheet", "studio.source_details", "studio.knowledge_repository", "studio.knowledge_discover", "studio.knowledge_triage", "studio.knowledge_feature_card", "studio.knowledge_agent"]),
@@ -94,6 +95,7 @@ export function createDeviceStudioQueue(credentials: DeviceCredentials, options:
   sheetReady?: () => boolean;
   sourceDetailsReady?: () => boolean;
   knowledgeAgentReady?: () => boolean;
+  knowledgeCompletionDirectory?: string;
   knowledgeDiscoveryReady?: () => boolean;
   knowledgeTriageReady?: () => boolean;
   knowledgeFeatureCardReady?: () => boolean;
@@ -109,11 +111,46 @@ export function createDeviceStudioQueue(credentials: DeviceCredentials, options:
   appOrigin(origin);
   if (!deviceTokenPattern.test(token)) throw new Error("invalid_device_token");
   const call = <T>(operation: string, body: unknown, schema: z.ZodType<T>) => deviceCall(origin, token, operation, body, schema, options);
+  const completions = options.knowledgeCompletionDirectory ? createKnowledgeCompletionStore(options.knowledgeCompletionDirectory) : undefined;
+  const fail: StudioQueue["fail"] = (jobId, workerId, failure, leaseToken) =>
+    call("fail", { jobId, workerId, failure, leaseToken }, z.enum(["retry_scheduled", "failed", "lease_lost"]));
+  const sendCompletion = async (body: KnowledgeCompletion, recovering: boolean) => {
+    let recorded: boolean;
+    try {
+      recorded = await call("complete", body, z.boolean());
+    } catch (error) {
+      const { status } = deviceFailureDetails(error);
+      if (status === 401 || status === 403) {
+        recorded = false;
+      } else {
+        const rejection = error instanceof StudioJobError ? error :
+          status === 400 || status === 413 || status === 415
+            ? new StudioJobError("knowledge_checkpoint_invalid", "Studio could not validate the saved section. Resume the job to try that section again.", false)
+            : null;
+        if (!rejection) throw new StudioCompletionPending();
+        if (!recovering) throw rejection;
+        await fail(body.jobId, body.workerId, { code: rejection.code, message: rejection.message, retryable: false }, body.leaseToken);
+        recorded = false;
+      }
+    }
+    try { await completions!.remove(body); }
+    catch { throw new StudioCompletionPending(); }
+    return recorded;
+  };
   return {
-    claim: (workerId, limit, leaseSeconds, alongside) => call("claim", { workerId, limit, leaseSeconds, ...(alongside === "importKnowledge" ? { importKnowledgeOnly: true } : alongside ? { ownerVideoOnly: true } : {}), textReady: options.textReady?.() === true, summaryReady: options.summaryReady?.() === true, researchReady: options.researchReady?.() === true, videoReady: options.videoReady?.() === true, youtubeReady: options.youtubeReady?.() === true, assembleReady: options.assembleReady?.() === true, previewReady: options.previewReady?.() === true, sheetReady: options.sheetReady?.() === true, sourceDetailsReady: options.sourceDetailsReady?.() === true, ...(options.knowledgeAgentReady?.() ? { knowledgeAgentReady: true } : {}), ...(options.knowledgeDiscoveryReady?.() ? { knowledgeDiscoveryReady: true } : {}), ...(options.knowledgeTriageReady?.() ? { knowledgeTriageReady: true } : {}), ...(options.knowledgeFeatureCardReady?.() ? { knowledgeFeatureCardReady: true } : {}), ...(options.knowledgeRepositoryReady?.() ? { knowledgeRepositoryReady: true } : {}) }, z.array(job).max(50)),
+    claim: async (workerId, limit, leaseSeconds, alongside) => {
+      // The old worker ID is part of the receipt. Replay it before asking for a fresh lease.
+      if (completions) for (const body of await completions.pending()) await sendCompletion(body, true);
+      return call("claim", { workerId, limit, leaseSeconds, ...(alongside === "importKnowledge" ? { importKnowledgeOnly: true } : alongside ? { ownerVideoOnly: true } : {}), textReady: options.textReady?.() === true, summaryReady: options.summaryReady?.() === true, researchReady: options.researchReady?.() === true, videoReady: options.videoReady?.() === true, youtubeReady: options.youtubeReady?.() === true, assembleReady: options.assembleReady?.() === true, previewReady: options.previewReady?.() === true, sheetReady: options.sheetReady?.() === true, sourceDetailsReady: options.sourceDetailsReady?.() === true, ...(options.knowledgeAgentReady?.() ? { knowledgeAgentReady: true } : {}), ...(options.knowledgeDiscoveryReady?.() ? { knowledgeDiscoveryReady: true } : {}), ...(options.knowledgeTriageReady?.() ? { knowledgeTriageReady: true } : {}), ...(options.knowledgeFeatureCardReady?.() ? { knowledgeFeatureCardReady: true } : {}), ...(options.knowledgeRepositoryReady?.() ? { knowledgeRepositoryReady: true } : {}) }, z.array(job).max(50));
+    },
     extend: (jobId, workerId, leaseSeconds, leaseToken) => deviceCall(origin, token, "extend", { jobId, workerId, leaseSeconds, leaseToken }, z.boolean(), { ...options, timeoutMs: options.timeoutMs ?? 30_000 }),
     complete: async (jobId, workerId, { routeActual, ...result }, leaseToken) => {
       const body = { jobId, workerId, result, leaseToken, ...(routeActual ? { routeActual } : {}) };
+      if (completions && result.knowledgeAgent === true && (result.pasteCheckpoint || result.checkpointOnly === true)) {
+        const saved = await completions.save(body);
+        try { return await sendCompletion(saved, false); }
+        finally { completions.release(saved); }
+      }
       try { return await call("complete", body, z.boolean()); }
       catch (error) {
         const { kind } = deviceFailureDetails(error);
@@ -121,7 +158,7 @@ export function createDeviceStudioQueue(credentials: DeviceCredentials, options:
         return call("complete", body, z.boolean());
       }
     },
-    fail: (jobId, workerId, failure, leaseToken) => call("fail", { jobId, workerId, failure, leaseToken }, z.enum(["retry_scheduled", "failed", "lease_lost"])),
+    fail,
     heartbeat: async (workerId, release, startedAt, report) => {
       const configAck = options.configAck?.();
       const erasureCache = options.erasureCacheAck?.();

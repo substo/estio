@@ -37,7 +37,7 @@ export async function executeKnowledgeIntake(locationId: string, command: z.infe
       });
       // Route readiness can change before the Mac claims the saved paste.
       const decision = await resolveLocationAiRoute(locationId, "knowledge_paste", {
-        actorId: access.userId, background: true, authorizedBackgroundMac: true,
+        actorId: access.userId, background: true, authorizedBackgroundMac: true, pasteSubjectId: command.subjectId,
       }).catch(() => null);
       const waitingReason = decision && !decision.candidates.length ? decision.stopReason : null;
       return waitingReason ? { submissionId, waitingReason } : { submissionId };

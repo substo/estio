@@ -1,0 +1,15 @@
+# Knowledge Phase 3 source authority and recovery
+
+## Verified with disposable data
+
+- The routing suite on PostgreSQL 17.10 with pgvector 0.8.0 seeds the original grants before migration `20261219241000`. It checks the Settings owner list and actual budget-capable claims after `20261219243000`. Grants with retained, replaced, revoked or absent membership stay unbound until the owner opts in again. Fresh revocation, requester rejoining and a changed Research order exercise the lease checks. Restricted and Mac-bound comparison context keeps the paste on the requester's Mac.
+- The [automatic source fixture](../../studio/tests/knowledge-source-authority-assertions.sql) removes the recorded authorizer during an active watch. It checks that the old lease and an old save cannot restore authority. A fresh explicit save authorizes the public source again. Mac-bound sources keep their original authorizer.
+- The [worker fixture](../../studio/tests/knowledge-recovery.test.ts) runs the production runner, companion handler, broker and HTTP queue against disposable SQL with a simulated adapter. It checks 3,300 numbered records in 14 sections. It drops a committed reply at budget exhaustion, authorizes a new allowance and restarts the worker with a new identity. The restarted queue reconciles the receipt before it claims work. An expired unfinished section rejects both stale returns. A different eligible Mac completes it with a changed proposal target. The test reconstructs every byte and checks the final quote, 14 distinct changes, 14 settled usage receipts, one expired lease, one stop notice, one change notice and zero API charges.
+- The [budget fixture](../../studio/tests/knowledge-run-budget-assertions.sql) expires a lease during checkpoint insertion and verifies rollback of both the cursor and completion hash. An ordinary retry cannot reset an exhausted allowance. The requester can explicitly grant another bounded allowance to the same job. Replay of that approval preserves one grant and the earlier usage.
+- 131 focused TypeScript tests passed. Changed-file TypeScript and `git diff --check` passed. The routing suite also exercises the existing paid reservations, hold races and settlement paths.
+
+## Boundaries for integration
+
+The restart fixture recreates the worker and queue with the same private state directory in a single test process. Signed-in Jobs, the authorization dialog's keyboard and mobile behavior, and sleep or restart on a physical Mac remain open. The in-app stop notice has a tested Jobs target and a SQL deduplication check. The fixture does not deliver through the live notification system.
+
+Durable completion replay covers the stored-paste protocol. Other Knowledge operations keep their current SQL leases and source-specific checkpoints. Provider compatibility, local model support and pressure management remain in 3.3, 3.5 and 3.6. The existing paid synthesis hold reconciliation remains separate. No live model, production access, push, build or deployment was used.

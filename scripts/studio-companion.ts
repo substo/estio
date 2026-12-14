@@ -209,7 +209,9 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
         signal: controller.signal, timeoutMs: 55_000 }).then(() => log({ event: "video_vision_ready" }), () => undefined);
     };
     const erasureCache = createKnowledgeErasureCache(defaultConfigDir(), config.origin, config.deviceId);
-    const inner = createDeviceStudioQueue(credentials, { capabilities, textReady: () => settings.config.features.text && gate().processing, summaryReady: () => settings.config.features.text && gate().processing, researchReady: () => gate().processing, videoReady, youtubeReady, assembleReady: assemblyReady, previewReady, sheetReady, knowledgeRepositoryReady, knowledgeAgentReady: () => settings.config.features.text && gate().processing &&
+    const inner = createDeviceStudioQueue(credentials, {
+      knowledgeCompletionDirectory: join(defaultConfigDir(), `knowledge-completions-${config.deviceId}`),
+      capabilities, textReady: () => settings.config.features.text && gate().processing, summaryReady: () => settings.config.features.text && gate().processing, researchReady: () => gate().processing, videoReady, youtubeReady, assembleReady: assemblyReady, previewReady, sheetReady, knowledgeRepositoryReady, knowledgeAgentReady: () => settings.config.features.text && gate().processing &&
       (["codex", "claude"] as const).some(p => capacity()[p] && admission.admitted(p, providers[p].version)), knowledgeDiscoveryReady: researchReady, knowledgeTriageReady: researchReady, sourceDetailsReady: () => sourceDetailsTools() && gate().processing, configAck: () => settings.pendingAck,
       erasureCacheAck: erasureCache.acknowledgements,
       onHeartbeat: (state, sentAck, sentErasure) => {

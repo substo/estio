@@ -4,6 +4,8 @@ import "server-only";
 import { auth } from "@clerk/nextjs/server";
 import { getStudioAccess, type StudioAccess } from "./access";
 import { canManageStudioAi } from "./ai-settings-policy";
+import { canResumeKnowledgePaste } from "./knowledge-job-status";
+import { isKnowledgeId } from "./knowledge-policy";
 
 export interface StudioExecutionUsage {
   provider: string | null;
@@ -14,15 +16,24 @@ export interface StudioExecutionUsage {
   costMicros: number | null;
 }
 export interface StudioJobRow {
-  id: string; kind: string; status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+  id: string; kind: string; status: "queued" | "running" | "succeeded" | "failed" | "cancelled" | "dead";
   attempts: number; max_attempts: number; run_after: string; last_error_code: string | null; last_error_message: string | null;
   created_at: string; finished_at: string | null;
   execution_target: "hosted" | "device"; device_id: string | null; result: unknown;
   device: { revoked_at: string | null } | null;
   executionUsage?: StudioExecutionUsage | null;
+  knowledgeRunUsage?: { accountedTokens: number; elapsedMs: number; unreportedAttempts: number } | null;
+  isPaste: boolean;
+  pasteRequester: boolean;
+  pasteWait?: "authority" | "ready" | "provider" | "mac" | null;
+  pasteProgress?: { done: number; total: number } | null;
+  leaseExpired?: boolean;
+  budgetExhausted: boolean;
 }
 /** Device retries consume the paired manager's subscription authority. */
-export function canRetryStudioJob(access: StudioAccess, job: Pick<StudioJobRow, "execution_target" | "device">) {
+export function canRetryStudioJob(access: StudioAccess, job: Pick<StudioJobRow, "execution_target" | "device" | "isPaste" | "pasteRequester" | "budgetExhausted">) {
+  if (job.isPaste) return canResumeKnowledgePaste(job);
+  if (job.budgetExhausted) return false;
   return job.execution_target === "hosted" || (canManageStudioAi(access)
     && job.device !== null && job.device.revoked_at === null);
 }
@@ -45,17 +56,35 @@ export function studioDiagnosticDisplayResult(kind: string, value: unknown): str
   return Object.keys(safe).length ? JSON.stringify(safe, null, 2) : null;
 }
 
-export async function listStudioJobs(locationId: string, page = 0) {
+export async function listStudioJobs(locationId: string, page = 0, focus?: string) {
   const access = await getStudioAccess(locationId);
   if (!access) return null;
+  const focusId = focus && isKnowledgeId(focus) ? focus : null;
   const [jobs, workers] = await Promise.all([
     studioDb.rows<StudioJobRow>(Prisma.sql`
       with page as (
         select * from studio.studio_jobs where location_id=${access.locationId}
-        order by created_at desc,id asc limit 26 offset ${page * 25}
+        order by (id IS NOT DISTINCT FROM ${focusId}::uuid) desc,created_at desc,id asc limit 26 offset ${page * 25}
       )
       select t.id,t.kind,t.status,t.attempts,t.max_attempts,t.run_after,t.last_error_code,t.last_error_message,
         t.created_at,t.finished_at,t.execution_target,t.device_id,t.result,
+        coalesce(t.status='running' AND t.lease_expires_at<=clock_timestamp(),false) AS "leaseExpired",
+        coalesce(t.knowledge_ms_left=0 OR t.knowledge_tokens_left=0,false) AS "budgetExhausted",
+        t.payload ? 'pasteSubmissionId' AS "isPaste",
+        coalesce(t.payload ? 'pasteSubmissionId' AND t.created_by_clerk_user_id=${access.userId},false) AS "pasteRequester",
+        CASE WHEN t.payload ? 'pasteSubmissionId' AND (t.status='queued' OR t.status='running' AND t.lease_expires_at<=clock_timestamp())
+          THEN studio.studio_paste_job_wait(t.location_id,t.id) END AS "pasteWait",
+        (SELECT jsonb_build_object('done',r.next_ordinal,'total',(SELECT count(*) FROM studio.studio_knowledge_paste_units u
+            WHERE (u.location_id,u.version_id)=(r.location_id,r.version_id)))
+          FROM studio.studio_knowledge_paste_runs r
+          WHERE (r.location_id,r.job_id)=(t.location_id,t.id)) AS "pasteProgress",
+        CASE WHEN t.kind='studio.knowledge_agent' THEN (
+          SELECT jsonb_build_object('elapsedMs',sum(u.elapsed_ms),
+            'accountedTokens',sum(coalesce(u.input_tokens+u.output_tokens,u.token_allowance)),
+            'unreportedAttempts',count(*) FILTER (WHERE u.input_tokens IS NULL AND u.token_allowance>0))
+          FROM studio.studio_knowledge_run_usage u WHERE (u.location_id,u.job_id)=(t.location_id,t.id) AND u.elapsed_ms IS NOT NULL
+          HAVING count(*)>0
+        ) END AS "knowledgeRunUsage",
         (select jsonb_build_object('revoked_at',d.revoked_at) from studio.studio_devices d
           where d.id=t.device_id and d.location_id=t.location_id) as device,
         coalesce(native.usage,paid.usage,
@@ -78,7 +107,7 @@ export async function listStudioJobs(locationId: string, page = 0) {
             where a.location_id=t.location_id and a.job_id=t.id and a.status<>'rejected' order by a.created_at desc limit 1))
         order by u.reserved_at desc limit 1
       ) paid on native.usage is null
-      order by t.created_at desc,t.id asc`),
+      order by (t.id IS NOT DISTINCT FROM ${focusId}::uuid) desc,t.created_at desc,t.id asc`),
     studioDb.rows<{ seen_at: string }>(Prisma.sql`select seen_at from studio.studio_worker_heartbeats t order by seen_at desc limit 1`),
   ]);
   const lastSeen = workers[0]?.seen_at ?? null;
@@ -96,12 +125,32 @@ export async function studioJobAction(locationId: string, jobId: string, action:
   const access = await requireMember(locationId);
   if (!/^[0-9a-f-]{36}$/i.test(jobId)) throw new Error("Invalid job.");
   if (action === "retry") {
-    const jobs = await studioDb.rows<Pick<StudioJobRow, "execution_target" | "device">>(Prisma.sql`select execution_target,(select jsonb_build_object('revoked_at', d.revoked_at) from studio.studio_devices d where d.id = t.device_id and d.location_id = t.location_id) as device from studio.studio_jobs t where location_id = ${access.locationId} and id = ${jobId}::uuid limit 1`);
-    if (!jobs[0]) throw new Error("Job not found.");
-    if (!canRetryStudioJob(access, jobs[0])) throw new Error("A Business admin and an active paired Mac are required to retry this job.");
+    const jobs = await studioDb.rows<Pick<StudioJobRow, "execution_target" | "device" | "isPaste" | "pasteRequester" | "budgetExhausted">>(Prisma.sql`
+      select execution_target,
+        t.payload ? 'pasteSubmissionId' AS "isPaste",
+        coalesce(t.payload ? 'pasteSubmissionId' AND t.created_by_clerk_user_id=${access.userId},false) AS "pasteRequester",
+        coalesce(t.knowledge_ms_left=0 OR t.knowledge_tokens_left=0,false) AS "budgetExhausted",
+        (select jsonb_build_object('revoked_at', d.revoked_at) from studio.studio_devices d
+          where d.id=t.device_id and d.location_id=t.location_id) as device
+      from studio.studio_jobs t where location_id=${access.locationId} and id=${jobId}::uuid`);
+    const job = jobs[0];
+    if (!job) throw new Error("Job not found.");
+    if (!canRetryStudioJob(access, job)) {
+      if (job.budgetExhausted) throw new Error("This Knowledge run used its allowance.");
+      if (job.isPaste) throw new Error("Only the requester can resume this Knowledge paste.");
+      throw new Error("A Business admin and an active paired Mac are required to retry this job.");
+    }
   }
   return studioDb.call("studio_member_job_action", {
     p_location_id: access.locationId, p_actor_app: access.app, p_clerk_user_id: access.userId, p_job_id: jobId, p_action: action });
+}
+
+export async function authorizeKnowledgePasteBudget(locationId: string, jobId: string, requestId: string) {
+  const access = await requireMember(locationId);
+  if (!isKnowledgeId(jobId) || !isKnowledgeId(requestId)) throw new Error("Invalid job or request.");
+  return studioDb.call("studio_authorize_knowledge_paste_budget", {
+    p_location: access.locationId, p_app: access.app, p_user: access.userId, p_job: jobId, p_request: requestId,
+  });
 }
 
 /** Queue a no-cost worker check; repeated clicks within a minute reuse one job. */

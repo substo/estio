@@ -1,0 +1,265 @@
+import assert from "node:assert/strict";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { createConnection } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { test } from "node:test";
+import { Prisma, PrismaClient } from "@prisma/client";
+import { createDeviceStudioQueue } from "../../lib/studio/companion/http-queue";
+import { createKnowledgeAgentHandler } from "../../lib/studio/companion/knowledge-agent";
+import type { LocalTextAdapter } from "../../lib/studio/companion/providers";
+import { createStudioDb } from "../../lib/studio/db";
+import { deviceError } from "../../lib/studio/devices-http";
+import { readDeviceCommand, type DeviceOperation } from "../../lib/studio/devices-policy";
+import { executeKnowledgeAgentTool } from "../../lib/studio/knowledge-agent/device";
+import { runStudioWorker } from "../../lib/studio/worker/runner";
+
+const databaseUrl = process.env.STUDIO_TEST_DATABASE_URL;
+
+test("the companion resumes a numbered paste across lost acknowledgement, restart and takeover", { skip: !databaseUrl, timeout: 60_000 }, async t => {
+  const client = new PrismaClient({ datasourceUrl: databaseUrl! });
+  const db = createStudioDb(client);
+  const dir = await mkdtemp(join(tmpdir(), "estio-knowledge-recovery-"));
+  const loc = `kb-worker-recovery-${randomUUID()}`, actor = "recovery-requester", teammate = "recovery-teammate";
+  const submission = randomUUID();
+  const report = '{"knowledgeAgentVersion":1,"knowledgeAgentPasteVersion":2,"knowledgeAgentBudgetVersion":1,"deviceAiRouteVersion":1,"knowledgeAgentProviders":["codex"],"handlers":["studio.text_run","studio.knowledge_agent"]}';
+  const lines = Array.from({ length: 3300 }, (_, i) =>
+    `Orchard record ${String(i + 1).padStart(4, "0")} has a distinct export identifier and a timestamp.\n\n`);
+  const passage = lines.join("");
+  const firstDir = join(dir, "first");
+  const partVisits: number[] = [];
+  const receipts = new Map<number, string>();
+  let expired: Record<string, unknown> | undefined;
+  let committed: Record<string, unknown> | undefined;
+  let nextFault: "drop" | "expire" | undefined;
+  let offline = false;
+  let claims = 0;
+  let replayed = 0;
+  let onFirstTakeover: (() => Promise<void>) | undefined;
+
+  const select = async <T>(query: Prisma.Sql): Promise<T> => (await client.$queryRaw<T[]>(query))[0];
+  const createMac = async (account: string, inbox: string) => {
+    const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+    const code = Array.from(randomBytes(8), byte => alphabet[byte % alphabet.length]).join("");
+    const token = "studio_device_" + randomBytes(32).toString("base64url");
+    const hash = createHash("sha256").update(token).digest("hex");
+    const { device } = await select<{ device: string }>(Prisma.sql`SELECT public.test_knowledge_agent_pair(${loc},${account},${code},${hash}) AS device`);
+    await client.$executeRaw`UPDATE studio.studio_devices SET report=report||${report}::jsonb WHERE id=${device}::uuid`;
+    const credentials = { origin: "http://localhost", token };
+    const command = (operation: string, body: Record<string, unknown>) => db.call("studio_priority_device_command", {
+      p_token_hash: hash, p_app: "substo", p_operation: operation, p_body: body, p_estio_authorized_by: null, p_observed: null,
+    });
+    const fetcher: typeof fetch = async (url, init) => {
+      assert.equal(new Headers(init?.headers).get("authorization"), `Bearer ${token}`);
+      const operation = new URL(String(url)).pathname.split("/").at(-1) as DeviceOperation;
+      const body = readDeviceCommand(operation, JSON.parse(String(init?.body)));
+      if (operation === "heartbeat") {
+        await client.$executeRaw`UPDATE studio.studio_devices SET seen_at=clock_timestamp() WHERE id=${device}::uuid`;
+        return Response.json({ ok: true, data: null });
+      }
+      if (offline) throw new Error("fixture disconnected");
+      if (operation === "claim") claims++;
+      const fault = operation === "complete" && committed?.leaseToken !== body.leaseToken ? nextFault : undefined;
+      if (fault) nextFault = undefined;
+      if (fault === "expire") {
+        expired = body;
+        await client.$executeRaw`UPDATE studio.studio_jobs SET lease_expires_at=clock_timestamp()-interval '1 second'
+          WHERE id=${String(body.jobId)}::uuid`;
+      }
+      let data;
+      try {
+        data = operation === "knowledge_agent_tool" ? await executeKnowledgeAgentTool(db, hash, "substo", null, body) : await command(operation, body);
+      } catch (error) {
+        return deviceError(error);
+      }
+      if (fault === "drop") {
+        assert.equal(data, true);
+        committed = body;
+        throw new Error("fixture lost the completion response");
+      }
+      if (operation === "complete" && committed?.leaseToken === body.leaseToken) {
+        assert.equal(data, true);
+        replayed++;
+      }
+      return Response.json({ ok: true, data });
+    };
+    return { device, credentials, command, fetcher, queue: () => createDeviceStudioQueue(credentials, {
+      knowledgeAgentReady: () => true, fetcher, knowledgeCompletionDirectory: inbox,
+    }) };
+  };
+  try {
+    await client.$executeRaw`SELECT studio.studio_create_substo_location(${loc},'Recovery fixture',${actor})`;
+    const { subject } = await select<{ subject: string }>(Prisma.sql`SELECT (studio.studio_create_knowledge_subject(${loc},'substo',${actor},
+      gen_random_uuid(),'Recovery fixture','product',ARRAY['feature'])->>'topicId') AS subject`);
+    const { changedTopic } = await select<{ changedTopic: string }>(Prisma.sql`SELECT (studio.studio_create_knowledge_topic(${loc},'substo',${actor},
+      gen_random_uuid(),${subject}::uuid,${subject}::uuid,'Recovered exports')->>'topicId') AS "changedTopic"`);
+    await client.$executeRaw`INSERT INTO studio.studio_location_members(location_id,location_app,clerk_user_id,role)
+      VALUES(${loc},'substo',${teammate},'admin')`;
+    await client.$executeRaw`INSERT INTO studio.studio_knowledge_agent_locations VALUES (${loc})`;
+    const first = await createMac(actor, firstDir);
+    const second = await createMac(teammate, join(dir, "second"));
+    await client.$executeRaw`SELECT studio.studio_queue_knowledge_intake(${loc},'substo',${actor},${subject}::uuid,${subject}::uuid,
+      ${submission}::uuid,convert_to(${passage},'UTF8'),${passage})`;
+    const { jobId, version, units } = await select<{ jobId: string; version: string; units: number }>(Prisma.sql`
+      SELECT r.job_id AS "jobId",r.version_id AS version,
+        (SELECT count(*)::int FROM studio.studio_knowledge_paste_units u WHERE (u.location_id,u.version_id)=(r.location_id,r.version_id)) AS units
+      FROM studio.studio_knowledge_paste_runs r WHERE r.submission_id=${submission}::uuid`);
+    assert.ok(units >= 8);
+    await client.$executeRaw`UPDATE studio.studio_jobs SET knowledge_tokens_left=192000 WHERE id=${jobId}::uuid`;
+    const run = async (mac: typeof first, workerId: string, stopAfter: number, targetTopicId = subject) => {
+      const quit = new AbortController();
+      let reported = 0;
+      const events: unknown[] = [];
+      const adapter: LocalTextAdapter = {
+        provider: "codex",
+        readiness: async () => ({ installed: true, authenticated: true, ready: true, loginMethod: "chatgpt", models: [] }),
+        async generate(request) {
+          if (mac === second && onFirstTakeover) {
+            const check = onFirstTakeover;
+            onFirstTakeover = undefined;
+            await check();
+          }
+          const socket = createConnection(request.knowledgeAgent!.args.at(-1)!);
+          const lines = createInterface({ input: socket });
+          try {
+            const call = async (name: string, args: object) => {
+              const reply = once(lines, "line");
+              socket.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) + "\n");
+              const [bytes] = await reply;
+              const response = JSON.parse(JSON.parse(String(bytes)).result.content[0].text);
+              assert.equal(response.error, undefined, name);
+              return response;
+            };
+            const { ordinal, partId, text } = await call("read_source_chunk", { sourceRevisionId: version });
+            partVisits.push(ordinal);
+            const quote: string = text.trim().split("\n\n").at(-1);
+            assert.match(quote, /^Orchard record \d{4}/);
+            await call("search_knowledge", { query: quote });
+            const proposal = { requestKey: "indexed-record", operation: "add", targetTopicId, baseVersions: {},
+              text: quote, independentClaims: [quote], reason: "The numbered source supplies this record.",
+              evidenceRefs: [{ chunkId: partId, quote }],
+              levels: { headline: "Indexed orchard export", bullets: ["Record identifier", "Export field", "Source entry"].map(label =>
+                ({ text: `**${label}:** ${quote}`, citations: [0] })), sentenceSpans: [{ start: 0, end: quote.length, citations: [0] }] },
+            };
+            const { proposalId } = await call("propose_paste_change", proposal);
+            assert.equal((await call("propose_paste_change", proposal)).proposalId, proposalId);
+            if (receipts.has(ordinal)) assert.equal(receipts.get(ordinal), proposalId, "A new device changed the unit receipt ID");
+            receipts.set(ordinal, proposalId);
+            await call("complete_intake", { processedPartIds: [partId], proposalIds: [proposalId] });
+            request.onUsage?.({ input: ordinal < 2 ? 95_900 : 400, cached: 10, output: 100 });
+            return request.validate("section_ready");
+          } catch (error) {
+            events.push({ fixtureError: error instanceof Error ? error.message : String(error) });
+            throw error;
+          } finally { lines.close(); socket.destroy(); }
+        },
+      };
+      const handler = createKnowledgeAgentHandler({ adapter: () => adapter, usage: async () => ({}), credentials: mac.credentials,
+        deviceId: mac.device, enabled: () => true, fetcher: mac.fetcher, trace: summary => events.push(summary) });
+      const timeout = setTimeout(() => quit.abort(), 4_000);
+      try {
+        await runStudioWorker({ queue: mac.queue(), handlers: { "studio.knowledge_agent": handler }, workerId,
+          concurrency: 1, pollMs: 5, idlePollMaxMs: 20, heartbeatMs: 500, signal: quit.signal,
+          log(event) {
+            events.push(event);
+            if (["job_succeeded", "job_lease_lost", "job_completion_pending", "job_failed"].includes(String(event.event))
+              && ++reported === stopAfter) quit.abort();
+          },
+        });
+      } finally { clearTimeout(timeout); }
+      assert.ok(!events.some(event => (event as { event: string }).event === "job_failed"), JSON.stringify(events.slice(-4)));
+      assert.equal(reported, stopAfter, JSON.stringify(events.slice(-4)));
+      return events;
+    };
+
+    await run(first, "recovery-first", 1);
+    nextFault = "drop";
+    const dropped = await run(first, "recovery-first", 1);
+    assert.ok(dropped.some(event => (event as { event: string }).event === "job_completion_pending"));
+    assert.deepEqual(await readdir(firstDir), [`${committed!.leaseToken}.json`]);
+    assert.deepEqual(partVisits, [0, 1]);
+    const budget = await select<{ status: string; done: number; left: number; reason: string }>(Prisma.sql`
+      SELECT j.status,r.next_ordinal AS done,j.knowledge_tokens_left AS "left",n.reason
+      FROM studio.studio_jobs j JOIN studio.studio_knowledge_paste_runs r ON r.job_id=j.id AND r.location_id=j.location_id
+      JOIN studio.studio_knowledge_stop_notices n ON (n.location_id,n.job_id)=(j.location_id,j.id)
+      WHERE j.id=${jobId}::uuid`);
+    assert.deepEqual(budget, { status: "failed", done: 2, left: 0, reason: "knowledge_budget_exhausted" });
+    const requestId = randomUUID();
+    const authorization = () => db.call<{ jobId: string; continuedFrom: number; previousRemainingTokens: number }>("studio_authorize_knowledge_paste_budget", {
+      p_location: loc, p_app: "substo", p_user: actor, p_job: jobId, p_request: requestId,
+    });
+    await assert.rejects(db.call("studio_authorize_knowledge_paste_budget", {
+      p_location: loc, p_app: "substo", p_user: teammate, p_job: jobId, p_request: randomUUID(),
+    }), { code: "42501" });
+    const grant = await authorization();
+    assert.equal(grant.jobId, jobId);
+    assert.equal(grant.continuedFrom, 2);
+    assert.equal(grant.previousRemainingTokens, 0);
+    assert.deepEqual(await authorization(), grant);
+    await assert.rejects(db.call("studio_authorize_knowledge_paste_budget", {
+      p_location: loc, p_app: "substo", p_user: actor, p_job: jobId, p_request: randomUUID(),
+    }), { code: "KA012" });
+    const priorClaims = claims;
+    offline = true;
+    await assert.rejects(first.queue().claim("recovery-offline", 1, 120), /completion_pending/);
+    assert.equal(claims, priorClaims);
+    offline = false;
+    nextFault = "expire";
+    await run(first, "recovery-restarted", 1);
+    assert.equal(replayed, 1);
+    assert.deepEqual(await readdir(firstDir), []);
+    assert.deepEqual(partVisits, [0, 1, 2]);
+    assert.equal(await first.command("complete", expired!), false);
+    await client.$executeRaw`SELECT studio.studio_set_knowledge_subscription_optin(${loc},'substo',${teammate},true)`;
+    await client.$executeRaw`UPDATE studio.studio_devices SET paused=true WHERE id=${first.device}::uuid`;
+    onFirstTakeover = async () => {
+      assert.equal(await first.command("complete", expired!), false);
+      assert.equal(await first.command("complete", committed!), true);
+      assert.equal(await first.command("complete", { ...committed!, workerId: "other-worker" }), false);
+      assert.equal(await second.command("complete", committed!), false);
+    };
+    await run(second, "recovery-takeover", units - 2, changedTopic);
+
+    assert.deepEqual(partVisits, [0, 1, 2, ...Array.from({ length: units - 2 }, (_, i) => i + 2)]);
+    const { status, covered, applied, distinct, last, reconstructed } = await select<{
+      status: string; covered: number; applied: number; distinct: number; last: string; reconstructed: string;
+    }>(Prisma.sql`
+      SELECT j.status,count(*)::int AS covered,count(c.id)::int AS applied,count(DISTINCT c.id)::int AS distinct,
+        (array_agg(p.value#>>'{input,evidenceRefs,0,quote}' ORDER BY s.ordinal DESC))[1] AS last,
+        convert_from(string_agg(u.body,''::bytea ORDER BY s.ordinal),'UTF8') AS reconstructed
+      FROM studio.studio_jobs j
+      JOIN studio.studio_knowledge_paste_runs r ON r.job_id=j.id AND r.location_id=j.location_id
+      JOIN studio.studio_knowledge_paste_sections s ON (s.location_id,s.version_id)=(r.location_id,r.version_id)
+      JOIN studio.studio_knowledge_paste_units u ON (u.location_id,u.version_id,u.ordinal)=(s.location_id,s.version_id,s.ordinal)
+      CROSS JOIN LATERAL jsonb_array_elements(s.outcomes->'proposals') p(value)
+      LEFT JOIN studio.studio_knowledge_changes c ON c.location_id=r.location_id AND c.idempotency_key=p.value->>'proposalId'
+        AND c.actor_clerk_user_id=${actor} AND c.status='applied'
+      WHERE j.id=${jobId}::uuid GROUP BY j.status`);
+    assert.equal(status, "succeeded");
+    assert.equal(covered, units);
+    assert.equal(applied, units);
+    assert.equal(distinct, units);
+    assert.equal(last, lines.at(-1)!.trim());
+    assert.equal(reconstructed === passage, true, "The checkpointed units must reconstruct the whole source");
+    const { receiptsSaved, abandoned, notices, stops, moved, charges } = await select<{
+      receiptsSaved: number; abandoned: number; notices: number; stops: number; moved: number; charges: number;
+    }>(Prisma.sql`
+      SELECT count(*) FILTER (WHERE completion_hash IS NOT NULL AND input_tokens IN (400,95900) AND output_tokens=100)::int AS "receiptsSaved",
+        count(*) FILTER (WHERE completion_hash IS NULL AND elapsed_ms IS NOT NULL)::int AS abandoned,
+        (SELECT count(*)::int FROM studio.studio_knowledge_change_notices WHERE job_id=${jobId}::uuid) AS notices,
+        (SELECT count(*)::int FROM studio.studio_knowledge_stop_notices WHERE job_id=${jobId}::uuid) AS stops,
+        (SELECT count(*)::int FROM studio.studio_knowledge_statements WHERE location_id=${loc} AND topic_id=${changedTopic}::uuid) AS moved,
+        (SELECT count(*)::int FROM studio.studio_ai_usage WHERE location_id=${loc}) AS charges
+      FROM studio.studio_knowledge_run_usage WHERE job_id=${jobId}::uuid`);
+    t.diagnostic(`${lines.length} numbered records, ${units} complete sections, ${receiptsSaved} usage receipts, ${abandoned} expired lease, ${charges} API charges`);
+    assert.deepEqual({ receiptsSaved, abandoned, notices, stops, moved, charges }, {
+      receiptsSaved: units, abandoned: 1, notices: 1, stops: 1, moved: units - 2, charges: 0,
+    });
+  } finally {
+    await client.$disconnect();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

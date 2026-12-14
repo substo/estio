@@ -32,3 +32,9 @@ export function createDbStudioQueue(db: StudioDb): StudioQueue {
     },
   };
 }
+
+
+/** A companion has saved the completion and will reconcile it before claiming again. */
+export class StudioCompletionPending extends Error {
+  constructor() { super("completion_pending"); }
+}

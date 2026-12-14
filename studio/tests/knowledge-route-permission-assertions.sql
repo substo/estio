@@ -20,7 +20,7 @@ BEGIN
   PERFORM studio.studio_create_substo_location('kb-route-foreign','Foreign routing fixture','kb-route-outsider');
   remote_id:=public.test_knowledge_agent_pair('kb-route-foreign','kb-route-outsider','KBRTPRNC',foreign_token);
   UPDATE studio.studio_devices SET seen_at=statement_timestamp(),report=report||
-    '{"knowledgeAgentVersion":1,"knowledgeAgentPasteVersion":2,"knowledgeAgentAnswerVersion":2,"deviceAiRouteVersion":1,
+    '{"knowledgeAgentVersion":1,"knowledgeAgentPasteVersion":2,"knowledgeAgentAnswerVersion":2,"knowledgeAgentBudgetVersion":1,"deviceAiRouteVersion":1,
       "knowledgeAgentProviders":["codex"],"handlers":["studio.text_run","studio.knowledge_agent"]}'
   WHERE id IN (own_id,remote_id);
   UPDATE studio.studio_location_members SET role='member' WHERE location_id=loc AND clerk_user_id=actor;
@@ -55,6 +55,12 @@ BEGIN
     RAISE EXCEPTION 'A foreign Location could read the paste';
   EXCEPTION WHEN SQLSTATE 'KA001' THEN NULL; END;
 
+  BEGIN
+    PERFORM studio.studio_priority_device_command(mate_token,'substo','knowledge_agent_tool',body||jsonb_build_object(
+      'input',jsonb_build_object('sourceRevisionId',gen_random_uuid())));
+    RAISE EXCEPTION 'A paste grant opened a different source';
+  EXCEPTION WHEN SQLSTATE 'KA001' THEN NULL; END;
+
   -- Repeating Enable preserves the current grant. Revoking closes all lease actions immediately.
   PERFORM studio.studio_set_knowledge_subscription_optin(loc,'substo',teammate,true);
   ASSERT studio.studio_priority_device_command(mate_token,'substo','extend',old_body)='true'::jsonb;
@@ -83,13 +89,31 @@ BEGIN
   body:=jsonb_build_object('workerId','kb-route','jobId',job,'leaseToken',claim->'lease_token','capability',claim#>'{payload,capability}');
   part:=studio.studio_priority_device_command(token,'substo','knowledge_agent_tool',body||jsonb_build_object(
     'tool','read_source_chunk','input',jsonb_build_object('sourceRevisionId',version)));
-  PERFORM studio.studio_priority_device_command(token,'substo','knowledge_agent_tool',body||jsonb_build_object(
-    'tool','complete_intake','input',jsonb_build_object('processedPartIds',jsonb_build_array(part->'partId'),
-      'proposalIds','[]'::jsonb,'skipReason','The sample only checks routing.')));
   ASSERT studio.studio_priority_device_command(token,'substo','complete',body||jsonb_build_object(
     'result',jsonb_build_object('capability',body->'capability','provider','codex','model','native-default',
-      'knowledgeAgent',true,'usage','{"input":0,"cached":0,"output":0}'::jsonb,'wallMs',0)))='true'::jsonb;
+      'knowledgeAgent',true,'usage','{"input":0,"cached":0,"output":0}'::jsonb,'wallMs',0,
+      'pasteCheckpoint',jsonb_build_object('processedPartIds',jsonb_build_array(part->'partId'),
+        'proposalIds','[]'::jsonb,'skipReason','The sample only checks routing.'))))='true'::jsonb;
   ASSERT (SELECT status='succeeded' AND created_by_clerk_user_id=actor FROM studio.studio_jobs WHERE id=job);
+
+  -- A team paste grant cannot delegate another source or a subject with Mac-bound evidence.
+  INSERT INTO studio.studio_knowledge_subject_sources(location_id,subject_id,kind,name,visibility)
+    VALUES(loc,subject,'local_project','Private checkout','restricted');
+  UPDATE public.settings_documents SET payload='{"aiRouting":{"chain":[{"kind":"device_claude"},{"kind":"device_codex"}]}}'
+  WHERE scope_id=loc AND domain='location.ai';
+  ASSERT studio.studio_pick_scoped_paste_device(loc,'substo',actor,subject)=own_id;
+  submission:=gen_random_uuid();
+  PERFORM studio.studio_queue_knowledge_intake(loc,'substo',actor,subject,topic,submission,convert_to('A second export field.','UTF8'),'A second export field.');
+  SELECT r.job_id INTO STRICT job FROM studio.studio_knowledge_paste_runs r WHERE r.submission_id=submission;
+  ASSERT studio.studio_priority_device_command(mate_token,'substo','claim',claim_args)='[]'::jsonb;
+  claim:=studio.studio_priority_device_command(token,'substo','claim',claim_args)->0;
+  ASSERT claim->>'id'=job::text AND claim->>'device_id'=own_id::text;
+  body:=jsonb_build_object('workerId','kb-route','jobId',job,'leaseToken',claim->'lease_token',
+    'failure','{"code":"fixture_stop","message":"Stopped before generation","retryable":false}'::jsonb);
+  ASSERT studio.studio_priority_device_command(token,'substo','fail',body)='"failed"'::jsonb;
+  DELETE FROM studio.studio_knowledge_subject_sources WHERE location_id=loc AND kind='local_project';
+  UPDATE public.settings_documents SET payload='{"aiRouting":{"chain":[{"kind":"device_codex"},{"kind":"device_claude"}]}}'
+  WHERE scope_id=loc AND domain='location.ai';
 
   answer_job:=(studio.studio_ask_knowledge(loc,'substo',actor,gen_random_uuid(),subject,NULL,
     'How do I export these records?','subject',NULL,2)->>'jobId')::uuid;

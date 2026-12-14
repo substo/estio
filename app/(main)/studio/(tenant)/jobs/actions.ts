@@ -1,6 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { enqueueStudioWorkerCheck, studioJobAction } from "@/lib/studio/jobs";
+import { authorizeKnowledgePasteBudget, enqueueStudioWorkerCheck, studioJobAction } from "@/lib/studio/jobs";
 import { StudioRestError } from "@/lib/studio/rest";
 
 type State = { error?: string; saved?: string };
@@ -13,6 +13,17 @@ export async function jobAction(locationId: string, jobId: string, action: "retr
   }
   revalidatePath(`/studio/jobs`);
   return { saved: action === "retry" ? "Queued again." : "Cancelled." };
+}
+
+export async function authorizePasteBudgetAction(locationId: string, jobId: string, requestId: string): Promise<State> {
+  try { await authorizeKnowledgePasteBudget(locationId, jobId, requestId); }
+  catch (error) {
+    if (error instanceof StudioRestError && error.code === "KA012") return { error: "This job is no longer waiting for an allowance." };
+    if (error instanceof StudioRestError && error.code === "42501") return { error: "Only the requester can authorize more learning." };
+    return { error: "Could not authorize more learning. Try again." };
+  }
+  revalidatePath("/studio/jobs");
+  return { saved: "The next section is queued." };
 }
 
 export async function workerCheckAction(locationId: string, _previous: State): Promise<State> {

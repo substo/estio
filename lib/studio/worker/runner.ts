@@ -1,5 +1,5 @@
 import { StudioJobError, type StudioJobHandler } from "./handlers";
-import type { StudioJob, StudioQueue } from "./queue";
+import { StudioCompletionPending, type StudioJob, type StudioQueue } from "./queue";
 import { pollDelay } from "../poll-backoff";
 
 export interface StudioWorkerOptions {
@@ -79,6 +79,10 @@ export async function runStudioJob(job: StudioJob, options: Pick<StudioWorkerOpt
     const recorded = await queue.complete(job.id, workerId, result, job.lease_token);
     log({ event: recorded ? "job_succeeded" : "job_lease_lost", ...(recorded ? {} : { reason: "complete_refused" }), jobId: job.id, kind: job.kind, completionMs: Math.round(performance.now() - completingAt) });
   } catch (error) {
+    if (error instanceof StudioCompletionPending) {
+      log({ event: "job_completion_pending", jobId: job.id, kind: job.kind });
+      return;
+    }
     if (controller.signal.aborted) { lost(); return; }
     const failure = error instanceof StudioJobError
       ? { code: error.code, message: error.message, retryable: error.retryable, retryAfterSeconds: error.retryAfterSeconds, ...(error.stage ? { stage: error.stage } : {}) }

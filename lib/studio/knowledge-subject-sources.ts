@@ -10,6 +10,7 @@ import type { SubjectSource, SubjectSourceKind } from "./knowledge-subject-sourc
 import { evidenceUuid, type SavedEvidence } from "./knowledge-evidence-policy";
 
 import { requireOwnStudioCommandLocation } from "./paid-workspace";
+import { StudioDbError } from "./db";
 import { StudioCommandError } from "./command-error";
 import { purgeClaimedBinItem, requireBinPurgeStore } from "./bin";
 import type { PurgePlanItem } from "./bin-policy";
@@ -118,6 +119,11 @@ export async function changeKnowledgeSource(locationId: string, subjectId: strin
     })
     : await studioDb.call<{ outcome: string; impact?: KnowledgeSourceImpact }>("studio_change_knowledge_watch_registration", {
       ...watch, p_stamp: stamp, p_request: requestId, p_action: action,
+    }).catch(error => {
+      if (error instanceof StudioDbError && error.code === "KW009") {
+        throw new StudioCommandError("Edit and save this source to authorize automatic checks again.", 409);
+      }
+      throw error;
     });
   if (store && "plans" in result && Array.isArray(result.plans)) {
     for (const plan of result.plans) await purgeClaimedBinItem(plan, store);

@@ -17,6 +17,7 @@ export interface LocationAiRouteOptions {
   only?: readonly AiConnectionKind[];
   requiredDeviceId?: string;
   localOnly?: boolean;
+  pasteSubjectId?: string;
 }
 
 /** The caller has already authorized the Location. Background work without recorded consent gets no personal routes. */
@@ -24,8 +25,9 @@ export async function resolveLocationAiRoute(locationId: string, operation: AiRo
   options: LocationAiRouteOptions & ({ actorId: string; authorizedBackgroundMac?: boolean } | { background: true; actorId?: never; authorizedBackgroundMac?: false })): Promise<AiRouteDecision> {
   const [{ settings: saved }, ai, budget, owners] = await Promise.all([
     readLocationAiRouting(locationId), getAiConnections(locationId, operation), getLocationAiBudget(locationId),
-    AI_DEVICE_ADAPTERS[operation]?.teamSubscription && options.background
-      ? studioDb.call<string[]>("studio_knowledge_subscription_optin_owners", { p_location: locationId })
+    AI_DEVICE_ADAPTERS[operation]?.teamSubscription && options.background && options.pasteSubjectId
+      ? studioDb.call<boolean>("studio_knowledge_paste_can_delegate", { p_location: locationId, p_subject: options.pasteSubjectId })
+        .then(allowed => allowed ? studioDb.call<string[]>("studio_knowledge_subscription_optin_owners", { p_location: locationId }) : [])
       : [],
   ]);
   const settings = options.only ? { ...saved, chain: saved.chain.filter(step => options.only?.includes(step.kind)) } : saved;
