@@ -108,6 +108,10 @@ Plan: [knowledge-v2-phase2-plan.md](knowledge-v2-phase2-plan.md) (8c1dcbd2, Astr
 - **2.5–2.6 and 2.8** The scoped hybrid replay ranked the correct fact first for all three phrasings. Only two answers returned Known. All seven accepted citations matched the exact quotes. The explicit decision, Discuss and the correction failed answer validation. Preserve the negative controls, authority checks and partial evidence rules.
 - **2.7 and 2.9** Bin and Restore preserved the old citation. The lending notice is intact. Verify the correction, cascade, current answers and exact old citation before permanent deletion of that one approved test notice. Keep privacy erasure off.
 
+[Fix batch 80587a4b](2026-12-14/knowledge-v2-phase2-acceptance-fixes.md) reached the release branch on 14 December. The cron read a single-column PostgreSQL result as an object. It now selects the named Location ID and rotates the five scheduled offers. Companion 76 stages a typed answer and checks claims against scoped reads. The exact rejected model payloads remain unknown.
+
+The full build, 118 tests and disposable PG17 routing suite passed. The rollback rehearsal for 20261219239000 left the ledger at 244. The canonical checkout matched the remote tip and passed 27 focused checks. Closeout recovered 3,910,729,728 bytes from the finished test build. Production still served deccb648 at preflight. Verify the fixes in the next acceptance run.
+
 ## Phase 3 — Dependable execution
 
 | # | Item | Status | Owner model | Evidence |
