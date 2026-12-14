@@ -232,6 +232,7 @@ type PendingPropertyImportDraftRequest = {
 
 interface ConversationInterfaceProps {
     locationId: string;
+    accountId: string;
     scope: 'my' | 'location';
     initialConversations: Conversation[];
     initialConversationListPageInfo?: {
@@ -319,7 +320,7 @@ function findConversationForSelection(items: Conversation[], selectedId: string)
     return items.find((conversation) => conversationMatchesSelection(conversation, selectedId)) || null;
 }
 
-export function ConversationInterface({ locationId, scope, initialConversations, initialConversationListPageInfo, initialSelectedConversationId, initialDeals, featureFlags }: ConversationInterfaceProps) {
+export function ConversationInterface({ locationId, accountId, scope, initialConversations, initialConversationListPageInfo, initialSelectedConversationId, initialDeals, featureFlags }: ConversationInterfaceProps) {
     const router = useRouter();
     const pathname = usePathname();
     const searchParams = useSearchParams();
@@ -3272,6 +3273,7 @@ export function ConversationInterface({ locationId, scope, initialConversations,
         activeConversation ? (
             <CoordinatorPanel
                 locationId={locationId}
+                accountId={accountId}
                 conversation={activeConversation}
                 selectedConversations={isSelectionMode ? selectedConversations : undefined}
                 initialContactContext={workspaceContactContext}
@@ -3292,6 +3294,7 @@ export function ConversationInterface({ locationId, scope, initialConversations,
         dealMissionConversation ? (
             <CoordinatorPanel
                 locationId={locationId}
+                accountId={accountId}
                 conversation={dealMissionConversation}
                 selectedConversations={activeDealParticipants}
                 existingDealContextId={activeDealId}

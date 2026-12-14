@@ -226,6 +226,7 @@ done
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=prisma/migrations/20261219264000_knowledge_v2_subject_quality/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=prisma/migrations/20261219265000_knowledge_v2_maintenance_sections/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=prisma/migrations/20261219266000_knowledge_v2_subject_creation/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=prisma/migrations/20261219266700_knowledge_v2_crm_lookup/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-phase6-conflict-assertions.sql \
   --file=studio/tests/knowledge-phase6-validity-assertions.sql \
   --file=studio/tests/knowledge-phase6-editorial-assertions.sql \
@@ -233,6 +234,7 @@ done
   --file=studio/tests/knowledge-phase6-maintenance-sections-assertions.sql \
   --file=studio/tests/knowledge-phase6-quality-source-assertions.sql \
   --file=studio/tests/knowledge-phase7-subject-creation-assertions.sql \
+  --file=studio/tests/knowledge-phase7-crm-lookup-assertions.sql \
   --file=studio/tests/knowledge-project-ollama-assertions.sql
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_erasure_storage?host=$routing_test_dir/socket" \
   npx tsx --experimental-test-module-mocks --test studio/tests/knowledge-coding-reader.test.ts studio/tests/knowledge-coding-eval.test.ts lib/studio/knowledge-active-outline.db.test.ts lib/studio/companion/knowledge-maintenance.test.ts
@@ -240,5 +242,5 @@ STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_era
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --command="CREATE OR REPLACE FUNCTION studio.studio_knowledge_v2_reader_enabled() RETURNS boolean LANGUAGE sql STABLE SET search_path='' AS 'SELECT false';"
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_erasure_storage?host=$routing_test_dir/socket" \
   npx tsx --experimental-test-module-mocks --test lib/studio/agent.db.test.ts
-npx tsx --test lib/studio/subject-creation.test.ts
+npx tsx --test lib/studio/subject-creation.test.ts lib/crm/knowledge-lookup.test.ts
 echo 'Studio AI routing disposable database tests passed.'

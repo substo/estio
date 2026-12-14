@@ -18,6 +18,7 @@ export const SUBSTO_CRM_API_PATTERNS = [
   /^\/api\/active-location$/,
   /^\/api\/admin\/location-session-activity$/,
   /^\/api\/admin\/conversations\/[^/]+\/message-window$/,
+  /^\/api\/admin\/conversations\/knowledge$/,
   /^\/api\/admin\/conversations\/translate-(?:message|thread)$/,
   /^\/api\/conversations\/(?:events|draft-stream|summarize-stream|preview-reply-translation)$/,
   /^\/api\/notifications\/(?:events|subscriptions)$/,

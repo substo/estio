@@ -13,7 +13,10 @@ const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone
  * captured, the source version, and the position to the precision that was recorded. The quote comes from the saved
  * citation, never from today's source, so a removed original or a newer edition changes nothing here.
  */
-export function SavedEvidenceViewer({ evidence, backHref }: { evidence: SavedEvidence; backHref?: string | null }) {
+export function SavedEvidenceViewer({ evidence, backHref, embedded = false }: {
+  evidence: SavedEvidence; backHref?: string | null; embedded?: boolean;
+}) {
+  const Title = embedded ? "h2" : "h1";
   const position = describeEvidencePosition(evidence);
   const kind = evidence.source.kind && evidence.source.kind in SUBJECT_SOURCE_LABELS ? SUBJECT_SOURCE_LABELS[evidence.source.kind as SubjectSourceKind] : "Saved source";
   const url = evidence.source.removed ? null : safeStudioSourceUrl(evidence.source.url);
@@ -35,7 +38,7 @@ export function SavedEvidenceViewer({ evidence, backHref }: { evidence: SavedEvi
   return <article aria-label="Saved evidence" className="space-y-4" data-testid="saved-evidence">
     <header className="space-y-1">
       <p className="text-sm text-muted-foreground">{RELATION_LABELS[evidence.relation] ?? RELATION_LABELS.unspecified} · {kind}</p>
-      <h1 className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">{evidence.source.name ?? "Saved source"}</h1>
+      <Title className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">{evidence.source.name ?? "Saved source"}</Title>
     </header>
     {evidence.historical && <p role="status" className="studio-chip" data-testid="evidence-historical">
       Earlier revision {evidence.revision}. The current revision is {evidence.headRevision}.</p>}
@@ -58,7 +61,7 @@ export function SavedEvidenceViewer({ evidence, backHref }: { evidence: SavedEvi
       <h2 className="text-sm font-medium text-muted-foreground">Statement, revision {evidence.revision}</h2>
       <p className="whitespace-pre-wrap break-words">{evidence.statementText}</p>
     </section>
-    <div className="flex flex-wrap items-center gap-4 text-sm">
+    {!embedded && <div className="flex flex-wrap items-center gap-4 text-sm">
       <EvidenceBackButton fallbackHref={backHref ?? "/studio/knowledge"} />
       {evidence.conversationTurnId && <Link className="text-primary hover:underline"
         href={`/studio/knowledge/subjects/${evidence.subjectId}?chat=${evidence.conversationTurnId}`}>Open original Ask AI message</Link>}
@@ -67,6 +70,6 @@ export function SavedEvidenceViewer({ evidence, backHref }: { evidence: SavedEvi
       {library && <Link className="text-primary hover:underline" href={library}>Open original</Link>}
       {!library && url && <a className="text-primary hover:underline" href={url} target="_blank" rel="noopener noreferrer">Open original</a>}
       {evidence.subjectId && <Link className="text-primary hover:underline" href={`/studio/knowledge/subjects/${evidence.subjectId}`}>Open subject</Link>}
-    </div>
+    </div>}
   </article>;
 }

@@ -1,0 +1,14 @@
+# Phase 7.1 CRM staff Knowledge lookup
+
+Open **Knowledge lookup** in the AI Coordinator in Estio or Substo Conversations. Select a subject and enter a search phrase. **View evidence** opens the exact saved passage and Statement revision in the shared viewer. The lookup shows an empty state when no subjects or verified matches are available. If a citation loses access or stops being current, search again.
+
+The endpoint checks the signed-in Account, session, app and active Location against CRM and Studio access. SQL checks current Location membership and reuses the selected-subject reader. The client confirms access again before showing results. The dialog clears its results and cancels pending requests when it closes, when the scope changes, or when the page becomes hidden. The feature makes read-only calls and has no path to a CRM write or model request.
+
+## Verification
+
+- Restored the disposable PostgreSQL 17 and pgvector skeleton. Applied the forward migrations in order, including 20261219259500 and 20261219266700. Both Phase 7.1 assertion files passed. The CRM checks covered both editions, a denied and revoked Account, and a second Location. They verified current and dated facts, pending proposals, restricted subjects and sources, and local-only data. The quote retained all 366 bytes, including a multibyte character. A newer revision with the same quote could not replace the requested revision. [CRM SQL assertions](../../studio/tests/knowledge-phase7-crm-lookup-assertions.sql)
+- Passed 58 focused tests across lookup, draft routing, subject creation, evidence viewing and the CRM firewall. The synthetic lookup marker reached the staff result. The actual draft code supplied the existing CRM learning marker to both draft paths, with no lookup marker in either captured prompt. Providers and database access were mocked for this test. [CRM boundary tests](../../lib/crm/knowledge-lookup.test.ts)
+- Headless Chromium rendered the production lookup and evidence viewer in synthetic CRM shells with fixture HTTP responses. Estio ran at 1280 × 800. Substo ran at 390 × 720. Both passed empty states, exact and stale citations, keyboard focus, and Escape. Both discarded delayed replies after Account and Location switches or membership revocation. The fixture composer retained its existing text. Signed-in end-to-end rendering remains unverified.
+- The changed-module TypeScript comparison against d5a6a8d3 reported the same existing nullable ComposerAiDraftFeedback error in conversation-interface.tsx and zero new diagnostics. The Git whitespace check against 9812e357 passed. The focused run used only synthetic data. Full routing and build checks remain with integration.
+
+[Desktop search results](phase7-crm-lookup/desktop-results.png) · [Mobile exact evidence](phase7-crm-lookup/mobile-evidence.png) · [Mobile empty state](phase7-crm-lookup/mobile-empty.png)

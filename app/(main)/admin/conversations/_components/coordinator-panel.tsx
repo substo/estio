@@ -16,6 +16,7 @@ import { useCoordinatorAgentPlan } from "./use-coordinator-agent-plan";
 import { useCoordinatorContactContext } from "./use-coordinator-contact-context";
 import { useCoordinatorDealContext } from "./use-coordinator-deal-context";
 import { useCoordinatorQuickActions } from "./use-coordinator-quick-actions";
+import { StaffKnowledgeLookup } from "./staff-knowledge-lookup";
 import { CoordinatorContactOverviewCard } from "./coordinator-contact-overview-card";
 import type { ContactIdentityPatch } from "../../contacts/_components/contact-form";
 
@@ -35,6 +36,7 @@ const ContactViewingManager = dynamic(
 
 interface CoordinatorPanelProps {
     locationId: string;
+    accountId: string;
     conversation: Conversation;
     selectedConversations?: Conversation[]; // New Prop for Context Mode
     existingDealContextId?: string | null;
@@ -69,6 +71,7 @@ interface DealContactOption {
 
 export function CoordinatorPanel({
     locationId,
+    accountId,
     conversation,
     selectedConversations,
     existingDealContextId = null,
@@ -190,7 +193,7 @@ export function CoordinatorPanel({
 
     return (
         <div className="h-full min-h-0 bg-muted/30 border-l p-3 overflow-y-auto space-y-3 min-w-0 flex flex-col">
-            <div className="flex items-center justify-between mb-2 shrink-0">
+            <div className="flex flex-wrap items-center justify-between gap-1 mb-2 shrink-0">
                 <div className="flex items-center gap-1">
                     {onBackToConversation && (
                         <Button
@@ -213,21 +216,24 @@ export function CoordinatorPanel({
                     )}
                     </div>
                 </div>
-                <TooltipProvider>
-                    <Tooltip>
-                        <TooltipTrigger asChild>
-                            <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-7 w-7 text-muted-foreground hover:text-primary"
-                                onClick={() => setTraceModalOpen(true)}
-                            >
-                                <History className="h-4 w-4" />
-                            </Button>
-                        </TooltipTrigger>
-                        <TooltipContent>Execution History</TooltipContent>
-                    </Tooltip>
-                </TooltipProvider>
+                <div className="flex flex-wrap items-center justify-end gap-1">
+                    <StaffKnowledgeLookup locationId={locationId} accountId={accountId} />
+                    <TooltipProvider>
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-7 w-7 text-muted-foreground hover:text-primary"
+                                    onClick={() => setTraceModalOpen(true)}
+                                >
+                                    <History className="h-4 w-4" />
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>Execution History</TooltipContent>
+                        </Tooltip>
+                    </TooltipProvider>
+                </div>
             </div>
 
             {lazySidebarDataEnabled && (

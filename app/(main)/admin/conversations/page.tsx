@@ -86,6 +86,7 @@ export default async function ConversationsPage({ searchParams }: { searchParams
                 <Suspense fallback={<div>Loading Interface...</div>}>
                     <ConversationInterface
                         locationId={location.id}
+                        accountId={access.userId}
                         initialConversations={initialConversationsData.conversations}
                         initialConversationListPageInfo={{
                             hasMore: !!initialConversationsData.hasMore,
