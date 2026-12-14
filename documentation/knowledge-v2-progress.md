@@ -204,13 +204,19 @@ After Phase 4 integration the superseded Phase 3 build was in private temporary 
 | 5.6 | Read-only MCP/API for coding agents (§10.4) | doing | Sol | [Local e1d9385c](2026-12-14/knowledge-v2-phase5-coding-reader.md) passed the stdio, HTTP, PG17 and browser fixtures. Personal grants expire after 24 hours. Rotation, revocation, member removal, private sources and historical citations passed. Independent rerun passed 14 host boundary and credential isolation tests. Phase 2 scoring matched the baseline. |
 | 5.7 | Owner acceptance test (§16 Phase 5) | doing | Tier 1 + owner | Worker and SQL fixtures cover the five questions and an incremental change on synthetic data. End-to-end and real project acceptance remain open. |
 
+### Phase 5 integration
+
+[Release checks](2026-12-14/knowledge-v2-phase5-integration.md) on 2026-12-14. Verified the remote fast-forward from cbd5aa7d to 7448ae80. Build `9QagytpWa_T6UB-atb2Lt` produced 110 static pages. All 213 focused tests passed. TypeScript matched the 361 source diagnostics in the baseline. Changed modules had none.
+
+The first PG17 start failed under the inherited locale. Set LC_ALL=C. The recovery test timed out and had two competing diagnostic claims. Fix cfea179b isolated the diagnostic claim and allowed 15 seconds. The fresh replay passed the remaining checks. The five questions, incremental updates, revocation and coding transport passed on synthetic data. All 16 pending migrations ran in a production rollback transaction. A fresh connection confirmed parity and all 431 saved citations. Production remains at da9a59c1 with companion 77. The coordinated release, signed-in checks and real project acceptance are still open.
+
 ## Phase 6 — Autonomous maintenance
 
 [Maintenance plan and saved-link risk](knowledge-v2-phase6-plan.md). Resolve former topic identities within the existing subject page. Keep one URL scheme and preserve historical links.
 
 | # | Item | Status | Owner model | Evidence |
 |---|---|---|---|---|
-| 6.1 | Topic split / merge / rename with internal identity resolution and pinned topics (§4.3) | todo | Sol | |
+| 6.1 | Topic split / merge / rename with internal identity resolution and pinned topics (§4.3) | doing | Sol | [Disposable baseline](2026-12-14/knowledge-v2-phase6-topic-baseline.md) confirmed loss of the original topic ID. Child placement and replay passed. |
 | 6.2 | Learned editorial preferences (§8.3) | todo | Sol | |
 | 6.3 | Conflict handling and freshness (§7.3, §7.4) | todo | Sol | |
 | 6.4 | Subject maintenance runs; quality reporting (§17) | todo | Sol | |
