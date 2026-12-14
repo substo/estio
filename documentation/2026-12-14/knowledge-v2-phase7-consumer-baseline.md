@@ -16,6 +16,12 @@ The test supplied null for the middle case. The [server implementation](../../li
 
 The [source SQL](../../prisma/migrations/20261218510000_studio_knowledge_evidence_store/migration.sql) allows up to 450 quote characters. The tool takes 350 UTF-16 units and labels that text as an exact quote. The sample split a surrogate pair and omitted the time condition. The observation had an evidence ID but no revision number. Test an exact, reopenable address and a clear excerpt boundary. Keep qualifiers available to the model. Include repeated quote text, multibyte passages and a newer revision in the test.
 
+## Additional creation control at eb960003
+
+I called [readAgentResult](../../lib/studio/agent-policy.ts) with a synthetic v5 snapshot. Its instruction said “Use Orchard only”. Its observations contained an Orchard limit of six baskets, a Market limit of forty baskets, a linked source passage and an uncitable summary. A proposed Script line used the Market figure. The validator rejected an unknown ID and the summary ID. It accepted no citation, Orchard's unrelated ID, the Market ID and the linked source ID.
+
+This check exercised the existing multi-source validator only. It shows why the selected-subject mode must bind scope at snapshot construction, each tool read, result validation, persistence and application. A prompt alone cannot enforce the choice. Keep non-factual creative directions distinct from a supported factual claim. Test both a real citation to an unrelated fact and a fabricated citation. Keep existing saved jobs on their original contract.
+
 ## 7.1 Research, creation and CRM
 
 Extend the [current source workspace](../studio-product-concept.md), [draft tools](../../lib/studio/agent-tools.ts) and [brief worker](../../lib/studio/worker/script-brief.ts). Keep existing internal and explicit web modes. Bind a selected subject to the saved run on the server. Test a script outline and a brief with only its authorized accepted evidence. Check the actual provider payload, every read tool, the saved result and reopened citations. Include attempts to omit or substitute the subject and read an unrelated topic. Check stale evidence, revoked access, earlier draft material, Library links, web results, default business context and pending proposals. Show a gap when evidence is missing.
