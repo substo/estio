@@ -188,6 +188,8 @@ The post-build cleanup check deferred this active checkout and cleared zero byte
 
 All ten pending migrations passed inside one rollback transaction. The schema, ledger, data and 431 quotes matched on a fresh connection. Check lock contention before deployment. The live server and idle Mac upgrade are pending. Keep deployment on hold for the project access fix and the Claude pause. The signed-in Library, player and approved channel checks remain open.
 
+After Phase 4 integration the superseded Phase 3 build was in private temporary storage. The release owner verified its manifest, build ID, generated file layout and zero open files. Only the detached compiler cache was cleared. Free space increased from 26,654,126,080 to 30,416,932,864 bytes. Both build records and the active checkout were retained. This is 2,467,969,024 bytes below the default advisory threshold and above the last applied floor plus 12 GiB. Measure again before building.
+
 ## Phase 5 — Software projects
 
 [Implementation plan and synthetic reader checks](knowledge-v2-phase5-plan.md). The reader returned unpublished edits and an unredacted fictional marker while its project map showed no change. Correct both before testing private material.

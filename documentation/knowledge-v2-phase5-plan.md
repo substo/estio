@@ -19,3 +19,11 @@ Sixteen tests passed across the companion code, code reader, conversation shapin
 ## 5.7 Acceptance
 
 Use a synthetic project with a shipped setting, a different proposal, and a recorded reason for the shipped value. Link a separate topic to an independent module. Ask the five [Phase 5 questions](knowledge-v2-architecture.md#phase-5--learn-software-projects) before and after a small commit. Compare changed areas, read counts and exact citations. Reopen prior revisions and repeat with another Location and revoked credentials. Record the separate signed-in Estio project check and its authorized scope. Do not treat synthetic evidence as the owner's real project result.
+
+## Selection and checkpoint regression cases
+
+At d8aa6e88 the [topic selector](../lib/studio/knowledge-conversation-learning-policy.ts) tested a shortened preview. An offline check put one identical decision at the start, middle and end of a synthetic long message, then in the ninth turn. The full text matched in all four cases. The preview missed the middle and ninth-turn cases. Neither path matched a negative control. [The collector](../lib/studio/companion/knowledge-conversations.ts) advances a topic position on a miss when the thread has no previous match.
+
+For 5.2–5.4 keep the overview metadata pass small. Use complete locally redacted exchange content for the selected topic where authorized. Revisit the old preview-only misses without creating duplicate changes. Test the same cases across a page boundary. Keep chronology and attribution. Do not send all unrelated threads to a provider. Preserve separate scope and progress for each topic and overview.
+
+The [original progress command](../prisma/migrations/20261218530000_studio_knowledge_agent_learn_project/migration.sql) writes the subject source cursor during a tool call. Verify that staged progress stays invisible to later jobs after a provider failure, lost lease or revoked root. Publish only verified commit and area fingerprints with the durable outcome. Preserve independent cursor fields. When updating [Learn this topic](../app/(main)/studio/(tenant)/knowledge/subjects/[subjectId]/learn-topic-menu.tsx), replace the five-second interval with the shared [adaptive helper](../app/(main)/studio/_components/auto-refresh.tsx).
