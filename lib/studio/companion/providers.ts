@@ -49,6 +49,8 @@ export const claudeResearchTools = "WebSearch,WebFetch";
 export interface LocalTextAdapter {
   provider: LocalProvider;
   quotaRetryAt?(): number;
+  /** Optional verified whole-evidence budget for the admitted model. */
+  knowledgeContextBytes?(model: string | undefined, signal: AbortSignal): number | Promise<number>;
   /** `listModels` adds the advisory model list (capability reports only; job readiness checks skip it). */
   readiness(signal?: AbortSignal, options?: { listModels?: boolean }): Promise<CliReadiness>;
   generate<T>(request: TextRequest<T>): Promise<T>;
@@ -87,14 +89,15 @@ async function isolated<T>(work: (cwd: string) => Promise<T>) {
 export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunner = runNativeProcess,
   knowledgeAdmitted: (version: string | undefined, model: string | undefined, signal: AbortSignal) => boolean | Promise<boolean> = () => false): LocalTextAdapter {
   if (provider !== "codex" && provider !== "claude") throw new Error("unsupported_provider");
-  const listModels = async (cwd: string, signal?: AbortSignal): Promise<string[]> => {
-    if (provider === "claude") return [...claudeModelIds];
+  const queryModels = async (cwd: string, signal?: AbortSignal): Promise<string> => {
     try {
       const { stdout } = await run({ command: "codex", args: ["app-server", "-c", 'model_provider="openai"', "-c", 'forced_login_method="chatgpt"'], cwd, input: codexModelListInput, signal, timeoutMs: 15_000, maxOutputBytes: 512 * 1024,
         until: codexModelListAnswered });
-      return parseCodexModelList(stdout);
-    } catch { return []; }
+      return stdout;
+    } catch { return ""; }
   };
+  const listModels = async (cwd: string, signal?: AbortSignal) =>
+    provider === "claude" ? [...claudeModelIds] : parseCodexModelList(await queryModels(cwd, signal));
   const readiness = (signal?: AbortSignal, options: { listModels?: boolean } = {}): Promise<CliReadiness> => isolated(async cwd => {
     const result: CliReadiness = { installed: false, authenticated: false, ready: false, models: [] };
     try {
@@ -117,6 +120,15 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
   });
   let quotaRetryAt = 0;
   return { provider, readiness, quotaRetryAt: () => quotaRetryAt,
+    async knowledgeContextBytes(model, signal) {
+      if (provider !== "codex" || !model) return 64_000;
+      return isolated(async cwd => {
+        const listed = findModelListReply(await queryModels(cwd, signal))?.result.data.find(item => item.id === model && item.hidden !== true);
+        const context = listed?.contextWindow;
+        // Advertised tokens bound UTF-8 bytes conservatively. Leave room for code, Knowledge and the response.
+        return typeof context === "number" && Number.isSafeInteger(context) && context >= 160_000 ? context - 64_000 : 64_000;
+      });
+    },
     async generate<T>(request: TextRequest<T>): Promise<T> {
       if (request.model !== undefined && !modelPattern.test(request.model) || !request.prompt || Buffer.byteLength(request.prompt) > (64 * 1024)) throw new Error("invalid_text_request");
       const pilot = request.knowledgeAgent;

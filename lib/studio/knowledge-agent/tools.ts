@@ -1,7 +1,7 @@
 import { knowledgeAnswerSubmission, knowledgeAnswerWithContext } from "./answer";
 import { knowledgeQueryEmbedding } from "../../ai/knowledge-embedding";
 import { z } from "zod";
-import { projectOid } from "./project-policy";
+import { projectClaimKind, projectOid } from "./project-policy";
 import { zodToJsonSchema } from "zod-to-json-schema";
 import { KNOWLEDGE_LENSES } from "../knowledge-base-policy";
 import { preparedReadingLevels, preparedReadingLevelIssues } from "../knowledge-reading-levels-policy";
@@ -11,6 +11,7 @@ export const knowledgeAgentBudgetVersion = 1;
 export const knowledgeAgentSetupOutlineVersion = 1;
 export const knowledgeProjectAccessVersion = 1;
 export const knowledgeProjectOverviewVersion = 1;
+export const knowledgeProjectTopicVersion = 1;
 export const knowledgeAgentVersion = "studio.knowledge-agent.v1";
 const id = z.string().uuid();
 const cursor = z.string().regex(/^[A-Za-z0-9_-]+$/).max(2048).optional();
@@ -88,14 +89,20 @@ export const knowledgeAgentTools = {
       text: text(4000).optional(), evidenceRefs: z.array(z.union([
         z.object({ chunkId: id, quote: text(1200) }).strict(),
         z.object({ evidenceId: id }).strict(),
+        z.object({ turnId: z.string().regex(/^[a-f0-9]{32}$/), start: z.number().int().nonnegative(), end: z.number().int().positive(), quote: z.string().min(1).max(1200) }).strict(),
         z.object({ codePath: z.string().min(1).max(255), from: z.number().int().min(1), to: z.number().int().min(1), quote: text(1200) }).strict(),
         z.object({ codePath: z.string().min(1).max(255), removedFrom: projectOid, quote: text(1200) }).strict(),
       ])).min(1).max(8), reason: text(600), effectiveDate: date.optional(),
       structure: z.object({ name: text(100).optional() }).strict().optional(),
+      projectClaim: projectClaimKind.optional(),
+      conflict: z.literal(true).optional(),
       levels: preparedReadingLevels.optional(),
     }).strict().superRefine((input, ctx) => {
+      if (input.conflict && (!input.projectClaim || input.operation !== "revise")) {
+        ctx.addIssue({ code: "custom", path: ["conflict"], message: "Only a classified project revision can flag a conflict" });
+      }
       if (!input.levels) return;
-      if (!input.text || (input.operation !== "insert" && input.operation !== "revise")) {
+      if (!input.text || (input.operation !== "insert" && input.operation !== "revise" && !(input.operation === "merge" && input.projectClaim))) {
         ctx.addIssue({ code: "custom", path: ["levels"], message: "Prepared levels require insert or revise text" });
         return;
       }
@@ -137,10 +144,11 @@ export const knowledgeAgentTools = {
       sourceType: z.enum(["web_page", "web_section", "rss"]).nullable().optional(),
     }).strict()).min(1).max(10),
   }),
-  read_project_map: tool("Project overview only. Page the authorized area map at the pinned commit. Use nextOffset to browse. Each area includes its fingerprint and suggested starting files.", {
+  read_project_exchange: tool("Read the selected redacted exchange in order. Follow nextOffset to the end before citing. Fragments of one turn share its ID and give Unicode start and exclusive end. Cite the complete turn coordinates.", { offset: z.number().int().nonnegative().optional() }),
+  read_project_map: tool("Project learning only. Page the authorized area map at the pinned commit. Use nextOffset to browse. Each area includes its fingerprint and suggested starting files.", {
     offset: z.number().int().min(0).optional(),
   }),
-  read_project_details: tool("Project overview only. Page files and routes in one area, net changes from its last learned commit, first-parent commit metadata, or redacted conversation metadata. Leave area out for project-wide changes, commits or conversations. Use nextOffset for another page.", {
+  read_project_details: tool("Project learning only. Page files and routes in one area, net changes from its last learned commit, first-parent commit metadata, or redacted conversation metadata. Leave area out for project-wide changes, commits or conversations. Use nextOffset for another page.", {
     kind: z.enum(["files", "changes", "commits", "conversations"]), area: text(120).optional(), offset: z.number().int().min(0).optional(),
   }),
   save_project_progress: tool("Project learning runs only. Stage the area names and fingerprints returned by read_project_map. Studio saves them when the run completes. Stage at most 8 areas per run.", {
@@ -158,9 +166,9 @@ export type KnowledgeAgentTool = keyof typeof knowledgeAgentTools;
 export const knowledgeAnswerTools: KnowledgeAgentTool[] = ["search_knowledge", "read_section"];
 export const knowledgeAgentToolNames = Object.keys(knowledgeAgentTools) as KnowledgeAgentTool[];
 const setupOnly = new Set<KnowledgeAgentTool>(["propose_setup", "suggest_sources"]);
-export const knowledgeProjectTools = new Set<KnowledgeAgentTool>(["read_code", "read_project_map", "read_project_details", "save_project_progress"]);
-export const knowledgeAgentToolsFor = (conversation: boolean, setup = false, learn = false, paste = false, setupOutline = false) => knowledgeAgentToolNames.filter(name =>
-  name !== "submit_answer" && (setup || !setupOnly.has(name)) && (learn || !knowledgeProjectTools.has(name))
+export const knowledgeProjectTools = new Set<KnowledgeAgentTool>(["read_code", "read_project_map", "read_project_details", "save_project_progress", "read_project_exchange"]);
+export const knowledgeAgentToolsFor = (conversation: boolean, setup = false, learn = false, paste = false, setupOutline = false, projectTopic = false) => knowledgeAgentToolNames.filter(name =>
+  name !== "submit_answer" && (projectTopic || name !== "read_project_exchange") && (setup || !setupOnly.has(name)) && (learn || !knowledgeProjectTools.has(name))
   && (!setupOutline || (name !== "propose_change" && name !== "read_code"))
   && (paste ? name !== "propose_change" && name !== "read_thread" && name !== "read_code" : name !== "propose_paste_change"
     && (conversation ? name !== "read_source_chunk" : name !== "read_thread" && name !== "link")));
@@ -174,8 +182,12 @@ export const knowledgeAgentMcpTools = knowledgeAgentToolNames.map(name => ({
 }));
 
 export function knowledgeAgentPrompt(skill: string, names = knowledgeAgentToolsFor(false)) {
-  const scopedSkill = names.includes("read_project_map") ? skill : skill.split(/(?=^## )/m)
-    .filter(section => !section.startsWith("## Learn a project overview\n")).join("");
+  const projectTopic = names.includes("read_project_exchange");
+  const projectOverview = names.includes("read_project_map") && !projectTopic;
+  const scopedSkill = skill.split(/(?=^## )/m)
+    .filter(section => (projectOverview || !section.startsWith("## Learn a project overview\n"))
+      && (projectTopic || !section.startsWith("## Learn a project topic\n"))
+      && (!(projectOverview || projectTopic) || !/^## (Read a source update|Learn from a stored paste|Set up a subject)\n/.test(section))).join("");
   return `${knowledgeAgentVersion}\n\n${scopedSkill.trim()}\n\n## Available tools\n\n${knowledgeAgentMcpTools.filter(tool => names.includes(tool.name))
     .map(({ name, description, inputSchema }) => `${name}\n${description}\n${JSON.stringify(inputSchema)}`).join("\n\n")}`;
 }

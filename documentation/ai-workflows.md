@@ -349,7 +349,13 @@ The `knowledge_local_project` and `knowledge_learn_project` operations, their co
 
 Companion 80 requires `knowledgeProjectOverviewVersion: 1` for project overview leases. The existing project grant pins one committed Git tree. The companion builds the area map from tree metadata and opens only selected redacted excerpts. It reads a bounded initial Git history and pages subsequent commits. It indexes recent metadata from selected conversation providers and locations on the same Mac. The overview keeps conversation bodies out of the model request. The project dialog describes subscription processing before the user confirms the scope.
 
-Project proposals use the current Statement writer and always go to owner review. The job saves area and history positions with its successful result. Conversation metadata discovery has a separate fingerprint. It leaves conversation exchange positions for topic learning. An unchanged overview completes without dispatching a model. Local-only scopes remain pending until an eligible local project model exists.
+Project proposals use the current Statement writer and the saved source or subject learning mode. Automatic applies eligible changes with reversible history. Ask first and conflicts use the in-place Review. The job saves area and history positions with its successful result. Conversation metadata discovery has a separate fingerprint. It leaves conversation exchange positions for topic learning. An unchanged overview completes without dispatching a model. Local-only scopes remain pending until an eligible local project model exists.
+
+### Learn this topic for a registered project
+
+Companion 81 advertises `knowledgeProjectTopicVersion: 1`. The start command binds the selected topic and saved project grant to the requester’s paired Mac. The worker pins one Git revision. It uses the project map, scoped code and imports, recent or incremental Git history, and approved Knowledge. Conversation selection runs on the Mac against complete redacted exchanges. The selected exchange can use several ordered tool results. The worker requires every result before completing it. It checks case-specific model capacity before dispatch when the exchange exceeds the normal context budget.
+
+The server requires committed evidence for current behavior and changes. Git establishes committed behavior. Deployment status needs deployment evidence. Conversation excerpts preserve the adapter, participant or agent role, source date and exact redacted character range. A participant in a local transcript does not acquire Location decision-maker authority. An explicit Location decision keeps the authority of its saved, attributed source. Topic and overview positions are independent. The lease publishes topic area, Git and exchange positions with its outcome. An unready local-only scope starts no job.
 
 ## Knowledge update cascade
 

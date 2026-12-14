@@ -88,6 +88,9 @@ function readTurn(agent: "claude_code" | "codex", row: Json, matches: (cwd: unkn
   if (item.type !== "message") return null;
   if (item.role === "user") {
     const text = transcriptText(item.content, ["input_text"]);
+    if (/^\s*\[T3 Code: the agent in T3 thread [^\r\n]+ sent this message, not the user\.\]/i.test(text)) {
+      return { timestamp, role: "assistant", text };
+    }
     if (/^\s*(?:# AGENTS\.md instructions|<environment_context>|<subagent_notification>)/i.test(text)) {
       // Codex can combine the repository context and a real request in the first user item.
       const request = text.match(/<user_request>\s*([\s\S]*?)\s*<\/user_request>/i);
@@ -146,7 +149,7 @@ async function* lines(file: Awaited<ReturnType<typeof open>>, from: number, size
 
 const T3_DB = ".t3/userdata/statev2.sqlite";
 /** Reads T3 Code's live database read-only, including its write-ahead log. An immutable open is only the fallback when the live open fails. */
-async function t3Query(path: string, sql: string, signal?: AbortSignal) {
+async function t3Query(path: string, sql: string, signal?: AbortSignal, liveOnly = false) {
   const attempt = (search: string) => {
     const uri = pathToFileURL(path);
     uri.search = search;
@@ -156,7 +159,7 @@ async function t3Query(path: string, sql: string, signal?: AbortSignal) {
   };
   try { return await attempt("mode=ro"); } catch (error) {
     signal?.throwIfAborted();
-    if (/no such (?:table|column)|syntax error/i.test(String((error as { stderr?: string }).stderr ?? error))) throw error;
+    if (liveOnly || /no such (?:table|column)|syntax error/i.test(String((error as { stderr?: string }).stderr ?? error))) throw error;
     return attempt("mode=ro&immutable=1");
   }
 }
@@ -225,7 +228,7 @@ async function t3OwnedSessions(home: string, repoPath: string, since: string, ma
 }
 
 interface T3Row { turn: RawTurn; position: string }
-async function t3Rows(path: string, thread: T3Thread, since: string, cursor: string | null, limit: number, signal?: AbortSignal): Promise<T3Row[] | null> {
+async function t3Rows(path: string, thread: T3Thread, since: string, cursor: string | null, limit: number, signal?: AbortSignal, chronological = false): Promise<T3Row[] | null> {
   const owner = `m.role='user' AND json_extract(m.payload_json,'$.createdBy')='user' AND json_type(m.payload_json,'$.notification') IS NULL
       AND json_type(m.payload_json,'$.delegatedCompletion') IS NULL AND json_type(m.payload_json,'$.senderThreadId') IS NULL
       AND json_type(m.payload_json,'$.scheduledTaskId') IS NULL
@@ -238,7 +241,7 @@ async function t3Rows(path: string, thread: T3Thread, since: string, cursor: str
   const rows = await t3Query(path, `
     SELECT * FROM (SELECT m.message_id AS id,m.role,m.created_at AS timestamp,
         CASE WHEN ${brief} THEN 1 ELSE 0 END AS brief,
-        max(m.updated_at,coalesce(r.completed_at,m.updated_at))||'|'||printf('%012d',m.rowid) AS position,
+        ${chronological ? 'm.created_at' : 'max(m.updated_at,coalesce(r.completed_at,m.updated_at))'}||'|'||printf('%012d',m.rowid) AS position,
         json_extract(m.payload_json,'$.text') AS text
       FROM orchestration_v2_projection_messages m
       LEFT JOIN orchestration_v2_projection_runs r ON r.run_id=m.run_id
@@ -248,7 +251,7 @@ async function t3Rows(path: string, thread: T3Thread, since: string, cursor: str
             SELECT f.message_id FROM orchestration_v2_projection_messages f
             WHERE f.run_id=m.run_id AND f.role='assistant' AND f.streaming=0
             ORDER BY f.created_at DESC,f.rowid DESC LIMIT 1)))
-    ${cursor ? `WHERE position>${sqlString(cursor)} ORDER BY position LIMIT ${limit}` : `ORDER BY position DESC LIMIT ${limit}`}`, signal);
+    ${cursor ? `WHERE position>${sqlString(cursor)} ORDER BY position LIMIT ${limit}` : `ORDER BY position DESC LIMIT ${limit}`}`, signal, chronological);
   const result: T3Row[] = [];
   for (const row of rows) {
     const timestamp = iso(row.timestamp);
@@ -485,7 +488,7 @@ async function sessionIdentity({ path, agent }: SessionFile, matches: (cwd: unkn
 }
 
 type OverviewProvider = ProjectSourcePolicy["conversationProviders"][number];
-interface ProjectConversationEntry {
+export interface ProjectConversationEntry {
   id: string;
   provider: OverviewProvider;
   title: string | null;
@@ -493,9 +496,23 @@ interface ProjectConversationEntry {
   location: string;
   nativeId: string;
   cwd: string;
+  stamp?: string;
+  version?: string;
 }
 
 const inside = (path: string, dir: string) => path === dir || path.startsWith(dir + "/");
+async function t3FileVersion(path: string) {
+  const versions: string[] = [];
+  for (const suffix of ["", "-wal"]) {
+    const info = await lstat(path + suffix).catch(error => {
+      if (suffix === "-wal" && error.code === "ENOENT") return null;
+      throw error;
+    });
+    if (info && !info.isFile()) throw new Error("Unrecognized database");
+    versions.push(info ? `${info.dev}:${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}` : "");
+  }
+  return digest(versions.join("|"));
+}
 const projectHeaders = new Map<string, { stamp: string; entry: ProjectConversationEntry | null }>();
 const metadataTitle = (value: unknown) => typeof value === "string"
   ? redactEvidenceSecrets(value).replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, 180) || null : null;
@@ -512,6 +529,7 @@ export async function indexProjectConversations(policy: ProjectSourcePolicy, che
   let unreadable = false;
   const seen = new Set<string>();
   let codexTitles: Map<string, string> | undefined;
+  const t3NativeIds = new Set<string>();
   const branch = policy.ref.replace(/^refs\/heads\//, "").replace(/^refs\/remotes\/[^/]+\//, "");
   const cwdMatches = (cwd: unknown) => typeof cwd === "string" && isAbsolute(cwd) && normalize(cwd) === cwd && inside(cwd, policy.root)
     && !policy.exclude.some(path => inside(cwd, join(policy.root, path)));
@@ -581,11 +599,12 @@ export async function indexProjectConversations(policy: ProjectSourcePolicy, che
               });
               if (ancillary && !ancillary.isFile()) throw new Error("Unrecognized database sidecar");
             }
-            const columns = await t3Query(t3, "PRAGMA table_info(orchestration_v2_projection_threads)", signal);
+            const columns = await t3Query(t3, "PRAGMA table_info(orchestration_v2_projection_threads)", signal, true);
             const title = columns.some(column => column.name === "title")
               ? "coalesce(t.title,json_extract(t.payload_json,'$.title'))" : "json_extract(t.payload_json,'$.title')";
             await check();
             if (!await sameDatabase()) throw new Error("Unrecognized database");
+            const version = await t3FileVersion(t3);
             const rows = await t3Query(t3, `SELECT t.thread_id AS id, t.updated_at AS updated,
               coalesce(json_extract(t.payload_json,'$.worktreePath'),p.workspace_root) AS cwd,
               ${title} AS title, json_extract(t.payload_json,'$.branch') AS branch
@@ -593,13 +612,28 @@ export async function indexProjectConversations(policy: ProjectSourcePolicy, che
               WHERE t.deleted_at IS NULL AND p.deleted_at IS NULL
                 AND coalesce(json_extract(t.payload_json,'$.worktreePath'),p.workspace_root)=${sqlString(policy.root)}
                 AND t.updated_at>=${sqlString(new Date(recent).toISOString())}
-              ORDER BY t.updated_at DESC,t.thread_id LIMIT ${maxSessions + 1}`, signal);
-            if (!await sameDatabase()) throw new Error("Unrecognized database");
+              ORDER BY t.updated_at DESC,t.thread_id LIMIT ${maxSessions + 1}`, signal, true);
+            if (!await sameDatabase() || version !== await t3FileVersion(t3)) throw new Error("Unrecognized database");
             limited ||= rows.length > maxSessions;
             for (const row of rows.slice(0, maxSessions)) {
               if (typeof row.id !== "string" || !branchMatches(row.branch) || !cwdMatches(row.cwd) || !iso(row.updated)) continue;
               entries.push({ provider: "t3", id: digest(`t3:${row.id}`), nativeId: row.id, location: t3, cwd: String(row.cwd),
-                title: metadataTitle(row.title), updated: iso(row.updated)! });
+                title: metadataTitle(row.title), updated: iso(row.updated)!, stamp: `${identity?.dev}:${identity?.ino}`, version });
+            }
+            const scopedIds = entries.filter(entry => entry.provider === "t3").map(entry => sqlString(entry.nativeId));
+            if (scopedIds.length && policy.conversationProviders.some(provider => provider !== "t3")) {
+              const tables = await t3Query(t3, "SELECT name FROM sqlite_master WHERE name='orchestration_v2_projection_provider_threads'", signal, true);
+              if (tables.length) {
+                await check();
+                if (!await sameDatabase() || version !== await t3FileVersion(t3)) throw new Error("Unrecognized database");
+                const owners = await t3Query(t3, `SELECT json_extract(payload_json,'$.nativeThreadRef.nativeId') AS native
+                  FROM orchestration_v2_projection_provider_threads WHERE thread_id IN (${scopedIds.join(",")})`, signal, true);
+                if (version !== await t3FileVersion(t3)) throw new Error("Unrecognized database");
+                for (const owner of owners) {
+                  const native = typeof owner.native === "string" ? sessionId(owner.native + ".jsonl") : null;
+                  if (native) t3NativeIds.add(native);
+                }
+              }
             }
           } catch { signal?.throwIfAborted(); unreadable = true; }
         }
@@ -633,6 +667,7 @@ export async function indexProjectConversations(policy: ProjectSourcePolicy, che
     const cacheKey = `${scopeKey}:${provider}:${path}`;
     const nativeId = sessionId(path);
     if (!nativeId || await realpath(path).catch(() => null) !== path) { unreadable = true; continue; }
+    if (t3NativeIds.has(nativeId)) continue;
     const cached = projectHeaders.get(cacheKey);
     if (cached?.stamp === stamp) {
       if (cached.entry && await realpath(cached.entry.cwd).catch(() => null) === cached.entry.cwd) entries.push(cached.entry);
@@ -657,7 +692,7 @@ export async function indexProjectConversations(policy: ProjectSourcePolicy, che
         if (cwdMatches(header.cwd) && branchMatches(git.branch ?? header.gitBranch) &&
           await realpath(header.cwd).catch(() => null) === header.cwd) {
           entry = { provider, id: digest(`${provider === "claude" ? "claude_code" : provider}:${basename(path)}:${birth}`),
-            nativeId, location: path, cwd: header.cwd, title: metadataTitle(header.title) ?? sessionTitle, updated: new Date(updated).toISOString() };
+            nativeId, location: path, cwd: header.cwd, stamp, version: digest(stamp), title: metadataTitle(header.title) ?? sessionTitle, updated: new Date(updated).toISOString() };
           entries.push(entry);
         }
         break;
@@ -674,6 +709,121 @@ export async function indexProjectConversations(policy: ProjectSourcePolicy, che
   const titled = entries.map(entry => entry.provider === "codex" && codexTitles?.has(entry.nativeId)
     ? { ...entry, title: metadataTitle(codexTitles.get(entry.nativeId)) ?? entry.title } : entry);
   return { entries: titled, state: unreadable ? "unavailable" as const : limited ? "limited" as const : "ready" as const };
+}
+
+/** The project reader uses the indexed identities and reads complete, locally redacted user/answer exchanges. */
+export async function* readProjectConversation(entry: ProjectConversationEntry, policy: ProjectSourcePolicy,
+  check: () => Promise<void>, signal: AbortSignal, reportPending: () => void): AsyncGenerator<Exchange<string | number>> {
+  const branch = policy.ref.replace(/^refs\/heads\//, "").replace(/^refs\/remotes\/[^/]+\//, "");
+  const permittedBranch = (value: unknown) => value === branch || value === policy.ref;
+  const permittedCwd = (value: unknown): value is string => typeof value === "string" && normalize(value) === value
+    && inside(value, policy.root) && !policy.exclude.some(path => inside(value, join(policy.root, path)));
+  const blocked = () => new StudioJobError("knowledge_conversation_unavailable",
+    "An approved conversation changed or could not be read completely. Run Learn this topic again to resume.", true);
+  const verify = async () => {
+    await check();
+    const info = await lstat(entry.location).catch(() => null);
+    if (!info?.isFile() || await realpath(entry.location).catch(() => null) !== entry.location
+      || !policy.conversationProviders.includes(entry.provider) || !policy.conversationRoots.some(root => inside(entry.location, root))
+      || !permittedCwd(entry.cwd) || await realpath(entry.cwd).catch(() => null) !== entry.cwd
+      || (entry.provider === "t3" ? `${info.dev}:${info.ino}` :
+        `${info.dev}:${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}:${info.birthtimeMs}`) !== entry.stamp) throw blocked();
+    return info;
+  };
+  const clean = (turn: RawTurn): RawTurn => {
+    let text = redactConversation(turn.text, true).text;
+    for (const path of [...policy.conversationRoots, policy.root, ...policy.exclude]) {
+      text = text.replaceAll(path, "*".repeat(Array.from(path).length));
+    }
+    return { ...turn, text };
+  };
+  const start = "0000-01-01T00:00:00.000Z";
+  const builder = new ExchangeBuilder<string | number>(
+    entry.provider === "t3" ? "t3_code" : entry.provider === "claude" ? "claude_code" : "codex",
+    entry.id, start, undefined, clean);
+  let scanned = 0;
+  let truncated = false;
+  const push = (turn: RawTurn | null, before: string | number, after: string | number) => {
+    signal.throwIfAborted();
+    scanned += turn ? Buffer.byteLength(turn.text) : 0;
+    if (scanned > MAX_SCAN_BYTES) throw new StudioJobError("knowledge_conversation_scan_limit",
+      "This conversation exceeds the local scan limit. Its position has not advanced.", false);
+    return builder.push(turn, before, after);
+  };
+  if (entry.provider === "t3") {
+    const verifyThread = async () => {
+      await verify();
+      if (entry.version !== await t3FileVersion(entry.location)) throw blocked();
+      for (const suffix of ["-wal", "-shm"]) {
+        const ancillary = await lstat(entry.location + suffix).catch(error => {
+          if (error.code !== "ENOENT") throw blocked();
+          return null;
+        });
+        if (ancillary && !ancillary.isFile()) throw blocked();
+      }
+      const [row] = await t3Query(entry.location, `SELECT p.workspace_root AS root,
+        coalesce(json_extract(t.payload_json,'$.worktreePath'),p.workspace_root) AS cwd,
+        json_extract(t.payload_json,'$.branch') AS branch,
+        coalesce(json_extract(t.payload_json,'$.lineage.parentThreadId'),json_extract(t.payload_json,'$.parentThreadId')) AS parent
+        FROM orchestration_v2_projection_threads t JOIN projection_projects p USING(project_id)
+        WHERE t.thread_id=${sqlString(entry.nativeId)} AND t.deleted_at IS NULL AND p.deleted_at IS NULL`, signal, true);
+      if (!row || row.cwd !== entry.cwd || !permittedBranch(row.branch)) throw blocked();
+      await verify();
+      return { id: entry.nativeId, root: text(row.root), worktree: entry.cwd, branch, parent: text(row.parent), title: null, started: 0 };
+    };
+    let cursor = `${start}|`;
+    for (;;) {
+      const thread = await verifyThread();
+      const rows = await t3Rows(entry.location, thread, start, cursor, 60, signal, true);
+      await verify();
+      if (!rows || entry.version !== await t3FileVersion(entry.location)) throw blocked();
+      for (const { turn, position } of rows) {
+        const closed = push(turn, cursor, position);
+        cursor = position;
+        if (closed) yield closed;
+      }
+      if (rows.length < 60) break;
+    }
+  } else {
+    const agent = entry.provider === "claude" ? "claude_code" : "codex";
+    const info = await verify();
+    if (info.size > MAX_SCAN_BYTES) throw new StudioJobError("knowledge_conversation_scan_limit",
+      "This conversation exceeds the local scan limit. Its position has not advanced.", false);
+    const file = await open(entry.location, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const opened = await file.stat();
+      if (!opened.isFile() || opened.dev !== info.dev || opened.ino !== info.ino || opened.size !== info.size) throw blocked();
+      let before = 0;
+      for await (const { line, next } of lines(file, 0, info.size)) {
+        if (line === null) throw new StudioJobError("knowledge_exchange_too_large", "A conversation line exceeds the local reader limit. Its position has not advanced.", false);
+        const row = parse(line);
+        if (!Object.keys(row).length && line.trim() !== "") throw blocked();
+        if (agent === "codex" && row.type === "session_meta") {
+          const header = object(row.payload);
+          if (header.cwd !== entry.cwd || !permittedBranch(object(header.git).branch)) throw blocked();
+        }
+        if (agent === "claude_code" && row.cwd && (row.cwd !== entry.cwd || row.gitBranch && !permittedBranch(row.gitBranch))) throw blocked();
+        if (agent === "codex" && row.type === "turn_context") {
+          const context = object(row.payload);
+          if (context.cwd && context.cwd !== entry.cwd || object(context.git).branch && !permittedBranch(object(context.git).branch)) throw blocked();
+        }
+        const turn = readTurn(agent, row, cwd => cwd === entry.cwd);
+        const closed = push(turn?.role === "tool" ? null : turn, before, next);
+        before = next;
+        if (closed) yield closed;
+      }
+      truncated = before < info.size;
+    } finally {
+      await file.close();
+      await verify();
+    }
+  }
+  // An incomplete JSONL tail can contain the final turn. Leave the last exchange open.
+  if (!truncated) {
+    const rest = builder.flush();
+    if (rest) yield rest;
+    else if (builder.pending()) reportPending();
+  } else reportPending();
 }
 
 async function resolveThread(ref: string, threads: T3Thread[], files: SessionFile[], home: string, matches: (cwd: unknown) => boolean, signal?: AbortSignal) {
@@ -797,7 +947,7 @@ export async function collectKnowledgeConversations(input: {
     const head = input.indexHeads || input.learning?.kind === "topic" ? exchangeHead(exchange.turns.map(turn => turn.text)) : "";
     if (head && input.indexHeads && heads.length >= 100) { batch.more = true; return false; }
     if (input.learning?.kind === "topic") {
-      const match = relevantExchange(head, input.learning.terms);
+      const match = relevantExchange(exchange.turns.map(turn => turn.text).join("\n"), input.learning.terms);
       if (!match && !(input.conversationAgent && matchedThreads.has(id))) {
         batch.positions[id] = exchange.position;
         return true;
@@ -1016,6 +1166,13 @@ export async function collectKnowledgeConversations(input: {
       let full = false;
       for await (const { line, next } of lines(file, offset, info.size)) {
         signal?.throwIfAborted();
+        if (line === null && input.conversationAgent) {
+          if (!batch.turns.length) throw new StudioJobError("knowledge_exchange_too_large",
+            "A conversation line exceeds the local reader limit. Its position has not advanced.", false);
+          batch.more = true;
+          full = true;
+          break;
+        }
         const turn = readTurn(agent, parse(line), matches);
         const usable = turn && (!input.projectLoop || turn.role !== "tool");
         const closed = builder.push(usable ? (branch ? { ...turn, branch } : turn) : null, before, next);

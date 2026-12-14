@@ -155,7 +155,13 @@ test("registered project learning validates areas and code citations", () => {
 test("the skill teaches a generic project overview run", async () => {
   const text = await skill;
   assert.match(text, /## Learn a project overview/);
-  assert.doesNotMatch(text.slice(text.indexOf("## Learn a project overview")), /substo|estio/i);
+  const scope = knowledgeAgentToolsFor(false, false, true, false, false, true);
+  assert.ok(scope.includes("read_project_exchange"));
+  assert.ok(!knowledgeAgentToolsFor(false, false, true).includes("read_project_exchange"));
+  const prompt = knowledgeAgentPrompt(text, scope);
+  assert.match(prompt, /whole|entire redacted sequence/);
+  assert.doesNotMatch(prompt, /## Learn a project overview|## Learn from a stored paste/);
+  assert.doesNotMatch(text.slice(text.indexOf("## Learn a project overview")), /\b(?:substo|estio)\b/i);
 });
 
 test("stored paste exposes six operations and validates their transport inputs", () => {

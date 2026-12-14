@@ -63,3 +63,20 @@ export const projectOverviewCheckpoint = z.object({
   rebuilt: z.boolean(),
   dependencies: z.record(z.string().max(120), projectDependencyPositions).optional(),
 }).strict();
+
+export const projectTopicPositions = z.record(z.string().regex(/^[a-f0-9]{32}$/), z.string().regex(/^[a-f0-9]{64}$/))
+  .refine(positions => Object.keys(positions).length <= 240);
+export const projectTopicScope = z.object({ name: z.string().max(500), terms: z.array(z.string().max(500)).min(1).max(12) }).strict();
+export const projectTopicCheckpoint = projectOverviewCheckpoint.extend({
+  selection: z.string().regex(/^[a-f0-9]{64}$/), exchanges: projectTopicPositions, exchangeIndex: projectTopicPositions,
+  exchangesPending: z.boolean(), awaitingReply: z.boolean(),
+});
+
+export const projectTurnAnchor = z.object({
+  conversation: z.string().regex(/^[a-f0-9]{32}$/),
+  at: z.string().datetime(),
+  role: z.enum(["user", "assistant", "tool"]),
+  agent: z.enum(["t3_code", "codex", "claude_code"]),
+}).strict();
+
+export const projectClaimKind = z.enum(["current_behavior", "change", "rationale", "participant_decision", "proposal", "unresolved", "unimplemented_plan"]);

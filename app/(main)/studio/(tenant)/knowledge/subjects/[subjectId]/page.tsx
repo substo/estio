@@ -133,7 +133,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     return {
       id: node.id, name: node.name || path.at(-1) || "Overview", route: node.route, kind: node.kind, href: subjectHref(subjectId, node.id),
       learning: node.id !== subjectId && canLearn ? <LearnTopicMenu key={node.id} locationId={locationId}
-        subjectId={subjectId} topicId={node.id} name={node.name} freshness={learning?.[node.id] ?? { lastLearned: null, newConversations: 0 }} /> : null,
+        subjectId={subjectId} topicId={node.id} name={node.name} projects={checkoutState?.projectTopicScopes?.map(project => ({ ...project, lastLearned: project.learned[node.id], activeRequest: project.active[node.id] }))} freshness={learning?.[node.id] ?? { lastLearned: null, newConversations: 0 }} /> : null,
       headline: savedLevels?.headline ?? savedBrief?.headline,
       bullets: savedLevels?.bullets ?? [],
       summary: savedBrief?.summary,

@@ -100,10 +100,10 @@ export async function describeCurationRouteAction(locationId: string) {
 
 
 export async function saveSubjectLearningModeAction(
-  locationId: string, subjectId: string, previous: LearningModeState, form: FormData,
+  locationId: string, subjectId: string, sourceId: string | undefined, previous: LearningModeState, form: FormData,
 ): Promise<LearningModeState> {
   try {
-    const mode = await setSubjectLearningMode(locationId, subjectId, form.get("learningMode"));
+    const mode = await setSubjectLearningMode(locationId, subjectId, form.get("learningMode"), sourceId);
     revalidatePath(`/studio/knowledge/subjects/${subjectId}/settings`);
     return { mode, saved: true };
   } catch (error) {

@@ -210,4 +210,6 @@ STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_era
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-project-access-assertions.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=prisma/migrations/20261219252000_knowledge_v2_project_overview/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-project-overview-assertions.sql
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=prisma/migrations/20261219253000_knowledge_v2_project_topics/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-project-topic-assertions.sql
 echo 'Studio AI routing disposable database tests passed.'

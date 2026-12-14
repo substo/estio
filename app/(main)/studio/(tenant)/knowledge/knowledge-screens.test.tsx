@@ -667,6 +667,10 @@ test("Knowledge settings shows the subject learning mode and restricts editing",
   assert.match(ask, /<option value="ask" selected="">Ask first<\/option>/);
   assert.match(ask, /name="learningMode"/);
   assert.match(ask, /<button type="submit"[^>]*>Save learning mode<\/button>/);
+  const project = renderToStaticMarkup(<SubjectLearningMode mode="auto" save={save}
+    projects={[{ id: sourceId, label: "Orchard · main", mode: "inherit", save }]} />);
+  assert.match(project, /Orchard · main/);
+  assert.match(project, /<option value="inherit" selected="">Use subject default<\/option>/);
   const readOnly = renderToStaticMarkup(<SubjectLearningMode mode="ask" />);
   assert.match(readOnly, />Ask first<\/p>/);
   assert.doesNotMatch(readOnly, /<form|<select/);

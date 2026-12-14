@@ -30,6 +30,14 @@ export function excerptCountLabel(count: number) {
 export function describeExcerptPosition(position: Record<string, unknown>): string | null {
   const num = (key: string) => typeof position[key] === "number" && Number.isFinite(position[key]) ? position[key] as number : null;
   const parts: string[] = [];
+  if (position.type === "project_exchange") {
+    const agent = position.agent === "t3_code" ? "T3 Code" : position.agent === "claude_code" ? "Claude Code" : "Codex";
+    const role = position.role === "user" ? "Participant" : "Agent";
+    const date = typeof position.at === "string" ? position.at.slice(0, 10) : "";
+    const from = num("startChar");
+    const to = num("endChar");
+    return [`${agent} ${role.toLowerCase()}`, date, from !== null && to !== null && `Characters ${from}–${to}`].filter(Boolean).join(" · ");
+  }
   const path = typeof position.path === "string" && position.path ? position.path : null;
   if (path) parts.push(path);
   if (position.type === "project_removal") parts.push("Deleted from the committed tree");

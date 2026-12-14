@@ -54,7 +54,7 @@ export function LearnProjectControl({ checkoutState, initiallyOpen = false, save
     <DialogContent className="studio-visual-dialog max-h-[90dvh] overflow-y-auto">
       <DialogHeader>
         <DialogTitle>Learn project overview</DialogTitle>
-        <DialogDescription>Studio maps the selected Git branch on your Mac. It saves redacted citations and sends proposed Statements to Review. Codex and Claude can send redacted project content to OpenAI or Anthropic.</DialogDescription>
+        <DialogDescription>Studio maps the selected Git branch on your Mac. Studio saves redacted citations and applies the source’s learning mode. Codex and Claude can send redacted project content to OpenAI or Anthropic.</DialogDescription>
       </DialogHeader>
       {checkoutState?.projectOverviewVersion !== 1 ? <p>Update the Studio companion on your Mac to enable project learning.</p> :
       <form className="space-y-4" onSubmit={start}>

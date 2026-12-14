@@ -13,7 +13,7 @@ import { ReviewPreferences } from "../../../review-preferences";
 import { ReadingLevelPolicy } from "./reading-level-policy";
 import { WeeklyDiscovery } from "./weekly-discovery";
 import { listSubjectPastes, listSubjectSources } from "@/lib/studio/knowledge-subject-sources";
-import { readSubjectLearningMode } from "@/lib/studio/knowledge-learning-mode";
+import { readKnowledgeLearningModes } from "@/lib/studio/knowledge-learning-mode";
 import { saveSubjectLearningModeAction } from "./actions";
 import { SubjectLearningMode } from "./learning-mode";
 import { SourcesView } from "./sources-view";
@@ -35,16 +35,20 @@ export default async function KnowledgeSubjectSettingsPage({ params, searchParam
   const { added } = await searchParams;
   const canEdit = canManageStudioAi(access) && !session.actor;
   const [checkoutState, route, preferences] = canEdit ? await Promise.all([
-    getKnowledgeCheckoutState(locationId), describeKnowledgeAnalysisRoute(locationId, true), getTriagePreferences(locationId, subjectId),
+    getKnowledgeCheckoutState(locationId, subjectId), describeKnowledgeAnalysisRoute(locationId, true), getTriagePreferences(locationId, subjectId),
   ]) : [undefined, null, null];
-  const learningMode = await readSubjectLearningMode(locationId, subjectId);
+  const learning = await readKnowledgeLearningModes(locationId, subjectId);
   const saveLearningMode = access.role === "ADMIN" && !session.actor
-    ? saveSubjectLearningModeAction.bind(null, locationId, subjectId) : undefined;
+    ? saveSubjectLearningModeAction.bind(null, locationId, subjectId, undefined) : undefined;
   const last = discovery.lastRun;
   return <SourcesView locationId={locationId} subjectId={subjectId} subjectName={subject.name}
     initialAddedId={watches.find(watch => watch.id === added)?.id} watches={watches} subjectSources={subjectSources} pastes={pastes} labels={WATCH_SOURCE_LABELS} canEdit={canEdit}
     checkoutState={checkoutState} route={route} discovery={discovery} projectPaths={projectPaths} githubRepos={checkoutState?.githubRepos}>
-    <SubjectLearningMode mode={learningMode} save={saveLearningMode} />
+    <SubjectLearningMode mode={learning.subjectMode} save={saveLearningMode}
+      projects={saveLearningMode && checkoutState?.projectTopicScopes?.map(source => ({
+        id: source.id, label: source.label, mode: learning.sources.find(item => item.sourceId === source.id)?.mode ?? "inherit",
+        save: saveSubjectLearningModeAction.bind(null, locationId, subjectId, source.id),
+      })) || []} />
     <section aria-labelledby="weekly-discovery" className="space-y-1 rounded-lg border p-4">
       <h2 id="weekly-discovery" className="font-semibold">Weekly source discovery</h2>
       <p className="text-sm text-muted-foreground">When your paired Mac is ready, it looks for public sources to suggest once a week.</p>

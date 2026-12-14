@@ -15,11 +15,11 @@ type Dispatch = (name: KnowledgeAgentTool, input: unknown) => Promise<Record<str
 
 export async function withKnowledgeAgentMcp<T>(dispatch: Dispatch, run: (connection: { command: string; args: string[] }, invoke: (line: string) => ReturnType<typeof mcpReply>) => Promise<T>, names = knowledgeAgentToolsFor(false),
   onToolError?: (code: string) => void, checkBudget?: (value: string, operation: string) => Record<string, unknown> | undefined,
-  remainingBudget?: () => Record<string, number>, direct = false): Promise<T> {
+  remainingBudget?: () => Record<string, number>, direct = false, projectReadBudget?: number): Promise<T> {
   if (!ListToolsResultSchema.safeParse(toolList(names)).success) throw new KnowledgeAgentToolInventoryError();
   let budget = 60;
   let responseBytes = 0;
-  const readBudget = names.includes("read_thread") ? 400_000 : 100_000;
+  const readBudget = projectReadBudget ?? (names.includes("read_thread") ? 400_000 : 100_000);
   const takeCall = (line: string) => {
     if (Buffer.byteLength(line) <= 24_000 && budget-- > 0) return true;
     onToolError?.("transport_limit");

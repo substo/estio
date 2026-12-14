@@ -22,10 +22,15 @@ export function redactEvidenceSecrets(text: string, preserveOffsets: boolean | "
 
 const phone = /(?<![\p{L}\p{N}])(?:\+?\d[\d(). -]{5,}\d)(?:\s*(?:x|ext\.?)\s*\d{1,6})?(?![\p{L}\p{N}])/giu;
 
-export function redactConversation(text: string) {
+export function redactConversation(text: string, preserveOffsets = false) {
   let redactions = 0;
-  const replace = () => { redactions++; return "[redacted]"; };
-  text = text.replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "");
+  const replace = (match: string) => {
+    redactions++;
+    if (!preserveOffsets) return "[redacted]";
+    const length = Array.from(match).length;
+    return length < "[redacted]".length ? "*".repeat(length) : "[redacted]".padEnd(length, " ");
+  };
+  text = text.replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, match => preserveOffsets ? replace(match) : "").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, preserveOffsets ? "*" : "");
   // Drop pasted blocks, agent wrapper payloads and environment assignments before retaining prose.
   text = text.replace(/(?:```|~~~)[\s\S]*?(?:(?:```|~~~)|$)|<(?:environment_context|INSTRUCTIONS|system-reminder|local-command-stdout|tool_result|tool_output|file|file_content|file_contents|user-prompt-submit-hook|subagent_notification)\b[^>]*>[\s\S]*?(?:<\/(?:environment_context|INSTRUCTIONS|system-reminder|local-command-stdout|tool_result|tool_output|file|file_content|file_contents|user-prompt-submit-hook|subagent_notification)>|$)/gi, replace)
     .replace(/!\[[^\]\n]*\]\([^\n]*\)|data:image\/[^\s]+/gi, replace)
@@ -35,9 +40,9 @@ export function redactConversation(text: string) {
   for (const pattern of patterns) text = text.replace(pattern, replace);
   text = text.replace(phone, match => {
     const digits = match.replace(/\D/g, "");
-    return digits.length < 7 || digits.length > 15 || /^\d{4}-\d{2}-\d{2}$/.test(match) ? match : replace();
+    return digits.length < 7 || digits.length > 15 || /^\d{4}-\d{2}-\d{2}$/.test(match) ? match : replace(match);
   });
-  return { text: text.trim(), redactions };
+  return { text: preserveOffsets ? text : text.trim(), redactions };
 }
 
 export function conversationFilePath(path: unknown) {

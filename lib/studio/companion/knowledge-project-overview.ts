@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { projectDependencyPositions, projectHistoryPosition, projectOid, type ProjectSourcePolicy } from "../knowledge-agent/project-policy";
+import { relevantExchange } from "../knowledge-conversation-learning-policy";
 import { StudioJobError } from "../worker/handlers";
 import { indexProjectConversations } from "./knowledge-conversations";
 import { page, projectArea, projectAreas, projectFileKind, projectRemovalQuote, type ProjectSavedArea, type ProjectSnapshot } from "./knowledge-read-code";
@@ -17,7 +18,7 @@ const savedOverview = z.object({
 type Details = { kind: "files" | "changes" | "commits" | "conversations"; area?: string; offset?: number };
 
 export async function planProjectOverview(snapshot: ProjectSnapshot, policy: ProjectSourcePolicy, cursor: unknown, signal: AbortSignal,
-  index = indexProjectConversations) {
+  index = indexProjectConversations, topicTerms?: string[]) {
   const parsed = savedOverview.safeParse(cursor);
   if (!parsed.success) throw new StudioJobError("knowledge_project_scope", "The saved project overview position is unavailable.", false);
   const { savedAreas, savedCommit, overviewRevision, conversationFingerprint, projectHistory } = parsed.data;
@@ -49,7 +50,9 @@ export async function planProjectOverview(snapshot: ProjectSnapshot, policy: Pro
   }
   const areas = projectAreas(snapshot, savedAreas, new Set([...rewritten, ...dependencyChanges.keys()]));
   const byArea = new Map(areas.map(item => [item.area, item]));
-  const changed = areas.filter(item => item.changed);
+  const selected = (area: typeof areas[number]) => !topicTerms || area.area in savedAreas ||
+    relevantExchange([area.area, ...area.entries.map(file => file.path)].join("\n"), topicTerms);
+  const changed = areas.filter(item => item.changed && selected(item));
   const indexed = await index(policy, snapshot.check, signal);
   const areaForTitle = (title: string) => {
     // Match explicit path references. A narrative title is a lead for the model, not an asserted relationship.
@@ -69,7 +72,7 @@ export async function planProjectOverview(snapshot: ProjectSnapshot, policy: Pro
   const fingerprint = createHash("sha256").update(JSON.stringify([indexed.state, threads])).digest("hex");
   const metadataChanged = conversationFingerprint !== fingerprint;
   const historyChanged = savedCommit !== snapshot.commit;
-  const pending = new Map(changed.map(area => [area.area, area]));
+  const pending = new Map(areas.filter(area => area.changed).map(area => [area.area, area]));
   const exposed = new Set<string>();
   const examined = new Set<string>();
   const staged = new Map<string, string>();
@@ -88,9 +91,10 @@ export async function planProjectOverview(snapshot: ProjectSnapshot, policy: Pro
   return {
     /** Subsequent slices can resolve these opaque IDs locally under the same grant. */
     conversationLocators: indexed.entries,
+    conversationState: indexed.state,
     unchanged: !changed.length && !metadataChanged && !historyChanged && savedCommit === snapshot.commit,
     map(offset = 0) {
-      const listing = page(areas.map(({ entries, ...area }) => ({ ...area, ...(rewritten.has(area.area) ? { rewritten: true } : {}),
+      const listing = page(areas.map(({ entries, ...area }) => ({ ...area, ...(topicTerms && { topicCandidate: selected(byArea.get(area.area)!) }), ...(rewritten.has(area.area) ? { rewritten: true } : {}),
         ...(dependencyChanges.has(area.area) ? { affectedConsumers: dependencyChanges.get(area.area) } : {}) })),
         offset, 16, "areas");
       for (const item of listing.areas) exposed.add(item.area);
@@ -175,7 +179,7 @@ export async function planProjectOverview(snapshot: ProjectSnapshot, policy: Pro
       return true;
     },
     outcome() {
-      const remaining = changed.length - staged.size;
+      const remaining = changed.filter(area => !staged.has(area.area)).length;
       const complete = remaining === 0 && historyRead;
       return {
         base: overviewRevision ?? null, complete, remaining, completed: staged.size,

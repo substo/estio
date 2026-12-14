@@ -19,11 +19,13 @@ export type RawTurn = Pick<ConversationTurn, "timestamp" | "role" | "text" | "br
 export interface Exchange<P> {
   turns: ConversationTurn[]; /** Source position just after the exchange. */ position: P;
   consumed: number; redactions: number; cost: number; dropped: number;
+  sourcePositions?: P[];
 }
 
 /** Groups the turns of one conversation into exchanges, dropping whole messages that carry nothing. */
 export class ExchangeBuilder<P> {
   private turns: ConversationTurn[] = [];
+  private sourcePositions: P[] = [];
   private rollup: ToolRollup | null = null;
   private answered = false;
   private other = false;
@@ -31,13 +33,22 @@ export class ExchangeBuilder<P> {
   private redactions = 0;
   private dropped = 0;
   private last: P | null = null;
-  constructor(private agent: ConversationAgent, private id: string, private since: string, private shaper = new ExchangeShaper()) {}
+  constructor(private agent: ConversationAgent, private id: string, private since: string, private shaper = new ExchangeShaper(),
+    private preserve?: (turn: RawTurn) => RawTurn) {}
 
   /** Feed one source line. `raw` is null for lines that are not turns. `before` and `after` are the positions around the line. Returns the exchange this line closed, if any. */
   push(raw: RawTurn | null, before: P, after: P): Exchange<P> | null {
     this.last = after;
     if (!raw) return null;
     if (!raw.text || raw.timestamp < this.since) { this.consumed++; return null; }
+    if (this.preserve) {
+      const closed = raw.role === "user" && this.answered ? this.close(before) : null;
+      this.turns.push({ ...this.preserve(raw), agent: this.agent, conversation: this.id });
+      this.sourcePositions.push(after);
+      if (raw.role === "assistant") this.answered = true;
+      this.consumed++;
+      return closed;
+    }
     const clean = redactConversation(raw.text);
     const verdict = clean.text.replaceAll("[redacted]", "").trim() ? this.shaper.shape(this.id, raw.role, clean.text) : { drop: "acknowledgement" as const };
     if ("drop" in verdict) {
@@ -73,8 +84,9 @@ export class ExchangeBuilder<P> {
 
   private close(position: P): Exchange<P> {
     const exchange = { turns: this.turns, position, consumed: this.consumed, redactions: this.redactions, dropped: this.dropped,
-      cost: this.turns.reduce((sum, turn) => sum + turnCost(turn.text), 0) };
-    this.turns = []; this.rollup = null; this.answered = false; this.other = false;
+      cost: this.turns.reduce((sum, turn) => sum + turnCost(turn.text), 0),
+      ...(this.preserve ? { sourcePositions: this.sourcePositions } : {}) };
+    this.turns = []; this.sourcePositions = []; this.rollup = null; this.answered = false; this.other = false;
     this.consumed = 0; this.redactions = 0; this.dropped = 0;
     return exchange;
   }

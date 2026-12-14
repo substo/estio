@@ -2,7 +2,7 @@ import { z } from "zod";
 
 export const conversationLearningScope = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("thread"), ref: z.string().min(1).max(512), topicId: z.string().uuid().optional() }).strict(),
-  z.object({ kind: z.literal("topic"), topicId: z.string().uuid(), terms: z.array(z.string().max(500)).min(1).max(12) }).strict(),
+  z.object({ kind: z.literal("topic"), topicId: z.string().uuid(), terms: z.array(z.string().max(500)).min(1).max(12), selectionVersion: z.literal(2).optional() }).strict(),
 ]);
 export type ConversationLearningScope = z.infer<typeof conversationLearningScope>;
 
@@ -33,8 +33,8 @@ export const conversationThreadRead = z.object({
 }).strict();
 export type ConversationThreadRead = z.infer<typeof conversationThreadRead>;
 
-const stopWords = new Set("this that with from into when what where will about your their have been which does page studio learn topic project feature".split(" "));
-const words = (value: string) => value.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+const stopWords = new Set("this that with from into when what where will about your their have been which does page learn topic project feature".split(" "));
+const words = (value: string) => value.replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 export function exchangeHead(texts: string[]) {
   return texts.slice(0, 8).map(text => text.length <= 550 ? text : text.slice(0, 350) + " " + text.slice(-200)).join(" ").slice(0, 1600);
 }
