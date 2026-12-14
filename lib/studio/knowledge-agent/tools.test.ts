@@ -80,6 +80,7 @@ test("Device capabilities and transport preserve only registered pilot tools", (
   const id = "72627b67-3bb2-4298-ba88-4ef41ca25c40";
   const request = { workerId: "kb-unit", jobId: id, leaseToken: id, capability: id, tool: "read_section", input: { id } };
   assert.deepEqual(readDeviceCommand("knowledge_agent_tool", request), request);
+  assert.throws(() => readDeviceCommand("knowledge_agent_tool", { ...request, tool: "submit_answer", input: { outcome: "unknown", claims: [] } }));
   assert.throws(() => readDeviceCommand("knowledge_agent_tool", { ...request, tool: "read_code" }));
   assert.throws(() => readDeviceCommand("knowledge_agent_tool", { ...request, input: { id, locationId: "other" } }));
 });

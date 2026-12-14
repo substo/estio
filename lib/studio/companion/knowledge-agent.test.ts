@@ -5,6 +5,7 @@ import test from "node:test";
 import { knowledgeAgentCompletion, knowledgeAgentVersion } from "../knowledge-agent/tools";
 import { StudioJobError } from "../worker/handlers";
 import { InvalidProviderResult } from "./cli-events";
+import { createLocalTextAdapter, type LocalProvider } from "./providers";
 import { createKnowledgeAgentHandler } from "./knowledge-agent";
 
 const id = "ac000000-0000-4000-8000-000000000001";
@@ -247,38 +248,150 @@ test("Ask attaches an on-device embedding outside the captured model tool argume
   }
 });
 
-test("the context answer contract classifies the saved message and offers only read tools", async () => {
-  const cases = [
-    { question: "What if loans lasted nine days?", outcome: { outcome: "unknown", claims: [] } },
-    { question: "A visitor said “Loans last nine days.”", outcome: { outcome: "unknown", claims: [] } },
-    { question: "How long is the loan, and what is the late fee?", outcome: { outcome: "uncertain", claims: [], missing: "the late fee" } },
-    { question: "Which passage supports the sleeve colour?", discussionId: id,
-      outcome: { outcome: "known", claims: [], discussionQuotes: ["Borrowed maps come in blue sleeves."] } },
-  ];
-  for (const fixture of cases) {
-    const handler = createKnowledgeAgentHandler({
-      ...base,
-      adapter: () => ({
-        provider: "codex",
-        readiness: async () => ({ installed: true, authenticated: true, ready: true, loginMethod: "chatgpt", models: [] }),
-        generate: async request => {
-          assert.equal(JSON.parse(request.prompt).question, fixture.question);
-          assert.deepEqual(request.knowledgeAgent!.tools, fixture.discussionId ? ["read_section"] : ["search_knowledge", "read_section"]);
-          assert.match(request.knowledgeAgent!.skill, /actual settled decision by the speaker/);
-          assert.match(request.knowledgeAgent!.skill, /hypotheticals, examples, reports or quotations/);
-          assert.match(request.knowledgeAgent!.skill, /missing, one exact phrase from the question/);
-          assert.doesNotMatch(request.knowledgeAgent!.skill, /propose_change/);
-          if (fixture.discussionId) {
-            assert.equal(JSON.parse(request.prompt).discussionId, fixture.discussionId);
-            assert.match(request.knowledgeAgent!.skill, /Leave decision absent/);
-          }
-          return request.validate(JSON.stringify(fixture.outcome));
-        },
-      }),
-    });
-    const completion = await handler({ ...job, payload: { subjectId: id, topicId: id, sourceRevisionId: id,
-      capability: id, promptVersion: knowledgeAgentVersion, answerOnly: true, answerVersion: 2,
-      question: fixture.question, answerScope: "subject", discussionId: fixture.discussionId } }, context);
-    assert.deepEqual(completion.answer, fixture.outcome);
+const calibration = { statementId: id, evidenceId: id, revision: 1, text: "The observatory recalibrates the spectrograph every fourteen nights." };
+const rejectedCalibration = { ...calibration, text: "The observatory recalibrates the spectrograph every four nights." };
+const calibrationQuestion = "When is the instrument that separates incoming light due for another adjustment?";
+const quote = "We have decided the observatory will recalibrate the spectrograph every seven nights instead of fourteen.";
+const text = "The observatory recalibrates the spectrograph every seven nights.";
+const decision = {
+  quote, text, target: calibration, conflict: false,
+  levels: { headline: "Spectrograph calibration every seven nights", bullets: [
+    "**Calibration interval:** Recalibrate the spectrograph every seven nights.",
+    "**Instrument scope:** The seven-night interval applies to the spectrograph.",
+    "**Observatory schedule:** The observatory uses a seven-night calibration interval for the spectrograph.",
+  ] },
+};
+const unknown = { outcome: "unknown", claims: [] };
+const known = { outcome: "known", claims: [calibration] };
+const discussionQuote = "The loading bay uses amber floor markers.";
+
+for (const provider of ["codex", "claude"] as const) {
+  test(`${provider} Answer, Discuss and decision receipts use the restricted typed tool and ignore trailing prose`, async () => {
+    const cases = [
+      { question: calibrationQuestion, receipt: known },
+      { question: "How often is calibration due, and who signs the log?", receipt: { ...known, outcome: "uncertain", missing: "who signs the log" } },
+      { question: "Which instrument do you mean?", receipt: { outcome: "uncertain", claims: [] } },
+      { question: "What if we recalibrated every four nights?", receipt: unknown },
+      { question: "A visitor said “Recalibrate every four nights.”", receipt: unknown },
+      { question: "Who signs the log?", receipt: unknown },
+      { question: "Which passage identifies the marker colour?", discussion: true,
+        receipt: { outcome: "known", claims: [], discussionQuotes: [discussionQuote] } },
+      { question: quote, receipt: { ...unknown, decision }, decision: true },
+      { question: "We have decided to label the 🜨 calibration file Earth.", decision: true,
+        receipt: { ...unknown, decision: { quote: "We have decided to label the 🜨 calibration file Earth.",
+          text: "The 🜨 calibration file is labelled Earth.", target: null, conflict: false,
+          levels: { headline: "Earth label", bullets: ["**Calibration label:** The file is labelled Earth.",
+            "**File identifier:** The Earth label applies to the 🜨 calibration file.",
+            "**Document name:** Use Earth for the 🜨 calibration file."] } } } },
+    ];
+    for (const fixture of cases) {
+      const completion = await contextFixture(provider, fixture);
+      if (fixture.decision) {
+        const submitted = fixture.receipt.decision!;
+        assert.deepEqual(completion.answer, { ...unknown, decision: { ...submitted, levels: {
+          headline: submitted.levels.headline, bullets: submitted.levels.bullets.map(text => ({ text, citations: [0] })),
+          sentenceSpans: [{ start: 0, end: Array.from(submitted.text).length, citations: [0] }],
+        } } });
+      } else assert.deepEqual(completion.answer, fixture.receipt);
+      assert.equal(completion.reply, undefined);
+    }
+  });
+}
+
+test("bad coverage, altered evidence and malformed receipts fail without a second provider call", async () => {
+  for (const fixture of [
+    { question: calibrationQuestion, receipt: { ...known, outcome: "uncertain", missing: calibrationQuestion }, error: "invalid_answer_coverage" },
+    { question: calibrationQuestion, receipt: { ...known, claims: [rejectedCalibration] }, error: "unread_answer_evidence" },
+    { question: quote, receipt: { ...unknown, decision: { ...decision, quote: quote + " Invented." } }, error: "invalid_decision_passage" },
+    { question: quote, receipt: { ...unknown, decision: { ...decision, target: rejectedCalibration } }, error: "unread_answer_evidence" },
+    { question: quote, receipt: { ...unknown, decision: { ...decision, levels: { ...decision.levels, bullets: ["Loose words.", "More words.", "Other words."] } } }, error: "invalid_answer_receipt" },
+    { question: quote, receipt: { ...unknown, decision: null }, error: "invalid_input" },
+    { question: quote, discussion: true, receipt: { ...unknown, decision }, error: "invalid_answer_scope" },
+    { question: "Which colour?", discussion: true, receipt: { ...unknown, discussionQuotes: [discussionQuote] }, error: "invalid_answer_receipt" },
+    { question: "Which colour?", discussion: true, receipt: { outcome: "known", claims: [], discussionQuotes: ["Forged quote"] }, error: "unread_answer_evidence" },
+  ]) {
+    await assert.rejects(contextFixture("codex", fixture), error => error instanceof StudioJobError && error.message === "invalid_provider_result: missing_answer_receipt");
   }
+  await assert.rejects(contextFixture("codex", { question: calibrationQuestion, receipt: known, failedTurn: true }),
+    error => error instanceof StudioJobError && error.message === "invalid_provider_result: turn_failed");
 });
+
+async function contextFixture(provider: LocalProvider, fixture: {
+  question: string; receipt: Record<string, unknown>; discussion?: boolean; error?: string; failedTurn?: boolean;
+}) {
+  let runs = 0;
+  const expectedTools = fixture.discussion ? ["read_section", "submit_answer"] : ["search_knowledge", "read_section", "submit_answer"];
+  const calls: string[] = [];
+  const adapter = createLocalTextAdapter(provider, async ({ args, input }) => {
+    const reply = (stdout: string) => ({ stdout, stderr: "" });
+    if (args.includes("--version")) return reply("2.1.334");
+    if (args.includes("--help")) return reply("--ignore-user-config --ignore-rules --ephemeral --output-schema --json --safe-mode --restricted --tools --strict-mcp-config --json-schema --no-session-persistence");
+    if (args.includes("status")) return reply(provider === "claude" ? '{"loggedIn":true,"authMethod":"claude.ai"}' : "Logged in using ChatGPT");
+    assert.equal(++runs, 1);
+    const setting = (key: string) => JSON.parse(args.find(arg => arg.startsWith(key + "="))!.slice(key.length + 1));
+    const skill = provider === "codex" ? setting("developer_instructions") : args[args.indexOf("--system-prompt") + 1];
+    const endpoint = provider === "codex" ? setting("mcp_servers.knowledge.args").at(-1)
+      : JSON.parse(args[args.indexOf("--mcp-config") + 1]).mcpServers.knowledge.args.at(-1);
+    const prompt = JSON.parse(input!);
+    assert.equal(prompt.question, fixture.question);
+    assert.equal(prompt.discussionId, fixture.discussion ? id : undefined);
+    assert.match(skill, /identify each fact it asks for/);
+    assert.match(skill, /Matching words are unnecessary/);
+    assert.match(skill, /hypotheticals, examples, reports or quotations/);
+    assert.match(skill, /Leave decision absent/);
+    assert.doesNotMatch(skill, /propose_change|spectrograph|loading bay|lantern|sentenceSpans/);
+    const socket = createConnection(endpoint);
+    try {
+      const rpc = async (method: string, params = {}) => {
+        const response = new Promise<string>(resolve => {
+          let line = "";
+          const onData = (chunk: Buffer) => {
+            line += String(chunk);
+            if (line.endsWith("\n")) { socket.off("data", onData); resolve(line); }
+          };
+          socket.on("data", onData);
+        });
+        socket.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) + "\n");
+        return JSON.parse(await response).result;
+      };
+      const inventory = await rpc("tools/list");
+      assert.deepEqual(inventory.tools.map((item: { name: string }) => item.name), expectedTools);
+      const answerTool = inventory.tools.at(-1);
+      assert.deepEqual(answerTool.inputSchema.required, ["outcome", "claims"]);
+      assert.deepEqual(answerTool.inputSchema.properties.decision.required, ["quote", "text", "target", "conflict", "levels"]);
+      assert.match(skill, new RegExp('"discussionQuotes"'));
+      if (!fixture.discussion) await rpc("tools/call", { name: "search_knowledge", arguments: { query: "calibration interval" } });
+      await rpc("tools/call", { name: "read_section", arguments: { id } });
+      const receipt = await rpc("tools/call", { name: "submit_answer", arguments: fixture.receipt });
+      assert.equal(receipt.isError, !!fixture.error);
+      const receiptResponse = JSON.parse(receipt.content[0].text);
+      assert.equal(receiptResponse.error, fixture.error);
+      if (!fixture.error) assert.equal(receiptResponse.answerStaged, true);
+    } finally { socket.destroy(); }
+    const events = provider === "codex" ? [
+      { type: "turn.started" }, ...expectedTools.map(tool => ({ type: "item.completed", item: { type: "mcp_tool_call", server: "knowledge", tool } })),
+      { type: "item.completed", item: { type: "agent_message", text: "Receipt ready." } }, { type: fixture.failedTurn ? "turn.failed" : "turn.completed" },
+    ] : [
+      { type: "system", subtype: "init", tools: expectedTools.map(tool => `mcp__knowledge__${tool}`), skills: [], mcp_servers: [{ name: "knowledge", status: "connected" }] },
+      { type: "result", subtype: "success", is_error: false, result: "Receipt ready." },
+    ];
+    return reply(events.map(event => JSON.stringify(event)).join("\n"));
+  }, () => true);
+  const handler = createKnowledgeAgentHandler({ ...base, adapter: () => adapter,
+    usage: async () => ({}), fetcher: async (_url, init) => {
+      const request = JSON.parse(String(init?.body));
+      calls.push(request.tool);
+      const data = request.tool === "search_knowledge" ? { items: [{ id }] } : fixture.discussion
+        ? { proposal: discussionQuote, quotes: [discussionQuote], accepted: [] } : { claims: [calibration] };
+      return Response.json({ ok: true, data });
+    },
+  });
+  try {
+    return await handler({ ...job, route: { candidates: [{ kind: `device_${provider}` }] },
+      payload: { subjectId: id, topicId: id, sourceRevisionId: id, capability: id, promptVersion: knowledgeAgentVersion,
+        answerOnly: true, answerVersion: 2, question: fixture.question, answerScope: "subject", discussionId: fixture.discussion ? id : undefined },
+    }, context);
+  } finally {
+    assert.deepEqual(calls, fixture.discussion ? ["read_section"] : ["search_knowledge", "read_section"]);
+  }
+}

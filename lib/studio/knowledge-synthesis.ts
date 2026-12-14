@@ -86,14 +86,16 @@ export async function editTopicBrief(locationId: string, requestId: string, topi
 
 /** Called only by the authenticated schedule cron. SQL claims each Location's eligible leaves atomically. */
 export async function dispatchKnowledgeSynthesis(db: StudioDb) {
-  const locations = await db.call<{ location_id: string }[]>("studio_knowledge_synthesis_locations", { p_limit: 25 });
+  // PostgreSQL exposes the single-column set as scalars through StudioDb.call.
+  const locations = await db.rows<{ location_id: string }>(Prisma.sql`
+    SELECT location_id FROM studio.studio_knowledge_synthesis_locations(25)`);
   const result = { queued: 0, unconfirmed: 0 };
   const deadline = Date.now() + 35_000;
   for (const { location_id } of locations) {
     if (Date.now() >= deadline) break;
     try {
-      const topics = await db.rows<{ topic_id: string; app: "estio" | "substo" | null; actor: string | null }>(Prisma.sql`
-        SELECT * FROM studio.studio_due_knowledge_synthesis(${location_id})`);
+      const topics = await db.call<{ topic_id: string; app: "estio" | "substo" | null; actor: string | null }[]>(
+        "studio_offer_due_knowledge_synthesis", { p_location: location_id });
       const routes = new Map<string | null, Promise<AiRouteDecision>>();
       const authority = new Map<string, Promise<boolean>>();
       for (const topic of topics) {

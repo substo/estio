@@ -214,7 +214,8 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
           const { events, value } = parse(stdout);
           let validated: T;
           try { validated = request.validate(value); } catch (error) {
-            if ((pilot && error instanceof StudioJobError) || error instanceof ResultValidationError) throw error;
+            if ((pilot && (error instanceof StudioJobError || error instanceof InvalidProviderResult))
+              || error instanceof ResultValidationError) throw error;
             throw new ResultValidationError(["schema"]);
           }
           if (request.onUsage) {

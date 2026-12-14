@@ -4,7 +4,7 @@ export const cliEventObject = z.record(z.unknown());
 type CliEvent = z.infer<typeof cliEventObject>;
 type ResultReason = "malformed_event" | "turn_failed" | "harness_error" | "in_turn_error" | "invalid_turn_order"
   | "missing_completion" | "multiple_results" | "result_failed" | "unexpected_tool" | "invalid_tool_inventory"
-  | "missing_final_result" | "invalid_final_result" | "result_too_large" | "cli_failed" | "cli_timeout" | "cli_output_limit";
+  | "missing_final_result" | "invalid_final_result" | "missing_answer_receipt" | "result_too_large" | "cli_failed" | "cli_timeout" | "cli_output_limit";
 
 export class InvalidProviderResult extends Error {
   constructor(public readonly reason: ResultReason) { super("invalid_provider_result"); }

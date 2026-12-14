@@ -227,4 +227,81 @@ BEGIN
   ASSERT NOT has_function_privilege('service_role','studio.studio_knowledge_synthesis_settled(text,uuid)','EXECUTE');
 END $$;
 
+-- The scheduled path is capped at five offers. Unavailable routes at the front
+-- must yield across sweeps, while a blocked subtree still waits on its children.
+DO $$
+DECLARE
+  loc text:=pg_temp.loc(); actor text:='kb-bs-owner'; blocked_actor text:='kb-bs-blocked-owner';
+  blocked uuid; parent uuid; branch uuid; leaf uuid; stm uuid; attempt record; run jsonb;
+  j uuid; device uuid; round integer; n integer; old_c bigint;
+  done text[]:='{}'; skipped integer; offers integer; published jsonb; route jsonb; lease jsonb;
+  token text:=repeat('5c',32);
+BEGIN
+  -- A separate Location member owns the blocked root. Route admission is still
+  -- checked against the subject creation command and current membership.
+  INSERT INTO studio.studio_location_members(location_id,location_app,clerk_user_id,role)
+    VALUES(loc,'substo',blocked_actor,'admin');
+  blocked:=(studio.studio_create_knowledge_subject(loc,'substo',blocked_actor,gen_random_uuid(),'Blocked','product',ARRAY['feature'])->>'topicId')::uuid;
+  device:=public.test_knowledge_agent_pair(loc,actor,'BATSYNTH',token);
+  UPDATE studio.studio_devices SET report=report||'{"knowledgeSynthesisVersion":1,"textRouteVersion":1}' WHERE id=device;
+  route:=jsonb_build_object('candidates',jsonb_build_array(jsonb_build_object(
+    'kind','device_codex','model','test-summary-model','deviceId',device)));
+  parent:=(studio.studio_create_knowledge_topic(loc,'substo',blocked_actor,gen_random_uuid(),blocked,blocked,'Blocked branch')->>'topicId')::uuid;
+  branch:=(studio.studio_create_knowledge_topic(loc,'substo',blocked_actor,gen_random_uuid(),blocked,parent,'Blocked subtopics')->>'topicId')::uuid;
+  FOR n IN 1..6 LOOP
+    leaf:=(studio.studio_create_knowledge_topic(loc,'substo',blocked_actor,gen_random_uuid(),blocked,branch,'Blocked '||n)->>'topicId')::uuid;
+    stm:=gen_random_uuid();
+    INSERT INTO studio.studio_knowledge_statements(location_id,id,subject_id,topic_id,status,authority,payload,head_revision)
+      VALUES(loc,stm,blocked,leaf,'approved','internal','{}',1);
+    INSERT INTO studio.studio_knowledge_statement_revisions(location_id,statement_id,revision_no,full_text,level_state,reason,
+      original_status,actor_clerk_user_id,actor_app,created_at)
+      VALUES(loc,stm,1,'Blocked fact.','missing','fixture','approved',blocked_actor,'substo',clock_timestamp());
+  END LOOP;
+  SELECT max(generation) INTO old_c FROM studio.studio_knowledge_overview_stamps WHERE location_id=loc AND topic_id=pg_temp.uid('C');
+  SELECT id INTO stm FROM studio.studio_knowledge_statements WHERE location_id=loc AND topic_id=pg_temp.uid('B1') ORDER BY id LIMIT 1;
+  PERFORM pg_temp.revise(stm,'A scheduled correction.');
+  SET LOCAL studio.knowledge_synthesis_quiet='45 seconds';
+  ASSERT NOT EXISTS (SELECT FROM studio.studio_due_knowledge_synthesis(loc) WHERE topic_id=pg_temp.uid('B1'));
+  SET LOCAL studio.knowledge_synthesis_quiet='0 seconds';
+  ASSERT (SELECT count(*) FROM studio.studio_knowledge_synthesis_candidates(loc) WHERE ready)=7;
+  ASSERT EXISTS (SELECT FROM studio.studio_knowledge_synthesis_locations(25) WHERE location_id=loc);
+  FOR round IN 1..6 LOOP
+    skipped:=0;
+    offers:=0;
+    FOR attempt IN SELECT * FROM studio.studio_offer_due_knowledge_synthesis(loc) LOOP
+      offers:=offers+1;
+      ASSERT attempt.app='substo';
+      IF attempt.actor=blocked_actor THEN
+        run:=studio.studio_claim_topic_knowledge_synthesis(loc,attempt.topic_id,attempt.app,attempt.actor,'{"candidates":[]}');
+        ASSERT run->>'outcome'='route_unavailable';
+        skipped:=skipped+1;
+        CONTINUE;
+      END IF;
+      ASSERT attempt.actor=actor;
+      run:=studio.studio_claim_topic_knowledge_synthesis(loc,attempt.topic_id,attempt.app,attempt.actor,route);
+      ASSERT run->>'outcome'='queued';
+      j:=(run->>'jobId')::uuid;
+      lease:=studio.studio_text_device_command(token,'substo','claim',
+        '{"workerId":"scheduled-synthesis-worker","limit":1,"leaseSeconds":60,"textReady":true}')->0;
+      ASSERT lease->>'id'=j::text AND lease->>'kind'='studio.text_run';
+      ASSERT studio.studio_text_device_command(token,'substo','complete',jsonb_build_object(
+        'workerId','scheduled-synthesis-worker','jobId',j,'leaseToken',lease->>'lease_token','result',
+        jsonb_build_object('output',pg_temp.output(j),'model','test-summary-model','provider','codex')))='true';
+      ASSERT (SELECT result->>'staleAtCompletion'='false' FROM studio.studio_jobs WHERE id=j);
+      done:=done||pg_temp.name_of(attempt.topic_id);
+    END LOOP;
+    ASSERT offers<=5;
+    IF round=1 THEN ASSERT skipped=5 AND done='{}'; END IF;
+    EXIT WHEN done=ARRAY['B1','B','S'];
+  END LOOP;
+  ASSERT done=ARRAY['B1','B','S'];
+  SELECT payload->'overviewChildren' INTO published FROM studio.studio_jobs
+    WHERE id=(SELECT generated_by_job_id FROM studio.studio_knowledge_briefs WHERE location_id=loc AND topic_id=pg_temp.uid('B1'));
+  ASSERT published#>>ARRAY['statements',stm::text]='3';
+  ASSERT (SELECT max(generation) FROM studio.studio_knowledge_overview_stamps WHERE location_id=loc AND topic_id=pg_temp.uid('C'))=old_c;
+  ASSERT NOT EXISTS (SELECT FROM studio.studio_knowledge_overview_stamps WHERE location_id=loc AND topic_id IN (blocked,parent,branch));
+  ASSERT NOT has_function_privilege('authenticated','studio.studio_offer_due_knowledge_synthesis(text)','EXECUTE');
+  ASSERT has_function_privilege('service_role','studio.studio_offer_due_knowledge_synthesis(text)','EXECUTE');
+END $$;
+
 ROLLBACK;

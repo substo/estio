@@ -252,6 +252,12 @@ Changed watch evidence enters the existing outline batches and Curator with the 
 
 The synthesis sweep reads the Account recorded by the subject creation command and tries its ready Mac first, then eligible Location-owned connections in the summaries order. A subject without a current authorizer uses the Location connections. The Mac runs synthesis through the existing text lease with `knowledgeSynthesisVersion: 1`. Repository collection is a separate deterministic Mac job in `studio-companion-23` with `knowledgeRepositoryVersion: 1`. [Living Knowledge Base](knowledge-base.md#phase-4-status)
 
+The sweep offers up to five settled targets per Location. It records each offer before it resolves the route. An unavailable route yields a slot to targets that have waited longer. Claim and publication still check child readiness and current inputs.
+
+### Ask AI answer receipts
+
+Companion 76 gives the native Knowledge session a typed `submit_answer` tool. It stages the answer locally after scoped reads. The companion builds the decision citation indexes and Unicode offsets, then checks the existing v2 receipt. It sends the receipt only after the provider turn succeeds. The existing server completion checks current access, evidence, decision authority, and revision before publishing. Discussion supplies only the selected proposal's accepted claims and quotes. The tool has no direct server write command.
+
 ## Knowledge consumers
 
 The creator’s research scope defaults to `internal`. Opting into `internal_and_web` in the creation assistant, script brief or Make video authorizes one research pass within that request. Text jobs use the requesting Account’s paired Codex or Claude subscription in the Location’s research order. Make video uses its paired Claude subscription for research and the existing model selection for editing. Companion 24 advertises `knowledgeWebResearchVersion: 1`. The same native web adapters as onboarding enable Codex live search or Claude WebSearch and WebFetch only during the research pass. Generation and later assistant rounds consume the supplied evidence with their ordinary tool restrictions. Web research has no hosted or paid fallback.

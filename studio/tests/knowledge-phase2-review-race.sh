@@ -5,7 +5,7 @@ review_socket=$1
 review_logs=$2
 case "$review_socket" in */estio-studio-test.*/socket) ;; *) exit 2 ;; esac
 read -r _ loc actor receipt < <(sed -n 's/^.*NOTICE:  \(EDIT_RACE .*\)/\1/p' "$review_logs/phase2-review.log")
-review_psql=(env -u PGSERVICE -u PGHOSTADDR -u PGOPTIONS psql -X -h "$review_socket" -p 55439 -U studio_test -d knowledge_batch_b -v ON_ERROR_STOP=1 -qAt)
+review_psql=(env -u PGSERVICE -u PGHOSTADDR -u PGOPTIONS psql -X -h "$review_socket" -p 55439 -U studio_test -d knowledge_erasure_storage -v ON_ERROR_STOP=1 -qAt)
 edit_log="$review_logs/review-edit.log"
 keep_log="$review_logs/review-keep.log"
 "${review_psql[@]}" >"$edit_log" 2>&1 <<SQL &

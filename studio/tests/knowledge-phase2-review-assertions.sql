@@ -65,6 +65,10 @@ BEGIN
   ASSERT fact->>'text' LIKE '%14 days%';
   answer:=jsonb_build_object('outcome','uncertain','claims',jsonb_build_array(fact),'missing','the late fee');
   BEGIN
+    PERFORM pg_temp.complete(token,lease,answer||jsonb_build_object('missing','How long are production folders kept, and what is the late fee?'));
+    RAISE EXCEPTION 'A claim and a whole-question gap were accepted together';
+  EXCEPTION WHEN SQLSTATE 'KA004' THEN NULL; END;
+  BEGIN
     PERFORM pg_temp.complete(token,lease,answer||'{"missing":"the visitor charge"}');
     RAISE EXCEPTION 'Invented missing part accepted';
   EXCEPTION WHEN SQLSTATE 'KA004' THEN NULL; END;

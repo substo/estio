@@ -139,7 +139,6 @@ npx tsx --test lib/studio/companion/knowledge-embedding.test.ts lib/studio/compa
 "${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219225000_knowledge_v2_affected_overviews/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_batch_b --file=studio/tests/knowledge-affected-overviews-assertions.sql
 "${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219226000_knowledge_v2_batched_regeneration/migration.sql
-"${routing_psql[@]}" --dbname=knowledge_batch_b --file=studio/tests/knowledge-batched-synthesis-assertions.sql
 DATABASE_URL=postgresql://studio_test@localhost/studio_test DIRECT_URL=postgresql://studio_test@localhost/studio_test npx tsx --test lib/studio/worker/knowledge-synthesis.test.ts
 "${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219227000_knowledge_v2_ai_categories/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_batch_b --file=studio/tests/knowledge-ai-categories-assertions.sql
@@ -148,8 +147,6 @@ DATABASE_URL=postgresql://studio_test@localhost/studio_test DIRECT_URL=postgresq
 "${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219229000_knowledge_v2_answers/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_batch_b --set=phase2_retrieval="$(cat lib/studio/knowledge-eval/phase2-retrieval.fixture.json)" --file=studio/tests/knowledge-answer-assertions.sql
 "${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219230000_knowledge_v2_attributed_review/migration.sql
-"${routing_psql[@]}" --dbname=knowledge_batch_b --file=studio/tests/knowledge-phase2-review-assertions.sql >"$routing_test_dir/phase2-review.log" 2>&1 || { cat "$routing_test_dir/phase2-review.log"; exit 1; }
-bash studio/tests/knowledge-phase2-review-race.sh "$routing_test_dir/socket" "$routing_test_dir"
 "${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219231000_knowledge_v2_source_registration/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219232000_knowledge_v2_source_retention/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219233000_knowledge_v2_source_bin/migration.sql
@@ -165,7 +162,13 @@ bash studio/tests/knowledge-paste-lifecycle-race.sh "$routing_test_dir/socket" "
 "${routing_psql[@]}" --command='CREATE DATABASE knowledge_erasure_storage TEMPLATE knowledge_batch_b'
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction --file=prisma/migrations/20261219237000_knowledge_v2_erasure_storage/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction --file=prisma/migrations/20261219238000_knowledge_v2_erasure_clients/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction --file=prisma/migrations/20261219239000_knowledge_v2_acceptance_fixes/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-batched-synthesis-assertions.sql
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-phase2-review-assertions.sql >"$routing_test_dir/phase2-review.log" 2>&1 || { cat "$routing_test_dir/phase2-review.log"; exit 1; }
+bash studio/tests/knowledge-phase2-review-race.sh "$routing_test_dir/socket" "$routing_test_dir"
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-erasure-client-assertions.sql
+STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_erasure_storage?host=$routing_test_dir/socket" \
+  npx tsx --experimental-test-module-mocks --test lib/studio/knowledge-synthesis.db.test.ts
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_erasure_storage?host=$routing_test_dir/socket" \
   STUDIO_TEST_PRE_PHASE2_DATABASE=knowledge_pre_phase2 npx tsx --test studio/tests/knowledge-erasure-storage.test.ts
 bash studio/tests/knowledge-paste-lifecycle-race.sh "$routing_test_dir/socket" "$routing_test_dir" privacy

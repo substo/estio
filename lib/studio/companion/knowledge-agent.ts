@@ -1,9 +1,10 @@
 import { knowledgeEmbedding } from "../../ai/knowledge-embedding";
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { KnowledgeAgentToolInventoryError, withKnowledgeAgentMcp } from "../knowledge-agent/broker";
-import { knowledgeAgentAnswerVersion, knowledgeAnswerResult, knowledgeAnswerWithContext, knowledgeAnswerScope, type KnowledgeAnswerResult } from "../knowledge-agent/answer";
+import { knowledgeAgentAnswerVersion, knowledgeAnswerResult, knowledgeAnswerScope, knowledgeAnswerSubmission, prepareKnowledgeAnswer, type KnowledgeAnswerResult } from "../knowledge-agent/answer";
 import { aiWorkflowInstructions } from "../../ai/workflow-capabilities";
 import { redactEvidenceSecrets } from "./knowledge-conversation-redaction";
 import { knowledgeAnswerTools, knowledgeAgentPrompt, knowledgeAgentTools, knowledgeAgentSetupOutlineVersion, knowledgeAgentToolsFor, knowledgeAgentVersion } from "../knowledge-agent/tools";
@@ -59,9 +60,11 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       throw new StudioJobError("invalid_job_payload", "Invalid Knowledge answer job.", false);
     }
     const repositories = deps.repositories ?? (() => allowedRepositories());
+    const question = structuredAnswer ? redactEvidenceSecrets(input.data.question!) : "";
     let reply = "";
     let answer: KnowledgeAnswerResult | undefined;
-    const tools = discussionId ? ["read_section"] as const : structuredAnswer ? knowledgeAnswerTools : legacyAnswer
+    const tools = discussionId ? ["read_section", "submit_answer"] as const
+      : contextAnswer ? [...knowledgeAnswerTools, "submit_answer"] as const : structuredAnswer ? knowledgeAnswerTools : legacyAnswer
       ? [...knowledgeAnswerTools, "list_outline", "read_source_chunk", "complete_intake"] as const
       : knowledgeAgentToolsFor(Boolean(sourceKind || update), Boolean(setup), Boolean(learn), input.data.pasteProposalVersion === 1, Boolean(setupOutlineVersion));
     const skill = knowledgeAgentPrompt(structuredAnswer ? aiWorkflowInstructions(contextAnswer ? "knowledge_answer_context" : "knowledge_answer")
@@ -99,8 +102,49 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     let result;
     try { result = await runLocalRoute(route.steps, deps, context.signal, async (adapter, step) => {
       const usage = { input: 0, cached: 0, output: 0 };
+      let stagedAnswer: KnowledgeAnswerResult | undefined;
+      const readClaims: unknown[] = [];
+      const readQuotes = new Set<unknown>();
+      let readDiscussion = false;
       reply = await withKnowledgeAgentMcp(async (tool, args) => {
         context.signal.throwIfAborted();
+        if (tool === "submit_answer") {
+          // The broker validates tool arguments. This receipt never goes through a write tool.
+          const parsed = prepareKnowledgeAnswer(args as z.infer<typeof knowledgeAnswerSubmission>);
+          let error: string | undefined;
+          let message: string | undefined;
+          if (stagedAnswer) {
+            error = "answer_already_staged";
+          } else if (!parsed.success) {
+            error = "invalid_answer_receipt";
+            message = "Check the outcome and the fields allowed for this turn. For a decision, check the reading level format and fidelity to its text.";
+          } else {
+            const receipt = parsed.data;
+            const quote = receipt.decision?.quote;
+            const quoteStart = quote ? question.indexOf(quote) : -1;
+            if (discussionId ? receipt.discussionQuotes === undefined : receipt.discussionQuotes !== undefined) {
+              error = "invalid_answer_scope";
+              message = "Supply discussionQuotes only for an attached discussion. Use an empty list if no quote answers it.";
+            } else if (receipt.missing && (!question.includes(receipt.missing) ||
+              (receipt.claims.length > 0 && receipt.missing === question.trim()))) {
+              error = "invalid_answer_coverage";
+              message = "Copy only the specific unanswered phrase. If the selected evidence answers the whole question, omit missing.";
+            } else if (quote && (quoteStart < 0 || question.indexOf(quote, quoteStart + 1) >= 0)) {
+              error = "invalid_decision_passage";
+              message = "Copy one unique, exact decision passage from the saved user message.";
+            } else if ((discussionId && !readDiscussion)
+              || receipt.discussionQuotes?.some(quote => !readQuotes.has(quote))
+              || [...receipt.claims, ...(receipt.decision?.target ? [receipt.decision.target] : [])]
+                .some(claim => !readClaims.some(read => isDeepStrictEqual(read, claim)))) {
+              error = "unread_answer_evidence";
+              message = "Read the requested section and use only exact claim objects and quotes from that read.";
+            } else {
+              stagedAnswer = receipt;
+            }
+          }
+          calls.push({ tool, ...(error ? { error } : {}) });
+          return error ? { error, message } : { answerStaged: true };
+        }
         if (pasteSection && tool === "complete_intake") {
           // SQL checkpoints the section and can apply its proposals immediately.
           // Wait for the provider's final outcome before sending this request.
@@ -131,6 +175,13 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
           && "sourceRevisionId" in args && args.sourceRevisionId === sourceRevisionId && !("cursor" in args)
           && (!("chunkId" in args) || args.chunkId === pasteSection.partId)
           ? pasteSection : await runTool(tool, args);
+        if (contextAnswer && tool === "read_section" && !response.error) {
+          if (discussionId) {
+            readDiscussion = true;
+            if (Array.isArray(response.accepted)) readClaims.push(...response.accepted);
+            if (Array.isArray(response.quotes)) response.quotes.forEach(quote => readQuotes.add(quote));
+          } else if (Array.isArray(response.claims)) readClaims.push(...response.claims);
+        }
         if (tool === "read_project_map" && learn && projectName) {
           const saved = response.savedAreas && typeof response.savedAreas === "object" ? response.savedAreas as Record<string, { fingerprint?: string }> : {};
           const map = await readProjectMap(await repositories(), projectName, saved);
@@ -145,11 +196,11 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       }, connection => adapter.generate({
         model: step.model, signal: context.signal, timeoutMs: 300_000, maxResultBytes: contextAnswer ? 24_000 : structuredAnswer ? 12_000 : 4000,
         prompt: JSON.stringify(structuredAnswer ? {
-          question: redactEvidenceSecrets(input.data.question!),
+          question,
           scope: input.data.answerScope,
-          ...(discussionId ? { discussionId, goal: "Read this proposal with read_section and answer using its exact proposed or accepted evidence." } : {
+          ...(discussionId ? { discussionId, goal: "Read this proposal with read_section and submit the receipt using its exact proposed or accepted evidence." } : {
             goal: contextAnswer
-              ? "Classify the saved user message and follow the answer or explicit decision receipt contract. Search with distinct phrasing as needed and read relevant hits."
+              ? "Classify the saved user message and use submit_answer to stage the final receipt. Search with distinct phrasing as needed and read relevant hits."
               : "Answer this question using the scoped search and exact excerpts. Search with distinct phrasing as needed. Call read_section for relevant hits. Copy each selected claim object exactly. Return JSON with outcome and claims only.",
           }),
         } : { goal: pasteSection
@@ -174,18 +225,17 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
         jsonSchema: {},
         validate: value => {
           const text = z.string().parse(value);
+          if (contextAnswer) {
+            if (!stagedAnswer) throw new InvalidProviderResult("missing_answer_receipt");
+            answer = stagedAnswer;
+            return text;
+          }
           if (structuredAnswer) {
             let parsed;
-            try { parsed = (contextAnswer ? knowledgeAnswerWithContext : knowledgeAnswerResult).safeParse(JSON.parse(text)); }
+            try { parsed = knowledgeAnswerResult.safeParse(JSON.parse(text)); }
             catch { throw new StudioJobError("invalid_provider_result", "The model did not return a Knowledge answer object.", false); }
             if (!parsed.success) throw new StudioJobError("invalid_provider_result", "The model returned an invalid Knowledge answer.", false);
-            const result = parsed.data as KnowledgeAnswerResult;
-            const question = redactEvidenceSecrets(input.data.question!);
-            if ((result.missing && !question.includes(result.missing)) || (result.decision && !question.includes(result.decision.quote))
-              || (discussionId ? !result.discussionQuotes : result.discussionQuotes !== undefined)) {
-              throw new StudioJobError("invalid_provider_result", "The receipt does not match the saved Knowledge message.", false);
-            }
-            answer = result;
+            answer = parsed.data;
             return text;
           }
           if (pasteSection) {

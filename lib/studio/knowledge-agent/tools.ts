@@ -1,4 +1,4 @@
-import { knowledgeAnswerWithContext } from "./answer";
+import { knowledgeAnswerSubmission, knowledgeAnswerWithContext } from "./answer";
 import { knowledgeQueryEmbedding } from "../../ai/knowledge-embedding";
 import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
@@ -68,6 +68,10 @@ export const knowledgeAgentTools = {
   read_section: tool("Read the full current approved passage before proposing a change. Other levels and explicit revisions can be requested.", {
     id, level: z.enum(["full", "bullets", "headline"]).optional(), revision: revision.optional(), cursor,
   }),
+  submit_answer: {
+    description: "Stage the final Ask AI receipt in this run after reading the evidence. Studio verifies it after the provider finishes.",
+    input: knowledgeAnswerSubmission,
+  },
   read_source_chunk: tool("Read source text with sensitive material masked. For a stored paste, read the current section only. Other sources may provide nextCursor.", {
     sourceRevisionId: id, chunkId: id.optional(), cursor,
   }),
@@ -146,7 +150,7 @@ export const knowledgeAgentToolNames = Object.keys(knowledgeAgentTools) as Knowl
 const setupOnly = new Set<KnowledgeAgentTool>(["propose_setup", "suggest_sources"]);
 const learnOnly = new Set<KnowledgeAgentTool>(["read_project_map", "save_project_progress"]);
 export const knowledgeAgentToolsFor = (conversation: boolean, setup = false, learn = false, paste = false, setupOutline = false) => knowledgeAgentToolNames.filter(name =>
-  (setup || !setupOnly.has(name)) && (learn || !learnOnly.has(name))
+  name !== "submit_answer" && (setup || !setupOnly.has(name)) && (learn || !learnOnly.has(name))
   && (!setupOutline || (name !== "propose_change" && name !== "read_code"))
   && (paste ? name !== "propose_change" && name !== "read_thread" && name !== "read_code" : name !== "propose_paste_change"
     && (conversation ? name !== "read_source_chunk" : name !== "read_thread" && name !== "link")));

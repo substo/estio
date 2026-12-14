@@ -427,7 +427,7 @@ export function readDeviceCommand(operation: DeviceOperation, value: unknown): R
   Object.assign(out, { jobId: v.jobId, leaseToken: v.leaseToken });
   if (operation === "knowledge_agent_tool") {
     const tool = v.tool as KnowledgeAgentTool;
-    valid(knowledgeAgentToolNames.includes(tool) && typeof v.capability === "string" && uuid.test(v.capability));
+    valid(tool !== "submit_answer" && knowledgeAgentToolNames.includes(tool) && typeof v.capability === "string" && uuid.test(v.capability));
     const input = knowledgeAgentTools[tool].input.safeParse(v.input);
     valid(input.success);
     const embedding = readKnowledgeSearchEmbedding(tool, input.data, v.queryEmbedding);
