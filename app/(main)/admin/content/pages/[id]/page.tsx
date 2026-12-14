@@ -1,4 +1,5 @@
 import { getEditorWebsiteConfig } from "@/lib/website/editor-config";
+import { isKnowledgeWebsiteReservation } from "@/lib/website/knowledge-publication-policy";
 import { notFound } from "next/navigation";
 import { getLocationContext } from "@/lib/auth/location-context";
 import db from "@/lib/db";
@@ -6,6 +7,7 @@ import { PageForm } from "../_components/page-form";
 
 export default async function PageEditor(props: { params: Promise<{ id: string }> }) {
     const params = await props.params;
+    if (isKnowledgeWebsiteReservation(params.id)) notFound();
     const orgId = (await getLocationContext())?.id;
 
     if (!orgId) return null;

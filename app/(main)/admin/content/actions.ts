@@ -9,6 +9,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { verifyUserHasAccessToLocation, verifyUserIsLocationAdmin } from "@/lib/auth/permissions";
 import { saveWebsiteLayout } from "@/lib/website/settings-service";
+import { isKnowledgeWebsiteReservation } from "@/lib/website/knowledge-publication-policy";
 import { getLocationContext } from "@/lib/auth/location-context";
 
 // Reserved slugs to prevent breaking the app
@@ -94,6 +95,8 @@ export async function upsertPage(prevState: any, formData: FormData) {
 
     const hasAccess = await assertLocationAccess(context.clerkUserId, locationId, context.activeLocationId);
     if (!hasAccess) return { message: "Unauthorized" };
+
+    if (id && isKnowledgeWebsiteReservation(id)) return { message: "Manage this page in Knowledge publication." };
 
     const title = formData.get("title") as string;
     let slug = formData.get("slug") as string;
@@ -198,6 +201,7 @@ export async function deletePage(id: string) {
 
     const hasAccess = await assertLocationAccess(context.clerkUserId, page.locationId, context.activeLocationId);
     if (!hasAccess) return { message: "Unauthorized" };
+    if (isKnowledgeWebsiteReservation(id)) return { message: "Withdraw this page in Knowledge publication." };
 
     try {
         await db.contentPage.delete({

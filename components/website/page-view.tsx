@@ -41,10 +41,16 @@ export function WebsitePageView({ page, config }: { page: any; config: any }) {
                             <h1 className="text-4xl font-bold tracking-tight">{page.title}</h1>
                         </div>
                     )}
-                    <div
-                        className="prose prose-lg max-w-none prose-headings:font-bold prose-a:text-blue-600"
-                        dangerouslySetInnerHTML={{ __html: page.content || "" }}
-                    />
+                    {page.paragraphs ? (
+                        <div className="prose prose-lg max-w-none">
+                            {(page.paragraphs as string[]).map((text, index) => <p key={index} className="whitespace-pre-wrap break-words">{text}</p>)}
+                        </div>
+                    ) : (
+                        <div
+                            className="prose prose-lg max-w-none prose-headings:font-bold prose-a:text-blue-600"
+                            dangerouslySetInnerHTML={{ __html: page.content || "" }}
+                        />
+                    )}
                 </div>
             )}
         </div>

@@ -1,4 +1,5 @@
 import { getLocationConfig } from "@/lib/location-config/service";
+import { isKnowledgeWebsiteReservation } from "@/lib/website/knowledge-publication-policy";
 import { sitePath } from "@/lib/substo-sites/policy";
 import { getRequestAuthRealm } from "@/lib/auth/request-realm";
 import { getLocationContext } from "@/lib/auth/location-context";
@@ -161,7 +162,13 @@ export default async function PagesListPage() {
                                 </TableCell>
                             </TableRow>
                         )}
-                        {pages.map((page) => (
+                        {pages.map((page) => isKnowledgeWebsiteReservation(page.id) ? (
+                            <TableRow key={page.id}>
+                                <TableCell className="font-medium">Knowledge publication</TableCell>
+                                <TableCell className="text-muted-foreground">/{page.slug}</TableCell>
+                                <TableCell colSpan={2}>Managed in Knowledge</TableCell>
+                            </TableRow>
+                        ) : (
                             <TableRow key={page.id}>
                                 <TableCell className="font-medium">{page.title}</TableCell>
                                 <TableCell className="text-muted-foreground">/{page.slug}</TableCell>

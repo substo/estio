@@ -1,6 +1,9 @@
 import { MetadataRoute } from "next";
 import db from "@/lib/db";
+import { listKnowledgeWebsitePages } from "@/lib/website/knowledge-page";
 import { getSiteConfig } from "@/lib/public-data";
+
+export const dynamic = "force-dynamic";
 
 // Limit sitemap size for performance
 const MAX_PROPERTIES = 5000;
@@ -54,5 +57,8 @@ export default async function sitemap({
         priority: 0.9, // Real estate listings are high priority
     }));
 
-    return [...routes, ...propertyRoutes];
+    const knowledgePages = await listKnowledgeWebsitePages(config.locationId, "estio", domain);
+    return [...routes, ...propertyRoutes, ...knowledgePages.map(page => ({
+        url: `${baseUrl}/${encodeURIComponent(page.slug)}`, lastModified: page.updatedAt,
+    }))];
 }

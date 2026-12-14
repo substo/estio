@@ -180,6 +180,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
       ? <OurBusinessToggle locationId={locationId} subjectId={subjectId} marked={subject.subject.is_our_business} />
       : subject.subject.is_our_business && <span className="studio-chip"><Check aria-hidden className="size-4 text-emerald-600 dark:text-emerald-400" />Our business</span>}
     {canLearn && <LearnProjectControl checkoutState={checkoutState ?? undefined} saved={checkoutState?.projectScopes} initiallyOpen={query.learn === "1"} />}
+    {canDecide && <Link href={`/studio/knowledge/subjects/${subjectId}/publication`} className="studio-action">Website publication</Link>}
     <Link href={`/studio/knowledge/subjects/${subjectId}/settings`} className="studio-action">Knowledge settings</Link>
   </>;
   const actions = <SubjectTabs tabs={tabs} more={more} maintenance={maintenance && <SubjectMaintenance locationId={locationId} subjectId={subjectId} status={maintenance} />} />;

@@ -1,3 +1,4 @@
+import { isKnowledgeWebsiteReservation } from "@/lib/website/knowledge-publication-policy";
 import { notFound } from "next/navigation";
 import db from "@/lib/db";
 import { getActiveContactsAccess } from "@/lib/contacts/active-location-access";
@@ -11,7 +12,9 @@ export default async function PagePreview({ params }: { params: Promise<{ id: st
   if (await getRequestAuthRealm() !== "substo") notFound();
   const access = await getActiveContactsAccess();
   if (!access) notFound();
-  const page = await db.contentPage.findFirst({ where: { id: (await params).id, locationId: access.locationId }, select: { title: true, content: true, blocks: true, headerStyle: true, heroImage: true } });
+  const { id } = await params;
+  if (isKnowledgeWebsiteReservation(id)) notFound();
+  const page = await db.contentPage.findFirst({ where: { id, locationId: access.locationId }, select: { title: true, content: true, blocks: true, headerStyle: true, heroImage: true } });
   if (!page) notFound();
   const config = await getEditorWebsiteConfig(access.locationId);
   return <HeaderProvider defaultStyle="solid"><SiteThemeWrapper siteConfig={config}><p className="p-6 text-sm text-muted-foreground">Saved page preview · Visible only to your brand team</p><WebsitePageView page={hostedPage(page, "preview", config)} config={config} /></SiteThemeWrapper></HeaderProvider>;
