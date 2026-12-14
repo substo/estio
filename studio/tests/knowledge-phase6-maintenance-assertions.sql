@@ -48,7 +48,7 @@ DECLARE loc text:='phase6-maintenance'; actor text:='phase6-maintenance-owner'; 
   member text:='phase6-maintenance-member'; outsider text:='not-the-maintenance-owner';
   subject uuid; other uuid; a uuid; b uuid; child uuid; local_device uuid; split_id uuid; moved uuid;
   request uuid:=gen_random_uuid(); job uuid; ask_job uuid; claim jsonb; lease jsonb; old_lease jsonb; context jsonb;
-  result jsonb; change jsonb; proposal jsonb; body jsonb; saved jsonb; evidence jsonb; edit jsonb; item text;
+  result jsonb; change jsonb; proposal jsonb; body jsonb; saved jsonb; evidence jsonb; edit jsonb; item text; quality jsonb;
   fact_day text:=(statement_timestamp() AT TIME ZONE 'UTC')::date::text;
 BEGIN
  PERFORM studio.studio_create_substo_location(loc,'Orchard maintenance fixture',actor);
@@ -237,6 +237,13 @@ BEGIN
  ASSERT studio.studio_priority_device_command(token,'substo','complete',pg_temp.maintenance_result(lease,NULL))='true';
  ASSERT pg_temp.maintain(loc,actor,subject,'start')->>'outcome'='unchanged';
 
+ quality:=studio.studio_knowledge_subject_quality(loc,'substo',actor,subject);
+ ASSERT quality @> '{
+   "jobs":{"retried":1,"recovered":0,"failed":1,"expired":1,"expiredRecovered":0},
+   "maintenance":{"failed":1,"applied":3,"dismissed":1,"stale":2,"unchanged":1},
+   "structure":{"automatic":2,"autoUndone":2,"approved":1,"undone":3}
+ }',quality::text;
+ ASSERT (quality#>>'{usage,leases}')::int>(quality#>>'{usage,measured}')::int,quality::text;
  UPDATE studio.studio_knowledge_topics SET payload=payload||'{"visibility":"private"}' WHERE (location_id,id)=(loc,child);
  ASSERT pg_temp.maintain(loc,actor,subject,'start')->>'outcome'='manual_only';
  ASSERT NOT EXISTS (SELECT FROM studio.studio_knowledge_maintenance_candidates(8) WHERE subject_id=subject AND work='outline');

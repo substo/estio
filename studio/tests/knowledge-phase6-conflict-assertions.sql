@@ -4,7 +4,7 @@ CREATE OR REPLACE FUNCTION studio.studio_knowledge_v2_reader_enabled() RETURNS b
 LANGUAGE sql STABLE SET search_path='' AS $$ SELECT true $$;
 DO $$
 DECLARE loc text := 'phase6-facts'; actor text:='phase6-facts-owner'; token text:=repeat('93',32); mac uuid; subject uuid; a uuid; fact uuid; step jsonb; passage text; review_receipt uuid; request uuid:=gen_random_uuid(); evidence uuid[];
- member text:='phase6-facts-member'; member_token text:=repeat('94',32); member_mac uuid; spec jsonb;
+ member text:='phase6-facts-member'; member_token text:=repeat('94',32); member_mac uuid; spec jsonb; quality jsonb; first_paste uuid; preview jsonb; empty_subject uuid;
 BEGIN
  PERFORM studio.studio_create_substo_location(loc,'Orchard fixture',actor);
  subject:=(studio.studio_create_knowledge_subject(loc,'substo',actor,gen_random_uuid(),'Orchard','product',ARRAY['feature'])->>'topicId')::uuid;
@@ -93,6 +93,54 @@ BEGIN
    jsonb_build_object('key','orchard-reconfirm','op','confirm','quote',passage,'targets',jsonb_build_array(fact),'base',jsonb_build_object(fact,4)))));
  ASSERT studio.studio_apply_knowledge_update(loc,'substo',actor,gen_random_uuid(),review_receipt,'owner','{}')->>'outcome'='stale';
  ASSERT (SELECT head_revision=5 FROM studio.studio_knowledge_statements WHERE location_id=loc AND id=fact);
+ -- Quality controls from the independently replayed conflict and usage fixture.
+ quality:=studio.studio_knowledge_subject_quality(loc,'substo',actor,subject);
+ ASSERT quality @> '{
+   "jobs":{"total":6,"attempted":6,"succeeded":6,"retried":0},
+   "usage":{"leases":6,"measured":6,"input":2406,"cached":30,"output":600,"tokens":3006},
+   "coverage":{"units":6,"checked":6,"unknownSourceRuns":0},
+   "review":{"automatic":3,"autoAdd":1,"autoConfirm":2,"pending":1,"conflicts":1,"humanKept":1,
+     "humanEdited":0,"humanSkipped":1,"humanUndone":1,"autoUndone":0,"changes":7},
+   "effects":{"effects":5,"statements":1},"citations":{"total":9,"verified":9,"unverified":0},
+   "videos":{"total":0,"seconds":null,"matchedSeconds":null,"matchedTokens":null},
+   "spending":{"micros":null},"editorialUnits":1
+ }',quality::text;
+ ASSERT (quality->>'through')::timestamptz-(quality->>'from')::timestamptz=interval '720 hours';
+ BEGIN
+   PERFORM studio.studio_knowledge_subject_quality(loc,'substo',member,subject);
+   RAISE EXCEPTION 'Member read an admin report';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
+   PERFORM studio.studio_knowledge_subject_quality(loc,'estio',actor,subject);
+   RAISE EXCEPTION 'Cross-app report access succeeded';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
+   PERFORM studio.studio_knowledge_subject_quality('different-location','substo',actor,subject);
+   RAISE EXCEPTION 'Cross-Location report access succeeded';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ empty_subject:=(studio.studio_create_knowledge_subject(loc,'substo',actor,gen_random_uuid(),'Other permits','product',ARRAY['feature'])->>'topicId')::uuid;
+ quality:=studio.studio_knowledge_subject_quality(loc,'substo',actor,empty_subject);
+ ASSERT quality @> '{"jobs":{"total":0},"coverage":{"units":0},"effects":{"effects":0},"usage":{"input":null,"tokens":null},"editorialUnits":0}',quality::text;
+ ASSERT studio.studio_knowledge_subject_quality(loc,'substo',actor,gen_random_uuid()) IS NULL;
+ -- Promoting a second member does not transfer the owner's observations.
+ UPDATE studio.studio_location_members SET role='admin'
+   WHERE (location_id,location_app,clerk_user_id)=(loc,'substo',member);
+ quality:=studio.studio_knowledge_subject_quality(loc,'substo',member,subject);
+ ASSERT quality @> '{"jobs":{"total":6},"editorialUnits":0}',quality::text;
+ ASSERT NOT has_function_privilege('authenticated','studio.studio_knowledge_subject_quality(text,text,text,uuid)','EXECUTE');
+
+ -- A retained Statement can carry old paste evidence. Binning the original
+ -- removes it from the shared cohort, including citations copied by Confirm.
+ SELECT r.submission_id INTO STRICT first_paste FROM studio.studio_knowledge_changes c
+ JOIN studio.studio_knowledge_paste_runs r ON (r.location_id,r.version_id)=(c.location_id,c.paste_version_id)
+ WHERE c.location_id=loc AND c.kind='add';
+ preview:=studio.studio_knowledge_paste_preview(loc,'substo',actor,subject,first_paste);
+ ASSERT studio.studio_change_knowledge_paste(loc,'substo',actor,subject,first_paste,'bin',preview->>'stamp',gen_random_uuid(),true)
+   ->>'outcome'='ok',preview::text;
+ quality:=studio.studio_knowledge_subject_quality(loc,'substo',actor,subject);
+ ASSERT quality @> '{"jobs":{"total":5},"review":{"automatic":0},"citations":{"total":0,"verified":0}}',quality::text;
+ UPDATE studio.studio_knowledge_topics SET payload=payload||'{"visibility":"private"}' WHERE (location_id,id)=(loc,subject);
+ ASSERT studio.studio_knowledge_subject_quality(loc,'substo',actor,subject) IS NULL;
  RAISE NOTICE 'Disputes reached Review. Keep, replay, Undo, stale checks and decision-maker authority passed.';
 END $$;
 ROLLBACK;

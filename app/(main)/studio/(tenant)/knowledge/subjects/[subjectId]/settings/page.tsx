@@ -21,6 +21,8 @@ import { changeCodingReaderGrant } from "./coding-reader-action";
 import { CodingReaderSettings } from "./coding-reader-settings";
 import { changeEditorialMemory } from "./editorial-memory-action";
 import { EditorialMemorySettings } from "./editorial-memory";
+import { SubjectQuality } from "./subject-quality";
+import { loadSubjectQuality } from "./subject-quality-action";
 import { SourcesView } from "./sources-view";
 
 export const dynamic = "force-dynamic";
@@ -59,6 +61,7 @@ export default async function KnowledgeSubjectSettingsPage({ params, searchParam
         save: saveSubjectLearningModeAction.bind(null, locationId, subjectId, source.id),
       })) || []} />
     {canManageReader && <EditorialMemorySettings subjectId={subjectId} change={changeEditorialMemory.bind(null, locationId, subjectId)} />}
+    {canManageReader && <SubjectQuality load={loadSubjectQuality.bind(null, locationId, subjectId)} />}
     {codingReader ? <CodingReaderSettings grant={codingReader.grant}
       change={changeCodingReaderGrant.bind(null, locationId, subjectId)} />
       : canManageReader && <p role="status" className="text-sm text-muted-foreground">Coding agent access is temporarily unavailable.</p>}

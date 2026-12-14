@@ -207,6 +207,9 @@ BEGIN
    WHERE (c.location_id,c.statement_id,c.watch_id)=(loc,watched_fact,watch)
      AND c.revision=1 AND c.stored_head=2 AND j.kind='studio.knowledge_watch');
  ASSERT NOT EXISTS (SELECT FROM studio.studio_knowledge_maintenance_checks WHERE (location_id,statement_id)=(loc,price));
+ ASSERT studio.studio_knowledge_subject_quality(loc,'substo',actor,subject)
+   @> '{"checks":{"facts":1,"jobs":1,"finished":0}}';
+
  ASSERT (SELECT studio.studio_knowledge_effective_revision(s)=1 AND head_revision=2 FROM studio.studio_knowledge_statements s
    WHERE (location_id,id)=(loc,watched_fact));
  ASSERT (studio.studio_knowledge_revision_effect(loc,watched_fact,1)).confirmed_at=(watched_freshness->>'confirmedAt')::timestamptz;
