@@ -20,7 +20,7 @@ const base = {
   enabled: () => true, usage: async () => ({ codex: { remaining: 80, windows: [], at: new Date().toISOString() } }),
 };
 
-async function pasteFixture(run: (call: (name: string, args: object) => Promise<Record<string, unknown>>) => Promise<string>, limits?: { tokens: number; timeMs: number; usage?: NativeUsage }) {
+async function pasteFixture(run: (call: (name: string, args: object) => Promise<Record<string, unknown>>) => Promise<string>, limits?: { tokens: number; timeMs: number; usage?: NativeUsage }, editorialPreferences?: string[]) {
   const calls: string[] = [];
   const traces: unknown[] = [];
   const section = { partId: id, ordinal: 2, startByte: 65_536, endByte: 70_000, sourceBytes: 120_000, text: "The current section.", coverage: "partial" };
@@ -48,6 +48,11 @@ async function pasteFixture(run: (call: (name: string, args: object) => Promise<
         }
         assert.doesNotMatch(request.prompt, /The current section/);
         assert.deepEqual(JSON.parse(request.prompt).subjectInstructions, subjectInstructions);
+        assert.deepEqual(JSON.parse(request.prompt).editorialPreferences, editorialPreferences);
+        if (editorialPreferences) {
+          assert.match(JSON.parse(request.prompt).editorialScope, /only to shape proposals/);
+          assert.ok(Buffer.byteLength(JSON.stringify(JSON.parse(request.prompt).editorialPreferences)) <= 3000);
+        }
         assert.match(JSON.parse(request.prompt).placement, /Read the current outline/);
         assert.ok(request.knowledgeAgent!.tools.includes("propose_paste_change"));
         const socket = createConnection(request.knowledgeAgent!.args.at(-1)!);
@@ -73,7 +78,7 @@ async function pasteFixture(run: (call: (name: string, args: object) => Promise<
   });
   const budget = limits ? { runBudget: { deadline: new Date(Date.now() + limits.timeMs).toISOString(),
     remainingMs: limits.timeMs, remainingTokens: limits.tokens, unitMs: limits.timeMs, unitTokens: limits.tokens, paidMicros: 0 } } : {};
-  return { calls, traces, result: handler({ ...job, payload: { ...job.payload, subjectInstructions, ...budget } }, context) };
+  return { calls, traces, result: handler({ ...job, payload: { ...job.payload, subjectInstructions, editorialPreferences, ...budget } }, context) };
 }
 
 const skip = { processedPartIds: [id], proposalIds: [], skipReason: "No new change." };
@@ -91,6 +96,15 @@ test("a status word wrapped in a label or markup still counts, and other text ne
     return "I staged the section, so section_ready.";
   });
   await assert.rejects(rejected.result);
+});
+
+test("the native paste prompt carries a bounded set of confirmed editorial preferences", async () => {
+  const rules = Array.from({ length: 4 }, (_, i) => String(i) + "𐐀".repeat(179));
+  const { result } = await pasteFixture(async call => {
+    assert.equal((await call("complete_intake", skip)).completionPending, true);
+    return "section_ready";
+  }, undefined, rules);
+  assert.ok(await result);
 });
 
 test("a lease saves a legitimate pure Skip after the provider confirms success", async () => {

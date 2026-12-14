@@ -63,4 +63,3 @@ CREATE FUNCTION pg_temp.receipt(loc text, staged jsonb, request_key text) RETURN
   CROSS JOIN LATERAL jsonb_array_elements(s.outcomes->'proposals') p(value)
   WHERE s.location_id=loc AND s.version_id=(staged->>'version')::uuid AND p.value#>>'{input,requestKey}'=request_key
 $$;
-

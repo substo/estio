@@ -21,6 +21,10 @@ BEGIN
  fixture:=public.test_knowledge_agent_fixture(loc,actor,'codex',token,'KVPJRAK9');
  PERFORM set_config('fixture.phase5_legacy','no',true);
  device:=(fixture->>'device')::uuid; subject:=(fixture->>'subject')::uuid;
+ PERFORM studio.studio_knowledge_editorial_memory(loc,'substo',actor,subject,'add',
+   '{"instruction":"Keep plans separate from current orchard rules."}');
+ PERFORM studio.studio_save_knowledge_triage_preferences(loc,'substo',actor,gen_random_uuid(),subject,
+   jsonb_build_array(jsonb_build_object('id',gen_random_uuid(),'text','Prioritize irrigation for triage.')));
  PERFORM studio.studio_create_knowledge_topic(loc,'substo',actor,gen_random_uuid(),subject,subject,'Orchard');
  SELECT id INTO STRICT topic FROM studio.studio_knowledge_topics WHERE location_id=loc AND payload->>'name'='Orchard';
  UPDATE studio.studio_devices SET seen_at=statement_timestamp(),report=report||jsonb_build_object(
@@ -59,6 +63,8 @@ BEGIN
      UPDATE studio.studio_jobs SET run_after=statement_timestamp() WHERE id=run_id AND status='queued';
      claimed:=studio.studio_claim_scheduled_device(token,'substo',admission||'{"resourceMode":"normal"}',NULL,NULL)#>'{jobs,0}';
      ASSERT claimed->>'id'=run_id::text,coalesce(claimed::text,'no project claim');
+     ASSERT claimed#>'{payload,editorialPreferences}'='["Keep plans separate from current orchard rules."]';
+     ASSERT NOT claimed::text LIKE '%Prioritize irrigation for triage%';
      ASSERT claimed#>'{route,candidates}'=jsonb_build_array(jsonb_build_object(
        'kind','device_ollama','deviceId',device,'model','orchard:4b','digest',repeat('b',64),'context',16384)),claimed::text;
      IF pass=2 THEN
@@ -132,6 +138,10 @@ BEGIN
  END LOOP;
  ASSERT (SELECT cursor->>'commit' FROM studio.studio_knowledge_subject_sources WHERE id=src)=pin;
  ASSERT (SELECT cursor#>>ARRAY['projectTopics',topic::text,'exchanges',repeat('e',32)] FROM studio.studio_knowledge_subject_sources WHERE id=src)=repeat('c',64);
+ SELECT c.idempotency_key::uuid INTO STRICT proposal_id FROM studio.studio_knowledge_changes c
+   WHERE (c.location_id,c.id)=(loc,change_id);
+ ASSERT studio.studio_undo_knowledge_update(loc,'substo',actor,gen_random_uuid(),proposal_id)->>'outcome'='undone';
+ ASSERT studio.studio_knowledge_editorial_memory(loc,'substo',actor,subject)->'observations'='[]';
  original:=convert_to(long_paste,'UTF8');
  ASSERT studio.studio_queue_knowledge_intake(loc,'substo',actor,subject,topic,submission,original,long_paste,true)=submission;
  ASSERT studio.studio_queue_knowledge_intake(loc,'substo',actor,subject,topic,submission,original,long_paste,true)=submission;

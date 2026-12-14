@@ -35,6 +35,10 @@ The Location order keeps subscriptions and on-device models in saved order. Paid
 
 Saved paste leases use the first ready Codex, Claude or Ollama adapter from the Research order across eligible Macs. A provider tie prefers the requester's Mac. Older companions wait until a supported handler is available. If no eligible route can run a paste, the original stays saved and the queue can admit it later. The same preference order applies at each new lease. Unattended watch extraction, Curator, triage, and summary regeneration skip paid keys. A foreground action can use an explicitly configured paid step where its adapter supports it, subject to the existing budget and consent checks.
 
+### Editorial preferences for Knowledge proposals
+
+Subject settings hold up to four confirmed editorial preferences for the current decision maker. A learning lease includes them only on that account’s paired Mac. The native and compact Ollama prompts use them to shape proposals. Tools, evidence, approval and funding keep their existing checks. Review observations and unconfirmed suggestions stay in Subject settings.
+
 ### Ollama for saved Knowledge pastes
 
 Add Ollama to the AI fallback order. Choose an exact installed text model under **Research**. Use a paired Mac with processing and Text work on. Open Ollama with cloud features disabled. The companion requires a loopback Ollama service that reports its cloud status. It checks the installed model, digest and declared context. It tests structured output with synthetic data before using a selected model. The adapter sends no credentials and has no download endpoint.

@@ -443,6 +443,9 @@ test("the production Ollama handler fits paste, overview and topic prompts at 16
       const msg = JSON.parse(content);
       return msg.tool === tool ? [msg.result] : [];
     }).at(-1);
+    const taskPrompt = JSON.parse(messages[1].content.split("\n")[0]);
+    assert.deepEqual(taskPrompt.editorialPreferences, task === "overview" ? undefined : editorialPreferences);
+    if (task !== "overview") assert.match(taskPrompt.editorialScope, /only to shape proposals/);
     if (++turns === 1) {
       measuredStarts[task] = bound;
       assert.ok(bound < 7000);
@@ -520,7 +523,8 @@ test("the production Ollama handler fits paste, overview and topic prompts at 16
       runBudget: { unitTokens: 96_000, remainingTokens: 96_000, unitMs: 60_000, remainingMs: 120_000,
         deadline: new Date(Date.now() + 60_000).toISOString(), paidMicros: 0 } } };
   const context = { workerId: "fixture", signal: new AbortController().signal };
-  const paste = { ...base, payload: { ...base.payload, pasteSubmissionId: id, pasteProposalVersion: 1, localOnly: true, requiredDeviceId: id },
+  const editorialPreferences = ["Keep outreach plans separate from current orchard rules."];
+  const paste = { ...base, payload: { ...base.payload, pasteSubmissionId: id, pasteProposalVersion: 1, localOnly: true, requiredDeviceId: id, editorialPreferences },
     route: { candidates: [localRoute, vendor, { kind: "openai_key" }] } };
   mode = "bad-proof";
   await assert.rejects(handler(paste, context), { code: "local_model_unavailable" });
@@ -540,7 +544,7 @@ test("the production Ollama handler fits paste, overview and topic prompts at 16
 
   task = "topic";
   turns = 0;
-  const topic = { ...project, payload: { ...project.payload, projectTopic: { name: marker, terms: [marker] } } };
+  const topic = { ...project, payload: { ...project.payload, editorialPreferences, projectTopic: { name: marker, terms: [marker] } } };
   const topicReceipt = knowledgeAgentCompletion.parse(await handler(topic, context));
   assert.ok("usage" in topicReceipt && topicReceipt.usage?.input === 81 * turns);
   assert.equal(finalizations, 2);

@@ -214,16 +214,17 @@ STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_era
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=prisma/migrations/20261219254000_knowledge_v2_project_continuation/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-project-continuation-assertions.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=prisma/migrations/20261219255000_knowledge_v2_project_ollama/migration.sql
-"${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-project-ollama-assertions.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=prisma/migrations/20261219256000_knowledge_v2_coding_reader/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=prisma/migrations/20261219257000_knowledge_v2_topic_identity/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-topic-identity-assertions.sql
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_erasure_storage?host=$routing_test_dir/socket" \
   npx tsx --experimental-test-module-mocks --test studio/tests/knowledge-coding-reader.test.ts studio/tests/knowledge-coding-eval.test.ts lib/studio/knowledge-active-outline.db.test.ts
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=prisma/migrations/20261219258000_knowledge_v2_paste_conflict/migration.sql
-for migration in 20261219259000_knowledge_v2_statement_validity 20261219260000_knowledge_v2_temporal_reader; do
+for migration in 20261219259000_knowledge_v2_statement_validity 20261219260000_knowledge_v2_temporal_reader 20261219261000_knowledge_v2_editorial_preferences; do
   "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file="prisma/migrations/$migration/migration.sql"
 done
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-phase6-conflict-assertions.sql \
-  --file=studio/tests/knowledge-phase6-validity-assertions.sql
+  --file=studio/tests/knowledge-phase6-validity-assertions.sql \
+  --file=studio/tests/knowledge-phase6-editorial-assertions.sql \
+  --file=studio/tests/knowledge-project-ollama-assertions.sql
 echo 'Studio AI routing disposable database tests passed.'

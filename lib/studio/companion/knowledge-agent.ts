@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { KnowledgeAgentToolInventoryError, withKnowledgeAgentMcp } from "../knowledge-agent/broker";
 import { knowledgeAgentAnswerVersion, knowledgeAnswerResult, knowledgeAnswerScope, knowledgeAnswerSubmission, prepareKnowledgeAnswer, type KnowledgeAnswerResult } from "../knowledge-agent/answer";
-import { aiWorkflowInstructions } from "../../ai/workflow-capabilities";
+import { aiWorkflowInstructions, knowledgeEditorialPreferenceGuide } from "../../ai/workflow-capabilities";
 import { redactEvidenceSecrets } from "./knowledge-conversation-redaction";
 import { knowledgeAnswerTools, knowledgeAgentPrompt, knowledgeAgentTools, knowledgeAgentSetupOutlineVersion, knowledgeAgentToolsFor, knowledgeAgentVersion, knowledgeProjectOllamaVersion } from "../knowledge-agent/tools";
 import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
@@ -15,6 +15,7 @@ import { allowedRepositories, codeQuoteAnchor, openProjectSnapshot, readCode } f
 import { maxProjectExchangeBytes, planProjectExchanges, projectExchangeCache } from "./knowledge-project-topic";
 import { indexProjectConversations } from "./knowledge-conversations";
 import { planProjectOverview, projectOverviewStatus } from "./knowledge-project-overview";
+import { editorialInstruction, editorialRuleLimit } from "../knowledge-editorial-policy";
 import { deviceCall } from "./http-queue";
 import type { LocalTextAdapter, NativeUsage } from "./providers";
 import { OllamaInitialContextLimit, ollamaKnowledgeSkill, runOllamaKnowledge } from "./knowledge-ollama-agent";
@@ -33,6 +34,7 @@ const payload = z.object({
   answerVersion: z.union([z.literal(1), z.literal(knowledgeAgentAnswerVersion)]).optional(), discussionId: z.string().uuid().nullish(), question: z.string().max(2000).nullish(),
   answerScope: knowledgeAnswerScope.nullish(),
   setupOutlineVersion: z.literal(knowledgeAgentSetupOutlineVersion).optional(),
+  editorialPreferences: z.array(editorialInstruction).max(editorialRuleLimit).optional(),
   subjectInstructions: z.object({
     goal: z.string().nullable(), lenses: z.array(z.string()).nullable(),
     outline: z.array(z.object({ id: z.string().uuid(), parentId: z.string().uuid().nullable(), name: z.string() })),
@@ -159,7 +161,13 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     const projectOllama = localProjectRoute ? ollamaRoute(candidates[0]) : undefined;
     const projectFit = projectOllama ? await projectRead(() => projectOllama.ollama.check(projectOllama.model, projectSignal)) : undefined;
     const projectSkill = project ? (projectLocal ? localSkill() : await nativeSkill()) : undefined;
-    const projectSkillBytes = Buffer.byteLength(projectSkill ?? "");
+    const preferences = input.data.editorialPreferences;
+    const editorial = preferences?.length && !structuredAnswer && !setup && (!answerOnly || project) && !discussUpdateId ? {
+      editorialPreferences: preferences.map(rule => redactEvidenceSecrets(rule)),
+      editorialScope: knowledgeEditorialPreferenceGuide,
+    } : undefined;
+    const editorialBytes = editorial ? Buffer.byteLength(JSON.stringify(editorial)) : 0;
+    const projectSkillBytes = Buffer.byteLength(projectSkill ?? "") + editorialBytes;
     const savedProject = snapshot ? await runTool("read_project_map", {}) : undefined;
     const topicTerms = projectTopic?.terms.map(term => redactEvidenceSecrets(term));
     const overview = snapshot && project
@@ -219,7 +227,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       const sessionTools = local ? localTools : tools;
       // Ollama checks the complete serialized request before every inference. The
       // CLI receives observations through the broker, so subtract those here.
-      let remainingContext = budget ? budget.unitTokens - Buffer.byteLength(skill) - (local ? 0 : 8_000) : Infinity;
+      let remainingContext = budget ? budget.unitTokens - Buffer.byteLength(skill) - editorialBytes - (local ? 0 : 8_000) : Infinity;
       const checkContext = (text: string, operation: string) => {
         const bytes = Buffer.byteLength(text);
         if (bytes > remainingContext) {
@@ -408,7 +416,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       }, async (connection, invoke) => {
         const prompt = JSON.stringify(local ? {
           task: pasteSection ? "Compare this stored paste section" : projectTopic ? "Learn this project topic" : "Learn the project overview",
-          subjectId, focusTopicId: topicId, sourceRevisionId,
+          subjectId, focusTopicId: topicId, sourceRevisionId, ...editorial,
           ...(projectTopic ? { topicName: redactEvidenceSecrets(projectTopic.name), exchangeCount: exchanges?.count, projectCodePending: codePending } : {}),
           ...(project ? { projectPreferences: redactEvidenceSecrets(project.policy.preferences), projectRef: redactEvidenceSecrets(project.policy.ref) } : {}),
           ...(subjectInstructions ? { goal: subjectInstructions.goal && redactEvidenceSecrets(subjectInstructions.goal),
@@ -437,6 +445,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
             : "Compare this pasted source with approved Knowledge and propose the smallest durable changes.",
           ...(projectTopic ? { topicName: redactEvidenceSecrets(projectTopic.name), exchangeAvailable: exchanges?.hasWork, exchangeCount: exchanges?.count, projectCodePending: codePending } : {}),
           ...(project ? { projectPreferences: project.policy.preferences, projectRef: redactEvidenceSecrets(project.policy.ref) } : {}),
+          ...editorial,
           sourceKind: sourceKind ?? (project ? "local_project" : update ? "library_import" : "pasted_text"), subjectId, focusTopicId: topicId, sourceRevisionId, ...(pasteSection ? { section: { ordinal: pasteSection.ordinal,
             startByte: pasteSection.startByte, endByte: pasteSection.endByte, sourceBytes: pasteSection.sourceBytes } } : {}),
           ...(subjectInstructions ? { subjectInstructions,
