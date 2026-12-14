@@ -36,6 +36,13 @@ export default async function StudioJobsPage({ params, searchParams }: { params:
           </div>
           <p className="text-muted-foreground">{job.execution_target === "device" ? `Paired Mac${job.device_id ? ` · device ${job.device_id}` : ""} · no paid API fallback` : "Hosted execution"}</p>
           <p className="text-muted-foreground">Created {when(job.created_at)}{job.finished_at ? ` · finished ${when(job.finished_at)}` : job.status === "queued" && job.attempts > 0 ? ` · next try ${when(job.run_after)}` : ""}</p>
+          {job.executionUsage ? <p className="text-muted-foreground">
+            Latest usage · {job.executionUsage.provider ?? "Provider unconfirmed"} · {job.executionUsage.model ?? "Model unreported"}
+            {" · "}{job.executionUsage.elapsedMs == null ? "Time unreported" : `${(job.executionUsage.elapsedMs / 1000).toFixed(1)} s`}
+            {" · "}{job.executionUsage.tokens == null ? "Tokens unreported" : `${job.executionUsage.tokens.toLocaleString("en-GB")} tokens`}
+            {" · "}{job.executionUsage.funding === "subscription" ? "Subscription" :
+              job.executionUsage.costMicros == null ? "API charge unconfirmed" : `$${(job.executionUsage.costMicros / 1_000_000).toFixed(6)} API cost`}
+          </p> : null}
           {job.last_error_message && job.status !== "succeeded" ? <p className={job.status === "failed" ? "text-destructive" : "text-muted-foreground"}>{job.last_error_message}</p> : null}
           {diagnosticResult ? <details className="pt-2"><summary className="cursor-pointer font-medium">Check result</summary><pre className="mt-2 whitespace-pre-wrap break-all rounded-md bg-muted p-3 text-xs">{diagnosticResult}</pre></details> : null}
           {job.status === "failed" && canRetryStudioJob(result.access, job) ? <JobActionButton locationId={locationId} jobId={job.id} action="retry" /> : null}

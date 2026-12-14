@@ -25,6 +25,8 @@ export function claudeLoginMethod(status: Record<string, unknown>): LoginMethod 
   const method = String(status.authMethod);
   return method === "claude.ai" ? "claudeai" : method === "console" ? "console" : /api.?key/i.test(method) ? "api_key" : "unknown";
 }
+export type NativeUsage = { input: number; cached: number; output: number };
+
 export interface TextRequest<T> {
   workflowContext?: "knowledge_discovery" | "knowledge_web_research" | "knowledge_code" | "knowledge_reading_levels" | "knowledge_synthesis" | "knowledge_curate" | "knowledge_triage" | "knowledge_feature_card" | "knowledge_extract" | "idea_review" | "script_brief" | "library_summary" | "onboarding_research" | "video_relevance" | "video_template" | "source_assist" | "studio_agent" | "related_video_search";
   model?: string; prompt: string; jsonSchema: Record<string, unknown>; validate: (value: unknown) => T; signal: AbortSignal;
@@ -39,7 +41,8 @@ export interface TextRequest<T> {
   onCliEvents?: (trace: CliEventTrace) => void;
   quickDerivation?: boolean;
   onTiming?: (timing: { startupMs: number | null; generationMs: number; validationMs: number; providerMs: number | null }) => void;
-  onUsage?: (usage: { input: number; cached: number; output: number }) => void;
+  onUsage?: (usage: NativeUsage) => void;
+  onActualModel?: (model: string) => void;
 }
 /** Read-only web tools Claude may use for research; nothing that runs code, edits files or reaches MCP servers. */
 export const claudeResearchTools = "WebSearch,WebFetch";
@@ -212,24 +215,34 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
         const exitedAt = performance.now();
         try {
           const { events, value } = parse(stdout);
+          const completions = events.filter(event => event.type === (provider === "codex" ? "turn.completed" : "result"));
+          if (request.onUsage && completions.length) {
+            const total = { input: 0, cached: 0, output: 0 };
+            let reported = true;
+            for (const event of completions) {
+              const usage = object.safeParse(event.usage).data ?? {};
+              const count = (key: string) => {
+                const value = usage[key];
+                return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+              };
+              const input = count("input_tokens");
+              const output = count("output_tokens");
+              reported &&= input !== undefined && output !== undefined;
+              const cached = provider === "codex" ? count("cached_input_tokens") ?? 0 : count("cache_read_input_tokens") ?? 0;
+              total.cached += cached;
+              total.input += (input ?? 0) + (provider === "claude" ? cached + (count("cache_creation_input_tokens") ?? 0) : 0);
+              total.output += output ?? 0;
+            }
+            if (reported) request.onUsage(total);
+          }
+          const model = completions.find(event => typeof event.model === "string")?.model
+            ?? events.find(event => event.type === "system" && event.subtype === "init" && typeof event.model === "string")?.model;
+          if (typeof model === "string" && /^[A-Za-z0-9._:/-]{1,100}$/.test(model)) request.onActualModel?.(model);
           let validated: T;
           try { validated = request.validate(value); } catch (error) {
             if ((pilot && (error instanceof StudioJobError || error instanceof InvalidProviderResult))
               || error instanceof ResultValidationError) throw error;
             throw new ResultValidationError(["schema"]);
-          }
-          if (request.onUsage) {
-            const total = { input: 0, cached: 0, output: 0 };
-            const completions = events.filter(event => event.type === (provider === "codex" ? "turn.completed" : "result"));
-            for (const event of completions) {
-              const usage = object.safeParse(event.usage).data ?? {};
-              const count = (key: string) => typeof usage[key] === "number" ? Number(usage[key]) : 0;
-              const cached = provider === "codex" ? count("cached_input_tokens") : count("cache_read_input_tokens");
-              total.cached += cached;
-              total.input += count("input_tokens") + (provider === "claude" ? cached + count("cache_creation_input_tokens") : 0);
-              total.output += count("output_tokens");
-            }
-            request.onUsage(total);
           }
           const usageEvents = events.flatMap(event => {
             const usage = object.safeParse(event.usage).data ?? object.safeParse(object.safeParse(event.message).data?.usage).data;

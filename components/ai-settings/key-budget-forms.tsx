@@ -3,6 +3,7 @@ import { useActionState, useId } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import type { AiRoutingBudget } from "@/lib/ai/routing-store";
 import type { LocationAiKeyProvider } from "@/lib/studio/ai-settings-policy";
 import { removeAiKeyAction, saveBudgetAction, saveAiKeyAction } from "./actions";
 
@@ -32,15 +33,32 @@ export function AiKeyForm({ locationId, provider, hasKey }: { locationId: string
   </div>;
 }
 
-/** The Location monthly cap that every paid step reserves against. */
-export function BudgetForm({ locationId, budgetUsd }: { locationId: string; budgetUsd: string }) {
+export function BudgetForm({ locationId, budget }: { locationId: string; budget: AiRoutingBudget }) {
   const [state, action, pending] = useActionState(saveBudgetAction.bind(null, locationId), {});
   const id = useId();
-  return <form action={action} className="space-y-2">
-    <Label htmlFor={`${id}-cap`}>Monthly spending cap (US dollars)</Label>
-    <Input key={budgetUsd} id={`${id}-cap`} name="monthlyBudget" inputMode="decimal" required defaultValue={budgetUsd} className="max-w-40" aria-describedby={`${id}-help`} />
-    <p id={`${id}-help`} className="text-xs text-muted-foreground">Paid steps stop for the month when the cap is reached. 0 pauses all paid AI.</p>
+  const fields = [
+    { name: "monthlyBudget", label: "Monthly Location cap", micros: budget.capMicros },
+    { name: "dailyBudget", label: "Daily Location cap", micros: budget.limits?.dailyMicros },
+    { name: "openaiMonthlyBudget", label: "Monthly OpenAI cap", micros: budget.limits?.openaiMonthlyMicros },
+    { name: "geminiMonthlyBudget", label: "Monthly Gemini cap", micros: budget.limits?.geminiMonthlyMicros },
+  ];
+  return <form action={action} className="space-y-3">
+    <fieldset className="grid gap-3 sm:grid-cols-2" aria-describedby={`${id}-help`}>
+      <legend className="mb-2 text-sm font-medium">Spending caps (US dollars)</legend>
+      {fields.map(({ name, label, micros }) => <div key={name} className="min-w-0 space-y-1">
+        <Label htmlFor={`${id}-${name}`}>{label}</Label>
+        <Input key={micros ?? "unset"} id={`${id}-${name}`} name={name} inputMode="decimal" maxLength={12}
+          required={name === "monthlyBudget"} defaultValue={micros == null ? "" : (micros / 1_000_000).toFixed(2)} />
+      </div>)}
+    </fieldset>
+    <p id={`${id}-help`} className="text-xs text-muted-foreground">Enter 0 to block spending at a cap. Leave an optional cap blank to use the other caps. Periods follow UTC.</p>
+    <label className="flex items-start gap-2 text-sm">
+      <input key={String(budget.limits?.paidFallbackEnabled)} className="mt-1" type="checkbox" name="paidFallbackEnabled"
+        defaultChecked={budget.limits?.paidFallbackEnabled} aria-describedby={`${id}-fallback`} />
+      Allow paid API fallback for supported tasks
+    </label>
+    <p id={`${id}-fallback`} className="text-xs text-muted-foreground">Applies to API keys in the Location order. Saved Knowledge pastes still use subscriptions.</p>
     <Status state={state} />
-    <Button type="submit" size="sm" disabled={pending}>{pending ? "Saving…" : "Save cap"}</Button>
+    <Button type="submit" size="sm" disabled={pending}>{pending ? "Saving…" : "Save limits"}</Button>
   </form>;
 }

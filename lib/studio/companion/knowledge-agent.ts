@@ -13,6 +13,7 @@ import { InvalidProviderResult, type CliEventTrace } from "./cli-events";
 import type { DeviceCredentials } from "./config";
 import { allowedRepositories, codeQuoteMatches, readCode, readProjectMap } from "./knowledge-read-code";
 import { deviceCall } from "./http-queue";
+import type { NativeUsage } from "./providers";
 import { localRoute, runLocalRoute, type LocalRouteDeps } from "./route";
 
 const payload = z.object({
@@ -30,6 +31,12 @@ const payload = z.object({
   sourceRevisionId: z.string().uuid(), capability: z.string().uuid(), promptVersion: z.literal(knowledgeAgentVersion),
 });
 
+const runBudget = z.object({
+  deadline: z.string().datetime({ offset: true }), remainingMs: z.number().int().nonnegative(),
+  remainingTokens: z.number().int().nonnegative(), unitTokens: z.number().int().nonnegative(),
+  unitMs: z.number().int().min(0).max(300_000), paidMicros: z.literal(0),
+});
+
 const pasteOutcome = z.enum(["section_ready", "required_tool_unavailable", "tool_error"]);
 const pasteToolErrors = new Set(["unknown_tool", "unavailable", "budget_exhausted", "lease_lost", "transport_limit", "transport_error"]);
 
@@ -45,6 +52,10 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
   trace?: (summary: { jobId: string; calls: Array<{ tool: string; operation?: string; error?: string }>; cli?: CliEventTrace; failure?: string }) => void;
 }): StudioJobHandler {
   return async (job, context) => {
+    const started = Date.now();
+    const budget = job.payload.runBudget === undefined ? undefined : runBudget.parse(job.payload.runBudget);
+    const timeLeft = () => budget ? Math.min(budget.unitMs - (Date.now() - started), Date.parse(budget.deadline) - Date.now()) : 300_000;
+    const timeLimit = () => new StudioJobError("knowledge_time_limit", "The Knowledge time limit was reached before this unit finished. Earlier complete units are saved.", false);
     const input = payload.safeParse(job.payload);
     const route = localRoute(job, { deviceId: deps.deviceId });
     if (!input.success || !route) throw new StudioJobError("invalid_job_payload", "Invalid Knowledge comparison job.", false);
@@ -91,23 +102,44 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     if (pasteSection && typeof pasteSection.partId !== "string") {
       throw new StudioJobError("knowledge_comparison_failed", "The current paste section is unavailable.", true);
     }
+    if (timeLeft() <= 0) throw timeLimit();
     let completed = false;
+    let contextLimit: string | undefined;
+    let actualModel: string | null = null;
+    let stagedIntake: unknown;
+    // UTF-8 bytes give a conservative bound before the native CLI reports tokens.
+    let remainingContext = budget ? budget.unitTokens - Buffer.byteLength(skill) - 8_000 : Infinity;
+    const checkContext = (text: string, operation: string) => {
+      const bytes = Buffer.byteLength(text);
+      if (bytes > remainingContext) {
+        contextLimit ??= `The complete ${operation} needs ${bytes.toLocaleString("en-US")} context bytes. This session has ${Math.max(0, remainingContext).toLocaleString("en-US")} left. Review the Research model and run limits.`;
+        return { error: "knowledge_context_limit", message: contextLimit };
+      }
+      remainingContext -= bytes;
+    };
+    if (remainingContext < 0 || pasteSection && Buffer.byteLength(JSON.stringify(pasteSection)) > remainingContext) {
+      const blocker = checkContext(JSON.stringify(pasteSection ?? {}), pasteSection ? "paste section" : "Knowledge prompt");
+      throw new StudioJobError("knowledge_context_limit", blocker?.message ?? "The remaining tokens cannot hold the full Knowledge prompt.", false);
+    }
     let setupProposed = false;
     let pasteCheckpoint: unknown;
     let pasteToolError: string | undefined;
     const calls: Array<{ tool: string; operation?: string; error?: string }> = [];
     let cli: CliEventTrace | undefined;
     let failure: string | undefined;
-    const started = Date.now();
     let result;
     try { result = await runLocalRoute(route.steps, deps, context.signal, async (adapter, step) => {
-      const usage = { input: 0, cached: 0, output: 0 };
+      let usage: NativeUsage | null = null;
+      const availableMs = Math.floor(timeLeft());
+      if (availableMs <= 0) throw timeLimit();
+      const sessionTimer = budget ? AbortSignal.timeout(availableMs) : undefined;
+      const signal = sessionTimer ? AbortSignal.any([sessionTimer, context.signal]) : context.signal;
       let stagedAnswer: KnowledgeAnswerResult | undefined;
       const readClaims: unknown[] = [];
       const readQuotes = new Set<unknown>();
       let readDiscussion = false;
       reply = await withKnowledgeAgentMcp(async (tool, args) => {
-        context.signal.throwIfAborted();
+        signal.throwIfAborted();
         if (tool === "submit_answer") {
           // The broker validates tool arguments. This receipt never goes through a write tool.
           const parsed = prepareKnowledgeAnswer(args as z.infer<typeof knowledgeAnswerSubmission>);
@@ -145,10 +177,11 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
           calls.push({ tool, ...(error ? { error } : {}) });
           return error ? { error, message } : { answerStaged: true };
         }
-        if (pasteSection && tool === "complete_intake") {
+        if ((pasteSection || budget) && tool === "complete_intake") {
           // SQL checkpoints the section and can apply its proposals immediately.
           // Wait for the provider's final outcome before sending this request.
-          pasteCheckpoint = args;
+          if (pasteSection) pasteCheckpoint = args;
+          else stagedIntake = args;
           calls.push({ tool });
           return { completionPending: true };
         }
@@ -194,8 +227,8 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
         calls.push({ tool, ...(typeof operation === "string" ? { operation } : {}), ...(typeof response.error === "string" ? { error: response.error } : {}) });
         return response;
       }, connection => adapter.generate({
-        model: step.model, signal: context.signal, timeoutMs: 300_000, maxResultBytes: contextAnswer ? 24_000 : structuredAnswer ? 12_000 : 4000,
-        prompt: JSON.stringify(structuredAnswer ? {
+        model: step.model, signal, timeoutMs: availableMs, maxResultBytes: contextAnswer ? 24_000 : structuredAnswer ? 12_000 : 4000,
+        prompt: JSON.stringify({ ...(budget ? { budget: { ...budget, sessionMs: availableMs, contextBytes: remainingContext } } : {}), ...(structuredAnswer ? {
           question,
           scope: input.data.answerScope,
           ...(discussionId ? { discussionId, goal: "Read this proposal with read_section and submit the receipt using its exact proposed or accepted evidence." } : {
@@ -220,7 +253,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
             startByte: pasteSection.startByte, endByte: pasteSection.endByte, sourceBytes: pasteSection.sourceBytes } } : {}),
           ...(subjectInstructions ? { subjectInstructions,
             placement: "Use the accepted goal and lenses to decide what to learn. Read the current outline before proposing structural changes. Prefer existing topics and preserve their identities." } : {}),
-          review: "Owner review required" }),
+          review: "Owner review required" }) }),
         knowledgeAgent: { ...connection, tools, skill },
         jsonSchema: {},
         validate: value => {
@@ -251,17 +284,31 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
           if (setupOutlineVersion && !setupProposed) {
             throw new StudioJobError("knowledge_comparison_incomplete", "The run did not save a subject setup proposal.", false);
           }
-          if (pasteSection ? !pasteCheckpoint : !completed) {
+          if (pasteSection ? !pasteCheckpoint : !completed && !stagedIntake) {
             throw new StudioJobError("knowledge_comparison_incomplete", "The run did not complete source coverage.", Boolean(pasteSubmissionId));
           }
           return text;
         },
         onCliEvents: trace => { cli = trace; },
-        onUsage: value => Object.assign(usage, value),
+        onUsage: value => { usage = value; },
+        onActualModel: value => { actualModel = value; },
       }), [...tools], error => {
         if (pasteSection && pasteToolErrors.has(error)) pasteToolError ??= error;
-      });
-      if (pasteSection && pasteCheckpoint) {
+        if (error === "knowledge_context_limit") contextLimit ??= "A whole unit exceeds the available context. Review the Research model and run limits.";
+      }, budget ? checkContext : undefined, budget ? () => ({
+        contextBytes: Math.max(0, remainingContext), timeMs: Math.max(0, Math.floor(timeLeft())), paidMicros: 0,
+      }) : undefined);
+      if (sessionTimer?.aborted || timeLeft() <= 0) throw timeLimit();
+      if (contextLimit) throw new StudioJobError("knowledge_context_limit", contextLimit, false);
+      const reported = usage as NativeUsage | null;
+      if (budget && reported && reported.input + reported.output > budget.unitTokens) {
+        throw new StudioJobError("knowledge_token_limit", "The provider exceeded the Knowledge token allowance. Earlier complete units are saved.", false);
+      }
+      if (stagedIntake) {
+        const response = await runTool("complete_intake", stagedIntake);
+        if (response.completeRequested !== true) throw new StudioJobError("knowledge_comparison_incomplete", "Studio could not save source coverage.", false);
+      }
+      if (pasteSection && pasteCheckpoint && !budget) {
         context.signal.throwIfAborted();
         const response = await runTool("complete_intake", pasteCheckpoint);
         completed = response.completeRequested === true;
@@ -269,6 +316,8 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       }
       return usage;
     }, error => {
+      if (budget && (timeLeft() <= 0 || error instanceof InvalidProviderResult && error.reason === "cli_timeout")) throw timeLimit();
+      if (contextLimit) throw new StudioJobError("knowledge_context_limit", contextLimit, false);
       if (error instanceof InvalidProviderResult) {
         failure = `invalid_provider_result: ${error.reason}`;
         throw new StudioJobError("invalid_provider_result", failure, Boolean(pasteSubmissionId));
@@ -290,6 +339,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     }
     if (!result) throw new StudioJobError("subscription_capacity", "No admitted subscription was ready for Knowledge comparison.", false);
     return { knowledgeAgent: true, capability, provider: result.provider, model: result.model ?? "native-default",
+      ...(budget ? { actualModel, ...(pasteCheckpoint ? { pasteCheckpoint } : {}) } : {}),
       usage: result.value, wallMs: Date.now() - started,
       ...(answer ? { answer } : (discussUpdateId || answerOnly) && reply.trim() ? { reply: reply.trim().slice(0, 3000) } : {}) };
   };

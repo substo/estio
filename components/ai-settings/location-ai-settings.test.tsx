@@ -112,3 +112,13 @@ test("Location members can grant and revoke their own team permission", () => {
   const impersonated = render({ routing: view({ canManage: false, subscriptionOptIn: { enabled: true, canChange: false } }) });
   assert.match(impersonated, /<button[^>]*aria-pressed="true"[^>]*disabled[^>]*>Turn off team use/);
 });
+
+test("paid fallback status and daily spending appear independently of subscription quota", () => {
+  const routing = view();
+  const html = render({ routing: { ...routing, budget: { ...routing.budget, todaySpentMicros: 0,
+    limits: { dailyMicros: 2_500_000, openaiMonthlyMicros: 8_000_000, geminiMonthlyMicros: 0, paidFallbackEnabled: false },
+  } } });
+  assert.match(html, /Paid fallback off/);
+  assert.match(html, /spent today.*2\.50/);
+  assert.match(html, /Subscriptions/);
+});

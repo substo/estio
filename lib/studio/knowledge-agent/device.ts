@@ -9,6 +9,7 @@ const errors: Record<string, [string, string]> = {
   KA005: ["unavailable", "The pinned source revision or requested part is unavailable."],
   KA006: ["budget_exhausted", "The staged proposal limit has been reached."],
   KA007: ["incomplete_coverage", "Use staged receipts and include all source parts, with a reason for each uncovered part."],
+  KA009: ["knowledge_budget_limit", "This run reached its Knowledge allowance. See Jobs for the stopped unit."],
   KA008: ["lease_lost", "The run capability or job lease is no longer active."],
   "42501": ["denied_scope", "The device or authorizing Account no longer has access."],
   "22007": ["invalid_input", "The provided date is not a valid calendar date."],
@@ -23,15 +24,19 @@ function visitProse(input: unknown, map: (text: string) => string, prose = false
   return input;
 }
 
-export async function executeKnowledgeAgentTool(
-  db: StudioDb, tokenHash: string, app: "estio" | "substo", actor: string | null, body: Record<string, unknown>,
-) {
+export function hasKnowledgeSecret(input: unknown) {
   let secret = false;
-  visitProse(body.input, value => {
+  visitProse(input, value => {
     if (redactEvidenceSecrets(value) !== value) secret = true;
     return value;
   });
-  if (secret) return { error: "secret_material", message: "Remove credentials and personal contact details. Cite an exact passage free of redactions." };
+  return secret;
+}
+
+export async function executeKnowledgeAgentTool(
+  db: StudioDb, tokenHash: string, app: "estio" | "substo", actor: string | null, body: Record<string, unknown>,
+) {
+  if (hasKnowledgeSecret(body.input)) return { error: "secret_material", message: "Remove credentials and personal contact details. Cite an exact passage free of redactions." };
   // An empty supersede list means nothing to supersede; the server accepts that key only on named-thread runs, so a paste run must not carry it.
   const input = body.input as Record<string, unknown> | undefined;
   if (body.tool === "complete_intake" && Array.isArray(input?.supersededProposalIds) && input.supersededProposalIds.length === 0) {

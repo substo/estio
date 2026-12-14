@@ -46,6 +46,7 @@ type LLMUsage = {
     toolUsePromptTokens: number;
     cachedContentTokens: number;
     raw: string;
+    reported?: boolean;
 };
 
 type LLMResultWithMetadata = {
@@ -214,6 +215,7 @@ async function callOpenAIWithMetadata(
             toolUsePromptTokens: 0,
             cachedContentTokens: readNestedUsageCount(usage, "input_tokens_details", "cached_tokens"),
             raw: JSON.stringify(usage),
+            reported: Number.isSafeInteger(usage.input_tokens) && Number.isSafeInteger(usage.output_tokens),
         },
         fundingScope: options.locationId ? "location_openai" : "estio_global",
         executionMode: options.executionMode || "background",
@@ -270,6 +272,7 @@ async function callGeminiWithMetadata(modelId: string, systemPrompt: string, use
             thoughtsTokens: readUsage("thoughtsTokenCount"),
             toolUsePromptTokens: readUsage("toolUsePromptTokenCount"),
             cachedContentTokens: readUsage("cachedContentTokenCount"),
+            reported: Number.isSafeInteger(usageMeta.promptTokenCount) && Number.isSafeInteger(usageMeta.candidatesTokenCount),
             raw: JSON.stringify(usageMeta)
         },
         fundingScope: options.locationId ? "location_gemini" : "estio_global",
@@ -361,6 +364,7 @@ export async function callLLMWithMetadata(
         step => executeCrmRouteStep(step, systemPrompt, userContent, { ...options, locationId, maxOutputTokens }, requesterDbUserId),
         value => ({
             model: value.model,
+            reported: value.usage.reported,
             inputTokens: value.usage.promptTokens + value.usage.toolUsePromptTokens,
             outputTokens: value.usage.completionTokens + value.usage.thoughtsTokens,
         }));

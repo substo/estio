@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import type { CrmRoutePlan } from "../../ai/crm-routing";
 import { loadCrmRoutePlan, runLocationCrmRoute } from "../../ai/crm-route-loader";
 import { executeCrmRouteStep } from "../../ai/llm";
@@ -13,9 +14,10 @@ import { StudioJobError, type StudioJobHandler } from "./handlers";
 
 const operation = "knowledge_synthesis";
 const maxOutputTokens = 4500;
+const synthesisBudget = { timeMs: 120_000, tokens: 96_000, paidMicros: 50_000 };
 
 export function createKnowledgeSynthesisHandler(db: StudioDb): StudioJobHandler {
-  return async (job, { signal }) => {
+  return async (job, { signal, workerId }) => {
     const { topicId, briefVersion, briefUpdatedAt, promptVersion } = job.payload;
     const legacy = promptVersion === LEGACY_KNOWLEDGE_SYNTHESIS_PROMPT;
     const snapshot = job.payload.snapshot as Parameters<typeof synthesisHasEvidence>[0];
@@ -32,6 +34,13 @@ export function createKnowledgeSynthesisHandler(db: StudioDb): StudioJobHandler 
       return { output: { headline: "", summary: "", brief: "", cited_insight_ids: [] }, model: null };
     }
 
+    const previous = await db.one<{ status: string }>(Prisma.sql`
+      select status from studio.studio_ai_usage where location_id=${job.location_id} and operation='crm.knowledge_synthesis'
+      and dispatch_key=${job.id}::uuid and status in ('reserved','settled')
+    `);
+    if (previous) throw new StudioJobError("ai_outcome_uncertain",
+      "This synthesis already has a paid attempt. Check its recorded or pending usage before starting another run.", false);
+
     const admitted = job.route as {
       candidates?: Array<{ kind: AiConnectionKind; model: string | null }>;
       requested?: CrmRoutePlan["requested"];
@@ -47,16 +56,23 @@ export function createKnowledgeSynthesisHandler(db: StudioDb): StudioJobHandler 
     plan.switchReason = admitted?.reason ?? plan.switchReason;
     const system = withAiWorkflowInstructions(legacy ? legacySynthesisInstructions : synthesisInstructions, operation);
     const input = JSON.stringify(snapshot);
+    const inputBytes = Buffer.byteLength(system) + Buffer.byteLength(input) + Buffer.byteLength(JSON.stringify(synthesisSchema)) + 1024;
+    if (inputBytes + maxOutputTokens > synthesisBudget.tokens) {
+      throw new StudioJobError("knowledge_context_limit", "The complete Knowledge synthesis input exceeds its context allowance. Refresh a smaller topic.", false);
+    }
+    const deadline = AbortSignal.timeout(synthesisBudget.timeMs);
+    const runSignal = AbortSignal.any([signal, deadline]);
+    const started = performance.now();
     try {
       const completed = await runLocationCrmRoute(plan, job.location_id,
-        { inputChars: system.length + input.length, outputTokens: maxOutputTokens },
+        { inputChars: inputBytes, outputTokens: maxOutputTokens, dispatch: { jobId: job.id, workerId, leaseToken: job.lease_token }, maxPaidMicros: synthesisBudget.paidMicros },
         step => {
-          signal.throwIfAborted();
+          runSignal.throwIfAborted();
           return executeCrmRouteStep(step, system, input, {
-            jsonMode: true, jsonSchema: synthesisSchema, signal, store: false, jsonSchemaName: "studio_knowledge_synthesis", maxOutputTokens,
+            jsonMode: true, jsonSchema: synthesisSchema, signal: runSignal, store: false, jsonSchemaName: "studio_knowledge_synthesis", maxOutputTokens,
             locationId: job.location_id, executionMode: "background", operation,
           });
-        }, value => ({ model: value.model, inputTokens: value.usage.promptTokens, outputTokens: value.usage.completionTokens }));
+        }, value => ({ model: value.model, reported: value.usage.reported, inputTokens: value.usage.promptTokens, outputTokens: value.usage.completionTokens }));
       const value = completed.value;
       const route = { ...completed.route, actual: { kind: completed.step.kind, model: value.model } };
       await securelyRecordAiUsage({
@@ -65,14 +81,18 @@ export function createKnowledgeSynthesisHandler(db: StudioDb): StudioJobHandler 
         inputTokens: value.usage.promptTokens, outputTokens: value.usage.completionTokens,
         fundingScope: value.fundingScope, executionMode: "background", metadata: { route },
       });
-      signal.throwIfAborted();
+      runSignal.throwIfAborted();
       const output = legacy
         ? validateLegacySynthesisOutput(JSON.parse(value.text), snapshot as Parameters<typeof validateLegacySynthesisOutput>[1])
         : validateSynthesisOutput(JSON.parse(value.text), snapshot as Parameters<typeof validateSynthesisOutput>[1]);
-      return { output, model: value.model, provider: value.provider, route };
+      return { output, model: value.model, provider: value.provider, route,
+        executionUsage: { model: value.model, provider: value.provider, fundingScope: value.fundingScope,
+          elapsedMs: Math.round(performance.now() - started), tokens: value.usage.reported === true ? value.usage.totalTokens : null } };
     } catch (error) {
+      if (deadline.aborted) throw new StudioJobError("knowledge_time_limit", "Knowledge synthesis reached its time limit. Check Jobs before retrying.", false);
+      if (error instanceof StudioJobError) throw error;
       if (error instanceof AiRouteUnavailableError) {
-        throw new StudioJobError("ai_route_unavailable", "The Location's Knowledge synthesis route is unavailable.", false);
+        throw new StudioJobError("ai_route_unavailable", error.message, false);
       }
       throw new StudioJobError("synthesis_execution_stopped", "Knowledge synthesis stopped without a validated result. Use Refresh summary to retry.", false);
     }

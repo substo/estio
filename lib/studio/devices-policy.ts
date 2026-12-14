@@ -210,6 +210,7 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
   if (v.knowledgeTakeawayModelVersion === 1) result.knowledgeTakeawayModelVersion = 1;
   if (v.knowledgeAgentVersion === 1) {
     result.knowledgeAgentVersion = 1;
+    if (v.knowledgeAgentBudgetVersion === 1) result.knowledgeAgentBudgetVersion = 1;
     if (v.knowledgeAgentPasteVersion === 1 || v.knowledgeAgentPasteVersion === 2) result.knowledgeAgentPasteVersion = v.knowledgeAgentPasteVersion;
     if (v.knowledgeAgentAnswerVersion === 1 || v.knowledgeAgentAnswerVersion === 2) result.knowledgeAgentAnswerVersion = v.knowledgeAgentAnswerVersion;
     if (v.knowledgeAgentSetupOutlineVersion === 1) result.knowledgeAgentSetupOutlineVersion = 1;

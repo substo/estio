@@ -36,7 +36,7 @@ export type LocationAiSettingsProps = {
   /** Defaults to the shared routing endpoint. */
   apiPath?: string;
 };
-/** Rendered slots for the Location API key and monthly cap forms (the wrapper passes the shared server-action forms). */
+/** Rendered slots for the Location API key and spending limits forms (the wrapper passes the shared server-action forms). */
 export type LocationAiSettingsSlots = { keyForm?: React.ReactNode; geminiKeyForm?: React.ReactNode; budgetForm?: React.ReactNode };
 
 const DEFAULT_MODEL = "__default";
@@ -154,7 +154,7 @@ export function LocationAiSettingsView({ locationId, routing: initial, openAiKey
     </Section> : null}
     <div className="space-y-6" inert={saving}>
       <ModelsSection chain={chain} taskDefaults={taskDefaults} kinds={kinds} canManage={canManage} onChange={edit(setTaskDefaults)} />
-      <OrderSection chain={chain} saved={routing.saved || dirty} kinds={kinds} canManage={canManage} capMicros={routing.budget.capMicros} onChange={edit(setChain)} announce={setAnnouncement} />
+      <OrderSection chain={chain} saved={routing.saved || dirty} kinds={kinds} canManage={canManage} capMicros={routing.budget.capMicros} paidFallbackEnabled={routing.budget.limits?.paidFallbackEnabled} onChange={edit(setChain)} announce={setAnnouncement} />
       <section className="space-y-2">
         <h2 className="text-sm font-semibold">Knowledge embeddings</h2>
         <label className="flex items-center gap-2 text-sm">
@@ -275,8 +275,8 @@ function ModelsSection({ chain, taskDefaults, kinds, canManage, onChange }: {
   </Section>;
 }
 
-function OrderSection({ chain, saved, kinds, canManage, capMicros, onChange, announce }: {
-  chain: AiRouteStep[]; saved: boolean; kinds: Record<AiConnectionKind, KindSummary>; canManage: boolean; capMicros: number;
+function OrderSection({ chain, saved, kinds, canManage, capMicros, paidFallbackEnabled, onChange, announce }: {
+  chain: AiRouteStep[]; saved: boolean; kinds: Record<AiConnectionKind, KindSummary>; canManage: boolean; capMicros: number; paidFallbackEnabled?: boolean;
   onChange: (next: AiRouteStep[]) => void; announce: (message: string) => void;
 }) {
   const id = useId();
@@ -325,6 +325,9 @@ function OrderSection({ chain, saved, kinds, canManage, capMicros, onChange, ann
       })}
     </ol> : <p role="alert" className="text-sm text-destructive">The order is empty, so no AI request can run. Add a connection.</p>}
     {canManage ? <p id={`${id}-keys`} className="text-xs text-muted-foreground">Keyboard: Alt + Up or Down arrow moves the focused step.</p> : null}
+    {hasPaid && capMicros > 0 && paidFallbackEnabled === false
+      ? <p className="text-sm text-amber-700 dark:text-amber-400">Allow paid fallback under Usage &amp; limits to use the API steps in this order.</p>
+      : null}
     {hasPaid && capMicros <= 0 ? <p className="text-sm text-amber-700 dark:text-amber-400">The monthly cap is $0, so paid steps are skipped. Set a cap under Usage &amp; limits.</p> : null}
     {canManage ? <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
       {addable.length ? <div className="space-y-1">
@@ -358,11 +361,21 @@ function UsageSection({ routing, canManage, budgetForm }: { routing: LocationAiR
   const used = spentMicros + heldMicros;
   const percent = capMicros > 0 ? Math.min(100, Math.round((used / capMicros) * 100)) : 0;
   const subscriptions = routing.connections.filter(c => !c.paid && c.status !== "not_connected" && (c.scope !== "device" || c.mine !== false));
-  return <Section id="ai-usage" title="Usage & limits" description="Paid steps share one monthly cap for this Location (UTC month). Subscriptions have their own limits.">
+  return <Section id="ai-usage" title="Usage & limits" description="Review API spending and subscription usage. Spending periods follow UTC.">
     <div className="space-y-2">
-      <p className="text-sm"><span className="font-medium">{formatUsdMicros(spentMicros)}</span> spent{heldMicros ? <>, <span className="font-medium">{formatUsdMicros(heldMicros)}</span> reserved for running work</> : null} of <span className="font-medium">{formatUsdMicros(capMicros)}</span> this month</p>
+      <p className="text-sm"><span className="font-medium">{formatUsdMicros(spentMicros)}</span> spent{heldMicros ? <>, <span className="font-medium">{formatUsdMicros(heldMicros)}</span> held for pending or unconfirmed calls</> : null} of <span className="font-medium">{formatUsdMicros(capMicros)}</span> this month</p>
       {capMicros > 0 ? <Progress value={percent} aria-label={`${percent}% of the monthly cap used`} className="h-2" /> : <p className="text-sm text-muted-foreground">No cap set: paid steps are skipped.</p>}
     </div>
+    {routing.budget.limits ? <div className="space-y-1 text-sm">
+      <p>{formatUsdMicros(routing.budget.todaySpentMicros ?? 0)} spent today{routing.budget.limits.dailyMicros == null ? "" : ` of ${formatUsdMicros(routing.budget.limits.dailyMicros)}`}</p>
+      {[
+        { name: "OpenAI", used: routing.budget.openaiUsedMicros ?? 0, cap: routing.budget.limits.openaiMonthlyMicros },
+        { name: "Gemini", used: routing.budget.geminiUsedMicros ?? 0, cap: routing.budget.limits.geminiMonthlyMicros },
+      ].filter(provider => provider.used > 0 || provider.cap !== null).map(provider => <p key={provider.name}>
+        {provider.name} · {formatUsdMicros(provider.used)} spent or held{provider.cap === null ? "" : ` of ${formatUsdMicros(provider.cap)}`}
+      </p>)}
+      <p>Paid fallback {routing.budget.limits.paidFallbackEnabled ? "allowed for supported tasks" : "off"}</p>
+    </div> : null}
     {canManage ? budgetForm : null}
     <div className="space-y-2">
       <h3 className="text-sm font-medium">Subscriptions</h3>

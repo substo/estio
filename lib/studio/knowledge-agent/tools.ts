@@ -6,6 +6,7 @@ import { KNOWLEDGE_LENSES } from "../knowledge-base-policy";
 import { preparedReadingLevels, preparedReadingLevelIssues } from "../knowledge-reading-levels-policy";
 
 export const knowledgeAgentPasteVersion = 2;
+export const knowledgeAgentBudgetVersion = 1;
 export const knowledgeAgentSetupOutlineVersion = 1;
 export const knowledgeAgentVersion = "studio.knowledge-agent.v1";
 const id = z.string().uuid();
@@ -173,7 +174,9 @@ export const knowledgeAgentCompletion = z.union([z.object({
   capability: id,
   provider: z.enum(["codex", "claude"]),
   model: text(100),
-  usage: z.object({ input: z.number().int().nonnegative(), cached: z.number().int().nonnegative(), output: z.number().int().nonnegative() }),
+  actualModel: z.string().regex(/^[A-Za-z0-9._:/-]{1,100}$/).nullable().optional(),
+  usage: z.object({ input: z.number().int().min(0).max(10_000_000), cached: z.number().int().min(0).max(10_000_000), output: z.number().int().min(0).max(10_000_000) }).nullable(),
+  pasteCheckpoint: knowledgeAgentTools.complete_intake.input.optional(),
   wallMs: z.number().int().min(0).max(900_000),
   /** The agent's plain-words answer when the owner is discussing a pending update. */
   reply: z.string().trim().min(1).max(3000).optional(),

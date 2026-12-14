@@ -1318,6 +1318,7 @@ ${brandVoice ? `- Brand Voice: ${brandVoice}` : "- Brand Voice: Not provided"}
             provider: DraftGenerationProvider;
             fundingScope?: "user_chatgpt" | "location_chatgpt" | "location_openai" | "location_gemini" | "estio_global";
             usage?: {
+                reported?: boolean;
                 promptTokens: number;
                 completionTokens: number;
                 totalTokens: number;
@@ -1363,6 +1364,7 @@ ${brandVoice ? `- Brand Voice: ${brandVoice}` : "- Brand Voice: Not provided"}
                     provider: routedResult.provider,
                     fundingScope: routedResult.fundingScope,
                     usage: {
+                        reported: routedResult.usage.reported,
                         promptTokens: routedResult.usage.promptTokens,
                         completionTokens: routedResult.usage.completionTokens,
                         totalTokens: routedResult.usage.totalTokens,
@@ -1387,6 +1389,7 @@ ${brandVoice ? `- Brand Voice: ${brandVoice}` : "- Brand Voice: Not provided"}
             const meta = value.response?.usageMetadata ?? {};
             return {
                 model: actualModelName.replace(/^(openai:|chatgpt_subscription:)/, ""),
+                reported: value.usage ? value.usage.reported : Number.isSafeInteger(meta.promptTokenCount) && Number.isSafeInteger(meta.candidatesTokenCount),
                 inputTokens: value.usage
                     ? value.usage.promptTokens + value.usage.toolUsePromptTokens
                     : getUsageInt(meta, "promptTokenCount") + getUsageInt(meta, "toolUsePromptTokenCount"),

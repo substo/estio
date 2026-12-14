@@ -128,7 +128,7 @@ async function hostedDecisions(access: Access, items: TriageItem[], rules: Triag
       step => executeCrmRouteStep(step, system, prompt, {
         locationId: access.locationId, executionMode: "background", jsonMode: true, jsonSchema: triageSchema,
         jsonSchemaName: "studio_knowledge_triage", store: false, maxOutputTokens: 2400,
-      }), result => ({ model: result.model, inputTokens: result.usage.promptTokens, outputTokens: result.usage.completionTokens }));
+      }), result => ({ model: result.model, reported: result.usage.reported, inputTokens: result.usage.promptTokens, outputTokens: result.usage.completionTokens }));
       model = result.model;
       for (const item of readTriageDecisions(JSON.parse(result.text), ids)) out.push({ key: batch[ids.indexOf(item.id)].key, decision: item.decision, reason: item.reason });
     } catch (error) {

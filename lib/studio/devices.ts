@@ -1,4 +1,4 @@
-import { executeKnowledgeAgentTool } from "./knowledge-agent/device";
+import { executeKnowledgeAgentTool, hasKnowledgeSecret } from "./knowledge-agent/device";
 import { readDiscoveryResult } from "./knowledge-discovery-policy";
 import { withCharacterSheetFiles, withCharacterSheetReferences } from "./character-sheets";
 import { withStoryboardPreviews } from "./storyboard";
@@ -136,6 +136,15 @@ export async function executeStudioDeviceCommand(token: string, brand: "estio" |
   if (operation === "knowledge_embedding_return") return studioDb.call<boolean>("studio_return_knowledge_embeddings", {
     p_token_hash: tokenHash, p_app: brand, p_estio_authorized_by: estioAuthorizedBy, p_body: body,
   });
+  if (operation === "complete" && body.result && typeof body.result === "object" && "pasteCheckpoint" in body.result) {
+    const { pasteCheckpoint, ...result } = body.result;
+    if (hasKnowledgeSecret(pasteCheckpoint)) throw new StudioCommandError("Remove credentials and personal contact details.");
+    if (pasteCheckpoint && typeof pasteCheckpoint === "object" && "supersededProposalIds" in pasteCheckpoint
+      && Array.isArray(pasteCheckpoint.supersededProposalIds) && !pasteCheckpoint.supersededProposalIds.length) {
+      const { supersededProposalIds: _empty, ...checkpoint } = pasteCheckpoint;
+      body = { ...body, result: { ...result, pasteCheckpoint: checkpoint } };
+    }
+  }
   if (operation === "knowledge_agent_tool") return executeKnowledgeAgentTool(studioDb, tokenHash, brand, estioAuthorizedBy, body);
   // The Knowledge agent fences its own run and delegates other operations to the existing device chain.
   const call = (observed?: unknown) => studioDb.call<unknown>("studio_priority_device_command", { p_token_hash: tokenHash, p_app: brand, p_operation: operation, p_body: body, p_estio_authorized_by: estioAuthorizedBy, p_observed: observed });

@@ -529,3 +529,15 @@ test("Knowledge retains the first and last CLI events while suppressing all arbi
   assert.equal(traces[0]?.events.at(-1)?.itemType, "agent_message");
   assert.doesNotMatch(JSON.stringify(traces[0]), /private|section_ready/);
 });
+
+test("a lost Knowledge completion reply resends the exact receipt without invoking the provider", async () => {
+  const bodies: string[] = [];
+  const queue = createDeviceStudioQueue(credentials, { fetcher: async (_url, init) => {
+    bodies.push(String(init?.body));
+    if (bodies.length === 1) throw new TypeError("disconnected after save");
+    return envelope(true);
+  } });
+  assert.equal(await queue.complete(id, "synthetic", { knowledgeAgent: true, checkpointOnly: true }, id), true);
+  assert.equal(bodies.length, 2);
+  assert.equal(bodies[0], bodies[1]);
+});

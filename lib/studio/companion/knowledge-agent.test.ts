@@ -5,7 +5,7 @@ import test from "node:test";
 import { knowledgeAgentCompletion, knowledgeAgentVersion } from "../knowledge-agent/tools";
 import { StudioJobError } from "../worker/handlers";
 import { InvalidProviderResult } from "./cli-events";
-import { createLocalTextAdapter, type LocalProvider } from "./providers";
+import { createLocalTextAdapter, type LocalProvider, type NativeUsage } from "./providers";
 import { createKnowledgeAgentHandler } from "./knowledge-agent";
 
 const id = "ac000000-0000-4000-8000-000000000001";
@@ -20,7 +20,7 @@ const base = {
   enabled: () => true, usage: async () => ({ codex: { remaining: 80, windows: [], at: new Date().toISOString() } }),
 };
 
-async function pasteFixture(run: (call: (name: string, args: object) => Promise<Record<string, unknown>>) => Promise<string>) {
+async function pasteFixture(run: (call: (name: string, args: object) => Promise<Record<string, unknown>>) => Promise<string>, limits?: { tokens: number; timeMs: number; usage?: NativeUsage }) {
   const calls: string[] = [];
   const traces: unknown[] = [];
   const section = { partId: id, ordinal: 2, startByte: 65_536, endByte: 70_000, sourceBytes: 120_000, text: "The current section.", coverage: "partial" };
@@ -41,6 +41,11 @@ async function pasteFixture(run: (call: (name: string, args: object) => Promise<
       readiness: async () => ({ installed: true, authenticated: true, ready: true, loginMethod: "chatgpt", models: [] }),
       generate: async request => {
         assert.match(request.prompt, /current stored paste section/);
+        if (limits) {
+          assert.equal(JSON.parse(request.prompt).budget.unitTokens, limits.tokens);
+          assert.ok(request.timeoutMs! <= limits.timeMs);
+          if (limits.usage) request.onUsage?.(limits.usage);
+        }
         assert.doesNotMatch(request.prompt, /The current section/);
         assert.deepEqual(JSON.parse(request.prompt).subjectInstructions, subjectInstructions);
         assert.match(JSON.parse(request.prompt).placement, /Read the current outline/);
@@ -53,7 +58,9 @@ async function pasteFixture(run: (call: (name: string, args: object) => Promise<
             const [bytes] = await response;
             return JSON.parse(JSON.parse(String(bytes)).result.content[0].text);
           };
-          assert.deepEqual(await call("read_source_chunk", { sourceRevisionId: id }), section);
+          const { runBudgetRemaining, ...read } = await call("read_source_chunk", { sourceRevisionId: id });
+          assert.deepEqual(read, section);
+          if (limits) assert.ok(runBudgetRemaining);
           request.onCliEvents?.({ count: 1, events: [{ type: "turn.failed", phase: "turn", message: "[redacted]" }] });
           const outcome = await run(call);
           assert.deepEqual(calls, ["read_source_chunk"], "Coverage must wait for the provider outcome");
@@ -64,7 +71,9 @@ async function pasteFixture(run: (call: (name: string, args: object) => Promise<
       },
     }),
   });
-  return { calls, traces, result: handler({ ...job, payload: { ...job.payload, subjectInstructions } }, context) };
+  const budget = limits ? { runBudget: { deadline: new Date(Date.now() + limits.timeMs).toISOString(),
+    remainingMs: limits.timeMs, remainingTokens: limits.tokens, unitMs: limits.timeMs, unitTokens: limits.tokens, paidMicros: 0 } } : {};
+  return { calls, traces, result: handler({ ...job, payload: { ...job.payload, subjectInstructions, ...budget } }, context) };
 }
 
 const skip = { processedPartIds: [id], proposalIds: [], skipReason: "No new change." };
@@ -92,6 +101,39 @@ test("a lease saves a legitimate pure Skip after the provider confirms success",
   const completion = knowledgeAgentCompletion.parse(await result);
   assert.equal("provider" in completion && completion.provider, "codex");
   assert.deepEqual(calls, ["read_source_chunk", "complete_intake"]);
+});
+
+test("metered paste sends one whole checkpoint with the final receipt and preserves unknown usage", async () => {
+  for (const usage of [undefined, { input: 0, cached: 0, output: 0 }]) {
+    const { calls, result } = await pasteFixture(async call => {
+      await call("complete_intake", skip);
+      return "section_ready";
+    }, { tokens: 96_000, timeMs: 2000, usage });
+    const receipt = knowledgeAgentCompletion.parse(await result);
+    assert.ok("pasteCheckpoint" in receipt);
+    assert.deepEqual(receipt.pasteCheckpoint, skip);
+    assert.deepEqual(receipt.usage, usage ?? null);
+    assert.deepEqual(calls, ["read_source_chunk"]);
+  }
+});
+
+test("short time, small context, and excess reported tokens cannot advance the paste", async () => {
+  const finish = async (call: (name: string, args: object) => Promise<Record<string, unknown>>) => {
+    await call("complete_intake", skip);
+    return "section_ready";
+  };
+  const time = await pasteFixture(async call => {
+    await finish(call);
+    await new Promise(resolve => setTimeout(resolve, 120));
+    return "section_ready";
+  }, { tokens: 96_000, timeMs: 100 });
+  await assert.rejects(time.result, { code: "knowledge_time_limit" });
+  assert.deepEqual(time.calls, ["read_source_chunk"]);
+  const context = await pasteFixture(async () => assert.fail("This context cannot launch the provider"), { tokens: 1, timeMs: 2000 });
+  await assert.rejects(context.result, { code: "knowledge_context_limit" });
+  const billed = await pasteFixture(finish, { tokens: 96_000, timeMs: 2000, usage: { input: 96_000, cached: 10, output: 1 } });
+  await assert.rejects(billed.result, { code: "knowledge_token_limit" });
+  assert.deepEqual(billed.calls, ["read_source_chunk"]);
 });
 
 for (const [outcome, code] of [

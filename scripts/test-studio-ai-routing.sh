@@ -184,4 +184,9 @@ if [[ "${STUDIO_KB_PHASE1_LIVE:-}" == 1 ]]; then
 fi
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction --file=prisma/migrations/20261219241000_knowledge_v2_route_permissions/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-route-permission-assertions.sql
+for migration in 20261219242000_knowledge_v2_paid_limits 20261219243000_knowledge_v2_run_limits; do
+  "${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction --file="prisma/migrations/$migration/migration.sql"
+done
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-paid-budget-assertions.sql --file=studio/tests/knowledge-run-budget-assertions.sql
+bash studio/tests/knowledge-paid-budget-race.sh "$routing_test_dir/socket" "$routing_test_dir"
 echo 'Studio AI routing disposable database tests passed.'

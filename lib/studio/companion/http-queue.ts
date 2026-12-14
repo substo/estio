@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { erasureCacheHeartbeat, type ErasureCacheWork } from "../knowledge-erasure-device-policy";
+import { StudioJobError } from "../worker/handlers";
 import type { StudioQueue } from "../worker/queue";
 import { appOrigin, deviceTokenPattern, type DeviceCredentials } from "./config";
 
@@ -47,7 +48,15 @@ export async function deviceCall<T>(origin: string, token: string | null, operat
       body: JSON.stringify(body), signal: timeout,
     });
     responseReceived = true;
-    if (!response.ok) throw new DeviceCallError(operation, "http", response.status);
+    if (!response.ok) {
+      const outcome = operation === "complete" && response.status === 422 ? response.headers.get("X-Studio-Outcome") : null;
+      if (outcome === "knowledge_time_limit" || outcome === "knowledge_token_limit") {
+        throw new StudioJobError(outcome, outcome === "knowledge_time_limit"
+          ? "The Knowledge time limit was reached before this unit was saved."
+          : "The Knowledge token limit was reached before this unit was saved.", false);
+      }
+      throw new DeviceCallError(operation, "http", response.status);
+    }
     if (!response.headers.get("content-type")?.includes("application/json")) throw new Error();
     const reader = response.body?.getReader();
     if (!reader) throw new Error();
@@ -63,7 +72,7 @@ export async function deviceCall<T>(origin: string, token: string | null, operat
     const envelope = z.object({ ok: z.literal(true), data: z.unknown() }).parse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
     return schema.parse(envelope.data);
   } catch (error) {
-    if (error instanceof DeviceCallError) throw error;
+    if (error instanceof DeviceCallError || error instanceof StudioJobError) throw error;
     throw new DeviceCallError(operation, timeout.aborted ? "timeout" : responseReceived ? "invalid_response" : "transport");
   }
 }
@@ -103,8 +112,15 @@ export function createDeviceStudioQueue(credentials: DeviceCredentials, options:
   return {
     claim: (workerId, limit, leaseSeconds, alongside) => call("claim", { workerId, limit, leaseSeconds, ...(alongside === "importKnowledge" ? { importKnowledgeOnly: true } : alongside ? { ownerVideoOnly: true } : {}), textReady: options.textReady?.() === true, summaryReady: options.summaryReady?.() === true, researchReady: options.researchReady?.() === true, videoReady: options.videoReady?.() === true, youtubeReady: options.youtubeReady?.() === true, assembleReady: options.assembleReady?.() === true, previewReady: options.previewReady?.() === true, sheetReady: options.sheetReady?.() === true, sourceDetailsReady: options.sourceDetailsReady?.() === true, ...(options.knowledgeAgentReady?.() ? { knowledgeAgentReady: true } : {}), ...(options.knowledgeDiscoveryReady?.() ? { knowledgeDiscoveryReady: true } : {}), ...(options.knowledgeTriageReady?.() ? { knowledgeTriageReady: true } : {}), ...(options.knowledgeFeatureCardReady?.() ? { knowledgeFeatureCardReady: true } : {}), ...(options.knowledgeRepositoryReady?.() ? { knowledgeRepositoryReady: true } : {}) }, z.array(job).max(50)),
     extend: (jobId, workerId, leaseSeconds, leaseToken) => deviceCall(origin, token, "extend", { jobId, workerId, leaseSeconds, leaseToken }, z.boolean(), { ...options, timeoutMs: options.timeoutMs ?? 30_000 }),
-    complete: (jobId, workerId, { routeActual, ...result }, leaseToken) =>
-      call("complete", { jobId, workerId, result, leaseToken, ...(routeActual ? { routeActual } : {}) }, z.boolean()),
+    complete: async (jobId, workerId, { routeActual, ...result }, leaseToken) => {
+      const body = { jobId, workerId, result, leaseToken, ...(routeActual ? { routeActual } : {}) };
+      try { return await call("complete", body, z.boolean()); }
+      catch (error) {
+        const { kind } = deviceFailureDetails(error);
+        if (result.knowledgeAgent !== true || !["transport", "timeout", "invalid_response"].includes(kind)) throw error;
+        return call("complete", body, z.boolean());
+      }
+    },
     fail: (jobId, workerId, failure, leaseToken) => call("fail", { jobId, workerId, failure, leaseToken }, z.enum(["retry_scheduled", "failed", "lease_lost"])),
     heartbeat: async (workerId, release, startedAt, report) => {
       const configAck = options.configAck?.();

@@ -58,6 +58,9 @@ export async function getAiConnections(locationId: string, operation?: AiRoutedO
       if (!handles || !supported || (adapter.handler !== "studio.text_run" && report?.deviceAiRouteVersion !== 1)) {
         return { ...connection, status: "unavailable", reason: "Update the Studio companion to run this operation." };
       }
+      if (adapter.knowledgeRuntime && report?.knowledgeAgentBudgetVersion !== 1) {
+        return { ...connection, status: "unavailable", reason: "Update the Studio companion to use Knowledge run limits." };
+      }
       if (adapter.knowledgeRuntime && !(Array.isArray(report?.knowledgeAgentProviders) && report.knowledgeAgentProviders.includes(provider))) {
         return { ...connection, status: "unavailable", reason: "The subscription must pass the Knowledge compatibility check." };
       }

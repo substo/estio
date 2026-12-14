@@ -5,12 +5,21 @@ import { auth } from "@clerk/nextjs/server";
 import { getStudioAccess, type StudioAccess } from "./access";
 import { canManageStudioAi } from "./ai-settings-policy";
 
+export interface StudioExecutionUsage {
+  provider: string | null;
+  model: string | null;
+  funding: "subscription" | "api";
+  elapsedMs: number | null;
+  tokens: number | null;
+  costMicros: number | null;
+}
 export interface StudioJobRow {
   id: string; kind: string; status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
   attempts: number; max_attempts: number; run_after: string; last_error_code: string | null; last_error_message: string | null;
   created_at: string; finished_at: string | null;
   execution_target: "hosted" | "device"; device_id: string | null; result: unknown;
   device: { revoked_at: string | null } | null;
+  executionUsage?: StudioExecutionUsage | null;
 }
 /** Device retries consume the paired manager's subscription authority. */
 export function canRetryStudioJob(access: StudioAccess, job: Pick<StudioJobRow, "execution_target" | "device">) {
@@ -40,7 +49,36 @@ export async function listStudioJobs(locationId: string, page = 0) {
   const access = await getStudioAccess(locationId);
   if (!access) return null;
   const [jobs, workers] = await Promise.all([
-    studioDb.rows<StudioJobRow>(Prisma.sql`select id,kind,status,attempts,max_attempts,run_after,last_error_code,last_error_message,created_at,finished_at,execution_target,device_id,result,(select jsonb_build_object('revoked_at', d.revoked_at) from studio.studio_devices d where d.id = t.device_id and d.location_id = t.location_id) as device from studio.studio_jobs t where location_id = ${access.locationId} order by created_at desc,id asc limit 26 offset ${page * 25}`),
+    studioDb.rows<StudioJobRow>(Prisma.sql`
+      with page as (
+        select * from studio.studio_jobs where location_id=${access.locationId}
+        order by created_at desc,id asc limit 26 offset ${page * 25}
+      )
+      select t.id,t.kind,t.status,t.attempts,t.max_attempts,t.run_after,t.last_error_code,t.last_error_message,
+        t.created_at,t.finished_at,t.execution_target,t.device_id,t.result,
+        (select jsonb_build_object('revoked_at',d.revoked_at) from studio.studio_devices d
+          where d.id=t.device_id and d.location_id=t.location_id) as device,
+        coalesce(native.usage,paid.usage,
+          case when t.kind='studio.knowledge_synthesize' and t.result ? 'executionUsage' then
+            (t.result->'executionUsage')||'{"funding":"subscription","costMicros":null}'::jsonb end) as "executionUsage"
+      from page t
+      left join lateral (
+        select jsonb_build_object('provider',u.provider,'model',u.model,'funding','subscription',
+          'elapsedMs',u.elapsed_ms,'tokens',u.input_tokens+u.output_tokens,'costMicros',null) as usage
+        from studio.studio_knowledge_run_usage u where u.location_id=t.location_id and u.job_id=t.id and u.elapsed_ms is not null
+        order by u.started_at desc limit 1
+      ) native on t.kind='studio.knowledge_agent'
+      left join lateral (
+        select jsonb_build_object('provider',u.provider,'model',coalesce(u.model,t.result#>>'{executionUsage,model}'),'funding','api',
+          'elapsedMs',coalesce(u.route->'elapsedMs',to_jsonb(round(extract(epoch from (u.settled_at-u.reserved_at))*1000))),
+          'tokens',u.input_tokens+u.output_tokens,'costMicros',u.cost_micros) as usage
+        from studio.studio_ai_usage u where u.location_id=t.location_id and u.status in ('reserved','settled')
+          and (u.dispatch_key=t.id and u.operation='crm.knowledge_synthesis' or u.id=(
+            select a.usage_id from studio.studio_ai_attempts a
+            where a.location_id=t.location_id and a.job_id=t.id and a.status<>'rejected' order by a.created_at desc limit 1))
+        order by u.reserved_at desc limit 1
+      ) paid on native.usage is null
+      order by t.created_at desc,t.id asc`),
     studioDb.rows<{ seen_at: string }>(Prisma.sql`select seen_at from studio.studio_worker_heartbeats t order by seen_at desc limit 1`),
   ]);
   const lastSeen = workers[0]?.seen_at ?? null;

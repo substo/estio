@@ -1,5 +1,5 @@
 import { getAiConnections } from "./connections";
-import { getLocationAiBudget, readLocationAiRouting } from "./routing-store";
+import { getLocationAiBudget, readLocationAiRouting, toAiRouteBudget } from "./routing-store";
 import { resolveAiRoute, type AiRouteDecision } from "./routing";
 import { studioDb } from "@/lib/studio/studio-db";
 import { AI_DEVICE_ADAPTERS, type AiConnectionKind, type AiRoutedOperation } from "./workflow-capabilities";
@@ -34,8 +34,7 @@ export async function resolveLocationAiRoute(locationId: string, operation: AiRo
     background: options.background, optedInOwners: owners,
     requiredDeviceId: options.requiredDeviceId, localOnly: options.localOnly,
     requester: options.actorId && (!options.background || options.authorizedBackgroundMac) ? { userId: options.actorId } : null,
-    budget: { capMicros: budget.capMicros, usedMicros: budget.spentMicros + budget.heldMicros,
-      estimateMicros: options.estimateMicros ?? DEFAULT_PAID_ESTIMATE_MICROS },
+    budget: toAiRouteBudget(budget, options.estimateMicros ?? DEFAULT_PAID_ESTIMATE_MICROS),
   });
 }
 

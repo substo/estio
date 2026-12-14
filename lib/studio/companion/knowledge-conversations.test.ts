@@ -393,3 +393,27 @@ test("T3 Code owns the Claude Code and Codex sessions it started, so each exchan
     assert.equal(without.turns.filter(turn => turn.text.startsWith("Built through T3")).length, 2, "without T3 enabled the session file is read");
   } finally { await rm(home, { recursive: true, force: true }); }
 });
+
+test("an oversized Knowledge exchange preserves the cursor after the preceding complete exchange", async () => {
+  const home = await realpath(await mkdtemp(join(tmpdir(), "studio-conversations-budget-")));
+  const repo = join(home, "Proj");
+  try {
+    await mkdir(repo);
+    execFileSync("/usr/bin/git", ["-C", repo, "init"], { stdio: "ignore" });
+    const dir = join(home, ".claude/projects", repo.replace(/[/.]/g, "-"));
+    await mkdir(dir, { recursive: true });
+    const file = join(dir, "00000000-0000-4000-8000-0000000000a1.jsonl");
+    await writeFile(file, encoded([
+      { ...claude("user", repo, "The first decision."), timestamp: "2026-11-20T10:00:00Z" },
+      { ...claude("assistant", repo, [{ type: "text", text: "The complete first answer." }], "end_turn"), timestamp: "2026-11-20T10:01:00Z" },
+      { ...claude("user", repo, "The second decision."), timestamp: "2026-11-20T10:02:00Z" },
+      { ...claude("assistant", repo, [{ type: "text", text: "The complete second answer. ".repeat(3100) }], "end_turn"), timestamp: "2026-11-20T10:03:00Z" },
+    ]));
+    const input = { repoPath: repo, agents: ["claude_code" as const], since: "1970-01-01T00:00:00Z", conversationAgent: true };
+    const batch = await collectKnowledgeConversations(input, { home });
+    assert.equal(batch.more, true);
+    assert.deepEqual(batch.turns.map(turn => turn.text), ["The first decision.", "The complete first answer."]);
+    await assert.rejects(collectKnowledgeConversations({ ...input, positions: batch.positions }, { home }),
+      { code: "knowledge_exchange_too_large" });
+  } finally { await rm(home, { recursive: true, force: true }); }
+});

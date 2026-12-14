@@ -1,7 +1,7 @@
 import "server-only";
 import { auth } from "@clerk/nextjs/server";
 import { getStudioAccess } from "./access";
-import { canManageStudioAi, keyHint, verifyLocationAiKey, type LocationAiKeyProvider } from "./ai-settings-policy";
+import { canManageStudioAi, keyHint, verifyLocationAiKey, type LocationAiKeyProvider, type readSpendingLimits } from "./ai-settings-policy";
 import { studioDb } from "./studio-db";
 import { getLocationAiBudget } from "@/lib/ai/routing-service";
 import db from "@/lib/db";
@@ -57,8 +57,12 @@ export async function removeStudioAiKey(locationId: string, provider: LocationAi
   await settingsService.clearSecret({ ...locationAiSecret(access.locationId, provider), actorUserId: await actorId(access) });
 }
 
-export async function saveStudioAiBudget(locationId: string, monthlyBudgetMicros: number) {
+export async function saveStudioAiBudget(locationId: string, limits: ReturnType<typeof readSpendingLimits>) {
   const access = await requireManager(locationId);
-  await studioDb.call("studio_set_ai_budget", {
-    p_location_id: access.locationId, p_actor_app: access.app, p_clerk_user_id: access.userId, p_monthly_budget_micros: monthlyBudgetMicros });
+  await studioDb.call("studio_set_ai_limits", {
+    p_location_id: access.locationId, p_actor_app: access.app, p_clerk_user_id: access.userId,
+    p_monthly_budget_micros: limits.monthlyMicros, p_daily_budget_micros: limits.dailyMicros,
+    p_openai_monthly_budget_micros: limits.openaiMonthlyMicros, p_gemini_monthly_budget_micros: limits.geminiMonthlyMicros,
+    p_paid_fallback_enabled: limits.paidFallbackEnabled,
+  });
 }

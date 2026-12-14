@@ -557,6 +557,13 @@ export async function knowledgeConversationEnds(repoPath: string, agents: Conver
   return { cutoff, positions: conversationPositions.parse(positions) };
 }
 
+// Keep each Knowledge-agent source below the native session's conservative context allowance.
+const AGENT_RECORD_BYTES = 64_000;
+function exchangeLimit(exchange: Exchange<string | number>) {
+  return new StudioJobError("knowledge_exchange_too_large",
+    `The complete exchange needs ${exchange.cost.toLocaleString("en-US")} evidence bytes and ${exchange.turns.length} turns. This route can accept ${AGENT_RECORD_BYTES.toLocaleString("en-US")} bytes and ${MAX_RECORD_TURNS} turns. The source position was preserved.`, false);
+}
+
 export async function collectKnowledgeConversations(input: {
   repoPath: string; agents: ConversationAgent[]; since: string; positions?: ConversationBatch["positions"];
   /** Read one recent owner-heavy conversation without moving the backfill. */
@@ -585,6 +592,7 @@ export async function collectKnowledgeConversations(input: {
   let consumed = 0;
   let oversized = 0;
   let exchangesRead = 0;
+  const recordBytes = input.conversationAgent ? AGENT_RECORD_BYTES : RECORD_BUDGET_BYTES;
   const explicitThread = input.learning?.kind === "thread";
   const groups = new Map<string, { cost: number; turns: number }>();
   const matchedThreads = new Set(input.topicThreads);
@@ -604,17 +612,21 @@ export async function collectKnowledgeConversations(input: {
     }
     const group = groups.get(id) ?? { cost: 0, turns: 0 };
     // One record is one extraction call. An exchange that cannot be stored whole is skipped and counted, never cut.
-    const tooBig = exchange.cost > RECORD_BUDGET_BYTES || exchange.turns.length > MAX_RECORD_TURNS;
+    const tooBig = exchange.cost > recordBytes || exchange.turns.length > MAX_RECORD_TURNS;
     if (explicitThread && !input.conversationAgent && exchangesRead + oversized >= THREAD_EXCHANGES_PER_BATCH && exchange.turns.length) {
       batch.more = true;
       return false;
     }
-    if (tooBig && input.conversationAgent) throw new Error("A complete conversation exchange exceeds the Knowledge evidence limit.");
+    if (tooBig && input.conversationAgent) {
+      if (!batch.turns.length) throw exchangeLimit(exchange);
+      batch.more = true;
+      return false;
+    }
     if (!tooBig) {
       if (input.projectLoop && exchange.turns.length && groups.size > 0 && !groups.has(id)) { batch.more = true; return false; }
       if (!(id in batch.positions) && Object.keys(batch.positions).length >= 100) { batch.more = true; return false; }
       if (batch.turns.length && (bytes + exchange.cost > MAX_BATCH_BYTES || batch.turns.length + exchange.turns.length > MAX_BATCH_TURNS
-        || group.cost + exchange.cost > RECORD_BUDGET_BYTES || group.turns + exchange.turns.length > MAX_RECORD_TURNS)) { batch.more = true; return false; }
+        || group.cost + exchange.cost > recordBytes || group.turns + exchange.turns.length > MAX_RECORD_TURNS)) { batch.more = true; return false; }
     } else oversized++;
     if (!tooBig && exchange.turns.length) {
       if (head && input.indexHeads) heads.push({
@@ -703,7 +715,10 @@ export async function collectKnowledgeConversations(input: {
     // Merge the oldest unread exchanges across the family. Leave every omitted exchange at its
     // old position so the next bounded collection reads it, including branches discovered later.
     if (t3Sessions.length > 120) throw new Error("The T3 Code thread family exceeds the supported number of threads.");
-    const selected: Array<{ id: string; exchange: Exchange<string>; at: number }> = [];
+    type Candidate = { id: string; exchange: Exchange<string>; at: number };
+    const selected: Candidate[] = [];
+    const compare = (a: Candidate, b: Candidate) => a.at - b.at || a.id.localeCompare(b.id) || a.exchange.position.localeCompare(b.exchange.position);
+    let firstOversized: Candidate | undefined;
     let cost = 0;
     let count = 0;
     for (const thread of t3Sessions) {
@@ -712,14 +727,16 @@ export async function collectKnowledgeConversations(input: {
       const outcome = await t3Exchanges(t3Path, thread, id, since, saved, signal, exchange => {
         exchange.turns = exchange.turns.filter(turn => !isTaskOrder(turn.text));
         const at = Date.parse(exchange.turns.at(-1)?.timestamp ?? exchange.position.split("|", 1)[0]);
-        if (exchange.cost > RECORD_BUDGET_BYTES || exchange.turns.length > MAX_RECORD_TURNS) {
-          throw new Error("A complete thread exchange exceeds the Knowledge evidence limit.");
+        const candidate = { id, exchange, at };
+        if (exchange.cost > recordBytes || exchange.turns.length > MAX_RECORD_TURNS) {
+          if (!firstOversized || compare(candidate, firstOversized) < 0) firstOversized = candidate;
+          return false;
         }
-        selected.push({ id, exchange, at });
-        selected.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id) || a.exchange.position.localeCompare(b.exchange.position));
+        selected.push(candidate);
+        selected.sort(compare);
         cost += exchange.cost;
         count += exchange.turns.length;
-        while (cost > RECORD_BUDGET_BYTES || count > MAX_RECORD_TURNS) {
+        while (cost > recordBytes || count > MAX_RECORD_TURNS) {
           const omitted = selected.pop()!;
           cost -= omitted.exchange.cost;
           count -= omitted.exchange.turns.length;
@@ -728,6 +745,11 @@ export async function collectKnowledgeConversations(input: {
         return selected.some(item => item.exchange === exchange);
       }, [], true);
       if (outcome === "unavailable") throw new Error("The T3 Code thread family could not be read completely.");
+    }
+    if (firstOversized) {
+      while (selected.length && compare(selected.at(-1)!, firstOversized) >= 0) selected.pop();
+      if (!selected.length) throw exchangeLimit(firstOversized.exchange);
+      batch.more = true;
     }
     for (const { id, exchange } of selected) {
       batch.positions[id] = exchange.position;

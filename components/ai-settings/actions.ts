@@ -1,6 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { readGeminiKey, readMonthlyBudget, readOpenAiKey, type LocationAiKeyProvider } from "@/lib/studio/ai-settings-policy";
+import { readGeminiKey, readSpendingLimits, readOpenAiKey, type LocationAiKeyProvider } from "@/lib/studio/ai-settings-policy";
 import { removeStudioAiKey, saveStudioAiBudget, saveStudioAiKey, StudioAiSettingsError } from "@/lib/studio/ai-settings";
 
 type State = { error?: string; saved?: string };
@@ -25,9 +25,9 @@ export async function removeAiKeyAction(locationId: string, provider: LocationAi
 }
 
 export async function saveBudgetAction(locationId: string, _previous: State, form: FormData): Promise<State> {
-  let micros: number;
-  try { micros = readMonthlyBudget(form.get("monthlyBudget")); } catch (error) { return { error: (error as Error).message }; }
-  try { await saveStudioAiBudget(locationId, micros); }
+  let limits: ReturnType<typeof readSpendingLimits>;
+  try { limits = readSpendingLimits(form); } catch (error) { return { error: (error as Error).message }; }
+  try { await saveStudioAiBudget(locationId, limits); }
   catch (error) { return failure(error, "Could not save the budget. Check your access and try again."); }
   revalidatePath("/settings/ai");
   return { saved: "Budget saved." };

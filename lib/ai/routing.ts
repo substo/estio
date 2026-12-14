@@ -38,7 +38,8 @@ export function readAiRoutingSettings(value: unknown): AiRoutingSettings {
 export const AI_KIND_LABELS: Record<AiConnectionKind, string> = {
   device_codex: "Codex", device_claude: "Claude", chatgpt_subscription: "Location ChatGPT", openai_key: "OpenAI API", gemini_key: "Gemini API",
 };
-export type AiRouteBudget = { capMicros: number; usedMicros: number; estimateMicros: number };
+export type AiRouteBudget = Partial<Pick<import("./routing-store").AiRoutingBudget, "limits" | "heldMicros" | "todaySpentMicros" | "openaiUsedMicros" | "geminiUsedMicros">>
+  & { capMicros: number; usedMicros: number; estimateMicros: number };
 export type AiRouteCandidate = { kind: AiConnectionKind; model: string | null; connectionId: string; deviceId?: string; delegated?: boolean; paid: boolean; label: string };
 export type AiRouteSkip = { kind: AiConnectionKind; reason: string };
 export type AiRouteDecision = {
@@ -109,8 +110,19 @@ export function resolveAiRoute(input: {
     }
     if (!pool.length) { skip(step.kind, personal ? `${label} isn't set up on your Mac` : `${label} isn't connected`); continue; }
     if (PAID_CONNECTION_KINDS.includes(step.kind)) {
+      const limits = input.budget?.limits;
+      if (limits?.paidFallbackEnabled === false) { skip(step.kind, `${label}: paid fallback permission is off`); continue; }
       if (!input.budget || input.budget.capMicros <= 0) { skip(step.kind, `${label}: no monthly cap set`); continue; }
       if (input.budget.usedMicros + input.budget.estimateMicros > input.budget.capMicros) { skip(step.kind, `${label}: monthly cap reached`); continue; }
+      const { heldMicros = 0, todaySpentMicros = 0, openaiUsedMicros = 0, geminiUsedMicros = 0, estimateMicros } = input.budget;
+      if (limits?.dailyMicros != null && todaySpentMicros + heldMicros + estimateMicros > limits.dailyMicros) {
+        skip(step.kind, `${label}: daily Location cap reached`); continue;
+      }
+      const providerCap = step.kind === "openai_key" ? limits?.openaiMonthlyMicros : limits?.geminiMonthlyMicros;
+      const providerUsed = step.kind === "openai_key" ? openaiUsedMicros : geminiUsedMicros;
+      if (providerCap != null && providerUsed + estimateMicros > providerCap) {
+        skip(step.kind, `${label}: monthly provider cap reached`); continue;
+      }
     }
     const own = (c: AiConnection) => Number(!!input.requester && c.ownerUserId === input.requester.userId);
     const available = pool.filter(c => !input.requiredDeviceId || c.deviceId === input.requiredDeviceId);

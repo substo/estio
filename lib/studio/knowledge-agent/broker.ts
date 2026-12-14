@@ -14,7 +14,8 @@ export class KnowledgeAgentToolInventoryError extends Error {}
 type Dispatch = (name: KnowledgeAgentTool, input: unknown) => Promise<Record<string, unknown>>;
 
 export async function withKnowledgeAgentMcp<T>(dispatch: Dispatch, run: (connection: { command: string; args: string[] }) => Promise<T>, names = knowledgeAgentToolsFor(false),
-  onToolError?: (code: string) => void): Promise<T> {
+  onToolError?: (code: string) => void, checkBudget?: (value: string, operation: string) => Record<string, unknown> | undefined,
+  remainingBudget?: () => Record<string, number>): Promise<T> {
   if (!ListToolsResultSchema.safeParse(toolList(names)).success) throw new KnowledgeAgentToolInventoryError();
   // The shim carries only a private Unix socket path. The device and run credentials stay in this process.
   const root = await mkdtemp(join(tmpdir(), "kb-"));
@@ -40,9 +41,20 @@ export async function withKnowledgeAgentMcp<T>(dispatch: Dispatch, run: (connect
         const reply = await mcpReply(line, names, async (name, args) => {
           const reading = !knowledgeAgentWriteTools.has(name);
           if (reading && responseBytes >= readBudget) return { error: "budget_exhausted", message: "The read budget is exhausted. Report remaining coverage." };
+          const callLimit = checkBudget?.(JSON.stringify(args), name);
+          if (callLimit) return callLimit;
           const result = await dispatch(name, args);
-          if (reading) responseBytes += Buffer.byteLength(JSON.stringify(result));
-          return result;
+          if (reading) {
+            const serialized = JSON.stringify(result);
+            const bytes = Buffer.byteLength(serialized);
+            const resultLimit = checkBudget?.(serialized, name);
+            if (resultLimit) return resultLimit;
+            if (responseBytes + bytes > readBudget) return {
+              error: "knowledge_context_limit", message: "The complete tool result exceeds this session's context allowance.",
+            };
+            responseBytes += bytes;
+          }
+          return remainingBudget && !result.error ? { ...result, runBudgetRemaining: remainingBudget() } : result;
         }, onToolError);
         if (reply) socket.write(JSON.stringify(reply) + "\n");
       }).catch(() => {

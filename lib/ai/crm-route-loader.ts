@@ -8,7 +8,7 @@ import { OPENAI_DEFAULT_TEXT_MODEL } from "./openai-models";
 import { calculateAiCost } from "./pricing-engine";
 import { calculateRunCost } from "./pricing";
 import { AiRouteUnavailableError, classifyAiAttemptFailure } from "./route-errors";
-import { getLocationAiBudget, readLocationAiRouting } from "./routing-store";
+import { getLocationAiBudget, readLocationAiRouting, toAiRouteBudget } from "./routing-store";
 
 const studio = createStudioDb(db);
 const MIN_RESERVATION_MICROS = 10_000;
@@ -26,7 +26,7 @@ export async function loadCrmRoutePlan(input: {
     operation: input.operation ?? "crm_text", settings: routing.settings, payload: routing.payload,
     connections: connections.connections ?? [], interactive: input.interactive,
     hintModel: input.hintModel, explicitModel: input.explicitModel,
-    budget: budget && { capMicros: budget.capMicros, usedMicros: budget.spentMicros + budget.heldMicros, estimateMicros: MIN_RESERVATION_MICROS },
+    budget: budget && toAiRouteBudget(budget, MIN_RESERVATION_MICROS),
     defaults: { gemini_key: GEMINI_FLASH_LATEST_ALIAS, openai_key: OPENAI_DEFAULT_TEXT_MODEL, chatgpt_subscription: CHATGPT_SUBSCRIPTION_DEFAULT_MODEL },
   });
 }
@@ -34,9 +34,9 @@ export async function loadCrmRoutePlan(input: {
 export async function runLocationCrmRoute<T>(
   plan: CrmRoutePlan,
   locationId: string,
-  estimate: { inputChars: number; outputTokens: number },
+  estimate: { inputChars: number; outputTokens: number; dispatch?: { jobId: string; workerId: string; leaseToken: string }; maxPaidMicros?: number },
   execute: (step: CrmRouteStep) => Promise<T>,
-  usageOf: (value: T) => { model: string; inputTokens: number; outputTokens: number },
+  usageOf: (value: T) => { model: string; inputTokens: number; outputTokens: number; reported?: boolean },
 ) {
   return runCrmRoute(plan, async (step, route) => {
     if (!step.paid) return execute(step);
@@ -46,13 +46,18 @@ export async function runLocationCrmRoute<T>(
       const fallback = provider === "google_gemini" && model ? calculateRunCost(model, inputTokens, outputTokens) : 0;
       return Math.ceil((dollars || fallback) * 1_000_000);
     };
-    const reservedMicros = Math.max(MIN_RESERVATION_MICROS, await cost(step.model, estimate.inputChars, estimate.outputTokens));
+    const estimatedCost = await cost(step.model, estimate.inputChars, estimate.outputTokens);
+    const reservedMicros = Math.max(MIN_RESERVATION_MICROS, estimatedCost);
+    if (estimate.maxPaidMicros !== undefined && (!estimatedCost || reservedMicros > estimate.maxPaidMicros)) {
+      throw new AiRouteUnavailableError(`${step.label}: check the model price and the per-run spending limit`);
+    }
     const usageId = await studio.call<string | null>("studio_reserve_crm_ai_spend", {
       p_location_id: locationId, p_kind: step.kind, p_operation: plan.operation,
-      p_estimated_micros: reservedMicros, p_route: route,
+      p_estimated_micros: reservedMicros, p_route: { ...route, ...(estimate.dispatch ? { dispatchKey: estimate.dispatch.jobId, workerId: estimate.dispatch.workerId, leaseToken: estimate.dispatch.leaseToken } : {}) },
     });
-    if (!usageId) throw new AiRouteUnavailableError(`${step.label}: monthly cap reached or connection removed from the Location order`);
+    if (!usageId) throw new AiRouteUnavailableError(`${step.label}: paid fallback permission, connection order or spending limits changed. Check AI settings`);
 
+    const started = performance.now();
     let result: T;
     try {
       result = await execute(step);
@@ -66,12 +71,14 @@ export async function runLocationCrmRoute<T>(
     // Unknown provider outcome or failed settlement leaves the hold in place.
     try {
       const usage = usageOf(result);
-      const actualMicros = await cost(usage.model, usage.inputTokens, usage.outputTokens);
+      const actualMicros = usage.reported === false ? null : await cost(usage.model, usage.inputTokens, usage.outputTokens);
+      const reportedZero = actualMicros === 0 && usage.inputTokens === 0 && usage.outputTokens === 0;
       await studio.call("studio_settle_crm_ai_spend", {
-        p_location_id: locationId, p_usage_id: usageId, p_cost_micros: actualMicros || reservedMicros,
-        p_model: usage.model.replace(/^models\//, "").slice(0, 100),
-        p_input_tokens: usage.inputTokens, p_output_tokens: usage.outputTokens,
-        p_route: { ...route, actual: { kind: step.kind, model: usage.model } },
+        p_location_id: locationId, p_usage_id: usageId, p_cost_micros: reportedZero ? 0 : actualMicros || null,
+        p_model: /^[A-Za-z0-9._:-]{1,100}$/.test(usage.model.replace(/^models\//, "")) ? usage.model.replace(/^models\//, "") : null,
+        p_input_tokens: usage.reported === false ? null : usage.inputTokens,
+        p_output_tokens: usage.reported === false ? null : usage.outputTokens,
+        p_route: { ...route, elapsedMs: Math.round(performance.now() - started), execution: "hosted", actual: { kind: step.kind, model: usage.model } },
       });
     } catch (error) {
       console.error("[CRM AI budget] Failed to settle reservation", usageId, error);

@@ -345,6 +345,16 @@ Thread learning (a message such as "learn from the thread …", the `learn_from_
 
 The existing `knowledge_agent` flow uses `propose_setup` for one goal, lenses, and starting outline proposal. Companion 72 advertises `knowledgeAgentSetupOutlineVersion: 1`. The queue waits for the requesting account's ready subscription on its paired Mac. Setup review applies the outline once. The existing per-source decision authorizes each suggested watch. The next Knowledge agent lease receives the saved goal, lenses, and starting outline. For placement decisions, the agent reads the current tree. [AI subject outline](knowledge-base.md#ai-subject-outline-slice-18)
 
+## Knowledge run limits and paid fallback
+
+A Knowledge agent lease carries time, token and API allowances from Studio. Subscription work has a zero API allowance. A logical run starts with eight hours of active time and 12 million tokens. A lease gets up to five minutes and 96,000 tokens. Queue waits do not consume active time. Retries reuse their job's remaining allowance. Conversation batches under one watch token and the text and slides from one import share the same allowance.
+
+The companion checks whether a whole unit fits before returning it to the agent. The tool response includes the remaining allowance. Conversation collection saves complete exchanges before a blocker and reports the size of an exchange it cannot fit. A stored paste checkpoint and its usage receipt commit together. The device can repeat a lost completion reply with the same receipt. Unknown subscription token counts stay unknown and use the lease allowance for budget accounting.
+
+Location admins use **Usage & limits** to set a monthly Location cap and optional daily and monthly provider caps. A separate permission enables the paid API steps in the Location order for supported tasks. Existing keys and routes do not grant paid fallback permission. Scheduled synthesis and saved pastes keep their existing funding restrictions. Supported paid synthesis uses a two-minute limit, 96,000 tokens and at most a $0.05 reservation on the hosted path. Queued work rechecks the order, key, permission and limits at dispatch.
+
+UTC periods use the dispatch date. Pending and uncertain API holds count against the current limits across rollover. One paid synthesis job can have one active or settled dispatch. A proven rejection can release a hold. A lost response or unreported cost keeps the hold. Settings show API spending and subscription quota separately. Jobs show execution location and the latest reported model, duration, usage, or the reason work stopped.
+
 ## Knowledge agent pasted-text pilot
 
 Location opt-in routes an explicit Ask AI paste through `studio.knowledge_agent`. The authorizing Account's paired Mac chooses a verified native subscription from the Research order. Companion 49 advertises `knowledgeAgentVersion: 1` and the installed providers whose CLI versions passed isolation checks. When intake cannot admit a pilot job, the same Ask AI action uses the existing Curator route.

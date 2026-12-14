@@ -19,6 +19,11 @@ export function deviceError(error: unknown) {
   if (error instanceof StudioCommandError) return deviceJson({ ok: false, error: error.message }, error.status);
   if (isStudioProviderUnavailable(error)) return studioUnavailableResponse({ ok: false, error: STUDIO_UNAVAILABLE_MESSAGE });
   if (error instanceof StudioRestError) {
+    if (error.code === "KA009" || error.code === "KA010") {
+      const outcome = error.code === "KA009" ? "knowledge_time_limit" : "knowledge_token_limit";
+      return Response.json({ ok: false, error: "The Knowledge allowance was reached before this unit was saved." },
+        { status: 422, headers: { "Cache-Control": "private, no-store", "X-Studio-Outcome": outcome } });
+    }
     if (error.code === "42501") return deviceJson({ ok: false, error: "Access denied." }, 403);
     if (error.code === "P0002") return deviceJson({ ok: false, error: "This pairing code was not found, has expired or was already used. Start pairing again on the computer." }, 404);
     if (["23505", "40001"].includes(error.code ?? "")) return deviceJson({ ok: false, error: "Command already issued or changed. Reload before trying again." }, 409);

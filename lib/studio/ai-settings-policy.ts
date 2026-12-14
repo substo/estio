@@ -32,6 +32,21 @@ export function readMonthlyBudget(value: FormDataEntryValue | null): number {
   if (micros > MAX_MONTHLY_BUDGET_USD * 1_000_000) throw new Error(`The monthly budget can be at most $${MAX_MONTHLY_BUDGET_USD.toLocaleString("en-US")}.`);
   return micros;
 }
+export function readSpendingLimits(form: FormData) {
+  function optional(name: string, label: string) {
+    const value = form.get(name);
+    if (value === null || typeof value === "string" && !value.trim()) return null;
+    try { return readMonthlyBudget(value); }
+    catch { throw new Error(`Enter a valid ${label} in US dollars (0 to 100,000, with up to two decimals).`); }
+  }
+  return {
+    monthlyMicros: readMonthlyBudget(form.get("monthlyBudget")),
+    dailyMicros: optional("dailyBudget", "daily Location cap"),
+    openaiMonthlyMicros: optional("openaiMonthlyBudget", "monthly OpenAI cap"),
+    geminiMonthlyMicros: optional("geminiMonthlyBudget", "monthly Gemini cap"),
+    paidFallbackEnabled: form.get("paidFallbackEnabled") === "on",
+  };
+}
 export const formatUsd = (micros: number) => `$${(micros / 1_000_000).toFixed(2)}`;
 
 /** Confirm the key with a free read-only call before storing it. */

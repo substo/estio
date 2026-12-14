@@ -14,9 +14,8 @@ function KeysOnConnections({ name, anchor }: { name: string; anchor: string }) {
   return <p className="text-sm text-muted-foreground">Add, replace or remove the {name} key on <Link href={`/settings/ai/connections#${anchor}`} className="text-primary hover:underline">Connections</Link>.</p>;
 }
 export function LocationAiSettings(props: LocationAiSettingsProps) {
-  const budgetUsd = (props.routing.budget.capMicros / 1_000_000).toFixed(2);
   return <LocationAiSettingsView key={props.locationId} {...props}
     keyForm={<KeysOnConnections name="OpenAI" anchor="openai" />}
     geminiKeyForm={<KeysOnConnections name="Gemini" anchor="google" />}
-    budgetForm={<BudgetForm locationId={props.locationId} budgetUsd={budgetUsd} />} />;
+    budgetForm={<BudgetForm locationId={props.locationId} budget={props.routing.budget} />} />;
 }
