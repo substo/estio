@@ -21,3 +21,11 @@ The model selects facts by index and chooses creative directions for the opening
 - Headless Chromium rendered the production dialog and saved-evidence components in a synthetic Assistant shell with fixture HTTP responses. The 1280 × 800 and 390 × 720 checks covered a subject switch, no matches, pending status, attachment, reload, exact evidence, and the empty state. Keyboard checks covered initial focus, focus containment, disclosure, Escape, and return to the opener. The signed-in app and a real companion run remain unverified.
 
 [Desktop outline and brief](phase7-subject-creation/desktop-outline-brief.png) · [Mobile evidence](phase7-subject-creation/mobile-exact-citation.png) · [Reopened citation](phase7-subject-creation/saved-citation.png) · [Mobile empty state](phase7-subject-creation/mobile-empty.png)
+
+## Independent check on d5a6a8d3
+
+I restored the disposable PostgreSQL 17 fixture and replayed the saved-draft assertions. I then used the same two subjects and second Location with a version-zero request for a new draft. Orchard had separate facts about the basket cap, ticket price and gate hours. I also kept the expired, future and other-subject controls.
+
+Repeating the request returned the same review. The device claim contained exactly three current facts and no excluded marker. A synthetic three-part plan selected a different fact for each section. I attached the result, reopened the new draft's saved run and compared all three citation addresses with their saved quotes. All matched. The first archive simulation tried to write PostgreSQL's generated column. After I set the underlying payload flag, opening the saved run returned stale. Both fixtures rolled back.
+
+These checks cover the database path. The current model contract selects evidence and one of five creative directions per section. The displayed facts are the exact accepted Statements. No production model generated a script in this check.

@@ -241,7 +241,7 @@ Production stays at da9a59c1 with Companion 77. The combined rollout, signed-in 
 
 | # | Item | Status | Owner model | Evidence |
 |---|---|---|---|---|
-| 7.1 | Knowledge-backed research, script outlines, briefs and scoped CRM access | doing | Sol | The v5 replay accepted a non-matching citation. Bind the selected subject to saved runs and validate each citation. |
+| 7.1 | Knowledge-backed research, script outlines, briefs and scoped CRM access | doing | Sol | [Local d5a6a8d3](2026-12-14/knowledge-v2-phase7-subject-creation.md) added selected-subject research, outlines and briefs with Companion 84. Passed 52 tests, scoped database checks and mobile and desktop fixtures. Independent replay created a blank draft, reopened three exact citations and withheld the archived draft. CRM staff lookup is in progress. |
 | 7.2 | Published snapshots and public pages; "Public version out of date" (§14.3) | todo | Sol | |
 | 7.3 | Public/private isolation tests | todo | Sol | |
 | 7.4 | Owner acceptance test (§16 Phase 7) | todo | Tier 1 + owner | |
