@@ -22,6 +22,7 @@ export type AiRoutingBudget = {
   heldMicros: number;
   month: string;
   limits?: AiSpendingLimits;
+  knowledge?: { tokens: number | null; seconds: number | null; paidMicros: number | null };
   todaySpentMicros?: number;
   openaiUsedMicros?: number;
   geminiUsedMicros?: number;
@@ -47,10 +48,12 @@ export async function getLocationAiBudget(locationId: string, studio = createStu
     monthly_budget_micros: bigint; daily_budget_micros: bigint | null;
     openai_monthly_budget_micros: bigint | null; gemini_monthly_budget_micros: bigint | null;
     paid_fallback_enabled: boolean;
+    knowledge_run_tokens: number | null; knowledge_run_seconds: number | null; knowledge_run_paid_micros: number | null;
     spent: bigint; held: bigint; today: bigint; openai: bigint; gemini: bigint;
   }>(Prisma.sql`
     select s.monthly_budget_micros, s.daily_budget_micros, s.openai_monthly_budget_micros,
-      s.gemini_monthly_budget_micros, s.paid_fallback_enabled, u.*
+      s.gemini_monthly_budget_micros, s.paid_fallback_enabled,
+      s.knowledge_run_tokens, s.knowledge_run_seconds, s.knowledge_run_paid_micros, u.*
     from studio.studio_location_ai_settings s
     cross join lateral (
       select sum(cost_micros) filter (where status='settled') as spent,
@@ -65,6 +68,8 @@ export async function getLocationAiBudget(locationId: string, studio = createStu
   return {
     capMicros: Number(row?.monthly_budget_micros ?? 0), spentMicros: Number(row?.spent ?? 0), heldMicros: Number(row?.held ?? 0), month,
     todaySpentMicros: Number(row?.today ?? 0), openaiUsedMicros: Number(row?.openai ?? 0), geminiUsedMicros: Number(row?.gemini ?? 0),
+    knowledge: { tokens: row?.knowledge_run_tokens ?? null, seconds: row?.knowledge_run_seconds ?? null,
+      paidMicros: row?.knowledge_run_paid_micros ?? null },
     limits: {
       dailyMicros: row?.daily_budget_micros == null ? null : Number(row.daily_budget_micros),
       openaiMonthlyMicros: row?.openai_monthly_budget_micros == null ? null : Number(row.openai_monthly_budget_micros),

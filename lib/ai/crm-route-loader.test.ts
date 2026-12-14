@@ -59,3 +59,22 @@ test("paid synthesis reserves before calling the provider and preserves absent a
       ...(error instanceof AiProviderRejectedError ? ["studio_release_crm_ai_spend"] : [])]);
   }
 });
+
+test("a zero or sub-reservation Knowledge cost limit makes no paid calls", async () => {
+  const { runLocationCrmRoute } = await import("./crm-route-loader");
+  for (const maxPaidMicros of [0, 9999]) {
+    calls.length = 0;
+    await assert.rejects(runLocationCrmRoute(plan, "fixture", { ...estimate, maxPaidMicros },
+      async () => assert.fail("Paid transport called"), () => zero), /per-run spending limit/);
+    assert.deepEqual(calls, []);
+  }
+});
+
+test("old synthesis usage without a reported marker keeps the hold", async () => {
+  const { runLocationCrmRoute } = await import("./crm-route-loader");
+  calls.length = 0;
+  await runLocationCrmRoute(plan, "fixture", estimate,
+    async () => ({ model: "fixture", inputTokens: 0, outputTokens: 0 }), value => value);
+  assert.equal(calls[1].args.p_cost_micros, null);
+  assert.equal(calls[1].args.p_input_tokens, null);
+});

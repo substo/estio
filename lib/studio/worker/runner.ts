@@ -92,9 +92,12 @@ export async function runStudioJob(job: StudioJob, options: Pick<StudioWorkerOpt
       return;
     }
     if (controller.signal.aborted) { lost(); return; }
-    const failure = error instanceof StudioJobError
+    const sqlCode = (error as { code?: unknown } | null)?.code;
+    const budgetStop = job.kind === "studio.knowledge_synthesize" && typeof sqlCode === "string"
+      ? synthesisBudgetStops[sqlCode] : undefined;
+    const failure = budgetStop ?? (error instanceof StudioJobError
       ? { code: error.code, message: error.message, retryable: error.retryable, retryAfterSeconds: error.retryAfterSeconds, ...(error.stage ? { stage: error.stage } : {}) }
-      : { code: "unexpected_error", message: "The worker hit an unexpected error. It will retry.", retryable: true };
+      : { code: "unexpected_error", message: "The worker hit an unexpected error. It will retry.", retryable: true });
     let outcome = "report_failed";
     const reportSleep = options.reportSleep ?? defaultSleep;
     for (let attempt = 0; !controller.signal.aborted; attempt += 1) {
@@ -115,6 +118,12 @@ export async function runStudioJob(job: StudioJob, options: Pick<StudioWorkerOpt
       ...(stage ? { stage } : {}), ...(issueCodes ? { issueCodes } : {}), ...(issuePaths ? { issuePaths } : {}) });
   } finally { finished = true; clearTimeout(renewal); clearTimeout(deadline!); }
 }
+
+const synthesisBudgetStops: Record<string, { code: string; message: string; retryable: false }> = {
+  KA009: { code: "knowledge_time_limit", message: "Knowledge synthesis reached its time allowance before publication.", retryable: false },
+  KA010: { code: "knowledge_token_limit", message: "Knowledge synthesis exceeded its token allowance before publication.", retryable: false },
+  KA013: { code: "knowledge_paid_limit", message: "The synthesis charge exceeds the Knowledge limit. Review the paid outcome in Jobs.", retryable: false },
+};
 
 /** Poll, claim up to `concurrency` jobs, and drain cleanly when `signal` aborts. */
 export async function runStudioWorker(options: StudioWorkerOptions): Promise<void> {

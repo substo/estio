@@ -4,6 +4,7 @@ import { canManageStudioAi } from "./ai-settings-policy";
 export class ReconciliationError extends StudioCommandError {}
 export type ReconciliationCommand = {
   requestId: string; attemptId: string; expectedVersion: number;
+  kind?: "synthesis";
   action: "no_charge" | "billed" | "authorize_replacement";
   evidence: string; costMicros: number | null; confirmPaid: boolean;
 };
@@ -15,6 +16,7 @@ export function readReconciliationCommand(value: unknown): ReconciliationCommand
   const b = value as Record<string, unknown>;
   if (typeof b.requestId !== "string" || !uuid.test(b.requestId) || typeof b.attemptId !== "string" || !uuid.test(b.attemptId)
     || !Number.isSafeInteger(b.expectedVersion) || Number(b.expectedVersion) < 1) throw new ReconciliationError("Reload this review before continuing.");
+  if (b.kind !== undefined && b.kind !== "synthesis") throw new ReconciliationError("Invalid review type.");
   if (b.action !== "no_charge" && b.action !== "billed" && b.action !== "authorize_replacement") throw new ReconciliationError("Choose a review action.");
   const evidence = typeof b.evidence === "string" ? b.evidence.trim() : "";
   if (evidence.length < 20 || evidence.length > 2000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(evidence)) throw new ReconciliationError("Describe the evidence and its reference in 20–2000 characters.");
@@ -26,7 +28,7 @@ export function readReconciliationCommand(value: unknown): ReconciliationCommand
       || (b.action === "no_charge" && b.costMicros !== 0) || (b.action === "billed" && Number(b.costMicros) === 0)) throw new ReconciliationError("Enter the confirmed cost in micro-USD, or choose no charge.");
   }
   return { requestId: b.requestId.toLowerCase(), attemptId: b.attemptId.toLowerCase(), expectedVersion: Number(b.expectedVersion),
-    action: b.action, evidence, costMicros: b.costMicros as number | null, confirmPaid: b.confirmPaid as boolean };
+    ...(b.kind === "synthesis" ? { kind: b.kind } : {}), action: b.action, evidence, costMicros: b.costMicros as number | null, confirmPaid: b.confirmPaid as boolean };
 }
 
 /** Exact USD conversion, preserving provider costs below one cent. */

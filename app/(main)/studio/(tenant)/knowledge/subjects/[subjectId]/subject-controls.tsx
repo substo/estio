@@ -18,6 +18,7 @@ const refreshMessages: Record<SynthesisRequestResult["outcome"], string> = {
   pinned: "Unpin the brief before refreshing.",
   empty: "Add approved takeaways before refreshing.",
   waiting_for_children: "Refresh the child topics first.",
+  paid_outcome_review: "Ask an AI manager to review the last paid synthesis in Jobs.",
   route_unavailable: "No summary model is available for this workspace. Check AI settings.",
 };
 
@@ -39,7 +40,7 @@ export function SubjectControl({ locationId, topicId }: { locationId: string; to
         const outcome = result.data.synthesis;
         setMessage({
           text: outcome ? refreshMessages[outcome] : "Summary refresh requested.",
-          error: outcome === "route_unavailable",
+          error: outcome === "route_unavailable" || outcome === "paid_outcome_review",
         });
         router.refresh();
       } else {

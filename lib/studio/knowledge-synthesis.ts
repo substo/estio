@@ -30,7 +30,7 @@ export interface TopicLayers {
 
 export type SynthesisRequestResult =
   | { outcome: "queued" | "already_queued"; jobId: string }
-  | { outcome: "pinned" | "empty" | "waiting_for_children" | "route_unavailable" };
+  | { outcome: "pinned" | "empty" | "waiting_for_children" | "route_unavailable" | "paid_outcome_review" };
 
 function routeForSynthesis(decision: AiRouteDecision) {
   return {

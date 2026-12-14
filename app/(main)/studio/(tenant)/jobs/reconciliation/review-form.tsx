@@ -4,8 +4,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { reconciliationCostMicros, type ReconciliationCommand } from "@/lib/studio/transcription-reconciliation-policy";
 
-export function TranscriptionReviewForm({ locationId, attemptId, version, billingReviewed }: {
-  locationId: string; attemptId: string; version: number; billingReviewed: boolean;
+export function TranscriptionReviewForm({ locationId, attemptId, version, billingReviewed, synthesis = false }: {
+  locationId: string; attemptId: string; version: number; billingReviewed: boolean; synthesis?: boolean;
 }) {
   const tenantHeaders = useStudioTenantHeaders();
   const router = useRouter();
@@ -24,7 +24,7 @@ export function TranscriptionReviewForm({ locationId, attemptId, version, billin
     let command: ReconciliationCommand;
     try {
       command = retry ?? { requestId: crypto.randomUUID(), attemptId, expectedVersion: version,
-        action: billingReviewed ? "authorize_replacement" : action, evidence,
+        ...(synthesis ? { kind: "synthesis" } : {}), action: billingReviewed ? "authorize_replacement" : action, evidence,
         costMicros: billingReviewed ? null : action === "no_charge" ? 0 : reconciliationCostMicros(cost), confirmPaid: billingReviewed && confirm };
     } catch (error) { setError(error instanceof Error ? error.message : "Check this review."); return; }
     setRetry(command); setPending(true);
@@ -44,7 +44,9 @@ export function TranscriptionReviewForm({ locationId, attemptId, version, billin
     } catch { setError("The outcome could not be confirmed. Retry this same review or reload to check the latest state."); }
     finally { setPending(false); }
   }
-  if (saved) return <p role="status">{billingReviewed ? "Replacement authorized. The job is queued and remains subject to the workspace budget." : "Billing evidence recorded. Replacement processing still needs separate authorization."}</p>;
+  if (saved) return <p role="status">{!billingReviewed ? "Billing evidence recorded."
+    : synthesis ? "Replacement authorized. The next eligible summary refresh can run under the current limits."
+    : "Replacement authorized. The job is queued and remains subject to the workspace budget."}</p>;
   return <form onSubmit={submit} className="space-y-3 border-t pt-3">
     <fieldset disabled={pending || !!retry} className="space-y-3 disabled:opacity-60">
       {!billingReviewed ? <>
@@ -60,14 +62,16 @@ export function TranscriptionReviewForm({ locationId, attemptId, version, billin
         <p className="text-muted-foreground">A timeout or missing result is insufficient evidence of no charge. Verify this specific attempt with the provider. This records your review; it does not check or change the provider invoice.</p>
       </> : <label className="flex items-start gap-2">
         <input required type="checkbox" checked={confirm} onChange={e => setConfirm(e.target.checked)} className="mt-1" />
-        <span>I authorize another paid attempt for this missing result, in addition to any confirmed earlier charge. Requeueing may also process other unfinished work under the workspace budget.</span>
+        <span>I authorize another paid attempt for this missing result, in addition to any confirmed earlier charge.
+          {synthesis ? " The next manual or scheduled summary refresh can use this authorization."
+            : " Requeueing may also process other unfinished work under the workspace budget."}</span>
       </label>}
       <label className="block space-y-1"><span>{billingReviewed ? "Authorization reason and reference" : "Provider evidence and reference"}</span>
         <textarea required minLength={20} maxLength={2000} value={evidence} onChange={e => setEvidence(e.target.value)} rows={3} className="block w-full rounded-md border bg-background p-2" />
       </label>
       <p className="text-muted-foreground">Saved in the workspace audit history. Include a support case or billing record reference. Keep API keys and credentials out of this field.</p>
     </fieldset>
-    <button disabled={pending} className="rounded-md border px-3 py-2 disabled:opacity-50">{pending ? "Saving…" : retry ? "Retry same review" : billingReviewed ? "Authorize replacement and queue job" : "Record billing evidence"}</button>
+    <button disabled={pending} className="rounded-md border px-3 py-2 disabled:opacity-50">{pending ? "Saving…" : retry ? "Retry same review" : billingReviewed ? (synthesis ? "Authorize summary replacement" : "Authorize replacement and queue job") : "Record billing evidence"}</button>
     {error ? <p role="alert" className="text-destructive">{error}</p> : null}
   </form>;
 }

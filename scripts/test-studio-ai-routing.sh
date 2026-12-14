@@ -139,7 +139,7 @@ npx tsx --test lib/studio/companion/knowledge-embedding.test.ts lib/studio/compa
 "${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219225000_knowledge_v2_affected_overviews/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_batch_b --file=studio/tests/knowledge-affected-overviews-assertions.sql
 "${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219226000_knowledge_v2_batched_regeneration/migration.sql
-DATABASE_URL=postgresql://studio_test@localhost/studio_test DIRECT_URL=postgresql://studio_test@localhost/studio_test npx tsx --test lib/studio/worker/knowledge-synthesis.test.ts
+npx tsx --experimental-test-module-mocks --test lib/studio/worker/knowledge-synthesis.test.ts
 "${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219227000_knowledge_v2_ai_categories/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_batch_b --file=studio/tests/knowledge-ai-categories-assertions.sql
 "${routing_psql[@]}" --dbname=knowledge_batch_b --single-transaction --file=prisma/migrations/20261219228000_knowledge_v2_saved_evidence/migration.sql
@@ -191,8 +191,11 @@ done
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=prisma/migrations/20261219245000_knowledge_v2_ollama_pastes/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-legacy-grant-assertions.sql --file=studio/tests/knowledge-route-permission-assertions.sql --file=studio/tests/knowledge-source-authority-assertions.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-paid-budget-assertions.sql --file=studio/tests/knowledge-run-budget-assertions.sql
-bash studio/tests/knowledge-paid-budget-race.sh "$routing_test_dir/socket" "$routing_test_dir"
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=prisma/migrations/20261219246000_knowledge_v2_mac_resources/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction --file=prisma/migrations/20261219247000_knowledge_v2_spending_controls/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-run-budget-assertions.sql
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_erasure_storage?host=$routing_test_dir/socket" \
   npx tsx --test studio/tests/knowledge-recovery.test.ts
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-spending-controls-assertions.sql
+bash studio/tests/knowledge-paid-budget-race.sh "$routing_test_dir/socket" "$routing_test_dir"
 echo 'Studio AI routing disposable database tests passed.'

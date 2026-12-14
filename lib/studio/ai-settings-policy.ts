@@ -39,12 +39,30 @@ export function readSpendingLimits(form: FormData) {
     try { return readMonthlyBudget(value); }
     catch { throw new Error(`Enter a valid ${label} in US dollars (0 to 100,000, with up to two decimals).`); }
   }
+  function knowledgeLimit(name: string, label: string, max: number, precision = 0) {
+    const value = form.get(name);
+    if (value === null || typeof value === "string" && !value.trim()) return null;
+    const pattern = precision ? /^\d{1,2}(\.\d{1,6})?$/ : /^\d{1,8}$/;
+    const text = typeof value === "string" ? value.trim() : "";
+    const [whole, fraction = ""] = text.split(".");
+    const scale = 10 ** precision;
+    const amount = Number(whole) * scale + (precision ? Number(fraction.padEnd(precision, "0")) : 0);
+    if (!pattern.test(text) || amount > max || (!precision && amount === 0)) throw new Error(`Enter a valid ${label}.`);
+    return amount;
+  }
+  // Old Settings forms omit these fields. Preserve the saved Knowledge limits.
+  const knowledge = ["knowledgeTokens", "knowledgeSeconds", "knowledgeUsd"].some(name => form.has(name)) ? {
+    tokens: knowledgeLimit("knowledgeTokens", "Knowledge token limit (1 to 12,000,000)", 12_000_000),
+    seconds: knowledgeLimit("knowledgeSeconds", "Knowledge time limit (1 to 28,800 seconds)", 28_800),
+    paidMicros: knowledgeLimit("knowledgeUsd", "Knowledge paid cost limit ($0 to $0.05, up to six decimals)", 50_000, 6),
+  } : undefined;
   return {
     monthlyMicros: readMonthlyBudget(form.get("monthlyBudget")),
     dailyMicros: optional("dailyBudget", "daily Location cap"),
     openaiMonthlyMicros: optional("openaiMonthlyBudget", "monthly OpenAI cap"),
     geminiMonthlyMicros: optional("geminiMonthlyBudget", "monthly Gemini cap"),
     paidFallbackEnabled: form.get("paidFallbackEnabled") === "on",
+    ...(knowledge ? { knowledge } : {}),
   };
 }
 export const formatUsd = (micros: number) => `$${(micros / 1_000_000).toFixed(2)}`;

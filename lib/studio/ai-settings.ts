@@ -59,10 +59,14 @@ export async function removeStudioAiKey(locationId: string, provider: LocationAi
 
 export async function saveStudioAiBudget(locationId: string, limits: ReturnType<typeof readSpendingLimits>) {
   const access = await requireManager(locationId);
-  await studioDb.call("studio_set_ai_limits", {
+  await studioDb.call(limits.knowledge ? "studio_set_knowledge_ai_limits" : "studio_set_ai_limits", {
     p_location_id: access.locationId, p_actor_app: access.app, p_clerk_user_id: access.userId,
     p_monthly_budget_micros: limits.monthlyMicros, p_daily_budget_micros: limits.dailyMicros,
     p_openai_monthly_budget_micros: limits.openaiMonthlyMicros, p_gemini_monthly_budget_micros: limits.geminiMonthlyMicros,
     p_paid_fallback_enabled: limits.paidFallbackEnabled,
+    ...(limits.knowledge ? {
+      p_knowledge_tokens: limits.knowledge.tokens, p_knowledge_seconds: limits.knowledge.seconds,
+      p_knowledge_paid_micros: limits.knowledge.paidMicros,
+    } : {}),
   });
 }

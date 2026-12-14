@@ -34,7 +34,7 @@ export async function loadCrmRoutePlan(input: {
 export async function runLocationCrmRoute<T>(
   plan: CrmRoutePlan,
   locationId: string,
-  estimate: { inputChars: number; outputTokens: number; dispatch?: { jobId: string; workerId: string; leaseToken: string }; maxPaidMicros?: number },
+  estimate: { inputChars: number; outputTokens: number; dispatch?: { jobId: string; workerId: string; leaseToken: string }; maxPaidMicros?: number; budgetTokens?: number },
   execute: (step: CrmRouteStep) => Promise<T>,
   usageOf: (value: T) => { model: string; inputTokens: number; outputTokens: number; reported?: boolean },
 ) {
@@ -51,9 +51,13 @@ export async function runLocationCrmRoute<T>(
     if (estimate.maxPaidMicros !== undefined && (!estimatedCost || reservedMicros > estimate.maxPaidMicros)) {
       throw new AiRouteUnavailableError(`${step.label}: check the model price and the per-run spending limit`);
     }
+    const dispatch = estimate.dispatch ? {
+      dispatchKey: estimate.dispatch.jobId, workerId: estimate.dispatch.workerId, leaseToken: estimate.dispatch.leaseToken,
+      ...(estimate.budgetTokens === undefined ? {} : { budgetTokens: estimate.budgetTokens }),
+    } : {};
     const usageId = await studio.call<string | null>("studio_reserve_crm_ai_spend", {
       p_location_id: locationId, p_kind: step.kind, p_operation: plan.operation,
-      p_estimated_micros: reservedMicros, p_route: { ...route, ...(estimate.dispatch ? { dispatchKey: estimate.dispatch.jobId, workerId: estimate.dispatch.workerId, leaseToken: estimate.dispatch.leaseToken } : {}) },
+      p_estimated_micros: reservedMicros, p_route: { ...route, ...dispatch },
     });
     if (!usageId) throw new AiRouteUnavailableError(`${step.label}: paid fallback permission, connection order or spending limits changed. Check AI settings`);
 
@@ -71,13 +75,14 @@ export async function runLocationCrmRoute<T>(
     // Unknown provider outcome or failed settlement leaves the hold in place.
     try {
       const usage = usageOf(result);
-      const actualMicros = usage.reported === false ? null : await cost(usage.model, usage.inputTokens, usage.outputTokens);
+      const reported = plan.operation === "knowledge_synthesis" ? usage.reported === true : usage.reported !== false;
+      const actualMicros = !reported ? null : await cost(usage.model, usage.inputTokens, usage.outputTokens);
       const reportedZero = actualMicros === 0 && usage.inputTokens === 0 && usage.outputTokens === 0;
       await studio.call("studio_settle_crm_ai_spend", {
         p_location_id: locationId, p_usage_id: usageId, p_cost_micros: reportedZero ? 0 : actualMicros || null,
         p_model: /^[A-Za-z0-9._:-]{1,100}$/.test(usage.model.replace(/^models\//, "")) ? usage.model.replace(/^models\//, "") : null,
-        p_input_tokens: usage.reported === false ? null : usage.inputTokens,
-        p_output_tokens: usage.reported === false ? null : usage.outputTokens,
+        p_input_tokens: reported ? usage.inputTokens : null,
+        p_output_tokens: reported ? usage.outputTokens : null,
         p_route: { ...route, elapsedMs: Math.round(performance.now() - started), execution: "hosted", actual: { kind: step.kind, model: usage.model } },
       });
     } catch (error) {

@@ -75,3 +75,15 @@ test("review authority requires a canonical manager in the same realm and signed
  assert.equal(canReviewTranscription(null,{app:"substo",userId:"same-id",role:"ADMIN"}),false);
  assert.equal(canReviewTranscription(profile,null),false);
 });
+
+test("the existing review endpoint preserves the synthesis target and billing-only action", async () => {
+  const body = { ...command, kind: "synthesis" };
+  assert.deepEqual(readReconciliationCommand(body), body);
+  assert.throws(() => readReconciliationCommand({ ...body, kind: "crm_text" }));
+  const result = await transcriptionReviewResponse(request(body), {
+    profile: async () => ({ origin: "https://substo.com" }),
+    execute: async parsed => { assert.deepEqual(parsed, body); return { version: 2 }; },
+  });
+  assert.equal(result.status, 200);
+  assert.deepEqual(await result.json(), { version: 2 });
+});

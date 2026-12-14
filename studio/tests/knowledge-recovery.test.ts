@@ -140,7 +140,8 @@ test("resource admission and recovery preserve every numbered paste unit across 
         (SELECT count(*)::int FROM studio.studio_knowledge_paste_units u WHERE (u.location_id,u.version_id)=(r.location_id,r.version_id)) AS units
       FROM studio.studio_knowledge_paste_runs r WHERE r.submission_id=${submission}::uuid`);
     assert.ok(units >= 8);
-    await client.$executeRaw`UPDATE studio.studio_jobs SET knowledge_tokens_left=192000 WHERE id=${jobId}::uuid`;
+    await client.$executeRaw`SELECT studio.studio_set_knowledge_ai_limits(
+      ${loc},'substo',${actor},0,NULL,NULL,NULL,false,192000,600,0)`;
     await client.$executeRaw`UPDATE studio.studio_devices SET
       desired_config=jsonb_set(desired_config,'{features,transcription}','true')||'{"models":["multilingual-e5-small"]}',
       report=report||'{"healthy":true,"knowledgeEmbeddingProfile":"e5-onnx-cpu-v1"}' WHERE id=${first.device}::uuid`;
@@ -307,6 +308,8 @@ test("resource admission and recovery preserve every numbered paste unit across 
     await assert.rejects(db.call("studio_authorize_knowledge_paste_budget", {
       p_location: loc, p_app: "substo", p_user: teammate, p_job: jobId, p_request: randomUUID(),
     }), { code: "42501" });
+    await client.$executeRaw`SELECT studio.studio_set_knowledge_ai_limits(
+      ${loc},'substo',${actor},0,NULL,NULL,NULL,false,1500000,600,0)`;
     const grant = await authorization();
     assert.equal(grant.jobId, jobId);
     assert.equal(grant.continuedFrom, 2);

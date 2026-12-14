@@ -57,7 +57,23 @@ export function BudgetForm({ locationId, budget }: { locationId: string; budget:
         defaultChecked={budget.limits?.paidFallbackEnabled} aria-describedby={`${id}-fallback`} />
       Allow paid API fallback for supported tasks
     </label>
-    <p id={`${id}-fallback`} className="text-xs text-muted-foreground">Applies to API keys in the Location order. Saved Knowledge pastes still use subscriptions.</p>
+    <p id={`${id}-fallback`} className="text-xs text-muted-foreground">Applies to API keys in the Location order. Knowledge agents on your Mac have a $0 API budget.</p>
+    <fieldset className="grid gap-3 sm:grid-cols-2" aria-describedby={`${id}-knowledge-help`}>
+      <legend className="mb-2 text-sm font-medium">Knowledge limits per run</legend>
+      {[
+        { name: "knowledgeTokens", label: "Maximum tokens", value: budget.knowledge?.tokens, mode: "numeric" },
+        { name: "knowledgeSeconds", label: "Maximum active seconds", value: budget.knowledge?.seconds, mode: "numeric" },
+        { name: "knowledgeUsd", label: "Hosted synthesis cap (USD)", value: budget.knowledge?.paidMicros == null ? null : budget.knowledge.paidMicros / 1_000_000, mode: "decimal" },
+      ].map(({ name, label, value, mode }) => <div key={name} className="min-w-0 space-y-1">
+        <Label htmlFor={`${id}-${name}`}>{label}</Label>
+        <Input key={value ?? "unset"} id={`${id}-${name}`} name={name} inputMode={mode as "numeric" | "decimal"}
+          maxLength={10} defaultValue={value == null ? "" : name === "knowledgeUsd" ? value.toFixed(6) : value} />
+      </div>)}
+    </fieldset>
+    <p id={`${id}-knowledge-help`} className="text-xs text-muted-foreground">
+      Applies to Knowledge agents and hosted summaries. Leave a field blank to use its built-in limit.
+      Enter 0 for the hosted cap to block paid summary calls.
+    </p>
     <Status state={state} />
     <Button type="submit" size="sm" disabled={pending}>{pending ? "Saving…" : "Save limits"}</Button>
   </form>;

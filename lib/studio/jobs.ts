@@ -29,11 +29,12 @@ export interface StudioJobRow {
   pasteProgress?: { done: number; total: number } | null;
   leaseExpired?: boolean;
   budgetExhausted: boolean;
+  paidSynthesisAttempt?: boolean;
 }
 /** Device retries consume the paired manager's subscription authority. */
-export function canRetryStudioJob(access: StudioAccess, job: Pick<StudioJobRow, "execution_target" | "device" | "isPaste" | "pasteRequester" | "budgetExhausted">) {
+export function canRetryStudioJob(access: StudioAccess, job: Pick<StudioJobRow, "execution_target" | "device" | "isPaste" | "pasteRequester" | "budgetExhausted" | "paidSynthesisAttempt">) {
   if (job.isPaste) return canResumeKnowledgePaste(job);
-  if (job.budgetExhausted) return false;
+  if (job.budgetExhausted || job.paidSynthesisAttempt) return false;
   return job.execution_target === "hosted" || (canManageStudioAi(access)
     && job.device !== null && job.device.revoked_at === null);
 }
@@ -70,6 +71,8 @@ export async function listStudioJobs(locationId: string, page = 0, focus?: strin
         t.created_at,t.finished_at,t.execution_target,t.device_id,t.result,
         coalesce(t.status='running' AND t.lease_expires_at<=clock_timestamp(),false) AS "leaseExpired",
         coalesce(t.knowledge_ms_left=0 OR t.knowledge_tokens_left=0,false) AS "budgetExhausted",
+        CASE WHEN t.kind='studio.knowledge_synthesize'
+          THEN studio.studio_synthesis_needs_review(t.location_id,NULL,t.id) ELSE false END AS "paidSynthesisAttempt",
         t.payload ? 'pasteSubmissionId' AS "isPaste",
         coalesce(t.payload ? 'pasteSubmissionId' AND t.created_by_clerk_user_id=${access.userId},false) AS "pasteRequester",
         CASE WHEN t.payload ? 'pasteSubmissionId' AND (t.status='queued' OR t.status='running' AND t.lease_expires_at<=clock_timestamp())
@@ -78,7 +81,7 @@ export async function listStudioJobs(locationId: string, page = 0, focus?: strin
             WHERE (u.location_id,u.version_id)=(r.location_id,r.version_id)))
           FROM studio.studio_knowledge_paste_runs r
           WHERE (r.location_id,r.job_id)=(t.location_id,t.id)) AS "pasteProgress",
-        CASE WHEN t.kind='studio.knowledge_agent' THEN (
+        CASE WHEN t.kind IN ('studio.knowledge_agent','studio.knowledge_synthesize') THEN (
           SELECT jsonb_build_object('elapsedMs',sum(u.elapsed_ms),
             'accountedTokens',sum(coalesce(u.input_tokens+u.output_tokens,u.token_allowance)),
             'unreportedAttempts',count(*) FILTER (WHERE u.input_tokens IS NULL AND u.token_allowance>0))
@@ -125,17 +128,20 @@ export async function studioJobAction(locationId: string, jobId: string, action:
   const access = await requireMember(locationId);
   if (!/^[0-9a-f-]{36}$/i.test(jobId)) throw new Error("Invalid job.");
   if (action === "retry") {
-    const jobs = await studioDb.rows<Pick<StudioJobRow, "execution_target" | "device" | "isPaste" | "pasteRequester" | "budgetExhausted">>(Prisma.sql`
+    const jobs = await studioDb.rows<Pick<StudioJobRow, "execution_target" | "device" | "isPaste" | "pasteRequester" | "budgetExhausted" | "paidSynthesisAttempt">>(Prisma.sql`
       select execution_target,
         t.payload ? 'pasteSubmissionId' AS "isPaste",
         coalesce(t.payload ? 'pasteSubmissionId' AND t.created_by_clerk_user_id=${access.userId},false) AS "pasteRequester",
         coalesce(t.knowledge_ms_left=0 OR t.knowledge_tokens_left=0,false) AS "budgetExhausted",
+        CASE WHEN t.kind='studio.knowledge_synthesize'
+          THEN studio.studio_synthesis_needs_review(t.location_id,NULL,t.id) ELSE false END AS "paidSynthesisAttempt",
         (select jsonb_build_object('revoked_at', d.revoked_at) from studio.studio_devices d
           where d.id=t.device_id and d.location_id=t.location_id) as device
       from studio.studio_jobs t where location_id=${access.locationId} and id=${jobId}::uuid`);
     const job = jobs[0];
     if (!job) throw new Error("Job not found.");
     if (!canRetryStudioJob(access, job)) {
+      if (job.paidSynthesisAttempt) throw new Error("Review this paid synthesis in Jobs before starting a replacement.");
       if (job.budgetExhausted) throw new Error("This Knowledge run used its allowance.");
       if (job.isPaste) throw new Error("Only the requester can resume this Knowledge paste.");
       throw new Error("A Business admin and an active paired Mac are required to retry this job.");
