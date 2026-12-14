@@ -192,7 +192,7 @@ After Phase 4 integration the superseded Phase 3 build was in private temporary 
 
 ## Phase 5 — Software projects
 
-[Implementation plan and synthetic reader checks](knowledge-v2-phase5-plan.md). At baseline, project reads included unpublished edits and an unredacted fictional marker. Local checks now pass. Companion 77 must drain before migration. Start the new companion only after the server rollout. The legacy feature-card pilot and external MCP entry point are disabled in this candidate. Replace external access in 5.6.
+[Implementation plan and synthetic reader checks](knowledge-v2-phase5-plan.md). At baseline, project reads included unpublished edits and an unredacted fictional marker. Local checks now pass. Companion 77 must drain before migration. Start the new companion only after the server rollout. The legacy feature-card pilot stays disabled. [Coding agent access](knowledge-reader.md#connect-a-coding-agent) now uses a personal grant scoped to one subject.
 
 | # | Item | Status | Owner model | Evidence |
 |---|---|---|---|---|
@@ -201,7 +201,7 @@ After Phase 4 integration the superseded Phase 3 build was in private temporary 
 | 5.3 | Learn this topic (§10.2); whole-exchange reading | doing | Sol | [Local 4a485aaf](2026-12-14/knowledge-v2-phase5-project-topic-verification.md) passed 80 focused tests, 57 rendered tests and PG17. Companion 81 reads a full selected exchange in ordered fragments. Earlier preview misses and oversized input are covered. [Local 86445023](2026-12-14/knowledge-v2-phase5-project-continuation.md) passed 141 combined tests and PG17. One start drives metered passes of up to 16 whole exchanges. Companion 82 preserves scoped progress after reload. |
 | 5.4 | Commit and conversation cursors (§10.3) | doing | Sol | Local 6d875fa3 covered 72 areas, 352 changed paths, 26 incremental commits, dependencies and rewritten history. Unsupported removals stay unresolved. Local 4a485aaf records topic positions separately. Local 86445023 passed automatic continuation, cancellation, stale grant and allowance tests. An independent synthetic replay now found one new match on both fresh and resumed scans after a term change. A second unchanged resume returned zero. |
 | 5.5 | Code vs conversation authority rules (§7.2) | doing | Sol | Local 4a485aaf requires current Git evidence for implementation and preserves participant attribution. Automatic and Ask first, proposals, unresolved issues and historical evidence passed the disposable tests. |
-| 5.6 | Read-only MCP/API for coding agents (§10.4) | doing | Sol | [Reader scope and evaluation launcher checks](knowledge-v2-phase5-plan.md#56-external-reader-handoff-at-0e38760b). |
+| 5.6 | Read-only MCP/API for coding agents (§10.4) | doing | Sol | [Local e1d9385c](2026-12-14/knowledge-v2-phase5-coding-reader.md) passed the stdio, HTTP, PG17 and browser fixtures. Personal grants expire after 24 hours. Rotation, revocation, member removal, private sources and historical citations passed. Independent rerun passed 14 host boundary and credential isolation tests. Phase 2 scoring matched the baseline. |
 | 5.7 | Owner acceptance test (§16 Phase 5) | doing | Tier 1 + owner | Worker and SQL fixtures cover the five questions and an incremental change on synthetic data. End-to-end and real project acceptance remain open. |
 
 ## Phase 6 — Autonomous maintenance
