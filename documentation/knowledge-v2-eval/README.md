@@ -68,3 +68,23 @@ Use the source text and previous Statement for duplicate detection. Use the clai
 The positions are zero-based UTF-8 bytes with an exclusive end. The control check on 14 December 2026 recovered 20 of 20 exact quotes and rejected all 20 one-byte-short ranges. Ten exact quotes intentionally fail to support their candidate claims. Each label has ten examples per side. All eight label combinations occur. These are fixture properties. No model was scored.
 
 Report case coverage and missing results. For duplicate detection show both missed duplicates and falsely merged distinct facts. Report support among accepted claims separately from evaluator classification accuracy. One error in 20 classification cases changes the rate by five percentage points. Keep synthetic scores and operational measurements separate. Missing observations cannot pass a target.
+
+### Run an offline replay
+
+```sh
+npx tsx scripts/studio-knowledge/eval-orchard.ts inputs > /tmp/orchard-inputs.json
+npx tsx scripts/studio-knowledge/eval-orchard.ts score /tmp/orchard-answers.json
+npx tsx --test lib/studio/knowledge-eval/{phase1-eval,phase2-retrieval,phase6-orchard}.test.ts
+```
+
+Record outputs from an independent evaluator using the input file. Keep each opaque `key` in the runner. Send only the relevant task fields to the evaluator. Keep the fixture with expected labels and byte ranges on the scoring side.
+
+Each answer row has a `key` and independently optional fields:
+
+- `sameFact` and `supported` are booleans. `sourceState` is `planned` or `implemented`.
+- `position` contains integer `startByte` and `endByte`. These offsets identify the exact labeled quote.
+- `accepted` records the independent acceptance decision if the replay captures one. Use the actual decision. The scorer compares accepted claims with the independent support labels.
+
+The scorer reports how many cases have unique, missing or duplicate answers. Duplicate rows invalidate the whole case. It counts extra rows and malformed task values. Each task gives accuracy among scored cases and coverage of all 20 cases. A partial score cannot establish the acceptance target. No scored cases produce a null accuracy. Missed duplicates and false merges have separate labeled populations. Accepted-claim support gives the supported and unsupported counts, their sum, and the number of cases with an unknown acceptance decision.
+
+The harness makes no provider or network calls. Unit tests use deliberately incomplete and wrong answers. The Phase 1 fixture retains its operation labels. The Phase 2 fixture retains its retrieval and scope controls. Keep all three results independent.
