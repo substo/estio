@@ -5,6 +5,7 @@ import { requireOwnStudioCommandLocation } from "./paid-workspace";
 import { studioDb } from "./studio-db";
 import { isKnowledgeId } from "./knowledge-policy";
 import type { VideoQueueResult } from "./video-transcription";
+import { importRecordVisible } from "./import-results";
 import type { ImportKnowledge } from "./import-knowledge-policy";
 
 export type ImportKnowledgeRequest = { state: "started" | "waiting" | "blocked" | "no_subject"; subjectId?: string };
@@ -53,7 +54,7 @@ const runSql = (id: Prisma.Sql, location: string) => Prisma.sql`(
     (SELECT max(e.at) FROM studio.studio_job_events e WHERE e.job_id=j.id AND e.event='started') AS "startedAt"
     FROM studio.studio_jobs j WHERE j.location_id=${location} AND j.id=${id}) x)`;
 
-/** What the import asked of Knowledge, how far it got and what it taught so far. Null when the item was not imported for Knowledge. */
+/** What the direct import asked of Knowledge and how far it got. Null when the item was not imported for Knowledge. */
 export async function getImportKnowledge(locationId: string, recordId: string): Promise<ImportKnowledge | null> {
   const access = await getStudioAccess(locationId);
   if (!access || !isKnowledgeId(recordId)) return null;
@@ -69,10 +70,10 @@ export async function getImportKnowledge(locationId: string, recordId: string): 
         THEN studio.studio_import_knowledge_wait_reason(i) END AS "waitingReason",
       (CASE WHEN i.body_job_id IS NULL THEN (SELECT n.ref FROM studio.studio_knowledge_import_notices n WHERE n.location_id=i.location_id AND n.record_id=i.record_id AND n.kind='blocked' AND n.ref IN ('mac','too_long','evidence')
         ORDER BY n.created_at DESC LIMIT 1) END) AS blocked,
-      ${runSql(Prisma.sql`i.body_job_id`, access.locationId)} AS transcript, ${runSql(Prisma.sql`i.slides_job_id`, access.locationId)} AS slides,
-      studio.studio_import_taught(i.location_id, i.record_id) AS taught
+      ${runSql(Prisma.sql`i.body_job_id`, access.locationId)} AS transcript, ${runSql(Prisma.sql`i.slides_job_id`, access.locationId)} AS slides
     FROM studio.studio_knowledge_imports i
     LEFT JOIN studio.studio_knowledge_topics t ON t.location_id=i.location_id AND t.id=i.subject_id
-    WHERE i.location_id=${access.locationId} AND i.record_id=${recordId}::uuid AND i.app=${access.app}`);
+    WHERE i.location_id=${access.locationId} AND i.record_id=${recordId}::uuid AND i.app=${access.app}
+      AND (${importRecordVisible(access, recordId)})`);
   return row ?? null;
 }

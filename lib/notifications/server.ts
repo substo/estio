@@ -6,7 +6,10 @@ import { isTaskDeadlineNotificationStale } from '@/lib/notifications/task-deadli
 import { DEFAULT_TASK_REMINDER_OFFSETS_MINUTES, normalizeReminderOffsets } from '@/lib/tasks/reminder-config';
 import { rebuildTaskReminderJobsForAssignee } from '@/lib/tasks/reminders';
 import { getActiveContactsAccess } from '@/lib/contacts/active-location-access';
-import { legacyImportReviewRecord, notificationTarget } from './targets';
+import { importResultTarget, legacyImportReviewRecord, notificationTarget, savedImportNotificationScope } from './targets';
+import { getStudioAccess } from '@/lib/studio/access';
+import { importRecordVisible, importResultsQuery } from '@/lib/studio/import-results';
+import type { ImportResult } from '@/lib/studio/import-knowledge-policy';
 import { buildUserNotificationLocationWhere } from '@/lib/notifications/location-scope';
 
 function trimToNull(value: unknown) {
@@ -191,6 +194,15 @@ export async function markUserNotificationRead(notificationId: string, options?:
   if (!options?.clicked) return { success: true as const };
   const notification = await db.userNotification.findFirst({ where });
   if (!notification) return { success: false as const, error: 'Notification is unavailable' };
+  const scope = savedImportNotificationScope(notification);
+  if (scope) {
+    const studio = await getStudioAccess(access.locationId);
+    if (!studio) return { success: false as const, error: 'Notification is unavailable' };
+    const [result] = await db.$queryRaw<ImportResult[]>(importResultsQuery(studio, scope.recordId, scope));
+    if (result) return { success: true as const, href: importResultTarget(scope.recordId, result) };
+    const [record] = await db.$queryRaw<{ visible: boolean }[]>(importRecordVisible(studio, scope.recordId));
+    return { success: true as const, href: record?.visible ? `/studio/library/${scope.recordId}` : '/studio/library' };
+  }
   const recordId = legacyImportReviewRecord(notification);
   const [legacy] = recordId ? await db.$queryRaw<{ subjectId: string }[]>`
     SELECT subject_id AS "subjectId" FROM studio.studio_knowledge_imports

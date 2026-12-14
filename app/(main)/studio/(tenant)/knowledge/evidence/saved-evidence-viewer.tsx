@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { knowledgeCitationHref } from "@/lib/studio/citation-navigation";
+import { knowledgeCitationHref, savedTranscriptHref } from "@/lib/studio/citation-navigation";
 import { describeEvidencePosition, evidenceUuid, POSITION_LABELS, RELATION_LABELS, type SavedEvidence } from "@/lib/studio/knowledge-evidence-policy";
 import { knowledgePasteHref } from "@/lib/studio/knowledge-source-lifecycle-policy";
 import { safeStudioSourceUrl } from "@/lib/studio/library-policy";
@@ -17,13 +17,13 @@ export function SavedEvidenceViewer({ evidence, backHref }: { evidence: SavedEvi
   const position = describeEvidencePosition(evidence);
   const kind = evidence.source.kind && evidence.source.kind in SUBJECT_SOURCE_LABELS ? SUBJECT_SOURCE_LABELS[evidence.source.kind as SubjectSourceKind] : "Saved source";
   const url = evidence.source.removed ? null : safeStudioSourceUrl(evidence.source.url);
-  const { type, transcriptionId, frameIndex, start_sec: seconds } = evidence.position;
+  const { type, transcriptionId, frameIndex } = evidence.position;
   const slide = !evidence.source.removed && type === "ocr" && typeof transcriptionId === "string" && evidenceUuid.test(transcriptionId)
     && typeof frameIndex === "number" && Number.isInteger(frameIndex) && frameIndex >= 0 && frameIndex <= 199
     ? `/studio/video-frames/${transcriptionId}/${frameIndex}` : null;
-  const library = evidence.source.recordId
-    ? type === "speech" && typeof seconds === "number" && Number.isFinite(seconds) && seconds >= 0
-      ? `/studio/library/${evidence.source.recordId}?t=${Math.floor(seconds)}#transcript`
+  const library = !evidence.source.removed && evidence.source.recordId
+    ? type === "speech"
+      ? savedTranscriptHref(evidence.source.recordId, evidence)
       : knowledgeCitationHref(evidence.source.recordId, evidence.evidenceId)
     : null;
   const paste = !evidence.source.removed && evidence.subjectId && evidence.source.pasteId

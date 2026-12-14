@@ -3,7 +3,14 @@ export interface ImportKnowledgeRun {
   runAfter?: string; leaseExpiresAt?: string | null;
   status: string; createdAt: string; startedAt: string | null; finishedAt: string | null; errorCode: string | null; errorMessage: string | null;
 }
-export interface ImportTaught { added: number; updated: number; review: number; auto?: number }
+export interface ImportTaught {
+  added: number; updated: number; review: number; auto?: number;
+  confirmed?: number; linked?: number; duplicates?: number; dismissed?: number; undone?: number; skips?: string[];
+}
+export interface ImportResult {
+  subjectId: string; subject: string | null; bindingId: string | null; jobIds: string[];
+  active: boolean; completed: boolean; taught: ImportTaught;
+}
 export interface ImportKnowledge {
   subjectId: string; subject: string | null; requestedAt: string; transcriptionStatus: string | null;
   /** The notice for "done" or "review" was written: every run of this import has finished. */
@@ -11,7 +18,7 @@ export interface ImportKnowledge {
   /** Why the import could not start: mac, too_long or evidence. */
   blocked: string | null;
   transcriptionWait?: string | null; waitingReason?: string | null; retryAfter?: string | null;
-  transcript: ImportKnowledgeRun | null; slides: ImportKnowledgeRun | null; taught: ImportTaught | null;
+  transcript: ImportKnowledgeRun | null; slides: ImportKnowledgeRun | null;
 }
 
 export const RECOVERABLE_KNOWLEDGE_ERRORS = new Set(["worker_lease_expired", "subscription_capacity", "processing_paused"]);
@@ -50,18 +57,19 @@ export function importKnowledgeActive(k: ImportKnowledge | null): boolean {
   return !k.transcript || k.transcriptionStatus === "queued" || k.transcriptionStatus === "running";
 }
 
-/** The "what it taught" line parts. Null when the import has nothing to show yet. */
-export function taughtSummary(k: ImportKnowledge | null): { kind: "nothing" | "taught"; added: number; updated: number; review: number; auto?: number } | null {
-  if (!k?.taught || (!k.finished && k.transcript?.status !== "succeeded")) return null;
-  const { added, updated, review, auto } = k.taught;
-  if (!k.finished && added + updated + review === 0) return null;
-  return added + updated + review === 0 ? { kind: "nothing", added, updated, review, auto } : { kind: "taught", added, updated, review, auto };
+export function acceptedImportText({ added, updated, confirmed, linked }: Partial<ImportTaught>) {
+  return [added && `Added ${added}`, updated && `Updated ${updated}`, confirmed && `Confirmed ${confirmed}`,
+    linked && `Linked ${linked}`].filter(Boolean).join(" · ");
 }
 
+export function importDecisionText({ dismissed, undone, skips, duplicates }: Partial<ImportTaught>) {
+  return [duplicates && `Repeated confirmation ${duplicates}`, dismissed && `Skipped ${dismissed}`, undone && `Undone ${undone}`, skips?.length && "Some source material was skipped."]
+    .filter(Boolean).join(" · ");
+}
 
-export function formatImportTaught({ added = 0, updated = 0, review = 0 }: Partial<ImportTaught>, subject?: string): string {
-  const changes = [added ? `Added ${added}` : null, updated ? `Updated ${updated}` : null].filter(Boolean).join(" · ");
-  if (!changes && !review) return subject ? `Nothing new: already known in ${subject}.` : "Nothing new: already known.";
-  const destination = subject ? (changes ? ` in ${subject}` : `In ${subject}`) : "";
-  return `${changes}${destination}${review ? `${changes || destination ? " · " : ""}Review ${review}` : ""}`;
+export function formatImportTaught(taught: Partial<ImportTaught>, subject?: string) {
+  const accepted = acceptedImportText(taught);
+  const review = taught.review ? `${taught.review} ${taught.review === 1 ? "change" : "changes"} ready for review` : "";
+  const result = [accepted, review].filter(Boolean).join(" · ") || "No accepted changes";
+  return [subject ? `${result} in ${subject}` : result, importDecisionText(taught)].filter(Boolean).join(" · ");
 }

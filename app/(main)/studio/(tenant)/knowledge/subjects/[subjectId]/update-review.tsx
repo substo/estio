@@ -86,7 +86,7 @@ export function UpdateToolbar({ locationId, exit, previous, next, position, tota
       : <Button size={null} variant={null} className={action} disabled aria-label={label}>{body}</Button>;
   }
   return <div className="kf-reviewbar" role="group" aria-label="Review">
-    <span role="status" className="kf-reviewbar-title">{position ? `${history ? "Change" : "Review"} ${position} of ${total}` : history ? "Saved change" : "Nothing waits for review"}</span>
+    <span role="status" className="kf-reviewbar-title">{position ? `${history ? "Change" : "Review"} ${position} of ${total}` : history ? "No change selected" : "Nothing waits for review"}</span>
     <div className="kf-reviewbar-controls">
       {arrow(previous, "Previous update", "Prev", "[ ArrowLeft", ArrowLeft)}
       {arrow(next, "Next update", "Next", "] ArrowRight", ArrowRight, true)}

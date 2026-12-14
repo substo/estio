@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { agentCitationHref, citedQuote, proposalAnchor, readProposalFocus, recordedTranscriptOffset, transcriptPassage } from "./citation-navigation";
+import { agentCitationHref, citedQuote, proposalAnchor, readProposalFocus, recordedTranscriptOffset, savedTranscriptLine, transcriptPassage } from "./citation-navigation";
 
 const id = "10000000-0000-4000-8000-000000000001";
 
@@ -24,4 +24,14 @@ test("transcript matching uses a recorded occurrence or a unique exact match and
   assert.equal(transcriptPassage(content, "No longer present.", 0), null);
   assert.deepEqual(transcriptPassage("At the start. Then cut.", "Then cut.", 0),
     { before: "At the start. ", quote: "Then cut.", after: "" });
+});
+
+test("saved citations focus the exact recorded line when several lines share a second", () => {
+  const transcript = "[00:00:12] 🙂 The first line.\n[00:00:12] The second line.\n[00:00:12] The third line.";
+  const quote = "The second line.";
+  const startChar = Array.from(transcript.slice(0, transcript.indexOf(quote))).length;
+  const position = { startChar, endChar: startChar + quote.length };
+  assert.equal(savedTranscriptLine(transcript, quote, position), 1);
+  assert.equal(savedTranscriptLine(transcript.replace(quote, "An updated line."), quote, position), null);
+  assert.equal(savedTranscriptLine(transcript, quote, { ...position, startChar: startChar + 1 }), null);
 });

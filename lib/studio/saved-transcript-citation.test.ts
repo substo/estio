@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+import { mock, test } from "node:test";
+
+const recordId = "72627b67-3bb2-4298-ba88-4ef41ca25c40";
+const statementId = "72627b67-3bb2-4298-ba88-4ef41ca25c41";
+const evidenceId = "72627b67-3bb2-4298-ba88-4ef41ca25c42";
+const transcriptionId = "72627b67-3bb2-4298-ba88-4ef41ca25c43";
+
+test("the Library route uses the authorized citation identity and the current capture fingerprint", async () => {
+  const transcript = "[00:00:12] The first passage.\n[00:00:12] The saved passage.";
+  const quote = "The saved passage.";
+  const startChar = transcript.indexOf(quote);
+  const position = { type: "speech", transcriptionId, sourceVersion: "saved-version", startChar, endChar: startChar + quote.length };
+  let evidence: unknown = { quote, source: { recordId, removed: false }, positionStatus: "verified_native", position };
+  let current = true;
+  let reads = 0;
+  mock.module("server-only", {});
+  mock.module("./knowledge-subject-sources", { namedExports: { getSavedEvidence: async (...args: unknown[]) => {
+    assert.deepEqual(args, ["active-location", statementId, 2, evidenceId]);
+    return evidence;
+  } } });
+  mock.module("./studio-db", { namedExports: { studioDb: { one: async (query: { strings: string[]; values: unknown[] }) => {
+    reads++;
+    assert.deepEqual(query.values, ["active-location", recordId, 7, transcriptionId, "saved-version"]);
+    assert.match(query.strings.join(" "), /NOT r.archived AND r.deleted_at IS NULL/);
+    assert.match(query.strings.join(" "), /studio_knowledge_source_version/);
+    return current ? { transcript } : null;
+  } } } });
+  const { getSavedTranscriptCitation } = await import("./saved-transcript-citation");
+  const read = () => getSavedTranscriptCitation("active-location", recordId, 7, { statementId, revision: 2, evidenceId });
+  assert.equal((await read())?.line, 1);
+  current = false;
+  const historical = await read();
+  assert.equal(historical?.line, null);
+  assert.equal(historical?.evidence.quote, quote);
+  for (const unauthorized of [null, "erased", { quote, source: { recordId, removed: true }, position },
+    { quote, source: { recordId: statementId, removed: false }, position }]) {
+    evidence = unauthorized;
+    assert.equal(await read(), null);
+  }
+  assert.equal(reads, 2);
+});

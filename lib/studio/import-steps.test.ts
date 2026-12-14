@@ -52,7 +52,7 @@ test("the Knowledge agent can read the transcript while slide scanning continues
   const base = { claimedAt: at(1), run: run({ status: "running" }) };
   const study = (transcript: NonNullable<ImportStepsInput["knowledge"]>["transcript"], extra = {}) => ({
     subjectId: "subject", subject: "Orchards", requestedAt: at(0), transcriptionStatus: "running", finished: false,
-    blocked: null, transcript, slides: null, taught: null, ...extra,
+    blocked: null, transcript, slides: null, ...extra,
   });
   const queued = { status: "queued", createdAt: at(5), startedAt: null, finishedAt: null, errorCode: null, errorMessage: null };
   assert.equal(byKey(buildImportSteps(input({ ...base, knowledge: study(null) }))).knowledge.state, "waiting");

@@ -262,7 +262,7 @@ test("Saved video evidence keeps a timestamp range and links to the original sli
     positionStatus: "verified_native", position: { type: "speech", start_sec: 65.125, end_sec: 71.5 },
   })} />);
   assert.match(speech, /1:05\.125–1:11\.5/);
-  assert.match(speech, new RegExp(`/studio/library/${sourceId}\\?t=65#transcript`));
+  assert.match(speech, new RegExp(`/studio/library/${sourceId}\\?citationStatement=${statementId}&amp;citationRevision=2&amp;citationEvidence=${evidenceId}#transcript`));
   const slide = renderToStaticMarkup(<SavedEvidenceViewer evidence={savedEvidence({
     positionStatus: "verified_native", position: { type: "ocr", start_sec: 65, slide: 2, transcriptionId: evidenceId, frameIndex: 1 },
   })} />);
@@ -905,4 +905,66 @@ test("An erased saved answer displays only a content-free notice", async () => {
   }} />);
   assert.match(html, /privacy erasure removed this saved answer/);
   assert.doesNotMatch(html, /fixture-erased|Open saved evidence|Learn from a source/);
+});
+
+test("Library result links keep accepted and pending receipts in the same import scope", async () => {
+  const { ImportKnowledgeLine, ImportResultLine } = await import("../../_components/import-knowledge-line");
+  const { parseSubjectUpdates, subjectUpdateNavigation, subjectUpdatesHref } = await import("@/lib/studio/knowledge-update-review-policy");
+  const { importResultTarget } = await import("@/lib/notifications/targets");
+  const result = {
+    subjectId: id, subject: "Storage", bindingId: evidenceId, jobIds: [statementId, evidenceId], active: true, completed: true,
+    taught: { added: 1, updated: 0, confirmed: 1, review: 2, skips: ["No more storage details."] },
+  };
+  const markup = renderToStaticMarkup(<ImportResultLine recordId={sourceId} result={result} />);
+  const links = Array.from(markup.matchAll(/href="([^"]+)"/g), match => new URL(match[1].replaceAll("&amp;", "&"), "https://example.test"));
+  const [subject, applied, pending] = links;
+  assert.equal(subject.pathname, `/studio/knowledge/subjects/${id}`);
+  assert.equal(pending.pathname + pending.search, importResultTarget(sourceId, result));
+  assert.equal(applied.searchParams.get("updates"), `applied:${sourceId}`);
+  assert.equal(pending.searchParams.get("updates"), `source:${sourceId}`);
+  assert.match(markup, /Added 1 · Confirmed 1/);
+  assert.match(markup, /Review 2/);
+  assert.match(markup, /Learning in progress/);
+  assert.match(markup, /<details><summary[^>]*>Skipped source material<\/summary>.*No more storage details/);
+  assert.equal(renderToStaticMarkup(<ImportKnowledgeLine knowledge={null} hasResult={false} />), "");
+  const empty = renderToStaticMarkup(<ImportResultLine recordId={sourceId} result={{ ...result, active: false,
+    taught: { added: 0, updated: 0, review: 0, dismissed: 1, duplicates: 1 } }} />);
+  assert.match(empty, /No accepted changes.*Repeated confirmation 1 · Skipped 1/);
+  assert.doesNotMatch(empty, /already known|updates=/i);
+
+  const filter = parseSubjectUpdates(pending.searchParams.get("updates"), undefined,
+    pending.searchParams.get("binding"), pending.searchParams.get("runs"));
+  assert.deepEqual(filter.jobIds, result.jobIds);
+  assert.equal(filter.bindingId, result.bindingId);
+  const local = [statementId, evidenceId].map(update => ({ id: update, subjectId: id, targetInsightId: null, action: "add" }));
+  const first = subjectUpdateNavigation(local, id, sourceId);
+  assert.equal(first.current?.id, statementId);
+  assert.equal(first.previous, undefined);
+  assert.equal(first.next?.id, evidenceId);
+  const next = new URL(subjectUpdatesHref(id, { ...filter, updateId: first.next?.id }), "https://example.test");
+  assert.equal(next.searchParams.get("runs"), pending.searchParams.get("runs"));
+  assert.equal(next.searchParams.get("binding"), pending.searchParams.get("binding"));
+  const last = subjectUpdateNavigation(local, id, next.searchParams.get("update") ?? undefined);
+  assert.equal(last.previous?.id, statementId);
+  assert.equal(last.next, undefined);
+});
+
+test("Library transcript markup keeps distinct same-second targets and displays authorized historical proof", async () => {
+  mockClient();
+  const { TranscriptLines } = await import("../../_components/transcript-lines");
+  const { SavedTranscriptProof } = await import("../../_components/saved-transcript-proof");
+  const transcript = renderToStaticMarkup(<TranscriptLines text={"[00:00:12] Current first line.\n[00:00:12] Current second line."} />);
+  assert.equal(transcript.match(/id="tl-12"/g)?.length, 1);
+  assert.match(transcript, /id="transcript-line-1" tabindex="-1"[^>]*>.*Current second line/);
+  const evidence = savedEvidence({ positionStatus: "verified_native", position: { type: "speech", start_sec: 12.25, end_sec: 12.75 } });
+  const historical = renderToStaticMarkup(<SavedTranscriptProof citation={{ evidence, line: null }} />);
+  assert.match(historical, /id="saved-citation" tabindex="-1"/);
+  assert.match(historical, /Our \$97 membership launched\./);
+  assert.match(historical, /0:12\.25–0:12\.75/);
+  assert.match(historical, /Version .*different capture.*current transcript/);
+  const matched = renderToStaticMarkup(<SavedTranscriptProof citation={{ evidence, line: 1 }} />);
+  assert.doesNotMatch(matched, /different capture/);
+  const unavailable = renderToStaticMarkup(<SavedTranscriptProof citation={null} />);
+  assert.match(unavailable, /This saved citation is unavailable/);
+  assert.doesNotMatch(unavailable, /membership|Version/);
 });

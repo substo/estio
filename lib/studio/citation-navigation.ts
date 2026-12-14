@@ -24,6 +24,21 @@ export function knowledgeCitationHref(sourceId: string, evidenceId: string) {
   return `/studio/library/${sourceId}?citationEvidence=${encodeURIComponent(evidenceId)}#transcript`;
 }
 
+export function savedTranscriptHref(sourceId: string, citation: { statementId: string; revision: number; evidenceId: string }) {
+  const params = new URLSearchParams({ citationStatement: citation.statementId, citationRevision: String(citation.revision), citationEvidence: citation.evidenceId });
+  return `/studio/library/${sourceId}?${params}#transcript`;
+}
+
+/** The saved offsets count Unicode code points. Use them only after the server verifies the capture and version. */
+export function savedTranscriptLine(transcript: string, quote: string, position: Record<string, unknown>) {
+  const { startChar, endChar } = position;
+  if (typeof startChar !== "number" || !Number.isSafeInteger(startChar) || startChar < 0
+    || typeof endChar !== "number" || !Number.isSafeInteger(endChar) || endChar <= startChar || !quote) return null;
+  const chars = Array.from(transcript);
+  if (chars.slice(startChar, endChar).join("") !== quote) return null;
+  return chars.slice(0, startChar).join("").split("\n").length - 1;
+}
+
 export function citedQuote(id: string, text: string) {
   if (!id.startsWith("f:")) return text;
   const marker = "Exact saved quote: “";

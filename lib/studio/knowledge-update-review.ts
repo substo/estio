@@ -5,27 +5,14 @@ import { requireOwnStudioCommandLocation } from "./paid-workspace";
 import type { ReviewEntry } from "./knowledge-update-review-policy";
 import { studioDb } from "./studio-db";
 
-/** Updates that cite the source by ID, whether it is a Library record, an excerpt or a subject source. */
-const sourceCondition = (source: string) => Prisma.sql`EXISTS (
-  SELECT 1 FROM jsonb_array_elements(u.evidence_refs) r
-  LEFT JOIN studio.studio_knowledge_evidence e ON e.location_id=u.location_id AND e.id::text=r->>'evidenceId'
-  LEFT JOIN studio.studio_knowledge_excerpts x ON x.location_id=u.location_id AND x.id::text=coalesce(r->>'sourceId',e.source_id::text)
-  WHERE coalesce(r->>'sourceId',e.source_id::text)=${source} OR x.source_id::text=${source})`;
-
-/** Lightweight navigation for the Location. The page loads the diff for the selected update only. */
-export async function listReviewEntries(locationId: string, sourceId?: string, applied = false): Promise<ReviewEntry[]> {
+/** Legacy proposals in the Location. The page loads the diff for the selected update only. */
+export async function listReviewEntries(locationId: string): Promise<ReviewEntry[]> {
   if (!await getStudioAccess(locationId)) return [];
   return studioDb.rows<ReviewEntry>(Prisma.sql`
     SELECT u.id,u.subject_id AS "subjectId",u.target_insight_id AS "targetInsightId",u.action
     FROM studio.studio_knowledge_updates u
     JOIN studio.studio_knowledge_topics s ON s.location_id=u.location_id AND s.id=u.subject_id
-    WHERE u.location_id=${locationId} AND s.parent_id IS NULL
-      AND ${applied ? Prisma.sql`u.status IN ('applied','auto_applied')` : Prisma.sql`u.status='proposed'`}
-      ${sourceId ? Prisma.sql`AND (EXISTS (
-        SELECT 1 FROM studio.studio_knowledge_imports i
-        WHERE i.location_id=u.location_id AND i.record_id=${sourceId}::uuid
-          AND u.produced_by_job_id IN (i.body_job_id,i.slides_job_id)
-      ) OR ${sourceCondition(sourceId)})` : Prisma.empty}
+    WHERE u.location_id=${locationId} AND s.parent_id IS NULL AND u.status='proposed'
     ORDER BY lower(s.payload->>'name'),s.id,u.created_at,u.id`);
 }
 

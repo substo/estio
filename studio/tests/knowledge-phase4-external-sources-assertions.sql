@@ -67,6 +67,7 @@ DECLARE loc text:='phase4-external-fixture'; actor text:='external-owner'; chann
   record_a uuid; record_b uuid; record_c uuid; capture_a uuid:=gen_random_uuid(); capture_b uuid:=gen_random_uuid();
   capture_c uuid:=gen_random_uuid(); shared uuid; job uuid; failed_job uuid; citation record; proof jsonb;
   other_loc text:='phase4-external-other'; other_subject uuid; other_watch uuid; media_job uuid;
+  result jsonb; scheduled_jobs uuid[];
 BEGIN
   setup:=pg_temp.phase4_source_fixture(loc,actor,'EXTRNSRC',token);
   subject:=(setup->>'subject')::uuid; topic:=(setup->>'topic')::uuid;
@@ -127,6 +128,17 @@ BEGIN
   ASSERT pg_temp.phase4_complete(token,command);
   ASSERT (SELECT count(*)=3 FROM studio.studio_knowledge_statements WHERE location_id=loc);
   ASSERT (SELECT count(DISTINCT source_id)=2 FROM studio.studio_knowledge_statement_evidence WHERE location_id=loc AND statement_id=shared);
+  SELECT array_agg(job_id) INTO scheduled_jobs
+    FROM studio.studio_import_result_runs(loc,'substo',actor,record_b) WHERE subject_id=subject;
+  ASSERT scheduled_jobs=ARRAY[job];
+  result:=studio.studio_import_result_summary(loc,record_b,subject,scheduled_jobs);
+  ASSERT result @> '{"added":1,"confirmed":1,"review":0,"duplicates":0}',result::text;
+  ASSERT (SELECT count(*)=1 FROM studio.studio_knowledge_import_notices WHERE (location_id,record_id,ref)=(loc,record_b,'scheduled:'||job::text));
+  ASSERT (SELECT count(*)=2 FROM studio.studio_knowledge_import_notices WHERE location_id=loc AND record_id=record_a);
+  ASSERT (SELECT count(*)=2 FROM studio.studio_import_result_runs(loc,'substo',actor,record_a));
+  ASSERT NOT EXISTS (SELECT FROM studio.studio_import_result_runs(loc,'estio',actor,record_b));
+  ASSERT NOT EXISTS (SELECT FROM studio.studio_import_result_runs(loc,'substo','unrelated-account',record_b));
+  ASSERT NOT EXISTS (SELECT FROM studio.studio_import_result_changes(loc,record_a,subject,scheduled_jobs));
   SELECT revision_no,evidence_id INTO STRICT citation FROM studio.studio_knowledge_statement_evidence
     WHERE (location_id,statement_id,source_id)=(loc,shared,record_b);
   proof:=studio.studio_knowledge_resolve_evidence(loc,'substo',actor,shared,citation.revision_no,citation.evidence_id);
@@ -144,6 +156,8 @@ BEGIN
     RAISE EXCEPTION 'A video crossed its watch boundary';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
   PERFORM studio.studio_create_substo_location(other_loc,'Another Location',actor);
+  ASSERT NOT EXISTS (SELECT FROM studio.studio_import_result_runs(other_loc,'substo',actor,record_b));
+  ASSERT NOT EXISTS (SELECT FROM studio.studio_import_result_changes(loc,record_b,other_subject,scheduled_jobs));
   proof:=studio.studio_knowledge_resolve_evidence(other_loc,'substo',actor,shared,citation.revision_no,citation.evidence_id);
   ASSERT proof->>'status' IS DISTINCT FROM 'ok' AND NOT proof ? 'quote',proof::text;
 
@@ -172,6 +186,7 @@ BEGIN
   ASSERT (SELECT count(*)=4 FROM studio.studio_knowledge_statements WHERE location_id=loc);
 
   UPDATE studio.platform_google_youtube_connections SET version=gen_random_uuid() WHERE (app,clerk_user_id)=('substo',actor);
+  ASSERT NOT EXISTS (SELECT FROM studio.studio_import_result_runs(loc,'substo',actor,record_b)), 'The revoked grant must close scheduled results';
   UPDATE studio.studio_video_transcriptions SET visual_status='ready' WHERE (location_id,id)=(loc,capture_c);
   ASSERT (SELECT count(*)=5 FROM studio.studio_knowledge_agent_intakes WHERE location_id=loc), 'A revoked grant cannot offer delayed slides';
   UPDATE studio.platform_google_youtube_connections SET version=grant_version WHERE (app,clerk_user_id)=('substo',actor);
@@ -186,6 +201,15 @@ BEGIN
     JOIN studio.studio_jobs j ON j.id=due.job_id WHERE j.location_id=loc AND j.payload->>'watchId'=watch::text);
   ASSERT NOT EXISTS (SELECT FROM studio.studio_knowledge_agent_intakes i JOIN studio.studio_jobs j ON j.id=i.job_id
     WHERE i.location_id=loc AND j.status IN ('queued','running'));
+
+  PERFORM studio.studio_request_import_knowledge(loc,'substo',actor,record_b,capture_b,other_subject);
+  ASSERT (SELECT count(*)=1 FROM studio.studio_import_result_runs(loc,'substo',actor,record_b)
+    WHERE subject_id=other_subject AND binding_id IS NULL);
+  ASSERT NOT EXISTS (SELECT FROM studio.studio_import_result_runs(loc,'substo',actor,record_b) WHERE subject_id=subject);
+  PERFORM studio.studio_knowledge_watch_command(loc,'substo',actor,gen_random_uuid(),'enable',
+    jsonb_build_object('id',watch,'subjectId',subject,'enabled',true));
+  ASSERT (SELECT count(DISTINCT subject_id)=2 FROM studio.studio_import_result_runs(loc,'substo',actor,record_b));
+  ASSERT NOT EXISTS (SELECT FROM studio.studio_import_result_changes(loc,record_b,other_subject,scheduled_jobs));
 END $$;
 
 DO $$

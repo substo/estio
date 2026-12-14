@@ -1,5 +1,6 @@
 import { buildTaskReminderDeepLink } from "../tasks/reminder-links";
-import { subjectUpdatesHref } from "../studio/knowledge-update-review-policy";
+import { acceptedImportText, type ImportResult } from "../studio/import-knowledge-policy";
+import { importReviewJobIds, subjectUpdatesHref } from "../studio/knowledge-update-review-policy";
 import { recordLinkId } from "../studio/record-link-policy";
 import { subjectChangeHref } from "../studio/knowledge-v2-review-policy";
 
@@ -18,6 +19,13 @@ export function importNotificationTarget(recordId: string, kind?: string, subjec
     return `${item}?transcriptionSetup=${reason}#import-status`;
   }
   return kind === "failed" || kind === "blocked" ? `${item}#import-status` : item;
+}
+
+export function importResultTarget(recordId: string, result: Pick<ImportResult, "subjectId" | "bindingId" | "jobIds" | "taught">) {
+  const { taught, subjectId, bindingId, jobIds } = result;
+  return taught.review > 0 || acceptedImportText(taught)
+    ? subjectUpdatesHref(subjectId, { sourceId: recordId, bindingId: bindingId ?? undefined, jobIds, applied: !taught.review })
+    : `/studio/library/${recordId}#knowledge-import`;
 }
 
 type NotificationTarget = {
@@ -39,6 +47,16 @@ function payloadString(payload: unknown, key: string) {
   return typeof value === "string" ? value : undefined;
 }
 
+export function savedImportNotificationScope(notification: NotificationTarget) {
+  if (notification.type !== "studio_library_import") return null;
+  const recordId = payloadString(notification.payload, "recordId");
+  const subjectId = payloadString(notification.payload, "subjectId");
+  const bindingId = payloadString(notification.payload, "bindingId");
+  const jobIds = importReviewJobIds(payloadString(notification.payload, "runs"));
+  return recordId && recordLinkId(recordId) && subjectId && recordLinkId(subjectId) && jobIds?.length
+    && (!bindingId || recordLinkId(bindingId)) ? { recordId, subjectId, bindingId, jobIds } : null;
+}
+
 export function legacyImportReviewRecord(notification: NotificationTarget) {
   if (notification.type !== "studio_library_import" || payloadString(notification.payload, "kind") !== "review") return;
   const recordId = payloadString(notification.payload, "recordId");
@@ -48,6 +66,8 @@ export function legacyImportReviewRecord(notification: NotificationTarget) {
 
 export function notificationTarget(notification: NotificationTarget, legacySubjectId?: string) {
   if (notification.type === "studio_library_import") {
+    const scope = savedImportNotificationScope(notification);
+    if (scope) return localTarget(notification.deepLinkUrl) ?? `/studio/library/${scope.recordId}#knowledge-import`;
     const recordId = payloadString(notification.payload, "recordId");
     const kind = payloadString(notification.payload, "kind");
     const subjectId = payloadString(notification.payload, "subjectId") ?? legacySubjectId;

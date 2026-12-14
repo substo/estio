@@ -5,7 +5,7 @@ import { studioDb } from "./studio-db";
 import { type TranscriptSegment } from "./video-transcription-policy";
 import { matchTimedSourceQuote } from "./script-source-quotes";
 
-/** The Library page authorizes the citation's own source, including corroborating sources. */
+/** Read evidence metadata for an existing creation proposal. */
 export async function getKnowledgeSourceCitation(access: StudioAccess, sourceId: string, evidenceId: string) {
   return studioDb.one<{ quote: string; onScreen: boolean }>(Prisma.sql`
     SELECT e.payload->>'quote' AS quote, coalesce(e.payload->>'evidence_type'='ocr',false) AS "onScreen"
@@ -13,6 +13,28 @@ export async function getKnowledgeSourceCitation(access: StudioAccess, sourceId:
     WHERE e.location_id=${access.locationId} AND e.source_id=${sourceId}::uuid AND e.evidence_id=${evidenceId}::uuid
       AND char_length(btrim(e.payload->>'quote')) BETWEEN 1 AND 2000
     ORDER BY e.revision_no,e.statement_id LIMIT 1`);
+}
+
+
+/** The Library page authorizes the citation's own source, including corroborating sources. */
+export async function getLibraryKnowledgeCitation(access: StudioAccess, sourceId: string, evidenceId: string) {
+  return studioDb.one<{ quote: string; onScreen: boolean; versionedSpeech: boolean }>(Prisma.sql`
+    WITH candidates AS MATERIALIZED (
+      SELECT e.payload,e.revision_no,e.statement_id,
+        CASE WHEN e.payload ? 'sourceVersion' THEN studio.studio_knowledge_resolve_evidence(
+          ${access.locationId},${access.app},${access.userId},e.statement_id,e.revision_no,e.evidence_id)
+        END AS saved
+      FROM studio.studio_knowledge_statement_evidence e
+      WHERE e.location_id=${access.locationId} AND e.source_id=${sourceId}::uuid AND e.evidence_id=${evidenceId}::uuid
+        AND char_length(btrim(e.payload->>'quote')) BETWEEN 1 AND 2000
+    )
+    SELECT coalesce(saved->>'quote',payload->>'quote') AS quote,
+      coalesce(payload->>'type'='ocr' OR payload->>'evidence_type'='ocr',false) AS "onScreen",
+      coalesce(payload ? 'sourceVersion' AND payload->>'type'='speech',false) AS "versionedSpeech"
+    FROM candidates
+    WHERE NOT (payload ? 'sourceVersion') OR (saved->>'status'='ok' AND saved#>>'{source,recordId}'=${sourceId}
+      AND saved#>>'{source,removed}'='false')
+    ORDER BY revision_no,statement_id LIMIT 1`);
 }
 
 

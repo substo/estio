@@ -5,7 +5,9 @@ import { auth } from "@clerk/nextjs/server";
 import { AgentDraftProvider, DraftPanel } from "../../../_components/agent-workspace";
 import { agentSessionKey } from "@/lib/studio/agent-policy";
 import { agentRouteScope, getAgentConversation, getAgentSourceCitation, latestSourceDraft } from "@/lib/studio/agent";
-import { getKnowledgeSourceCitation } from "@/lib/studio/citation-source";
+import { getSavedTranscriptCitation } from "@/lib/studio/saved-transcript-citation";
+import { SavedTranscriptProof } from "../../../_components/saved-transcript-proof";
+import { getLibraryKnowledgeCitation } from "@/lib/studio/citation-source";
 import { proposalFocusQuery, readProposalFocus, transcriptPassage } from "@/lib/studio/citation-navigation";
 import { recordLinkId } from "@/lib/studio/record-link-policy";
 import { getCreationPage } from "@/lib/studio/creation";
@@ -50,7 +52,8 @@ import { InfoTip } from "../../../_components/info-tip";
 import { importKnowledgeActive } from "@/lib/studio/import-knowledge-policy";
 import { SourceSubjectIntake } from "../../../_components/source-subject-intake";
 import { AutoRefresh } from "../../../_components/auto-refresh";
-import { ImportKnowledgeLine } from "../../../_components/import-knowledge-line";
+import { ImportKnowledgeLine, ImportResultLine } from "../../../_components/import-knowledge-line";
+import { listLibraryImportResults } from "@/lib/studio/import-results";
 import { getImportKnowledge } from "@/lib/studio/import-knowledge";
 import { SourceAssistant } from "../../../_components/source-assistant";
 
@@ -58,7 +61,7 @@ export const dynamic = "force-dynamic";
 const card = "scroll-mt-16 space-y-3 rounded-xl border bg-card p-4 md:p-5";
 
 export default async function StudioLibraryRecordPage({ params, searchParams }: { params: Promise<{ recordId: string }>; searchParams: Promise<{ draft?: string; mode?: string; stage?: string; new?: string;
-  citationTurn?: string; citationProposal?: string; citationItem?: string; citationEvidence?: string;
+  citationTurn?: string; citationProposal?: string; citationItem?: string; citationEvidence?: string; citationStatement?: string; citationRevision?: string;
   proposalTurn?: string; proposalIndex?: string; transcriptionSetup?: string; knowledgeSetup?: string; chat?: string; t?: string; slide?: string }> }) {
   const { locationId, recordId } = await studioRouteParams(params);
   const result = await getStudioLibraryRecord(locationId, recordId);
@@ -75,13 +78,19 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   const focusedProposal = readProposalFocus(query.proposalTurn, query.proposalIndex);
   const citedProposal = readProposalFocus(query.citationTurn, query.citationProposal);
   const citationRequested = isSource && (query.citationTurn !== undefined || query.citationEvidence !== undefined);
+  const savedCitationRequested = isSource && query.citationStatement !== undefined;
+  const savedCitation = active && typeof query.citationStatement === "string" && typeof query.citationEvidence === "string"
+    && typeof query.citationRevision === "string" && /^[1-9][0-9]{0,15}$/.test(query.citationRevision)
+    ? getSavedTranscriptCitation(locationId, recordId, record.version, {
+      statementId: query.citationStatement, revision: Number(query.citationRevision), evidenceId: query.citationEvidence,
+    }) : null;
   const searchAt = /^\d{1,6}$/.test(query.t ?? "") ? Number(query.t) : null;
   const searchSlide = /^\d{1,3}$/.test(query.slide ?? "") ? Number(query.slide) : null;
   const citationItem = typeof query.citationItem === "string" && /^[a-zA-Z0-9:-]{1,80}$/.test(query.citationItem) ? query.citationItem : null;
   const agentCitation = isSource && citedProposal && citationItem
     ? getAgentSourceCitation(locationId, recordId, citedProposal, citationItem).catch(() => null) : null;
-  const knowledgeCitation = isSource && typeof query.citationEvidence === "string" && recordLinkId(query.citationEvidence)
-    ? getKnowledgeSourceCitation(access, recordId, query.citationEvidence).catch(() => null) : null;
+  const knowledgeCitation = isSource && !savedCitationRequested && typeof query.citationEvidence === "string" && recordLinkId(query.citationEvidence)
+    ? getLibraryKnowledgeCitation(access, recordId, query.citationEvidence).catch(() => null) : null;
   const requestedDraft = links.find(link => link.id === query.draft && link.kind === "content")?.id;
   const creationData = async () => {
     if (!active) return null;
@@ -95,7 +104,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   };
   const summary = summaryView(record.payload, Boolean(value('transcript').trim()), Boolean(value('description').trim()));
   const clerkSession = auth();
-  const [pendingUploads, importKnowledge, videoStatus, creation, fromAgent, fromKnowledge, highlights, summaryFailure, sourceDetails, subjects, session, sourceRuns] = await Promise.all([
+  const [pendingUploads, importKnowledge, videoStatus, creation, fromAgent, fromKnowledge, highlights, summaryFailure, sourceDetails, subjects, session, sourceRuns, savedTranscript, importResults] = await Promise.all([
     listPendingStudioUploads(locationId, recordId),
     isSource ? getImportKnowledge(locationId, recordId).catch(() => null) : null,
     isSource && youtube ? getVideoStatus(locationId, recordId).catch(() => null) : null,
@@ -108,6 +117,8 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     active ? listSubjects(locationId) : [],
     clerkSession,
     clerkSession.then(session => isSource && !session.actor ? listSourceAssistRuns(access, recordId) : []),
+    savedCitation,
+    active ? listLibraryImportResults(access, recordId) : [],
   ]);
   const sessionKey = agentSessionKey(creation?.record?.id, query.new);
   const hasTranscript = Boolean(value('transcript').trim());
@@ -155,20 +166,26 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
 
   const quotation = fromAgent?.quote ?? fromKnowledge?.quote;
   const onScreen = fromAgent?.onScreen ?? fromKnowledge?.onScreen ?? false;
-  const passage = quotation && !onScreen ? transcriptPassage(value("transcript"), quotation, fromAgent?.offset ?? null) : null;
+  const passage = quotation && !onScreen && !fromKnowledge?.versionedSpeech ? transcriptPassage(value("transcript"), quotation, fromAgent?.offset ?? null) : null;
   const returnToProposal = fromAgent ? `/studio/content/create?draft=${fromAgent.recordId}&${proposalFocusQuery(fromAgent.focus)}` : null;
-  const citationPanel = citationRequested ? <section aria-label="Cited passage" className="space-y-2 rounded-lg border bg-card p-4 text-sm">
+  const citationPanel = savedCitationRequested ? <SavedTranscriptProof citation={savedTranscript} /> : citationRequested ? <section aria-label="Cited passage" className="space-y-2 rounded-lg border bg-card p-4 text-sm">
     <h3 className="font-medium">Cited passage</h3>
     {passage ? <p className="whitespace-pre-wrap break-words leading-relaxed">{passage.before}<mark className="rounded bg-amber-200 text-amber-950 dark:bg-amber-400 dark:text-amber-950">{passage.quote}</mark>{passage.after}</p>
       : quotation ? <>
         <blockquote className="whitespace-pre-wrap break-words border-l-2 pl-3">{quotation}</blockquote>
-        <p className="text-muted-foreground">{onScreen ? "This quote was saved as on-screen text." : "The saved quote doesn’t match a single passage in the current transcript."}</p>
+        <p className="text-muted-foreground">{onScreen ? "This quote was saved as on-screen text." : fromKnowledge?.versionedSpeech
+          ? "Open the saved citation to see its verified transcript position." : "The saved quote doesn’t match a single passage in the current transcript."}</p>
       </> : <p className="text-muted-foreground">This citation is unavailable. You can still read the source below.</p>}
     {returnToProposal ? <Link href={returnToProposal} className="inline-flex min-h-10 items-center font-medium text-primary underline">Return to proposal</Link> : null}
   </section> : null;
 
   const transcriptionCard = videoStatus ? <VideoTranscriptionPanel key={recordId} locationId={locationId} recordId={recordId}
     status={videoStatus} hasTranscript={hasTranscript} initialIssue={readVideoNotQueuedReason(query.transcriptionSetup)} /> : null;
+  const visibleImportResults = importResults.filter(result => result.completed || result.active);
+  const importSummary = <>
+    <ImportKnowledgeLine knowledge={importKnowledge} hasResult={visibleImportResults.some(result => !result.bindingId)} />
+    {visibleImportResults.map(result => <ImportResultLine key={result.bindingId ?? result.subjectId} recordId={recordId} result={result} />)}
+  </>;
   const sourcePanel = <div className="space-y-4">
     <JumpBar items={[{ id: "summary", label: "Summary" }, { id: "details", label: "Details" }, { id: "comments", label: "Comments" },
       { id: "transcript", label: "Transcript" }, { id: "slides", label: "Slides" }, ...(highlights.length ? [{ id: "highlights", label: "Highlights" }] : [])]} />
@@ -178,7 +195,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     </div>
     <div id="import-status" className="scroll-mt-24 space-y-4 empty:hidden">
       {transcriptionCard}
-      <ImportKnowledgeLine recordId={recordId} knowledge={importKnowledge} />
+      {importKnowledge || visibleImportResults.length ? <div id="knowledge-import" className="scroll-mt-24 space-y-2 empty:hidden">{importSummary}</div> : null}
     </div>
     {query.knowledgeSetup === "no_subject" ? <p role="status" className="rounded-lg border px-3 py-2 text-sm">Create a subject first, then use Add to subject.</p> : null}
     {query.knowledgeSetup === "unavailable" ? <p role="status" className="rounded-lg border px-3 py-2 text-sm">Knowledge could not start for this import. Use Add to subject to try again.</p> : null}
@@ -188,7 +205,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     <SourceDetailsPanel key={`${locationId}:${recordId}:${view.url}`} locationId={locationId} recordId={recordId} initial={sourceDetails}
       canFetch={active && Boolean(youtube)} youtube={Boolean(youtube)} legacy={videoStatus?.meta ?? null} description={value('description')}
       channelUrl={creator?.channelUrl ?? null} channel={view.creator ?? null} />
-    <Section id="transcript" title="Transcript" defaultOpen={hasTranscript || Boolean(videoStatus?.transcriptPreview) || citationRequested || searchAt !== null} count={hasTranscript ? "Saved" : undefined}>
+    <Section id="transcript" title={savedTranscript && savedTranscript.line === null ? "Current transcript" : "Transcript"} defaultOpen={hasTranscript || Boolean(videoStatus?.transcriptPreview) || citationRequested || searchAt !== null} count={hasTranscript ? "Saved" : undefined}>
       <p className="text-xs text-muted-foreground">A transcript is what the video actually says. Check it against the original before relying on its claims.</p>
       {hasTranscript ? <><TranscriptLines text={value('transcript')} videoId={youtube?.videoId ?? null} />
           {value('previousTranscript').trim() ? <details className="rounded-lg border p-3 text-sm"><summary className="cursor-pointer font-medium">Earlier saved transcript (replaced by the Mac transcript)</summary><p className="mt-2 whitespace-pre-wrap break-words text-muted-foreground">{value('previousTranscript')}</p></details> : null}</>
@@ -198,7 +215,8 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
         </div> : <details id="paste-source-transcript" className="rounded-lg border p-3 text-sm"><summary className="cursor-pointer font-medium">Paste a transcript instead</summary><div className="mt-3"><LibraryRecordForm locationId={locationId} recordId={recordId} version={record.version} kind={record.kind} title={record.title} payload={record.payload} transcriptOnly /></div></details>}
     </Section>
     {videoStatus?.frames.length && videoStatus.framesFrom ? <VideoSlidesSection status={videoStatus} transcript={value('transcript')} videoId={youtube?.videoId} focusFrame={searchSlide} /> : <Section id="slides" title="Slides" defaultOpen={false}><p className="text-sm text-muted-foreground">No slides saved.</p></Section>}
-    {searchAt !== null || searchSlide !== null ? <SourceSearchTarget at={searchAt} slide={searchSlide} /> : null}
+    {savedCitationRequested || searchAt !== null || searchSlide !== null ? <SourceSearchTarget at={searchAt} slide={searchSlide}
+      citation={savedCitationRequested ? savedTranscript?.line != null ? `transcript-line-${savedTranscript.line}` : "saved-citation" : undefined} /> : null}
   </div>;
   const scriptPanel = <div className="space-y-4">
     {panelHead("Script", null, <InfoTip label="About scripts">Ideas keep this source linked as research; nothing is copied or approved. Use Ask AI’s Idea or Script template modes to create them.</InfoTip>)}
@@ -206,7 +224,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     {contentLinks.length ? <ul className="space-y-1 text-sm">{contentLinks.map(linked => <li key={linked.id}><Link className="text-primary hover:underline" href={creation && !linked.archived && linked.stagedSourceId === recordId ? `?mode=create&draft=${linked.id}` : `/studio/content/${linked.id}`}>{linked.title}</Link></li>)}</ul> : <p className="text-sm text-muted-foreground">No ideas or scripts from this source yet.</p>}
     {youtube ? <SourceTemplatePanel locationId={locationId} sourceId={recordId} /> : null}
   </div>;
-  const knowledgePending = importKnowledgeActive(importKnowledge);
+  const knowledgePending = importKnowledgeActive(importKnowledge) || importResults.some(result => result.bindingId && result.active);
   const hasEvidence = hasTranscript || Boolean(value("description").trim());
   const addToSubject = active && !session.actor && hasEvidence
     ? <SourceSubjectIntake locationId={locationId} recordId={recordId} subjects={(subjects ?? []).map(({ id, name }) => ({ id, name }))} /> : null;
@@ -218,7 +236,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
       </div>
       {addToSubject}
     </header>
-    <ImportKnowledgeLine recordId={recordId} knowledge={importKnowledge} />
+    {importSummary}
     {findings.length ? <details open className="space-y-2"><summary className="cursor-pointer font-medium">Saved knowledge ({findings.length}{hasMoreFindings ? "+" : ""})</summary>
       <ul className="space-y-2 break-words text-sm">{findings.map(finding => <li key={finding.id}><Link href={`/studio/knowledge/${finding.id}`} className="text-primary hover:underline">{presentKnowledgeStatement(finding.statement)}</Link> <span className="text-muted-foreground">({finding.status})</span></li>)}</ul>
       {hasMoreFindings ? <Link href="/studio/knowledge?status=all" className="text-sm text-primary hover:underline">Browse more</Link> : null}
@@ -259,7 +277,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
       <SourceWorkArea creation={creation && <DraftPanel />}
         research={<HighlightsProvider locationId={locationId} recordId={recordId} initial={highlights}>
           <AutoRefresh active={knowledgePending} />
-          <SourceTabs tabs={tabs} initial={query.chat === "knowledge" ? "knowledge" : undefined} />
+          <SourceTabs tabs={tabs} initial={!savedCitationRequested && query.chat === "knowledge" ? "knowledge" : undefined} />
         </HighlightsProvider>} />
     </KnowledgeChatPanel>
   </main></AgentDraftProvider></SourceWorkspaceProvider>;

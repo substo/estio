@@ -1,30 +1,51 @@
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
-import { BLOCKED_TEXT, importTranscriptionWait, RECOVERABLE_KNOWLEDGE_ERRORS, taughtSummary, type ImportKnowledge } from "@/lib/studio/import-knowledge-policy";
+import {
+  acceptedImportText, BLOCKED_TEXT, importDecisionText, importTranscriptionWait, RECOVERABLE_KNOWLEDGE_ERRORS,
+  type ImportKnowledge, type ImportResult,
+} from "@/lib/studio/import-knowledge-policy";
 import { subjectHref } from "@/lib/studio/knowledge-screens-presenter";
 import { subjectUpdatesHref } from "@/lib/studio/knowledge-update-review-policy";
 
-/** One line on a Library item: what its import taught Knowledge, or where the import is. */
-export function ImportKnowledgeLine({ recordId, knowledge }: { recordId: string; knowledge: ImportKnowledge | null }) {
+const link = "font-medium text-primary underline underline-offset-2";
+
+export function ImportResultLine({ recordId, result }: { recordId: string; result: ImportResult }) {
+  const { taught, subjectId, bindingId, jobIds } = result;
+  const accepted = acceptedImportText(taught);
+  const scope = { sourceId: recordId, bindingId: bindingId ?? undefined, jobIds };
+  const notes = importDecisionText({ ...taught, skips: [] });
+  return <div className="min-w-0 space-y-1 break-words rounded-lg border bg-card px-3 py-2 text-sm">
+    <p role="status"><span className="font-medium">Knowledge · </span>
+      <Link href={subjectHref(subjectId)} className={link}>{result.subject ?? "Subject"}</Link>
+      {bindingId && <> · <span className="text-muted-foreground">Channel watch</span></>}
+      {accepted && <> · <Link href={subjectUpdatesHref(subjectId, { ...scope, applied: true })} className={link}>{accepted}</Link></>}
+      {taught.review > 0 && <> · <Link href={subjectUpdatesHref(subjectId, scope)} className={link}>Review {taught.review}</Link></>}
+      {result.completed && !accepted && !taught.review && " · No accepted changes"}
+      {notes && <> · {notes}</>}
+      {result.active && " · Learning in progress"}
+    </p>
+    {!!taught.skips?.length && <details>
+      <summary className="w-fit cursor-pointer py-1 font-medium">Skipped source material</summary>
+      <ul className="list-disc space-y-1 pl-5 text-muted-foreground">{taught.skips.map(reason => <li key={reason}>{reason}</li>)}</ul>
+    </details>}
+  </div>;
+}
+
+/** The direct import status, including a failed or blocked part alongside any completed results. */
+export function ImportKnowledgeLine({ knowledge, hasResult }: { knowledge: ImportKnowledge | null; hasResult: boolean }) {
   if (!knowledge) return null;
-  const link = "font-medium text-primary underline underline-offset-2";
-  const taught = taughtSummary(knowledge);
   const subject = knowledge.subject ?? "this subject";
-  const failed = [knowledge.transcript, knowledge.slides].find(run => run?.status === "cancelled"
+  const failed = [knowledge.transcript, knowledge.slides].find(run => run?.status === "cancelled" || run?.status === "dead"
     || run?.status === "failed" && !RECOVERABLE_KNOWLEDGE_ERRORS.has(run.errorCode ?? ""));
   let body: React.ReactNode;
   if (failed) body = <>The Knowledge agent did not finish.{failed.errorMessage ? ` ${failed.errorMessage}` : ""}</>;
-  else if (taught?.kind === "nothing") body = <>Nothing new: already known in <Link href={subjectHref(knowledge.subjectId)} className={link}>{subject}</Link>.</>;
-  else if (taught) {
-    const parts = [taught.added ? `Added ${taught.added}` : null, taught.updated ? `Updated ${taught.updated}` : null].filter(Boolean).join(" · ");
-    body = <>{parts ? <><Link href={subjectUpdatesHref(knowledge.subjectId, { sourceId: recordId, applied: true })} className={link}>{parts}</Link> in </> : "In "}<Link href={subjectHref(knowledge.subjectId)} className={link}>{subject}</Link>
-      {taught.review ? <> · <Link href={subjectUpdatesHref(knowledge.subjectId, { sourceId: recordId })} className={link}>Review {taught.review}</Link></> : null}</>;
-  } else if (knowledge.transcriptionWait) body = <>{importTranscriptionWait(knowledge.transcriptionWait)}</>;
+  else if (knowledge.transcriptionWait) body = <>{importTranscriptionWait(knowledge.transcriptionWait)}</>;
   else if (["failed", "cancelled"].includes(knowledge.transcriptionStatus ?? "") && !knowledge.transcript) body = <>Transcription stopped. See the import steps above.</>;
   else if (knowledge.blocked) body = <>{BLOCKED_TEXT[knowledge.blocked === "mac" ? knowledge.waitingReason ?? "mac" : knowledge.blocked] ?? "Waiting to start."}</>;
   else if ([knowledge.transcript, knowledge.slides].some(run => run?.status === "failed" && run.errorCode && RECOVERABLE_KNOWLEDGE_ERRORS.has(run.errorCode))) {
     body = <>{BLOCKED_TEXT[knowledge.waitingReason ?? ""] ?? "Waiting for the next recovery check."}</>;
   }
+  else if (hasResult || knowledge.finished) return null;
   else body = <><Loader2 aria-hidden="true" className="mr-1 inline h-3.5 w-3.5 motion-safe:animate-spin" />{knowledge.transcript ? `Learning into ${subject}…` : `Starts when the transcript is saved (${subject}).`}</>;
-  return <p role="status" className="rounded-lg border bg-card px-3 py-2 text-sm"><span className="font-medium">Knowledge: </span>{body}</p>;
+  return <p role="status" className="rounded-lg border bg-card px-3 py-2 text-sm"><span className="font-medium">Knowledge </span>{body}</p>;
 }
