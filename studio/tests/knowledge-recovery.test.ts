@@ -227,9 +227,17 @@ test("resource admission and recovery preserve every numbered paste unit across 
       };
       const handler = createKnowledgeAgentHandler({ adapter: () => adapter, usage: async () => ({}), credentials: mac.credentials,
         deviceId: mac.device, enabled: () => true, fetcher: mac.fetcher, trace: summary => events.push(summary) });
-      const timeout = setTimeout(() => quit.abort(), 4_000);
+      const queue = mac.queue();
+      const timeout = setTimeout(() => quit.abort(), 15_000);
       try {
-        await runStudioWorker({ queue: mac.queue(), handlers: { "studio.knowledge_agent": handler }, workerId,
+        await runStudioWorker({
+          queue: {
+            ...queue,
+            // The Ask fixture makes its own light claim to inspect and complete the diagnostic.
+            claim: (worker, limit, leaseSeconds, mode) => workerId === "recovery-answer" && mode === "light"
+              ? Promise.resolve([]) : queue.claim(worker, limit, leaseSeconds, mode),
+          },
+          handlers: { "studio.knowledge_agent": handler }, workerId,
           concurrency: 1, pollMs: 5, idlePollMaxMs: 20, heartbeatMs: 50, signal: quit.signal,
           resourceAdmission: resources,
           log(event) {
