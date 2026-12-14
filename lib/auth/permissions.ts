@@ -1,5 +1,5 @@
 import db from '@/lib/db';
-import { businessClerkIdWhere } from '@/lib/auth/auth-realm';
+import { businessClerkIdWhere, realmClerkIdWhere, type AuthRealm } from '@/lib/auth/auth-realm';
 
 /**
  * Verifies if a user has access to a specific location.
@@ -39,14 +39,14 @@ export async function verifyUserHasAccessToLocation(userId: string, locationId: 
  * Strict admin check for settings writes.
  * Uses UserLocationRole and does not rely on Clerk metadata.
  */
-export async function verifyUserIsLocationAdmin(userId: string, locationId: string): Promise<boolean> {
+export async function verifyUserIsLocationAdmin(userId: string, locationId: string, realm?: AuthRealm): Promise<boolean> {
     if (!userId || !locationId) {
         return false;
     }
 
     try {
         const user = await db.user.findUnique({
-            where: businessClerkIdWhere(userId),
+            where: realm ? realmClerkIdWhere(realm, userId) : businessClerkIdWhere(userId),
             select: { id: true }
         });
 

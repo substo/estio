@@ -12,7 +12,7 @@ export async function knowledgeWebsiteContext(locationId: string, subjectId: str
   if (!recordLinkId(subjectId)) return null;
   const [access, session] = await Promise.all([getStudioAccess(locationId), auth()]);
   if (!access || session.actor || access.role !== "ADMIN" ||
-    !await verifyUserIsLocationAdmin(access.userId, access.locationId)) return null;
+    !await verifyUserIsLocationAdmin(access.userId, access.locationId, access.app)) return null;
   return { p_location: access.locationId, p_app: access.app, p_user: access.userId, p_subject: subjectId };
 }
 

@@ -6,6 +6,17 @@ export const websiteDesignSelect = {
     legalLinks: true, footerBio: true, footerDisclaimer: true,
 } as const;
 
+/** Fields used by client block rendering for merge tags and the brand colour. */
+export function websiteBlockConfig(config: any) {
+    const contact = config?.contactInfo;
+    return {
+        name: config?.name,
+        domain: config?.domain,
+        contactInfo: { email: contact?.email, mobile: contact?.mobile, phone: contact?.phone, address: contact?.address },
+        theme: { primaryColor: config?.theme?.primaryColor },
+    };
+}
+
 export function hostedWebsiteConfig(row: any, slug: string, fallbackName = "Our brand") {
     const legacy = websiteSettings(row?.substoSiteConfig, fallbackName);
     const theme = row?.theme && typeof row.theme === "object" ? row.theme : {};

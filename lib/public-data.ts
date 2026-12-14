@@ -2,27 +2,38 @@ import db from "@/lib/db";
 import { getVisiblePropertyImageMedia, getVisiblePropertyMedia } from "@/lib/properties/property-media-ai";
 import { cache } from "react";
 import { resolvePublicSiteDomain } from "@/lib/public-site-domains/service";
-import { getLocationConfig, type LocationConfig } from "@/lib/location-config/service";
+import { getBusinessProfile } from "@/lib/business-profile/service";
+import { businessView } from "@/lib/business-profile/view";
+import { overlayBusinessDetails } from "@/lib/business-profile/overlay";
+import { getWebsiteSettings } from "@/lib/website/settings-service";
+import { overlayWebsiteLayout } from "@/lib/website/settings";
+import type { LocationConfig } from "@/lib/location-config/model";
+
+const publicLocationSelect = { id: true, name: true, domain: true } as const;
+type WebsiteConfig = Pick<LocationConfig,
+    "locationId" | "domain" | "theme" | "navLinks" | "footerLinks" | "socialLinks" | "legalLinks" |
+    "footerDisclaimer" | "footerBio" | "heroContent" | "contactInfo" | "homeSections" |
+    "favoritesConfig" | "searchConfig" | "submissionsConfig" | "primaryColor" | "publicListingEnabled">;
 
 // Use React 'cache' to deduplicate requests in the same render cycle
 export const getSiteConfig = cache(async (domain: string) => {
     // The canonical domain is on Location; managed domains resolve through PublicSiteDomain.
-    let location = await db.location.findFirst({ where: { domain } });
+    let location = await db.location.findFirst({ where: { domain }, select: publicLocationSelect });
     if (!location) {
         const resolution = await resolvePublicSiteDomain(domain);
-        if (resolution) location = await db.location.findUnique({ where: { id: resolution.locationId } });
+        if (resolution) location = await db.location.findUnique({ where: { id: resolution.locationId }, select: publicLocationSelect });
     }
-    // Layout, search defaults and AI settings from their documents; business details from the Business profile.
-    const config: (LocationConfig & { location: typeof location }) | null = location ? { ...(await getLocationConfig(location.id)), location } : null;
+    if (!location) return null;
 
-    // SECURITY COMPLIANCE: Strip sensitive keys before sending SiteConfig to the client.
-    // Next.js RSC payload will serialize the entire object when passed to a Client Component.
-    if (config) {
-        config.brandVoice = null;
-        config.outreachConfig = null;
-    }
-
-    return config;
+    const config: WebsiteConfig = {
+        locationId: location.id, domain: location.domain, theme: null, navLinks: null, footerLinks: null,
+        socialLinks: null, legalLinks: null, footerDisclaimer: null, footerBio: null, heroContent: null,
+        contactInfo: null, homeSections: null, favoritesConfig: null, searchConfig: null, submissionsConfig: null,
+        primaryColor: null, publicListingEnabled: true,
+    };
+    const [settings, { profile }] = await Promise.all([getWebsiteSettings(location.id), getBusinessProfile(location.id)]);
+    const website = overlayBusinessDetails(overlayWebsiteLayout(config, settings?.payload), profile ? businessView(profile, location) : null);
+    return { ...website, location: { id: location.id, name: location.name } };
 });
 
 export interface SearchParams {

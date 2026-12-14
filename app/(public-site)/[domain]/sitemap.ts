@@ -1,6 +1,7 @@
 import { MetadataRoute } from "next";
+import { headers } from "next/headers";
 import db from "@/lib/db";
-import { listKnowledgeWebsitePages } from "@/lib/website/knowledge-page";
+import { isEstioKnowledgeWebsiteHost, listKnowledgeWebsitePages } from "@/lib/website/knowledge-page";
 import { getSiteConfig } from "@/lib/public-data";
 
 export const dynamic = "force-dynamic";
@@ -57,7 +58,8 @@ export default async function sitemap({
         priority: 0.9, // Real estate listings are high priority
     }));
 
-    const knowledgePages = await listKnowledgeWebsitePages(config.locationId, "estio", domain);
+    const knowledgePages = isEstioKnowledgeWebsiteHost((await headers()).get("host"), domain)
+        ? await listKnowledgeWebsitePages(config.locationId, "estio", domain) : [];
     return [...routes, ...propertyRoutes, ...knowledgePages.map(page => ({
         url: `${baseUrl}/${encodeURIComponent(page.slug)}`, lastModified: page.updatedAt,
     }))];

@@ -6,7 +6,16 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 
 interface PublicFooterProps {
-    siteConfig: any; // Using any to handle the flexible JSON structure safely
+    siteConfig: {
+        location: { name?: string | null };
+        theme: { logo?: { url?: string; lightUrl?: string; iconUrl?: string; textTop?: string; textBottom?: string } };
+        footerBio?: string | null;
+        footerDisclaimer?: string | null;
+        footerLinks?: { href: string; label: string }[];
+        legalLinks: { href: string; label: string }[];
+        socialLinks: { platform: string; url: string }[];
+        contactInfo: { address?: string; mapsLink?: string; mapsLinkTitle?: string; mobile?: string; phone?: string; landline?: string; email?: string };
+    };
     primaryColor?: string;
     realEstateEnabled?: boolean;
 }
@@ -58,7 +67,7 @@ export function PublicFooter({ siteConfig, primaryColor, realEstateEnabled = tru
     // But ideally we use the passed primaryColor.
     const bgColor = primaryColor || '#B91C1C'; // Fallback to red-700 like color if needed
 
-    const theme = siteConfig?.theme as any;
+    const theme = siteConfig?.theme;
     const brandName = theme?.logo?.textTop || locationName;
     const brandTagline = theme?.logo?.textBottom || (realEstateEnabled ? "REAL ESTATE AGENCY" : "");
 
@@ -127,7 +136,7 @@ export function PublicFooter({ siteConfig, primaryColor, realEstateEnabled = tru
                     <div>
                         <h3 className="font-heading font-bold text-lg mb-6">{realEstateEnabled ? "Properties" : "Explore"}</h3>
                         <ul className="space-y-4 text-sm font-medium text-white/80">
-                            {footerLinks.map((link: any, idx: number) => (
+                            {footerLinks.map((link, idx) => (
                                 <li key={idx}>
                                     <Link
                                         href={link.href || '#'}
@@ -230,7 +239,7 @@ export function PublicFooter({ siteConfig, primaryColor, realEstateEnabled = tru
                             {/* Legal Menu */}
                             {siteConfig?.legalLinks && Array.isArray(siteConfig.legalLinks) && siteConfig.legalLinks.length > 0 && (
                                 <ul className="flex flex-wrap gap-4">
-                                    {siteConfig.legalLinks.map((link: any, idx: number) => (
+                                    {siteConfig.legalLinks.map((link, idx) => (
                                         <li key={idx}>
                                             <Link
                                                 href={link.href}
@@ -248,7 +257,7 @@ export function PublicFooter({ siteConfig, primaryColor, realEstateEnabled = tru
                             {/* Social Icons */}
                             <div className="flex space-x-6">
                                 {socialLinks.length > 0 ? (
-                                    socialLinks.map((link: any, idx: number) => {
+                                    socialLinks.map((link, idx) => {
                                         const Icon = getSocialIcon(link.platform);
                                         return (
                                             <a

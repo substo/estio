@@ -13,7 +13,7 @@ export type SiteDatabase = Pick<PrismaClient, "contentPage" | "blogPost" | "loca
 export type BusinessSaver = (locationId: string, patch: BusinessDetailsPatch, actorUserId: string) => Promise<unknown>;
 /** The Location's Business profile view, read through the same database handle; null when it has no profile yet. */
 async function profileView(db: SiteDatabase, locationId: string, name: string | null) {
-  const doc = await db.settingsDocument.findUnique({ where: { scopeType_scopeId_domain: { scopeType: "LOCATION", scopeId: locationId, domain: "location.business" } } });
+  const doc = await db.settingsDocument.findUnique({ where: { scopeType_scopeId_domain: { scopeType: "LOCATION", scopeId: locationId, domain: "location.business" } }, select: { payload: true } });
   const parsed = doc ? businessProfileSchema.safeParse(doc.payload) : null;
   return parsed?.success ? businessView(parsed.data, { name }) : null;
 }
@@ -21,7 +21,7 @@ async function profileView(db: SiteDatabase, locationId: string, name: string | 
 export type LayoutSaver = (locationId: string, patch: Record<string, unknown>, actorUserId: string) => Promise<unknown>;
 /** The Location's website settings document, read through the same database handle; null when it has none yet. */
 async function websitePayload(db: SiteDatabase, locationId: string) {
-  const doc = await db.settingsDocument.findUnique({ where: { scopeType_scopeId_domain: { scopeType: "LOCATION", scopeId: locationId, domain: "location.public_site" } } });
+  const doc = await db.settingsDocument.findUnique({ where: { scopeType_scopeId_domain: { scopeType: "LOCATION", scopeId: locationId, domain: "location.public_site" } }, select: { payload: true } });
   return (doc?.payload as Record<string, any> | undefined) ?? null;
 }
 export type PublicWebsite = { slug: string; locationId: string; settings: WebsiteSettings; config?: ReturnType<typeof hostedWebsiteConfig>; homeBlocks?: any[] };

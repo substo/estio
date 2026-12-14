@@ -5,6 +5,7 @@ import { FeaturedProperties } from "./_components/featured-properties";
 import { TrustedPartnerSection } from "./_components/trusted-partner-section";
 import { CategoriesSection } from "../_components/categories-section";
 import { PublicBlockRenderer } from "../_components/public-block-renderer";
+import { websiteBlockConfig } from "@/lib/website/config";
 
 
 type HomeSectionConfig = {
@@ -53,7 +54,15 @@ export default async function PublicHomePage(props: { params: Promise<{ domain: 
 
                 switch (section.type) {
                     case 'hero':
-                        return <HeroSection key={section.id} siteConfig={config} />;
+                        return <HeroSection key={section.id} siteConfig={{
+                            locationId: config.locationId,
+                            theme: { primaryColor },
+                            heroContent: {
+                                backgroundImage: config.heroContent?.backgroundImage,
+                                headline: config.heroContent?.headline,
+                                subheadline: config.heroContent?.subheadline,
+                            },
+                        }} />;
                     case 'categories':
                         return (
                             <CategoriesSection
@@ -82,7 +91,7 @@ export default async function PublicHomePage(props: { params: Promise<{ domain: 
                         );
                     default:
                         // Use the Generic Block Renderer for AI-generated or other section types
-                        return <PublicBlockRenderer key={section.id} blocks={[section]} siteConfig={config} />;
+                        return <PublicBlockRenderer key={section.id} blocks={[section]} siteConfig={websiteBlockConfig(config)} />;
                 }
             })}
         </main>

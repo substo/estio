@@ -1,5 +1,6 @@
 import { PublicBlockRenderer } from "@/app/(public-site)/_components/public-block-renderer";
 import { SetHeaderStyle } from "@/app/(public-site)/[domain]/_components/header-context";
+import { websiteBlockConfig } from "@/lib/website/config";
 
 /** Both editions use the original website page layout and block renderer. */
 export function WebsitePageView({ page, config }: { page: any; config: any }) {
@@ -31,7 +32,7 @@ export function WebsitePageView({ page, config }: { page: any; config: any }) {
 
             {/* If using new blocks, the renderer handles layout/containers per block. */}
             {hasBlocks ? (
-                <PublicBlockRenderer blocks={page.blocks as any[]} siteConfig={config} />
+                <PublicBlockRenderer blocks={page.blocks as any[]} siteConfig={websiteBlockConfig(config)} />
             ) : (
                 /* Legacy Layout for simple HTML content */
                 <div className="container mx-auto px-4 py-12 max-w-4xl">

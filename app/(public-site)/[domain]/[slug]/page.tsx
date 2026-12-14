@@ -5,8 +5,7 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { cache } from "react";
 import { WebsitePageView } from "@/components/website/page-view";
-import { getKnowledgeWebsitePage } from "@/lib/website/knowledge-page";
-import { getHostBrandConfig, getHostOrigin, resolveHostBrand } from "@/lib/auth/host-brand";
+import { getKnowledgeWebsitePage, isEstioKnowledgeWebsiteHost } from "@/lib/website/knowledge-page";
 
 export const dynamic = "force-dynamic";
 
@@ -22,9 +21,7 @@ const loadPage = cache(async (domain: string, slug: string) => {
         select: { title: true, content: true, blocks: true, heroImage: true, headerStyle: true, metaTitle: true, metaDescription: true },
     });
     if (ordinary) return { config, page: ordinary };
-    const host = (await headers()).get("host");
-    const origin = getHostOrigin(host);
-    if (!origin || new URL(origin).hostname !== domain || resolveHostBrand(host, getHostBrandConfig()) !== "tenant") return null;
+    if (!isEstioKnowledgeWebsiteHost((await headers()).get("host"), domain)) return null;
     const page = await getKnowledgeWebsitePage(config.locationId, "estio", domain, slug);
     return page ? { config, page } : null;
 });

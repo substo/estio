@@ -1,14 +1,44 @@
 import type { ReactNode } from "react";
 import { ThemeProvider } from "@/components/theme-provider";
 import { HeaderProvider } from "@/app/(public-site)/[domain]/_components/header-context";
-import { PublicHeader } from "@/app/(public-site)/[domain]/_components/public-header";
+import { PublicHeader, type NavLink } from "@/app/(public-site)/[domain]/_components/public-header";
 import { PublicFooter } from "@/app/(public-site)/[domain]/_components/public-footer";
 import { hexToHsl, getContrastColor } from "@/lib/utils";
 
+function publicNavLinks(links: NavLink[]): NavLink[] {
+    return links.map(({ label, href, type, children }) => ({
+        label, href, type, children: children && publicNavLinks(children),
+    }));
+}
+
 export function WebsiteShell({ config, children, navLinks = config.navLinks || [], isTeamMember = false, realEstateEnabled = true, basePath = "", analytics }: {
-    config: any; children: ReactNode; navLinks?: any[]; isTeamMember?: boolean; realEstateEnabled?: boolean; basePath?: string; analytics?: ReactNode;
+    config: any; children: ReactNode; navLinks?: NavLink[]; isTeamMember?: boolean; realEstateEnabled?: boolean; basePath?: string; analytics?: ReactNode;
 }) {
     const theme = config.theme;
+    const logo = theme?.logo && {
+        url: theme.logo.url, lightUrl: theme.logo.lightUrl, iconUrl: theme.logo.iconUrl,
+        textTop: theme.logo.textTop, textBottom: theme.logo.textBottom,
+    };
+    const contact = config.contactInfo;
+    const footer = {
+        location: { name: config.location.name },
+        theme: { logo },
+        footerBio: config.footerBio,
+        footerDisclaimer: config.footerDisclaimer,
+        footerLinks: Array.isArray(config.footerLinks)
+            ? config.footerLinks.map(({ label, href }: NavLink) => ({ label, href }))
+            : config.footerLinks ? [] : undefined,
+        legalLinks: Array.isArray(config.legalLinks)
+            ? config.legalLinks.map(({ label, href }: NavLink) => ({ label, href }))
+            : [],
+        socialLinks: Array.isArray(config.socialLinks)
+            ? config.socialLinks.map(({ platform, url }: { platform: string; url: string }) => ({ platform, url }))
+            : [],
+        contactInfo: {
+            address: contact?.address, mapsLink: contact?.mapsLink, mapsLinkTitle: contact?.mapsLinkTitle,
+            mobile: contact?.mobile, phone: contact?.phone, landline: contact?.landline, email: contact?.email,
+        },
+    };
     const globalHeaderStyle = theme?.headerStyle || "transparent";
     const primaryColor = theme?.primaryColor;
     const primaryHsl = primaryColor ? hexToHsl(primaryColor) : null;
@@ -41,9 +71,9 @@ export function WebsiteShell({ config, children, navLinks = config.navLinks || [
                 {/* Public Site Header */}
                 <PublicHeader
                     domain={config.domain || config.location.name || "Real Estate"}
-                    navLinks={navLinks}
+                    navLinks={publicNavLinks(navLinks)}
                     primaryColor={primaryColor}
-                    logo={theme?.logo}
+                    logo={logo}
                     menuStyle={theme?.menuStyle}
                     publicListingEnabled={config.publicListingEnabled ?? true}
                     isTeamMember={isTeamMember}
@@ -59,7 +89,7 @@ export function WebsiteShell({ config, children, navLinks = config.navLinks || [
 
                 {/* Public Footer */}
                 <PublicFooter
-                    siteConfig={config}
+                    siteConfig={footer}
                     realEstateEnabled={realEstateEnabled}
                     primaryColor={primaryColor}
                 />
