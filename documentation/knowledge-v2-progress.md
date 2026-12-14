@@ -152,15 +152,17 @@ The owner authorized continued development through Phase 7 on 14 December. The [
 | # | Item | Status | Owner model | Evidence |
 |---|---|---|---|---|
 | 3.1 | One provider preference router for every AI operation (§11.1, §11.2) | doing | Sol | Local 7132028f extends Location ordering and operation-specific checks. [Routing verification](2026-12-14/knowledge-v2-phase3-routing-verification.md) covers 135 targeted tests and PG17. Review remaining device-specific routes, context and local-only capabilities with 3.3. |
-| 3.2 | Companion job states and checkpoints; idempotency keys (§12.2) | todo | Sol | |
+| 3.2 | Companion job states and checkpoints; idempotency keys (§12.2) | doing | Sol | Started from 9b404606 with the consent upgrade fix. Verify worker restart, lost acknowledgments, expired leases, complete unit coverage, no duplicate writes and actionable stop notifications. |
 | 3.3 | Subscription, local-model and authorised API adapters | todo | Sol | |
-| 3.4 | Token, time and money budgets; usage display (§6.5, §11.4) | doing | Sol | Started from 7132028f. Check shared Studio and CRM holds, retries and continuations against [budget integration points](knowledge-v2-phase3-plan.md#budget-integration-points-for-34). |
+| 3.4 | Token, time and money budgets; usage display (§6.5, §11.4) | doing | Sol | [Local 9b404606](2026-12-14/knowledge-v2-phase3-budget-verification.md) passed 206 focused tests, including Settings, and the PG17 routing suite. Shared limits, separate paid permission, continuation receipts and latest usage are in place. Check recovery at exhaustion, stalled-source notices, model-specific context and pending holds. |
 | 3.5 | CLI compatibility tests (extend existing self-test admission) (§12.4) | todo | Sol | |
 | 3.6 | Resource manager for 8 GB Macs (§12.3) | todo | Sol | |
 | 3.7 | Background execution permission for personal subscriptions (§11.3) | doing | Sol | Local 7132028f covers saved pastes. New grants, revocation and rejoining after migration passed. [Upgrade review](2026-12-14/knowledge-v2-phase3-grant-upgrade.md) found an older grant could transfer to a replacement membership. Fix before integration. Keep other unattended source scopes explicit. |
 | 3.8 | Owner acceptance test (§16 Phase 3) | todo | Tier 1 + owner | |
 
-Phase 3 has no push or deployment yet. The changed-module type check passed. The full-project TypeScript check ran out of heap. Size the integrated check from the available memory and compare diagnostics with the release baseline.
+Phase 3 has no push or deployment yet. At 9b404606 the Mac must advertise `knowledgeAgentBudgetVersion:1`. Its release label still reads 77. Assign a distinct companion release during integration and verify the actual capability after the coordinated upgrade. Keep production erasure off.
+
+The initial whole-project type check ran out of heap. A read-only rerun on clean release da9a59c1 with a 4,608 MiB Node heap finished in 111 seconds. TypeScript exited 2 with 361 source diagnostics and 8 generated diagnostics in `.next`. None affected files changed through 9b404606. Compare the integrated source diagnostics against that baseline. The temporary comparison tool and hashes are in `/private/tmp/estio-kv2-types.pQDeN3`. It stores no message text.
 
 ## Phase 4 — Library and external sources
 

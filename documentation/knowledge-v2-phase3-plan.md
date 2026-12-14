@@ -48,6 +48,13 @@ Follow [§§6.5, 11 and 12](knowledge-v2-architecture.md#11-ai-provider-routing)
 5. Apply memory pressure to the disposable worker. Queue an interactive question while background work waits. Release pressure and verify progress from the saved checkpoint. Record synthetic pressure and measured hardware separately.
 6. Verify the integrated diff and migrations, including existing evidence and rollback parity. Record any unmet signed-in or physical-device checks. Never put the owner's working Mac to sleep or interrupt unrelated jobs as a test.
 
+### Cases identified in the 9b404606 review
+
+- **Allowance exhaustion.** A 5,000,000-byte paste needs at least 153 sections of at most 32,768 bytes. If the CLI never reports usage, the run charges 96,000 tokens per full lease. The 12,000,000-token allowance covers 125 leases. At least 904,000 bytes remain at that point. These are bounds from the [sectioning](../prisma/migrations/20261219212000_knowledge_v2_paste_submissions/migration.sql) and [metering](../prisma/migrations/20261219243000_knowledge_v2_run_limits/migration.sql) code. Exercise this with a small test allowance and equivalent boundaries. Show the paused state, remaining work and a way to authorize a new budget from the next unseen section. A routine retry cannot reset an exhausted allowance.
+- **Requester recovery.** The new SQL retry command permits the original paste requester. At 9b404606 the [Jobs action](../lib/studio/jobs.ts) still requires a manager and an active former device for a device retry. Test both button visibility and the server action for the original member and another member. Route the authorized retry through current membership, device and grant checks.
+- **Pending spend and usage.** Keep an uncertain paid attempt held through rollover. Verify that a Location administrator can identify and reconcile it without rerunning the job or double counting usage. Verify latest-attempt and total run usage separately. Reject a late completion and preserve any committed checkpoint.
+- **CLI limits.** A native CLI may report usage only when a turn ends. Verify input and output limits where the adapter supports them. Enforce the reported allowance before publication and show any unsupported hard limit accurately. Verify the 64,000-byte conversation collector boundary against a larger eligible route.
+
 ## Handoff through Phase 7
 
 | Phase | Reuse | Acceptance case to prepare with the implementation |
