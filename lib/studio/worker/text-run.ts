@@ -4,11 +4,14 @@ import { authorizeScheduledTextJob } from "../schedule-authority";
 import type { IdeaSnapshot } from "../idea-review-policy";
 import { StudioJobError, StudioProviderRejectedError, type StudioJobHandler } from "./handlers";
 import type { TextProviderResult, TextRunSpec } from "./openai-text";
+type TextLease = { p_location_id: string; p_review_id: string; p_job_id: string; p_worker_id: string; p_lease_token: string };
+
 export interface TextRunDeps<T, S = IdeaSnapshot> {
   db: StudioDb;
   authorizeScheduledJob?(locationId: string, jobId: string): Promise<boolean>;
   /** The Location's OpenAI key from encrypted settings (shared with the CRM); null when none is saved. */
   loadKey(locationId: string): Promise<string | null>;
+  prepareSnapshot?(snapshot: S, lease: TextLease): Promise<S>;
   generate(snapshot: S, key: string, signal: AbortSignal): Promise<TextProviderResult<T>>;
 }
 export function createTextRunHandler<T, S = IdeaSnapshot>(spec: TextRunSpec<T, S>, deps: TextRunDeps<T, S>, selectSpec?: (snapshot: S, promptVersion?: string) => TextRunSpec<T, S>): StudioJobHandler {
@@ -38,16 +41,23 @@ export function createTextRunHandler<T, S = IdeaSnapshot>(spec: TextRunSpec<T, S
     if (attempt.outcome === "reconciled") throw new StudioJobError("ai_replacement_required", "Billing was reviewed. An AI manager must separately authorize replacement work from Jobs.", false);
     if (attempt.outcome === "uncertain") throw uncertain();
     if (attempt.outcome !== "started" || !attempt.attempt_id) throw new Error("Invalid attempt response");
+    const closeAttempt = (rejected: boolean) => {
+      const { p_review_id: _review, ...jobFence } = fence;
+      return rpc("studio_close_ai_attempt", { ...jobFence, p_attempt_id: attempt.attempt_id, p_rejected: rejected }).catch(() => {});
+    };
+    const snapshot = deps.prepareSnapshot ? await deps.prepareSnapshot(review.snapshot, fence).catch(async error => {
+      await closeAttempt(true);
+      throw error;
+    }) : review.snapshot;
     try {
       active();
-      const output = await deps.generate(review.snapshot, key, context.signal);
+      const output = await deps.generate(snapshot, key, context.signal);
       active();
       await rpc("studio_finish_text_run_attempt", { ...fence, p_attempt_id: attempt.attempt_id, p_result: output.result,
         p_input_tokens: output.inputTokens, p_output_tokens: output.outputTokens, p_response_id: output.providerResponseId, p_rate_version: output.rateVersion });
     } catch (error) {
       const rejected = error instanceof StudioProviderRejectedError;
-      const { p_review_id: _review, ...jobFence } = fence;
-      await rpc("studio_close_ai_attempt", { ...jobFence, p_attempt_id: attempt.attempt_id, p_rejected: rejected }).catch(() => {});
+      await closeAttempt(rejected);
       if (rejected) throw error;
       throw uncertain();
     }

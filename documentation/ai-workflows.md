@@ -230,6 +230,14 @@ Open **Source evidence for this message** beside the composer. **Automatic** kee
 - **Compatibility.** Old `script_brief` and `studio.creation.v1` jobs, the hosted dispatcher and older companions are unchanged. A companion without `studioAgentVersion` is refused (`P2017`/`SC001`) before any model call. A script template already pinned to a draft (approved versions only) is passed to the agent as structure-only guidance; there is no template picker or required field in the chat.
 - **Verification.** `scripts/test-studio-ai-routing.sh` (PostgreSQL 17) includes `studio/tests/studio-agent-assertions.sql`; `lib/studio/agent.test.ts`, `app/(main)/studio/_components/agent-chat.test.tsx` and `lib/studio/agent.db.test.ts` (the real send/advance/apply service against the disposable cluster with only auth, route resolution and the Mac model stubbed). Not verified: a real Codex/Claude/OpenAI round, the signed-in app, an updated live companion.
 
+### Create from a Knowledge subject
+
+Open **Use a Knowledge subject** in the Studio Assistant. Select one subject and look up a research phrase. Studio shows effective, accepted Statements with verified supporting quotes. Generate one video outline and brief through the Location AI order. Companion 84 advertises `subjectCreationVersion: 1` for the existing script brief text runner.
+
+`studio.subject-creation.v1` pins the subject, Account, membership, draft version, and exact citation addresses at admission. Before dispatch, Studio reopens up to six Statement and evidence pairs and checks their full content digest. The provider receives only the phrase and those pairs. It returns fact indexes, creative directions, and a coverage status. Studio renders the accepted fact text and quotes in full. Creation routes withhold restricted and local-only material.
+
+Open **Saved Knowledge work** to recheck the run and its citations. **Attach to draft** checks the original draft version and the same evidence again. It adds a private reference in the draft Assistant. The text runner has no write or publishing tools. Cost limits and provider readiness follow the existing script brief route.
+
 ## Staged creation (superseded UI, server contract retained)
 
 The manual `script_brief` queue also admits `staged_creation` snapshots using `studio.creation.v1`. The owner confirms direction before choosing a route and authorizing generation. Proposals cover stage suggestions, a selected-span rewrite, or a full-script draft. The same account-scoped Mac subscription and Location OpenAI meter apply. The Mac advertises `stagedCreationVersion: 1`. A separate version-fenced application command applies reviewed output. Literal replacement and undo only edit the record and use neither provider. [Staged creation](studio-staged-creation.md)

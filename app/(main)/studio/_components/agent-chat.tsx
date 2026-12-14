@@ -23,6 +23,7 @@ import { OPEN_TAB_EVENT } from "./source-tabs";
 import { useOptionalSourceWorkspace } from "./source-workspace";
 import { AgentEvidenceChoice, type EvidenceMode, type EvidenceSourceFocus } from "./agent-evidence-choice";
 import { RelatedYoutubeVideos } from "./related-youtube-videos";
+import { SubjectCreation } from "./subject-creation";
 import { useDictation } from "./use-dictation";
 
 const API = "/studio/assistant/agent/api";
@@ -452,6 +453,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" className="min-h-10" disabled={sending || Boolean(running) || !text.trim() || evidenceMode === "selected" && evidenceIds.length === 0} onClick={() => void send(text)}>{sending ? <Loader2 aria-hidden="true" className="mr-2 h-4 w-4 animate-spin" /> : <Send aria-hidden="true" className="mr-2 h-4 w-4" />}Send</Button>
         {dictation.supported ? <Button type="button" variant="outline" size="icon" className="h-10 w-10" onClick={dictation.toggle} aria-pressed={dictation.listening} aria-label={dictation.listening ? "Stop dictation" : "Dictate"}>{dictation.listening ? <MicOff aria-hidden="true" className="h-4 w-4" /> : <Mic aria-hidden="true" className="h-4 w-4" />}</Button> : null}
+        <SubjectCreation key={`${scope}:${recordId}`} tenant={tenant} recordId={recordId} version={record?.version ?? 0} disabled={sending || Boolean(running)} />
         {newDraftHref && (turns.length || record) ? <Button asChild variant="ghost" className="min-h-9 px-2 text-xs"><Link href={newDraftHref}>Start a new draft</Link></Button> : null}
       </div>
       <StudioTextProviderChoice studioAgent compact provider={provider} onChange={chooseRoute} />

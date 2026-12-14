@@ -1,3 +1,5 @@
+import { StudioJobError } from "./handlers";
+import { SUBJECT_CREATION_PROMPT, isSubjectCreation, readSubjectCreationResult, subjectCreationInstructions, subjectCreationModelInput, subjectCreationSchema, type SubjectCreationResult } from "../subject-creation-policy";
 import { CREATION_PROMPT, creationInstructions, creationTextSchema, isCreationSnapshot, readCreationTextResult, type CreationSnapshot, type CreationTextResult } from "../creation-text-policy";
 import { AGENT_PROMPT, AGENT_PROMPT_V1, AGENT_PROMPT_V2, AGENT_PROMPT_V3, AGENT_PROMPT_V5, agentSchemaV5, agentSchemaLegacy, agentInstructions, agentInstructionsFor, agentSchema, isAgentSnapshot, readAgentResult, type AgentResult, type AgentSnapshot } from "../agent-policy";
 import { consumerTextSpec, CREATION_CONSUMER_PROMPT, SCRIPT_CONSUMER_PROMPT } from "../knowledge-consumer-policy";
@@ -15,7 +17,13 @@ export const creationTextSpec: TextRunSpec<CreationTextResult, CreationSnapshot>
 /** Conversational agent round: one typed step per call; the server runs the tools between calls. v2 adds duration targets and 9,000-character Scripts. */
 export const agentSpec: TextRunSpec<AgentResult, AgentSnapshot> = { workflow: "script_brief", model: IDEA_REVIEW_MODEL, promptVersion: AGENT_PROMPT, instructionContext: "studio_agent",
   instructions: agentInstructions, schema: agentSchema, maxOutputTokens: SCRIPT_BRIEF_MAX_OUTPUT, validate: readAgentResult };
-type CombinedSpec = TextRunSpec<ScriptBriefResult | CreationTextResult | AgentResult, IdeaSnapshot>;
+type BriefResult = ScriptBriefResult | CreationTextResult | AgentResult | SubjectCreationResult;
+type CombinedSpec = TextRunSpec<BriefResult, IdeaSnapshot>;
+const subjectCreationSpec: CombinedSpec = {
+  ...scriptBriefSpec, promptVersion: SUBJECT_CREATION_PROMPT, instructionContext: "subject_creation",
+  instructions: subjectCreationInstructions, schema: subjectCreationSchema, maxOutputTokens: 480,
+  validate(value, snapshot) { return readSubjectCreationResult(value, subjectCreationModelInput(snapshot).items.length); },
+};
 const agentCombined = (version: string): CombinedSpec => ({ ...agentSpec, promptVersion: version, instructions: agentInstructionsFor(version), schema: version === AGENT_PROMPT_V5 ? agentSchemaV5 : version === AGENT_PROMPT ? agentSchema : agentSchemaLegacy, validate(value, snapshot) {
   if (!isAgentSnapshot(snapshot)) throw new Error("Invalid Studio agent snapshot");
   return readAgentResult(value, snapshot, version);
@@ -33,6 +41,7 @@ const agentVersion = (snapshot: unknown, promptVersion?: string) => {
   return promptVersion ?? (s.knowledgeConsumerVersion === 1 ? AGENT_PROMPT_V5 : s.contract === 4 ? AGENT_PROMPT : s.contract === 3 ? AGENT_PROMPT_V3 : s.scriptLimits ? AGENT_PROMPT_V2 : AGENT_PROMPT_V1);
 };
 export const scriptBriefSpecFor = (snapshot: unknown, promptVersion?: string): CombinedSpec => {
+  if (isSubjectCreation(snapshot)) return subjectCreationSpec;
   if (!isAgentSnapshot(snapshot)) {
     const staged = isCreationSnapshot(snapshot);
     return consumerTextSpec(staged ? stagedSpec : scriptBriefSpec, staged ? CREATION_CONSUMER_PROMPT : SCRIPT_CONSUMER_PROMPT, snapshot, promptVersion);
@@ -43,7 +52,17 @@ export const scriptBriefSpecFor = (snapshot: unknown, promptVersion?: string): C
   if ((snapshot as { knowledgeSetup?: unknown }).knowledgeSetup || !(AGENT_VERSIONS as readonly string[]).includes(version)) return agentV4;
   return version === AGENT_PROMPT_V1 ? agentV1 : version === AGENT_PROMPT_V2 ? agentV2 : version === AGENT_PROMPT_V3 ? agentV3 : version === AGENT_PROMPT_V5 ? agentV5 : agentV4;
 };
-export type ScriptBriefDeps = TextRunDeps<ScriptBriefResult | CreationTextResult | AgentResult>;
-export const createScriptBriefHandler = (deps: ScriptBriefDeps) => createTextRunHandler<ScriptBriefResult | CreationTextResult | AgentResult>(scriptBriefSpec, deps, scriptBriefSpecFor);
-export const productionScriptBriefDeps = (rest: ScriptBriefDeps["db"]) => productionTextRunDeps(rest,
-  (snapshot, key, signal) => requestStructuredText(scriptBriefSpecFor(snapshot), snapshot, key, signal));
+export type ScriptBriefDeps = TextRunDeps<BriefResult>;
+export const createScriptBriefHandler = (deps: ScriptBriefDeps) => createTextRunHandler<BriefResult>(scriptBriefSpec, deps, scriptBriefSpecFor);
+export const productionScriptBriefDeps = (db: ScriptBriefDeps["db"]): ScriptBriefDeps => ({
+  ...productionTextRunDeps(db, (snapshot, key, signal) => requestStructuredText(scriptBriefSpecFor(snapshot), snapshot, key, signal)),
+  async prepareSnapshot(snapshot, fence) {
+    if (!isSubjectCreation(snapshot)) return snapshot;
+    const evidence = await db.call<unknown>("studio_prepare_subject_creation", {
+      p_location: fence.p_location_id, p_review: fence.p_review_id, p_job: fence.p_job_id,
+      p_worker: fence.p_worker_id, p_lease: fence.p_lease_token,
+    });
+    if (evidence === null) throw new StudioJobError("subject_creation_stale", "The selected Knowledge changed. Research it again.", false);
+    return subjectCreationModelInput(evidence) as unknown as IdeaSnapshot;
+  },
+});

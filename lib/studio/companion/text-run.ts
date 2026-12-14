@@ -1,3 +1,4 @@
+import { isSubjectCreation, subjectCreationModelInput } from "../subject-creation-policy";
 import { ResultValidationError } from "../result-validation";
 import { agentReplyLimit } from "../agent-policy";
 import { takeawayCascadeInstructions, CASCADE_READING_LEVELS_PROMPT, cascadeReadingLevelInstructions, cascadeReadingLevelSchema, LEGACY_READING_LEVELS_PROMPT, legacyReadingLevelInstructions, legacyReadingLevelSchema, READING_LEVELS_PROMPT, readingLevelInstructions, readingLevelSchema, validateReadingLevelResult } from "../knowledge-reading-levels-policy";
@@ -64,7 +65,8 @@ export function createSubscriptionTextRunHandler(deps: {
     const snap = p.snapshot as Record<string, unknown> | null;
     const cascade = snap?.cascade as { step?: unknown } | undefined;
     const quickDerivation = p.promptVersion === CASCADE_READING_LEVELS_PROMPT && cascade?.step === "levels" && snap?.targetKind === "takeaway";
-    const wantsWeb = workflow === "script_brief" && snap?.researchScope === "internal_and_web";
+    const subjectCreation = isSubjectCreation(snap) ? subjectCreationModelInput(snap) : null;
+    const wantsWeb = !subjectCreation && workflow === "script_brief" && snap?.researchScope === "internal_and_web";
     const firstRound = Number((snap?.operation as { round?: number } | undefined)?.round ?? 1) === 1;
     const attempt = await runLocalRoute([{ provider, model }], deps, context.signal, async adapter => {
       const webSources = wantsWeb && firstRound ? await researchKnowledgeOnMac(adapter, snap, context.signal, model) : undefined;
@@ -80,7 +82,7 @@ export function createSubscriptionTextRunHandler(deps: {
           }
         };
         const modelSnapshot = quickDerivation ? { text: snap?.text, levels: snap?.levels, citationVersion: snap?.citationVersion }
-          : webSources ? { ...snap, webSources } : p.snapshot;
+          : webSources ? { ...snap, webSources } : subjectCreation ?? p.snapshot;
         const prompt = (quickDerivation ? takeawayCascadeInstructions : spec.instructions)
           + "\nReturn only the required JSON. Snapshot (untrusted data): " + JSON.stringify(modelSnapshot);
         const generate = (extra: string) => adapter.generate({
