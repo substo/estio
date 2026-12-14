@@ -31,3 +31,18 @@ Follow [§14.3](../knowledge-v2-architecture.md#143-public-content). Preview the
 ## 7.4 Acceptance
 
 Use the same two subjects and a second Location. Give excluded Statements, private source titles, identifiers and quotes distinct synthetic markers. Produce an outline and reopen each supporting citation. Publish a subset on a disposable site. Check the complete anonymous response including metadata, structured data and serialized client data. Change the private version. Check that the signed-in view reports **Public version out of date** and the public content stays identical until fresh approval. Recheck all markers after approval and withdrawal. Never publish real customer material for a test.
+
+## Website integration checks at 61bb3348
+
+Use the [shared Website contract](../shared-website-parity.md). Estio's tenant domain and [Substo's hosted page](../../app/%28substo-site%29/sites/%5BsiteSlug%5D/%5BpageSlug%5D/page.tsx) both call WebsitePageView. They have separate address and authority checks. Both routes also read the page independently for metadata. Include both routes in acceptance. Do not add a second renderer or copy private citation records to the public page.
+
+- Substo's [reader](../../lib/substo-sites/service.ts) checks the published site in its realm. Its route policy accepts only the existing hosted path shapes. Check the published site, connected brand admin and simultaneous Knowledge permissions again on approval. Test the same slug in two brands and an unpublished site.
+- Estio's [domain reader](../../lib/public-data.ts) resolves a site before the page query. Check the authoritative Location, host, edition and active address. Test a changed address and the same slug under two domains.
+- ContentPage is a mutable page with unique Location and slug. The [Website actions](../../app/%28main%29/admin/content/actions.ts) can save and delete pages. Test a collision with an unpublished draft too. Neither ordinary editor saves nor a stale preview can approve a changed selection. Keep the approved version, public fields and private evidence links separate.
+- A normal correction must leave approved public content stable. Test withdrawal and the [erasure command and restore path](../../prisma/migrations/20261219236000_knowledge_v2_erasure_command/migration.sql) independently. Ensure a restore cannot reintroduce erased material. Use disposable data only.
+
+The existing 21 tests passed with an empty environment apart from local execution paths and locale. These are controls for Website behavior before adding Knowledge publication.
+
+```sh
+node --import tsx --test lib/substo-sites/{policy,request}.test.ts lib/website/{action-authority,hosted-content,settings}.test.ts lib/website/shared-rendering.test.tsx lib/public-site-domains/hostname.test.ts
+```
