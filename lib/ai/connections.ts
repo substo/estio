@@ -31,7 +31,6 @@ export async function getAiConnections(locationId: string, operation?: AiRoutedO
         where (m.location_id,m.location_app,m.clerk_user_id)=(t.location_id,t.app,t.created_by))
     order by t.seen_at desc nulls last, t.id`);
   const result = await loadAiConnections(locationId, { listDevices: async () => devices, safeCapabilities: safeDeviceCapabilities });
-  if (!adapter) return result;
   const byId = new Map(devices.map(device => [device.id, device]));
   return {
     ...result,
@@ -40,6 +39,14 @@ export async function getAiConnections(locationId: string, operation?: AiRoutedO
       const device = byId.get(connection.deviceId);
       const report = device?.report;
       const config = device?.desired_config;
+      if (connection.kind === "device_ollama") {
+        const ready = (!operation || operation === "knowledge_paste") && device?.allowed_kinds.includes("studio.text_run") &&
+          device.config_status === "applied" && device.config_version === device.applied_config_version && config?.features?.text === true &&
+          report?.knowledgeAgentBudgetVersion === 1 && report?.knowledgeAgentPasteVersion === 2 &&
+          Array.isArray(report.handlers) && report.handlers.includes("studio.knowledge_agent");
+        return ready ? connection : { ...connection, status: "unavailable", reason: "Turn on Text work and apply Setup on this Mac." };
+      }
+      if (!adapter) return connection;
       const provider = connection.kind === "device_codex" ? "codex" : "claude";
       const handles = Array.isArray(report?.handlers) && report.handlers.includes(adapter.handler);
       const supported = !adapter.capability || adapter.versions?.includes(String(report?.[adapter.capability]));

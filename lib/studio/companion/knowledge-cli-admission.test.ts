@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { knowledgeAgentToolsFor } from "../knowledge-agent/tools";
 import { loadKnowledgeCliAdmission, probeKnowledgeCli } from "./knowledge-cli-admission";
-import type { ProcessRunner } from "./process";
+import { runNativeProcess, type ProcessRunner } from "./process";
 
 test("new CLI versions require their own passing probe and failed versions back off across restart", async () => {
   const dir = await mkdtemp(join(tmpdir(), "studio-cli-admission-test-"));
@@ -47,7 +47,9 @@ test("admission exercises the restricted launch, paste broker and job parser bef
   const results: string[] = [];
   let now = 100;
   let completedTurn = false;
-  const run: ProcessRunner = async ({ args }) => {
+  const run: ProcessRunner = async request => {
+    if (request.command === process.execPath) return runNativeProcess(request);
+    const { args } = request;
     const reply = (stdout: string) => ({ stdout, stderr: "" });
     if (args[0] === "--version") return reply(status.codex.version);
     if (args.includes("--help")) return reply("--ignore-user-config --ignore-rules --ephemeral --output-schema --json");
@@ -99,8 +101,8 @@ test("admission exercises the restricted launch, paste broker and job parser bef
         { type: "turn.started" },
         ...["read_source_chunk", "propose_paste_change", "complete_intake"].map(tool =>
           ({ type: "item.completed", item: { type: "mcp_tool_call", server: "knowledge", tool, status: "completed" } })),
-        { type: "item.completed", item: { type: "agent_message", text: "section_ready" } },
-        ...(completedTurn ? [{ type: "turn.completed" }] : []),
+        { type: "item.completed", item: { type: "agent_message", text: JSON.stringify({ status: "section_ready" }) } },
+        ...(completedTurn ? [{ type: "turn.completed", usage: { input_tokens: 300, cached_input_tokens: 0, output_tokens: 7 } }] : []),
       ];
       return reply(events.map(event => JSON.stringify(event)).join("\n"));
     } finally { socket.destroy(); }
@@ -125,5 +127,26 @@ test("admission exercises the restricted launch, paste broker and job parser bef
     await check();
     assert.deepEqual(results, ["failed", "admitted"]);
     assert.equal((await loadKnowledgeCliAdmission({ file })).admitted("codex", status.codex.version), true);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("a failed selected-model check affects only that model and reports it for recovery", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "studio-cli-model-proof-"));
+  const signal = new AbortController().signal;
+  const ready = { ready: true, installed: true, authenticated: true, version: "2.999.9", models: [] };
+  const status = { codex: ready, claude: ready };
+  const calls: Array<[string, string | undefined]> = [];
+  try {
+    const admission = await loadKnowledgeCliAdmission({ file: join(dir, "cache"), probe: async (provider, _version, _signal, _runner, model) => {
+      calls.push([provider, model]);
+      if (model === "synthetic-unavailable") throw new Error("Fixture rejected the model");
+    } });
+    await admission.check(status, () => true, signal, () => {});
+    assert.equal(await admission.admitModel("codex", ready.version, "synthetic-unavailable", signal), false);
+    assert.equal(await admission.admitModel("codex", ready.version, "synthetic-unavailable", signal), false);
+    assert.equal(await admission.admitModel("codex", ready.version, "synthetic-available", signal), true);
+    assert.ok(admission.admitted("claude", ready.version));
+    assert.deepEqual(calls, [["codex", undefined], ["claude", undefined], ["codex", "synthetic-unavailable"], ["codex", "synthetic-available"]]);
+    assert.ok(admission.report(status).some(row => "model" in row && row.model === "synthetic-unavailable" && row.result === "failed"));
   } finally { await rm(dir, { recursive: true, force: true }); }
 });

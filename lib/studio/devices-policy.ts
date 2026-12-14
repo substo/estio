@@ -1,3 +1,4 @@
+import { ollamaKnowledgeModel } from "./companion/knowledge-ollama-policy";
 import { erasureCacheWorkBatch } from "./knowledge-erasure-device-policy";
 import { knowledgeEmbedding, knowledgeEmbeddingReturn } from "../ai/knowledge-embedding";
 import { knowledgeAgentCompletion, knowledgeAgentToolNames, knowledgeAgentTools, readKnowledgeSearchEmbedding, type KnowledgeAgentTool } from "./knowledge-agent/tools";
@@ -211,16 +212,21 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
   if (v.knowledgeAgentVersion === 1) {
     result.knowledgeAgentVersion = 1;
     if (v.knowledgeAgentBudgetVersion === 1) result.knowledgeAgentBudgetVersion = 1;
+    if (Array.isArray(v.knowledgeOllamaModels)) result.knowledgeOllamaModels = v.knowledgeOllamaModels.slice(0, 20).flatMap(model => {
+      const parsed = ollamaKnowledgeModel.safeParse(model);
+      return parsed.success ? [parsed.data] : [];
+    });
     if (v.knowledgeAgentPasteVersion === 1 || v.knowledgeAgentPasteVersion === 2) result.knowledgeAgentPasteVersion = v.knowledgeAgentPasteVersion;
     if (v.knowledgeAgentAnswerVersion === 1 || v.knowledgeAgentAnswerVersion === 2) result.knowledgeAgentAnswerVersion = v.knowledgeAgentAnswerVersion;
     if (v.knowledgeAgentSetupOutlineVersion === 1) result.knowledgeAgentSetupOutlineVersion = 1;
     if (v.knowledgeAgentConversationVersion === 1) result.knowledgeAgentConversationVersion = 1;
-    if (Array.isArray(v.knowledgeCliChecks)) result.knowledgeCliChecks = (["codex", "claude"] as const).flatMap(provider => {
-      const row = (v.knowledgeCliChecks as unknown[]).find(candidate => candidate && typeof candidate === "object"
-        && (candidate as Record<string, unknown>).provider === provider) as Record<string, unknown> | undefined;
-      return typeof row?.version === "string" && /^\d{1,5}\.\d{1,5}\.\d{1,5}(?:[-+][\w.-]{1,30})?$/.test(row.version)
-        && (row.result === "admitted" || row.result === "checking" || row.result === "failed")
-        ? [{ provider, version: row.version, result: row.result }] : [];
+    if (Array.isArray(v.knowledgeCliChecks)) result.knowledgeCliChecks = v.knowledgeCliChecks.slice(0, 4).flatMap(candidate => {
+      const row = candidate && typeof candidate === "object" ? candidate as Record<string, unknown> : {};
+      if ((row.provider !== "codex" && row.provider !== "claude") || typeof row.version !== "string"
+        || !/^\d{1,5}\.\d{1,5}\.\d{1,5}(?:[-+][\w.-]{1,30})?$/.test(row.version)
+        || (row.result !== "admitted" && row.result !== "checking" && row.result !== "failed")
+        || (row.model !== undefined && (typeof row.model !== "string" || !modelPattern.test(row.model)))) return [];
+      return [{ provider: row.provider, version: row.version, result: row.result, ...(row.model ? { model: row.model } : {}) }];
     });
     const providers = v.knowledgeAgentProviders;
     if (Array.isArray(providers)) result.knowledgeAgentProviders = (["codex", "claude"] as const).filter(provider => providers.includes(provider));
@@ -277,7 +283,7 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
     result[provider] = out;
   }
   // Keep within the stored report bound by trimming the longest optional lists first.
-  const lists = [result.knowledgeProjectCandidates, result.localModels, (result.codex as { models?: unknown[] } | undefined)?.models, (result.claude as { models?: unknown[] } | undefined)?.models]
+  const lists = [result.knowledgeProjectCandidates, result.localModels, result.knowledgeOllamaModels, (result.codex as { models?: unknown[] } | undefined)?.models, (result.claude as { models?: unknown[] } | undefined)?.models]
     .filter((list): list is unknown[] => Array.isArray(list));
   while (JSON.stringify(result).length > REPORT_LIMIT) {
     const longest = lists.reduce((a, b) => (b.length > a.length ? b : a), [] as unknown[]);

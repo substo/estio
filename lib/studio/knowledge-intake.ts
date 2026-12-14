@@ -9,7 +9,7 @@ import { requireOwnStudioCommandLocation } from "./paid-workspace";
 import { studioDb } from "./studio-db";
 
 const intake = z.object({ action: z.literal("intake"), requestId: z.string().uuid(), sourceId: z.string().uuid(), subjectId: z.string().uuid() }).strict();
-const paste = z.object({ action: z.literal("paste"), requestId: z.string().uuid(), subjectId: z.string().uuid(), topicId: z.string().uuid().nullable(), text: z.string().min(1) }).strict();
+const paste = z.object({ action: z.literal("paste"), requestId: z.string().uuid(), subjectId: z.string().uuid(), topicId: z.string().uuid().nullable(), text: z.string().min(1), localOnly: z.boolean().optional() }).strict();
 const intakeCommand = z.discriminatedUnion("action", [intake, paste]);
 const maxPasteBytes = 5_000_000;
 
@@ -34,10 +34,11 @@ export async function executeKnowledgeIntake(locationId: string, command: z.infe
         p_location: locationId, p_app: access.app, p_actor: access.userId, p_subject: command.subjectId,
         p_topic: command.topicId, p_submission: command.requestId, p_content: "\\x" + body.toString("hex"),
         p_display: redactEvidenceSecrets(command.text.replaceAll("\0", "�"), true),
+        ...(command.localOnly ? { p_local_only: true } : {}),
       });
       // Route readiness can change before the Mac claims the saved paste.
       const decision = await resolveLocationAiRoute(locationId, "knowledge_paste", {
-        actorId: access.userId, background: true, authorizedBackgroundMac: true, pasteSubjectId: command.subjectId,
+        actorId: access.userId, background: true, authorizedBackgroundMac: true, pasteSubjectId: command.subjectId, localOnly: command.localOnly,
       }).catch(() => null);
       const waitingReason = decision && !decision.candidates.length ? decision.stopReason : null;
       return waitingReason ? { submissionId, waitingReason } : { submissionId };

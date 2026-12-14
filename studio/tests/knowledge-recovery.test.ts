@@ -10,6 +10,9 @@ import { test } from "node:test";
 import { Prisma, PrismaClient } from "@prisma/client";
 import { createDeviceStudioQueue } from "../../lib/studio/companion/http-queue";
 import { createKnowledgeAgentHandler } from "../../lib/studio/companion/knowledge-agent";
+import { KnowledgeOllama } from "../../lib/studio/companion/knowledge-ollama";
+import { createKnowledgeExtractionHandler, requestKnowledgeExtraction } from "../../lib/studio/worker/knowledge-extract";
+import type { StudioJob } from "../../lib/studio/worker/queue";
 import type { LocalTextAdapter } from "../../lib/studio/companion/providers";
 import { createStudioDb } from "../../lib/studio/db";
 import { deviceError } from "../../lib/studio/devices-http";
@@ -262,4 +265,213 @@ test("the companion resumes a numbered paste across lost acknowledgement, restar
     await client.$disconnect();
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("Ollama processes a pinned paste through the real lease, tool and credit boundaries", { skip: !databaseUrl, timeout: 20_000 }, async () => {
+  const client = new PrismaClient({ datasourceUrl: databaseUrl! });
+  const db = createStudioDb(client);
+  const loc = `kb-local-${randomUUID()}`, actor = "local-owner";
+  const model = "orchard:4b", digest = "a".repeat(64), context = 96_000;
+  const quote = "The synthetic orchard journal exports its seed counts as CSV.";
+  const submission = randomUUID();
+  const select = async <T>(query: Prisma.Sql): Promise<T> => (await client.$queryRaw<T[]>(query))[0];
+  const createMac = async (account: string) => {
+    const token = "studio_device_" + randomBytes(32).toString("base64url");
+    const hash = createHash("sha256").update(token).digest("hex");
+    const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+    const code = Array.from(randomBytes(8), byte => alphabet[byte % alphabet.length]).join("");
+    const { device } = await select<{ device: string }>(Prisma.sql`SELECT public.test_knowledge_agent_pair(${loc},${account},${code},${hash}) AS device`);
+    const report = { knowledgeAgentVersion: 1, knowledgeAgentPasteVersion: 2, knowledgeAgentBudgetVersion: 1, deviceAiRouteVersion: 1,
+      knowledgeAgentProviders: ["codex"], handlers: ["studio.text_run", "studio.knowledge_agent"], knowledgeOllamaModels: [{ name: model, digest, context }] };
+    await client.$executeRaw`UPDATE studio.studio_devices SET report=report||${JSON.stringify(report)}::jsonb WHERE id=${device}::uuid`;
+    const credentials = { origin: "http://localhost", token };
+    const command = <T>(operation: string, body: Record<string, unknown>) => db.call<T>("studio_priority_device_command", {
+      p_token_hash: hash, p_app: "substo", p_operation: operation, p_body: body, p_estio_authorized_by: null, p_observed: null,
+    });
+    const fetcher: typeof fetch = async (url, init) => {
+      assert.equal(new Headers(init?.headers).get("authorization"), `Bearer ${token}`);
+      const operation = new URL(String(url)).pathname.split("/").at(-1) as DeviceOperation;
+      const body = readDeviceCommand(operation, JSON.parse(String(init?.body)));
+      try {
+        const data = operation === "knowledge_agent_tool" ? await executeKnowledgeAgentTool(db, hash, "substo", null, body) : await command(operation, body);
+        return Response.json({ ok: true, data });
+      } catch (error) { return deviceError(error); }
+    };
+    const claim = () => command<StudioJob[]>("claim", { workerId: device, limit: 1, leaseSeconds: 120, knowledgeAgentReady: true });
+    return { device, credentials, command, fetcher, claim };
+  };
+  try {
+    await client.$executeRaw`SELECT studio.studio_create_substo_location(${loc},'Local paste fixture',${actor})`;
+    const { subject } = await select<{ subject: string }>(Prisma.sql`SELECT (studio.studio_create_knowledge_subject(${loc},'substo',${actor},
+      gen_random_uuid(),'Local paste fixture','product',ARRAY['feature'])->>'topicId') AS subject`);
+    await client.$executeRaw`INSERT INTO studio.studio_knowledge_agent_locations VALUES (${loc})`;
+    await client.$executeRaw`INSERT INTO studio.studio_location_members(location_id,location_app,clerk_user_id,role)
+      VALUES(${loc},'substo','local-teammate','admin')`;
+    const own = await createMac(actor), other = await createMac("local-teammate");
+    await client.$executeRaw`SELECT studio.studio_set_knowledge_subscription_optin(${loc},'substo','local-teammate',true)`;
+    await client.$executeRaw`INSERT INTO public.settings_documents(scope_type,scope_id,domain,payload) VALUES('LOCATION',${loc},'location.ai',
+      ${JSON.stringify({ aiRouting: { chain: [{ kind: "device_codex" }, { kind: "device_ollama", model }, { kind: "openai_key" }] } })}::jsonb)`;
+    const enqueue = (localOnly: boolean) => db.call<string>("studio_queue_knowledge_intake", {
+      p_location: loc, p_app: "substo", p_actor: actor, p_subject: subject, p_topic: subject, p_submission: submission,
+      p_content: "\\x" + Buffer.from(quote).toString("hex"), p_display: quote, p_local_only: localOnly,
+    });
+    assert.equal(await enqueue(true), submission);
+    assert.equal(await enqueue(true), submission);
+    await assert.rejects(enqueue(false), { code: "22023" });
+    assert.deepEqual(await other.claim(), []);
+    const mixed = () => select<{ kinds: string[] }>(Prisma.sql`SELECT ARRAY(SELECT s->>'kind' FROM
+      jsonb_array_elements(studio.studio_paste_device_route(d,${actor},false)->'candidates') s) AS kinds
+      FROM studio.studio_devices d WHERE d.id=${own.device}::uuid`);
+    assert.deepEqual((await mixed()).kinds, ["device_codex", "device_ollama"]);
+    await client.$executeRaw`UPDATE public.settings_documents SET payload=jsonb_set(payload,'{aiRouting,chain}',
+      ${JSON.stringify([{ kind: "device_ollama", model }, { kind: "device_codex" }, { kind: "openai_key" }])}::jsonb)
+      WHERE scope_id=${loc}`;
+    assert.deepEqual((await mixed()).kinds, ["device_ollama", "device_codex"]);
+    const [firstLease] = await own.claim();
+    assert.equal(firstLease.payload.requiredDeviceId, own.device);
+    assert.deepEqual((firstLease.route as { candidates: Array<{ kind: string }> }).candidates.map(c => c.kind), ["device_ollama"]);
+    const sibling = await createMac(actor);
+    await client.$executeRaw`UPDATE studio.studio_jobs SET lease_expires_at=clock_timestamp()-interval '1 second'
+      WHERE id=${firstLease.id}::uuid`;
+    assert.deepEqual(await sibling.claim(), [], "A newer Mac for the same requester cannot take over a pinned paste");
+    assert.deepEqual(await other.claim(), []);
+    const [lease] = await own.claim();
+    assert.equal(lease.id, firstLease.id);
+    assert.notEqual(lease.lease_token, firstLease.lease_token);
+
+    let cloudDisabled = false;
+    let chatCalls = 0;
+    const ollama = new KnowledgeOllama(async (url, init) => {
+      assert.equal(new URL(String(url)).origin, "http://127.0.0.1:11434");
+      assert.equal(init?.redirect, "error");
+      const path = new URL(String(url)).pathname;
+      if (path === "/api/status") return Response.json({ cloud: { disabled: cloudDisabled } });
+      if (path === "/api/version") return Response.json({ version: "0.99.0" });
+      if (path === "/api/tags") return Response.json({ models: [{ name: model, digest }] });
+      if (path === "/api/show") return Response.json({ capabilities: ["completion"], model_info: { "general.architecture": "orchard", "orchard.context_length": context } });
+      assert.equal(path, "/api/chat");
+      const body = JSON.parse(String(init?.body));
+      assert.equal(body.model, model);
+      assert.equal(body.keep_alive, 0);
+      assert.equal(body.stream, false);
+      assert.equal(body.truncate, false);
+      assert.equal(body.shift, false);
+      if (body.format.properties.ready) {
+        assert.match(body.messages[0].content, /Synthetic format check/);
+        return Response.json({ model, done: true, done_reason: "stop", message: { content: '{"ready":true}' }, prompt_eval_count: 20, eval_count: 6 });
+      }
+      assert.ok(body.format.properties.tool.enum.includes("complete_intake"));
+      assert.ok(!body.format.properties.tool.enum.includes("read_code"));
+      assert.match(body.messages[2].content, /synthetic orchard journal/);
+      const { result: section } = JSON.parse(body.messages[2].content);
+      let value;
+      switch (++chatCalls) {
+        case 1: value = { tool: "search_knowledge", input: { query: quote } }; break;
+        case 2: value = { tool: "propose_paste_change", input: { requestKey: "orchard", operation: "add",
+          targetTopicId: subject, baseVersions: {}, text: quote, independentClaims: [quote], reason: "Synthetic evidence",
+          evidenceRefs: [{ chunkId: section.partId, quote }],
+          levels: { headline: "Orchard export", bullets: ["Orchard journal", "Seed counts", "CSV export"].map(label =>
+            ({ text: `**${label}:** ${quote}`, citations: [0] })), sentenceSpans: [{ start: 0, end: quote.length, citations: [0] }] },
+        } }; break;
+        case 3: {
+          const { result: proposal } = JSON.parse(body.messages.at(-1).content);
+          assert.ok(proposal.proposalId);
+          value = { tool: "complete_intake", input: { processedPartIds: [section.partId], proposalIds: [proposal.proposalId] } };
+          break;
+        }
+        default: throw new Error("Unexpected local dispatch");
+      }
+      return Response.json({ model, done: true, done_reason: "stop", message: { content: JSON.stringify(value) }, prompt_eval_count: 600, eval_count: 50 });
+    });
+    const handler = createKnowledgeAgentHandler({ ollama, credentials: own.credentials, deviceId: own.device, enabled: () => true,
+      fetcher: own.fetcher, usage: async () => ({}), adapter: () => { throw new Error("Vendor dispatch for local-only paste"); } });
+    const work = { workerId: own.device, signal: new AbortController().signal };
+    await assert.rejects(handler(lease, work), { code: "local_model_unavailable" });
+    assert.equal(chatCalls, 0);
+    cloudDisabled = true;
+    const output = await handler(lease, work);
+    assert.equal(output.provider, "ollama");
+    assert.equal(output.actualModel, model);
+    const complete = { workerId: work.workerId, jobId: lease.id, leaseToken: lease.lease_token, result: output };
+    assert.equal(await other.command("complete", complete), false);
+    assert.equal(await own.command("complete", { ...complete, leaseToken: firstLease.lease_token }), false);
+    await assert.rejects(own.command("complete", { ...complete, result: { ...output, actualModel: "unadmitted:4b" } }), { code: "KA007" });
+    assert.equal(await own.command("complete", complete), true);
+    assert.equal(await own.command("complete", complete), true);
+    const receipt = await select(Prisma.sql`SELECT provider,model,input_tokens,output_tokens FROM studio.studio_knowledge_run_usage
+      WHERE job_id=${lease.id}::uuid AND completion_hash IS NOT NULL`);
+    assert.deepEqual(receipt, { provider: "ollama", model, input_tokens: 1800, output_tokens: 150 });
+    const facts = await select(Prisma.sql`SELECT
+      (SELECT count(*)::int FROM studio.studio_ai_usage WHERE location_id=${loc}) AS charges,
+      (SELECT count(*)::int FROM studio.studio_knowledge_changes WHERE location_id=${loc} AND status='pending') AS pending,
+      (SELECT count(*)::int FROM studio.studio_knowledge_statements WHERE location_id=${loc}) AS published`);
+    assert.deepEqual(facts, { charges: 0, pending: 1, published: 0 });
+  } finally { await client.$disconnect(); }
+});
+
+test("authorized Knowledge extraction falls through to the metered OpenAI transport and retains unknown holds", { skip: !databaseUrl, timeout: 20_000 }, async () => {
+  const client = new PrismaClient({ datasourceUrl: databaseUrl! });
+  const db = createStudioDb(client);
+  const loc = `kb-paid-extraction-${randomUUID()}`, actor = "extraction-owner";
+  const select = async <T>(query: Prisma.Sql): Promise<T> => (await client.$queryRaw<T[]>(query))[0];
+  let lost = false, calls = 0;
+  try {
+    await client.$executeRaw`SELECT studio.studio_create_substo_location(${loc},'Extraction fixture',${actor})`;
+    await client.$executeRaw`INSERT INTO public.settings_documents(scope_type,scope_id,domain,payload) VALUES('LOCATION',${loc},'location.ai',
+      '{"aiRouting":{"chain":[{"kind":"device_codex"},{"kind":"openai_key"}]}}')`;
+    await client.$executeRaw`INSERT INTO public.settings_secrets VALUES('LOCATION',${loc},'location.ai','openai_api_key')`;
+    const enqueue = async () => {
+      const record = randomUUID();
+      await client.$executeRaw`INSERT INTO studio.studio_records(location_id,id,kind,title,payload)
+        VALUES(${loc},${record}::uuid,'reference','Synthetic notes','{"notes":"The orchard exports seed counts."}')`;
+      return db.call<{ jobId: string; reviewId: string }>("studio_enqueue_routed_text_run", {
+        p_location_id: loc, p_actor_app: "substo", p_clerk_user_id: actor, p_workflow: "knowledge_extract",
+        p_command: { requestId: randomUUID(), sourceId: record, expectedVersion: 1, mode: "record_text",
+          inputId: "notes", startUnit: 0, unitCount: 1, focus: "",
+          route: { requested: { kind: "device_codex", model: null }, candidates: [{ kind: "device_codex" }, { kind: "openai_key" }] } },
+      });
+    };
+    const workerId = "synthetic-extraction";
+    const work = { workerId, signal: new AbortController().signal };
+    const handler = createKnowledgeExtractionHandler({ db, loadKey: async () => "synthetic-transport-only",
+      generate: (snapshot, key, signal) => requestKnowledgeExtraction(snapshot, key, signal, async (url, init) => {
+        calls++;
+        assert.equal(String(url), "https://api.openai.com/v1/responses");
+        assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer synthetic-transport-only");
+        const request = JSON.parse(String(init?.body));
+        assert.deepEqual(request.tools, []);
+        assert.equal(request.store, false);
+        assert.equal(request.text.format.strict, true);
+        assert.ok("units" in snapshot);
+        assert.match(snapshot.units[0].text, /orchard/);
+        if (lost) throw new Error("Synthetic transport lost response");
+        return Response.json({ id: "resp_paid_fixture", status: "completed", model: request.model, service_tier: "default",
+          usage: { input_tokens: 100, output_tokens: 20, input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 } },
+          output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ findings: [] }) }] }],
+        });
+      }) });
+    await client.$executeRaw`SELECT studio.studio_set_ai_limits(${loc},'substo',${actor},50000,NULL,NULL,NULL,false)`;
+    await assert.rejects(enqueue());
+    assert.equal(calls, 0);
+    await client.$executeRaw`SELECT studio.studio_set_ai_limits(${loc},'substo',${actor},50000,NULL,NULL,NULL,true)`;
+    const start = async () => {
+      const route = await enqueue();
+      const { job } = await select<{ job: StudioJob }>(Prisma.sql`
+        UPDATE studio.studio_jobs j SET status='running',lease_token=gen_random_uuid(),lease_owner=${workerId},
+          attempts=1,lease_expires_at=clock_timestamp()+interval '2 minutes' WHERE id=${route.jobId}::uuid
+        RETURNING to_jsonb(j) AS job`);
+      assert.equal((job.route as { actual: { kind: string } }).actual.kind, "openai_key");
+      return job;
+    };
+    const first = await start();
+    assert.deepEqual(await handler(first, work), { reviewId: first.payload.reviewId });
+    assert.deepEqual(await handler(first, work), { reviewId: first.payload.reviewId, alreadyReviewed: true });
+    lost = true;
+    const next = await start();
+    await assert.rejects(handler(next, work), { code: "ai_outcome_uncertain" });
+    await assert.rejects(handler(next, work), { code: "ai_outcome_uncertain" });
+    assert.equal(calls, 2);
+    const rows = await client.$queryRaw`SELECT status,cost_micros FROM studio.studio_ai_usage WHERE location_id=${loc} ORDER BY status`;
+    assert.deepEqual(rows, [{ status: "reserved", cost_micros: null }, { status: "settled", cost_micros: BigInt(20) }]);
+  } finally { await client.$disconnect(); }
 });

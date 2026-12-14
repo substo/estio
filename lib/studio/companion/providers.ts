@@ -85,7 +85,7 @@ async function isolated<T>(work: (cwd: string) => Promise<T>) {
  * T3 CodexAdapterV2/ClaudeAdapterV2 inspired model, tool, env and cancellation boundaries;
  * exec and print flags below are verified against the installed native CLIs' help. */
 export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunner = runNativeProcess,
-  knowledgeAdmitted: (version?: string) => boolean = () => false): LocalTextAdapter {
+  knowledgeAdmitted: (version: string | undefined, model: string | undefined, signal: AbortSignal) => boolean | Promise<boolean> = () => false): LocalTextAdapter {
   if (provider !== "codex" && provider !== "claude") throw new Error("unsupported_provider");
   const listModels = async (cwd: string, signal?: AbortSignal): Promise<string[]> => {
     if (provider === "claude") return [...claudeModelIds];
@@ -125,7 +125,7 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
       const maxResultBytes = Math.min(Math.max(request.maxResultBytes ?? 4096, 1), 64 * 1024);
       const timeoutMs = Math.min(Math.max(request.timeoutMs ?? 90_000, 1000), 15 * 60_000);
       const status = await readiness(request.signal);
-      if (!status.ready || pilot && !knowledgeAdmitted(status.version)) throw new Error("provider_not_ready");
+      if (!status.ready || pilot && !await knowledgeAdmitted(status.version, request.model, request.signal)) throw new Error("provider_not_ready");
       return isolated(async temp => {
         const cwd = pilot ? join(temp, "workspace") : request.repositoryRoot ?? temp;
         if (pilot) await mkdir(cwd);

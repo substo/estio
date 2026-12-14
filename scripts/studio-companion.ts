@@ -1,4 +1,5 @@
 #!/usr/bin/env tsx
+import { KnowledgeOllama } from "../lib/studio/companion/knowledge-ollama";
 import { knowledgeAgentAnswerVersion } from "../lib/studio/knowledge-agent/answer";
 import { knowledgeEmbedding } from "../lib/ai/knowledge-embedding";
 import { LocalKnowledgeEncoder, runKnowledgeEmbeddingBatch } from "../lib/studio/companion/knowledge-embedding";
@@ -102,8 +103,8 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
   process.on("SIGINT", shutdown); process.on("SIGTERM", shutdown);
   try {
     const admission = await loadKnowledgeCliAdmission();
-    const adapters = { codex: createLocalTextAdapter("codex", undefined, v => admission.admitted("codex", v)),
-      claude: createLocalTextAdapter("claude", undefined, v => admission.admitted("claude", v)) };
+    const adapters = { codex: createLocalTextAdapter("codex", undefined, (v, m, signal) => admission.admitModel("codex", v, m, signal)),
+      claude: createLocalTextAdapter("claude", undefined, (v, m, signal) => admission.admitModel("claude", v, m, signal)) };
     // Capability reports carry the advisory model lists (Codex app-server `model/list`, Claude curated); job checks skip them.
     const readiness = async () => ({ codex: await adapters.codex.readiness(controller.signal, { listModels: true }), claude: await adapters.claude.readiness(controller.signal, { listModels: true }) });
     let [providers, discovery, videoTools]: [Awaited<ReturnType<typeof readiness>>, Discovery, VideoTools] = await Promise.all([readiness(), discover(), discoverVideoTools()]);
@@ -121,6 +122,10 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     const instanceId = randomUUID();
     const workerId = `mac:${config.deviceId}:${process.pid}`;
     const settings = new DeviceSettings();
+    const ollama = new KnowledgeOllama();
+    let knowledgeOllamaModels = await ollama.discover(controller.signal);
+    const localKnowledgeReady = () => knowledgeOllamaModels.length > 0;
+
     const tracker = createCapacityTracker(() => readNativeUsage(undefined, controller.signal));
     const usageNow = async () => tracker.snapshot();
     void tracker.usage();
@@ -157,7 +162,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     let projectCandidates: ProjectCandidate[] = await discoverProjectCandidates({ allowedCheckouts: configuredKnowledgeRepositories() }).catch(() => []);
     const capabilities = () => ({ ...(embeddingEnabled() ? { knowledgeEmbeddingProfile: knowledgeEmbedding.adapter } : {}), instanceId, modelStates: models.states(), platform: os.platform(), arch: os.arch(), version, metrics: metrics.summary(), knowledgeAgentVersion: 1, knowledgeAgentBudgetVersion, knowledgeAgentConversationVersion: 1, knowledgeAgentAnswerVersion, knowledgeAgentPasteVersion, knowledgeAgentSetupOutlineVersion, knowledgeTakeawayModelVersion: 1,
       knowledgeAgentProviders: (["codex", "claude"] as const).filter(p => providers[p].ready && admission.admitted(p, providers[p].version)),
-      knowledgeCliChecks: admission.report(providers),
+      knowledgeCliChecks: admission.report(providers), knowledgeOllamaModels,
       knowledgeOutlineVersion: 2, knowledgeEvidenceVersion: 2, knowledgeRepositoryVersion: 1, knowledgeCodeVersion: 1, knowledgeOwnerVersion: 1, knowledgeConversationLearningVersion: 1, knowledgeConversationsVersion: 1, knowledgeConversationBackfillVersion: 1, knowledgeT3Version: 1, knowledgeRepositoryManageVersion: 1, knowledgeProjectCandidates: projectCandidates, knowledgeT3Conversations, knowledgeConversationCheckouts: configuredKnowledgeRepositories().map(path => path.replace(/\/+$/, "") || "/"), knowledgeRepositoryReady: knowledgeRepositoryReady(), knowledgeCurationVersion: 1, knowledgeCuratorVersion: 1, knowledgeReadingLevelsVersion: 3, knowledgeSynthesisVersion: 2, knowledgeWebResearchVersion: 1, knowledgeDiscoveryVersion: 1, knowledgeTriageVersion: 1, stagedCreationVersion: 1, studioAgentVersion: 4, videoTemplateVersion: 1, sourceAssistVersion: 1, slidesVersion: 1, textRouteVersion: TEXT_ROUTE_VERSION, deviceAiRouteVersion: 1, handlers: ["studio.diagnostic", "studio.library_summary", "studio.onboarding_research", "studio.text_run", "studio.video_transcribe", "studio.youtube_search", "studio.video_assemble", "studio.character_sheet", "studio.source_details", "studio.knowledge_repository", "studio.knowledge_discover", "studio.knowledge_agent"], sourceDetailsReady: sourceDetailsTools(), videoAssembly: { ready: assemblyReady(), missing: assembly.missing, sourceClips: 1 }, voicePreview: { ready: previewReady() }, characterSheet: { ready: sheetReady() }, transcribeUpload: { ready: Boolean(videoTools.paths.python && videoTools.paths.ffmpeg && videoTools.report.tools.model === "downloaded") }, youtubeSearch: { ready: youtubeReady(), signedIn: youtubeSignedIn, rank: researchReady() }, ...providers, ...discovery, video: videoTools.report,
       nativeSubscriptionVersion: 1, nativeRetryAt: nativeRetryAt(), capacity: capacity(), usage: tracker.snapshot(), processingBlocked: gate().reasons.filter(reason => reason in DEVICE_BLOCK_REASONS) });
     const checkKnowledgeClis = () => {
@@ -212,7 +217,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     const inner = createDeviceStudioQueue(credentials, {
       knowledgeCompletionDirectory: join(defaultConfigDir(), `knowledge-completions-${config.deviceId}`),
       capabilities, textReady: () => settings.config.features.text && gate().processing, summaryReady: () => settings.config.features.text && gate().processing, researchReady: () => gate().processing, videoReady, youtubeReady, assembleReady: assemblyReady, previewReady, sheetReady, knowledgeRepositoryReady, knowledgeAgentReady: () => settings.config.features.text && gate().processing &&
-      (["codex", "claude"] as const).some(p => capacity()[p] && admission.admitted(p, providers[p].version)), knowledgeDiscoveryReady: researchReady, knowledgeTriageReady: researchReady, sourceDetailsReady: () => sourceDetailsTools() && gate().processing, configAck: () => settings.pendingAck,
+      (localKnowledgeReady() || (["codex", "claude"] as const).some(p => capacity()[p] && admission.admitted(p, providers[p].version))), knowledgeDiscoveryReady: researchReady, knowledgeTriageReady: researchReady, sourceDetailsReady: () => sourceDetailsTools() && gate().processing, configAck: () => settings.pendingAck,
       erasureCacheAck: erasureCache.acknowledgements,
       onHeartbeat: (state, sentAck, sentErasure) => {
         if (state?.erasureCache) void erasureCache.reconcile(state.erasureCache, sentErasure).catch(() => {
@@ -302,6 +307,7 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     const knowledgeDiscovery = createKnowledgeDiscoveryHandler({ adapter: p => adapters[p], usage: usageNow, deviceId: config.deviceId, enabled: () => gate().processing });
     const rawHandlers: Record<string, StudioJobHandler> = { "studio.knowledge_discover": withShutdown(knowledgeDiscovery), "studio.knowledge_triage": withShutdown(knowledgeTriage), "studio.knowledge_repository": withShutdown(knowledgeRepository), "studio.source_details": withShutdown(sourceDetails), "studio.character_sheet": withShutdown(characterSheet), "studio.voice_preview": withShutdown(voicePreview), "studio.video_assemble": withShutdown(videoAssemble), "studio.video_edit": withShutdown(videoEdit), "studio.open_editor": withShutdown(openEditor), "studio.video_transcribe": erasureCache.wrap(withShutdown(video)), "studio.youtube_search": withShutdown(youtubeSearch), "studio.text_run": withShutdown(textRun), "studio.library_summary": summary, "studio.onboarding_research": withShutdown(research), "studio.diagnostic": withShutdown(diagnostic) };
     rawHandlers["studio.knowledge_agent"] = withShutdown(createKnowledgeAgentHandler({
+      ollama,
       encodeQuery: async (query, signal) => {
         if (!embeddingEnabled()) throw new Error("knowledge_encoder_unavailable");
         const [vector] = await encoder.encode("query", [query], signal);
@@ -324,13 +330,13 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
       } finally { await queue.heartbeat(workerId, version, startedAt, { ...report, healthy: false, draining: true }); }
       return;
     }
-    // Rediscover hardware/runtimes/models/CLI login every 10 minutes; power and disk every minute for local gating.
+    // Rediscover hardware and CLI login on the slow interval. Refresh local readiness with the minute-level device gates.
     let refreshing = false;
     const refresh = setInterval(() => { if (!refreshing && !controller.signal.aborted) {
       refreshing = true; void Promise.all([readiness(), discover(), discoverVideoTools(), findChrome(), discoverProjectCandidates({ allowedCheckouts: configuredKnowledgeRepositories() }).catch(() => projectCandidates)]).then(([p, d, v, c, projects]) => { providers = p; discovery = d; videoTools = v; chromePath = c; projectCandidates = projects; }).catch(() => {}).finally(() => { refreshing = false; });
     } }, rediscoverMs);
     const modelTick = setInterval(() => { void reconcileModels(); }, 60_000);
-    const quick = setInterval(() => { if (!refreshing) void Promise.all([discoverPowerAndDisk().then(v => { discovery = { ...discovery, hardware: { ...discovery.hardware, ...v } }; }), tracker.usage(), metrics.refreshMemory()]).then(() => pulse()).catch(() => {}); }, 60_000);
+    const quick = setInterval(() => { if (!refreshing) void Promise.all([discoverPowerAndDisk().then(v => { discovery = { ...discovery, hardware: { ...discovery.hardware, ...v } }; }), tracker.usage(), metrics.refreshMemory(), ollama.discover(controller.signal).then(result => { knowledgeOllamaModels = result; })]).then(() => pulse()).catch(() => {}); }, 60_000);
     try { await runStudioWorker({ queue, handlers, workerId, release: version, report, concurrency: 1, leaseSecondsFor: companionLeaseSeconds,
       importKnowledgeAlongside: job => job.kind === "studio.video_transcribe" && !job.payload.gate && job.payload.pass !== "slides",
       ownerVideoAlongside: job => job.kind === "studio.source_details" || job.kind === "studio.knowledge_repository",

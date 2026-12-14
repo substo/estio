@@ -1,3 +1,4 @@
+import { ollamaKnowledgeModel } from "../studio/companion/knowledge-ollama-policy";
 import { deviceOnline, deviceProcessingBlock } from "../studio/devices-policy";
 import { nativeAllowance, reportedSubscriptionLimit, usageBuckets } from "../studio/subscription-readiness";
 import { usageFloor, usageSpec } from "../build/contract";
@@ -130,11 +131,27 @@ export function assembleLocationAiConnections(input: AiConnectionInputs, now = D
     { ...location("chatgpt_subscription", "ChatGPT subscription", chatGptReady ? "ready" : input.chatGpt.hasCredential ? "unavailable" : "not_connected",
       chatGptReady ? undefined : input.chatGpt.hasCredential ? "Needs reconnecting" : "Not connected"), ...(chatGptReady ? input.chatGpt.usage : undefined) },
   ];
-  for (const device of input.devices.filter(d => !d.revoked))
+  for (const device of input.devices.filter(d => !d.revoked)) {
+    const rows = device.capabilities.knowledgeOllamaModels;
+    if (Array.isArray(rows)) {
+      const models = rows.flatMap(row => {
+        const parsed = ollamaKnowledgeModel.safeParse(row);
+        return parsed.success ? [{ id: parsed.data.name, label: `${parsed.data.name} · ${parsed.data.context.toLocaleString("en-US")} context` }] : [];
+      });
+      const online = !device.draining && deviceOnline(device.seenAt, device.capabilities, now, onlineSeconds);
+      const reason = !online ? "Mac offline" : device.paused ? "Paused" : device.processingEnabled === false
+        ? "Processing is off on this Mac" : deviceProcessingBlock(device.capabilities) ||
+          (!models.length ? "Open Ollama, disable its cloud features, and install a text model in Ollama." : undefined);
+      connections.push({ id: `device_ollama:${device.id ?? device.name}`, kind: "device_ollama", scope: "device",
+        label: `Ollama on ${device.name}`, status: !online ? "offline" : reason ? "unavailable" : "ready",
+        reason, paid: false, deviceId: device.id, ownerUserId: device.createdBy,
+        models, modelsSource: "reported", defaultModel: null });
+    }
     for (const provider of ["codex", "claude"] as const) {
       const connection = deviceConnection(device, provider, now, onlineSeconds);
       if (connection) connections.push(connection);
     }
+  }
   return connections;
 }
 
@@ -142,7 +159,7 @@ export function assembleLocationAiConnections(input: AiConnectionInputs, now = D
 export function assembleAiConnections(input: AiConnectionInputs, now = Date.now(), onlineSeconds = 90): AiConnections {
   const connections = assembleLocationAiConnections(input, now, onlineSeconds);
   const sources: AiConnectionSource[] = connections
-    .filter(c => c.kind !== "chatgpt_subscription" || input.chatGpt.enabled || input.chatGpt.hasCredential)
+    .filter(c => c.kind !== "device_ollama" && (c.kind !== "chatgpt_subscription" || input.chatGpt.enabled || input.chatGpt.hasCredential))
     .map(c => ({ kind: c.kind, label: c.label, scope: c.scope, ready: c.status === "ready", ...(c.status === "ready" ? {} : { detail: c.reason }) }));
   return { available: sources.some(s => s.ready), sources, connections };
 }

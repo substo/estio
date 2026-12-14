@@ -313,11 +313,11 @@ function DeviceCard({ device, canManage }: { device: StudioDeviceSummary; canMan
     <p>Processing: <span className="font-medium">{device.processingEnabled ? "On" : "Off"}</span>{device.paused ? " · Paused" : device.busy ? " · Busy" : ""}</p>
     <div id={`knowledge-cli-${device.id}`} className="scroll-mt-4">
       {(Array.isArray(device.capabilities.knowledgeCliChecks) ? device.capabilities.knowledgeCliChecks : [])
-        .map((check: { provider: "codex" | "claude"; version: string; result: "checking" | "admitted" | "failed" }) => (
-          <p key={check.provider} className="text-sm text-muted-foreground">
-            {check.provider === "codex" ? "Codex" : "Claude"} {check.version} {check.result === "admitted"
+        .map((check: { provider: "codex" | "claude"; version: string; model?: string; result: "checking" | "admitted" | "failed" }) => (
+          <p key={`${check.provider}:${check.model ?? ""}`} className="text-sm text-muted-foreground">
+            {check.provider === "codex" ? "Codex" : "Claude"} {check.version}{check.model ? ` · ${check.model}` : ""} {check.result === "admitted"
               ? "passed the Knowledge tool check." : check.result === "failed"
-                ? "did not pass the Knowledge tool check. Knowledge uses your next eligible Mac subscription or waits."
+                ? "did not pass the Knowledge check. Check the subscription below or select another Research connection in AI settings. The companion tries the check again automatically."
                 : "is waiting for its Knowledge tool check."}
           </p>
         ))}

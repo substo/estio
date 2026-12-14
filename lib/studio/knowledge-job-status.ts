@@ -23,7 +23,7 @@ export function canAuthorizeKnowledgePaste(job: PasteRecovery & {
     Boolean(job.pasteProgress && job.pasteProgress.done < job.pasteProgress.total);
 }
 
-type KnowledgeWait = "authority" | "ready" | "provider" | "mac";
+type KnowledgeWait = "authority" | "ready" | "provider" | "mac" | "local_model";
 
 export function knowledgeJobState(job: {
   status: string; kind: string; last_error_code: string | null;
@@ -32,7 +32,7 @@ export function knowledgeJobState(job: {
   if (job.kind !== "studio.knowledge_agent") return null;
   if (job.status === "failed" || job.status === "dead") {
     if (job.budgetExhausted) return { label: "Run allowance exhausted" };
-    if (job.last_error_code === "knowledge_context_limit") {
+    if (job.last_error_code === "knowledge_context_limit" || job.last_error_code === "local_model_unavailable") {
       return { label: "Needs attention", href: "/settings/ai", action: "Check Research settings" };
     }
     if (knowledgeBudgetStop(job.last_error_code)) return { label: "Waiting for budget recovery" };
@@ -40,6 +40,7 @@ export function knowledgeJobState(job: {
   }
   if (job.status !== "queued" && !job.leaseExpired) return null;
   if (job.pasteWait === "authority") return { label: "Needs attention", detail: "The requester needs Location access." };
+  if (job.pasteWait === "local_model") return { label: "Waiting for Ollama", detail: "Open Ollama, disable cloud features, and choose an installed text model.", href: "/settings/ai#ai-task-research", action: "Check Research settings" };
   if (job.pasteWait === "provider") return { label: "Waiting for provider", href: "/settings/ai", action: "Check Research settings" };
   if (job.pasteWait === "mac") return { label: "Waiting for Mac", href: "/settings/computer", action: "Check Computer settings" };
   if (job.leaseExpired) return { label: "Waiting to resume" };

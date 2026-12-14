@@ -13,17 +13,41 @@ export class KnowledgeAgentToolInventoryError extends Error {}
 
 type Dispatch = (name: KnowledgeAgentTool, input: unknown) => Promise<Record<string, unknown>>;
 
-export async function withKnowledgeAgentMcp<T>(dispatch: Dispatch, run: (connection: { command: string; args: string[] }) => Promise<T>, names = knowledgeAgentToolsFor(false),
+export async function withKnowledgeAgentMcp<T>(dispatch: Dispatch, run: (connection: { command: string; args: string[] }, invoke: (line: string) => ReturnType<typeof mcpReply>) => Promise<T>, names = knowledgeAgentToolsFor(false),
   onToolError?: (code: string) => void, checkBudget?: (value: string, operation: string) => Record<string, unknown> | undefined,
-  remainingBudget?: () => Record<string, number>): Promise<T> {
+  remainingBudget?: () => Record<string, number>, direct = false): Promise<T> {
   if (!ListToolsResultSchema.safeParse(toolList(names)).success) throw new KnowledgeAgentToolInventoryError();
+  let budget = 60;
+  let responseBytes = 0;
+  const readBudget = names.includes("read_thread") ? 400_000 : 100_000;
+  const takeCall = (line: string) => {
+    if (Buffer.byteLength(line) <= 24_000 && budget-- > 0) return true;
+    onToolError?.("transport_limit");
+    return false;
+  };
+  const invoke = async (line: string) => mcpReply(line, names, async (name, args) => {
+    const reading = !knowledgeAgentWriteTools.has(name);
+    if (reading && responseBytes >= readBudget) return { error: "budget_exhausted", message: "The read budget is exhausted. Report remaining coverage." };
+    const callLimit = checkBudget?.(JSON.stringify(args), name);
+    if (callLimit) return callLimit;
+    const result = await dispatch(name, args);
+    if (reading) {
+      const serialized = JSON.stringify(result);
+      const bytes = Buffer.byteLength(serialized);
+      const resultLimit = checkBudget?.(serialized, name);
+      if (resultLimit) return resultLimit;
+      if (responseBytes + bytes > readBudget) return {
+        error: "knowledge_context_limit", message: "The complete tool result exceeds this session's context allowance.",
+      };
+      responseBytes += bytes;
+    }
+    return remainingBudget && !result.error ? { ...result, runBudgetRemaining: remainingBudget() } : result;
+  }, onToolError);
+  if (direct) return run({ command: "", args: [] }, async line => takeCall(line) ? invoke(line) : undefined);
   // The shim carries only a private Unix socket path. The device and run credentials stay in this process.
   const root = await mkdtemp(join(tmpdir(), "kb-"));
   const path = join(root, "rpc");
   const sockets = new Set<Socket>();
-  let budget = 60;
-  let responseBytes = 0;
-  const readBudget = names.includes("read_thread") ? 400_000 : 100_000;
   let pending = Promise.resolve();
   const server = createServer(socket => {
     sockets.add(socket);
@@ -31,31 +55,13 @@ export async function withKnowledgeAgentMcp<T>(dispatch: Dispatch, run: (connect
     socket.once("close", () => sockets.delete(socket));
     const input = createInterface({ input: socket, crlfDelay: Infinity });
     input.on("line", line => {
-      if (Buffer.byteLength(line) > 24_000 || budget-- <= 0) {
-        onToolError?.("transport_limit");
+      if (!takeCall(line)) {
         socket.destroy();
         return;
       }
       pending = pending.then(async () => {
         if (socket.destroyed) return;
-        const reply = await mcpReply(line, names, async (name, args) => {
-          const reading = !knowledgeAgentWriteTools.has(name);
-          if (reading && responseBytes >= readBudget) return { error: "budget_exhausted", message: "The read budget is exhausted. Report remaining coverage." };
-          const callLimit = checkBudget?.(JSON.stringify(args), name);
-          if (callLimit) return callLimit;
-          const result = await dispatch(name, args);
-          if (reading) {
-            const serialized = JSON.stringify(result);
-            const bytes = Buffer.byteLength(serialized);
-            const resultLimit = checkBudget?.(serialized, name);
-            if (resultLimit) return resultLimit;
-            if (responseBytes + bytes > readBudget) return {
-              error: "knowledge_context_limit", message: "The complete tool result exceeds this session's context allowance.",
-            };
-            responseBytes += bytes;
-          }
-          return remainingBudget && !result.error ? { ...result, runBudgetRemaining: remainingBudget() } : result;
-        }, onToolError);
+        const reply = await invoke(line);
         if (reply) socket.write(JSON.stringify(reply) + "\n");
       }).catch(() => {
         onToolError?.("transport_error");
@@ -69,7 +75,7 @@ export async function withKnowledgeAgentMcp<T>(dispatch: Dispatch, run: (connect
       server.listen(path, resolve);
     });
     return await run({ command: process.execPath, args: ["-e",
-      'const s=require("node:net").connect(process.argv[1]);s.on("error",()=>process.exit(1));process.stdin.pipe(s);s.pipe(process.stdout);', path] });
+      'const s=require("node:net").connect(process.argv[1]);s.on("error",()=>process.exit(1));process.stdin.pipe(s);s.pipe(process.stdout);', path] }, invoke);
   } finally {
     for (const socket of sockets) socket.destroy();
     if (server.listening) await new Promise<void>(resolve => server.close(() => resolve()));

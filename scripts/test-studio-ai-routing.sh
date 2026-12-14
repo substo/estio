@@ -188,6 +188,7 @@ for migration in 20261219242000_knowledge_v2_paid_limits 20261219243000_knowledg
   "${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction --file="prisma/migrations/$migration/migration.sql"
 done
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=prisma/migrations/20261219244000_knowledge_v2_recovery/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=prisma/migrations/20261219245000_knowledge_v2_ollama_pastes/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-legacy-grant-assertions.sql --file=studio/tests/knowledge-route-permission-assertions.sql --file=studio/tests/knowledge-source-authority-assertions.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-paid-budget-assertions.sql --file=studio/tests/knowledge-run-budget-assertions.sql
 bash studio/tests/knowledge-paid-budget-race.sh "$routing_test_dir/socket" "$routing_test_dir"

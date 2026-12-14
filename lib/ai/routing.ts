@@ -36,7 +36,7 @@ export function readAiRoutingSettings(value: unknown): AiRoutingSettings {
 }
 
 export const AI_KIND_LABELS: Record<AiConnectionKind, string> = {
-  device_codex: "Codex", device_claude: "Claude", chatgpt_subscription: "Location ChatGPT", openai_key: "OpenAI API", gemini_key: "Gemini API",
+  device_ollama: "Ollama", device_codex: "Codex", device_claude: "Claude", chatgpt_subscription: "Location ChatGPT", openai_key: "OpenAI API", gemini_key: "Gemini API",
 };
 export type AiRouteBudget = Partial<Pick<import("./routing-store").AiRoutingBudget, "limits" | "heldMicros" | "todaySpentMicros" | "openaiUsedMicros" | "geminiUsedMicros">>
   & { capMicros: number; usedMicros: number; estimateMicros: number };
@@ -98,17 +98,18 @@ export function resolveAiRoute(input: {
     const label = AI_KIND_LABELS[step.kind];
     if (!(spec.kinds as readonly AiConnectionKind[]).includes(step.kind)) { skip(step.kind, capabilityReason(step.kind, spec.modality, input.operation)); continue; }
     const personal = PERSONAL_CONNECTION_KINDS.includes(step.kind);
+    const local = step.kind === "device_ollama";
     // Never a teammate's Mac unless that teammate opted in: only the requester's connections and opted-in owners are considered.
-    const pool = input.connections.filter(c => c.kind === step.kind && (!personal || (!!c.ownerUserId && owners.has(c.ownerUserId))));
+    const pool = input.connections.filter(c => c.kind === step.kind && (local ? !!input.requester && c.ownerUserId === input.requester.userId : !personal || (!!c.ownerUserId && owners.has(c.ownerUserId))));
     const firstModel = pool[0] ? modelFor(step, spec.family, input.settings.taskDefaults, pool[0]) : step.model;
     requested ??= { kind: step.kind, model: firstModel ?? null };
-    if (input.localOnly) { skip(step.kind, `${label}: this operation has no on-device model for local-only evidence`); continue; }
+    if (input.localOnly && !local) { skip(step.kind, `${label}: unavailable for local-only evidence`); continue; }
     if (personal && !owners.size) { skip(step.kind, `${label}: this job has no authorised subscription owner`); continue; }
     if (PAID_CONNECTION_KINDS.includes(step.kind) && input.background && !input.paidApproved) {
       skip(step.kind, `${label}: unattended work needs explicit approval to spend`);
       continue;
     }
-    if (!pool.length) { skip(step.kind, personal ? `${label} isn't set up on your Mac` : `${label} isn't connected`); continue; }
+    if (!pool.length) { skip(step.kind, (personal || local) ? `${label} isn't set up on your Mac` : `${label} isn't connected`); continue; }
     if (PAID_CONNECTION_KINDS.includes(step.kind)) {
       const limits = input.budget?.limits;
       if (limits?.paidFallbackEnabled === false) { skip(step.kind, `${label}: paid fallback permission is off`); continue; }
@@ -131,9 +132,13 @@ export function resolveAiRoute(input: {
     if (!ready.length) { const why = statusReason(available[0]); skip(step.kind, why.startsWith(label) ? why : `${label}: ${why.charAt(0).toLowerCase()}${why.slice(1)}`); continue; }
     const connection = ready.find(c => {
       const chosen = modelFor(step, spec.family, input.settings.taskDefaults, c);
-      return !chosen || c.modelsSource !== "reported" || c.models.some(m => m.id === chosen);
+      return (!local && !chosen) || !!chosen && (c.modelsSource !== "reported" || c.models.some(m => m.id === chosen));
     });
-    if (!connection) { skip(step.kind, `${label}: model ${modelFor(step, spec.family, input.settings.taskDefaults, ready[0])} isn't available`); continue; }
+    if (!connection) {
+      const chosen = modelFor(step, spec.family, input.settings.taskDefaults, ready[0]);
+      skip(step.kind, chosen ? `${label}: model ${chosen} isn't available` : `${label}: choose an installed model in Research settings`);
+      continue;
+    }
     const chosen = modelFor(step, spec.family, input.settings.taskDefaults, connection);
     candidates.push({ kind: step.kind, model: chosen ?? null, connectionId: connection.id, ...(connection.deviceId ? { deviceId: connection.deviceId } : {}),
       ...(personal && !own(connection) ? { delegated: true } : {}), paid: PAID_CONNECTION_KINDS.includes(step.kind), label });

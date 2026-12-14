@@ -143,6 +143,7 @@ export function KnowledgeAsk({ locationId, subjectId, setup, autoSend, discussio
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [pasteMode, setPasteMode] = useState(false);
+  const [localOnly, setLocalOnly] = useState(false);
   const [notice, setNotice] = useState("");
   const [learning, setLearning] = useState<Learning>();
   const [learningUpdate, setLearningUpdate] = useState<string>();
@@ -275,12 +276,13 @@ export function KnowledgeAsk({ locationId, subjectId, setup, autoSend, discussio
     if (!draft.trim() || busy || paste.pending) return;
     setError("");
     const saved = await paste.run({
-      action: "paste", requestId: crypto.randomUUID(), subjectId, topicId: focusTopic ?? null, text: draft,
+      action: "paste", requestId: crypto.randomUUID(), subjectId, topicId: focusTopic ?? null, text: draft, ...(localOnly ? { localOnly } : {}),
     });
     if (!saved?.ok) return;
     setPasteRefreshUntil(Date.now() + 90_000);
     updateDraft("");
     setPasteMode(false);
+    setLocalOnly(false);
     setNotice(typeof saved.data.waitingReason === "string" ? `Paste saved. Waiting for an AI connection. ${saved.data.waitingReason}` : "Paste saved.");
   }
 
@@ -343,6 +345,13 @@ export function KnowledgeAsk({ locationId, subjectId, setup, autoSend, discussio
             event.currentTarget.form?.requestSubmit();
           }
         }} />
+      {pasteMode && <label className="flex w-full items-start gap-2 text-sm">
+        <input className="mt-1" type="checkbox" checked={localOnly} disabled={busy || paste.pending || paste.retry}
+          onChange={event => setLocalOnly(event.target.checked)} />
+        <span>Use an installed model on my Mac for this paste
+          <span className="block text-xs text-muted-foreground">Studio saves the paste. Processing waits for Ollama on your Mac and excludes subscriptions and hosted AI.</span>
+        </span>
+      </label>}
       {canLearn && !discussionId && <Button size={null} variant={null} className="studio-action studio-action-compact ml-auto" type="button"
         disabled={busy || paste.pending || paste.retry} onClick={pasteMode ? () => setPasteMode(false) : learn}>
         {pasteMode ? "Back to Ask AI" : "Learn from a source"}

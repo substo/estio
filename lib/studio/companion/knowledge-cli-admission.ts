@@ -7,18 +7,35 @@ import { withKnowledgeAgentMcp } from "../knowledge-agent/broker";
 import { knowledgeAgentTools, knowledgeAgentToolsFor } from "../knowledge-agent/tools";
 import { StudioProviderRejectedError } from "../worker/handlers";
 import { defaultConfigDir } from "./config";
-import { type ProcessRunner } from "./process";
+import { CompanionProcessError, runNativeProcess, type ProcessRunner } from "./process";
+import { tmpdir } from "node:os";
 import { createLocalTextAdapter, type CliReadiness, type LocalProvider } from "./providers";
 
 // Bump when restricted launch settings, stream validation, or the MCP contract changes incompatibly.
-const contract = 3;
+const contract = 4;
 export const knowledgeCliVersion = /^\d{1,5}\.\d{1,5}\.\d{1,5}(?:[-+][\w.-]{1,30})?$/;
 const providers = ["codex", "claude"] as const;
 const entry = z.object({ version: z.string().regex(knowledgeCliVersion), result: z.enum(["admitted", "failed", "checking"]), retryAt: z.number().finite() });
 const cacheSchema = z.object({ contract: z.literal(contract), codex: entry.optional(), claude: entry.optional() });
 type Cache = z.infer<typeof cacheSchema>;
 
-export async function probeKnowledgeCli(provider: LocalProvider, version: string, signal: AbortSignal, run?: ProcessRunner) {
+async function verifyProcessControls(signal: AbortSignal, run: ProcessRunner) {
+  const request = { command: process.execPath, args: ["-e", "setInterval(() => {}, 1000)"], cwd: tmpdir(), maxOutputBytes: 512 };
+  const expected = async (result: Promise<unknown>, code: CompanionProcessError["code"]) => {
+    try { await result; }
+    catch (error) { if (error instanceof CompanionProcessError && error.code === code) return; }
+    throw new Error("knowledge_cli_process_controls");
+  };
+  signal.throwIfAborted();
+  const cancelled = new AbortController();
+  const pending = run({ ...request, signal: AbortSignal.any([cancelled.signal, signal]), timeoutMs: 2000 });
+  cancelled.abort();
+  await expected(pending, "cli_cancelled");
+  await expected(run({ ...request, signal, timeoutMs: 80 }), "cli_timeout");
+}
+
+export async function probeKnowledgeCli(provider: LocalProvider, version: string, signal: AbortSignal, run?: ProcessRunner, model?: string) {
+  await verifyProcessControls(signal, run ?? runNativeProcess);
   const part = randomUUID();
   const topic = randomUUID();
   const source = randomUUID();
@@ -28,6 +45,7 @@ export async function probeKnowledgeCli(provider: LocalProvider, version: string
   let read = false;
   let proposed = false;
   let completed = false;
+  let reportedUsage = false;
   const adapter = createLocalTextAdapter(provider, run, installed => installed === version);
   await withKnowledgeAgentMcp(async (tool, args) => {
     if (tool === "read_source_chunk") {
@@ -53,17 +71,18 @@ export async function probeKnowledgeCli(provider: LocalProvider, version: string
     return { error: "unavailable" };
   }, connection => adapter.generate({
     prompt: "Run the synthetic Knowledge contract check described in the system instructions.",
-    signal, timeoutMs: 65_000, maxResultBytes: 512, quickDerivation: true, jsonSchema: {},
+    model, signal, timeoutMs: 65_000, maxResultBytes: 512, quickDerivation: true, jsonSchema: {},
+    onUsage: usage => { reportedUsage = usage.input > 0 && usage.output > 0 && usage.cached <= usage.input; },
     validate: value => {
-      if (!completed) throw new Error("knowledge_cli_contract_incomplete");
-      return z.literal("section_ready").parse(z.string().parse(value).trim());
+      if (!completed || !reportedUsage) throw new Error("knowledge_cli_contract_incomplete");
+      return z.object({ status: z.literal("section_ready") }).strict().parse(JSON.parse(z.string().parse(value)));
     },
     knowledgeAgent: { ...connection, tools, skill: [
       "Use only the supplied Knowledge MCP tools to test their contract. This is a private synthetic fixture.",
       `Call read_source_chunk with sourceRevisionId "${source}". Use its partId as chunkId and copy the exact sentence as the quote.`,
       `Call propose_paste_change with requestKey "cli-test", operation "add", targetTopicId "${topic}", baseVersions {}, reason "Synthetic check", text equal to the exact sentence, independentClaims of [the exact sentence], and evidenceRefs of [{chunkId, quote}].`,
       "For levels, use headline 'Orchard measurements', these bullets each with citations [0]: '**Orchard journal:** The orchard journal records measurements.', '**Soil measurements:** The journal records soil measurements.', '**CSV export:** The journal exports measurements as CSV.', and one sentenceSpan with start 0, end equal to the exact sentence length and citations [0].",
-      "Call complete_intake with processedPartIds containing that partId and proposalIds containing the returned proposalId. Then reply with exactly section_ready.",
+      "Call complete_intake with processedPartIds containing that partId and proposalIds containing the returned proposalId. Then reply with exactly the JSON object {\"status\":\"section_ready\"}.",
     ].join("\n") },
   }), tools);
 }
@@ -86,14 +105,49 @@ export async function loadKnowledgeCliAdmission(options: {
   const admitted = (provider: LocalProvider, version?: string) =>
     Boolean(version && cache[provider]?.version === version && cache[provider]?.result === "admitted");
   let checking = false;
+  const models = new Map<string, number>();
+  const modelChecks = new Map<string, Promise<boolean>>();
   return {
     admitted,
+    async admitModel(provider: LocalProvider, version: string | undefined, model: string | undefined, signal: AbortSignal) {
+      if (!version || !admitted(provider, version)) return false;
+      if (!model) return true;
+      const key = JSON.stringify([provider, version, model]);
+      const proof = models.get(key);
+      const now = options.now ?? Date.now;
+      if (proof === 0) return true;
+      if (proof && proof > now()) return false;
+      const running = modelChecks.get(key);
+      if (running) return running;
+      const check = (async () => {
+        try {
+          await (options.probe ?? probeKnowledgeCli)(provider, version, signal, undefined, model);
+          models.set(key, 0);
+          return true;
+        } catch {
+          signal.throwIfAborted();
+          models.set(key, now() + 60 * 60_000);
+          return false;
+        } finally {
+          if (models.size > 30) models.delete(models.keys().next().value!);
+          modelChecks.delete(key);
+        }
+      })();
+      modelChecks.set(key, check);
+      return check;
+    },
     report(status: Record<LocalProvider, CliReadiness>) {
       return providers.flatMap(provider => {
         const version = status[provider].version;
         if (!status[provider].ready || !version || !knowledgeCliVersion.test(version)) return [];
         const result = admitted(provider, version) ? "admitted" : cache[provider]?.version === version ? cache[provider]?.result : "checking";
-        return [{ provider, version, result }];
+        const recentModel = [...models].reverse().find(([key, retryAt]) => {
+          const [name, testedVersion] = JSON.parse(key) as [string, string, string];
+          return name === provider && testedVersion === version && retryAt > (options.now ?? Date.now)();
+        });
+        return [{ provider, version, result }, ...(recentModel ? [{
+          provider, version, result: "failed" as const, model: (JSON.parse(recentModel[0]) as [string, string, string])[2],
+        }] : [])];
       });
     },
     async check(status: Record<LocalProvider, CliReadiness>, canProbe: (provider: LocalProvider) => boolean, signal: AbortSignal,

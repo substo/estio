@@ -44,7 +44,7 @@ test("order editing: move, bounds, add, remove", () => {
   const withPaid = addStep(chain, "openai_key");
   assert.equal(moveStep(withPaid, 3, -1), withPaid);
   assert.deepEqual(addStep([{ kind: "openai_key", model: null }], "device_codex").map(step => step.kind), ["device_codex", "openai_key"]);
-  assert.deepEqual(missingKinds(removeStep(chain, 0)), ["device_codex", "openai_key", "gemini_key"]);
+  assert.deepEqual(missingKinds(removeStep(chain, 0)), ["device_codex", "openai_key", "gemini_key", "device_ollama"]);
 });
 
 test("default order has no paid step", () => {
@@ -121,4 +121,18 @@ test("paid fallback status and daily spending appear independently of subscripti
   assert.match(html, /Paid fallback off/);
   assert.match(html, /spent today.*2\.50/);
   assert.match(html, /Subscriptions/);
+});
+
+test("Ollama can be selected and reordered for Research while paid steps stay last", () => {
+  const chain = addStep(addStep(defaultChain(), "openai_key"), "device_ollama");
+  const order = moveStep(chain, 3, -1);
+  assert.deepEqual(order.map(step => step.kind), ["device_codex", "device_claude", "device_ollama", "chatgpt_subscription", "openai_key"]);
+  const ollama = conn({ id: "device_ollama:d1", kind: "device_ollama", status: "ready", mine: true, label: "Ollama on Studio Mac",
+    models: [{ id: "orchard:4b", label: "orchard:4b · 32,768 context" }] });
+  const taskDefaults = setTaskModel({}, "research", "device_ollama", "orchard:4b");
+  const html = render({ routing: view({ connections: [...populated, ollama], chain: order, taskDefaults }) });
+  assert.match(html, /Ollama on Studio Mac/);
+  assert.match(html, /Ollama model/);
+  assert.match(html, /aria-label="Move Ollama up"/);
+  assert.doesNotMatch(html, /ai-task-summaries[^]*Ollama model[^]*ai-task-research/);
 });

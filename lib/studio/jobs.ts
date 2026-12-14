@@ -10,7 +10,7 @@ import { isKnowledgeId } from "./knowledge-policy";
 export interface StudioExecutionUsage {
   provider: string | null;
   model: string | null;
-  funding: "subscription" | "api";
+  funding: "local" | "subscription" | "api";
   elapsedMs: number | null;
   tokens: number | null;
   costMicros: number | null;
@@ -25,7 +25,7 @@ export interface StudioJobRow {
   knowledgeRunUsage?: { accountedTokens: number; elapsedMs: number; unreportedAttempts: number } | null;
   isPaste: boolean;
   pasteRequester: boolean;
-  pasteWait?: "authority" | "ready" | "provider" | "mac" | null;
+  pasteWait?: "authority" | "ready" | "provider" | "mac" | "local_model" | null;
   pasteProgress?: { done: number; total: number } | null;
   leaseExpired?: boolean;
   budgetExhausted: boolean;
@@ -92,7 +92,7 @@ export async function listStudioJobs(locationId: string, page = 0, focus?: strin
             (t.result->'executionUsage')||'{"funding":"subscription","costMicros":null}'::jsonb end) as "executionUsage"
       from page t
       left join lateral (
-        select jsonb_build_object('provider',u.provider,'model',u.model,'funding','subscription',
+        select jsonb_build_object('provider',u.provider,'model',u.model,'funding',CASE WHEN u.provider='ollama' THEN 'local' ELSE 'subscription' END,
           'elapsedMs',u.elapsed_ms,'tokens',u.input_tokens+u.output_tokens,'costMicros',null) as usage
         from studio.studio_knowledge_run_usage u where u.location_id=t.location_id and u.job_id=t.id and u.elapsed_ms is not null
         order by u.started_at desc limit 1

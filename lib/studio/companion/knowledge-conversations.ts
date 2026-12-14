@@ -561,7 +561,7 @@ export async function knowledgeConversationEnds(repoPath: string, agents: Conver
 const AGENT_RECORD_BYTES = 64_000;
 function exchangeLimit(exchange: Exchange<string | number>) {
   return new StudioJobError("knowledge_exchange_too_large",
-    `The complete exchange needs ${exchange.cost.toLocaleString("en-US")} evidence bytes and ${exchange.turns.length} turns. This route can accept ${AGENT_RECORD_BYTES.toLocaleString("en-US")} bytes and ${MAX_RECORD_TURNS} turns. The source position was preserved.`, false);
+    `The complete exchange needs ${exchange.cost.toLocaleString("en-US")} evidence bytes and ${exchange.turns.length} turns. The conversation reader accepts ${AGENT_RECORD_BYTES.toLocaleString("en-US")} bytes and ${MAX_RECORD_TURNS} turns. No configured conversation adapter can accept a larger whole exchange. The source position is saved.`, false);
 }
 
 export async function collectKnowledgeConversations(input: {

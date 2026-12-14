@@ -96,3 +96,21 @@ test("the Knowledge agent contract the model receives names the unattended rules
   assert.ok(prompt.endsWith("Learn from this paste."));
   assert.notEqual(aiWorkflowInstructions("knowledge_agent"), aiWorkflowInstructions("configured_text_operation"));
 });
+
+test("Ollama requires a selected installed model, stays on the requester Mac, and uses the saved Research order", () => {
+  const model = { name: "orchard:4b", digest: "a".repeat(64), context: 32_768 };
+  const report = { knowledgeOllamaModels: [model] };
+  const list = connections([
+    mac("other", "teammate", { codex: true }, report),
+    mac("own", "user_me", { codex: true }, report),
+  ]);
+  const settings = { ...chain("device_ollama", "device_codex", "openai_key"), taskDefaults: { research: { device_ollama: model.name } } };
+  const input = { operation: "knowledge_paste" as const, background: true, settings, connections: list,
+    requester: me, budget, optedInOwners: ["teammate"] };
+  assert.deepEqual(resolveAiRoute(input).candidates.map(step => [step.kind, step.deviceId]),
+    [["device_ollama", "own"], ["device_codex", "own"]]);
+  assert.deepEqual(resolveAiRoute({ ...input, localOnly: true }).candidates.map(step => step.kind), ["device_ollama"]);
+  assert.deepEqual(resolveAiRoute({ ...input, localOnly: true, requiredDeviceId: "other" }).candidates, []);
+  assert.deepEqual(resolveAiRoute({ ...input, localOnly: true, settings: { ...settings, taskDefaults: {} } }).candidates, []);
+  assert.deepEqual(resolveAiRoute({ ...input, operation: "knowledge_answer_context", localOnly: true }).candidates, []);
+});

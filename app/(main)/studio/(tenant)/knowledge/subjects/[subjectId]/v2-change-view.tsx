@@ -121,6 +121,9 @@ export function V2ChangeView({ change, subjectName, path, canDecide, busy = null
       <V2Quotes quotes={change.restored.quotes} label="Restored quotes" heading="Restored quotes" />
     </section>}
 
+    {pending && change.localPaste && <p className="kf-note">
+      This paste was processed on your Mac. Keeping a proposal adds it and its cited evidence to shared Knowledge, which approved AI connections can use.
+    </p>}
     {pending && change.stale && <p role="status" className="kf-note" data-testid="v2-stale">
       This takeaway changed after the proposal was written. Keep is off so the newer text stays. Skip this proposal.</p>}
     {error && <p role="alert" className="text-[length:var(--studio-text-control)] text-destructive">{error}</p>}
@@ -129,7 +132,7 @@ export function V2ChangeView({ change, subjectName, path, canDecide, busy = null
 
     {pending ? !decided && (canDecide ? <div className="kf-actions">
       <Button size={null} variant={null} className={`${buttonClass} studio-action-primary`} disabled={!!busy || !!keepReason} aria-keyshortcuts="K"
-        title={keepReason ?? undefined} onClick={() => onDecide?.("keep")}>{busy === "keep" ? "Saving…" : <>Keep <kbd aria-hidden="true">K</kbd></>}</Button>
+        title={keepReason ?? undefined} onClick={() => onDecide?.("keep")}>{busy === "keep" ? "Saving…" : <>{change.localPaste ? "Keep in shared Knowledge" : "Keep"} <kbd aria-hidden="true">K</kbd></>}</Button>
       {onEdit && <Button id={`edit-change-${change.id}`} size={null} variant={null} className={buttonClass} disabled={!!busy} aria-keyshortcuts="E"
         onClick={event => onEdit(event.currentTarget)}>Edit <kbd aria-hidden="true">E</kbd></Button>}
       <Button size={null} variant={null} className={buttonClass} disabled={!!busy} aria-keyshortcuts="S"
@@ -141,7 +144,7 @@ export function V2ChangeView({ change, subjectName, path, canDecide, busy = null
         {undoReason && <span className="kf-reason" data-testid="v2-undo-reason">{undoReason}</span>}
       </div> : null}
 
-    {pending && !decided && onDiscuss && <Button size={null} variant={null} className={`${buttonClass} w-fit`} disabled={!!busy}
+    {pending && !change.localPaste && !decided && onDiscuss && <Button size={null} variant={null} className={`${buttonClass} w-fit`} disabled={!!busy}
       onClick={event => onDiscuss(event.currentTarget)}>Discuss with AI</Button>}
 
     <AlertDialog open={confirmUndo} onOpenChange={open => onConfirmUndo?.(open)}>

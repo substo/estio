@@ -49,7 +49,7 @@ export default async function StudioJobsPage({ params, searchParams }: { params:
             Latest usage · {job.executionUsage.provider ?? "Provider unconfirmed"} · {job.executionUsage.model ?? "Model unreported"}
             {" · "}{job.executionUsage.elapsedMs == null ? "Time unreported" : `${(job.executionUsage.elapsedMs / 1000).toFixed(1)} s`}
             {" · "}{job.executionUsage.tokens == null ? "Tokens unreported" : `${job.executionUsage.tokens.toLocaleString("en-GB")} tokens`}
-            {" · "}{job.executionUsage.funding === "subscription" ? "Subscription" :
+            {" · "}{job.executionUsage.funding === "local" ? "On-device model" : job.executionUsage.funding === "subscription" ? "Subscription" :
               job.executionUsage.costMicros == null ? "API charge unconfirmed" : `$${(job.executionUsage.costMicros / 1_000_000).toFixed(6)} API cost`}
           </p> : null}
           {job.knowledgeRunUsage ? <p className="text-muted-foreground">

@@ -177,7 +177,7 @@ export function LocationAiSettingsView({ locationId, routing: initial, openAiKey
 }
 
 function scopeNote(connection: AiClientConnection | null, kind: AiConnectionKind) {
-  if (connection?.scope === "device" || !connection && (kind === "device_codex" || kind === "device_claude")) return "Your Mac";
+  if (connection?.scope === "device" || !connection && kind.startsWith("device_")) return "Your Mac";
   return isPaidKind(kind) ? "Location API key" : "Location subscription";
 }
 function ManageLink({ href, children }: { href: string; children: React.ReactNode }) {
@@ -192,10 +192,10 @@ function ConnectionsSection({ connections, kinds, links, canManage, openAiKey, e
   const rows: { key: string; kind: AiConnectionKind; label: string; connection: AiClientConnection | null }[] = [
     ...(["openai_key", "gemini_key", "chatgpt_subscription"] as const).map(kind => ({ key: kind, kind, label: connections.find(c => c.id === kind)?.label ?? AI_KIND_LABELS[kind], connection: connections.find(c => c.id === kind) ?? null })),
     ...ownDevices.map(c => ({ key: c.id, kind: c.kind, label: c.label, connection: c })),
-    ...(["device_codex", "device_claude"] as const).filter(kind => !ownDevices.some(c => c.kind === kind))
+    ...(["device_codex", "device_claude", "device_ollama"] as const).filter(kind => !ownDevices.some(c => c.kind === kind))
       .map(kind => ({ key: kind, kind, label: `${AI_KIND_LABELS[kind]} on your Mac`, connection: null })),
   ];
-  return <Section id="ai-connections" title="Connections" description="Subscriptions and API keys this Location can use. Mac subscriptions shown are your own.">
+  return <Section id="ai-connections" title="Connections" description="Connections this Location can use. This list shows only your Mac connections.">
     <ul className="divide-y rounded-lg border">
       {rows.map(row => {
         const status = row.connection?.status ?? kinds[row.kind].status;
@@ -213,7 +213,7 @@ function ConnectionsSection({ connections, kinds, links, canManage, openAiKey, e
           <div className="shrink-0">
             {row.kind === "openai_key" ? <AiKeyManage canManage={canManage} hasKey={!!openAiKey} encryptionReady={encryptionReady} form={keyForm} />
               : row.kind === "gemini_key" && geminiKeyForm ? <AiKeyManage canManage={canManage} hasKey={status === "ready"} encryptionReady={encryptionReady} form={geminiKeyForm} />
-              : row.kind === "device_codex" || row.kind === "device_claude" ? <ManageLink href={row.connection?.deviceId ? `${links.computer}#computer-${encodeURIComponent(row.connection.deviceId)}` : links.computer}>{row.connection ? "Manage Mac" : "Set up your Mac"}</ManageLink>
+              : row.kind.startsWith("device_") ? <ManageLink href={row.connection?.deviceId ? `${links.computer}#computer-${encodeURIComponent(row.connection.deviceId)}` : links.computer}>{row.connection ? "Manage Mac" : "Set up your Mac"}</ManageLink>
               : (row.kind === "gemini_key" ? links.gemini : links.chatgpt) ? <ManageLink href={(row.kind === "gemini_key" ? links.gemini : links.chatgpt)!}>{status === "not_connected" ? "Connect" : "Manage"}</ManageLink>
               : <span className="text-xs text-muted-foreground">Managed in Estio settings</span>}
           </div>
@@ -264,7 +264,7 @@ function ModelsSection({ chain, taskDefaults, kinds, canManage, onChange }: {
               return <div key={step.kind} className="flex flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
                 <Label htmlFor={fieldId} className="sm:w-36">{AI_KIND_LABELS[step.kind]} model</Label>
                 <ModelSelect id={fieldId} kind={step.kind} summary={kinds[step.kind]} value={taskDefaults[family]?.[step.kind]} disabled={!canManage}
-                  defaultLabel={step.model ? `order default (${step.model})` : "default"} onChange={model => onChange(setTaskModel(taskDefaults, family, step.kind, model))} />
+                  defaultLabel={step.model ? `order default (${step.model})` : step.kind === "device_ollama" ? "Choose an installed model" : "default"} onChange={model => onChange(setTaskModel(taskDefaults, family, step.kind, model))} />
                 <StatusBadge status={kinds[step.kind].status} resetsAt={kinds[step.kind].resetsAt} />
               </div>;
             })}
@@ -299,7 +299,7 @@ function OrderSection({ chain, saved, kinds, canManage, capMicros, paidFallbackE
     event.preventDefault(); move(index, event.key === "ArrowUp" ? -1 : 1);
   }
   return <Section id="ai-order" title="Fallback order" description="Requests that follow this order skip connections that cannot run the task or are out of capacity or budget.">
-    <p className="text-sm">Subscriptions run before paid fallbacks. Team use is available for saved Knowledge pastes with permission above.</p>
+    <p className="text-sm">Subscriptions and on-device models run before paid fallbacks. Team use is available for saved Knowledge pastes with permission above.</p>
     {!saved ? <p className="text-sm text-muted-foreground">This is the default order: no paid steps.</p> : null}
     {chain.length ? <ol className="space-y-2" aria-describedby={canManage ? `${id}-keys` : undefined}>
       {chain.map((step, index) => {
@@ -308,7 +308,7 @@ function OrderSection({ chain, saved, kinds, canManage, capMicros, paidFallbackE
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <span className="w-6 text-sm tabular-nums text-muted-foreground">{index + 1}.</span>
             <span className="font-medium">{summary.label}</span>
-            {summary.personal ? <span className="text-xs text-muted-foreground">your Mac</span> : null}
+            {summary.personal || step.kind === "device_ollama" ? <span className="text-xs text-muted-foreground">your Mac</span> : null}
             {summary.paid ? <PaidBadge /> : null}
             <StatusBadge status={summary.status} resetsAt={summary.resetsAt} />
             {step.model ? <span className="text-xs text-muted-foreground">{providerModelLabel(step.kind, step.model)}</span> : null}
