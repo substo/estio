@@ -35,6 +35,7 @@ export function LearnProjectControl({ checkoutState, initiallyOpen = false, save
 
   const runs = checkoutState?.projectOverviewRuns ?? [];
   const run = runs.find(item => item.root === root && item.ref === selectedRef)?.run;
+  const needsLocalUpdate = localOnly && checkoutState?.projectOllamaVersion !== 1;
   const active = runs.some(item => item.run.state === "preparing");
   useAdaptiveRefresh(active, async () => { router.refresh(); });
 
@@ -112,7 +113,7 @@ export function LearnProjectControl({ checkoutState, initiallyOpen = false, save
             {run.reason && <span>{projectLearningDetail(run.reason)}</span>}
           </div>}
           <label className="flex items-center gap-2"><input type="checkbox" checked={localOnly} onChange={event => setLocalOnly(event.target.checked)} /> Local only</label>
-          {localOnly && <p className="text-sm text-muted-foreground">Save this scope for local processing. Project learning needs a supported local model before it can run.</p>}
+          {localOnly && <p className="text-sm text-muted-foreground">Ollama uses the installed Research model on this Mac with cloud features off. The run waits for that model and uses no subscription or paid API. Studio saves proposals and redacted quotes as citations. Later uses of approved Knowledge follow the subject’s usual settings. {needsLocalUpdate && "Update the Studio companion to run this scope."}</p>}
           <fieldset hidden={localOnly} disabled={localOnly} className="space-y-2">
             <legend className="font-medium">Permitted subscriptions</legend>
             <p className="text-sm text-muted-foreground">If you select both, Studio follows the Research order and can switch before generation starts.</p>
@@ -141,7 +142,7 @@ export function LearnProjectControl({ checkoutState, initiallyOpen = false, save
           </details>
         </div>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        <DialogFooter><Button type="submit" disabled={!localOnly && run?.state === "preparing"}>{localOnly ? "Save local-only scope" : (status?.remaining || status?.historyPending || status?.metadataPending) ? "Continue project overview" : "Learn project overview"}</Button></DialogFooter>
+        <DialogFooter><Button type="submit" disabled={run?.state === "preparing"}>{needsLocalUpdate ? "Save local-only scope" : (status?.remaining || status?.historyPending || status?.metadataPending) ? "Continue project overview" : "Learn project overview"}</Button></DialogFooter>
       </form>}
     </DialogContent>
   </Dialog>;

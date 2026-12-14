@@ -16,7 +16,7 @@ import {
 import type { ReviewEntry } from "./knowledge-update-review-policy";
 
 type ChangeRow = {
-  actorName?: string | null; mine?: boolean; localPaste?: boolean;
+  actorName?: string | null; mine?: boolean; localPaste?: boolean; localProject?: boolean;
   id: string; receiptId: string; kind: V2Kind; status: "pending" | "applied" | "dismissed"; mode: string; conflict: boolean;
   why: string | null; pendingReason: string | null; createdAt: string; decidedAt: string | null; undoneBy: string | null; receipt: unknown;
 };
@@ -111,6 +111,8 @@ export async function getV2Change(locationId: string, subjectId: string, receipt
     SELECT ${rowSelect},EXISTS (SELECT FROM studio.studio_knowledge_paste_runs r
       JOIN studio.studio_jobs j ON (j.location_id,j.id)=(r.location_id,r.job_id)
       WHERE (r.location_id,r.version_id)=(c.location_id,c.paste_version_id) AND j.payload @> '{"localOnly":true}') AS "localPaste",
+      EXISTS (SELECT FROM studio.studio_jobs j WHERE j.location_id=c.location_id
+        AND j.id::text=c.receipt->>'sourceIntakeJobId' AND j.payload#>>'{projectAccess,policy,localOnly}'='true') AS "localProject",
       (c.actor_clerk_user_id,c.actor_app)=(${access.userId},${access.app}) AS mine,
       coalesce(nullif(btrim(concat_ws(' ',to_jsonb(u)->>'firstName',to_jsonb(u)->>'lastName')),''),to_jsonb(u)->>'name') AS "actorName"
     FROM studio.studio_knowledge_changes c
@@ -119,11 +121,11 @@ export async function getV2Change(locationId: string, subjectId: string, receipt
   if (!row) return null;
   const receipt = asReceipt(row.receipt);
   const input = receipt.input ?? {};
-  const base: Pick<V2Change, "id" | "kind" | "reason" | "automatic" | "why" | "createdAt" | "decidedAt" | "attribution" | "route" | "localPaste"> = {
+  const base: Pick<V2Change, "id" | "kind" | "reason" | "automatic" | "why" | "createdAt" | "decidedAt" | "attribution" | "route" | "localPaste" | "localProject"> = {
     id: row.receiptId, kind: row.kind, reason: reasonOf(row), automatic: row.mode === "auto" && row.status === "applied",
-    localPaste: row.localPaste,
+    localPaste: row.localPaste, localProject: row.localProject,
     attribution: row.mine ? "You" : row.actorName || "Location account",
-    route: row.localPaste ? "Paste processed by Ollama" : row.mode !== "auto" ? "Subject review"
+    route: row.localPaste ? "Paste processed by Ollama" : row.localProject ? "Project processed by Ollama" : row.mode !== "auto" ? "Subject review"
       : receipt.evidence?.[0]?.origin === "owner_decision" ? "Ask AI on paired Mac"
         : receipt.evidence?.[0]?.origin === "source_intake" ? "Source read on paired Mac" : "Paste on paired Mac",
     why: row.why, createdAt: new Date(row.createdAt).toISOString(), decidedAt: row.decidedAt ? new Date(row.decidedAt).toISOString() : null,

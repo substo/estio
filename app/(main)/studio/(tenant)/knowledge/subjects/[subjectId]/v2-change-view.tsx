@@ -144,7 +144,7 @@ export function V2ChangeView({ change, subjectName, path, canDecide, busy = null
         {undoReason && <span className="kf-reason" data-testid="v2-undo-reason">{undoReason}</span>}
       </div> : null}
 
-    {pending && !change.localPaste && !decided && onDiscuss && <Button size={null} variant={null} className={`${buttonClass} w-fit`} disabled={!!busy}
+    {pending && !change.localPaste && !change.localProject && !decided && onDiscuss && <Button size={null} variant={null} className={`${buttonClass} w-fit`} disabled={!!busy}
       onClick={event => onDiscuss(event.currentTarget)}>Discuss with AI</Button>}
 
     <AlertDialog open={confirmUndo} onOpenChange={open => onConfirmUndo?.(open)}>

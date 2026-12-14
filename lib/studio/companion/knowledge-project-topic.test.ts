@@ -6,10 +6,11 @@ import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { knowledgeAgentVersion } from "../knowledge-agent/tools";
+import { knowledgeAgentCompletion, knowledgeAgentVersion } from "../knowledge-agent/tools";
 import type { ProjectSourcePolicy } from "../knowledge-agent/project-policy";
 import { createKnowledgeAgentHandler } from "./knowledge-agent";
 import { collectKnowledgeConversations, indexProjectConversations, T3_LABELS } from "./knowledge-conversations";
+import { KnowledgeOllama } from "./knowledge-ollama";
 import { planProjectExchanges, projectExchangeCache } from "./knowledge-project-topic";
 import { projectRootIdentity } from "./knowledge-read-code";
 import { t3ConversationSchema } from "../../../studio/tests/knowledge-thread-fixture";
@@ -364,4 +365,221 @@ test("the project worker reads committed dependencies, skips no-op repeats and h
   assert.equal(dispatched, 3);
   await assert.rejects(handler({ ...job, payload: { ...job.payload, projectAccess: { ...grant, policy: { ...f.policy, localOnly: true } } } }, context));
   assert.equal(dispatched, 3);
+});
+
+test("the production Ollama handler fits paste, overview and topic prompts at 16384 context and keeps the last whole cursor", async t => {
+  const f = await fixture(t);
+  const marker = "Orchard";
+  const quote = "export const orchardLimit = limit;";
+  await writeFile(join(f.root, "app/orchard/page.ts"),
+    `import { limit } from "@/lib/drain/config";\n${quote}\nconst password = "fictional-redaction-marker";\n`);
+  f.git("commit", "-am", "Add orchard example");
+  const pin = f.git("rev-parse", "HEAD");
+  const reason = "Orchard needs recovery time.";
+  const small = [f.header, message("user", reason, 0), message("assistant", "I recorded the participant's reason.", 1)];
+  await writeFile(f.path, encode(small));
+  const grant = { version: 1, id, locationId: "fixture", app: "substo", subjectId: id, requester: "owner", deviceId: id,
+    rootId: (await projectRootIdentity(f.root))!, registration: id, policy: { ...f.policy, localOnly: true } };
+  const model = { name: "orchard:4b", digest: "a".repeat(64), context: 16_384 };
+  const localRoute = { kind: "device_ollama", deviceId: id, model: model.name, digest: model.digest, context: model.context };
+  const vendor = { kind: "device_codex", deviceId: id };
+  const routes = { knowledgeProjectOllamaVersion: 1, candidates: [localRoute] };
+
+  let task: "paste" | "overview" | "topic" = "paste";
+  let turns = 0;
+  let privateCalls = 0;
+  let vendorCalls = 0;
+  let authorized = true;
+  let cloudDisabled = true;
+  let digest = model.digest;
+  let reportFit = 80;
+  let mode: "valid" | "bad-proof" | "timeout" = "valid";
+  let progress: Record<string, unknown> = {};
+  let saved: Record<string, unknown> = { savedAreas: {} };
+  let checkpoint: Record<string, unknown> | undefined;
+  let finalizations = 0;
+  const measuredStarts: Record<string, number> = {};
+  const measuredPeaks: Record<string, number> = {};
+  const statement = "The orchard route uses the configured limit.";
+  const levels = { headline: "Orchard route limit", bullets: ["Project scope", "Recorded limit", "Capacity setting"].map(label =>
+    ({ text: `**${label}:** ${statement}`, citations: [0] })), sentenceSpans: [{ start: 0, end: statement.length, citations: [0] }] };
+
+  const ollama = new KnowledgeOllama(async (url, init) => {
+    const endpoint = new URL(String(url));
+    assert.equal(endpoint.origin, "http://127.0.0.1:11434");
+    assert.equal(new Headers(init?.headers).get("authorization"), null);
+    if (endpoint.pathname === "/api/status") return Response.json({ cloud: { disabled: cloudDisabled } });
+    if (endpoint.pathname === "/api/tags") return Response.json({ models: [{ ...model, digest, size: 2 * 1024 ** 3 }] });
+    if (endpoint.pathname === "/api/version") return Response.json({ version: "0.12.0" });
+    if (endpoint.pathname === "/api/show") return Response.json({ capabilities: ["completion"], model_info: {
+      "general.architecture": "orchard", "orchard.context_length": model.context, "orchard.block_count": 24,
+      "orchard.attention.head_count": 8, "orchard.attention.head_count_kv": 2, "orchard.embedding_length": 1024,
+    } });
+    assert.equal(endpoint.pathname, "/api/chat");
+    const { messages, model: selected, truncate, shift, format, options } = JSON.parse(String(init?.body));
+    assert.equal(selected, model.name);
+    assert.equal(truncate, false);
+    assert.equal(shift, false);
+    assert.ok(options.num_ctx <= model.context);
+    const respond = (value: object) => Response.json({ model: model.name, done: true, done_reason: "stop",
+      message: { content: JSON.stringify(value) }, prompt_eval_count: 81, eval_count: 19 });
+    if (format.properties.ready) return respond({ ready: mode !== "bad-proof" });
+    privateCalls++;
+    assert.doesNotMatch(JSON.stringify(messages), /fictional-redaction-marker|studio_device_/);
+    assert.ok(!JSON.stringify(messages).includes(f.home));
+    if (mode === "timeout") throw new DOMException("Fixture request timed out", "TimeoutError");
+    const bound = 512 + Buffer.byteLength(JSON.stringify(messages)) + Buffer.byteLength(JSON.stringify(format));
+    assert.ok(bound + 256 <= options.num_ctx);
+    measuredPeaks[task] = Math.max(measuredPeaks[task] ?? 0, bound);
+    const inventory = messages[0].content.split("\nTools:\n")[1].split("\n");
+    assert.deepEqual(inventory.map((tool: string) => tool.split(" ")[0]), format.properties.tool.enum);
+    assert.equal(format.properties.tool.enum.includes("read_project_exchange"), task === "topic");
+    assert.equal(format.properties.tool.enum.includes("read_source_chunk"), task !== "paste");
+    assert.equal(format.properties.tool.enum.includes("read_thread"), false);
+    assert.equal(inventory.filter((tool: string) => tool.startsWith("complete_intake ")).length, 1);
+    const call = (tool: string, input: object = {}, summary?: string) => respond({ tool, input, ...(summary && { summary }) });
+    const read = (tool: string) => messages.slice(2).flatMap(({ role, content }: { role: string; content: string }) => {
+      if (role !== "user") return [];
+      const msg = JSON.parse(content);
+      return msg.tool === tool ? [msg.result] : [];
+    }).at(-1);
+    if (++turns === 1) {
+      measuredStarts[task] = bound;
+      assert.ok(bound < 7000);
+      assert.match(messages[1].content, /Teach orchard care/);
+      assert.doesNotMatch(messages[1].content, /Large unused outline/);
+    }
+    if (!read("list_outline")) return call("list_outline", { depth: 1 });
+    if (!read("search_knowledge")) return call("search_knowledge", { query: marker, limit: 3 });
+    if (task === "paste") {
+      assert.equal(read("read_source_chunk").text, "The orchard route uses the configured limit.");
+      if (!read("propose_paste_change")) return call("propose_paste_change", { requestKey: "paste", targetTopicId: topicId, baseVersions: {},
+        evidenceRefs: [{ chunkId: id, quote: statement }], reason: "New fact.", operation: "add", text: statement,
+        independentClaims: [statement], levels });
+      return call("complete_intake", { processedPartIds: [id], proposalIds: [id] });
+    }
+    const map = read("read_project_map");
+    if (!map) return call("read_project_map");
+    const area = map.areas.find((row: { area: string }) => row.area === "app/orchard");
+    if (!read("read_code")) return call("read_code", { path: "app/orchard/page.ts", from: 1, to: 4 });
+    assert.match(read("read_code").text, /\[redacted\]/);
+    assert.ok(read("read_code").text.includes(quote));
+    if (!read("read_project_details")) return call("read_project_details", { kind: "commits" });
+    if (task === "topic") {
+      const exchange = read("read_project_exchange");
+      if (!exchange) return call("read_project_exchange");
+      assert.deepEqual(exchange.turns.map((turn: { text: string }) => turn.text), [reason, "I recorded the participant's reason."]);
+    }
+    if (!read("propose_change")) return call("propose_change", { requestKey: task, targetTopicId: topicId,
+      operation: "insert", text: statement, levels, reason: "Pinned evidence.",
+      evidenceRefs: [{ codePath: "app/orchard/page.ts", from: 2, to: 2, quote }],
+      ...(task === "topic" ? { projectClaim: "current_behavior" } : {}) });
+    if (!read("save_project_progress")) return call("save_project_progress", { areas: { [area.area]: area.fingerprint } });
+    if (!read("read_source_chunk")) return call("read_source_chunk", { sourceRevisionId: id });
+    return call("complete_intake", { processedPartIds: [id], proposalIds: [id], skipReason: "Request only." }, "Compared the committed orchard route.");
+  }, () => ({ totalBytes: 8 * 1024 ** 3, freePercent: reportFit, level: 1, swapUsedMb: 0, cpuLoad: 0.1 }));
+  const handler = createKnowledgeAgentHandler({
+    deviceId: id, credentials: { origin: "http://localhost", token: `studio_device_${"a".repeat(43)}` }, enabled: () => true,
+    ollama, repositories: async () => [f.root], conversationHome: f.home,
+    usage: async () => { vendorCalls++; return {}; },
+    adapter: () => { vendorCalls++; throw new Error("Vendor dispatch attempted"); },
+    fetcher: async (url, init) => {
+      assert.equal(new URL(String(url)).origin, "http://localhost");
+      const body = JSON.parse(String(init?.body));
+      assert.equal(body.leaseToken, id);
+      assert.equal(body.capability, id);
+      let data: Record<string, unknown>;
+      switch (body.tool) {
+        case "project_access": data = authorized ? { grant, commit: body.input.commit } : {}; break;
+        case "read_project_map": data = saved; break;
+        case "list_outline": data = { items: [{ id: topicId, name: marker }] }; break;
+        case "search_knowledge": data = { items: [] }; break;
+        case "read_source_chunk": data = task === "paste" ? { partId: id, text: statement } : { partId: id }; break;
+        case "propose_paste_change": assert.equal(body.input.evidenceRefs[0].quote, statement); data = { proposalId: id }; break;
+        case "propose_change":
+          assert.equal(body.input.evidenceRefs[0].quote, quote);
+          assert.deepEqual(body.projectBlobs, [f.git("rev-parse", "HEAD:app/orchard/page.ts")]);
+          data = { proposalId: id }; break;
+        case "save_project_progress":
+          assert.equal(body.input.commit, pin);
+          progress = Object.fromEntries(Object.entries(body.input.areas).map(([name, fingerprint]) => [name, { fingerprint, commit: pin }]));
+          data = { staged: 1 }; break;
+        case "project_overview_checkpoint":
+        case "project_topic_checkpoint": checkpoint = body.input; data = { ready: true }; break;
+        case "complete_intake": finalizations++; data = { completeRequested: true }; break;
+        default: throw new Error("Unexpected broker call");
+      }
+      return Response.json({ ok: true, data });
+    },
+  });
+  const base = { id, location_id: "fixture", device_id: id, created_by_clerk_user_id: "owner", kind: "studio.knowledge_agent",
+    lease_token: id, lease_expires_at: new Date(Date.now() + 60_000).toISOString(), attempts: 1, max_attempts: 1,
+    payload: { subjectId: id, topicId, sourceRevisionId: id, capability: id, promptVersion: knowledgeAgentVersion,
+      subjectInstructions: { goal: "Teach orchard care", lenses: ["how_to"], outline: Array.from({ length: 350 }, () =>
+        ({ id, parentId: null, name: "Large unused outline" })) },
+      runBudget: { unitTokens: 96_000, remainingTokens: 96_000, unitMs: 60_000, remainingMs: 120_000,
+        deadline: new Date(Date.now() + 60_000).toISOString(), paidMicros: 0 } } };
+  const context = { workerId: "fixture", signal: new AbortController().signal };
+  const paste = { ...base, payload: { ...base.payload, pasteSubmissionId: id, pasteProposalVersion: 1, localOnly: true, requiredDeviceId: id },
+    route: { candidates: [localRoute, vendor, { kind: "openai_key" }] } };
+  mode = "bad-proof";
+  await assert.rejects(handler(paste, context), { code: "local_model_unavailable" });
+  assert.equal(privateCalls, 0);
+  mode = "valid";
+  const pasteReceipt = knowledgeAgentCompletion.parse(await handler(paste, context));
+  assert.ok("pasteCheckpoint" in pasteReceipt && pasteReceipt.pasteCheckpoint?.proposalIds[0] === id);
+
+  const project = { ...base, payload: { ...base.payload, learn: true, answerOnly: true, projectAccess: grant }, route: routes };
+  task = "overview";
+  turns = 0;
+  const overviewReceipt = knowledgeAgentCompletion.parse(await handler({ ...project, payload: { ...project.payload, topicId: id } }, context));
+  assert.ok("provider" in overviewReceipt && overviewReceipt.provider === "ollama");
+  assert.equal(checkpoint?.historyPending, false);
+  assert.equal(checkpoint?.completed, 1);
+  assert.equal(finalizations, 1);
+
+  task = "topic";
+  turns = 0;
+  const topic = { ...project, payload: { ...project.payload, projectTopic: { name: marker, terms: [marker] } } };
+  const topicReceipt = knowledgeAgentCompletion.parse(await handler(topic, context));
+  assert.ok("usage" in topicReceipt && topicReceipt.usage?.input === 81 * turns);
+  assert.equal(finalizations, 2);
+  assert.equal(Object.keys(checkpoint?.exchanges as object).length, 1);
+  saved = { savedAreas: progress, savedCommit: pin, overviewRevision: id, selection: checkpoint?.selection,
+    exchanges: checkpoint?.exchanges, exchangeIndex: checkpoint?.exchangeIndex };
+  const priorCursor = structuredClone(saved);
+  checkpoint = undefined;
+  await appendFile(f.path, encode([message("user", `Orchard ${"other context ".repeat(1100)}`, 2),
+    message("assistant", "The whole exchange remains unread.", 3)]));
+  const inferred = privateCalls;
+  await assert.rejects(handler(topic, context), { code: "knowledge_exchange_too_large" });
+  assert.equal(privateCalls, inferred);
+  assert.deepEqual(saved, priorCursor);
+  assert.equal(checkpoint, undefined);
+  assert.equal(finalizations, 2);
+
+  await writeFile(f.path, encode(small));
+  cloudDisabled = false;
+  await assert.rejects(handler(topic, context), { code: "local_model_unavailable" });
+  cloudDisabled = true;
+  digest = "b".repeat(64);
+  await assert.rejects(handler(topic, context), { code: "local_model_unavailable" });
+  digest = model.digest;
+  reportFit = 10;
+  await assert.rejects(handler(topic, context), { code: "local_model_unavailable" });
+  reportFit = 80;
+  authorized = false;
+  await assert.rejects(handler(topic, context), { code: "knowledge_project_scope" });
+  authorized = true;
+  await assert.rejects(handler({ ...topic, route: { ...routes, candidates: [localRoute, vendor] } }, context), { code: "knowledge_project_scope" });
+  await assert.rejects(handler({ ...topic, route: { candidates: [localRoute] } }, context), { code: "knowledge_project_scope" });
+  assert.equal(privateCalls, inferred);
+  mode = "timeout";
+  await assert.rejects(handler(paste, context), { code: "knowledge_comparison_failed" });
+  saved = { savedAreas: {} };
+  await assert.rejects(handler(topic, context), { code: "knowledge_comparison_failed" });
+  assert.equal(finalizations, 2);
+  assert.equal(checkpoint, undefined);
+  assert.equal(vendorCalls, 0);
+  t.diagnostic(`safe input bounds by task: first ${JSON.stringify(measuredStarts)}, peak ${JSON.stringify(measuredPeaks)}`);
 });

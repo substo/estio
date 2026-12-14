@@ -87,12 +87,16 @@ test("a project pass replays its persisted completion before the next scheduled 
             }
             const claim = readDeviceCommand("claim_scheduled", response);
             assert.equal(claim.knowledgeProjectContinuationVersion, 1);
+            assert.equal(claim.knowledgeProjectOllamaVersion, 1);
             assert.equal(claim.resourceMode, "normal");
             seen.push("claim");
             return Response.json({ ok: true, data: { jobs: [], maintenanceAllowed: true } });
         },
     });
-    assert.equal(safeDeviceCapabilities({ knowledgeAgentVersion: 1, knowledgeProjectAccessVersion: 1, knowledgeProjectContinuationVersion: 1 }).knowledgeProjectContinuationVersion, 1);
+    const oldReport = { knowledgeAgentVersion: 1, knowledgeProjectAccessVersion: 1, knowledgeProjectContinuationVersion: 1 };
+    assert.equal(safeDeviceCapabilities(oldReport).knowledgeProjectContinuationVersion, 1);
+    assert.equal(safeDeviceCapabilities(oldReport).knowledgeProjectOllamaVersion, undefined);
+    assert.equal(safeDeviceCapabilities({ ...oldReport, knowledgeProjectOllamaVersion: 1 }).knowledgeProjectOllamaVersion, 1);
     assert.deepEqual(await resumed.claim("worker:new", 1, 120, "normal"), []);
     assert.deepEqual(seen, ["complete", "claim"]);
     assert.deepEqual(await readdir(directory), []);

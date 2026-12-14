@@ -13,7 +13,7 @@ export async function learnTopic(locationId: string, subjectId: string, topicId:
     if (!canManageStudioAi(access)) return { error: "A Location owner or admin is required." };
     if (projectSourceId) {
       const result = await requestProjectTopic(access, uuid.parse(subjectId), uuid.parse(topicId), uuid.parse(requestId), uuid.parse(projectSourceId));
-      if (result.outcome === "local_only") return { error: "This scope is local only. It needs a supported local project model." };
+      if (result.outcome === "local_only") return { error: "Update the Studio companion on the registered Mac to learn this local-only topic." };
       if (result.outcome === "busy") return { error: "This project topic is already running." };
       if (result.outcome !== "queued") return { error: "The saved project scope or its paired Mac is unavailable. Check Learn project overview." };
       return { error: null };

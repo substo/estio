@@ -7,7 +7,7 @@ import { KnowledgeAgentToolInventoryError, withKnowledgeAgentMcp } from "../know
 import { knowledgeAgentAnswerVersion, knowledgeAnswerResult, knowledgeAnswerScope, knowledgeAnswerSubmission, prepareKnowledgeAnswer, type KnowledgeAnswerResult } from "../knowledge-agent/answer";
 import { aiWorkflowInstructions } from "../../ai/workflow-capabilities";
 import { redactEvidenceSecrets } from "./knowledge-conversation-redaction";
-import { knowledgeAnswerTools, knowledgeAgentPrompt, knowledgeAgentTools, knowledgeAgentSetupOutlineVersion, knowledgeAgentToolsFor, knowledgeAgentVersion } from "../knowledge-agent/tools";
+import { knowledgeAnswerTools, knowledgeAgentPrompt, knowledgeAgentTools, knowledgeAgentSetupOutlineVersion, knowledgeAgentToolsFor, knowledgeAgentVersion, knowledgeProjectOllamaVersion } from "../knowledge-agent/tools";
 import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
 import { InvalidProviderResult, type CliEventTrace } from "./cli-events";
 import type { DeviceCredentials } from "./config";
@@ -17,7 +17,7 @@ import { indexProjectConversations } from "./knowledge-conversations";
 import { planProjectOverview, projectOverviewStatus } from "./knowledge-project-overview";
 import { deviceCall } from "./http-queue";
 import type { LocalTextAdapter, NativeUsage } from "./providers";
-import { OllamaPasteContextLimit, runOllamaPaste } from "./knowledge-ollama-paste";
+import { OllamaInitialContextLimit, ollamaKnowledgeSkill, runOllamaKnowledge } from "./knowledge-ollama-agent";
 import type { KnowledgeOllama } from "./knowledge-ollama";
 import { ollamaKnowledgeModel, type OllamaKnowledgeModel } from "./knowledge-ollama-policy";
 import { localRoute, runLocalRoute, type LocalRouteDeps, type LocalStep } from "./route";
@@ -70,19 +70,28 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     const timeLimit = () => new StudioJobError("knowledge_time_limit", "The Knowledge time limit was reached before this unit finished. Earlier complete units are saved.", false);
     const input = payload.safeParse(job.payload);
     if (!input.success) throw new StudioJobError("invalid_job_payload", "Invalid Knowledge comparison job.", false);
+    const { subjectId, topicId, sourceRevisionId, capability, sourceKind, discussUpdateId, answerOnly, setup, learn, update, part, projectAccess: project, projectTopic, pasteSubmissionId, setupOutlineVersion, subjectInstructions } = input.data;
+    const projectLocal = project?.policy.localOnly === true;
+    const localOnly = projectLocal || input.data.localOnly === true;
     const supplied = job.route ?? job.payload.route;
-    const pastePlan = input.data.pasteSubmissionId ? z.object({ candidates: z.array(z.record(z.unknown())).max(5) }).safeParse(supplied) : null;
-    const route = pastePlan ? null : localRoute(job, { deviceId: deps.deviceId });
-    if ((!route && !pastePlan?.success) || input.data.localOnly && (!input.data.pasteSubmissionId || input.data.requiredDeviceId !== deps.deviceId)) {
+    const candidatePlan = pasteSubmissionId || projectLocal
+      ? z.object({ candidates: z.array(z.record(z.unknown())).max(5), knowledgeProjectOllamaVersion: z.number().optional() }).safeParse(supplied)
+      : null;
+    const route = candidatePlan ? null : localRoute(job, { deviceId: deps.deviceId });
+    if ((!route && !candidatePlan?.success) || input.data.localOnly && (!pasteSubmissionId || input.data.requiredDeviceId !== deps.deviceId)) {
       throw new StudioJobError("invalid_job_payload", "Invalid Knowledge comparison route.", false);
     }
+    const candidates = candidatePlan?.success ? candidatePlan.data.candidates : [];
+    const localProjectRoute = projectLocal && candidatePlan?.success
+      && candidatePlan.data.knowledgeProjectOllamaVersion === knowledgeProjectOllamaVersion
+      && candidates.length === 1 && candidates[0].kind === "device_ollama" && candidates[0].deviceId === deps.deviceId && budget;
     if (!deps.enabled()) throw new StudioJobError("processing_paused", "Knowledge comparison is paused on the paired Mac.", false);
-    const { subjectId, topicId, sourceRevisionId, capability, sourceKind, discussUpdateId, answerOnly, setup, learn, update, part, projectAccess: project, projectTopic, pasteSubmissionId, setupOutlineVersion, subjectInstructions } = input.data;
     if (Boolean(learn) !== Boolean(project) || projectTopic && (!project || topicId === subjectId) || project && (!answerOnly || setup || sourceKind || update || pasteSubmissionId
-      || project.policy.localOnly || project.deviceId !== deps.deviceId || project.subjectId !== subjectId || !projectTopic && topicId !== subjectId
+      || project.deviceId !== deps.deviceId || project.subjectId !== subjectId || !projectTopic && topicId !== subjectId
       || project.locationId !== job.location_id || project.requester !== job.created_by_clerk_user_id || deps.deviceId !== job.device_id
-      || !job.lease_expires_at || Date.parse(job.lease_expires_at) <= Date.now() || !route?.steps.length || route.serverNext
-      || route.steps.some(step => !project.policy.providers.includes(step.provider)))) {
+      || !job.lease_expires_at || Date.parse(job.lease_expires_at) <= Date.now()
+      || (projectLocal ? !localProjectRoute : !route?.steps.length || route.serverNext
+        || route.steps.some(step => !project.policy.providers.includes(step.provider))))) {
       throw new StudioJobError("knowledge_project_scope", "This job has no current project access on this Mac.", false);
     }
     const structuredAnswer = input.data.answerVersion !== undefined;
@@ -101,8 +110,17 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       : contextAnswer ? [...knowledgeAnswerTools, "submit_answer"] as const : structuredAnswer ? knowledgeAnswerTools : legacyAnswer
       ? [...knowledgeAnswerTools, "list_outline", "read_source_chunk", "complete_intake"] as const
       : knowledgeAgentToolsFor(Boolean(sourceKind || update), Boolean(setup), Boolean(project), input.data.pasteProposalVersion === 1, Boolean(setupOutlineVersion), Boolean(projectTopic));
-    const skill = knowledgeAgentPrompt(structuredAnswer ? aiWorkflowInstructions(contextAnswer ? "knowledge_answer_context" : "knowledge_answer")
+    const nativeSkill = async () => knowledgeAgentPrompt(structuredAnswer ? aiWorkflowInstructions(contextAnswer ? "knowledge_answer_context" : "knowledge_answer")
       : `${aiWorkflowInstructions("knowledge_agent")}\n\n${await readFile(new URL("../knowledge-agent/skill.md", import.meta.url), "utf8")}`, [...tools]);
+    const localTools = pasteSubmissionId ? tools.filter(tool => tool !== "read_source_chunk") : tools;
+    const localSkill = () => ollamaKnowledgeSkill(pasteSubmissionId ? "paste" : projectTopic ? "topic" : "overview", localTools);
+    const ollamaRoute = (candidate: Record<string, unknown>) => {
+      const parsed = ollamaKnowledgeModel.safeParse({ name: candidate.model, digest: candidate.digest, context: candidate.context });
+      if (!parsed.success || !deps.ollama || candidate.deviceId !== deps.deviceId || !budget) {
+        throw new StudioJobError("invalid_job_payload", "Invalid local Knowledge model.", false);
+      }
+      return { model: parsed.data, ollama: deps.ollama };
+    };
     const request = { jobId: job.id, workerId: context.workerId, leaseToken: job.lease_token, capability };
     const runTool = async (tool: string, input: unknown, projectBlobs?: Array<string | null>, projectTurns?: Array<z.infer<typeof projectTurnAnchor> | null>) => {
       let queryEmbedding;
@@ -138,18 +156,29 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     const projectSignal = project ? AbortSignal.any([context.signal, AbortSignal.timeout(Math.max(1, Math.floor(timeLeft())))]) : context.signal;
     const snapshot = project ? await projectRead(() => openProjectSnapshot(project.policy, project.rootId, repositories,
       projectSignal, authorizeProject, input.data.projectRunCommit)) : undefined;
+    const projectOllama = localProjectRoute ? ollamaRoute(candidates[0]) : undefined;
+    const projectFit = projectOllama ? await projectRead(() => projectOllama.ollama.check(projectOllama.model, projectSignal)) : undefined;
+    const projectSkill = project ? (projectLocal ? localSkill() : await nativeSkill()) : undefined;
+    const projectSkillBytes = Buffer.byteLength(projectSkill ?? "");
     const savedProject = snapshot ? await runTool("read_project_map", {}) : undefined;
     const topicTerms = projectTopic?.terms.map(term => redactEvidenceSecrets(term));
     const overview = snapshot && project
       ? await projectRead(() => planProjectOverview(snapshot, project.policy, savedProject, projectSignal,
-        (policy, check, signal) => indexProjectConversations(policy, check, signal, deps.conversationHome), topicTerms)) : undefined;
+        (policy, check, signal) => indexProjectConversations(policy, check, signal, deps.conversationHome), topicTerms, projectLocal)) : undefined;
     if (projectTopic && overview?.conversationState === "unavailable") {
       throw new StudioJobError("knowledge_conversation_unavailable", "An approved conversation location is unavailable. The topic position has not advanced.", false);
     }
     const exchanges = overview && project && topicTerms && snapshot
       ? await projectRead(() => planProjectExchanges({ entries: overview.conversationLocators, policy: project.policy, name: redactEvidenceSecrets(projectTopic!.name), terms: topicTerms,
         saved: savedProject, check: snapshot.check, signal: projectSignal, cache: exchangeCache, cacheScope: project.registration,
-        batchBytes: Math.max(0, Math.min(40_000, (budget?.unitTokens ?? 96_000) - Buffer.byteLength(skill) - 24_000)) })) : undefined;
+        batchBytes: Math.max(0, Math.min(40_000, projectFit !== undefined
+          ? Math.floor((Math.min(projectFit, budget!.unitTokens) - projectSkillBytes) / 3)
+          : (budget?.unitTokens ?? 96_000) - projectSkillBytes - 24_000)) })) : undefined;
+    if (projectFit !== undefined && exchanges?.hasWork && exchanges.bytes + projectSkillBytes + 1024
+      > Math.min(projectFit, budget!.unitTokens)) {
+      throw new StudioJobError("knowledge_exchange_too_large",
+        `The whole exchange needs ${exchanges.bytes.toLocaleString("en-US")} context bytes before the project prompt and other reads. Its position has not advanced.`, false);
+    }
     const codePending = overview ? !overview.outcome().complete : false;
     const stageOverview = async () => {
       if (!snapshot || !overview) return;
@@ -177,20 +206,6 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     let contextLimit: string | undefined;
     let actualModel: string | null = null;
     let stagedIntake: unknown;
-    // UTF-8 bytes give a conservative bound before the native CLI reports tokens.
-    let remainingContext = budget ? budget.unitTokens - Buffer.byteLength(skill) - 8_000 : Infinity;
-    const checkContext = (text: string, operation: string) => {
-      const bytes = Buffer.byteLength(text);
-      if (bytes > remainingContext) {
-        contextLimit ??= `The complete ${operation} needs ${bytes.toLocaleString("en-US")} context bytes. This session has ${Math.max(0, remainingContext).toLocaleString("en-US")} left. Review the Research model and run limits.`;
-        return { error: "knowledge_context_limit", message: contextLimit };
-      }
-      remainingContext -= bytes;
-    };
-    if (remainingContext < 0 || pasteSection && Buffer.byteLength(JSON.stringify(pasteSection)) > remainingContext) {
-      const blocker = checkContext(JSON.stringify(pasteSection ?? {}), pasteSection ? "paste section" : "Knowledge prompt");
-      throw new StudioJobError("knowledge_context_limit", blocker?.message ?? "The remaining tokens cannot hold the full Knowledge prompt.", false);
-    }
     let setupProposed = false;
     let pasteCheckpoint: unknown;
     let pasteToolError: string | undefined;
@@ -199,6 +214,24 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     let failure: string | undefined;
     const topicContext = new Map<string, number>();
     const runAttempt = async (choice: { adapter: LocalTextAdapter; step: LocalStep } | { model: OllamaKnowledgeModel; ollama: KnowledgeOllama }) => {
+      const local = "ollama" in choice;
+      const skill = projectSkill ?? (local ? localSkill() : await nativeSkill());
+      const sessionTools = local ? localTools : tools;
+      // Ollama checks the complete serialized request before every inference. The
+      // CLI receives observations through the broker, so subtract those here.
+      let remainingContext = budget ? budget.unitTokens - Buffer.byteLength(skill) - (local ? 0 : 8_000) : Infinity;
+      const checkContext = (text: string, operation: string) => {
+        const bytes = Buffer.byteLength(text);
+        if (bytes > remainingContext) {
+          contextLimit ??= `The complete ${operation} needs ${bytes.toLocaleString("en-US")} context bytes. This session has ${Math.max(0, remainingContext).toLocaleString("en-US")} left. Review the Research model and run limits.`;
+          return { error: "knowledge_context_limit", message: contextLimit };
+        }
+        remainingContext -= bytes;
+      };
+      if (!local && (remainingContext < 0 || pasteSection && Buffer.byteLength(JSON.stringify(pasteSection)) > remainingContext)) {
+        const blocker = checkContext(JSON.stringify(pasteSection ?? {}), pasteSection ? "paste section" : "Knowledge prompt");
+        throw new StudioJobError("knowledge_context_limit", blocker?.message ?? "The remaining tokens cannot hold the full Knowledge prompt.", false);
+      }
       await snapshot?.check();
       let usage: NativeUsage | null = null;
       const availableMs = Math.floor(timeLeft());
@@ -373,7 +406,14 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
         calls.push({ tool, ...(typeof operation === "string" ? { operation } : {}), ...(typeof response.error === "string" ? { error: response.error } : {}) });
         return response;
       }, async (connection, invoke) => {
-        const prompt = JSON.stringify({ ...(budget ? { budget: { ...budget, sessionMs: availableMs, contextBytes: remainingContext } } : {}), ...(structuredAnswer ? {
+        const prompt = JSON.stringify(local ? {
+          task: pasteSection ? "Compare this stored paste section" : projectTopic ? "Learn this project topic" : "Learn the project overview",
+          subjectId, focusTopicId: topicId, sourceRevisionId,
+          ...(projectTopic ? { topicName: redactEvidenceSecrets(projectTopic.name), exchangeCount: exchanges?.count, projectCodePending: codePending } : {}),
+          ...(project ? { projectPreferences: redactEvidenceSecrets(project.policy.preferences), projectRef: redactEvidenceSecrets(project.policy.ref) } : {}),
+          ...(subjectInstructions ? { goal: subjectInstructions.goal && redactEvidenceSecrets(subjectInstructions.goal),
+            lenses: subjectInstructions.lenses?.map(lens => redactEvidenceSecrets(lens)) } : {}),
+        } : { ...(budget ? { budget: { ...budget, sessionMs: availableMs, contextBytes: remainingContext } } : {}), ...(structuredAnswer ? {
           question,
           scope: input.data.answerScope,
           ...(discussionId ? { discussionId, goal: "Read this proposal with read_section and submit the receipt using its exact proposed or accepted evidence." } : {
@@ -406,11 +446,15 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
           } : {}),
           review: input.data.sourceIntakeVersion === 1 ? "Studio applies the saved source and subject approval settings." : project ? "Studio applies the saved source and subject approval settings and enforces evidence authority." : "Owner review required" }) });
         if ("ollama" in choice) {
-          if (!pasteSection || !budget) throw new StudioJobError("invalid_job_payload", "Invalid local Knowledge job.", false);
-          usage = await runOllamaPaste({ ...choice, tools, skill, prompt, section: pasteSection, invoke, signal, unitTokens: budget.unitTokens });
+          if (!budget || !pasteSection && !snapshot) throw new StudioJobError("invalid_job_payload", "Invalid local Knowledge job.", false);
+          const outcome = await runOllamaKnowledge({ ...choice, tools: localTools, skill, prompt, section: pasteSection, invoke, signal,
+            unitTokens: budget.unitTokens, timeLeft, authorize: snapshot?.check });
+          usage = outcome.usage;
           actualModel = choice.model.name;
-          if (!pasteCheckpoint || pasteToolError) throw new StudioJobError("knowledge_comparison_incomplete", "The local model did not complete source coverage.", true);
-          return "section_ready";
+          if (pasteSection && (!pasteCheckpoint || pasteToolError) || snapshot && !stagedIntake) {
+            throw new StudioJobError("knowledge_comparison_incomplete", "The local model did not complete source coverage.", true);
+          }
+          return pasteSection ? "section_ready" : outcome.summary ?? "Project comparison complete.";
         }
         return choice.adapter.generate({
           model: choice.step.model, signal, timeoutMs: availableMs, maxResultBytes: contextAnswer ? 24_000 : structuredAnswer ? 12_000 : 4000,
@@ -454,11 +498,11 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
           onUsage: value => { usage = value; },
           onActualModel: value => { actualModel = value; },
         });
-      }, [...tools], error => {
+      }, [...sessionTools], error => {
         if (pasteSection && pasteToolErrors.has(error)) pasteToolError ??= error;
         if (overview && pasteToolErrors.has(error)) projectToolError ??= error;
         if (error === "knowledge_context_limit") contextLimit ??= "A whole unit exceeds the available context. Review the Research model and run limits.";
-      }, budget ? checkContext : undefined, budget ? () => ({
+      }, budget && !local ? checkContext : undefined, budget && !local ? () => ({
         contextBytes: Math.max(0, remainingContext), timeMs: Math.max(0, Math.floor(timeLeft())), paidMicros: 0,
       }) : undefined, "ollama" in choice, topicReadBudget === undefined ? undefined : topicReadBudget + 48_000);
       if (sessionTimer?.aborted || timeLeft() <= 0) throw timeLimit();
@@ -486,6 +530,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       return usage;
     };
     const onStarted = (error: unknown): never => {
+      context.signal.throwIfAborted();
       if (budget && (timeLeft() <= 0 || error instanceof InvalidProviderResult && error.reason === "cli_timeout")) throw timeLimit();
       if (contextLimit) throw new StudioJobError("knowledge_context_limit", contextLimit, false);
       if (error instanceof InvalidProviderResult) {
@@ -505,27 +550,24 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     let result: { provider: string; model?: string; value: NativeUsage | null } | null = null;
     let localUnavailable: StudioJobError | undefined;
     try {
-      if (pastePlan?.success) {
-        for (const candidate of pastePlan.data.candidates) {
+      if (candidatePlan?.success) {
+        for (const candidate of candidates) {
           if (candidate.deviceId !== undefined && candidate.deviceId !== deps.deviceId) break;
           if (candidate.kind === "device_ollama") {
-            const parsed = ollamaKnowledgeModel.safeParse({ name: candidate.model, digest: candidate.digest, context: candidate.context });
-            if (!parsed.success || !deps.ollama || candidate.deviceId !== deps.deviceId || !budget) {
-              throw new StudioJobError("invalid_job_payload", "Invalid local Knowledge model.", false);
-            }
-            const choice = { model: parsed.data, ollama: deps.ollama };
-            try { choice.model = await choice.ollama.admit(choice.model, AbortSignal.any([context.signal, AbortSignal.timeout(Math.max(1, Math.floor(timeLeft())))])); }
+            const choice = projectOllama ?? ollamaRoute(candidate);
+            const signal = AbortSignal.any([context.signal, AbortSignal.timeout(Math.max(1, Math.floor(timeLeft())))]);
+            try { choice.model = await choice.ollama.admit(choice.model, signal); }
             catch (error) {
-              if (!(error instanceof StudioJobError)) throw error;
+              if (!(error instanceof StudioJobError) || error.code !== "local_model_unavailable") throw error;
               localUnavailable = error;
               continue;
             }
             try { result = { provider: "ollama", model: choice.model.name, value: await runAttempt(choice) }; }
             catch (error) {
-              if (error instanceof OllamaPasteContextLimit) localUnavailable = error;
+              if (error instanceof OllamaInitialContextLimit) localUnavailable = error;
               else onStarted(error);
             }
-          } else if (!input.data.localOnly) {
+          } else if (!localOnly) {
             const step = localRoute({ payload: { route: { candidates: [candidate] } } }, { deviceId: deps.deviceId })?.steps[0];
             if (!step) break;
             result = await runLocalRoute([step], deps, context.signal, (adapter, step) => runAttempt({ adapter, step }), onStarted);
@@ -543,7 +585,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
             if (exchanges.bytes <= bytes) { eligible.push(step); topicContext.set(step.provider, bytes); }
           }
         }
-        if (budget && exchanges?.hasWork && exchanges.bytes >= remainingContext) {
+        if (budget && exchanges?.hasWork && exchanges.bytes >= budget.unitTokens - projectSkillBytes - 8_000) {
           throw new StudioJobError("knowledge_context_limit", "The whole exchange exceeds the current run allowance. Its position has not advanced.", false);
         }
         if (!eligible.length && exchanges?.hasWork) throw new StudioJobError("knowledge_exchange_too_large",
@@ -555,6 +597,8 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       const eventTrace = failure ? cli : diagnostics?.length && cli ? { count: cli.count, events: diagnostics } : undefined;
       deps.trace?.({ jobId: job.id, calls, ...(eventTrace && { cli: eventTrace }), ...(failure && { failure }) });
     }
+    if (!result && localOnly) throw localUnavailable ?? new StudioJobError("local_model_unavailable",
+      "Select an installed Research model on the authorized Mac and disable Ollama cloud features.", false);
     if (!result) throw localUnavailable ?? new StudioJobError("subscription_capacity", "No admitted subscription was ready for Knowledge comparison.", false);
     if (snapshot) {
       // SQL checks the same grant and lease again when completing the job.

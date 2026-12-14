@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { MoreHorizontal } from "lucide-react";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuPortal, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import type { ConversationLearningStatus, TopicLearningStatus } from "@/lib/studio/knowledge-conversation-learning";
@@ -18,6 +19,8 @@ export function LearnTopicMenu({ locationId, subjectId, topicId, name, freshness
   const active = projects.find(project => project.activeRequest);
   const request = useRef<{ id: string; source?: string } | null>(
     active?.activeRequest ? { id: active.activeRequest, source: active.id } : null);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const [confirmSource, setConfirmSource] = useState<string | null>(null);
   const [reading, setReading] = useState(Boolean(active));
   const [error, setError] = useState("");
   const [live, setStatus] = useState<ConversationLearningStatus | null>(null);
@@ -49,6 +52,11 @@ export function LearnTopicMenu({ locationId, subjectId, topicId, name, freshness
     }
   }
 
+  function select(project?: { id: string; localOnly: boolean }) {
+    if (project?.localOnly) setConfirmSource(project.id);
+    else void start(project?.id);
+  }
+
   const lastLearned = projects.length ? projects.flatMap(project => project.lastLearned ? [project.lastLearned] : []).sort().at(-1) : freshness.lastLearned;
   return <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
     <span>{lastLearned ? <>Last learned <time dateTime={lastLearned}>{lastLearned.slice(0, 10)}</time></> : "Never learned"}</span>
@@ -56,20 +64,35 @@ export function LearnTopicMenu({ locationId, subjectId, topicId, name, freshness
       {freshness.newConversations} {freshness.newConversations === 1 ? "match" : "matches"} in indexed previews
     </span>}
     <DropdownMenu modal={false}>
-      <DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="icon" className="size-8"
+      <DropdownMenuTrigger asChild><Button ref={menuTrigger} type="button" variant="ghost" size="icon" className="size-8"
         aria-label={`Learning actions for ${name}`}><MoreHorizontal className="size-4" aria-hidden="true" /></Button></DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         {projects.length <= 1
-          ? <DropdownMenuItem disabled={reading} onSelect={() => void start(projects[0]?.id)}>Learn this topic</DropdownMenuItem>
+          ? <DropdownMenuItem disabled={reading} onSelect={() => select(projects[0])}>Learn this topic</DropdownMenuItem>
           : <DropdownMenuSub>
             <DropdownMenuSubTrigger disabled={reading}>Learn this topic</DropdownMenuSubTrigger>
             <DropdownMenuPortal><DropdownMenuSubContent className="max-w-[min(26rem,85vw)]">
               {projects.map(project => <DropdownMenuItem key={project.id} className="break-all"
-                onSelect={() => void start(project.id)}>{project.label}{project.localOnly ? " · Local only" : ""}</DropdownMenuItem>)}
+                onSelect={() => select(project)}>{project.label}{project.localOnly ? " · Local only" : ""}</DropdownMenuItem>)}
             </DropdownMenuSubContent></DropdownMenuPortal>
           </DropdownMenuSub>}
       </DropdownMenuContent>
     </DropdownMenu>
+    <AlertDialog open={confirmSource !== null} onOpenChange={open => { if (!open) setConfirmSource(null); }}>
+      <AlertDialogContent className="max-h-[90dvh] overflow-y-auto" onCloseAutoFocus={event => {
+        event.preventDefault();
+        menuTrigger.current?.focus();
+      }}>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Learn this topic on your Mac</AlertDialogTitle>
+          <AlertDialogDescription>Ollama reads permitted committed code and selected exchanges on your Mac with cloud features off. The run waits for the installed Research model and uses no subscription or paid API. Studio saves proposals and redacted quotes as citations. Later uses of approved Knowledge follow the subject’s usual settings.</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction onClick={() => { if (confirmSource) void start(confirmSource); }}>Learn this topic</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
     {reading && <span role="status">{projects.length ? "Learning from the project…" : "Reading conversations…"}</span>}
     {error && <span role="alert">{error}</span>}
     {outcomes.map(({ id, label, status }) => status && <div key={id} className="flex flex-wrap gap-x-2">

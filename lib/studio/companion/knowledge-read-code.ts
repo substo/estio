@@ -139,7 +139,7 @@ export async function openProjectSnapshot(policy: ProjectSourcePolicy, rootId: s
         });
       },
       /** Metadata only. Includes removals and gives a stable offset inside the pinned pair. */
-      compare(previous: string, offset = 0, area?: string) {
+      compare(previous: string, offset = 0, area?: string, limit = 40) {
         return guarded(async () => {
           if (!await ancestor(previous)) return { rebuild: true as const, commit: tree.commit };
           if (!deltas.has(previous)) {
@@ -155,7 +155,7 @@ export async function openProjectSnapshot(policy: ProjectSourcePolicy, rootId: s
               .sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
           }
           const all = deltas.get(previous)!.filter(change => !area || projectArea(change.path) === area);
-          return { rebuild: false as const, commit: tree.commit, previous, ...page(all, offset, 40, "changes") };
+          return { rebuild: false as const, commit: tree.commit, previous, ...page(all, offset, limit, "changes") };
         });
       },
       async removal(path: string, previous: string) {
@@ -167,11 +167,10 @@ export async function openProjectSnapshot(policy: ProjectSourcePolicy, rootId: s
         });
       },
       /** Only the first-parent window. Mixed-scope commit subjects can describe excluded material. */
-      history(previous: string | undefined, area: string | undefined, offset = 0) {
+      history(previous: string | undefined, area: string | undefined, offset = 0, limit = 12) {
         return guarded(async () => {
           const incremental = previous && await ancestor(previous);
           const range = incremental ? `${previous}..${tree.commit}` : tree.commit;
-          const limit = 12;
           const cap = incremental ? Number.MAX_SAFE_INTEGER : 24;
           const count = Math.min(limit, cap - offset);
           if (count < 1) return { commits: [], nextOffset: null, bounded: true };

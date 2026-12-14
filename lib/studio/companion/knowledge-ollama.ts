@@ -132,9 +132,10 @@ export class KnowledgeOllama {
     } catch { return []; }
   }
 
-  async check(model: OllamaKnowledgeModel, signal: AbortSignal, sample?: ResourceSample) {
+  async check(model: OllamaKnowledgeModel, signal: AbortSignal, sample = this.resources?.()) {
     const bounded = AbortSignal.any([signal, AbortSignal.timeout(8_000)]);
     try {
+      if (this.resources && !sample) throw unavailable();
       const installed = (await this.installed(bounded)).find(row => row.name === model.name && row.digest === model.digest);
       if (!installed) throw unavailable();
       const current = await this.inspect(installed, bounded, sample);
@@ -148,9 +149,7 @@ export class KnowledgeOllama {
   async admit(model: OllamaKnowledgeModel, signal: AbortSignal) {
     const bounded = AbortSignal.any([signal, AbortSignal.timeout(45_000)]);
     try {
-      const sample = this.resources?.();
-      if (this.resources && !sample) throw unavailable();
-      model = { ...model, context: await this.check(model, bounded, sample) };
+      model = { ...model, context: await this.check(model, bounded) };
       const { version } = z.object({ version: z.string().max(40).regex(/^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/) }).parse(await this.json("/api/version", bounded));
       const key = JSON.stringify([version, model.name, model.digest, model.context]);
       if (this.proof.has(key)) return model;
@@ -167,15 +166,19 @@ export class KnowledgeOllama {
     }
   }
 
-  async generate(model: OllamaKnowledgeModel, messages: Message[], schema: object, remainingTokens: number, signal: AbortSignal) {
+  async generate(model: OllamaKnowledgeModel, messages: Message[], schema: object, remainingTokens: number, signal: AbortSignal, authorize?: () => Promise<void>) {
+    signal.throwIfAborted();
     // Budget prompt framing and each message in UTF-8 bytes before sending the whole prompt.
-    const inputBound = 512 + Buffer.byteLength(JSON.stringify(messages));
+    const inputBound = 512 + Buffer.byteLength(JSON.stringify(messages)) + Buffer.byteLength(JSON.stringify(schema));
     if (model.context - inputBound < 256 || remainingTokens - inputBound < 256) throw this.contextLimit(inputBound);
-    const context = await this.check(model, signal);
+    const sample = this.resources?.();
+    const context = await this.check(model, signal, sample);
     const maxOutput = Math.min(4096, context - inputBound, remainingTokens - inputBound);
     if (maxOutput < 256) throw this.contextLimit(inputBound);
-    const cpuLoad = this.resources?.()?.cpuLoad ?? 0.5;
+    const cpuLoad = sample?.cpuLoad ?? 0.5;
     const threads = Math.max(1, Math.min(4, Math.floor(availableParallelism() * (1 - cpuLoad))));
+    await authorize?.();
+    signal.throwIfAborted();
     const raw = result.parse(await this.json("/api/chat", signal, {
       model: model.name, messages, format: schema, stream: false, think: false, truncate: false, shift: false, keep_alive: 0,
       options: { num_ctx: Math.max(4096, inputBound + maxOutput), num_predict: maxOutput, num_thread: threads, temperature: 0 },

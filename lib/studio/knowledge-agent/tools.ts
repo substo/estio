@@ -13,6 +13,7 @@ export const knowledgeProjectAccessVersion = 1;
 export const knowledgeProjectOverviewVersion = 1;
 export const knowledgeProjectTopicVersion = 1;
 export const knowledgeProjectContinuationVersion = 1;
+export const knowledgeProjectOllamaVersion = 1;
 export const knowledgeAgentVersion = "studio.knowledge-agent.v1";
 const id = z.string().uuid();
 const cursor = z.string().regex(/^[A-Za-z0-9_-]+$/).max(2048).optional();
@@ -199,9 +200,9 @@ export function knowledgeAgentPrompt(skill: string, names = knowledgeAgentToolsF
 export const knowledgeAgentCompletion = z.union([z.object({
   knowledgeAgent: z.literal(true),
   capability: id,
-  provider: z.enum(["codex", "claude"]),
-  model: text(100),
-  actualModel: z.string().regex(/^[A-Za-z0-9._:/-]{1,100}$/).nullable().optional(),
+  provider: z.enum(["codex", "claude", "ollama"]),
+  model: text(120),
+  actualModel: z.string().regex(/^[A-Za-z0-9._:/-]{1,120}$/).nullable().optional(),
   usage: z.object({ input: z.number().int().min(0).max(10_000_000), cached: z.number().int().min(0).max(10_000_000), output: z.number().int().min(0).max(10_000_000) }).nullable(),
   projectPass: z.literal(true).optional(),
   pasteCheckpoint: knowledgeAgentTools.complete_intake.input.optional(),

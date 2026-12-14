@@ -29,6 +29,7 @@ export function projectLearningDetail(reason?: string) {
     case "no_progress": return "Learning stopped where the Mac could not verify more evidence. Completed passes are saved.";
     case "device_wait": return "Waiting for processing to resume on the paired Mac.";
     case "resources_wait": return "Waiting for resources on the paired Mac.";
+    case "local_model_unavailable": return "Open Ollama, disable its cloud features and check the installed Research model on the paired Mac.";
     case "provider_wait": return "Waiting for a permitted Research model on the paired Mac.";
     default: return reason ? "Learning stopped. Check Studio Jobs for the reason." : undefined;
   }

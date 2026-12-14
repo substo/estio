@@ -45,7 +45,7 @@ The model returns one JSON tool request at a time. The companion calls the exist
 
 Companion 78 checks installed weight size and architecture metadata to cap context for the Mac's available memory. It requests immediate model unload after each reply. A paste waits if the model cannot fit and the job has no other admitted route.
 
-Ollama supports saved paste comparison only. Knowledge embeddings keep the E5 adapter. Questions, discovery, reading levels, code, conversation imports and other operations keep their current adapters. An oversized whole conversation exchange waits at the saved cursor with its size and the supported limit.
+Ollama supports saved paste comparison and local-only project learning. Knowledge embeddings keep the E5 adapter. Questions, discovery, reading levels and conversation imports keep their current adapters. Companion 83 uses compact task instructions and the argument contracts for that task. It checks the full request against memory-fit context and the lease allowance before each model turn. New local-only pastes use sections of up to 4,096 UTF-8 bytes. Existing sections and their citations keep their original byte addresses.
 
 ### Knowledge subscription checks
 
@@ -118,7 +118,7 @@ Owner decision. Each Location orders its AI connections once, for example Codex 
 
 ## Runtime instructions: what actually reaches the AI
 
-The executable source is [`lib/ai/workflow-capabilities.ts`](../lib/ai/workflow-capabilities.ts), contract version `ai-workflows.2026-12-14.v31`. It is imported into the build; production does not need `documentation/`, which deployment excludes. This document is for people/contributors and is **not automatically read by a model**.
+The executable source is [`lib/ai/workflow-capabilities.ts`](../lib/ai/workflow-capabilities.ts), contract version `ai-workflows.2026-12-14.v32`. It is imported into the build; production does not need `documentation/`, which deployment excludes. This document is for people/contributors and is **not automatically read by a model**.
 
 Bounded operation-relevant instructions are explicitly prepended at:
 
@@ -349,13 +349,13 @@ The `knowledge_local_project` and `knowledge_learn_project` operations, their co
 
 Companion 80 requires `knowledgeProjectOverviewVersion: 1` for project overview leases. The existing project grant pins one committed Git tree. The companion builds the area map from tree metadata and opens only selected redacted excerpts. It reads a bounded initial Git history and pages subsequent commits. It indexes recent metadata from selected conversation providers and locations on the same Mac. The overview keeps conversation bodies out of the model request. The project dialog describes subscription processing before the user confirms the scope.
 
-Project proposals use the current Statement writer and the saved source or subject learning mode. Automatic applies eligible changes with reversible history. Ask first and conflicts use the in-place Review. The job saves area and history positions with its successful result. Conversation metadata discovery has a separate fingerprint. It leaves conversation exchange positions for topic learning. An unchanged overview completes without dispatching a model. Local-only scopes remain pending until an eligible local project model exists.
+Project proposals use the current Statement writer and the saved source or subject learning mode. Automatic applies eligible changes with reversible history. Ask first and conflicts use the in-place Review. The job saves area and history positions with its successful result. Conversation metadata discovery has a separate fingerprint. It leaves conversation exchange positions for topic learning. An unchanged overview completes without dispatching a model. Companion 83 advertises `knowledgeProjectOllamaVersion: 1`. A local-only scope uses the installed Research selection on the registered Mac. The job waits for that model and never switches to a subscription or paid API. The Mac verifies cloud-off status, digest and memory fit. Studio can store redacted quotes and proposals. Pending local-only project proposals are unavailable to subscription Discuss. Approved Knowledge follows the usual subject settings.
 
 ### Learn this topic for a registered project
 
 Companion 81 advertises `knowledgeProjectTopicVersion: 1`. The start command binds the selected topic and saved project grant to the requester’s paired Mac. The worker pins one Git revision. It uses the project map, scoped code and imports, recent or incremental Git history, and approved Knowledge. Conversation selection runs on the Mac against complete redacted exchanges. The selected exchange can use several ordered tool results. The worker requires every result before completing it. It checks case-specific model capacity before dispatch when the exchange exceeds the normal context budget.
 
-The server requires committed evidence for current behavior and changes. Git establishes committed behavior. Deployment status needs deployment evidence. Conversation excerpts preserve the adapter, participant or agent role, source date and exact redacted character range. A participant in a local transcript does not acquire Location decision-maker authority. An explicit Location decision keeps the authority of its saved, attributed source. Topic and overview positions are independent. The lease publishes topic area, Git and exchange positions with its outcome. An unready local-only scope starts no job.
+The server requires committed evidence for current behavior and changes. Git establishes committed behavior. Deployment status needs deployment evidence. Conversation excerpts preserve the adapter, participant or agent role, source date and exact redacted character range. A participant in a local transcript does not acquire Location decision-maker authority. An explicit Location decision keeps the authority of its saved, attributed source. Topic and overview positions are independent. The lease publishes topic area, Git and exchange positions with its outcome. Local-only topics use the same installed-model route as the overview. The Mac keeps complete exchanges together. A whole exchange beyond the fitted context stops at the last saved position.
 
 ## Knowledge update cascade
 

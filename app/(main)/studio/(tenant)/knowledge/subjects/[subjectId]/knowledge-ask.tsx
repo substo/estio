@@ -260,7 +260,7 @@ export function KnowledgeAsk({ locationId, subjectId, setup, autoSend, discussio
       if (!started.ok) { setError(started.error); return; }
       ids.complete(key);
       if ("projectSaved" in started.data) {
-        setNotice("Local-only scope saved. Project learning waits for a local model that can read code.");
+        setNotice("Local-only scope saved. Update the Studio companion on the registered Mac to start learning.");
         router.refresh();
       } else if ("learningRequestId" in started.data || "learn" in started.data) {
         setNotice("");

@@ -19,7 +19,7 @@ const savedOverview = z.object({
 type Details = { kind: "files" | "changes" | "commits" | "conversations"; area?: string; offset?: number };
 
 export async function planProjectOverview(snapshot: ProjectSnapshot, policy: ProjectSourcePolicy, cursor: unknown, signal: AbortSignal,
-  index = indexProjectConversations, topicTerms?: string[]) {
+  index = indexProjectConversations, topicTerms?: string[], compact = false) {
   const parsed = savedOverview.safeParse(cursor);
   if (!parsed.success) throw new StudioJobError("knowledge_project_scope", "The saved project overview position is unavailable.", false);
   const { savedAreas, savedCommit, overviewRevision, conversationFingerprint, projectHistory, projectMetadata } = parsed.data;
@@ -99,7 +99,7 @@ export async function planProjectOverview(snapshot: ProjectSnapshot, policy: Pro
     map(offset = 0) {
       const listing = page(orderedAreas.map(({ entries, ...area }) => ({ ...area, ...(topicTerms && { topicCandidate: selected(byArea.get(area.area)!) }), ...(rewritten.has(area.area) ? { rewritten: true } : {}),
         ...(dependencyChanges.has(area.area) ? { affectedConsumers: dependencyChanges.get(area.area) } : {}) })),
-        offset, 16, "areas");
+        offset, compact ? 4 : 16, "areas");
       for (const item of listing.areas) exposed.add(item.area);
       return { commit: snapshot.commit, ...listing, changedAreas: changed.length,
         conversations: { state: indexed.state, count: threads.length, changed: metadataChanged }, historyChanged: !historyRead, historyOffset: nextHistoryOffset, metadataOffset: nextMetadataOffset };
@@ -127,10 +127,10 @@ export async function planProjectOverview(snapshot: ProjectSnapshot, policy: Pro
       if (kind === "files") {
         if (!area) return { error: "invalid_input", message: "Give an area from the project map." };
         const item = byArea.get(area)!;
-        return { area, removed: item.removed, ...page(item.entries.map(file => ({ ...file, ...projectFileKind(file.path) })), offset, 20, "files") };
+        return { area, removed: item.removed, ...page(item.entries.map(file => ({ ...file, ...projectFileKind(file.path) })), offset, compact ? 4 : 20, "files") };
       }
       if (kind === "conversations") {
-        const result = page(threads.filter(thread => !area || thread.areas.includes(area)), offset, 16, "conversations");
+        const result = page(threads.filter(thread => !area || thread.areas.includes(area)), offset, compact ? 4 : 16, "conversations");
         if (indexed.state !== "unavailable" && !area && offset === nextMetadataOffset) {
           metadataRead ||= result.nextOffset === null;
           nextMetadataOffset = result.nextOffset ?? nextMetadataOffset;
@@ -139,7 +139,7 @@ export async function planProjectOverview(snapshot: ProjectSnapshot, policy: Pro
       }
       const previous = (area ? savedAreas[area]?.commit : undefined) ?? savedCommit ?? undefined;
       if (kind === "commits") {
-        const history = await snapshot.history(previous, area, offset);
+        const history = await snapshot.history(previous, area, offset, compact ? 3 : undefined);
         if (!area && offset === nextHistoryOffset) {
           historyTouched = true;
           historyRead ||= history.nextOffset === null;
@@ -148,7 +148,7 @@ export async function planProjectOverview(snapshot: ProjectSnapshot, policy: Pro
         return history;
       }
       if (!previous) return { initial: true, changes: [], nextOffset: null };
-      const result = await snapshot.compare(previous, offset, area);
+      const result = await snapshot.compare(previous, offset, area, compact ? 4 : undefined);
       rebuild ||= result.rebuild;
       if (result.rebuild) {
         // A rewritten ref can no longer prove the deletion from this grant's ancestry.

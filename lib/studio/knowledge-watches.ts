@@ -141,6 +141,7 @@ export interface KnowledgeCheckoutState {
   mac: { id: string; name: string } | null;
   checkouts: Array<{ path: string; t3: boolean }>;
   projectOverviewVersion?: 1;
+  projectOllamaVersion?: 1;
   projectOverviewRuns?: Array<{ root: string; ref: string; run: ProjectLearningStatus }>;
   projectOverviewStatus?: Array<{ root: string; ref: string; learnedAt: string; remaining: number; commit: string | null; historyPending: boolean; metadataPending: boolean }>;
   projectScopes?: ProjectSourcePolicy[];
@@ -220,6 +221,7 @@ export async function getKnowledgeCheckoutState(locationId: string, subjectId?: 
     availability: checkoutAvailability({ online, manageVersion: caps.knowledgeRepositoryManageVersion === 1 }),
     mac: { id: device.id, name: device.name }, checkouts: reported.map(path => ({ path, t3 })), candidates, githubRepos,
     canManage, projectScopes, projectTopicScopes, projectOverviewStatus, projectOverviewRuns, ...(caps.knowledgeProjectContinuationVersion === 1 ? { projectOverviewVersion: 1 } : {}),
+    ...(caps.knowledgeProjectOllamaVersion === 1 ? { projectOllamaVersion: 1 } : {}),
   };
 }
 
