@@ -23,7 +23,7 @@ DECLARE
  ask_capabilities jsonb:='{"workerId":"phase6-ask","limit":1,"leaseSeconds":90,"knowledgeAgentReady":true,"knowledgeAgentBudgetVersion":1,
     "knowledgeProjectAccessVersion":1,"knowledgeProjectTopicVersion":1,"knowledgeProjectOverviewVersion":1,"knowledgeProjectContinuationVersion":1}';
  question uuid:=gen_random_uuid(); job uuid; claim jsonb; lease jsonb; answer jsonb; prior jsonb; current_fact jsonb;
- completion jsonb; read jsonb;
+ completion jsonb; read jsonb; caller_threshold text;
 BEGIN
  PERFORM studio.studio_create_substo_location(loc,'Orchard validity fixture',actor);
  subject:=(studio.studio_create_knowledge_subject(loc,'substo',actor,gen_random_uuid(),'Orchard validity','product',ARRAY['feature'])->>'topicId')::uuid;
@@ -42,6 +42,15 @@ BEGIN
  SELECT id,freshness INTO STRICT price,price_freshness FROM studio.studio_knowledge_statement_heads
  WHERE location_id=loc AND topic_id=topic;
  ASSERT price_freshness->>'effectiveFrom'='2025-01-01' AND price_freshness->>'state'='fresh';
+
+ -- With no full-text match, the typo needs the helper's threshold. The caller's
+ -- stricter threshold must still be in effect when the helper returns.
+ caller_threshold:=current_setting('pg_trgm.similarity_threshold');
+ PERFORM set_config('pg_trgm.similarity_threshold','1',true);
+ ASSERT EXISTS (SELECT FROM studio.studio_knowledge_lexical_candidates(
+   loc,subject,replace(original,'orchard','orchrad'),NULL,false) d WHERE d.id=price);
+ ASSERT current_setting('pg_trgm.similarity_threshold')::real=1;
+ PERFORM set_config('pg_trgm.similarity_threshold',caller_threshold,true);
 
  passage:='In 2024, a Standard orchard permit cost five credits.';
  PERFORM pg_temp.stage(loc,actor,token,subject,topic,passage,jsonb_build_object('reads',jsonb_build_array(price),'changes',jsonb_build_array(

@@ -218,7 +218,7 @@ STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_era
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=prisma/migrations/20261219257000_knowledge_v2_topic_identity/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-topic-identity-assertions.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=prisma/migrations/20261219258000_knowledge_v2_paste_conflict/migration.sql
-for migration in 20261219259000_knowledge_v2_statement_validity 20261219260000_knowledge_v2_temporal_reader 20261219261000_knowledge_v2_editorial_preferences; do
+for migration in 20261219259000_knowledge_v2_statement_validity 20261219259500_knowledge_v2_lexical_threshold 20261219260000_knowledge_v2_temporal_reader 20261219261000_knowledge_v2_editorial_preferences; do
   "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file="prisma/migrations/$migration/migration.sql"
 done
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=prisma/migrations/20261219262000_knowledge_v2_effective_consumers/migration.sql
