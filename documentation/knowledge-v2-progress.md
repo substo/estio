@@ -151,14 +151,16 @@ The owner authorized continued development through Phase 7 on 14 December. The [
 
 | # | Item | Status | Owner model | Evidence |
 |---|---|---|---|---|
-| 3.1 | One provider preference router for every AI operation (§11.1, §11.2) | doing | Sol | Started with 3.7. Verify the next dispatch after a preference change, required capabilities and safe fallback across operational paths. |
+| 3.1 | One provider preference router for every AI operation (§11.1, §11.2) | doing | Sol | Local 7132028f extends Location ordering and operation-specific checks. [Routing verification](2026-12-14/knowledge-v2-phase3-routing-verification.md) covers 135 targeted tests and PG17. Review remaining device-specific routes, context and local-only capabilities with 3.3. |
 | 3.2 | Companion job states and checkpoints; idempotency keys (§12.2) | todo | Sol | |
 | 3.3 | Subscription, local-model and authorised API adapters | todo | Sol | |
-| 3.4 | Token, time and money budgets; usage display (§6.5, §11.4) | todo | Sol | |
+| 3.4 | Token, time and money budgets; usage display (§6.5, §11.4) | doing | Sol | Started from 7132028f. Check shared Studio and CRM holds, retries and continuations against [budget integration points](knowledge-v2-phase3-plan.md#budget-integration-points-for-34). |
 | 3.5 | CLI compatibility tests (extend existing self-test admission) (§12.4) | todo | Sol | |
 | 3.6 | Resource manager for 8 GB Macs (§12.3) | todo | Sol | |
-| 3.7 | Background execution permission for personal subscriptions (§11.3) | doing | Sol | Owner decided 0.4 on 12 December. Verify opt-in, revocation and membership changes with separate requester and subscription owner accounts. |
+| 3.7 | Background execution permission for personal subscriptions (§11.3) | doing | Sol | Local 7132028f covers saved pastes. New grants, revocation and rejoining after migration passed. [Upgrade review](2026-12-14/knowledge-v2-phase3-grant-upgrade.md) found an older grant could transfer to a replacement membership. Fix before integration. Keep other unattended source scopes explicit. |
 | 3.8 | Owner acceptance test (§16 Phase 3) | todo | Tier 1 + owner | |
+
+Phase 3 has no push or deployment yet. The changed-module type check passed. The full-project TypeScript check ran out of heap. Size the integrated check from the available memory and compare diagnostics with the release baseline.
 
 ## Phase 4 — Library and external sources
 
