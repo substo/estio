@@ -276,6 +276,12 @@ for (const provider of ["codex", "claude"] as const) {
       { question: "Who signs the log?", receipt: unknown },
       { question: "Which passage identifies the marker colour?", discussion: true,
         receipt: { outcome: "known", claims: [], discussionQuotes: [discussionQuote] } },
+      { question: "What colour does the approved loading bay policy require?", discussion: true,
+        receipt: { outcome: "uncertain", claims: [], discussionQuotes: [discussionQuote] } },
+      { question: "Which passage identifies the marker colour, and who approved it?", discussion: true,
+        receipt: { outcome: "uncertain", claims: [], discussionQuotes: [discussionQuote], missing: "who approved it" } },
+      { question: "Who inspects the roof?", discussion: true,
+        receipt: { outcome: "unknown", claims: [], discussionQuotes: [] } },
       { question: quote, receipt: { ...unknown, decision }, decision: true },
       { question: "We have decided to label the 🜨 calibration file Earth.", decision: true,
         receipt: { ...unknown, decision: { quote: "We have decided to label the 🜨 calibration file Earth.",
@@ -336,6 +342,11 @@ async function contextFixture(provider: LocalProvider, fixture: {
     assert.equal(prompt.question, fixture.question);
     assert.equal(prompt.discussionId, fixture.discussion ? id : undefined);
     assert.match(skill, /identify each fact it asks for/);
+    if (fixture.discussion) {
+      assert.match(skill, /its exact quotes can provide complete coverage by themselves/);
+      assert.match(skill, /only accepted claims establish the approved fact/);
+      assert.match(skill, /partial coverage, ambiguity, or conflicting evidence/);
+    }
     assert.match(skill, /Matching words are unnecessary/);
     assert.match(skill, /hypotheticals, examples, reports or quotations/);
     assert.match(skill, /Leave decision absent/);

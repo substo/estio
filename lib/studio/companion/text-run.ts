@@ -3,7 +3,7 @@ import { agentReplyLimit } from "../agent-policy";
 import { takeawayCascadeInstructions, CASCADE_READING_LEVELS_PROMPT, cascadeReadingLevelInstructions, cascadeReadingLevelSchema, LEGACY_READING_LEVELS_PROMPT, legacyReadingLevelInstructions, legacyReadingLevelSchema, READING_LEVELS_PROMPT, readingLevelInstructions, readingLevelSchema, validateReadingLevelResult } from "../knowledge-reading-levels-policy";
 import { snapshotByteLimit } from "../knowledge-conversations-policy";
 import { researchKnowledgeOnMac } from "./knowledge-web-research";
-import { KNOWLEDGE_SYNTHESIS_PROMPT, synthesisInstructions, synthesisSchema, validateSynthesisOutput } from "../knowledge-synthesis-policy";
+import { KNOWLEDGE_SYNTHESIS_PROMPT, LEGACY_KNOWLEDGE_SYNTHESIS_PROMPT, synthesisInstructions, legacySynthesisInstructions, synthesisSchema, validateSynthesisOutput, validateLegacySynthesisOutput } from "../knowledge-synthesis-policy";
 import { ideaReviewSpec, ideaReviewSpecFor } from "../worker/openai-idea-review";
 import { scriptBriefSpec, scriptBriefSpecFor } from "../worker/script-brief";
 import { knowledgeExtractionSpec, sourceAnalysisSpecFor } from "../worker/knowledge-extract";
@@ -16,6 +16,10 @@ import type { StudioDeviceConfig } from "../devices-policy";
 const synthesisSpec = {
   workflow: "knowledge_synthesis", promptVersion: KNOWLEDGE_SYNTHESIS_PROMPT, instructions: synthesisInstructions,
   schema: synthesisSchema, validate: validateSynthesisOutput, instructionContext: "knowledge_synthesis",
+} as const;
+const legacySynthesisSpec = {
+  ...synthesisSpec, promptVersion: LEGACY_KNOWLEDGE_SYNTHESIS_PROMPT,
+  instructions: legacySynthesisInstructions, validate: validateLegacySynthesisOutput,
 } as const;
 const readingLevelsSpec = {
   workflow: "knowledge_reading_levels", promptVersion: READING_LEVELS_PROMPT, instructions: readingLevelInstructions,
@@ -46,12 +50,12 @@ export function createSubscriptionTextRunHandler(deps: {
     const legacySelectionChanged = job.route == null && (p.provider !== config.textProvider || (p.model ?? null) !== config.textModel);
     if (!config.features.text || p.configVersion !== deps.configVersion() || legacySelectionChanged)
       throw new StudioJobError("text_provider_changed", "Mac text settings changed. Start a new request.", false);
-    const synthesis = p.workflow === "brand_profile" && p.promptVersion === KNOWLEDGE_SYNTHESIS_PROMPT;
+    const synthesis = p.workflow === "brand_profile" && (p.promptVersion === KNOWLEDGE_SYNTHESIS_PROMPT || p.promptVersion === LEGACY_KNOWLEDGE_SYNTHESIS_PROMPT);
     const readingLevels = p.workflow === "brand_profile" && (p.promptVersion === READING_LEVELS_PROMPT || p.promptVersion === LEGACY_READING_LEVELS_PROMPT || p.promptVersion === CASCADE_READING_LEVELS_PROMPT);
     if (p.provider !== "codex" && p.provider !== "claude" || (!synthesis && !readingLevels && !Object.hasOwn(specs, String(p.workflow))) || p.model != null && (typeof p.model !== "string" || !modelPattern.test(p.model)))
       throw new StudioJobError("invalid_job_payload", "Unsupported subscription workflow.", false);
     const workflow = p.workflow === "knowledge_extract" || p.workflow === "script_brief" ? p.workflow : "idea_review";
-    const spec = readingLevels ? (p.promptVersion === CASCADE_READING_LEVELS_PROMPT ? cascadeReadingLevelsSpec : p.promptVersion === READING_LEVELS_PROMPT ? readingLevelsSpec : legacyReadingLevelsSpec) : synthesis ? synthesisSpec : workflow === "knowledge_extract" ? sourceAnalysisSpecFor(p.snapshot)
+    const spec = readingLevels ? (p.promptVersion === CASCADE_READING_LEVELS_PROMPT ? cascadeReadingLevelsSpec : p.promptVersion === READING_LEVELS_PROMPT ? readingLevelsSpec : legacyReadingLevelsSpec) : synthesis ? (p.promptVersion === KNOWLEDGE_SYNTHESIS_PROMPT ? synthesisSpec : legacySynthesisSpec) : workflow === "knowledge_extract" ? sourceAnalysisSpecFor(p.snapshot)
       : workflow === "script_brief" ? scriptBriefSpecFor(p.snapshot, typeof p.promptVersion === "string" ? p.promptVersion : undefined) : ideaReviewSpecFor(p.snapshot, typeof p.promptVersion === "string" ? p.promptVersion : undefined);
     if (p.promptVersion !== spec.promptVersion || Buffer.byteLength(JSON.stringify(p.snapshot)) > (readingLevels ? 56_000 : snapshotByteLimit(p.snapshot)))
       throw new StudioJobError("text_run_version_unsupported", "Update the companion for this workflow version.", false);

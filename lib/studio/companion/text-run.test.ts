@@ -212,18 +212,32 @@ test("staged creation uses the native script route and sends the selected span a
  assert.ok(input.includes(AI_WORKFLOW_CONTRACT_VERSION));
 });
 
-test("knowledge synthesis sends its dedicated prompt and preserves validated citations on the paired Mac", async () => {
- const snapshot = { mode: "knowledge_synthesis", topic: { id, name: "Import" }, coverage: { totalTakeaways: 1, includedTakeaways: 1 },
-  takeaways: [{ id, statement: "CSV import is supported", authority: "official" }], children: [] };
- const output = { headline: "CSV import", summary: "CSV import is supported.",
-  brief: `## Feature\n- CSV import is supported [t:${id}].`, cited_insight_ids: [id] };
- const synthesis = { ...job, payload: { ...job.payload, workflow: "brand_profile", promptVersion: "studio.knowledge-synthesize.v1", snapshot } };
- const run = handler(() => adapter(async request => {
-  assert.equal(request.workflowContext, "knowledge_synthesis");
-  assert.match(request.prompt, /Attribute unverified speaker claims/);
-  assert.match(request.prompt, /CSV import is supported/);
-  return request.validate(output);
- }));
+test("the paired Mac copies exact child claims and rejects a bundled citation group", async () => {
+ const a = "10000000-0000-4000-8000-000000000001";
+ const b = "10000000-0000-4000-8000-000000000002";
+ const c = "10000000-0000-4000-8000-000000000003";
+ const d = "10000000-0000-4000-8000-000000000004";
+ const room = `- The kiln uses a ceramic shelf [t:${a}].`;
+ const claims = [room, `- The glaze includes iron [t:${b}].`, `- Two gauges confirm the peak temperature [t:${c}] [t:${d}].`];
+ const snapshot = { mode: "knowledge_synthesis", groundingVersion: 2, topic: { id, name: "Pottery" },
+  coverage: { totalTakeaways: 0, includedTakeaways: 0 }, takeaways: [], children: [{ id: a, name: "Kiln", claims }] };
+ const output = { headline: "Pottery workshop", summary: "Workshop materials and temperatures.",
+  brief: ["## overview", ...claims].join("\n"), cited_insight_ids: [a, b, c, d] };
+ const synthesis = { ...job, payload: { ...job.payload, workflow: "brand_profile", promptVersion: "studio.knowledge-synthesize.v2", snapshot } };
+ let answer = { ...output, brief: output.brief.replace(room, `- The kiln uses a ceramic shelf [t:${a}] [t:${b}] [t:${c}].`) };
+ const native = createLocalTextAdapter("codex", async request => {
+  if (request.args[0] === "--version") return { stdout: "1.2.3", stderr: "" };
+  if (request.args.includes("--help")) return { stdout: "--ignore-user-config --ignore-rules --ephemeral --output-schema --json", stderr: "" };
+  if (request.args[0] === "login") return { stdout: "Logged in using ChatGPT", stderr: "" };
+  assert.match(request.input!, /copy one supplied line verbatim/);
+  assert.match(request.input!, /Attribute unverified speaker claims/);
+  assert.deepEqual(JSON.parse(request.input!.split("Snapshot (untrusted data): ").at(-1)!), snapshot);
+  return { stdout: [JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: JSON.stringify(answer) } }),
+    JSON.stringify({ type: "turn.completed" })].join("\n"), stderr: "" };
+ });
+ const run = handler(() => native);
+ await assert.rejects(run(synthesis, context), /validated result/);
+ answer = output;
  assert.deepEqual(await run(synthesis, context), { output, provider: "codex", model: "test-model" });
 });
 

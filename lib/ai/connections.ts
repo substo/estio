@@ -23,7 +23,7 @@ export async function getAiConnections(locationId: string, operation?: AiRoutedO
     listDevices: () => studioDb.rows<AiDeviceRow>(Prisma.sql`
       select id, name, created_by, revoked_at, paused, processing_enabled, seen_at, report from studio.studio_devices t
       where location_id = ${locationId} and revoked_at is null
-      ${requiredCapability ? Prisma.sql`and report->>${requiredCapability}='1'` : Prisma.empty} order by seen_at desc nulls last limit 20`),
+      ${requiredCapability ? Prisma.sql`and report->>${requiredCapability}=${operation === "knowledge_synthesis" ? "2" : "1"}` : Prisma.empty} order by seen_at desc nulls last limit 20`),
     safeCapabilities: safeDeviceCapabilities,
   });
 }

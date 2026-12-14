@@ -774,6 +774,28 @@ test("Ask AI opens exact revision evidence and renders supported, partial, missi
   assert.match(failed, /role="status">Ask AI stopped./);
 });
 
+test("Discuss labels complete proposal evidence and preserves genuine uncertainty", async () => {
+  mockClient();
+  const { KnowledgeAnswerCard } = await import("./subjects/[subjectId]/knowledge-ask");
+  const proposal = "The ceramics workshop proposes firing cups on Mondays.";
+  const turn = {
+    id: statementId, scope: "subject" as const, topicId: null, status: "done" as const, discussionId: id,
+    question: "Which passage gives the proposed firing day?",
+    outcome: "known" as const, claims: [], discussionQuotes: [proposal],
+  };
+  const supported = renderToStaticMarkup(<KnowledgeAnswerCard turn={turn} />);
+  assert.match(supported, />Known</);
+  assert.match(supported, /Proposal evidence[\s\S]*firing cups on Mondays/);
+  assert.doesNotMatch(supported, /Accepted evidence|incomplete or conflicts/);
+  const policy = renderToStaticMarkup(<KnowledgeAnswerCard turn={{
+    ...turn, question: "Which day is approved for firing cups?", outcome: "uncertain",
+  }} />);
+  assert.match(policy, />Uncertain</);
+  assert.match(policy, /Available evidence is incomplete or conflicts/);
+  assert.match(policy, /Proposal evidence[\s\S]*firing cups on Mondays/);
+  assert.doesNotMatch(policy, /Accepted evidence|>Known</);
+});
+
 test("Ask AI has a labelled scope and composer with opt-in all-subjects search", async () => {
   mockClient();
   const { KnowledgeAsk } = await import("./subjects/[subjectId]/knowledge-ask");

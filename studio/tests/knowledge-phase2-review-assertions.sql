@@ -167,7 +167,28 @@ BEGIN
     RAISE EXCEPTION 'Discussion could record a decision';
   EXCEPTION WHEN SQLSTATE 'KA004' THEN NULL; END;
   ASSERT pg_temp.complete(token,lease,jsonb_build_object('outcome','known','claims','[]'::jsonb,'discussionQuotes',saved->'quotes'))='true';
-  ASSERT studio.studio_read_knowledge_answers(loc,'substo',actor,subject,NULL,decision_receipt)#>>'{0,discussionQuotes,0}' LIKE '%30 days%';
+  answer:=studio.studio_read_knowledge_answers(loc,'substo',actor,subject,NULL,decision_receipt)->0;
+  ASSERT answer->>'outcome'='known' AND answer->'claims'='[]' AND answer->'discussionQuotes'=saved->'quotes'
+    AND answer->>'missing' IS NULL;
+
+  -- Approved policy questions keep a pending counterclaim separate from the accepted evidence.
+  job:=pg_temp.ask(loc,actor,subject,gen_random_uuid(),'Is the proposed duration the approved retention policy?',decision_receipt);
+  lease:=pg_temp.claim(token,job);
+  BEGIN
+    PERFORM pg_temp.complete(token,lease,jsonb_build_object('outcome','known','claims',
+      jsonb_build_array(fact||jsonb_build_object('text',counter_quote)),'discussionQuotes','[]'::jsonb));
+    RAISE EXCEPTION 'A proposed duration appeared as accepted evidence';
+  EXCEPTION WHEN SQLSTATE 'KA003' THEN NULL; END;
+  BEGIN
+    PERFORM pg_temp.complete(token,lease,jsonb_build_object('outcome','known','claims','[]'::jsonb,
+      'discussionQuotes',jsonb_build_array(counter_quote||' Invented.')));
+    RAISE EXCEPTION 'An altered proposal quote appeared in a receipt';
+  EXCEPTION WHEN SQLSTATE 'KA003' THEN NULL; END;
+  ASSERT pg_temp.complete(token,lease,jsonb_build_object('outcome','uncertain','claims',jsonb_build_array(fact),
+    'discussionQuotes',saved->'quotes'))='true';
+  answer:=studio.studio_read_knowledge_answer(loc,'substo',actor,job);
+  ASSERT answer->>'outcome'='uncertain' AND answer#>'{claims,0}'=fact AND answer->'discussionQuotes'=saved->'quotes'
+    AND answer->>'missing' IS NULL;
   ASSERT (SELECT count(*) FROM studio.studio_knowledge_owner_decisions WHERE location_id=loc)=2;
   ASSERT (SELECT head_revision FROM studio.studio_knowledge_statements WHERE (location_id,id)=(loc,st))=1;
 

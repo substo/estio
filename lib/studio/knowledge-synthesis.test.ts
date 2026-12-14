@@ -14,7 +14,7 @@ const snapshot: SynthesisSnapshot = {
   topic: { id: own, name: "Imports" },
   takeaways: [{ id: own, statement: "Imports spreadsheets", lens: "feature", kind: "claim", authority: "official",
     entities: ["Platform"], evidenceCount: 2, sourceCount: 1, unverifiedSpeakerClaim: false }],
-  children: [{ id: foreign, name: "File formats", headline: "CSV import", summary: "CSV is supported", citedInsightIds: [nested] }],
+  children: [{ id: foreign, name: "File formats", claims: [`- It supports CSV [t:${nested}].`] }],
   coverage: { totalTakeaways: 2, includedTakeaways: 1, clippedStatements: 0, totalChildren: 1, includedChildren: 1, omittedChildCitations: 0 },
 };
 const output = {
@@ -25,7 +25,7 @@ const output = {
 };
 
 test("one prompt covers all layers, bounded coverage and unverified claims", () => {
-  assert.equal(KNOWLEDGE_SYNTHESIS_PROMPT, "studio.knowledge-synthesize.v1");
+  assert.equal(KNOWLEDGE_SYNTHESIS_PROMPT, "studio.knowledge-synthesize.v2");
   assert.match(synthesisInstructions, /L2.*L3.*L4/);
   assert.match(synthesisInstructions, /Attribute unverified speaker claims/);
   assert.match(synthesisInstructions, /omitted or clipped input/);

@@ -6,7 +6,8 @@ import { securelyRecordAiUsage } from "../../ai/usage-metering";
 import { withAiWorkflowInstructions, type AiConnectionKind } from "../../ai/workflow-capabilities";
 import type { StudioDb } from "../db";
 import {
-  KNOWLEDGE_SYNTHESIS_PROMPT, synthesisInstructions, synthesisSchema, validateSynthesisOutput, type SynthesisSnapshot,
+  KNOWLEDGE_SYNTHESIS_PROMPT, LEGACY_KNOWLEDGE_SYNTHESIS_PROMPT, synthesisHasEvidence,
+  synthesisInstructions, legacySynthesisInstructions, synthesisSchema, validateSynthesisOutput, validateLegacySynthesisOutput,
 } from "../knowledge-synthesis-policy";
 import { StudioJobError, type StudioJobHandler } from "./handlers";
 
@@ -16,8 +17,9 @@ const maxOutputTokens = 4500;
 export function createKnowledgeSynthesisHandler(db: StudioDb): StudioJobHandler {
   return async (job, { signal }) => {
     const { topicId, briefVersion, briefUpdatedAt, promptVersion } = job.payload;
-    const snapshot = job.payload.snapshot as SynthesisSnapshot;
-    if (promptVersion !== KNOWLEDGE_SYNTHESIS_PROMPT || snapshot?.mode !== operation) {
+    const legacy = promptVersion === LEGACY_KNOWLEDGE_SYNTHESIS_PROMPT;
+    const snapshot = job.payload.snapshot as Parameters<typeof synthesisHasEvidence>[0];
+    if ((!legacy && promptVersion !== KNOWLEDGE_SYNTHESIS_PROMPT) || snapshot?.mode !== operation) {
       throw new StudioJobError("invalid_job_payload", "Unsupported Knowledge synthesis snapshot.", false);
     }
     // Skip before any model call when the brief moved on, or a Statement revision or child generation changed.
@@ -26,7 +28,7 @@ export function createKnowledgeSynthesisHandler(db: StudioDb): StudioJobHandler 
       p_children: job.payload.overviewChildren ?? null,
     });
     if (!current) return { skippedStale: true };
-    if (!snapshot.takeaways.length && !snapshot.children.some(child => child.citedInsightIds.length)) {
+    if (!synthesisHasEvidence(snapshot, legacy)) {
       return { output: { headline: "", summary: "", brief: "", cited_insight_ids: [] }, model: null };
     }
 
@@ -43,7 +45,7 @@ export function createKnowledgeSynthesisHandler(db: StudioDb): StudioJobHandler 
     });
     plan.requested = admitted?.requested ?? plan.requested;
     plan.switchReason = admitted?.reason ?? plan.switchReason;
-    const system = withAiWorkflowInstructions(synthesisInstructions, operation);
+    const system = withAiWorkflowInstructions(legacy ? legacySynthesisInstructions : synthesisInstructions, operation);
     const input = JSON.stringify(snapshot);
     try {
       const completed = await runLocationCrmRoute(plan, job.location_id,
@@ -64,7 +66,10 @@ export function createKnowledgeSynthesisHandler(db: StudioDb): StudioJobHandler 
         fundingScope: value.fundingScope, executionMode: "background", metadata: { route },
       });
       signal.throwIfAborted();
-      return { output: validateSynthesisOutput(JSON.parse(value.text), snapshot), model: value.model, provider: value.provider, route };
+      const output = legacy
+        ? validateLegacySynthesisOutput(JSON.parse(value.text), snapshot as Parameters<typeof validateLegacySynthesisOutput>[1])
+        : validateSynthesisOutput(JSON.parse(value.text), snapshot as Parameters<typeof validateSynthesisOutput>[1]);
+      return { output, model: value.model, provider: value.provider, route };
     } catch (error) {
       if (error instanceof AiRouteUnavailableError) {
         throw new StudioJobError("ai_route_unavailable", "The Location's Knowledge synthesis route is unavailable.", false);

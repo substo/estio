@@ -42,7 +42,7 @@ test("an authorized schedule uses Prisma to offer, route and enqueue a due Knowl
     });
     const [device] = await tx.$queryRaw<{ id: string }[]>`SELECT public.test_knowledge_agent_pair(${location},${actor},'SYNTHWEB',${token}) AS id`;
     deviceId = device.id;
-    await tx.$executeRaw`UPDATE studio.studio_devices SET report=report||'{"knowledgeSynthesisVersion":1,"textRouteVersion":1}'::jsonb WHERE id=${deviceId}::uuid`;
+    await tx.$executeRaw`UPDATE studio.studio_devices SET report=report||'{"knowledgeSynthesisVersion":2,"textRouteVersion":1}'::jsonb WHERE id=${deviceId}::uuid`;
     const statement = crypto.randomUUID();
     await tx.$executeRaw`INSERT INTO studio.studio_knowledge_statements
         (location_id,id,subject_id,topic_id,status,authority,payload,head_revision)

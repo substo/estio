@@ -163,6 +163,7 @@ bash studio/tests/knowledge-paste-lifecycle-race.sh "$routing_test_dir/socket" "
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction --file=prisma/migrations/20261219237000_knowledge_v2_erasure_storage/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction --file=prisma/migrations/20261219238000_knowledge_v2_erasure_clients/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction --file=prisma/migrations/20261219239000_knowledge_v2_acceptance_fixes/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction --file=prisma/migrations/20261219240000_knowledge_v2_evidence_precision/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-batched-synthesis-assertions.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-phase2-review-assertions.sql >"$routing_test_dir/phase2-review.log" 2>&1 || { cat "$routing_test_dir/phase2-review.log"; exit 1; }
 bash studio/tests/knowledge-phase2-review-race.sh "$routing_test_dir/socket" "$routing_test_dir"

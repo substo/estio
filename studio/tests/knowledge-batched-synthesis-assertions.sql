@@ -18,17 +18,18 @@ CREATE FUNCTION pg_temp.jobs_of(name text) RETURNS integer LANGUAGE sql AS $$
 
 -- A model reply built from the job's own snapshot: it cites up to three Statements the snapshot allows.
 CREATE FUNCTION pg_temp.output(job uuid) RETURNS jsonb LANGUAGE plpgsql AS $$
-DECLARE snap jsonb; ids text[];
+DECLARE snap jsonb; lines text; ids jsonb;
 BEGIN
   SELECT payload->'snapshot' INTO snap FROM studio.studio_jobs WHERE id=job;
-  SELECT coalesce(array_agg(id),'{}') INTO ids FROM (
-    SELECT t->>'id' AS id FROM jsonb_array_elements(snap->'takeaways') t
-    UNION ALL SELECT x FROM jsonb_array_elements(snap->'children') c,jsonb_array_elements_text(c->'citedInsightIds') x
-    LIMIT 3) q;
-  IF cardinality(ids)=0 THEN RETURN '{"headline":"","summary":"","brief":"","cited_insight_ids":[]}'; END IF;
+  SELECT string_agg(line,E'\n') INTO lines FROM (
+    SELECT '- '||rtrim(t->>'statement','.')||' [t:'||(t->>'id')||'].' AS line
+      FROM jsonb_array_elements(snap->'takeaways') t
+    UNION ALL SELECT x FROM jsonb_array_elements(snap->'children') c,jsonb_array_elements_text(c->'claims') x
+    LIMIT 3) selected;
+  IF lines IS NULL THEN RETURN '{"headline":"","summary":"","brief":"","cited_insight_ids":[]}'; END IF;
+  SELECT jsonb_agg(DISTINCT r[1]) INTO ids FROM regexp_matches(lines,'\[t:([0-9a-f-]{36})\]','g') r;
   RETURN jsonb_build_object('headline','Overview','summary','Generated overview','brief',
-    '## overview'||E'\n'||(SELECT string_agg('- Fact '||ord||' [t:'||id||'].',E'\n' ORDER BY ord) FROM unnest(ids) WITH ORDINALITY u(id,ord)),
-    'cited_insight_ids',to_jsonb(ids));
+    '## overview'||E'\n'||lines,'cited_insight_ids',ids);
 END $$;
 
 -- One worker sweep: claim ready overviews, run them as a worker would, repeat until nothing is ready.
@@ -62,11 +63,11 @@ BEGIN
   UPDATE studio.studio_knowledge_statements SET head_revision=rev WHERE location_id=pg_temp.loc() AND id=stm;
   PERFORM studio.studio_knowledge_mark_affected(pg_temp.loc(),ARRAY[stm]);
 END $$;
-CREATE FUNCTION pg_temp.add_statement(topic text, n integer) RETURNS uuid LANGUAGE plpgsql AS $$
+CREATE FUNCTION pg_temp.add_statement(topic text, n integer, subject uuid DEFAULT pg_temp.uid('S')) RETURNS uuid LANGUAGE plpgsql AS $$
 DECLARE stm uuid := gen_random_uuid();
 BEGIN
   INSERT INTO studio.studio_knowledge_statements(location_id,id,subject_id,topic_id,status,authority,valid_from,payload,head_revision)
-  VALUES (pg_temp.loc(),stm,pg_temp.uid('S'),pg_temp.uid(topic),'approved','internal',clock_timestamp(),'{"kind":"claim"}',1);
+  VALUES (pg_temp.loc(),stm,subject,pg_temp.uid(topic),'approved','internal',clock_timestamp(),'{"kind":"claim"}',1);
   INSERT INTO studio.studio_knowledge_statement_revisions
     (location_id,statement_id,revision_no,full_text,level_state,reason,original_status,actor_clerk_user_id,actor_app,created_at)
   VALUES (pg_temp.loc(),stm,1,'Fixture '||topic||' statement '||n||'.','missing','fixture','approved','kb-bs-owner','substo',clock_timestamp());
@@ -243,7 +244,7 @@ BEGIN
     VALUES(loc,'substo',blocked_actor,'admin');
   blocked:=(studio.studio_create_knowledge_subject(loc,'substo',blocked_actor,gen_random_uuid(),'Blocked','product',ARRAY['feature'])->>'topicId')::uuid;
   device:=public.test_knowledge_agent_pair(loc,actor,'BATSYNTH',token);
-  UPDATE studio.studio_devices SET report=report||'{"knowledgeSynthesisVersion":1,"textRouteVersion":1}' WHERE id=device;
+  UPDATE studio.studio_devices SET report=report||'{"knowledgeSynthesisVersion":2,"textRouteVersion":1}' WHERE id=device;
   route:=jsonb_build_object('candidates',jsonb_build_array(jsonb_build_object(
     'kind','device_codex','model','test-summary-model','deviceId',device)));
   parent:=(studio.studio_create_knowledge_topic(loc,'substo',blocked_actor,gen_random_uuid(),blocked,blocked,'Blocked branch')->>'topicId')::uuid;
@@ -264,6 +265,9 @@ BEGIN
   ASSERT NOT EXISTS (SELECT FROM studio.studio_due_knowledge_synthesis(loc) WHERE topic_id=pg_temp.uid('B1'));
   SET LOCAL studio.knowledge_synthesis_quiet='0 seconds';
   ASSERT (SELECT count(*) FROM studio.studio_knowledge_synthesis_candidates(loc) WHERE ready)=7;
+  UPDATE studio.studio_devices SET report=report||'{"knowledgeSynthesisVersion":1}' WHERE id=device;
+  ASSERT studio.studio_claim_topic_knowledge_synthesis(loc,pg_temp.uid('B1'),'substo',actor,route)->>'outcome'='route_unavailable';
+  UPDATE studio.studio_devices SET report=report||'{"knowledgeSynthesisVersion":2}' WHERE id=device;
   ASSERT EXISTS (SELECT FROM studio.studio_knowledge_synthesis_locations(25) WHERE location_id=loc);
   FOR round IN 1..6 LOOP
     skipped:=0;
@@ -302,6 +306,83 @@ BEGIN
   ASSERT NOT EXISTS (SELECT FROM studio.studio_knowledge_overview_stamps WHERE location_id=loc AND topic_id IN (blocked,parent,branch));
   ASSERT NOT has_function_privilege('authenticated','studio.studio_offer_due_knowledge_synthesis(text)','EXECUTE');
   ASSERT has_function_privilege('service_role','studio.studio_offer_due_knowledge_synthesis(text)','EXECUTE');
+END $$;
+
+-- One child has three distinct claims. Only the third has joint support.
+-- The same evidence lines must survive a parent and a subject publication.
+DO $$
+DECLARE
+  loc text:=pg_temp.loc(); actor text:='kb-bs-owner'; root uuid; parent uuid; leaf uuid; target uuid;
+  a uuid; b uuid; c uuid; d uuid; branch_name text;
+  ids jsonb; lines text[]; expected jsonb; grouped jsonb;
+  result jsonb; job uuid; lease uuid; snap jsonb; prior_generation bigint;
+BEGIN
+  SET LOCAL studio.knowledge_synthesis_quiet='0 seconds';
+  root:=(studio.studio_create_knowledge_subject(loc,'substo',actor,gen_random_uuid(),'Ceramics','product',ARRAY['feature'])->>'topicId')::uuid;
+  parent:=(studio.studio_create_knowledge_topic(loc,'substo',actor,gen_random_uuid(),root,root,'Workshop')->>'topicId')::uuid;
+  leaf:=(studio.studio_create_knowledge_topic(loc,'substo',actor,gen_random_uuid(),root,parent,'Kiln')->>'topicId')::uuid;
+  branch_name:='test-kiln';
+  PERFORM pg_temp.put(branch_name,to_jsonb(leaf));
+  a:=pg_temp.add_statement(branch_name,1,root); b:=pg_temp.add_statement(branch_name,2,root);
+  c:=pg_temp.add_statement(branch_name,3,root); d:=pg_temp.add_statement(branch_name,4,root);
+  PERFORM pg_temp.revise(a,'The kiln has a ceramic shelf.');
+  PERFORM pg_temp.revise(b,'The glaze contains iron.');
+  PERFORM pg_temp.revise(c,'The front gauge reads twelve hundred degrees.');
+  PERFORM pg_temp.revise(d,'The rear gauge reads twelve hundred degrees.');
+  lines:=ARRAY['- The kiln has a ceramic shelf [t:'||a||'].',
+    '- The glaze contains iron [t:'||b||'].',
+    '- Two gauges read twelve hundred degrees [t:'||c||'] [t:'||d||'].'];
+  ids:=jsonb_build_array(a,b,c,d);
+  expected:=jsonb_build_object('headline','Workshop facts','summary','Materials and temperature.',
+    'brief','## overview'||E'\n'||array_to_string(lines,E'\n'),'cited_insight_ids',ids);
+  grouped:=jsonb_set(expected,'{brief}',to_jsonb(replace(expected->>'brief',lines[1],
+    '- The kiln has a ceramic shelf [t:'||a||'] [t:'||b||'] [t:'||c||'] [t:'||d||'].')));
+  FOREACH target IN ARRAY ARRAY[leaf,parent,root] LOOP
+    result:=studio.studio_request_knowledge_synthesis(loc,'substo',actor,gen_random_uuid(),target,pg_temp.route());
+    ASSERT result->>'outcome'='queued',result::text;
+    job:=(result->>'jobId')::uuid;
+    PERFORM studio.studio_claim_jobs('evidence-precision',50,60);
+    SELECT lease_token,payload->'snapshot' INTO STRICT lease,snap FROM studio.studio_jobs WHERE id=job;
+    ASSERT snap->>'groundingVersion'='2';
+    IF target IN (parent,root) THEN
+      ASSERT (snap#>'{children,0,claims}') @> to_jsonb(lines) AND jsonb_array_length(snap#>'{children,0,claims}')=3;
+      ASSERT NOT (snap#>'{children,0}' ? 'citedInsightIds');
+      BEGIN
+        PERFORM studio.studio_complete_job(job,'evidence-precision',lease,
+          jsonb_build_object('output',grouped,'model','test-summary-model'));
+        RAISE EXCEPTION 'A child citation bundle published';
+      EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+      BEGIN
+        PERFORM studio.studio_complete_job(job,'evidence-precision',lease,jsonb_build_object('output',
+          jsonb_set(expected,'{brief}',to_jsonb(replace(expected->>'brief','ceramic shelf','steel shelf'))),'model','test-summary-model'));
+        RAISE EXCEPTION 'An altered inherited claim published';
+      EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+    END IF;
+    ASSERT studio.studio_complete_job(job,'evidence-precision',lease,jsonb_build_object('output',expected,'model','test-summary-model'));
+    ASSERT (SELECT brief=expected->>'brief' AND NOT stale FROM studio.studio_knowledge_briefs WHERE (location_id,topic_id)=(loc,target));
+  END LOOP;
+  SELECT max(o.generation) INTO prior_generation FROM studio.studio_knowledge_overview_stamps o WHERE (location_id,topic_id)=(loc,parent);
+
+  -- Simulate a saved v1 ancestor with a bundled citation line. The refreshed
+  -- subject can still reuse the independently cited origin, and the old brief stays readable.
+  UPDATE studio.studio_jobs SET payload=jsonb_set(payload,'{promptVersion}','"studio.knowledge-synthesize.v1"')
+    WHERE id IN (SELECT generated_by_job_id FROM studio.studio_knowledge_briefs WHERE location_id=loc AND topic_id IN (parent,leaf));
+  UPDATE studio.studio_knowledge_briefs SET brief=grouped->>'brief' WHERE (location_id,topic_id)=(loc,parent);
+  snap:=studio.studio_knowledge_synthesis_snapshot(loc,root);
+  ASSERT (snap#>'{children,0,claims}') @> to_jsonb(lines) AND jsonb_array_length(snap#>'{children,0,claims}')=3;
+
+  -- Refresh can reorder inherited text with the same input stamp. The next reader must
+  -- see a new child generation, even when the headline, summary and citation set match.
+  result:=studio.studio_request_knowledge_synthesis(loc,'substo',actor,gen_random_uuid(),parent,pg_temp.route());
+  ASSERT result->>'outcome'='queued';
+  job:=(result->>'jobId')::uuid;
+  PERFORM studio.studio_claim_jobs('evidence-precision',50,60);
+  SELECT lease_token INTO STRICT lease FROM studio.studio_jobs WHERE id=job;
+  ASSERT studio.studio_complete_job(job,'evidence-precision',lease,jsonb_build_object('output',
+    jsonb_set(expected,'{brief}',to_jsonb('## overview'||E'\n'||array_to_string(ARRAY[lines[2],lines[1],lines[3]],E'\n'))),
+    'model','test-summary-model'));
+  ASSERT (SELECT max(o.generation)=prior_generation+1 FROM studio.studio_knowledge_overview_stamps o WHERE (location_id,topic_id)=(loc,parent));
+  ASSERT (SELECT stale FROM studio.studio_knowledge_briefs WHERE (location_id,topic_id)=(loc,root));
 END $$;
 
 ROLLBACK;
