@@ -16,6 +16,9 @@ import { listSubjectPastes, listSubjectSources } from "@/lib/studio/knowledge-su
 import { readKnowledgeLearningModes } from "@/lib/studio/knowledge-learning-mode";
 import { saveSubjectLearningModeAction } from "./actions";
 import { SubjectLearningMode } from "./learning-mode";
+import { manageCodingGrant } from "@/lib/studio/knowledge-coding-server";
+import { changeCodingReaderGrant } from "./coding-reader-action";
+import { CodingReaderSettings } from "./coding-reader-settings";
 import { SourcesView } from "./sources-view";
 
 export const dynamic = "force-dynamic";
@@ -37,7 +40,11 @@ export default async function KnowledgeSubjectSettingsPage({ params, searchParam
   const [checkoutState, route, preferences] = canEdit ? await Promise.all([
     getKnowledgeCheckoutState(locationId, subjectId), describeKnowledgeAnalysisRoute(locationId, true), getTriagePreferences(locationId, subjectId),
   ]) : [undefined, null, null];
-  const learning = await readKnowledgeLearningModes(locationId, subjectId);
+  const canManageReader = access.role === "ADMIN" && !session.actor;
+  const [learning, codingReader] = await Promise.all([
+    readKnowledgeLearningModes(locationId, subjectId),
+    canManageReader ? manageCodingGrant(access, subjectId, "get").catch(() => undefined) : undefined,
+  ]);
   const saveLearningMode = access.role === "ADMIN" && !session.actor
     ? saveSubjectLearningModeAction.bind(null, locationId, subjectId, undefined) : undefined;
   const last = discovery.lastRun;
@@ -49,6 +56,9 @@ export default async function KnowledgeSubjectSettingsPage({ params, searchParam
         id: source.id, label: source.label, mode: learning.sources.find(item => item.sourceId === source.id)?.mode ?? "inherit",
         save: saveSubjectLearningModeAction.bind(null, locationId, subjectId, source.id),
       })) || []} />
+    {codingReader ? <CodingReaderSettings grant={codingReader.grant}
+      change={changeCodingReaderGrant.bind(null, locationId, subjectId)} />
+      : canManageReader && <p role="status" className="text-sm text-muted-foreground">Coding agent access is temporarily unavailable.</p>}
     <section aria-labelledby="weekly-discovery" className="space-y-1 rounded-lg border p-4">
       <h2 id="weekly-discovery" className="font-semibold">Weekly source discovery</h2>
       <p className="text-sm text-muted-foreground">When your paired Mac is ready, it looks for public sources to suggest once a week.</p>

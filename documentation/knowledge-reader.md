@@ -5,8 +5,32 @@ Ask AI and the companion's approved Knowledge tools use `studio.studio_knowledge
 - **Audience.** `owner` returns evidence references and saved citation quotes. `public` returns an empty outline and search, and refuses section and source reads. Public pages serve Website publications.
 - **Ask AI.** The subject panel's **Ask** tab calls `studio_ask_knowledge`, which runs the single Knowledge agent on the owner's Mac. The reply cites sections by id, and `studio_read_knowledge_answer` keeps only ids that are approved sections of the subject. **Paste & setup** keeps the earlier conversation for pasting a source, thread learning and setup, so the old Ask AI contract stays until those move to the agent (Phase 4).
 - **Video and script research.** `studio_our_business_context` now adds an `outline` read through the owner reader for the authorized Location, next to the Our business summary and brief.
-- **Coding agents.** The old `scripts/knowledge-mcp.ts` executable is disabled. Phase 5.6 will add a project-scoped, authenticated reader.
+## Connect a coding agent
 
-## Search quality and local embeddings
+1. Open a Knowledge subject's **Settings** with your own Location admin account.
+2. Select **Coding agent access**, then **Manage access** and **Create grant**.
+3. Create a local file owned by your account. Set its permissions to `0600`.
+4. Copy the token from the dialog. Paste it into the file as its only line. Keep the file outside the repository.
+5. Configure a stdio MCP server in your coding client. Use the script and installed `tsx` from your Estio checkout. Use the HTTPS origin where you created the grant.
 
-`scripts/knowledge-search-quality.ts` replays 20 owner questions (9 exact wording, 11 paraphrases; ids only, no private text) through `search_knowledge` and reports recall@5; `agent` mode runs one real Claude session with the read tools and counts a question as found when any of its searches returned the expected takeaway in the top 5. Measured on production on 2026-12-06: before any change, whole questions 0.40 (7 of 11 paraphrases missed) because search needed every word to match; after ranking on any matching word, raw questions 0.90 and content words 0.95; the agent 1.00 (20/20, 21 searches). **Recommendation:** the agent rephrases its own searches (the rule is in the skill and the `search_knowledge` description), and Knowledge keeps no hand-maintained word lists. If agent recall stays clearly below 0.9 as the subject grows, add local embeddings and fuse them with the lexical ranking by reciprocal rank fusion. Until then skip them.
+For a client that accepts TOML MCP configuration, use this form. Replace the three paths and the origin.
+
+```toml
+[mcp_servers.estio_knowledge]
+command = "/absolute/Estio/node_modules/.bin/tsx"
+args = ["/absolute/Estio/scripts/knowledge-mcp.ts"]
+
+[mcp_servers.estio_knowledge.env]
+KNOWLEDGE_READER_ORIGIN = "https://studio.example.com"
+KNOWLEDGE_READER_TOKEN_FILE = "/absolute/private/knowledge-reader.token"
+```
+
+The client opens the grant file on each tool call. Update that file after rotation. The previous token stops working when rotation succeeds. Revoke the grant from the same settings dialog to stop access. Grants expire after 24 hours. Each subject uses a separate grant. Keep tokens out of prompts, configuration values, command arguments, and URLs.
+
+The four tools are `read_overview`, `read_topic`, `search_decisions`, and `read_citation`. The overview lists child topics and pages of approved Statements across the subject. Topic reads list direct children and Statements. Pass a page's `nextTopicId` or `nextStatementId` back as its corresponding `after` field. Search returns up to eight decisions and reasons from the scoped lexical reader. Open a saved citation with its exact `statementId`, `revision`, and `evidenceId`.
+
+The grant binds your account, current Location membership, app edition, Location, and subject. Every server read checks current admin access and evidence visibility. The reader shares approved Statements supported by Location-visible citations. It uses saved quotes and verified citation positions, including retained quotes whose originals are gone. Your coding client may send the material it reads to its model provider. The MCP client needs no database connection or project checkout access.
+
+## Search evaluation
+
+Run `scripts/knowledge-search-quality.ts phase2` against the seeded disposable database to score grouped lexical queries. This internal command uses `DIRECT_URL`. Agent evaluation uses the same scoped MCP settings above. Set `AGENT_REPLAY` to score an existing event capture without starting a provider or connecting to a database. Both the earlier search event name and the current decision search event name work in replay.

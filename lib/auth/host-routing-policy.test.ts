@@ -138,6 +138,24 @@ test("exact profile webhook bypasses browser auth readiness on first-party realm
  } finally { if (previous === undefined) delete process.env.SUBSTO_APP_HOSTS; else process.env.SUBSTO_APP_HOSTS = previous; }
 });
 
+test("the coding reader reaches bearer authentication only on first-party hosts", async () => {
+  const previous = process.env.SUBSTO_APP_HOSTS;
+  process.env.SUBSTO_APP_HOSTS = "studio.example.com";
+  try {
+    for (const host of ["estio.co", "studio.example.com", "customer.example"]) {
+      const firstParty = host !== "customer.example";
+      const response = await middleware(new NextRequest(`https://${host}/api/studio/knowledge/coding-reader`,
+        { method: "POST", headers: { host } }), undefined);
+      assert.ok(response);
+      assert.equal(response.status, firstParty ? 200 : 404);
+      assert.equal(response.headers.get("x-middleware-next"), firstParty ? "1" : null);
+    }
+  } finally {
+    if (previous === undefined) delete process.env.SUBSTO_APP_HOSTS;
+    else process.env.SUBSTO_APP_HOSTS = previous;
+  }
+});
+
 test("signed-in Substo sign-in pages hand off once with a full load, then stop", () => {
   const now = 1_000_000;
   assert.equal(signedInHandoff("estio", null, now), "none");

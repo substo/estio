@@ -8,7 +8,6 @@ const prismaClientSingleton = () => {
         if (!url.includes('pgbouncer=true')) {
             url += (url.includes('?') ? '&' : '?') + 'pgbouncer=true';
         }
-        console.log("Initializing Prisma with URL:", url.replace(/:[^:@]*@/, ":****@")); // Mask password
     } else {
         console.error("DATABASE_URL is missing!");
     }
