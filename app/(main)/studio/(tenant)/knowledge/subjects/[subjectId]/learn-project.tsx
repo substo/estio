@@ -2,6 +2,9 @@
 
 import { useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { projectLearningDetail } from "@/lib/studio/knowledge-project-learning-status";
+import { useAdaptiveRefresh } from "../../../../_components/auto-refresh";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
@@ -15,6 +18,7 @@ const list = (value: FormDataEntryValue | null) => [...new Set(String(value ?? "
 export function LearnProjectControl({ checkoutState, initiallyOpen = false, saved = [] }: {
   checkoutState?: KnowledgeCheckoutState; initiallyOpen?: boolean; saved?: ProjectSourcePolicy[];
 }) {
+  const router = useRouter();
   const panel = useOptionalKnowledgeChatPanel();
   const checkouts = checkoutState?.checkouts ?? [];
   const deviceId = checkoutState?.mac?.id;
@@ -28,6 +32,11 @@ export function LearnProjectControl({ checkoutState, initiallyOpen = false, save
   const savedForRoot = saved.filter(policy => policy.root === root);
   const policy = savedForRoot.find(policy => policy.ref === selectedRef);
   const status = checkoutState?.projectOverviewStatus?.find(item => item.root === root && item.ref === selectedRef);
+
+  const runs = checkoutState?.projectOverviewRuns ?? [];
+  const run = runs.find(item => item.root === root && item.ref === selectedRef)?.run;
+  const active = runs.some(item => item.run.state === "preparing");
+  useAdaptiveRefresh(active, async () => { router.refresh(); });
 
   function start(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -51,6 +60,7 @@ export function LearnProjectControl({ checkoutState, initiallyOpen = false, save
   return <Dialog open={open} onOpenChange={setOpen}>
     <DialogTrigger asChild><Button ref={trigger} variant={null} size={null} className="studio-action studio-action-primary"
       disabled={!panel}>Learn project overview</Button></DialogTrigger>
+    {active && <span className="text-xs text-muted-foreground" role="status">Learning project overview…</span>}
     <DialogContent className="studio-visual-dialog max-h-[90dvh] overflow-y-auto">
       <DialogHeader>
         <DialogTitle>Learn project overview</DialogTitle>
@@ -95,6 +105,12 @@ export function LearnProjectControl({ checkoutState, initiallyOpen = false, save
             {status.historyPending && <> Commit history review is pending.</>}
             {status.metadataPending && <> Conversation metadata review is pending.</>}
           </p>}
+          {run && <div className="flex flex-wrap gap-x-2 text-sm text-muted-foreground" role="status">
+            {run.state === "preparing" && <span>{run.passes ? `${run.passes} passes saved. Learning continues.` : "Preparing to learn."}</span>}
+            {run.applied > 0 && <span>Applied {run.applied} changes.</span>}
+            {run.firstUpdateId && <Link className="underline" href={`?update=${run.firstUpdateId}`}>Review {run.proposed} updates</Link>}
+            {run.reason && <span>{projectLearningDetail(run.reason)}</span>}
+          </div>}
           <label className="flex items-center gap-2"><input type="checkbox" checked={localOnly} onChange={event => setLocalOnly(event.target.checked)} /> Local only</label>
           {localOnly && <p className="text-sm text-muted-foreground">Save this scope for local processing. Project learning needs a supported local model before it can run.</p>}
           <fieldset hidden={localOnly} disabled={localOnly} className="space-y-2">
@@ -125,7 +141,7 @@ export function LearnProjectControl({ checkoutState, initiallyOpen = false, save
           </details>
         </div>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        <DialogFooter><Button type="submit">{localOnly ? "Save local-only scope" : (status?.remaining || status?.historyPending || status?.metadataPending) ? "Continue project overview" : "Learn project overview"}</Button></DialogFooter>
+        <DialogFooter><Button type="submit" disabled={!localOnly && run?.state === "preparing"}>{localOnly ? "Save local-only scope" : (status?.remaining || status?.historyPending || status?.metadataPending) ? "Continue project overview" : "Learn project overview"}</Button></DialogFooter>
       </form>}
     </DialogContent>
   </Dialog>;

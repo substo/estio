@@ -12,7 +12,7 @@ import { learnTopic, learnTopicStatus } from "./conversation-learning-actions";
 
 export function LearnTopicMenu({ locationId, subjectId, topicId, name, freshness, projects = [] }: {
   locationId: string; subjectId: string; topicId: string; name: string; freshness: TopicLearningStatus;
-  projects?: Array<{ id: string; label: string; localOnly: boolean; lastLearned?: string; activeRequest?: string }>;
+  projects?: Array<{ id: string; label: string; localOnly: boolean; lastLearned?: string; activeRequest?: string; status?: ConversationLearningStatus }>;
 }) {
   const router = useRouter();
   const active = projects.find(project => project.activeRequest);
@@ -20,15 +20,19 @@ export function LearnTopicMenu({ locationId, subjectId, topicId, name, freshness
     active?.activeRequest ? { id: active.activeRequest, source: active.id } : null);
   const [reading, setReading] = useState(Boolean(active));
   const [error, setError] = useState("");
-  const [status, setStatus] = useState<ConversationLearningStatus | null>(null);
+  const [live, setStatus] = useState<ConversationLearningStatus | null>(null);
+  const recent = projects.filter(project => project.status && (project.status.detail || project.status.proposed || project.status.applied || project.status.state === "preparing" && project.status.passes));
+  const outcomes = live && (reading || projects.length === 0 || !recent.length)
+    ? [{ id: "latest", label: undefined, status: live }] : recent;
 
   useAdaptiveRefresh(reading, async () => {
     const current = request.current;
     if (!current) return;
     const result = await learnTopicStatus(locationId, current.id, current.source).catch(() => null);
-    if (request.current !== current || !result || result.state === "preparing") return;
-    request.current = null;
+    if (request.current !== current || !result) return;
     setStatus(result);
+    if (result.state === "preparing") return;
+    request.current = null;
     setReading(false);
     router.refresh();
   });
@@ -68,11 +72,16 @@ export function LearnTopicMenu({ locationId, subjectId, topicId, name, freshness
     </DropdownMenu>
     {reading && <span role="status">{projects.length ? "Learning from the project…" : "Reading conversations…"}</span>}
     {error && <span role="alert">{error}</span>}
-    {status?.state === "ready" && <Link className="font-medium text-primary underline" href={status.href}>Review {status.proposed} {status.proposed === 1 ? "update" : "updates"}</Link>}
-    {status?.applied ? <span role="status">Applied {status.applied} {status.applied === 1 ? "change" : "changes"}</span> : null}
-    {status?.state === "none" && !status.applied && !status.continuing && !status.detail && <span role="status">No new updates</span>}
-    {status?.continuing && <span role="status">More evidence remains. Select Learn this topic to continue.</span>}
-    {status?.state !== "stopped" && status?.detail && <span role="status">{status.detail}</span>}
-    {status?.state === "stopped" && <span role="status">{status.detail ?? "The Mac couldn’t finish learning this topic."}</span>}
+    {outcomes.map(({ id, label, status }) => status && <div key={id} className="flex flex-wrap gap-x-2">
+      {label && projects.length > 1 && <span className="break-all">{label}</span>}
+      {status.passes && status.state === "preparing" ? <span role="status">{status.passes} {status.passes === 1 ? "pass" : "passes"} saved</span> : null}
+      {status.progress?.remaining ? <span>{status.progress.remaining} {status.progress.remaining === 1 ? "area" : "areas"} left</span> : null}
+      {status.progress?.exchangesPending && <span>Conversation evidence remains</span>}
+      {status.progress?.historyPending && <span>Commit history remains</span>}
+      {status.proposed > 0 && <Link className="font-medium text-primary underline" href={status.href}>Review {status.proposed} {status.proposed === 1 ? "update" : "updates"}</Link>}
+      {status.applied ? <span role="status">Applied {status.applied} {status.applied === 1 ? "change" : "changes"}</span> : null}
+      {status.state === "none" && !status.applied && !status.detail && <span role="status">No new updates</span>}
+      {(status.detail || status.state === "stopped") && <span role="status">{status.detail ?? "The Mac could not finish reading."}</span>}
+    </div>)}
   </div>;
 }

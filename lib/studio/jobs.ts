@@ -24,6 +24,7 @@ export interface StudioJobRow {
   executionUsage?: StudioExecutionUsage | null;
   knowledgeRunUsage?: { accountedTokens: number; elapsedMs: number; unreportedAttempts: number } | null;
   isPaste: boolean;
+  projectRequester: boolean;
   pasteRequester: boolean;
   pasteWait?: "authority" | "ready" | "provider" | "mac" | "local_model" | "resources" | null;
   pasteProgress?: { done: number; total: number } | null;
@@ -73,6 +74,7 @@ export async function listStudioJobs(locationId: string, page = 0, focus?: strin
         coalesce(t.knowledge_ms_left=0 OR t.knowledge_tokens_left=0,false) AS "budgetExhausted",
         CASE WHEN t.kind='studio.knowledge_synthesize'
           THEN studio.studio_synthesis_needs_review(t.location_id,NULL,t.id) ELSE false END AS "paidSynthesisAttempt",
+        coalesce(t.payload ? 'projectAccess' AND t.created_by_clerk_user_id=${access.userId},false) AS "projectRequester",
         t.payload ? 'pasteSubmissionId' AS "isPaste",
         coalesce(t.payload ? 'pasteSubmissionId' AND t.created_by_clerk_user_id=${access.userId},false) AS "pasteRequester",
         CASE WHEN t.payload ? 'pasteSubmissionId' AND (t.status='queued' OR t.status='running' AND t.lease_expires_at<=clock_timestamp())

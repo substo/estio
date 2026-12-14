@@ -12,7 +12,7 @@ import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
 import { InvalidProviderResult, type CliEventTrace } from "./cli-events";
 import type { DeviceCredentials } from "./config";
 import { allowedRepositories, codeQuoteAnchor, openProjectSnapshot, readCode } from "./knowledge-read-code";
-import { planProjectExchanges } from "./knowledge-project-topic";
+import { maxProjectExchangeBytes, planProjectExchanges, projectExchangeCache } from "./knowledge-project-topic";
 import { indexProjectConversations } from "./knowledge-conversations";
 import { planProjectOverview, projectOverviewStatus } from "./knowledge-project-overview";
 import { deviceCall } from "./http-queue";
@@ -27,6 +27,7 @@ const payload = z.object({
   sourceKind: z.enum(["thread", "topic", "watch"]).optional(), discussUpdateId: z.string().uuid().optional(), answerOnly: z.boolean().optional(), setup: z.boolean().optional(),
   learn: z.boolean().optional(), update: z.boolean().optional(), part: z.enum(["slides"]).optional(), authority: z.enum(["official", "internal", "expert", "community"]).optional(), projectAccess: projectAccessGrant.optional(),
   projectTopic: projectTopicScope.optional(),
+  projectRunCommit: projectOid.optional(),
   localOnly: z.boolean().optional(), requiredDeviceId: z.string().uuid().optional(),
   sourceIntakeVersion: z.literal(1).optional(), pasteSubmissionId: z.string().uuid().optional(), pasteProposalVersion: z.literal(1).optional(),
   answerVersion: z.union([z.literal(1), z.literal(knowledgeAgentAnswerVersion)]).optional(), discussionId: z.string().uuid().nullish(), question: z.string().max(2000).nullish(),
@@ -61,6 +62,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
   /** Content-free call summary (tool, operation, error code) so a run can be diagnosed without storing source text. */
   trace?: (summary: { jobId: string; calls: Array<{ tool: string; operation?: string; error?: string }>; cli?: CliEventTrace; failure?: string }) => void;
 }): StudioJobHandler {
+  const exchangeCache = projectExchangeCache();
   return async (job, context) => {
     const started = Date.now();
     const budget = job.payload.runBudget === undefined ? undefined : runBudget.parse(job.payload.runBudget);
@@ -122,25 +124,39 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
         throw new StudioJobError("knowledge_project_scope", "Project access changed or its lease expired.", false);
       }
     };
+    if (project && budget && (budget.unitMs <= 0 || budget.unitTokens <= 0)) {
+      throw new StudioJobError("knowledge_run_limit", "This run used its allowance. Earlier project positions are saved.", false);
+    }
+    const projectRead = async <T>(read: () => Promise<T>) => {
+      try { return await read(); }
+      catch (error) {
+        context.signal.throwIfAborted();
+        if (timeLeft() <= 0) throw timeLimit();
+        throw error;
+      }
+    };
     const projectSignal = project ? AbortSignal.any([context.signal, AbortSignal.timeout(Math.max(1, Math.floor(timeLeft())))]) : context.signal;
-    const snapshot = project ? await openProjectSnapshot(project.policy, project.rootId, repositories, projectSignal, authorizeProject) : undefined;
+    const snapshot = project ? await projectRead(() => openProjectSnapshot(project.policy, project.rootId, repositories,
+      projectSignal, authorizeProject, input.data.projectRunCommit)) : undefined;
     const savedProject = snapshot ? await runTool("read_project_map", {}) : undefined;
     const topicTerms = projectTopic?.terms.map(term => redactEvidenceSecrets(term));
     const overview = snapshot && project
-      ? await planProjectOverview(snapshot, project.policy, savedProject, projectSignal,
-        (policy, check, signal) => indexProjectConversations(policy, check, signal, deps.conversationHome), topicTerms) : undefined;
+      ? await projectRead(() => planProjectOverview(snapshot, project.policy, savedProject, projectSignal,
+        (policy, check, signal) => indexProjectConversations(policy, check, signal, deps.conversationHome), topicTerms)) : undefined;
     if (projectTopic && overview?.conversationState === "unavailable") {
       throw new StudioJobError("knowledge_conversation_unavailable", "An approved conversation location is unavailable. The topic position has not advanced.", false);
     }
     const exchanges = overview && project && topicTerms && snapshot
-      ? await planProjectExchanges({ entries: overview.conversationLocators, policy: project.policy, name: redactEvidenceSecrets(projectTopic!.name), terms: topicTerms,
-        saved: savedProject, check: snapshot.check, signal: projectSignal }) : undefined;
+      ? await projectRead(() => planProjectExchanges({ entries: overview.conversationLocators, policy: project.policy, name: redactEvidenceSecrets(projectTopic!.name), terms: topicTerms,
+        saved: savedProject, check: snapshot.check, signal: projectSignal, cache: exchangeCache, cacheScope: project.registration,
+        batchBytes: Math.max(0, Math.min(40_000, (budget?.unitTokens ?? 96_000) - Buffer.byteLength(skill) - 24_000)) })) : undefined;
+    const codePending = overview ? !overview.outcome().complete : false;
     const stageOverview = async () => {
       if (!snapshot || !overview) return;
       await snapshot.check();
       const checkpoint = overview.outcome();
       const response = await runTool(exchanges ? "project_topic_checkpoint" : "project_overview_checkpoint",
-        exchanges ? { ...checkpoint, ...exchanges.checkpoint() } : checkpoint);
+        exchanges ? { ...checkpoint, ...exchanges.checkpoint(), exchangesRead: exchanges.count } : checkpoint);
       if (response.ready !== true) throw new StudioJobError("knowledge_project_scope", "Studio could not stage the project position.", true);
       return checkpoint;
     };
@@ -246,7 +262,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
         }
         if ((pasteSection || budget || snapshot) && tool === "complete_intake") {
           if (exchanges && (!searchedKnowledge || !readProjectMap || exchanges.hasWork && !readProjectExchange)) {
-            return { error: "incomplete_coverage", message: "Read the project map, search approved Knowledge and read the complete selected exchange before finishing." };
+            return { error: "incomplete_coverage", message: "Read the project map, search approved Knowledge and read every page of the selected exchanges before finishing." };
           }
           if (overview) {
             const receipt = knowledgeAgentTools.complete_intake.input.parse(args);
@@ -265,6 +281,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
         let projectTurns: Array<z.infer<typeof projectTurnAnchor> | null> | undefined;
         if (tool === "read_project_exchange" && exchanges) {
           calls.push({ tool });
+          await snapshot!.check();
           const page = exchanges.read(knowledgeAgentTools.read_project_exchange.input.parse(args).offset ?? 0);
           readProjectExchange ||= page.nextOffset === null;
           return page;
@@ -366,7 +383,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
           }),
         } : { goal: pasteSection
           ? "Compare the current stored paste section with approved Knowledge. Use read_source_chunk once to read it. Cite exact quotes from that section. Follow the stored-paste instructions and final outcome contract. Stage the smallest durable changes and call complete_intake with this part ID and its accepted proposal IDs, or a skip reason. The queue handles subsequent sections."
-          : projectTopic ? "Learn the selected project topic. Compare relevant files and dependencies, affected commits, the whole exchange if available, and approved Knowledge. Follow the Learn a project topic steps."
+          : projectTopic ? "Learn the selected project topic. Compare the selected exchanges, relevant committed evidence, and approved Knowledge. Follow the Learn a project topic steps."
           : learn ? "Learn the project overview from the source: follow the Learn a project overview steps, propose cited takeaways for the changed areas, save progress, then finish with a short plain answer saying what you proposed and what remains."
           : setup ? setupOutlineVersion
             ? "Set up this subject from the source. Call propose_setup once with the goal, lenses and outline. Suggest sources separately. Complete intake with no change receipts."
@@ -378,7 +395,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
           : sourceKind === "topic" ? "Learn only durable information about the focused topic from its selected new conversation material."
           : sourceKind ? "Learn durable changes from the selected new conversation material."
             : "Compare this pasted source with approved Knowledge and propose the smallest durable changes.",
-          ...(projectTopic ? { topicName: redactEvidenceSecrets(projectTopic.name), exchangeAvailable: exchanges?.hasWork } : {}),
+          ...(projectTopic ? { topicName: redactEvidenceSecrets(projectTopic.name), exchangeAvailable: exchanges?.hasWork, exchangeCount: exchanges?.count, projectCodePending: codePending } : {}),
           ...(project ? { projectPreferences: project.policy.preferences, projectRef: redactEvidenceSecrets(project.policy.ref) } : {}),
           sourceKind: sourceKind ?? (project ? "local_project" : update ? "library_import" : "pasted_text"), subjectId, focusTopicId: topicId, sourceRevisionId, ...(pasteSection ? { section: { ordinal: pasteSection.ordinal,
             startByte: pasteSection.startByte, endByte: pasteSection.endByte, sourceBytes: pasteSection.sourceBytes } } : {}),
@@ -521,10 +538,13 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
           eligible = [];
           for (const step of route.steps) {
             projectSignal.throwIfAborted();
-            const reported = await deps.adapter(step.provider).knowledgeContextBytes?.(step.model, projectSignal);
-            const bytes = typeof reported === "number" && Number.isSafeInteger(reported) ? Math.min(352_000, reported) : 64_000;
+            const reported = await projectRead(async () => deps.adapter(step.provider).knowledgeContextBytes?.(step.model, projectSignal));
+            const bytes = typeof reported === "number" && Number.isSafeInteger(reported) ? Math.min(maxProjectExchangeBytes, reported) : 64_000;
             if (exchanges.bytes <= bytes) { eligible.push(step); topicContext.set(step.provider, bytes); }
           }
+        }
+        if (budget && exchanges?.hasWork && exchanges.bytes >= remainingContext) {
+          throw new StudioJobError("knowledge_context_limit", "The whole exchange exceeds the current run allowance. Its position has not advanced.", false);
         }
         if (!eligible.length && exchanges?.hasWork) throw new StudioJobError("knowledge_exchange_too_large",
           `The whole exchange requires ${exchanges.bytes.toLocaleString("en-US")} context bytes. No eligible model can read it. Its position has not advanced.`, false);
@@ -541,7 +561,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       await snapshot.check();
       reply = redactEvidenceSecrets(reply);
     }
-    return { knowledgeAgent: true, capability, provider: result.provider, model: result.model ?? "native-default",
+    return { knowledgeAgent: true, capability, ...(snapshot && { projectPass: true }), provider: result.provider, model: result.model ?? "native-default",
       ...(budget ? { actualModel, ...(pasteCheckpoint ? { pasteCheckpoint } : {}) } : {}),
       usage: result.value, wallMs: Date.now() - started,
       ...(answer ? { answer } : (discussUpdateId || answerOnly) && reply.trim() ? { reply: reply.trim().slice(0, 3000) } : {}) };

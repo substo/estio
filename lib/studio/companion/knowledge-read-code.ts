@@ -51,10 +51,11 @@ export async function projectRootInventory(roots: string[]) {
 
 type Tree = Awaited<ReturnType<typeof readCodeTree>>;
 type FileEntry = Tree["files"][number];
+const projectTrees = new Map<string, Tree>();
 const clean = (text: string) => redactEvidenceSecrets(text, "lines").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "");
 
 export async function openProjectSnapshot(policy: ProjectSourcePolicy, rootId: string, repositories: () => Promise<string[]>,
-  signal?: AbortSignal, authorize?: (commit?: string) => Promise<void>) {
+  signal?: AbortSignal, authorize?: (commit?: string) => Promise<void>, pinned?: string) {
   const { root, ref } = policy;
   const git = createCodeGit(root, signal);
   const stillAllowed = async () => {
@@ -66,7 +67,10 @@ export async function openProjectSnapshot(policy: ProjectSourcePolicy, rootId: s
     await stillAllowed();
     if ((await git(["rev-parse", "--show-toplevel"], { maxBuffer: 4096 })).trimEnd() !== root) throw unavailable();
     const include = (path: string) => includeProjectPath(path, policy);
-    const commit = await resolveCodeCommit(ref, git);
+    const commit = await resolveCodeCommit(ref, git, pinned);
+    if (pinned && commit !== pinned) {
+      throw new StudioJobError("knowledge_project_ref_changed", "The saved revision is no longer on the authorized branch.", false);
+    }
     const check = async () => {
       await authorize?.(commit);
       await stillAllowed();
@@ -76,7 +80,18 @@ export async function openProjectSnapshot(policy: ProjectSourcePolicy, rootId: s
         !await git(["merge-base", "--is-ancestor", commit, current], { maxBuffer: 512 }).then(() => true, () => false)) throw unavailable();
     };
     await check();
-    const tree = await readCodeTree(ref, git, commit, true, include, false);
+    const loadTree = async (revision: string) => {
+      const key = JSON.stringify([rootId, ref, policy.include, policy.exclude, revision]);
+      const cached = projectTrees.get(key);
+      if (cached) return cached;
+      const result = await readCodeTree(ref, git, revision, true, include, false);
+      if (result.files.length <= 20_000) {
+        if (projectTrees.size >= 3) projectTrees.delete(projectTrees.keys().next().value!);
+        projectTrees.set(key, result);
+      }
+      return result;
+    };
+    const tree = await loadTree(commit);
     const files = new Map(tree.files.map(entry => [entry.path, entry.blob]));
     const blobs = new Map<string, string>();
     const guarded = async <T>(read: () => Promise<T>) => {
@@ -85,8 +100,9 @@ export async function openProjectSnapshot(policy: ProjectSourcePolicy, rootId: s
         const result = await read();
         await check();
         return result;
-      } catch {
+      } catch (error) {
         signal?.throwIfAborted();
+        if (error instanceof StudioJobError) throw error;
         throw unavailable();
       }
     };
@@ -127,7 +143,7 @@ export async function openProjectSnapshot(policy: ProjectSourcePolicy, rootId: s
         return guarded(async () => {
           if (!await ancestor(previous)) return { rebuild: true as const, commit: tree.commit };
           if (!deltas.has(previous)) {
-            const before = previous === tree.commit ? tree : await readCodeTree(ref, git, previous, true, include, false);
+            const before = previous === tree.commit ? tree : await loadTree(previous);
             const prior = new Map(before.files.map(file => [file.path, file.blob]));
             const changes = tree.files.flatMap(file => {
               const blob = prior.get(file.path);
@@ -194,9 +210,10 @@ export async function openProjectSnapshot(policy: ProjectSourcePolicy, rootId: s
         });
       },
     };
-  } catch {
+  } catch (error) {
     // Git and fs errors may include source text, command output and local paths.
     signal?.throwIfAborted();
+    if (error instanceof StudioJobError && ["knowledge_project_ref_changed", "knowledge_project_scope"].includes(error.code)) throw error;
     throw unavailable();
   }
 }

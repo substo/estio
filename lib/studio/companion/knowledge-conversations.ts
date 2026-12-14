@@ -713,13 +713,13 @@ export async function indexProjectConversations(policy: ProjectSourcePolicy, che
 
 /** The project reader uses the indexed identities and reads complete, locally redacted user/answer exchanges. */
 export async function* readProjectConversation(entry: ProjectConversationEntry, policy: ProjectSourcePolicy,
-  check: () => Promise<void>, signal: AbortSignal, reportPending: () => void): AsyncGenerator<Exchange<string | number>> {
+  check: () => Promise<void>, signal: AbortSignal, reportPending: () => void, from?: string | number): AsyncGenerator<Exchange<string | number>> {
   const branch = policy.ref.replace(/^refs\/heads\//, "").replace(/^refs\/remotes\/[^/]+\//, "");
   const permittedBranch = (value: unknown) => value === branch || value === policy.ref;
   const permittedCwd = (value: unknown): value is string => typeof value === "string" && normalize(value) === value
     && inside(value, policy.root) && !policy.exclude.some(path => inside(value, join(policy.root, path)));
   const blocked = () => new StudioJobError("knowledge_conversation_unavailable",
-    "An approved conversation changed or could not be read completely. Run Learn this topic again to resume.", true);
+    "An approved conversation changed or could not be read completely. Its last complete position is saved.", false);
   const verify = async () => {
     await check();
     const info = await lstat(entry.location).catch(() => null);
@@ -771,7 +771,7 @@ export async function* readProjectConversation(entry: ProjectConversationEntry, 
       await verify();
       return { id: entry.nativeId, root: text(row.root), worktree: entry.cwd, branch, parent: text(row.parent), title: null, started: 0 };
     };
-    let cursor = `${start}|`;
+    let cursor = typeof from === "string" ? from : `${start}|`;
     for (;;) {
       const thread = await verifyThread();
       const rows = await t3Rows(entry.location, thread, start, cursor, 60, signal, true);
@@ -793,8 +793,8 @@ export async function* readProjectConversation(entry: ProjectConversationEntry, 
     try {
       const opened = await file.stat();
       if (!opened.isFile() || opened.dev !== info.dev || opened.ino !== info.ino || opened.size !== info.size) throw blocked();
-      let before = 0;
-      for await (const { line, next } of lines(file, 0, info.size)) {
+      let before = typeof from === "number" ? from : 0;
+      for await (const { line, next } of lines(file, before, info.size)) {
         if (line === null) throw new StudioJobError("knowledge_exchange_too_large", "A conversation line exceeds the local reader limit. Its position has not advanced.", false);
         const row = parse(line);
         if (!Object.keys(row).length && line.trim() !== "") throw blocked();

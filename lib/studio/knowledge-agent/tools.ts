@@ -12,6 +12,7 @@ export const knowledgeAgentSetupOutlineVersion = 1;
 export const knowledgeProjectAccessVersion = 1;
 export const knowledgeProjectOverviewVersion = 1;
 export const knowledgeProjectTopicVersion = 1;
+export const knowledgeProjectContinuationVersion = 1;
 export const knowledgeAgentVersion = "studio.knowledge-agent.v1";
 const id = z.string().uuid();
 const cursor = z.string().regex(/^[A-Za-z0-9_-]+$/).max(2048).optional();
@@ -144,7 +145,7 @@ export const knowledgeAgentTools = {
       sourceType: z.enum(["web_page", "web_section", "rss"]).nullable().optional(),
     }).strict()).min(1).max(10),
   }),
-  read_project_exchange: tool("Read the selected redacted exchange in order. Follow nextOffset to the end before citing. Fragments of one turn share its ID and give Unicode start and exclusive end. Cite the complete turn coordinates.", { offset: z.number().int().nonnegative().optional() }),
+  read_project_exchange: tool("Read the selected whole redacted exchanges in order. Follow nextOffset to the end before citing. Fragments of one turn share its ID and give Unicode start and exclusive end. Cite the complete turn coordinates.", { offset: z.number().int().nonnegative().optional() }),
   read_project_map: tool("Project learning only. Page the authorized area map at the pinned commit. Use nextOffset to browse. Each area includes its fingerprint and suggested starting files.", {
     offset: z.number().int().min(0).optional(),
   }),
@@ -183,11 +184,14 @@ export const knowledgeAgentMcpTools = knowledgeAgentToolNames.map(name => ({
 
 export function knowledgeAgentPrompt(skill: string, names = knowledgeAgentToolsFor(false)) {
   const projectTopic = names.includes("read_project_exchange");
-  const projectOverview = names.includes("read_project_map") && !projectTopic;
-  const scopedSkill = skill.split(/(?=^## )/m)
+  const project = names.includes("read_project_map");
+  const projectOverview = project && !projectTopic;
+  const instructions = project ? skill.replace(/^# Curate a Knowledge source\n[\s\S]*?(?=^## )/m, "") : skill;
+  const scopedSkill = instructions.split(/(?=^## )/m)
     .filter(section => (projectOverview || !section.startsWith("## Learn a project overview\n"))
       && (projectTopic || !section.startsWith("## Learn a project topic\n"))
-      && (!(projectOverview || projectTopic) || !/^## (Read a source update|Learn from a stored paste|Set up a subject)\n/.test(section))).join("");
+      && (project ? !/^## (Read a source update|Learn from a stored paste|Set up a subject)\n/.test(section)
+        : !section.startsWith("## Project learning rules\n"))).join("");
   return `${knowledgeAgentVersion}\n\n${scopedSkill.trim()}\n\n## Available tools\n\n${knowledgeAgentMcpTools.filter(tool => names.includes(tool.name))
     .map(({ name, description, inputSchema }) => `${name}\n${description}\n${JSON.stringify(inputSchema)}`).join("\n\n")}`;
 }
@@ -199,6 +203,7 @@ export const knowledgeAgentCompletion = z.union([z.object({
   model: text(100),
   actualModel: z.string().regex(/^[A-Za-z0-9._:/-]{1,100}$/).nullable().optional(),
   usage: z.object({ input: z.number().int().min(0).max(10_000_000), cached: z.number().int().min(0).max(10_000_000), output: z.number().int().min(0).max(10_000_000) }).nullable(),
+  projectPass: z.literal(true).optional(),
   pasteCheckpoint: knowledgeAgentTools.complete_intake.input.optional(),
   wallMs: z.number().int().min(0).max(900_000),
   /** The agent's plain-words answer when the owner is discussing a pending update. */

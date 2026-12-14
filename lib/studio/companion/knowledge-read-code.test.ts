@@ -286,7 +286,7 @@ test("interval positions distinguish partial review, deletion, unchanged tips an
   const policy: ProjectSourcePolicy = { root, ref: "refs/heads/main", include: [], exclude: ["app/private"],
     preferences: "", conversationRoots: [], conversationProviders: [], providers: ["codex"], localOnly: false };
   const id = (await projectRootIdentity(root))!;
-  const snapshot = () => openProjectSnapshot(policy, id, async () => [root]);
+  const snapshot = (pinned?: string) => openProjectSnapshot(policy, id, async () => [root], undefined, undefined, pinned);
   const { planProjectOverview } = await import("./knowledge-project-overview");
   const signal = new AbortController().signal;
   const before = await snapshot();
@@ -306,6 +306,9 @@ test("interval positions distinguish partial review, deletion, unchanged tips an
   git("rm", "src/orchard/weights.ts");
   git("commit", "-m", "Remove weights");
   const deleted = await snapshot();
+  const continued = await snapshot(before.commit);
+  assert.equal(continued.commit, before.commit);
+  assert.ok(continued.contains("src/orchard/weights.ts"));
   const deletion = await planProjectOverview(deleted, policy, saved, signal);
   const removed = deletion.map().areas.find(item => item.area === area.area)!;
   assert.ok(removed.removed && removed.changed);
@@ -326,6 +329,7 @@ test("interval positions distinguish partial review, deletion, unchanged tips an
   git("reset", "--hard", firstCommit);
   git("commit", "--allow-empty", "-m", "Alternate branch");
   await assert.rejects(deleted.readFile("README.md"), /registered checkout or branch is unavailable/);
+  await assert.rejects(snapshot(deleted.commit), { code: "knowledge_project_ref_changed" });
   const rewritten = await planProjectOverview(await snapshot(), policy, saved, signal);
   assert.equal(rewritten.unchanged, false);
   assert.equal(rewritten.map().changedAreas, original.length);

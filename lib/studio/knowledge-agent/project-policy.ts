@@ -49,6 +49,11 @@ export const projectHistoryPosition = z.object({
   nextOffset: z.number().int().nonnegative().nullable(),
 }).strict();
 
+export const projectMetadataPosition = z.object({
+  fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+  nextOffset: z.number().int().positive().max(240),
+}).strict();
+
 export const projectOverviewCheckpoint = z.object({
   base: z.string().uuid().nullable(),
   complete: z.boolean(),
@@ -60,6 +65,7 @@ export const projectOverviewCheckpoint = z.object({
   historyPending: z.boolean(),
   history: projectHistoryPosition.optional(),
   metadataPending: z.boolean(),
+  metadata: projectMetadataPosition.optional(),
   rebuilt: z.boolean(),
   dependencies: z.record(z.string().max(120), projectDependencyPositions).optional(),
 }).strict();
@@ -69,7 +75,7 @@ export const projectTopicPositions = z.record(z.string().regex(/^[a-f0-9]{32}$/)
 export const projectTopicScope = z.object({ name: z.string().max(500), terms: z.array(z.string().max(500)).min(1).max(12) }).strict();
 export const projectTopicCheckpoint = projectOverviewCheckpoint.extend({
   selection: z.string().regex(/^[a-f0-9]{64}$/), exchanges: projectTopicPositions, exchangeIndex: projectTopicPositions,
-  exchangesPending: z.boolean(), awaitingReply: z.boolean(),
+  exchangesPending: z.boolean(), awaitingReply: z.boolean(), exchangesRead: z.number().int().min(0).max(16).optional(),
 });
 
 export const projectTurnAnchor = z.object({

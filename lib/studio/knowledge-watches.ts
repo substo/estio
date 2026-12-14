@@ -1,3 +1,4 @@
+import type { ProjectLearningStatus } from "./knowledge-project-learning-status";
 import "server-only";
 import { Prisma } from "@prisma/client";
 import { getStudioAccess } from "./access";
@@ -140,9 +141,10 @@ export interface KnowledgeCheckoutState {
   mac: { id: string; name: string } | null;
   checkouts: Array<{ path: string; t3: boolean }>;
   projectOverviewVersion?: 1;
+  projectOverviewRuns?: Array<{ root: string; ref: string; run: ProjectLearningStatus }>;
   projectOverviewStatus?: Array<{ root: string; ref: string; learnedAt: string; remaining: number; commit: string | null; historyPending: boolean; metadataPending: boolean }>;
   projectScopes?: ProjectSourcePolicy[];
-  projectTopicScopes?: Array<{ id: string; label: string; localOnly: boolean; learned: Record<string, string>; active: Record<string, string> }>;
+  projectTopicScopes?: Array<{ id: string; label: string; localOnly: boolean; learned: Record<string, string>; runs: Record<string, { request: string; status: ProjectLearningStatus }> }>;
   candidates: ProjectCandidateView[];
   githubRepos?: Record<string, string>;
   canManage: boolean;
@@ -173,12 +175,18 @@ export async function getKnowledgeCheckoutState(locationId: string, subjectId?: 
   const githubRepos = Object.fromEntries(projects.flatMap(item => allowed.has(item.path) && item.githubRepo ? [[item.path, item.githubRepo]] : []));
   const canManage = canManageStudioAi(access) && !(await auth()).actor;
   const scopes = subjectId && canManage && caps.knowledgeProjectAccessVersion === 1
-    ? await studioDb.rows<{ id: string; policy: unknown; cursor: unknown; registration: string; active: Record<string, string> | null }>(Prisma.sql`
-      SELECT s.id,s.locator#>'{grant,policy}' AS policy,s.cursor,s.locator#>>'{grant,registration}' AS registration,
-        (SELECT jsonb_object_agg(j.payload->>'topicId',j.payload->>'sourceRevisionId' ORDER BY j.created_at)
-          FROM studio.studio_jobs j WHERE j.location_id=s.location_id AND j.device_id::text=s.locator#>>'{grant,deviceId}'
-            AND j.kind='studio.knowledge_agent' AND j.status IN ('queued','running') AND j.payload ? 'projectTopic'
-            AND j.payload->'projectAccess'=s.locator->'grant') AS active
+    ? await studioDb.rows<{ id: string; policy: unknown; cursor: unknown; registration: string; current: boolean; runs: Record<string, { request: string; status: ProjectLearningStatus }> | null }>(Prisma.sql`
+      SELECT s.id,coalesce(s.locator->>'deviceConfigVersion'=${String(device.config_version)}
+        AND s.locator#>>'{grant,rootId}'=${JSON.stringify(caps.knowledgeProjectRoots ?? {})}::jsonb->>(s.locator#>>'{grant,policy,root}'),false) AS "current",
+        s.locator#>'{grant,policy}' AS policy,s.cursor,s.locator#>>'{grant,registration}' AS registration,
+        (SELECT jsonb_object_agg(run.key,jsonb_build_object('request',run.request,
+            'status',studio.studio_project_learning_status(s.location_id,${access.app},${access.userId},run.id)))
+          FROM (
+            SELECT DISTINCT ON (j.payload->>'topicId') j.id,j.payload->>'topicId' AS key,j.payload->>'sourceRevisionId' AS request
+            FROM studio.studio_jobs j WHERE j.location_id=s.location_id AND j.device_id::text=s.locator#>>'{grant,deviceId}'
+              AND j.kind='studio.knowledge_agent' AND j.payload->'projectAccess'=s.locator->'grant'
+            ORDER BY j.payload->>'topicId',j.created_at DESC,j.id DESC
+          ) run) AS runs
       FROM studio.studio_knowledge_subject_sources s
       WHERE location_id=${locationId} AND subject_id=${subjectId}::uuid AND kind='local_project' AND enabled AND binned_at IS NULL AND retired_at IS NULL
         AND locator#>>'{grant,requester}'=${access.userId} AND locator#>>'{grant,app}'=${access.app}
@@ -187,26 +195,31 @@ export async function getKnowledgeCheckoutState(locationId: string, subjectId?: 
     const parsed = projectSourcePolicy.safeParse(policy);
     return parsed.success && allowed.has(parsed.data.root) ? [parsed.data] : [];
   });
-  const projectTopicScopes = scopes.flatMap(({ id, policy, cursor, registration, active }) => {
+  const projectTopicScopes = scopes.flatMap(({ id, policy, cursor, registration, current, runs }) => {
     const scope = projectSourcePolicy.safeParse(policy);
     if (!scope.success || !allowed.has(scope.data.root)) return [];
     const { projectTopics } = (cursor ?? {}) as { projectTopics?: Record<string, { registration?: string; learnedAt?: string }> };
     const learned = Object.fromEntries(Object.entries(projectTopics ?? {}).flatMap(([topic, position]) =>
-      position.registration === registration && position.learnedAt ? [[topic, position.learnedAt]] : []));
-    return [{ id, label: `${scope.data.root} · ${scope.data.ref}`, localOnly: scope.data.localOnly, learned, active: active ?? {} }];
+      current && position.registration === registration && position.learnedAt ? [[topic, position.learnedAt]] : []));
+    return [{ id, label: `${scope.data.root} · ${scope.data.ref}`, localOnly: scope.data.localOnly, learned, runs: runs ?? {} }];
   });
-  const projectOverviewStatus = scopes.flatMap(({ policy, cursor }) => {
+  const projectOverviewStatus = scopes.flatMap(({ policy, cursor, current }) => {
     const scope = projectSourcePolicy.safeParse(policy);
-    if (!scope.success || !allowed.has(scope.data.root) || !cursor || typeof cursor !== "object") return [];
+    if (!scope.success || !allowed.has(scope.data.root) || !current || !cursor || typeof cursor !== "object") return [];
     const { learnedAt, projectOverview, commit } = cursor as { learnedAt?: string; projectOverview?: { remaining?: number; historyPending?: boolean; metadataPending?: boolean }; commit?: string };
     return typeof learnedAt === "string" && typeof projectOverview?.remaining === "number"
       ? [{ root: scope.data.root, ref: scope.data.ref, learnedAt, remaining: projectOverview.remaining, commit: commit ?? null,
         historyPending: projectOverview.historyPending === true, metadataPending: projectOverview.metadataPending === true }] : [];
   });
+  const projectOverviewRuns = scopes.flatMap(({ policy, runs }) => {
+    const scope = projectSourcePolicy.safeParse(policy);
+    const run = subjectId ? runs?.[subjectId]?.status : undefined;
+    return run && scope.success && allowed.has(scope.data.root) ? [{ root: scope.data.root, ref: scope.data.ref, run }] : [];
+  });
   return {
     availability: checkoutAvailability({ online, manageVersion: caps.knowledgeRepositoryManageVersion === 1 }),
     mac: { id: device.id, name: device.name }, checkouts: reported.map(path => ({ path, t3 })), candidates, githubRepos,
-    canManage, projectScopes, projectTopicScopes, projectOverviewStatus, ...(caps.knowledgeProjectOverviewVersion === 1 ? { projectOverviewVersion: 1 } : {}),
+    canManage, projectScopes, projectTopicScopes, projectOverviewStatus, projectOverviewRuns, ...(caps.knowledgeProjectContinuationVersion === 1 ? { projectOverviewVersion: 1 } : {}),
   };
 }
 

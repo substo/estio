@@ -1,3 +1,4 @@
+import { projectTopicStatus } from "@/lib/studio/knowledge-conversation-learning";
 import { KnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel";
 import { SubjectKnowledgeChat } from "./subject-knowledge-chat";
 import type { SetupState } from "../../_review/discussion-actions";
@@ -133,7 +134,12 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     return {
       id: node.id, name: node.name || path.at(-1) || "Overview", route: node.route, kind: node.kind, href: subjectHref(subjectId, node.id),
       learning: node.id !== subjectId && canLearn ? <LearnTopicMenu key={node.id} locationId={locationId}
-        subjectId={subjectId} topicId={node.id} name={node.name} projects={checkoutState?.projectTopicScopes?.map(project => ({ ...project, lastLearned: project.learned[node.id], activeRequest: project.active[node.id] }))} freshness={learning?.[node.id] ?? { lastLearned: null, newConversations: 0 }} /> : null,
+        subjectId={subjectId} topicId={node.id} name={node.name} projects={checkoutState?.projectTopicScopes?.map(project => {
+          const run = project.runs[node.id];
+          return { id: project.id, label: project.label, localOnly: project.localOnly, lastLearned: project.learned[node.id],
+            activeRequest: run?.status?.state === "preparing" ? run.request : undefined,
+            status: run?.status ? projectTopicStatus(subjectId, run.status) : undefined };
+        })} freshness={learning?.[node.id] ?? { lastLearned: null, newConversations: 0 }} /> : null,
       headline: savedLevels?.headline ?? savedBrief?.headline,
       bullets: savedLevels?.bullets ?? [],
       summary: savedBrief?.summary,

@@ -10,7 +10,7 @@ import { knowledgeAgentVersion } from "../knowledge-agent/tools";
 import type { ProjectSourcePolicy } from "../knowledge-agent/project-policy";
 import { createKnowledgeAgentHandler } from "./knowledge-agent";
 import { collectKnowledgeConversations, indexProjectConversations, T3_LABELS } from "./knowledge-conversations";
-import { planProjectExchanges } from "./knowledge-project-topic";
+import { planProjectExchanges, projectExchangeCache } from "./knowledge-project-topic";
 import { projectRootIdentity } from "./knowledge-read-code";
 import { t3ConversationSchema } from "../../../studio/tests/knowledge-thread-fixture";
 
@@ -67,12 +67,14 @@ test("complete local selection recovers the middle and ninth turn, keeps the neg
     return planProjectExchanges({ entries: index.entries, policy: f.policy, name: marker, terms: [marker], saved, check, signal });
   };
   const first = await plan();
-  const [quoted] = first.read(0).turns!;
+  const firstPage = first.read(0);
+  assert.ok("conversation" in firstPage);
+  const [quoted] = firstPage.turns;
   assert.ok(quoted.text.includes(marker));
   assert.doesNotMatch(quoted.text, /fictional-redaction-marker/);
   const start = [...middle.slice(0, middle.indexOf(marker))].length;
   assert.deepEqual(first.anchor({ turnId: quoted.id, quote: marker, start, end: start + marker.length }),
-    { conversation: first.read(0).conversation, at: at(0), role: "user", agent: "codex" });
+    { conversation: firstPage.conversation, at: at(0), role: "user", agent: "codex" });
   assert.equal(first.anchor({ turnId: quoted.id, quote: marker, start: start + 1, end: start + marker.length + 1 }), null);
   assert.equal(first.more, true);
   const firstPosition = first.checkpoint();
@@ -102,6 +104,72 @@ test("complete local selection recovers the middle and ninth turn, keeps the neg
   authorized = true;
   const delegated = await plan();
   assert.ok(delegated.read(0).turns!.every(turn => turn.role === "assistant"));
+});
+
+test("a run batches several conversations, resumes exact turns, and rechecks misses when terms change under the same name", async t => {
+  const f = await fixture(t);
+  const marker = "Water supply";
+  const lateTerm = "Orchard drainage limit";
+  for (let thread = 0; thread < 3; thread++) {
+    const file = thread === 0 ? f.path : join(f.sessions, thread === 1 ? topicId + ".jsonl" : "99999999-9999-4999-8999-999999999999.jsonl");
+    const rows = Array.from({ length: 3 }, (_, exchange) => [
+      message("user", `${marker} planning for station ${thread} exchange ${exchange} 🔧`, thread * 10 + exchange * 2),
+      message("assistant", `Confirmed station ${thread} exchange ${exchange}.`, thread * 10 + exchange * 2 + 1),
+    ]).flat();
+    await writeFile(file, encode([f.header, ...rows, message("user", lateTerm, 40), message("assistant", "The earlier dry run was useful.", 41)]));
+  }
+  const signal = new AbortController().signal;
+  const check = async () => {};
+  const index = await indexProjectConversations(f.policy, check, signal, f.home);
+  assert.equal(index.entries.length, 3);
+  const cache = projectExchangeCache();
+  const plan = (saved: unknown = {}, terms = [marker]) => planProjectExchanges({
+    entries: index.entries, policy: f.policy, name: marker, terms, saved, check, signal, cache, batchBytes: 3600,
+  });
+  const consume = (unit: Awaited<ReturnType<typeof plan>>) => {
+    const anchors: Array<{ conversation: string; turnId: string; quote: string }> = [];
+    for (let offset: number | null = 0; offset !== null;) {
+      const page = unit.read(offset);
+      if (!("conversation" in page)) break;
+      for (const turn of page.turns) {
+        if (turn.role === "user") anchors.push({ conversation: page.conversation, turnId: turn.id, quote: turn.text });
+      }
+      offset = page.nextOffset ?? null;
+    }
+    for (const { conversation, turnId, quote } of anchors) {
+      assert.equal(unit.anchor({ turnId, quote, start: 0, end: [...quote].length })?.conversation, conversation);
+    }
+    return anchors;
+  };
+
+  const first = await plan();
+  const initial = consume(first);
+  assert.ok(initial.length > 3 && first.more);
+  assert.ok(new Set(initial.map(ref => ref.conversation)).size > 1);
+  assert.deepEqual(consume(await plan()), initial, "a lost reply before acknowledgment reuses the same exact turns");
+  let saved = first.checkpoint();
+  const refs = [...initial];
+  while (saved.exchangesPending) {
+    const pass = await plan(saved);
+    refs.push(...consume(pass));
+    saved = pass.checkpoint();
+  }
+  assert.equal(refs.length, 9);
+  assert.equal(new Set(refs.map(ref => ref.turnId)).size, 9);
+  assert.equal(new Set(refs.map(ref => ref.conversation)).size, 3);
+  assert.equal((await plan(saved)).hasWork, false);
+
+  let changed = await plan(saved, [marker, lateTerm]);
+  assert.notEqual(changed.count, 0, "the old index cannot hide new terms");
+  const newlyRelevant = [];
+  for (let pass = 0; pass < 4; pass++) {
+    newlyRelevant.push(...consume(changed).filter(ref => ref.quote === lateTerm));
+    saved = changed.checkpoint();
+    if (!saved.exchangesPending) break;
+    changed = await plan(saved, [marker, lateTerm]);
+  }
+  assert.equal(newlyRelevant.length, 3);
+  assert.equal((await plan(saved, [marker, lateTerm])).hasWork, false);
 });
 
 test("a T3 exchange crosses the SQLite page boundary and attributes a delegated report to the agent", async t => {
@@ -229,7 +297,7 @@ test("the project worker reads committed dependencies, skips no-op repeats and h
           }
           assert.equal(turns.length, 2);
           assert.equal(turns[1].role, "assistant");
-          if (limit === 16) assert.equal(turns[0].text, `Orchard draining still matters. ${"An unrelated detail. ".repeat(4100)}`);
+          if (limit === 16) assert.equal(turns[0].text, `Orchard draining still matters. ${"An unrelated detail. ".repeat(3090)}`);
           const text = `The orchard limit is ${limit}.`;
           const proposal = { requestKey: "fixture", operation: "insert", targetTopicId: topicId, text, reason: "Pinned evidence.",
             levels: { headline: text, bullets: ["Project scope", "Recorded limit", "Capacity setting"].map(label =>
@@ -258,7 +326,9 @@ test("the project worker reads committed dependencies, skips no-op repeats and h
     lease_token: id, lease_expires_at: new Date(Date.now() + 60_000).toISOString(), attempts: 1, max_attempts: 1,
     route: { candidates: [{ kind: "device_codex", deviceId: id }] },
     payload: { subjectId: id, topicId, sourceRevisionId: id, capability: id, promptVersion: knowledgeAgentVersion, learn: true, answerOnly: true,
-      projectAccess: grant, projectTopic: { name: marker, terms: [marker] } },
+      projectAccess: grant, projectTopic: { name: marker, terms: [marker] },
+      runBudget: { unitTokens: 96_000, remainingTokens: 150_000, unitMs: 60_000, remainingMs: 120_000,
+        deadline: new Date(Date.now() + 60_000).toISOString(), paidMicros: 0 } },
   };
   const context = { workerId: "fixture", signal: new AbortController().signal };
   await handler(job, context);
@@ -274,7 +344,7 @@ test("the project worker reads committed dependencies, skips no-op repeats and h
   await writeFile(f.code, "export const limit = 16;\n");
   f.git("add", ".");
   f.git("commit", "-m", "Adjust orchard limit");
-  await appendFile(f.path, encode([message("user", `Orchard draining still matters. ${"An unrelated detail. ".repeat(4100)}`, 2),
+  await appendFile(f.path, encode([message("user", `Orchard draining still matters. ${"An unrelated detail. ".repeat(3090)}`, 2),
     message("assistant", "The whole exchange is available now.", 3)]));
   staged = undefined;
   await assert.rejects(handler(job, context), { code: "knowledge_exchange_too_large" });

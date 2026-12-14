@@ -1,0 +1,16 @@
+# Knowledge Phase 5 project continuation
+
+Companion 82 advertises `knowledgeProjectContinuationVersion: 1`. Migration `20261219254000_knowledge_v2_project_continuation` requires this capability for project claims and active project leases. Drain older companions before release. Keep this checkout active for phase integration.
+
+## Interfaces and behavior
+
+- **One manual start.** Overview and topic learning keep one job ID and intake. A successful pass publishes proposals and cursor positions and returns the job to the existing device queue in one transaction. Each pass gets a distinct lease and shares the original run allowance. The companion saves pending completions and reconciles them before requesting another job. Normal device resource admission and interactive work retain priority.
+- **Whole exchanges.** The first pass freezes the topic name and terms. A later selection change rechecks previously indexed conversations. Each batch contains up to 16 complete exchanges and uses a conservative byte estimate. The Mac keeps native offsets in memory under the exact source version and prefix. The server keeps opaque cursors. Every page includes the conversation and exchange identifiers. Citations retain the exact redacted Unicode interval of the original turn.
+- **Independent progress.** Overview keeps area, history and conversation metadata positions. Each topic keeps its own code and exchange positions. The pinned revision survives branch fast-forwards between passes. A rewrite that removes the pin stops the run. The job reports incomplete replies, unavailable evidence, verified progress gaps, and context or allowance limits. Completed passes remain available. A new manual start authorizes a fresh allowance. A retry in Jobs uses the earlier allowance.
+- **Status and review.** `studio_project_learning_status` uses the current project grant and returns scoped applied and pending totals for the run, including earlier passes. The topic and overview surfaces recover the latest authorized run after reload. The requester can cancel an active project lease in Studio Jobs. The job keeps the source's Automatic or Ask first approval rules.
+
+## Verification and release
+
+- All 141 focused worker, transport and rendered Knowledge tests passed with synthetic fixtures. They cover multi-conversation batches, changed terms, exact citations, larger-context admission under a metered lease, unchanged runs, and completion reconciliation before claim. Changed-module type checks and `git diff --check` passed.
+- The disposable PG17 and pgvector routing suite passed. It covers an interrupted overview, metadata and history cursor persistence, successful multi-pass topic learning, applied and pending totals, cancellation, stale grants, cumulative exhaustion and no progress. The earlier synthetic project evidence and authority assertions still pass.
+- Local-only project dispatch and authenticated external MCP remain separate slices. The bounded recent conversation index, supported subscription context, and model judgment still limit coverage. Release integration owns the full build, migration rollback rehearsal, signed-in browser and paired Mac checks, and owner acceptance with real project evidence.

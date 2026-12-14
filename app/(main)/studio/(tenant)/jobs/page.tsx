@@ -62,7 +62,7 @@ export default async function StudioJobsPage({ params, searchParams }: { params:
           {job.status === "failed" && canRetryStudioJob(result.access, job) ? <JobActionButton locationId={locationId} jobId={job.id} action="retry" label={job.isPaste ? "Resume from saved section" : undefined} /> : null}
           {canAuthorizeKnowledgePaste(job)
             ? <AuthorizePasteBudgetButton locationId={locationId} jobId={job.id} /> : null}
-          {job.status === "queued" ? <JobActionButton locationId={locationId} jobId={job.id} action="cancel" /> : null}
+          {job.status === "queued" || job.status === "running" && job.projectRequester ? <JobActionButton locationId={locationId} jobId={job.id} action="cancel" /> : null}
         </article>; })}
         {!result.jobs.length ? <p className="text-sm text-muted-foreground">No jobs yet.</p> : null}
         <nav className="flex gap-4 text-sm">{page > 0 ? <Link href={`?page=${page - 1}`}>Newer jobs</Link> : null}{result.hasMore ? <Link href={`?page=${page + 1}`}>Older jobs</Link> : null}</nav>

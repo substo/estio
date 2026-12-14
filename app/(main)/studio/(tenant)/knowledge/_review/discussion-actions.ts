@@ -58,7 +58,7 @@ export type SetupProposal = {
   outline: Array<{ name: string; parentIndex: number | null }>;
 };
 export type SetupState = SetupProposal | { status: "queued" | "running" | "failed" };
-export type KnowledgeAnswer = { provider?: "codex" | "claude"; status: "working" | "done" | "failed"; reply?: string | null; proposed?: number; firstUpdateId?: string | null; citations?: Array<{ id: string; text: string; path: string | null }> };
+export type KnowledgeAnswer = { reason?: string; applied?: number; provider?: "codex" | "claude"; status: "working" | "done" | "failed"; reply?: string | null; proposed?: number; firstUpdateId?: string | null; citations?: Array<{ id: string; text: string; path: string | null }> };
 
 /** A question about a subject, answered by the Knowledge agent from approved Knowledge with citations. */
 export async function askKnowledge(expectedLocationId: string, input: unknown) {
@@ -74,10 +74,11 @@ export async function askKnowledge(expectedLocationId: string, input: unknown) {
     if (learnProject) {
       if (!canManageStudioAi(access)) throw new StudioCommandError("A Location owner or admin is required.", 403);
       if (!command.project) throw new StudioCommandError("Use Learn project overview to choose the exact folder, branch and processing permissions.", 409);
-      const started = await studioDb.call<{ outcome: "queued" | "unavailable" | "local_only"; jobId?: string }>("studio_start_knowledge_learn_project", {
+      const started = await studioDb.call<{ outcome: "queued" | "unavailable" | "local_only" | "busy"; jobId?: string }>("studio_start_knowledge_learn_project", {
         p_location: locationId, p_app: access.app, p_user: access.userId, p_request: command.requestId, p_subject: command.subjectId,
         p_project: command.project.policy, p_device: command.project.deviceId,
       });
+      if (started.outcome === "busy") throw new StudioCommandError("This project overview is already running.", 409);
       if (started.outcome === "local_only") return { projectSaved: true };
       if (started.outcome !== "queued" || !started.jobId) throw new StudioCommandError("No permitted subscription is ready on the registered Mac. Check the Mac and the Location's Research order.", 409);
       return { jobId: started.jobId, learn: true };

@@ -2,12 +2,13 @@ import { Prisma } from "@prisma/client";
 import type { StudioAccess } from "./access";
 import { StudioDbError } from "./db";
 import { conversationMatch, conversationThreadRead, relevantExchange, type ConversationThreadRead } from "./knowledge-conversation-learning-policy";
+import { projectLearningDetail, type ProjectLearningStatus } from "./knowledge-project-learning-status";
 import { studioDb } from "./studio-db";
 
 export type TopicLearningStatus = { lastLearned: string | null; newConversations: number };
 export type ConversationLearningStatus = {
   state: "preparing" | "ready" | "none" | "stopped" | "missing" | "ambiguous";
-  applied?: number; continuing?: boolean; detail?: string;
+  applied?: number; passes?: number; detail?: string; progress?: ProjectLearningStatus["progress"];
   read?: ConversationThreadRead;
   proposed: number; subjectId: string; href: string; choices?: Array<{ title: string; ref: string }>;
 };
@@ -99,38 +100,18 @@ export function requestProjectTopic(access: StudioAccess, subjectId: string, top
 }
 
 export async function readProjectTopicStatus(access: StudioAccess, requestId: string): Promise<ConversationLearningStatus | null> {
-  const row = await studioDb.one<{ subject_id: string; status: string; error: string | null; pending: number;
-    first: string | null; applied: number; continuing: boolean; awaiting: boolean; limited: boolean; scope_available: boolean }>(Prisma.sql`
-    SELECT j.payload->>'subjectId' AS subject_id,j.status,j.last_error_code AS error,
-      count(c.id) FILTER (WHERE c.status='pending')::int AS pending,
-      min(c.id::text) FILTER (WHERE c.status='pending') AS first,
-      count(c.id) FILTER (WHERE c.status='applied')::int AS applied,
-      coalesce(j.result#>>'{projectOverview,exchangesPending}'='true' OR j.result#>>'{projectOverview,historyPending}'='true'
-        OR (j.result#>>'{projectOverview,remaining}')::int>0,false) AS continuing,
-      j.result#>>'{projectOverview,awaitingReply}'='true' AS awaiting,
-      j.result#>>'{projectOverview,conversationState}'='limited' AS limited,
-      EXISTS (SELECT FROM studio.studio_knowledge_subject_sources s JOIN studio.studio_devices d ON d.id=j.device_id
-        WHERE s.location_id=j.location_id AND s.id::text=j.payload#>>'{projectAccess,id}'
-          AND s.enabled AND s.binned_at IS NULL AND s.retired_at IS NULL AND s.detached_at IS NULL
-          AND s.locator->'grant'=j.payload->'projectAccess' AND s.locator->>'deviceConfigVersion'=d.config_version::text
-          AND d.revoked_at IS NULL AND (NOT d.desired_config ? 'knowledgeRepositories'
-            OR (d.desired_config->'knowledgeRepositories') ? (j.payload#>>'{projectAccess,policy,root}'))) AS scope_available
+  const row = await studioDb.one<{ subject_id: string; run: ProjectLearningStatus | null }>(Prisma.sql`
+    SELECT j.payload->>'subjectId' AS subject_id,
+      studio.studio_project_learning_status(j.location_id,${access.app},${access.userId},j.id) AS run
     FROM studio.studio_knowledge_commands cmd JOIN studio.studio_jobs j
       ON (j.location_id,j.id::text)=(cmd.location_id,cmd.result->>'jobId')
-    LEFT JOIN studio.studio_knowledge_changes c ON (c.location_id,c.receipt->>'sourceIntakeJobId')=(j.location_id,j.id::text)
     WHERE cmd.location_id=${access.locationId} AND cmd.request_id=${requestId}::uuid
-      AND cmd.request @> ${JSON.stringify({ actor: access.userId, app: access.app, action: "knowledge.learn_project_topic" })}::jsonb
-    GROUP BY j.id`);
-  if (!row) return null;
-  const detail = row.error === "knowledge_exchange_too_large" || row.error === "knowledge_context_limit"
-    ? "The whole exchange exceeds the available model context. Its position is saved at the previous exchange."
-    : row.error === "knowledge_conversation_scan_limit" ? "The conversation exceeds the local scan limit. Its position has not advanced."
-    : row.error === "knowledge_conversation_unavailable" ? "An approved conversation could not be read. Its position has not advanced."
-    : row.error === "knowledge_project_scope" || row.status !== "succeeded" && !row.scope_available ? "Project access changed. Check the saved project scope before trying again."
-    : row.awaiting ? "An unfinished conversation is waiting for its final reply."
-    : row.limited ? "The conversation index reached its recent-session limit." : undefined;
-  return { state: row.status === "succeeded" ? row.pending ? "ready" : "none" :
-    row.scope_available && (row.status === "queued" || row.status === "running") ? "preparing" : "stopped",
-    applied: row.applied, continuing: row.continuing, detail, proposed: row.pending, subjectId: row.subject_id,
-    href: `/studio/knowledge/subjects/${row.subject_id}?update=${row.first ?? "next"}` };
+      AND cmd.request @> ${JSON.stringify({ actor: access.userId, app: access.app, action: "knowledge.learn_project_topic" })}::jsonb`);
+  return row?.run ? projectTopicStatus(row.subject_id, row.run) : null;
+}
+
+export function projectTopicStatus(subjectId: string, run: ProjectLearningStatus): ConversationLearningStatus {
+  return { state: run.state, detail: projectLearningDetail(run.reason), passes: run.passes, progress: run.progress,
+    applied: run.applied, proposed: run.proposed, subjectId,
+    href: `/studio/knowledge/subjects/${subjectId}?update=${run.firstUpdateId ?? "next"}` };
 }

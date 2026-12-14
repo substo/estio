@@ -12,6 +12,7 @@ import { subjectChangeHref } from "@/lib/studio/knowledge-v2-review-policy";
 import { evidenceHref } from "@/lib/studio/knowledge-evidence-policy";
 import type { KnowledgeAnswerScope, KnowledgeAnswerTurn } from "@/lib/studio/knowledge-agent/answer";
 import { EvidenceLink, restoreEvidenceFocus } from "../../evidence/evidence-link";
+import { projectLearningDetail } from "@/lib/studio/knowledge-project-learning-status";
 import { askKnowledge, decideKnowledgeSetupProposal, readKnowledgeAnswer, readKnowledgeConversation, readKnowledgeLearning, type SetupProposal, type SetupState } from "../../_review/discussion-actions";
 import { useOptionalKnowledgeChatPanel, type KnowledgePanelMessage, type KnowledgeProjectSelection } from "../../../../_components/knowledge-chat-panel";
 import { useKnowledgeDraftsReady } from "../../../../_components/knowledge-erasure-browser";
@@ -228,12 +229,13 @@ export function KnowledgeAsk({ locationId, subjectId, setup, autoSend, discussio
           return;
         }
         if (read.data.status === "working") return;
-        const completed = read.data.reply ?? "Project learning finished.";
+        const completed = [read.data.reply, projectLearningDetail(read.data.reason),
+          read.data.applied ? `Applied ${read.data.applied} changes.` : undefined].filter(Boolean).join(" ") || "Project learning finished.";
         const provider = read.data.provider === "codex" ? "Codex" : read.data.provider === "claude" ? "Claude" : null;
-        setNotice(read.data.status === "failed" ? "Learning stopped. Check Studio Jobs for the reason." :
+        setNotice(read.data.status === "failed" ? projectLearningDetail(read.data.reason) ?? "Learning stopped. Check Studio Jobs for the reason." :
           provider ? `Used ${provider}. ${completed}` : completed);
         setLearningUpdate(read.data.firstUpdateId ?? undefined);
-        if (read.data.proposed) router.refresh();
+        router.refresh();
       }
       setLearning(undefined);
     } catch { /* Retry on the next active refresh or reconnect. */ }
@@ -264,6 +266,7 @@ export function KnowledgeAsk({ locationId, subjectId, setup, autoSend, discussio
         setNotice("");
         setLearningUpdate(undefined);
         setLearning(started.data);
+        if ("learn" in started.data) router.refresh();
       } else if (started.data.setup) router.refresh();
       else {
         if (!command) updateDraft("");

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { projectDependencyPositions, projectHistoryPosition, projectOid, type ProjectSourcePolicy } from "../knowledge-agent/project-policy";
+import { projectDependencyPositions, projectHistoryPosition, projectMetadataPosition, projectOid, type ProjectSourcePolicy } from "../knowledge-agent/project-policy";
 import { relevantExchange } from "../knowledge-conversation-learning-policy";
 import { StudioJobError } from "../worker/handlers";
 import { indexProjectConversations } from "./knowledge-conversations";
@@ -14,6 +14,7 @@ const savedOverview = z.object({
   overviewRevision: z.string().uuid().nullable().optional(),
   conversationFingerprint: z.string().regex(/^[a-f0-9]{64}$/).nullable().optional(),
   projectHistory: projectHistoryPosition.nullable().optional(),
+  projectMetadata: projectMetadataPosition.nullable().optional(),
 });
 type Details = { kind: "files" | "changes" | "commits" | "conversations"; area?: string; offset?: number };
 
@@ -21,7 +22,7 @@ export async function planProjectOverview(snapshot: ProjectSnapshot, policy: Pro
   index = indexProjectConversations, topicTerms?: string[]) {
   const parsed = savedOverview.safeParse(cursor);
   if (!parsed.success) throw new StudioJobError("knowledge_project_scope", "The saved project overview position is unavailable.", false);
-  const { savedAreas, savedCommit, overviewRevision, conversationFingerprint, projectHistory } = parsed.data;
+  const { savedAreas, savedCommit, overviewRevision, conversationFingerprint, projectHistory, projectMetadata } = parsed.data;
   const rewritten = new Set<string>();
   const ancestry = new Map<string, boolean>();
   for (const [area, item] of Object.entries(savedAreas) as Array<[string, ProjectSavedArea]>) {
@@ -53,6 +54,9 @@ export async function planProjectOverview(snapshot: ProjectSnapshot, policy: Pro
   const selected = (area: typeof areas[number]) => !topicTerms || area.area in savedAreas ||
     relevantExchange([area.area, ...area.entries.map(file => file.path)].join("\n"), topicTerms);
   const changed = areas.filter(item => item.changed && selected(item));
+  const pending = new Map(areas.filter(area => area.changed).map(area => [area.area, area]));
+  const changedNames = new Set(changed.map(area => area.area));
+  const orderedAreas = [...changed, ...areas.filter(area => !changedNames.has(area.area))];
   const indexed = await index(policy, snapshot.check, signal);
   const areaForTitle = (title: string) => {
     // Match explicit path references. A narrative title is a lead for the model, not an asserted relationship.
@@ -70,21 +74,20 @@ export async function planProjectOverview(snapshot: ProjectSnapshot, policy: Pro
     return [{ id, provider, title: cleanTitle, updated, areas: related }];
   }).sort((a, b) => b.updated.localeCompare(a.updated) || a.id.localeCompare(b.id));
   const fingerprint = createHash("sha256").update(JSON.stringify([indexed.state, threads])).digest("hex");
-  const metadataChanged = conversationFingerprint !== fingerprint;
+  const metadataChanged = !topicTerms && conversationFingerprint !== fingerprint;
   const historyChanged = savedCommit !== snapshot.commit;
-  const pending = new Map(areas.filter(area => area.changed).map(area => [area.area, area]));
   const exposed = new Set<string>();
   const examined = new Set<string>();
   const staged = new Map<string, string>();
   const observed = new Map<string, Record<string, string | null>>();
   const dependencies: Record<string, DependencyPositions> = Object.create(null);
   const filesByPath = new Map(snapshot.files.map(file => [file.path, file]));
-  let metadataRead = indexed.state !== "unavailable" && (!metadataChanged || indexed.state === "not_configured" || threads.length === 0);
+  let metadataRead = Boolean(topicTerms) || indexed.state !== "unavailable" && (!metadataChanged || threads.length === 0);
   const resumeHistory = projectHistory?.tip === snapshot.commit && projectHistory.base === (savedCommit ?? null) ? projectHistory : undefined;
   let historyRead = !historyChanged || resumeHistory?.nextOffset === null;
   let nextHistoryOffset = resumeHistory?.nextOffset ?? 0;
   let historyTouched = false;
-  let nextMetadataOffset = 0;
+  let nextMetadataOffset = projectMetadata?.fingerprint === fingerprint ? projectMetadata.nextOffset : 0;
   const removals = new Set<string>();
   let rebuild = false;
 
@@ -94,12 +97,12 @@ export async function planProjectOverview(snapshot: ProjectSnapshot, policy: Pro
     conversationState: indexed.state,
     unchanged: !changed.length && !metadataChanged && !historyChanged && savedCommit === snapshot.commit,
     map(offset = 0) {
-      const listing = page(areas.map(({ entries, ...area }) => ({ ...area, ...(topicTerms && { topicCandidate: selected(byArea.get(area.area)!) }), ...(rewritten.has(area.area) ? { rewritten: true } : {}),
+      const listing = page(orderedAreas.map(({ entries, ...area }) => ({ ...area, ...(topicTerms && { topicCandidate: selected(byArea.get(area.area)!) }), ...(rewritten.has(area.area) ? { rewritten: true } : {}),
         ...(dependencyChanges.has(area.area) ? { affectedConsumers: dependencyChanges.get(area.area) } : {}) })),
         offset, 16, "areas");
       for (const item of listing.areas) exposed.add(item.area);
       return { commit: snapshot.commit, ...listing, changedAreas: changed.length,
-        conversations: { state: indexed.state, count: threads.length, changed: metadataChanged }, historyChanged: !historyRead, historyOffset: nextHistoryOffset };
+        conversations: { state: indexed.state, count: threads.length, changed: metadataChanged }, historyChanged: !historyRead, historyOffset: nextHistoryOffset, metadataOffset: nextMetadataOffset };
     },
     async removalEvidence(path: string, previous: string, quote: string) {
       return removals.has(`${previous}:${path}`) && projectRemovalQuote(path) === quote
@@ -118,7 +121,7 @@ export async function planProjectOverview(snapshot: ProjectSnapshot, policy: Pro
       observed.set(path, Object.fromEntries([...targets, ...missing].slice(0, 8)));
     },
     async details({ kind, area, offset: requested }: Details) {
-      const offset = requested ?? (kind === "commits" && !area ? nextHistoryOffset : 0);
+      const offset = requested ?? (!area && kind === "commits" ? nextHistoryOffset : !area && kind === "conversations" ? nextMetadataOffset : 0);
       await snapshot.check();
       if (area && !byArea.has(area)) return { error: "not_found", message: "Choose an area from the project map." };
       if (kind === "files") {
@@ -184,8 +187,9 @@ export async function planProjectOverview(snapshot: ProjectSnapshot, policy: Pro
       return {
         base: overviewRevision ?? null, complete, remaining, completed: staged.size,
         // A metadata fingerprint is an overview discovery position. It never advances an exchange cursor.
-        conversationFingerprint: metadataRead ? fingerprint : undefined, conversationState: indexed.state,
+        conversationFingerprint: !topicTerms && metadataRead ? fingerprint : undefined, conversationState: indexed.state,
         conversationCount: threads.length, historyPending: !historyRead, metadataPending: !metadataRead,
+        metadata: !metadataRead && nextMetadataOffset > 0 ? { fingerprint, nextOffset: nextMetadataOffset } : undefined,
         rebuilt: rebuild || rewritten.size > 0, dependencies,
         history: historyTouched ? { tip: snapshot.commit, base: savedCommit ?? null, nextOffset: historyRead ? null : nextHistoryOffset } : undefined,
       };
