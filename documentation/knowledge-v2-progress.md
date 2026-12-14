@@ -206,7 +206,7 @@ After Phase 4 integration the superseded Phase 3 build was in private temporary 
 
 ### Phase 5 integration
 
-**Deployment hold on 7448ae80.** A post-integration [final-schema regression test](2026-12-14/knowledge-v2-phase6-conflict-baseline.md) found that project validation blocks pasted contradictions. Resolve this first in 6.3 before releasing the batch.
+**Deployment hold on 7448ae80.** A post-integration [final-schema regression test](2026-12-14/knowledge-v2-phase6-conflict-baseline.md) found that project validation blocks pasted contradictions. The local 6.3 fix passed independent replay. Only release a candidate that includes the fix after integrated verification.
 
 [Release checks](2026-12-14/knowledge-v2-phase5-integration.md) on 2026-12-14. Verified the remote fast-forward from cbd5aa7d to 7448ae80. Build `9QagytpWa_T6UB-atb2Lt` produced 110 static pages. All 213 focused tests passed. TypeScript matched the 361 source diagnostics in the baseline. Changed modules had none.
 
@@ -222,7 +222,7 @@ After integration, the detached Phase 4 build passed provenance, cache layout, f
 |---|---|---|---|---|
 | 6.1 | Topic split / merge / rename with internal identity resolution and pinned topics (§4.3) | doing | Sol | [Disposable baseline](2026-12-14/knowledge-v2-phase6-topic-baseline.md) confirmed loss of the original topic ID. [Local 8e15a19c](2026-12-14/knowledge-v2-phase6-topic-identity.md) passed 66 rendered and Review tests, five database and transport tests, and keyboard and mobile fixtures. Independent PG17 replay passed the topic assertions. The same merge now preserves the original ID, moves the child and replays the original receipt. Maintenance proposal integration remains in 6.4. |
 | 6.2 | Learned editorial preferences (§8.3) | todo | Sol | |
-| 6.3 | Conflict handling and freshness (§7.3, §7.4) | doing | Sol | [Baseline failure](2026-12-14/knowledge-v2-phase6-conflict-baseline.md) on 7448ae80. Confirm and replay passed. A disputed paste failed with KA003. A dated control retained the effective date only in the receipt. Fix before deployment. |
+| 6.3 | Conflict handling and freshness (§7.3, §7.4) | doing | Sol | [Baseline failure](2026-12-14/knowledge-v2-phase6-conflict-baseline.md) on 7448ae80. Confirm and replay passed. A disputed paste failed with KA003. [Local 624fcea3 and 1ca17911](2026-12-14/knowledge-v2-phase6-validity.md) passed 109 tests and final-schema PG17 assertions. Independent replay held one dispute in Review at revision 2. A plain revision retained its effective date on the head. All five project questions and six current citations still passed. Due-work scheduling follows in 6.4. |
 | 6.4 | Subject maintenance runs; quality reporting (§17) | todo | Sol | |
 | 6.5 | Owner acceptance test (§16 Phase 6) | todo | Tier 1 + owner | |
 
