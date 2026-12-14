@@ -160,18 +160,26 @@ The owner authorized continued development through Phase 7 on 14 December. The [
 | 3.7 | Background execution permission for personal subscriptions (§11.3) | doing | Sol | Local 7132028f added paste permission. [Upgrade fix](2026-12-14/knowledge-v2-phase3-grant-upgrade.md) at 7a0f767b and corrected fixture 22bf491c passed the PG17 suite. All four historical grants stayed unbound. Rejoining required fresh consent. Automatic source authority and active lease revocation passed. Verify Settings at the signed-in gate. |
 | 3.8 | Owner acceptance test (§16 Phase 3) | doing | Tier 1 + owner | Disposable interruption, takeover, provider order and spending tests are recorded above. Integration covers seven migrations, a baseline comparison and one full build. Signed-in checks and physical sleep, disconnection and restart remain open. |
 
-Phase 3 remains local. The clean release checkout and remote both pointed to da9a59c1 at preflight. Deploy the migrations and matching API before upgrading the idle paired Mac to companion 78. Verify `knowledgeAgentBudgetVersion:1` and `knowledgeResourceVersion:1` after restart. Keep production erasure off.
+### Phase 3 integration on 14 December
 
-The initial whole-project type check ran out of heap. A read-only rerun on clean release da9a59c1 with a 4,608 MiB Node heap finished in 111 seconds. TypeScript exited 2 with 361 source diagnostics and 8 generated diagnostics in `.next`. None affected files changed through 9b404606. Compare the integrated source diagnostics against that baseline. The temporary comparison tool and hashes are in `/private/tmp/estio-kv2-types.pQDeN3`. It stores no message text.
+[Integration](2026-12-14/knowledge-v2-phase3-integration.md) fast-forwarded release/studio-go-live from da9a59c1 to d8b977ff. Git confirmed the remote SHA. Fix 08bae6e4 preserved existing CRM settlement behavior. The full build generated 110 pages with ID `o-76Oc4_uDz-O2yd_YST7`. This is a task build. It has not served production. The 246 focused tests, 112 database suite tests and 10 slide tests passed. The full TypeScript check used a 4,608 MiB heap after the default heap failed. All 361 source diagnostics matched the baseline. The comparison ran before Next generated candidate types.
+
+The first migration rehearsal deadlocked at migration three. Rollback restored the baseline. The second rehearsal acquired table locks with NOWAIT. All seven migrations passed in order inside a rollback. A fresh connection confirmed parity, including 431 exact citations. Check for lock contention before deploying. Leave production erasure off.
+
+[Upgrade review](2026-12-14/knowledge-v2-phase3-review.md) confirmed that companion 78 can probe both eligible CLIs regardless of Location order. Hold the coordinated release during the Claude pause. Obtain approval for the concrete production tip. Apply the server migrations and API before restarting the idle Mac. Verify `knowledgeAgentBudgetVersion:1` and `knowledgeResourceVersion:1` after restart. Production remains on da9a59c1 and companion 77 at handoff.
+
+The post-build cleanup check deferred this active checkout and cleared zero bytes. Free space was 31,311,847,424 bytes, 1,573,054,464 below the default advisory threshold. The applied 10 GB companion floor plus 12 GiB of build headroom requires 22,884,901,888 bytes. Recheck both volumes and actual floor before release.
 
 ## Phase 4 — Library and external sources
 
+[Plan](knowledge-v2-phase4-plan.md) and [baseline](2026-12-14/knowledge-v2-phase4-baseline.md). Continue on the shared checkout. Test one integrated candidate before pushing. The watch test wrapper invokes the routing suite. Avoid running it twice.
+
 | # | Item | Status | Owner model | Evidence |
 |---|---|---|---|---|
-| 4.1 | Common source interface; SourceItem / SourceVersion / SourceUnit / SourceCursor (§13) | todo | Sol | |
-| 4.2 | Library items, video transcripts, slides/OCR as sources (reuse existing pipeline) | todo | Sol | |
-| 4.3 | Website imports; watched channels and websites | todo | Sol | |
-| 4.4 | Import results ("Added 3 · Updated 2") and notifications link to the result | todo | Sonnet | |
+| 4.1 | Common source interface; SourceItem / SourceVersion / SourceUnit / SourceCursor (§13) | doing | Sol | Verify durable processing outcomes, retries and versioned skips at the existing intake boundary. |
+| 4.2 | Library items, video transcripts, slides/OCR as sources (reuse existing pipeline) | doing | Sol | Preserve exact version, timestamp and slide positions across retries. |
+| 4.3 | Website imports; watched channels and websites | todo | Sol | Reproduced missed discovery after 200 known pages and missed feed revisions at a known URL. The nine existing tests passed. |
+| 4.4 | Import results ("Added 3 · Updated 2") and notifications link to the result | todo | Sol | |
 | 4.5 | Owner acceptance test (§16 Phase 4) | todo | Tier 1 + owner | |
 
 ## Phase 5 — Software projects
