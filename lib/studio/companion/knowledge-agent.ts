@@ -11,7 +11,8 @@ import { knowledgeAnswerTools, knowledgeAgentPrompt, knowledgeAgentTools, knowle
 import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
 import { InvalidProviderResult, type CliEventTrace } from "./cli-events";
 import type { DeviceCredentials } from "./config";
-import { allowedRepositories, codeQuoteAnchor, openProjectSnapshot, readCode, readProjectMap } from "./knowledge-read-code";
+import { allowedRepositories, codeQuoteAnchor, openProjectSnapshot, readCode } from "./knowledge-read-code";
+import { planProjectOverview, projectOverviewStatus } from "./knowledge-project-overview";
 import { deviceCall } from "./http-queue";
 import type { LocalTextAdapter, NativeUsage } from "./providers";
 import { OllamaPasteContextLimit, runOllamaPaste } from "./knowledge-ollama-paste";
@@ -117,11 +118,21 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
         throw new StudioJobError("knowledge_project_scope", "Project access changed or its lease expired.", false);
       }
     };
-    let snapshot: Awaited<ReturnType<typeof openProjectSnapshot>> | undefined;
-    if (project) {
-      await authorizeProject();
-      snapshot = await openProjectSnapshot(project.policy, project.rootId, repositories, context.signal);
-      await authorizeProject(projectOid.parse(snapshot.commit));
+    const projectSignal = project ? AbortSignal.any([context.signal, AbortSignal.timeout(Math.max(1, Math.floor(timeLeft())))]) : context.signal;
+    const snapshot = project ? await openProjectSnapshot(project.policy, project.rootId, repositories, projectSignal, authorizeProject) : undefined;
+    const overview = snapshot && project
+      ? await planProjectOverview(snapshot, project.policy, await runTool("read_project_map", {}), projectSignal) : undefined;
+    const stageOverview = async () => {
+      if (!snapshot || !overview) return;
+      await snapshot.check();
+      const checkpoint = overview.outcome();
+      const response = await runTool("project_overview_checkpoint", checkpoint);
+      if (response.ready !== true) throw new StudioJobError("knowledge_project_scope", "Studio could not stage the project overview position.", true);
+      return checkpoint;
+    };
+    if (overview?.unchanged) {
+      const checkpoint = await stageOverview();
+      return { knowledgeAgent: true, capability, checkpointOnly: true, projectUnchanged: true, reply: projectOverviewStatus(checkpoint!) };
     }
     const pasteSection = pasteSubmissionId ? await runTool("read_source_chunk", { sourceRevisionId }) : undefined;
     if (pasteSection?.completeRequested === true) {
@@ -156,16 +167,15 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     let cli: CliEventTrace | undefined;
     let failure: string | undefined;
     const runAttempt = async (choice: { adapter: LocalTextAdapter; step: LocalStep } | { model: OllamaKnowledgeModel; ollama: KnowledgeOllama }) => {
-      if (snapshot) {
-        await snapshot.stillAllowed();
-        await authorizeProject(snapshot.commit);
-      }
+      await snapshot?.check();
       let usage: NativeUsage | null = null;
       const availableMs = Math.floor(timeLeft());
       if (availableMs <= 0) throw timeLimit();
       const sessionTimer = budget ? AbortSignal.timeout(availableMs) : undefined;
       const signal = sessionTimer ? AbortSignal.any([sessionTimer, context.signal]) : context.signal;
-      let shownMap: ReturnType<typeof readProjectMap> | undefined;
+      const proposed = new Set<string>();
+      let projectToolError: string | undefined;
+      const shownSpans = new Map<string, Array<{ from: number; to: number }>>();
       let stagedAnswer: KnowledgeAnswerResult | undefined;
       const readClaims: unknown[] = [];
       const readQuotes = new Set<unknown>();
@@ -209,7 +219,18 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
           calls.push({ tool, ...(error ? { error } : {}) });
           return error ? { error, message } : { answerStaged: true };
         }
+        if (snapshot) {
+          await snapshot.check();
+          signal.throwIfAborted();
+          if (stagedIntake) return { error: "invalid_input", message: "Project intake is already staged." };
+        }
         if ((pasteSection || budget || snapshot) && tool === "complete_intake") {
+          if (overview) {
+            const receipt = knowledgeAgentTools.complete_intake.input.parse(args);
+            if ([...proposed].some(id => !receipt.proposalIds.includes(id))) {
+              return { error: "incomplete_coverage", message: "Include every project proposal receipt before completing the areas." };
+            }
+          }
           // SQL checkpoints the section and can apply its proposals immediately.
           // Wait for the provider's final outcome before sending this request.
           if (pasteSection) pasteCheckpoint = args;
@@ -218,37 +239,54 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
           return { completionPending: true };
         }
         let projectBlobs: Array<string | null> | undefined;
-        if (snapshot) {
-          await snapshot.stillAllowed();
-          await authorizeProject(snapshot.commit);
-          signal.throwIfAborted();
+        if (tool === "read_project_map" && overview) {
+          calls.push({ tool });
+          return overview.map(knowledgeAgentTools.read_project_map.input.parse(args).offset);
+        }
+        if (tool === "read_project_details" && overview) {
+          calls.push({ tool });
+          return overview.details(knowledgeAgentTools.read_project_details.input.parse(args));
         }
         if (tool === "read_code") {
-          if (!snapshot) return { error: "denied_scope" };
-          const local = readCode(knowledgeAgentTools.read_code.input.parse(args), snapshot);
+          if (!snapshot || !overview) return { error: "denied_scope" };
+          const local = await readCode(knowledgeAgentTools.read_code.input.parse(args), snapshot);
+          if (typeof local.path === "string" && typeof local.from === "number" && typeof local.to === "number") {
+            const shown = shownSpans.get(local.path) ?? [];
+            shown.push({ from: local.from, to: local.to });
+            shownSpans.set(local.path, shown);
+            overview.observeFile(local.path, Array.isArray(local.imports) ? local.imports : []);
+          }
           calls.push({ tool, ...(typeof local.error === "string" ? { error: local.error } : {}) });
           return local;
         }
         if (tool === "propose_change") {
-          const { evidenceRefs } = knowledgeAgentTools.propose_change.input.parse(args);
+          const proposal = knowledgeAgentTools.propose_change.input.parse(args);
+          const { evidenceRefs } = proposal;
+          if (overview && (!["insert", "revise", "merge", "corroborate"].includes(proposal.operation)
+            || evidenceRefs.some(ref => !("codePath" in ref))
+            || proposal.operation !== "corroborate" && !proposal.levels)) {
+            return { error: "invalid_input", message: "Use a Statement change with pinned project citations and prepare the cited reading levels." };
+          }
           projectBlobs = [];
           for (const ref of evidenceRefs) {
             if (!("codePath" in ref)) { projectBlobs.push(null); continue; }
-            const anchor = snapshot && codeQuoteAnchor(snapshot, ref);
+            const anchor = "removedFrom" in ref
+              ? await overview?.removalEvidence(ref.codePath, ref.removedFrom, ref.quote).then(blob => blob && { blob })
+              : snapshot && shownSpans.get(ref.codePath)?.some(span => span.from <= ref.from && span.to >= ref.to)
+                && await codeQuoteAnchor(snapshot, ref);
             if (!anchor) {
               calls.push({ tool, error: "quote_not_in_file" });
-              return { error: "quote_not_in_file", message: "Copy the exact redacted quote and line span from read_code." };
+              return { error: "quote_not_in_file", message: "Copy the exact redacted span from read_code or the complete removal reference from read_project_details." };
             }
             projectBlobs.push(anchor.blob);
           }
           if (projectBlobs.every(blob => blob === null)) projectBlobs = undefined;
         }
         if (tool === "save_project_progress") {
-          if (!snapshot) return { error: "denied_scope" };
+          if (!snapshot || !overview) return { error: "denied_scope" };
           const progress = knowledgeAgentTools.save_project_progress.input.parse(args);
-          if (!shownMap || progress.commit && progress.commit !== snapshot.commit ||
-              Object.entries(progress.areas).some(([area, fingerprint]) => !shownMap?.areas.some(item => item.area === area && item.fingerprint === fingerprint))) {
-            return { error: "invalid_input", message: "Use the area names and fingerprints from the current project map." };
+          if (progress.commit && progress.commit !== snapshot.commit || !overview.stage(progress.areas)) {
+            return { error: "invalid_input", message: "Use changed area fingerprints from the current map after examining the area's evidence." };
           }
           args = { ...progress, commit: snapshot.commit };
         }
@@ -263,12 +301,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
             if (Array.isArray(response.quotes)) response.quotes.forEach(quote => readQuotes.add(quote));
           } else if (Array.isArray(response.claims)) readClaims.push(...response.claims);
         }
-        if (tool === "read_project_map" && snapshot && !response.error) {
-          const saved = response.savedAreas && typeof response.savedAreas === "object" ? response.savedAreas as Record<string, { fingerprint?: string }> : {};
-          shownMap = readProjectMap(snapshot, saved);
-          calls.push({ tool });
-          return shownMap;
-        }
+        if (overview && tool === "propose_change" && typeof response.proposalId === "string") proposed.add(response.proposalId);
         if (tool === "complete_intake" && response.completeRequested === true) completed = true;
         if (tool === "propose_setup" && typeof response.proposalId === "string") setupProposed = true;
         const operation = args && typeof args === "object" && "operation" in args ? args.operation : undefined;
@@ -296,8 +329,8 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
           : sourceKind === "topic" ? "Learn only durable information about the focused topic from its selected new conversation material."
           : sourceKind ? "Learn durable changes from the selected new conversation material."
             : "Compare this pasted source with approved Knowledge and propose the smallest durable changes.",
-          ...(project ? { projectPreferences: project.policy.preferences } : {}),
-          sourceKind: sourceKind ?? (update ? "library_import" : "pasted_text"), subjectId, focusTopicId: topicId, sourceRevisionId, ...(pasteSection ? { section: { ordinal: pasteSection.ordinal,
+          ...(project ? { projectPreferences: project.policy.preferences, projectRef: redactEvidenceSecrets(project.policy.ref) } : {}),
+          sourceKind: sourceKind ?? (project ? "local_project" : update ? "library_import" : "pasted_text"), subjectId, focusTopicId: topicId, sourceRevisionId, ...(pasteSection ? { section: { ordinal: pasteSection.ordinal,
             startByte: pasteSection.startByte, endByte: pasteSection.endByte, sourceBytes: pasteSection.sourceBytes } } : {}),
           ...(subjectInstructions ? { subjectInstructions,
             placement: "Use the accepted goal and lenses to decide what to learn. Read the current outline before proposing structural changes. Prefer existing topics and preserve their identities." } : {}),
@@ -356,6 +389,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
         });
       }, [...tools], error => {
         if (pasteSection && pasteToolErrors.has(error)) pasteToolError ??= error;
+        if (overview && pasteToolErrors.has(error)) projectToolError ??= error;
         if (error === "knowledge_context_limit") contextLimit ??= "A whole unit exceeds the available context. Review the Research model and run limits.";
       }, budget ? checkContext : undefined, budget ? () => ({
         contextBytes: Math.max(0, remainingContext), timeMs: Math.max(0, Math.floor(timeLeft())), paidMicros: 0,
@@ -366,7 +400,12 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       if (budget && reported && reported.input + reported.output > budget.unitTokens) {
         throw new StudioJobError("knowledge_token_limit", "The provider exceeded the Knowledge token allowance. Earlier complete units are saved.", false);
       }
+      if (projectToolError) throw new StudioJobError("knowledge_project_incomplete", "A required project read failed before the overview finished.", true);
       if (stagedIntake) {
+        if (overview) {
+          const checkpoint = await stageOverview();
+          reply = `${reply.trim().slice(0, 2500)}\n\n${projectOverviewStatus(checkpoint!)}`.trim();
+        }
         const response = await runTool("complete_intake", stagedIntake);
         if (response.completeRequested !== true) throw new StudioJobError("knowledge_comparison_incomplete", "Studio could not save source coverage.", false);
       }
@@ -435,9 +474,8 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     }
     if (!result) throw localUnavailable ?? new StudioJobError("subscription_capacity", "No admitted subscription was ready for Knowledge comparison.", false);
     if (snapshot) {
-      await snapshot.stillAllowed();
-      // SQL checks again when completing the job.
-      await authorizeProject(snapshot.commit);
+      // SQL checks the same grant and lease again when completing the job.
+      await snapshot.check();
       reply = redactEvidenceSecrets(reply);
     }
     return { knowledgeAgent: true, capability, provider: result.provider, model: result.model ?? "native-default",

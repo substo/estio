@@ -26,13 +26,28 @@ export const isCodeSourcePath = (path: string) =>
   /\.(?:tsx?|mts|sql)$/.test(path) && !path.endsWith(".d.ts") && !EXCLUDED.test(path) && !SENSITIVE.test(path) &&
   /^(?:app|lib|components|scripts|prisma\/migrations|studio|hooks|middleware|actions|src)\b/.test(path);
 
-const RESOLVE = [".ts", ".tsx", "/index.ts", "/index.tsx", ".mts", ""];
+const RESOLVE = [".ts", ".tsx", "/index.ts", "/index.tsx", ".mts", ".js", ".jsx", ".mjs", "/index.js", ""];
 const normalize = (path: string) => {
   const out: string[] = [];
   for (const part of path.split("/")) { if (part === "..") out.pop(); else if (part && part !== ".") out.push(part); }
   return out.join("/");
 };
 const dirname = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
+
+function resolveImport(from: string, spec: string, present: (path: string) => boolean) {
+  if (spec.startsWith(".") && spec.split("/").reduce((depth, part) => depth < 0 || part === ".." ? depth - 1 : part === "." || !part ? depth : depth + 1,
+    from.split("/").length - 1) < 0) return null;
+  const base = spec.startsWith("@/") ? spec.slice(2) : spec.startsWith(".") ? normalize(`${dirname(from)}/${spec}`) : null;
+  if (base === null) return null;
+  return RESOLVE.map(suffix => base + suffix).find(present) ?? null;
+}
+
+export function projectImports(file: SourceFile, present: (path: string) => boolean) {
+  return [...new Set(parseTs(file).imports.flatMap(({ spec }) => {
+    const target = resolveImport(file.path, spec, present);
+    return target ? [target] : [];
+  }))];
+}
 const compact = (text: string, max: number) => text.replace(/\s+/g, " ").trim().slice(0, max);
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 
@@ -140,12 +155,7 @@ export function buildCodeMap(sources: SourceFile[], options: { workflows?: strin
     if (file.path.endsWith(".sql")) parseSql(file, sql);
     else files.set(file.path, parseTs(file));
   }
-  const resolve = (from: string, spec: string): string | null => {
-    const base = spec.startsWith("@/") ? spec.slice(2) : spec.startsWith(".") ? normalize(`${dirname(from)}/${spec}`) : null;
-    if (base === null) return null;
-    for (const suffix of RESOLVE) if (present.has(base + suffix) && files.has(base + suffix)) return base + suffix;
-    return null;
-  };
+  const resolve = (from: string, spec: string) => resolveImport(from, spec, path => present.has(path) && files.has(path));
   const routes: Array<{ path: string; route: string; kind: "page" | "api"; dir: string }> = [];
   for (const path of files.keys()) {
     const next = nextRoute(path);

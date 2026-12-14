@@ -139,7 +139,8 @@ export interface KnowledgeCheckoutState {
   availability: CheckoutAvailability;
   mac: { id: string; name: string } | null;
   checkouts: Array<{ path: string; t3: boolean }>;
-  projectAccessVersion?: 1;
+  projectOverviewVersion?: 1;
+  projectOverviewStatus?: Array<{ root: string; ref: string; learnedAt: string; remaining: number; commit: string | null; historyPending: boolean; metadataPending: boolean }>;
   projectScopes?: ProjectSourcePolicy[];
   candidates: ProjectCandidateView[];
   githubRepos?: Record<string, string>;
@@ -171,19 +172,27 @@ export async function getKnowledgeCheckoutState(locationId: string, subjectId?: 
   const githubRepos = Object.fromEntries(projects.flatMap(item => allowed.has(item.path) && item.githubRepo ? [[item.path, item.githubRepo]] : []));
   const canManage = canManageStudioAi(access) && !(await auth()).actor;
   const scopes = subjectId && canManage && caps.knowledgeProjectAccessVersion === 1
-    ? await studioDb.rows<{ policy: unknown }>(Prisma.sql`
-      SELECT locator#>'{grant,policy}' AS policy FROM studio.studio_knowledge_subject_sources
-      WHERE location_id=${locationId} AND subject_id=${subjectId}::uuid AND kind='local_project' AND enabled
+    ? await studioDb.rows<{ policy: unknown; cursor: unknown }>(Prisma.sql`
+      SELECT locator#>'{grant,policy}' AS policy,cursor FROM studio.studio_knowledge_subject_sources
+      WHERE location_id=${locationId} AND subject_id=${subjectId}::uuid AND kind='local_project' AND enabled AND binned_at IS NULL AND retired_at IS NULL
         AND locator#>>'{grant,requester}'=${access.userId} AND locator#>>'{grant,app}'=${access.app}
         AND locator#>>'{grant,deviceId}'=${device.id} ORDER BY created_at,id`) : [];
   const projectScopes = scopes.flatMap(({ policy }) => {
     const parsed = projectSourcePolicy.safeParse(policy);
     return parsed.success && allowed.has(parsed.data.root) ? [parsed.data] : [];
   });
+  const projectOverviewStatus = scopes.flatMap(({ policy, cursor }) => {
+    const scope = projectSourcePolicy.safeParse(policy);
+    if (!scope.success || !allowed.has(scope.data.root) || !cursor || typeof cursor !== "object") return [];
+    const { learnedAt, projectOverview, commit } = cursor as { learnedAt?: string; projectOverview?: { remaining?: number; historyPending?: boolean; metadataPending?: boolean }; commit?: string };
+    return typeof learnedAt === "string" && typeof projectOverview?.remaining === "number"
+      ? [{ root: scope.data.root, ref: scope.data.ref, learnedAt, remaining: projectOverview.remaining, commit: commit ?? null,
+        historyPending: projectOverview.historyPending === true, metadataPending: projectOverview.metadataPending === true }] : [];
+  });
   return {
     availability: checkoutAvailability({ online, manageVersion: caps.knowledgeRepositoryManageVersion === 1 }),
     mac: { id: device.id, name: device.name }, checkouts: reported.map(path => ({ path, t3 })), candidates, githubRepos,
-    canManage, projectScopes, ...(caps.knowledgeProjectAccessVersion === 1 ? { projectAccessVersion: 1 } : {}),
+    canManage, projectScopes, projectOverviewStatus, ...(caps.knowledgeProjectOverviewVersion === 1 ? { projectOverviewVersion: 1 } : {}),
   };
 }
 

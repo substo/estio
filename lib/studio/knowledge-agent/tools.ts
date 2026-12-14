@@ -1,6 +1,7 @@
 import { knowledgeAnswerSubmission, knowledgeAnswerWithContext } from "./answer";
 import { knowledgeQueryEmbedding } from "../../ai/knowledge-embedding";
 import { z } from "zod";
+import { projectOid } from "./project-policy";
 import { zodToJsonSchema } from "zod-to-json-schema";
 import { KNOWLEDGE_LENSES } from "../knowledge-base-policy";
 import { preparedReadingLevels, preparedReadingLevelIssues } from "../knowledge-reading-levels-policy";
@@ -9,6 +10,7 @@ export const knowledgeAgentPasteVersion = 2;
 export const knowledgeAgentBudgetVersion = 1;
 export const knowledgeAgentSetupOutlineVersion = 1;
 export const knowledgeProjectAccessVersion = 1;
+export const knowledgeProjectOverviewVersion = 1;
 export const knowledgeAgentVersion = "studio.knowledge-agent.v1";
 const id = z.string().uuid();
 const cursor = z.string().regex(/^[A-Za-z0-9_-]+$/).max(2048).optional();
@@ -87,6 +89,7 @@ export const knowledgeAgentTools = {
         z.object({ chunkId: id, quote: text(1200) }).strict(),
         z.object({ evidenceId: id }).strict(),
         z.object({ codePath: z.string().min(1).max(255), from: z.number().int().min(1), to: z.number().int().min(1), quote: text(1200) }).strict(),
+        z.object({ codePath: z.string().min(1).max(255), removedFrom: projectOid, quote: text(1200) }).strict(),
       ])).min(1).max(8), reason: text(600), effectiveDate: date.optional(),
       structure: z.object({ name: text(100).optional() }).strict().optional(),
       levels: preparedReadingLevels.optional(),
@@ -111,7 +114,7 @@ export const knowledgeAgentTools = {
       conflict: z.literal(true).optional(), effectiveDate: date.optional(),
     }).strict().pipe(pasteChange),
   },
-  read_code: tool("Find where something is rendered in the product's code. Give a query to search file names and code, or a path with from and to line numbers to read a short span. The code is the authority for where things are now.", {
+  read_code: tool("Find where something is rendered in the product's code. Give a query to search file names, or a path with from and to line numbers to read a short span. The code is the authority for where things are now.", {
     query: text(120).optional(), path: text(300).optional(), from: z.number().int().min(1).max(1_000_000).optional(), to: z.number().int().min(1).max(1_000_000).optional(),
   }),
   link: tool("Propose a cited relationship between two existing takeaways. Search and read both, then include their current versions. Keep is required before the link appears in Knowledge.", {
@@ -134,7 +137,12 @@ export const knowledgeAgentTools = {
       sourceType: z.enum(["web_page", "web_section", "rss"]).nullable().optional(),
     }).strict()).min(1).max(10),
   }),
-  read_project_map: tool("Project learning runs only. List the project's areas with the number of files, a fingerprint of their committed content and whether each changed since it was last learned. Learn changed areas only; save each finished area with save_project_progress.", {}),
+  read_project_map: tool("Project overview only. Page the authorized area map at the pinned commit. Use nextOffset to browse. Each area includes its fingerprint and suggested starting files.", {
+    offset: z.number().int().min(0).optional(),
+  }),
+  read_project_details: tool("Project overview only. Page files and routes in one area, net changes from its last learned commit, first-parent commit metadata, or redacted conversation metadata. Leave area out for project-wide changes, commits or conversations. Use nextOffset for another page.", {
+    kind: z.enum(["files", "changes", "commits", "conversations"]), area: text(120).optional(), offset: z.number().int().min(0).optional(),
+  }),
   save_project_progress: tool("Project learning runs only. Stage the area names and fingerprints returned by read_project_map. Studio saves them when the run completes. Stage at most 8 areas per run.", {
     areas: z.record(z.string().regex(/^[A-Za-z0-9_./()\[\]@+ -]{1,120}$/), z.string().regex(/^[a-f0-9]{8,64}$/)).refine(value => Object.keys(value).length >= 1 && Object.keys(value).length <= 8 && Object.keys(value).every(key => !key.includes("..") && !key.startsWith("/"))),
     commit: z.string().regex(/^[a-f0-9]{7,64}$/).optional(),
@@ -150,7 +158,7 @@ export type KnowledgeAgentTool = keyof typeof knowledgeAgentTools;
 export const knowledgeAnswerTools: KnowledgeAgentTool[] = ["search_knowledge", "read_section"];
 export const knowledgeAgentToolNames = Object.keys(knowledgeAgentTools) as KnowledgeAgentTool[];
 const setupOnly = new Set<KnowledgeAgentTool>(["propose_setup", "suggest_sources"]);
-export const knowledgeProjectTools = new Set<KnowledgeAgentTool>(["read_code", "read_project_map", "save_project_progress"]);
+export const knowledgeProjectTools = new Set<KnowledgeAgentTool>(["read_code", "read_project_map", "read_project_details", "save_project_progress"]);
 export const knowledgeAgentToolsFor = (conversation: boolean, setup = false, learn = false, paste = false, setupOutline = false) => knowledgeAgentToolNames.filter(name =>
   name !== "submit_answer" && (setup || !setupOnly.has(name)) && (learn || !knowledgeProjectTools.has(name))
   && (!setupOutline || (name !== "propose_change" && name !== "read_code"))
@@ -188,6 +196,12 @@ export const knowledgeAgentCompletion = z.union([z.object({
   knowledgeAgent: z.literal(true),
   capability: id,
   checkpointOnly: z.literal(true),
+}).strict(), z.object({
+  knowledgeAgent: z.literal(true),
+  capability: id,
+  checkpointOnly: z.literal(true),
+  projectUnchanged: z.literal(true),
+  reply: text(3000),
 }).strict()]);
 
 // The device attaches this outside the MCP arguments. The subscription model never supplies numbers.

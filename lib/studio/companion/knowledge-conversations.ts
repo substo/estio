@@ -1,10 +1,11 @@
+import type { ProjectSourcePolicy } from "../knowledge-agent/project-policy";
 import { codeRef } from "../knowledge-code-policy";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { open, readdir, realpath, stat } from "node:fs/promises";
+import { lstat, open, readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, isAbsolute, join, normalize, relative } from "node:path";
+import { basename, dirname, isAbsolute, join, normalize, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { conversationPositions, conversationThreadMatches, conversationProgress, conversationResult, type ConversationAgent, type ConversationBatch, type ConversationProgress, type ConversationTurn } from "../knowledge-conversations-policy";
@@ -13,7 +14,7 @@ import { readConversationTarget } from "../knowledge-watches-policy";
 import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
 import { conversationFilePath } from "./knowledge-conversation-redaction";
 import { ExchangeBuilder, MAX_BATCH_BYTES, MAX_BATCH_TURNS, MAX_RECORD_TURNS, RECORD_BUDGET_BYTES, TURN_OVERHEAD_BYTES, type Exchange, type RawTurn } from "./knowledge-conversation-exchanges";
-import { redactConversation } from "./knowledge-conversation-redaction";
+import { redactConversation, redactEvidenceSecrets } from "./knowledge-conversation-redaction";
 import { ExchangeShaper, isTaskOrder } from "./knowledge-conversation-shaping";
 import { threadBranchFiles } from "./knowledge-conversation-branches";
 import { conversationLearningScope, exchangeHead, normalizeConversationReference, relevantExchange, THREAD_EXCHANGES_PER_BATCH, type ConversationLearningScope } from "../knowledge-conversation-learning-policy";
@@ -481,6 +482,198 @@ async function sessionIdentity({ path, agent }: SessionFile, matches: (cwd: unkn
     }
     return belongs && id ? { id, title, size: info.size, cursorId: digest(`${agent}:${basename(path)}:${info.birthtimeMs}`) } : null;
   } finally { await file.close(); }
+}
+
+type OverviewProvider = ProjectSourcePolicy["conversationProviders"][number];
+interface ProjectConversationEntry {
+  id: string;
+  provider: OverviewProvider;
+  title: string | null;
+  updated: string;
+  location: string;
+  nativeId: string;
+  cwd: string;
+}
+
+const inside = (path: string, dir: string) => path === dir || path.startsWith(dir + "/");
+const projectHeaders = new Map<string, { stamp: string; entry: ProjectConversationEntry | null }>();
+const metadataTitle = (value: unknown) => typeof value === "string"
+  ? redactEvidenceSecrets(value).replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, 180) || null : null;
+
+/** Return local locators only. The project broker exposes a bounded, redacted projection. */
+export async function indexProjectConversations(policy: ProjectSourcePolicy, check: () => Promise<void>, signal?: AbortSignal, home = homedir()) {
+  const entries: ProjectConversationEntry[] = [];
+  if (!policy.conversationRoots.length || !policy.conversationProviders.length) {
+    return { entries, state: "not_configured" as const };
+  }
+  await check();
+  const candidates: Array<{ provider: "codex" | "claude"; path: string; updated: number; birth: number; stamp: string }> = [];
+  let limited = false;
+  let unreadable = false;
+  const seen = new Set<string>();
+  let codexTitles: Map<string, string> | undefined;
+  const branch = policy.ref.replace(/^refs\/heads\//, "").replace(/^refs\/remotes\/[^/]+\//, "");
+  const cwdMatches = (cwd: unknown) => typeof cwd === "string" && isAbsolute(cwd) && normalize(cwd) === cwd && inside(cwd, policy.root)
+    && !policy.exclude.some(path => inside(cwd, join(policy.root, path)));
+  const branchMatches = (value: unknown) => value === branch || value === policy.ref;
+  const stampOf = (info: { dev: number; ino: number; size: number; mtimeMs: number; ctimeMs: number; birthtimeMs: number }) =>
+    `${info.dev}:${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}:${info.birthtimeMs}`;
+  const maxSessions = 120;
+  const maxDirectories = 360;
+  let visited = 0;
+  let filesSeen = 0;
+  const recent = Date.now() - 180 * 24 * 3600_000;
+
+  async function walk(path: string, provider: "codex" | "claude", depth: number) {
+    signal?.throwIfAborted();
+    if (depth > 4 || ++visited > maxDirectories || filesSeen >= 3000) { limited = true; return; }
+    if (await realpath(path).catch(() => null) !== path) { unreadable = true; return; }
+    const items = await readdir(path, { withFileTypes: true }).catch(() => { unreadable = true; return []; });
+    items.sort((a, b) => b.name.localeCompare(a.name));
+    for (const item of items) {
+      if (filesSeen >= 3000) { limited = true; return; }
+      const child = join(path, item.name);
+      if (item.isDirectory()) await walk(child, provider, depth + 1);
+      else if (item.isFile() && sessionFile.test(item.name) && !seen.has(child)) {
+        seen.add(child);
+        filesSeen++;
+        const info = await lstat(child).catch(() => null);
+        if (!info?.isFile()) { unreadable = true; continue; }
+        if (info.mtimeMs >= recent) candidates.push({ provider, path: child, updated: info.mtimeMs, birth: info.birthtimeMs, stamp: stampOf(info) });
+      }
+    }
+  }
+
+  for (const location of policy.conversationRoots) {
+    await check();
+    const t3 = join(home, T3_DB);
+    const claude = join(home, ".claude/projects", policy.root.replace(/[/.]/g, "-"));
+    const codex = [join(home, ".codex/sessions"), join(home, ".codex/archived_sessions")];
+    let matched = false;
+    const titleIndex = join(home, ".codex", "session_index.jsonl");
+    if (policy.conversationProviders.includes("codex") && (location === titleIndex || location === dirname(titleIndex))) {
+      matched = true;
+      if (!seen.has(titleIndex)) {
+        seen.add(titleIndex);
+        if (await realpath(titleIndex).catch(() => null) === titleIndex && (await lstat(titleIndex).catch(() => null))?.isFile()) {
+          await check();
+          codexTitles = await codexSessionTitles(home).catch(() => { unreadable = true; return undefined; });
+        } else if (location === titleIndex) unreadable = true;
+      }
+    }
+    if (policy.conversationProviders.includes("t3") && inside(t3, location) && inside(location, join(home, ".t3"))) {
+      matched = true;
+      if (!seen.has(t3)) {
+        seen.add(t3);
+        const identity = await lstat(t3).catch(() => null);
+        const sameDatabase = async () => {
+          const info = await lstat(t3).catch(() => null);
+          return info?.isFile() && info.dev === identity?.dev && info.ino === identity?.ino && await realpath(t3).catch(() => null) === t3;
+        };
+        if (!await sameDatabase()) {
+          unreadable = true;
+        } else {
+          try {
+            for (const suffix of ["-wal", "-shm"]) {
+              const ancillary = await lstat(t3 + suffix).catch(error => {
+                if (error.code !== "ENOENT") throw error;
+                return null;
+              });
+              if (ancillary && !ancillary.isFile()) throw new Error("Unrecognized database sidecar");
+            }
+            const columns = await t3Query(t3, "PRAGMA table_info(orchestration_v2_projection_threads)", signal);
+            const title = columns.some(column => column.name === "title")
+              ? "coalesce(t.title,json_extract(t.payload_json,'$.title'))" : "json_extract(t.payload_json,'$.title')";
+            await check();
+            if (!await sameDatabase()) throw new Error("Unrecognized database");
+            const rows = await t3Query(t3, `SELECT t.thread_id AS id, t.updated_at AS updated,
+              coalesce(json_extract(t.payload_json,'$.worktreePath'),p.workspace_root) AS cwd,
+              ${title} AS title, json_extract(t.payload_json,'$.branch') AS branch
+              FROM orchestration_v2_projection_threads t JOIN projection_projects p USING(project_id)
+              WHERE t.deleted_at IS NULL AND p.deleted_at IS NULL
+                AND coalesce(json_extract(t.payload_json,'$.worktreePath'),p.workspace_root)=${sqlString(policy.root)}
+                AND t.updated_at>=${sqlString(new Date(recent).toISOString())}
+              ORDER BY t.updated_at DESC,t.thread_id LIMIT ${maxSessions + 1}`, signal);
+            if (!await sameDatabase()) throw new Error("Unrecognized database");
+            limited ||= rows.length > maxSessions;
+            for (const row of rows.slice(0, maxSessions)) {
+              if (typeof row.id !== "string" || !branchMatches(row.branch) || !cwdMatches(row.cwd) || !iso(row.updated)) continue;
+              entries.push({ provider: "t3", id: digest(`t3:${row.id}`), nativeId: row.id, location: t3, cwd: String(row.cwd),
+                title: metadataTitle(row.title), updated: iso(row.updated)! });
+            }
+          } catch { signal?.throwIfAborted(); unreadable = true; }
+        }
+      }
+    }
+    const storages = [
+      ...(policy.conversationProviders.includes("codex") ? codex.map(dir => ({ dir, provider: "codex" as const })) : []),
+      ...(policy.conversationProviders.includes("claude") ? [{ dir: claude, provider: "claude" as const }] : []),
+    ];
+    for (const { dir, provider } of storages) {
+      const storage = dirname(dir);
+      if (!inside(location, dir) && !(inside(dir, location) && inside(location, storage))) continue;
+      matched = true;
+      const scope = inside(location, dir) ? location : dir;
+      if (!seen.has(scope)) {
+        seen.add(scope);
+        const info = await lstat(scope).catch(() => null);
+        if (info?.isDirectory()) await walk(scope, provider, 0);
+        else if (sessionFile.test(basename(scope)) && info?.isFile()) {
+          candidates.push({ provider, path: scope, updated: info.mtimeMs, birth: info.birthtimeMs, stamp: stampOf(info) });
+        } else if (location === scope) unreadable = true;
+      }
+    }
+    if (!matched) unreadable = true;
+  }
+  limited ||= candidates.length > maxSessions;
+  const scopeKey = JSON.stringify([policy.root, policy.ref, policy.exclude]);
+  for (const candidate of candidates.sort((a, b) => b.updated - a.updated || a.path.localeCompare(b.path)).slice(0, maxSessions)) {
+    await check();
+    const { provider, path, updated, birth, stamp } = candidate;
+    const cacheKey = `${scopeKey}:${provider}:${path}`;
+    const nativeId = sessionId(path);
+    if (!nativeId || await realpath(path).catch(() => null) !== path) { unreadable = true; continue; }
+    const cached = projectHeaders.get(cacheKey);
+    if (cached?.stamp === stamp) {
+      if (cached.entry && await realpath(cached.entry.cwd).catch(() => null) === cached.entry.cwd) entries.push(cached.entry);
+      continue;
+    }
+    const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => null);
+    if (!file) { unreadable = true; continue; }
+    let entry: ProjectConversationEntry | null = null;
+    try {
+      const info = await file.stat();
+      if (!info.isFile() || stampOf(info) !== stamp) { unreadable = true; continue; }
+      // Codex has a metadata header. Claude can put cwd and branch in a turn header.
+      // Inspect a small prefix only and discard message fields immediately.
+      let sessionTitle: string | null = null;
+      for await (const { line } of lines(file, 0, Math.min(16_384, info.size))) {
+        const row = parse(line);
+        if (provider === "claude" && row.type === "custom-title") sessionTitle = metadataTitle(row.customTitle);
+        const header = provider === "codex" ? object(row.payload) : row;
+        if (provider === "codex" && row.type !== "session_meta") break;
+        if (typeof header.cwd !== "string") continue;
+        const git = object(header.git);
+        if (cwdMatches(header.cwd) && branchMatches(git.branch ?? header.gitBranch) &&
+          await realpath(header.cwd).catch(() => null) === header.cwd) {
+          entry = { provider, id: digest(`${provider === "claude" ? "claude_code" : provider}:${basename(path)}:${birth}`),
+            nativeId, location: path, cwd: header.cwd, title: metadataTitle(header.title) ?? sessionTitle, updated: new Date(updated).toISOString() };
+          entries.push(entry);
+        }
+        break;
+      }
+    } catch {
+      signal?.throwIfAborted();
+      unreadable = true;
+      continue;
+    } finally { await file.close(); }
+    if (projectHeaders.size >= 720) projectHeaders.delete(projectHeaders.keys().next().value!);
+    projectHeaders.set(cacheKey, { stamp, entry });
+  }
+  await check();
+  const titled = entries.map(entry => entry.provider === "codex" && codexTitles?.has(entry.nativeId)
+    ? { ...entry, title: metadataTitle(codexTitles.get(entry.nativeId)) ?? entry.title } : entry);
+  return { entries: titled, state: unreadable ? "unavailable" as const : limited ? "limited" as const : "ready" as const };
 }
 
 async function resolveThread(ref: string, threads: T3Thread[], files: SessionFile[], home: string, matches: (cwd: unknown) => boolean, signal?: AbortSignal) {

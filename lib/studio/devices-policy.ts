@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { projectAccessRequest, projectOid } from "./knowledge-agent/project-policy";
+import { projectAccessRequest, projectOid, projectOverviewCheckpoint } from "./knowledge-agent/project-policy";
 import { companionResourceVersion, resourceWaitReasons } from "./companion/capacity";
 import { ollamaKnowledgeModel } from "./companion/knowledge-ollama-policy";
 import { erasureCacheWorkBatch } from "./knowledge-erasure-device-policy";
@@ -220,6 +220,7 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
     result.knowledgeAgentVersion = 1;
     if (v.knowledgeProjectAccessVersion === 1) {
       result.knowledgeProjectAccessVersion = 1;
+      if (v.knowledgeProjectOverviewVersion === 1) result.knowledgeProjectOverviewVersion = 1;
       const checkouts = result.knowledgeConversationCheckouts as string[] | undefined;
       const roots = v.knowledgeProjectRoots;
       if (roots && typeof roots === "object" && checkouts) {
@@ -456,17 +457,17 @@ export function readDeviceCommand(operation: DeviceOperation, value: unknown): R
     const { importKnowledgeOnly, ownerVideoOnly, waitForOwnerVideo, ...claim } = readDeviceCommand("claim", v);
     return { ...claim, resourceMode: v.resourceMode };
   }
-  if (operation === "claim") { valid(Number.isInteger(v.limit) && Number(v.limit) >= 1 && Number(v.limit) <= 50); return { ...out, limit: v.limit, ...(v.waitForOwnerVideo === true ? { waitForOwnerVideo: true } : {}), ...(v.importKnowledgeOnly === true ? { importKnowledgeOnly: true } : {}), ...(v.ownerVideoOnly === true ? { ownerVideoOnly: true } : {}), textReady: v.textReady === true, summaryReady: v.summaryReady === true, researchReady: v.researchReady === true, videoReady: v.videoReady === true, youtubeReady: v.youtubeReady === true, assembleReady: v.assembleReady === true, previewReady: v.previewReady === true, sheetReady: v.sheetReady === true, sourceDetailsReady: v.sourceDetailsReady === true, ...(v.knowledgeAgentReady === true ? { knowledgeAgentReady: true, ...(v.knowledgeProjectAccessVersion === 1 ? { knowledgeProjectAccessVersion: 1 } : {}) } : {}), ...(v.knowledgeDiscoveryReady === true ? { knowledgeDiscoveryReady: true } : {}), ...(v.knowledgeTriageReady === true ? { knowledgeTriageReady: true } : {}), ...(v.knowledgeRepositoryReady === true ? { knowledgeRepositoryReady: true } : {}) }; }
+  if (operation === "claim") { valid(Number.isInteger(v.limit) && Number(v.limit) >= 1 && Number(v.limit) <= 50); return { ...out, limit: v.limit, ...(v.waitForOwnerVideo === true ? { waitForOwnerVideo: true } : {}), ...(v.importKnowledgeOnly === true ? { importKnowledgeOnly: true } : {}), ...(v.ownerVideoOnly === true ? { ownerVideoOnly: true } : {}), textReady: v.textReady === true, summaryReady: v.summaryReady === true, researchReady: v.researchReady === true, videoReady: v.videoReady === true, youtubeReady: v.youtubeReady === true, assembleReady: v.assembleReady === true, previewReady: v.previewReady === true, sheetReady: v.sheetReady === true, sourceDetailsReady: v.sourceDetailsReady === true, ...(v.knowledgeAgentReady === true ? { knowledgeAgentReady: true, ...(v.knowledgeProjectAccessVersion === 1 ? { knowledgeProjectAccessVersion: 1 } : {}), ...(v.knowledgeProjectOverviewVersion === 1 ? { knowledgeProjectOverviewVersion: 1 } : {}) } : {}), ...(v.knowledgeDiscoveryReady === true ? { knowledgeDiscoveryReady: true } : {}), ...(v.knowledgeTriageReady === true ? { knowledgeTriageReady: true } : {}), ...(v.knowledgeRepositoryReady === true ? { knowledgeRepositoryReady: true } : {}) }; }
   valid(typeof v.jobId === "string" && uuid.test(v.jobId) && typeof v.leaseToken === "string" && uuid.test(v.leaseToken));
   Object.assign(out, { jobId: v.jobId, leaseToken: v.leaseToken });
   if (operation === "knowledge_agent_tool") {
-    if (v.tool === "project_access") {
-      const input = projectAccessRequest.safeParse(v.input);
+    if (v.tool === "project_access" || v.tool === "project_overview_checkpoint") {
+      const input = (v.tool === "project_access" ? projectAccessRequest : projectOverviewCheckpoint).safeParse(v.input);
       valid(input.success && typeof v.capability === "string" && uuid.test(v.capability));
       return { ...out, capability: v.capability, tool: v.tool, input: input.data };
     }
     const tool = v.tool as KnowledgeAgentTool;
-    valid(tool !== "submit_answer" && tool !== "read_code" && knowledgeAgentToolNames.includes(tool) && typeof v.capability === "string" && uuid.test(v.capability));
+    valid(tool !== "submit_answer" && tool !== "read_code" && tool !== "read_project_details" && knowledgeAgentToolNames.includes(tool) && typeof v.capability === "string" && uuid.test(v.capability));
     const input = knowledgeAgentTools[tool].input.safeParse(v.input);
     valid(input.success);
     const embedding = readKnowledgeSearchEmbedding(tool, input.data, v.queryEmbedding);

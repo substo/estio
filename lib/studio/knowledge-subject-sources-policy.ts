@@ -32,8 +32,12 @@ export function describeExcerptPosition(position: Record<string, unknown>): stri
   const parts: string[] = [];
   const path = typeof position.path === "string" && position.path ? position.path : null;
   if (path) parts.push(path);
+  if (position.type === "project_removal") parts.push("Deleted from the committed tree");
   const [from, to] = [num("line_start") ?? num("lineStart"), num("line_end") ?? num("lineEnd")];
   if (from !== null) parts.push(to !== null && to !== from ? `Lines ${from}-${to}` : `Line ${from}`);
+  if (typeof position.commit === "string" && /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(position.commit)) {
+    parts.push(`Commit ${position.commit.slice(0, 12)}`);
+  }
   const page = num("page");
   if (page !== null) parts.push(`Page ${page}`);
   const slide = num("slide");

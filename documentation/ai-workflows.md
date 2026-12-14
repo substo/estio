@@ -118,7 +118,7 @@ Owner decision. Each Location orders its AI connections once, for example Codex 
 
 ## Runtime instructions: what actually reaches the AI
 
-The executable source is [`lib/ai/workflow-capabilities.ts`](../lib/ai/workflow-capabilities.ts), contract version `ai-workflows.2026-12-14.v24`. It is imported into the build; production does not need `documentation/`, which deployment excludes. This document is for people/contributors and is **not automatically read by a model**.
+The executable source is [`lib/ai/workflow-capabilities.ts`](../lib/ai/workflow-capabilities.ts), contract version `ai-workflows.2026-12-14.v31`. It is imported into the build; production does not need `documentation/`, which deployment excludes. This document is for people/contributors and is **not automatically read by a model**.
 
 Bounded operation-relevant instructions are explicitly prepended at:
 
@@ -344,6 +344,12 @@ Existing feature cards remain available. Phase 5 disables the legacy job and pil
 ### Local project and Learn project stages (retired)
 
 The `knowledge_local_project` and `knowledge_learn_project` operations, their companion handlers (`knowledgeLocalProjectVersion`, `knowledgeUpdatePrecisionVersion`, `knowledgeLearnProjectVersion`), result envelopes and workflow capability entries were removed in migrations `20261218560000` and `20261218561000`. A coding-thread source, a code-change digest and "Learn project overview" all run on the single `knowledge_agent` operation (see the Knowledge agent sections below); the Local project source's analysis route is the Research order resolved for `knowledge_agent`. The old Learn project run, area, core and question tables and their question cards are gone. Update triage (sorting proposed updates by owner preferences) was removed as well; outline triage for Library imports remains.
+
+### Project overview
+
+Companion 80 requires `knowledgeProjectOverviewVersion: 1` for project overview leases. The existing project grant pins one committed Git tree. The companion builds the area map from tree metadata and opens only selected redacted excerpts. It reads a bounded initial Git history and pages subsequent commits. It indexes recent metadata from selected conversation providers and locations on the same Mac. The overview keeps conversation bodies out of the model request. The project dialog describes subscription processing before the user confirms the scope.
+
+Project proposals use the current Statement writer and always go to owner review. The job saves area and history positions with its successful result. Conversation metadata discovery has a separate fingerprint. It leaves conversation exchange positions for topic learning. An unchanged overview completes without dispatching a model. Local-only scopes remain pending until an eligible local project model exists.
 
 ## Knowledge update cascade
 

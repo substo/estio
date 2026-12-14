@@ -124,11 +124,11 @@ test("unbound Library, watch, topic, setup and paste runs have no project tools 
     [false], [true], [false, true], [false, false, false, true], [false, true, false, false, true],
   ] as Parameters<typeof knowledgeAgentToolsFor>[]) {
     const tools = knowledgeAgentToolsFor(...flags);
-    for (const name of ["read_code", "read_project_map", "save_project_progress"] as const) assert.ok(!tools.includes(name));
+    for (const name of ["read_code", "read_project_map", "read_project_details", "save_project_progress"] as const) assert.ok(!tools.includes(name));
     const prompt = knowledgeAgentPrompt(await skill, tools);
-    assert.doesNotMatch(prompt, /read_code|read_project_map|save_project_progress|## Learn a project overview/);
+    assert.doesNotMatch(prompt, /read_code|read_project_map|read_project_details|save_project_progress|## Learn a project overview/);
     assert.match(prompt, /## Read a source update/);
-    for (const name of ["read_code", "read_project_map", "save_project_progress"]) {
+    for (const name of ["read_code", "read_project_map", "read_project_details", "save_project_progress"]) {
       const request = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {} } });
       let dispatched = false;
       const result = await mcpReply(request, tools, async () => { dispatched = true; return {}; });

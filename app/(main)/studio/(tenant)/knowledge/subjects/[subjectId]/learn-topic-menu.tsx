@@ -7,6 +7,7 @@ import { MoreHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import type { ConversationLearningStatus, TopicLearningStatus } from "@/lib/studio/knowledge-conversation-learning";
+import { useAdaptiveRefresh } from "../../../../_components/auto-refresh";
 import { learnTopic, learnTopicStatus } from "./conversation-learning-actions";
 
 export function LearnTopicMenu({ locationId, subjectId, topicId, name, freshness }: {
@@ -18,21 +19,18 @@ export function LearnTopicMenu({ locationId, subjectId, topicId, name, freshness
   const [error, setError] = useState("");
   const [status, setStatus] = useState<ConversationLearningStatus | null>(null);
 
-  useEffect(() => {
-    if (!reading) return;
-    let active = true;
-    const poll = setInterval(async () => {
-      if (!request.current) return;
-      const result = await learnTopicStatus(locationId, request.current).catch(() => null);
-      if (!active || !result || result.state === "preparing") return;
-      clearInterval(poll);
-      request.current = null;
-      setStatus(result);
-      setReading(false);
-      router.refresh();
-    }, 5000);
-    return () => { active = false; clearInterval(poll); };
-  }, [reading, locationId, router]);
+  useEffect(() => () => { request.current = null; }, []);
+
+  useAdaptiveRefresh(reading, async () => {
+    const current = request.current;
+    if (!current) return;
+    const result = await learnTopicStatus(locationId, current).catch(() => null);
+    if (request.current !== current || !result || result.state === "preparing") return;
+    request.current = null;
+    setStatus(result);
+    setReading(false);
+    router.refresh();
+  });
 
   async function start() {
     request.current ??= crypto.randomUUID();

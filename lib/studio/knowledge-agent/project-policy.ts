@@ -37,3 +37,29 @@ export const projectAccessGrant = z.object({
 
 export const projectAccessRequest = z.object({ commit: projectOid.optional() }).strict();
 export type ProjectSourcePolicy = z.infer<typeof projectSourcePolicy>;
+
+
+const projectPathToken = z.string().regex(/^[0-9a-f]{24}$/);
+export const projectDependencyPositions = z.record(projectPathToken, z.record(projectPathToken, projectOid.nullable())
+  .refine(targets => Object.keys(targets).length <= 8)).refine(files => Object.keys(files).length <= 6);
+
+export const projectHistoryPosition = z.object({
+  tip: projectOid,
+  base: projectOid.nullable(),
+  nextOffset: z.number().int().nonnegative().nullable(),
+}).strict();
+
+export const projectOverviewCheckpoint = z.object({
+  base: z.string().uuid().nullable(),
+  complete: z.boolean(),
+  remaining: z.number().int().nonnegative(),
+  completed: z.number().int().min(0).max(8),
+  conversationFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  conversationState: z.enum(["not_configured", "ready", "limited", "unavailable"]),
+  conversationCount: z.number().int().min(0).max(240),
+  historyPending: z.boolean(),
+  history: projectHistoryPosition.optional(),
+  metadataPending: z.boolean(),
+  rebuilt: z.boolean(),
+  dependencies: z.record(z.string().max(120), projectDependencyPositions).optional(),
+}).strict();

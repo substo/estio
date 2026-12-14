@@ -27,6 +27,7 @@ export function LearnProjectControl({ checkoutState, initiallyOpen = false, save
   const trigger = useRef<HTMLButtonElement>(null);
   const savedForRoot = saved.filter(policy => policy.root === root);
   const policy = savedForRoot.find(policy => policy.ref === selectedRef);
+  const status = checkoutState?.projectOverviewStatus?.find(item => item.root === root && item.ref === selectedRef);
 
   function start(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -53,9 +54,9 @@ export function LearnProjectControl({ checkoutState, initiallyOpen = false, save
     <DialogContent className="studio-visual-dialog max-h-[90dvh] overflow-y-auto">
       <DialogHeader>
         <DialogTitle>Learn project overview</DialogTitle>
-        <DialogDescription>Studio reads committed files on your Mac and saves redacted citation excerpts in Estio. Codex and Claude can send redacted project content to OpenAI or Anthropic.</DialogDescription>
+        <DialogDescription>Studio maps the selected Git branch on your Mac. It saves redacted citations and sends proposed Statements to Review. Codex and Claude can send redacted project content to OpenAI or Anthropic.</DialogDescription>
       </DialogHeader>
-      {checkoutState?.projectAccessVersion !== 1 ? <p>Update the Studio companion on your Mac to enable project learning.</p> :
+      {checkoutState?.projectOverviewVersion !== 1 ? <p>Update the Studio companion on your Mac to enable project learning.</p> :
       <form className="space-y-4" onSubmit={start}>
         <div className="grid gap-1">
           <Label htmlFor="learn-folder">Project folder</Label>
@@ -87,6 +88,13 @@ export function LearnProjectControl({ checkoutState, initiallyOpen = false, save
             <Label htmlFor="learn-ref">Git branch</Label>
             <Input id="learn-ref" name="ref" required maxLength={160} placeholder="main" defaultValue={policy?.ref ?? ""} readOnly={Boolean(policy)} />
           </div>
+          {status && <p className="text-sm text-muted-foreground">
+            Last pass <time dateTime={status.learnedAt}>{status.learnedAt.slice(0, 10)}</time>.
+            {status.commit && <> Last covered commit <code>{status.commit.slice(0, 12)}</code>.</>}
+            {status.remaining > 0 && <> Areas still to review: {status.remaining}.</>}
+            {status.historyPending && <> Commit history review is pending.</>}
+            {status.metadataPending && <> Conversation metadata review is pending.</>}
+          </p>}
           <label className="flex items-center gap-2"><input type="checkbox" checked={localOnly} onChange={event => setLocalOnly(event.target.checked)} /> Local only</label>
           {localOnly && <p className="text-sm text-muted-foreground">Save this scope for local processing. Project learning needs a supported local model before it can run.</p>}
           <fieldset hidden={localOnly} disabled={localOnly} className="space-y-2">
@@ -106,8 +114,9 @@ export function LearnProjectControl({ checkoutState, initiallyOpen = false, save
               <textarea id="learn-preferences" name="preferences" className="rounded-md border bg-background p-2" rows={2} maxLength={600} defaultValue={policy?.preferences} />
               <Label htmlFor="learn-conversation-roots">Permitted conversation locations, one absolute path per line</Label>
               <textarea id="learn-conversation-roots" name="conversationRoots" className="rounded-md border bg-background p-2" rows={2} defaultValue={policy?.conversationRoots.join("\n")} />
+              <p className="text-sm text-muted-foreground">Use the full path to an approved T3 Code, Codex or Claude Code storage location. The overview reads recent metadata. Topic learning reads exchanges.</p>
               <fieldset>
-                <legend className="text-sm">Permitted conversation providers for future learning</legend>
+                <legend className="text-sm">Permitted conversation providers</legend>
                 {[["t3", "T3 Code"], ["codex", "Codex"], ["claude", "Claude"]].map(([value, name]) =>
                   <label key={value} className="mr-4"><input type="checkbox" name="conversationProviders" value={value}
                     defaultChecked={policy?.conversationProviders.some(provider => provider === value)} /> {name}</label>)}
@@ -116,7 +125,7 @@ export function LearnProjectControl({ checkoutState, initiallyOpen = false, save
           </details>
         </div>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        <DialogFooter><Button type="submit">{localOnly ? "Save local-only scope" : "Learn project overview"}</Button></DialogFooter>
+        <DialogFooter><Button type="submit">{localOnly ? "Save local-only scope" : (status?.remaining || status?.historyPending || status?.metadataPending) ? "Continue project overview" : "Learn project overview"}</Button></DialogFooter>
       </form>}
     </DialogContent>
   </Dialog>;

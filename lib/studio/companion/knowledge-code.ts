@@ -13,7 +13,7 @@ const run = promisify(execFile);
 const MAX_BATCH_FEATURES = 12;
 const MAX_BATCH_BYTES = 74_000;
 const MAX_CHANGE_BYTES = 15_000;
-const MAX_FILE_BYTES = 400_000;
+export const MAX_FILE_BYTES = 400_000;
 const MAX_TOTAL_BYTES = 96 * 1024 * 1024;
 const GIT_ENV: NodeJS.ProcessEnv = { NODE_ENV: "production", PATH: "/usr/bin:/bin", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" };
 const SHA = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
@@ -31,7 +31,7 @@ export function createCodeGit(root: string, signal?: AbortSignal): CodeGit {
 }
 
 /** Streams blobs through one `git cat-file --batch` process. Object IDs come from `ls-tree` and are verified before use. */
-async function readBlobs(root: string, oids: string[], signal?: AbortSignal): Promise<Map<string, string>> {
+export async function readBlobs(root: string, oids: string[], signal?: AbortSignal): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   if (!oids.length) return out;
   const child = spawn("/usr/bin/git", ["--no-pager", "--no-replace-objects", "cat-file", "--batch"], {
@@ -64,7 +64,7 @@ async function readBlobs(root: string, oids: string[], signal?: AbortSignal): Pr
 
 export interface CodeSnapshot { commit: string; committedAt: string; files: SourceFile[]; fileCount: number }
 
-export async function readCodeSnapshot(root: string, ref: string, git: CodeGit, signal?: AbortSignal, pinned?: string | null, immutable = false, includePath = isCodeSourcePath): Promise<CodeSnapshot> {
+export async function resolveCodeCommit(ref: string, git: CodeGit, pinned?: string | null, immutable = false) {
   const unavailable = (message: string) => new StudioJobError("knowledge_code_unavailable", message, false);
   if (immutable && (!pinned || !SHA.test(pinned))) throw unavailable("The pinned Git revision is invalid.");
   let commit = immutable ? pinned! : "";
@@ -76,20 +76,31 @@ export async function readCodeSnapshot(root: string, ref: string, git: CodeGit, 
   }
   if (!commit) throw unavailable(`The branch ${ref} was not found in this checkout.`);
   if (!immutable && pinned && SHA.test(pinned) && await git(["merge-base", "--is-ancestor", pinned, commit], { maxBuffer: 512 }).then(() => true, () => false)) commit = pinned;
+  return commit;
+}
+
+export async function readCodeTree(ref: string, git: CodeGit, pinned?: string | null, immutable = false, includePath = isCodeSourcePath, checkSizes = true, pathspec?: string) {
+  const commit = await resolveCodeCommit(ref, git, pinned, immutable);
   const committedAt = (await git(["show", "-s", "--format=%cI", commit], { maxBuffer: 512 })).trim();
-  const listing = (await git(["ls-tree", "-rlz", commit], { maxBuffer: 64_000_000 })).split("\0");
+  const listing = (await git(["ls-tree", checkSizes ? "-rlz" : "-rz", commit, "--", ...(pathspec ? [pathspec] : [])], { maxBuffer: 64_000_000 })).split("\0");
   const entries: Array<{ path: string; blob: string }> = [];
   for (const row of listing) {
-    const match = row.match(/^100(?:644|755) blob ([a-f0-9]{40,64}) +(\d+)\t(.+)$/);
-    if (match && Number(match[2]) <= MAX_FILE_BYTES && includePath(match[3])) entries.push({ path: match[3], blob: match[1] });
+    const match = row.match(/^100(?:644|755) blob ([a-f0-9]{40,64})(?: +(\d+))?\t(.+)$/);
+    if (match && (!checkSizes || Number(match[2]) <= MAX_FILE_BYTES) && includePath(match[3])) entries.push({ path: match[3], blob: match[1] });
   }
   entries.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  return { commit, committedAt, files: entries, fileCount: listing.length };
+}
+
+export async function readCodeSnapshot(root: string, ref: string, git: CodeGit, signal?: AbortSignal, pinned?: string | null, immutable = false, includePath = isCodeSourcePath): Promise<CodeSnapshot> {
+  const tree = await readCodeTree(ref, git, pinned, immutable, includePath);
+  const entries = tree.files;
   const blobs = await readBlobs(root, [...new Set(entries.map(entry => entry.blob))], signal);
   const files = entries.flatMap(entry => {
     const text = blobs.get(entry.blob);
     return text === undefined || text.includes("\u0000") ? [] : [{ path: entry.path, blob: entry.blob, text }];
   });
-  return { commit, committedAt, files, fileCount: listing.length };
+  return { ...tree, files };
 }
 
 interface RawCommit { sha: string; at: string; subject: string; files: Array<{ path: string; added: number; removed: number }> }
