@@ -26,3 +26,11 @@ The report omits private or local-only inputs, erased records, binned pastes and
 Claim support, semantic duplicate detection and release-state accuracy require independent replay answers. The report has no actual useful-change labels, unnecessary-change labels or complete provider-specific failure attribution. Direct authorization and replay assertions cover selected cases. They cannot establish production incident rates for disclosure, paid fallback or duplicate recovery writes.
 
 Signed-in acceptance, real multi-day observation, the larger-outline acceptance check, the full routing run, the integration build and production rollback rehearsal remain open. The checkout remains active.
+
+## Independent checks on 5f8b675b
+
+I replayed the [120-paste collection](knowledge-v2-phase6-overlap.md) through the quality function in disposable PostgreSQL 17. The report counted 60 automatic additions, 60 automatic confirmations and 120 of 120 source units checked. All 180 citation positions verified. The first revisions each carry one citation and the second revisions each carry two. The 120 simulated receipts reported 48,120 input tokens including 600 cached, plus 12,000 output. The total was 60,120 tokens, unaffected by duplicate completions or repeated evidence. The dispute and video source checks passed on the same schema.
+
+I also classified the Orchard replay inputs as the coordinating assistant. I used the source and previous Statement for duplicates, the source for release state, and the quote and claim for support. I computed UTF-8 positions from the supplied source and quote. I supplied no acceptance decisions. The scorer matched all 20 cases in each category. Removing one case and introducing one error per category yielded 18 correct, one wrong and one missing in each category. All 20 acceptance decisions stayed unknown in both runs.
+
+This is a scorer and fixture check. It uses no production worker or provider. The operational rates for semantic accuracy and support among accepted claims remain unmeasured.
