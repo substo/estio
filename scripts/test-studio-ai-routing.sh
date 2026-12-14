@@ -224,10 +224,12 @@ done
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=prisma/migrations/20261219262000_knowledge_v2_effective_consumers/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=prisma/migrations/20261219263000_knowledge_v2_subject_maintenance/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=prisma/migrations/20261219264000_knowledge_v2_subject_quality/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=prisma/migrations/20261219265000_knowledge_v2_maintenance_sections/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-phase6-conflict-assertions.sql \
   --file=studio/tests/knowledge-phase6-validity-assertions.sql \
   --file=studio/tests/knowledge-phase6-editorial-assertions.sql \
   --file=studio/tests/knowledge-phase6-maintenance-assertions.sql \
+  --file=studio/tests/knowledge-phase6-maintenance-sections-assertions.sql \
   --file=studio/tests/knowledge-phase6-quality-source-assertions.sql \
   --file=studio/tests/knowledge-project-ollama-assertions.sql
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_erasure_storage?host=$routing_test_dir/socket" \

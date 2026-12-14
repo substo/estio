@@ -14,9 +14,9 @@ import { maintainSubject } from "../maintenance-actions";
 const outcomeMessage: Record<string, string> = {
   queued: "The comparison is queued for your Mac.",
   busy: "This subject already has a comparison or proposal.",
-  unchanged: "The accepted outline has already been compared.",
-  no_change: "The comparison found no justified outline change.",
-  insufficient_context: "The outline needs two to forty topics and accepted evidence for this comparison.",
+  unchanged: "All eligible outline sections have been compared.",
+  no_change: "This pass found no justified outline change.",
+  insufficient_context: "A comparison needs at least two topics and accepted evidence.",
   manual_only: "Review this subject manually because it contains restricted or local-only material.",
   device_unavailable: "Bring an updated paired Mac online with an available Research subscription.",
   applied: "The change is in History. Use Undo there to restore the earlier outline.",
@@ -79,6 +79,9 @@ export function SubjectMaintenance({ locationId, subjectId, status }: {
         <DialogTitle>Subject maintenance</DialogTitle>
         <DialogDescription>Compare the outline with accepted evidence and review facts due for a source check.</DialogDescription>
       </DialogHeader>
+      {status.coverage && <p className="text-sm text-muted-foreground" role="status">
+        Compared {status.coverage.compared} of {status.coverage.eligible} sections with saved evidence. Each pass samples one section.
+      </p>}
       {change && proposal && <section className="space-y-2 break-words">
         <h3 className="font-medium capitalize">{change.operation} {status.topicName}
           {"name" in change ? ` → ${change.name}` : ` → ${status.destinationName ?? "subject root"}`}

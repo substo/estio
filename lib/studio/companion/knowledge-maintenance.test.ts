@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readDeviceCommand, safeDeviceCapabilities } from "../devices-policy";
+import { knowledgeMaintenanceContext } from "../knowledge-maintenance-policy";
 import type { StudioJob } from "../worker/queue";
 import { createKnowledgeAgentHandler } from "./knowledge-agent";
 
@@ -50,7 +51,9 @@ function fixture(tokens = 40, response: Record<string, unknown> = { outline, fac
         assert.equal(request.repositoryRoot, undefined);
         assert.match(request.prompt, /at most one reversible change/);
         const payload = JSON.parse(request.prompt.slice(request.prompt.lastIndexOf("\n\n") + 2));
-        assert.deepEqual(payload, { outline, facts: [fact], editorial });
+        assert.deepEqual(payload, response);
+        if (response.section) assert.match(request.prompt, /Do not propose moving or merging a topic in section.incompleteBranches/);
+        else assert.doesNotMatch(request.prompt, /one section of a larger outline/);
         assert.ok(request.timeoutMs! <= 2000);
         request.onUsage?.({ input: tokens, cached: 5, output: 10 });
         return request.validate(proposed);
@@ -70,6 +73,17 @@ test("maintenance passes the current outline and evidence to the admitted model 
   assert.equal(readDeviceCommand("claim_scheduled", {
     workerId: "test", resourceMode: "normal", limit: 1, leaseSeconds: 30, knowledgeAgentReady: true, knowledgeMaintenanceVersion: 1,
   }).knowledgeMaintenanceVersion, 1);
+});
+
+test("maintenance passes partial coverage guidance while the v1 envelope accepts the bounded section", async () => {
+  const section = { incompleteBranches: [topicId] };
+  const response = { outline, facts: [fact], editorial, section };
+  const { calls, handler } = fixture(40, response);
+  const result = await handler(job, context);
+  assert.deepEqual(result.maintenance, proposed);
+  assert.deepEqual(calls, ["read_maintenance_context", "generate"]);
+  const v1Context = knowledgeMaintenanceContext.omit({ section: true });
+  assert.deepEqual(v1Context.parse(response), { outline, facts: [fact], editorial });
 });
 
 test("maintenance stops for stale scope or local-only jobs before generation and enforces the returned token use", async () => {

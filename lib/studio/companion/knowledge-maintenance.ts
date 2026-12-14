@@ -26,6 +26,8 @@ Return {"proposal":null} if the sample is too thin, the benefit is marginal, or 
 Explain the benefit briefly and cite only the supplied id, revision, and evidenceId fields. Do not copy quotes into names or reasons.
 Apply confirmed editorial preferences to naming and organization only. Studio handles consent, pins, and approval.
 Do not add or revise facts, call tools, or use outside information. Return only the result object.`;
+const sectionInstructions = `This pass shows one section of a larger outline. The subject root and ancestors provide context.
+Keep conclusions within this section. Do not propose moving or merging a topic in section.incompleteBranches because some descendants are outside the comparison.`;
 
 export function createKnowledgeMaintenanceHandler(deps: LocalRouteDeps & {
   credentials: DeviceCredentials;
@@ -53,7 +55,8 @@ export function createKnowledgeMaintenanceHandler(deps: LocalRouteDeps & {
       signal.throwIfAborted();
       const saved = knowledgeMaintenanceContext.safeParse(response);
       if (!saved.success) throw new StudioJobError("knowledge_maintenance_stale", "The subject or its permissions changed before comparison.", false);
-      const prompt = `${aiWorkflowInstructions("knowledge_maintenance")}\n\n${instructions}\n\n${JSON.stringify(saved.data)}`;
+      const guidance = saved.data.section ? `${instructions}\n${sectionInstructions}` : instructions;
+      const prompt = `${aiWorkflowInstructions("knowledge_maintenance")}\n\n${guidance}\n\n${JSON.stringify(saved.data)}`;
       const availableBytes = await adapter.knowledgeContextBytes?.(step.model, signal);
       if (availableBytes !== undefined && Buffer.byteLength(prompt) > availableBytes) {
         throw new StudioJobError("knowledge_context_limit", "The comparison does not fit the admitted model.", false);

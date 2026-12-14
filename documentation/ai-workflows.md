@@ -39,6 +39,8 @@ Saved paste leases use the first ready Codex, Claude or Ollama adapter from the 
 
 Subject settings hold up to four confirmed editorial preferences for the current decision maker. A learning lease includes them only on that account’s paired Mac. The native and compact Ollama prompts use them to shape proposals. Tools, evidence, approval and funding keep their existing checks. Review observations and unconfirmed suggestions stay in Subject settings.
 
+Outline maintenance uses the decision maker's paired Mac and the Research order. Each pass compares up to 40 outline nodes and 48 accepted facts. Larger outlines compare one group of siblings at a time with the parent path. A partial comparison requires explicit approval for every proposed change. The server rejects moves and merges that affect unseen descendants. Companion 83 can claim these jobs with `knowledgeMaintenanceVersion: 1`.
+
 ### Ollama for saved Knowledge pastes
 
 Add Ollama to the AI fallback order. Choose an exact installed text model under **Research**. Use a paired Mac with processing and Text work on. Open Ollama with cloud features disabled. The companion requires a loopback Ollama service that reports its cloud status. It checks the installed model, digest and declared context. It tests structured output with synthetic data before using a selected model. The adapter sends no credentials and has no download endpoint.

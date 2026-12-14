@@ -27,10 +27,12 @@ export const knowledgeMaintenanceContext = z.object({
   })).min(2).max(40),
   facts: z.array(reference.extend({ topicId: id, text: z.string(), quote: z.string() })).min(1).max(48),
   editorial: z.array(z.object({ id, version: z.number().int(), text: z.string() })).max(4),
+  section: z.object({ incompleteBranches: z.array(id).max(40) }).optional(),
 });
 
 export type KnowledgeMaintenanceProposal = NonNullable<z.infer<typeof knowledgeMaintenanceComparison>["proposal"]>;
 export type KnowledgeMaintenanceStatus = {
+  coverage: { compared: number; eligible: number } | null;
   runId: string | null;
   state: "queued" | "running" | "unchanged" | "pending" | "applied" | "dismissed" | "stale" | "failed" | "cancelled" | null;
   proposal: KnowledgeMaintenanceProposal | null;
