@@ -210,6 +210,8 @@ After Phase 4 integration the superseded Phase 3 build was in private temporary 
 
 The first PG17 start failed under the inherited locale. Set LC_ALL=C. The recovery test timed out and had two competing diagnostic claims. Fix cfea179b isolated the diagnostic claim and allowed 15 seconds. The fresh replay passed the remaining checks. The five questions, incremental updates, revocation and coding transport passed on synthetic data. All 16 pending migrations ran in a production rollback transaction. A fresh connection confirmed parity and all 431 saved citations. Production remains at da9a59c1 with companion 77. The coordinated release, signed-in checks and real project acceptance are still open.
 
+After integration, the detached Phase 4 build passed provenance, cache layout, file identity, volume and open-file checks. Clearing its compiler cache released 3,759,353,856 allocated bytes. The volume had 28,424,003,584 free bytes immediately afterward. Both build IDs and outputs remain. The applied reserve and build headroom were covered at that time.
+
 ## Phase 6 — Autonomous maintenance
 
 [Maintenance plan and saved-link risk](knowledge-v2-phase6-plan.md). Resolve former topic identities within the existing subject page. Keep one URL scheme and preserve historical links.

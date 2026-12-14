@@ -12,6 +12,10 @@ Test a split, rename, chained merge, move, stale approval, replay and Undo. Incl
 
 ## 6.2 Learn editorial preferences
 
+At 7448ae80 a disposable PG17 check extended the [Ollama fixture](../studio/tests/knowledge-project-ollama-assertions.sql) with one saved subject triage rule. The triage reader returned the rule. Neither of the two overview claims nor either topic claim included it. These rules select relevant items for review. Keep that behavior independent of editorial instructions. The companion currently sends goal, lenses and project preferences through separate fields.
+
+Exercise [the existing attributed review cases](../studio/tests/knowledge-phase2-review-assertions.sql). Count a repeated request once. An automatic dismissal of a repeated identical input is not a second user choice. Use independent human decisions to identify a repeated pattern. Include an edit followed by Undo and verify that the reversal changes the suggestion. Check both the compact Ollama prompt and the subscription prompt. The erasure command can suppress a change without deleting its row. Ensure that any dependent observations or suggested text become unavailable too.
+
 Keep observations separate from confirmed rules. Use accepted edits, repeated skips, reversals and explicit instructions. Reuse existing [triage controls](../lib/studio/knowledge-triage-policy.ts) where their scope matches. Show the user why a suggestion appeared. Support inspect, edit and forget. Avoid retaining private source text in patterns. Respect erasure and prevent forgotten observations from immediately recreating the same suggestion.
 
 Exercise the next learning prompt with a confirmed preference. Then edit it and forget it. Compare another member, subject and Location. Confirm that a preference cannot change source access, routing, spending, review rules or publication authority.
