@@ -4,8 +4,10 @@ import type { StudioAccess } from "./access";
 import { studioDb } from "./studio-db";
 import { runAgentToolOn, type LayeredKnowledge, type AgentToolData } from "./agent-tool-core";
 import type { AgentObservation, AgentToolCall } from "./agent-policy";
+import { isKnowledgeId } from "./knowledge-policy";
 
 type SourceRow = { id: string; title: string; text: string; version: number };
+type FindingRow = { evidence_id: string; statement: string; quote: string; start: string | null; source_id: string; title: string };
 
 /** Sources this draft is linked to are the only ones the tools may read (same authority as the snapshot). */
 async function linkedSources(access: StudioAccess, recordId: string) {
@@ -13,7 +15,7 @@ async function linkedSources(access: StudioAccess, recordId: string) {
     SELECT s.id,s.title,s.version,
       left(btrim(coalesce(nullif(btrim(s.payload->>'transcript'),''),s.payload->>'description',s.payload->>'sourceDescription','')),200000) AS text
     FROM studio.studio_record_links l JOIN studio.studio_records s ON s.location_id=l.location_id AND s.id=l.target_id
-    WHERE l.location_id=${access.locationId} AND l.source_id=${recordId}::uuid AND s.kind='reference' AND NOT s.archived
+    WHERE l.location_id=${access.locationId} AND l.source_id=${recordId}::uuid AND s.kind='reference' AND NOT s.archived AND s.deleted_at IS NULL
     ORDER BY s.id LIMIT 5`);
 }
 
@@ -21,21 +23,18 @@ async function linkedSources(access: StudioAccess, recordId: string) {
 export async function agentToolData(access: StudioAccess, recordId: string, stageText: (stage: string) => string): Promise<AgentToolData> {
   const sources = await linkedSources(access, recordId);
   const ids = sources.map(s => s.id);
+  async function readFindings(sourceIds: string[] | null, patterns: string[] | null, limit: number) {
+    const rows = await studioDb.rows<FindingRow>(Prisma.sql`
+      SELECT * FROM studio.studio_knowledge_research_findings(
+        ${access.locationId},${sourceIds}::uuid[],${patterns}::text[],${limit}::integer)`);
+    return rows.map(r => ({ evidenceId: r.evidence_id, statement: r.statement, quote: r.quote, start: r.start === null ? null : Number(r.start), sourceId: r.source_id, title: r.title }));
+  }
   return {
     sources,
     stageText,
     async findings(sourceId, limit) {
       if (!ids.length || (sourceId && !ids.includes(sourceId))) return [];
-      const rows = await studioDb.rows<{ evidence_id: string; statement: string; quote: string; start: string | null; source_id: string; title: string }>(Prisma.sql`
-        SELECT e.evidence_id::text AS evidence_id,left(i.statement,300) AS statement,e.payload->>'quote' AS quote,e.payload->>'start_sec' AS start,s.id AS source_id,s.title
-        FROM studio.studio_knowledge_statement_heads i JOIN studio.studio_records s ON s.location_id=i.location_id AND s.id=i.source_id
-        JOIN studio.studio_knowledge_statement_evidence e ON e.location_id=i.location_id AND e.statement_id=i.id AND e.revision_no=i.version AND e.source_id=s.id
-        WHERE i.location_id=${access.locationId} AND i.status='approved' AND NOT s.archived
-          AND s.id=ANY(${ids}::uuid[]) AND (${sourceId}::uuid IS NULL OR s.id=${sourceId}::uuid)
-          AND e.payload->>'source_version'=s.version::text AND e.payload->>'evidence_type' IN ('speech','ocr','text')
-          AND char_length(btrim(e.payload->>'quote')) BETWEEN 1 AND 450
-        ORDER BY i.id,e.evidence_id LIMIT ${limit}`);
-      return rows.map(r => ({ evidenceId: r.evidence_id, statement: r.statement, quote: r.quote, start: r.start === null ? null : Number(r.start), sourceId: r.source_id, title: r.title }));
+      return readFindings(sourceId ? [sourceId] : ids, null, limit);
     },
     async layers(query, subjectId, lens) {
       return studioDb.call<LayeredKnowledge>("studio_search_knowledge", {
@@ -43,21 +42,15 @@ export async function agentToolData(access: StudioAccess, recordId: string, stag
       });
     },
     async topicBrief(topicId) {
-      const { getTopicLayers } = await import("./knowledge-synthesis");
-      return getTopicLayers(access.locationId, topicId);
+      if (!isKnowledgeId(topicId)) return null;
+      return studioDb.one<{ brief: string; stale: boolean }>(Prisma.sql`
+        SELECT brief,stale FROM studio.studio_knowledge_briefs
+        WHERE (location_id,topic_id)=(${access.locationId},${topicId}::uuid)
+          AND studio.studio_knowledge_research_brief_current(location_id,topic_id)`);
     },
     async knowledge(patterns, limit) {
       if (!patterns.length) return [];
-      const rows = await studioDb.rows<{ evidence_id: string; statement: string; quote: string; start: string | null; source_id: string; title: string }>(Prisma.sql`
-        SELECT e.evidence_id::text AS evidence_id,left(i.statement,300) AS statement,e.payload->>'quote' AS quote,e.payload->>'start_sec' AS start,s.id AS source_id,left(s.title,160) AS title
-        FROM studio.studio_knowledge_statement_heads i JOIN studio.studio_records s ON s.location_id=i.location_id AND s.id=i.source_id AND s.kind='reference' AND NOT s.archived
-        JOIN studio.studio_knowledge_statement_evidence e ON e.location_id=i.location_id AND e.statement_id=i.id AND e.revision_no=i.version AND e.source_id=s.id
-        WHERE i.location_id=${access.locationId} AND i.status='approved'
-          AND e.payload->>'source_version'=s.version::text AND e.payload->>'evidence_type' IN ('speech','ocr','text')
-          AND char_length(btrim(e.payload->>'quote')) BETWEEN 1 AND 450
-          AND lower(i.statement||' '||(e.payload->>'quote')||' '||s.title) LIKE ANY(${patterns}::text[])
-        ORDER BY s.updated_at DESC,i.id,e.evidence_id LIMIT ${limit}`);
-      return rows.map(r => ({ evidenceId: r.evidence_id, statement: r.statement, quote: r.quote, start: r.start === null ? null : Number(r.start), sourceId: r.source_id, title: r.title }));
+      return readFindings(null, patterns, limit);
     },
     async library(limit) {
       return studioDb.rows<{ id: string; title: string; description: string }>(Prisma.sql`

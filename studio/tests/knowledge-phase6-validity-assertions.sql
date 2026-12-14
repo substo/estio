@@ -1,6 +1,7 @@
 BEGIN;
 \ir knowledge-phase6-paste-fixture.sql
 \ir knowledge-phase4-source-fixture.sql
+\ir knowledge-phase6-effective-consumers-fixture.sql
 CREATE OR REPLACE FUNCTION studio.studio_knowledge_v2_reader_enabled() RETURNS boolean
 LANGUAGE sql STABLE SET search_path='' AS $$ SELECT true $$;
 
@@ -207,6 +208,8 @@ BEGIN
  ASSERT (SELECT h.freshness->>'effectiveFrom'='2025-03-01' FROM studio.studio_knowledge_statement_heads h
    WHERE location_id=loc AND statement=passage);
  RAISE NOTICE 'Effective dates, separate scopes, completed Ask AI receipts, freshness and exact Undo passed.';
+ PERFORM pg_temp.assert_effective_consumers(loc,actor,subject,topic,price,seasonal,original,corrected,
+   'I set the Standard orchard permit price at fifteen credits from 2099-01-01.',watch);
 END $$;
 SET LOCAL ROLE service_role;
 SELECT count(*) FROM studio.studio_knowledge_statement_heads WHERE location_id='phase6-validity' AND freshness IS NOT NULL;

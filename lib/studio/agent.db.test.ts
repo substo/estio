@@ -707,6 +707,7 @@ test("chosen and no evidence are pinned to a turn, fenced from other reads, and 
     return { evidence, insight };
   }));
   const [pick, unselected, stale] = seeds;
+  await sql("select public.test_copy_statement_baseline($1)::text", loc);
   const choice = await agent.getAgentEvidenceChoices(loc, null, source);
   assert.ok(choice.some(row => row.id === pick.evidence));
   assert.ok(!choice.some(row => row.id === stale.evidence));
@@ -727,6 +728,7 @@ test("chosen and no evidence are pinned to a turn, fenced from other reads, and 
   await submit(selected, [pick.evidence]);
   await assert.rejects(submit(selected, [unselected.evidence]), /different inputs/);
   await sql("update studio.studio_knowledge_insights set status='pending' where id=$1::uuid", pick.insight);
+  await sql("update studio.studio_knowledge_statements set status='pending' where location_id=$1 and id=$2::uuid", loc, pick.insight);
   await submit(selected, [pick.evidence]); // idempotent even after the finding changes
   const viewed = await drive(selected, snapshot => {
     assert.deepEqual(snapshot.sources, []);
