@@ -28,6 +28,26 @@ Advance the fixture clock across several days. Check the same source twice witho
 
 ## 6.4 Run maintenance and measure results
 
+### Verified controls at 5e7ce98b
+
+The [validity fixture](../studio/tests/knowledge-phase6-validity-assertions.sql) returns revision 4 as the effective price before and after the 2099 revision is scheduled. Advance the test clock by 400 days. Revision 4 remains effective and its refresh deadline has passed. The due list contains it once before scheduling and zero times afterward. The [due query](../prisma/migrations/20261219259000_knowledge_v2_statement_validity/migration.sql) uses the stored head. Fix this when connecting maintenance. Select the applicable revision at the requested time. Check both the current effective revision and the stored head before committing anything. A refresh must preserve a later scheduled change. An unavailable source must leave the check unconfirmed.
+
+The [dispute fixture](../studio/tests/knowledge-phase6-conflict-assertions.sql) produced the following counts on a disposable PG17 replay. Use these as independent controls for quality reporting.
+
+| What the records count | Observed |
+|---|---|
+| Jobs, usage receipts | 6 jobs and 6 receipts |
+| Input, cached input, output | 2,406 input including 30 cached, plus 600 output. Total 3,006 tokens. |
+| Automatic applications | 1 Add and 2 Confirm |
+| Disputed revisions | 1 pending, 1 dismissed, 1 accepted then undone |
+| Changes including Undo | 7 |
+| Effects and affected Statements | 5 effects on 1 Statement |
+| Rows after joining each effect to all revision evidence | 9 |
+
+Count decisions, applications, effects, citations, and distinct Statements separately. The owner reversal in this fixture is a reversal of a human decision. It must not count as an automatic reversal. Aggregate usage before joining effects or evidence. The synthetic paste has no video duration. Its tokens per video hour are unavailable. The input values are scripted test receipts.
+
+### Integration
+
 Reuse scoped jobs, budgets, authorization, lease recovery, adaptive refresh and [summary cascades](../lib/studio/knowledge-cascades.ts). Compare the existing outline before proposing changes. Run wider maintenance on accumulated work. Test an unchanged pass, an interrupted pass, duplicate completion, revocation and budget exhaustion. Recheck pinned topics and preference changes between proposal and application.
 
 Use [§17](knowledge-v2-architecture.md#17-how-i-would-measure-quality) for the measures and targets. Show the denominator, evaluation window and missing data. Separate exact quote position from actual claim support. Use independently labeled cases for semantic quality. Keep unmeasured rates distinct from zero. Report automatic reversals, edits, rejections, useful change cost, imported duration, structural churn and provider recovery when the records support them.
