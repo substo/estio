@@ -310,9 +310,11 @@ test("A reader without access, or a guessed address, gets not-found and no title
   mockClient();
   mock.module("@/lib/studio/route-context", { namedExports: { studioRouteParams: async (params: Promise<object>) => ({ ...(await params), locationId: "loc" }) } });
   mock.module("@/lib/studio/knowledge-subject-sources", { namedExports: { getSavedEvidence: async (...args: unknown[]) => { lookups.push(args); return null; } } });
+  mock.module("@/lib/studio/subject-creation", { namedExports: { subjectCreationCitation: async () => assert.fail("Unexpected creation citation lookup") } });
   const { default: Page } = await import("./evidence/[statementId]/[revision]/[evidenceId]/page");
-  await assert.rejects(() => Page({ params: Promise.resolve({ statementId, revision: "2", evidenceId }) }), /NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/);
-  await assert.rejects(() => Page({ params: Promise.resolve({ statementId, revision: "2x", evidenceId }) }), /NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/);
+  const searchParams = Promise.resolve({});
+  await assert.rejects(() => Page({ params: Promise.resolve({ statementId, revision: "2", evidenceId }), searchParams }), /NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/);
+  await assert.rejects(() => Page({ params: Promise.resolve({ statementId, revision: "2x", evidenceId }), searchParams }), /NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/);
   assert.equal(lookups.length, 1, "a malformed revision never reaches the database");
 });
 
