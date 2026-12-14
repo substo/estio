@@ -33,6 +33,12 @@ Follow [§§6.5, 11 and 12](knowledge-v2-architecture.md#11-ai-provider-routing)
 - Distinguish a refused request from a lost reply. In particular, test a committed completion whose HTTP response is lost. Reconcile its receipt before scheduling another provider attempt. A stale lease cannot write. Duplicate delivery must return a consistent outcome.
 - The runner already renews leases and uses one normal companion slot. Check the additional import, video and embedding paths before changing concurrency. Use existing runtime pressure measurements. Keep heartbeats, claim renewal and interactive work responsive. Release heavy resources between jobs. Exercise bounded media processing and sequential slides.
 
+### Budget integration points for 3.4
+
+- Check both reservation paths. [Studio](../prisma/migrations/20261105100000_studio_ai_key_from_settings/migration.sql) locks Location settings and counts held and settled usage. [Knowledge synthesis](../prisma/migrations/20261218120000_studio_knowledge_synthesis/migration.sql#L505) also wraps the CRM path. Test simultaneous requests across both paths against the same Location limit. Include a UTC day and month transition and a response lost after settlement.
+- [Routing reads](../lib/ai/routing-store.ts) provide estimates before dispatch. Enforce caps atomically when work is authorized. Test a retry whose original reservation still exists. Keep an unconfigured paid route closed.
+- The [companion](../lib/studio/companion/knowledge-agent.ts) returns model, wall time and usage. Its counters start at zero. Verify whether the provider actually reported usage. Preserve unknown values and avoid double counting cached input. The [Studio usage query](../lib/ai/studio-usage-query.ts) excludes CRM operations. Trace the existing combined display before adding any totals. Use [UTC periods](../lib/ai/usage-periods.ts).
+
 ## Phase 3 acceptance
 
 1. Prepare two synthetic members, a separate Location and a large, numbered source. Record its expected unit IDs, final passage and covered revisions. Use the existing intake command.
