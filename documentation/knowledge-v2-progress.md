@@ -147,15 +147,17 @@ All 128 focused checks, disposable PG17 routing tests and the build passed. Migr
 
 ## Phase 3 — Dependable execution
 
+The owner authorized continued development through Phase 7 on 14 December. The [Phase 3 plan](knowledge-v2-phase3-plan.md) records the test cases and how to reduce repeated builds and live setup. Keep Phase 2 signed-in and second-Location checks open. Use the existing active checkout based on release `da9a59c1`. Integrate and verify one phase at a time.
+
 | # | Item | Status | Owner model | Evidence |
 |---|---|---|---|---|
-| 3.1 | One provider preference router for every AI operation (§11.1, §11.2) | todo | Sol | |
+| 3.1 | One provider preference router for every AI operation (§11.1, §11.2) | doing | Sol | Started with 3.7. Verify the next dispatch after a preference change, required capabilities and safe fallback across operational paths. |
 | 3.2 | Companion job states and checkpoints; idempotency keys (§12.2) | todo | Sol | |
 | 3.3 | Subscription, local-model and authorised API adapters | todo | Sol | |
 | 3.4 | Token, time and money budgets; usage display (§6.5, §11.4) | todo | Sol | |
 | 3.5 | CLI compatibility tests (extend existing self-test admission) (§12.4) | todo | Sol | |
 | 3.6 | Resource manager for 8 GB Macs (§12.3) | todo | Sol | |
-| 3.7 | Background execution permission for personal subscriptions (§11.3) — needs owner decision 0.4 | todo | Sol | |
+| 3.7 | Background execution permission for personal subscriptions (§11.3) | doing | Sol | Owner decided 0.4 on 12 December. Verify opt-in, revocation and membership changes with separate requester and subscription owner accounts. |
 | 3.8 | Owner acceptance test (§16 Phase 3) | todo | Tier 1 + owner | |
 
 ## Phase 4 — Library and external sources
@@ -203,6 +205,8 @@ All 128 focused checks, disposable PG17 routing tests and the build passed. Migr
 
 | Date | Decision | Source |
 |---|---|---|
+| 2026-12-14 | Continue through Phases 3–7. Reduce repeated setup, elapsed time and cost while retaining the full implementation and tests. Carry open Phase 2 live checks forward. | Owner direction and orchestrator follow-up |
+| 2026-12-14 | Keep one Sol implementation task active at a time. Combine related changes locally. Run focused tests during each phase and a full build and migration rehearsal at integration before pushing. Limit live retests to changed paths and affected safeguards. | Orchestrator after Phase 2 review |
 | 2026-12-14 | Deploy da9a59c1, update the idle Mac to companion 77 and run the focused test. Temporarily exclude Claude and restore the original order afterward if unchanged. No deletion or privacy erasure. | Owner |
 | 2026-12-14 | Deploy 80587a4b, update the idle paired Mac to companion 76 and rerun acceptance. Temporarily exclude Claude and restore the order afterward if unchanged. Keep erasure off and restrict permanent deletion to the approved fictional lending notice after its checks. | Owner |
 | 2026-12-14 | Remove Claude from the paired Location’s shared AI order for the acceptance test. Restore the original order afterward only if nobody else changed it. | Owner |
