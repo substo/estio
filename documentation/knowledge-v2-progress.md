@@ -179,10 +179,14 @@ The post-build cleanup check deferred this active checkout and cleared zero byte
 | 4.1 | Common source interface; SourceItem / SourceVersion / SourceUnit / SourceCursor (§13) | doing | Sol | [Local f2dd825c](2026-12-14/knowledge-v2-phase4-source-intake.md) separates discovery from committed outcomes. PG17 covered failed work, lost replies, goal changes, revoked access, Bin and Location isolation. The routing suite passed with 112 TypeScript tests. Check channel provenance in 4.3. |
 | 4.2 | Library items, video transcripts, slides/OCR as sources (reuse existing pipeline) | doing | Sol | Local f2dd825c pins the transcript and slides separately. Old quotes and media positions survived a newer import. The 26 focused agent and worker tests and seven evidence viewer checks passed. Verify the signed-in player at acceptance. |
 | 4.3 | Website imports; watched channels and websites | doing | Sol | [Local ef4bae1a](2026-12-14/knowledge-v2-phase4-external-sources.md) passed 29 focused tests, eight citation tests and the PG17 routing suite. Section discovery continued after 200 known URLs. Feed revisions at existing URLs were read. Reversed discovery started zero new learning jobs. The late video committed once after lease loss. |
-| 4.4 | Import results ("Added 3 · Updated 2") and notifications link to the result | doing | Sol | Five target tests passed. Check exact transcript segment selection when timestamps collide. Verify counts after Undo, filtered v2 review, deferred delivery and the reason for zero changes. See the [baseline](2026-12-14/knowledge-v2-phase4-baseline.md). |
+| 4.4 | Import results ("Added 3 · Updated 2") and notifications link to the result | doing | Sol | [Local b4721251](2026-12-14/knowledge-v2-phase4-import-results.md) passed 79 focused tests and PG17. Review uses the current import jobs. Deferred notices recheck access and decisions. Chrome fixtures at 360 and 1280 pixels covered keyboard links, skipped items, exact same-second focus and filtered Review. A newer capture shows the saved quote with a warning. |
 | 4.5 | Owner acceptance test (§16 Phase 4) | doing | Tier 1 + owner | The scripted channel retained two sources for one Statement. The saved quote resolved at 25.25 to 29.75 seconds. No connected account or signed-in player was used. |
 
+Phase 4 integration starts from b4721251. The release base d8b977ff includes seven pending Phase 3 migrations. The three Phase 4 migrations bring the expected total to ten, subject to a fresh ledger check. Live authorization and device acceptance remain separate.
+
 ## Phase 5 — Software projects
+
+[Implementation plan and synthetic reader checks](knowledge-v2-phase5-plan.md). The reader returned unpublished edits and an unredacted fictional marker while its project map showed no change. Correct both before testing private material.
 
 | # | Item | Status | Owner model | Evidence |
 |---|---|---|---|---|
