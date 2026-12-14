@@ -124,7 +124,7 @@ The full build, 118 tests and disposable PG17 routing suite passed. The rollback
 
 [Implementation and verification](2026-12-14/knowledge-v2-phase2-evidence-precision.md) at 4c1c501e reached release tip da9a59c1. Companion 77 and the server carry each inherited claim with its exact citations. The originating model still selects semantic support for direct claims. Discuss distinguishes questions about proposal evidence from questions about approved policy. Existing briefs need a normal refresh to use the new citation rules.
 
-All 128 focused checks, disposable PG17 routing tests and the build passed. Migration 20261219240000 passed production rehearsal inside rollback. The canonical checkout passed 38 repeat checks. Removing the idle task build recovered 3,911,241,728 bytes. Preflight found the previous blue release 80587a4b, healthy companion 76, zero active jobs, and the original AI order at version 65. The new release and focused live test await approval. Reuse the saved citation. No additional deletion is in scope.
+All 128 focused checks, disposable PG17 routing tests and the build passed. Migration 20261219240000 passed production rehearsal inside rollback. The canonical checkout passed 38 repeat checks. Removing the idle task build recovered 3,911,241,728 bytes. Preflight found the previous blue release 80587a4b, healthy companion 76, zero active jobs, and the original AI order at version 65. [Release da9a59c1](2026-12-14/knowledge-v2-phase2-precision-release.md) deployed on green with build `ZCchNivUe53KUEhCnEzDr`. All 431 saved quotes matched. Companion 77 reported Ask AI 2, synthesis 2 and E5 ready. Run 4 started with temporary settings version 66. Reuse the saved citation. No additional deletion is in scope.
 
 ## Phase 3 — Dependable execution
 
@@ -184,6 +184,7 @@ All 128 focused checks, disposable PG17 routing tests and the build passed. Migr
 
 | Date | Decision | Source |
 |---|---|---|
+| 2026-12-14 | Deploy da9a59c1, update the idle Mac to companion 77 and run the focused test. Temporarily exclude Claude and restore the original order afterward if unchanged. No deletion or privacy erasure. | Owner |
 | 2026-12-14 | Deploy 80587a4b, update the idle paired Mac to companion 76 and rerun acceptance. Temporarily exclude Claude and restore the order afterward if unchanged. Keep erasure off and restrict permanent deletion to the approved fictional lending notice after its checks. | Owner |
 | 2026-12-14 | Remove Claude from the paired Location’s shared AI order for the acceptance test. Restore the original order afterward only if nobody else changed it. | Owner |
 | 2026-12-13 | Enable local E5 indexing on the paired Mac. Restart the idle companion after deployment. | Owner |
