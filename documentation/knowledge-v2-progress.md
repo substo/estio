@@ -110,7 +110,7 @@ Plan: [knowledge-v2-phase2-plan.md](knowledge-v2-phase2-plan.md) (8c1dcbd2, Astr
 
 [Fix batch 80587a4b](2026-12-14/knowledge-v2-phase2-acceptance-fixes.md) reached the release branch on 14 December. The cron read a single-column PostgreSQL result as an object. It now selects the named Location ID and rotates the five scheduled offers. Companion 76 stages a typed answer and checks claims against scoped reads. The exact rejected model payloads remain unknown.
 
-The full build, 118 tests and disposable PG17 routing suite passed. The rollback rehearsal for 20261219239000 left the ledger at 244. The canonical checkout matched the remote tip and passed 27 focused checks. Closeout recovered 3,910,729,728 bytes from the finished test build. Production still served deccb648 at preflight. Verify the fixes in the next acceptance run.
+The full build, 118 tests and disposable PG17 routing suite passed. The rollback rehearsal for 20261219239000 left the ledger at 244. The canonical checkout matched the remote tip and passed 27 focused checks. Closeout recovered 3,910,729,728 bytes from the finished test build. [Production release](2026-12-14/knowledge-v2-phase2-fix-release.md) switched to blue with build `SH0nFO-9GivECF1ouoWBL` at 80587a4b. Migration 20261219239000 passed. All 427 saved quotes matched. Companion 76 restarted idle and reported E5, synthesis and answer readiness. Nine of the first ten background text jobs succeeded. One had uncertain execution. A watch collection failed with a prior retry message. Run 3 started with the existing Harbour Library fixture and settings version 64. Restore the original order only if unchanged.
 
 ## Phase 3 — Dependable execution
 
@@ -170,6 +170,7 @@ The full build, 118 tests and disposable PG17 routing suite passed. The rollback
 
 | Date | Decision | Source |
 |---|---|---|
+| 2026-12-14 | Deploy 80587a4b, update the idle paired Mac to companion 76 and rerun acceptance. Temporarily exclude Claude and restore the order afterward if unchanged. Keep erasure off and restrict permanent deletion to the approved fictional lending notice after its checks. | Owner |
 | 2026-12-14 | Remove Claude from the paired Location’s shared AI order for the acceptance test. Restore the original order afterward only if nobody else changed it. | Owner |
 | 2026-12-13 | Enable local E5 indexing on the paired Mac. Restart the idle companion after deployment. | Owner |
 | 2026-12-13 | Allow Delete forever for the single new fictional Harbour Library lending notice only. Verify its preview first and retain Knowledge and citations. | Owner |
