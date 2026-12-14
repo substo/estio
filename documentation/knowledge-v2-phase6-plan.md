@@ -52,6 +52,8 @@ Reuse scoped jobs, budgets, authorization, lease recovery, adaptive refresh and 
 
 Use [§17](knowledge-v2-architecture.md#17-how-i-would-measure-quality) for the measures and targets. Show the denominator, evaluation window and missing data. Separate exact quote position from actual claim support. Use independently labeled cases for semantic quality. Keep unmeasured rates distinct from zero. Report automatic reversals, edits, rejections, useful change cost, imported duration, structural churn and provider recovery when the records support them.
 
+Use the [20 Orchard cases and measurement notes](knowledge-v2-eval/README.md#phase-6-quality-controls) for the labeled replay. Verify known error rates with missing and deliberately wrong answers. Keep expected labels outside the provider input.
+
 ## 6.5 Acceptance
 
 Reuse the overlapping import collection. Reopen pre-merge links and saved citations, inspect automatic changes, verify the next proposal reflects accepted corrections and restore an earlier version. Record simulated time separately from actual elapsed time. Keep signed-in acceptance and the owner's multi-day observation separate from disposable results.

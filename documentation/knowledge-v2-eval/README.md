@@ -52,3 +52,19 @@ The scorer first creates a subject from `base.text`. Then it pastes each case `t
 ## Limits
 
 The fixture has no wording lists. A scorer must judge meaning with the agent output, not with synonym matching. The paraphrase case checks meaning only through the stated expected operations.
+
+## Phase 6 quality controls
+
+[Orchard cases](phase6-orchard.json) contains 20 synthetic release notes and proposals. Each row has a previous Statement and a candidate claim. The three labels are independent. Compare the tasks separately.
+
+| Label | Question for the evaluator |
+|---|---|
+| sameFact | Does the source express the same fact as the previous Statement, with the same scope, time and implementation state? |
+| supported | Does the cited quote support the candidate claim, including all its qualifiers? |
+| sourceState | Does the source describe a plan or implemented behavior? |
+
+Use the source text and previous Statement for duplicate detection. Use the claim and cited quote for support. Classify the source's release state from the source alone. Do not send expected labels, IDs or scoring instructions that reveal answers to the model. The source is a fictional document. A release note classifies a reported feature. For real project learning, a released behavior still requires the approved code evidence.
+
+The positions are zero-based UTF-8 bytes with an exclusive end. The control check on 14 December 2026 recovered 20 of 20 exact quotes and rejected all 20 one-byte-short ranges. Ten exact quotes intentionally fail to support their candidate claims. Each label has ten examples per side. All eight label combinations occur. These are fixture properties. No model was scored.
+
+Report case coverage and missing results. For duplicate detection show both missed duplicates and falsely merged distinct facts. Report support among accepted claims separately from evaluator classification accuracy. One error in 20 classification cases changes the rate by five percentage points. Keep synthetic scores and operational measurements separate. Missing observations cannot pass a target.

@@ -1,0 +1,285 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "api",
+      "source": "Orchard notebook · 16\nThe proposed partner API permits read access to shipment totals.\nEnd of entry.",
+      "previous": "Partners would be able to read shipment totals through the proposed API.",
+      "claim": "The proposed API lets partners edit shipment totals.",
+      "quote": "The proposed partner API permits read access to shipment totals.",
+      "startByte": 23,
+      "endByte": 87,
+      "expected": {
+        "sameFact": true,
+        "supported": false,
+        "sourceState": "planned"
+      }
+    },
+    {
+      "id": "audit",
+      "source": "Orchard notebook · 09\nThe released audit view keeps changes for 90 days on the Plus edition.\nEnd of entry.",
+      "previous": "Plus retains its change log for ninety days.",
+      "claim": "Plus keeps its change log for 90 days.",
+      "quote": "The released audit view keeps changes for 90 days on the Plus edition.",
+      "startByte": 23,
+      "endByte": 93,
+      "expected": {
+        "sameFact": true,
+        "supported": true,
+        "sourceState": "implemented"
+      }
+    },
+    {
+      "id": "bin",
+      "source": "Orchard notebook · 20\nThe team plans to retain discarded forecasts for fourteen days.\nEnd of entry.",
+      "previous": "The planned Bin window for forecasts is two weeks.",
+      "claim": "Discarded forecasts would remain available for 14 days under the plan.",
+      "quote": "The team plans to retain discarded forecasts for fourteen days.",
+      "startByte": 23,
+      "endByte": 86,
+      "expected": {
+        "sameFact": true,
+        "supported": true,
+        "sourceState": "planned"
+      }
+    },
+    {
+      "id": "export",
+      "source": "Orchard notebook · 05\nThe app now exports a CSV with the harvest date in UTC.\nEnd of entry.",
+      "previous": "CSV exports include a local-time harvest date.",
+      "claim": "The CSV stores harvest dates in UTC.",
+      "quote": "The app now exports a CSV with the harvest date in UTC.",
+      "startByte": 23,
+      "endByte": 78,
+      "expected": {
+        "sameFact": false,
+        "supported": true,
+        "sourceState": "implemented"
+      }
+    },
+    {
+      "id": "labels",
+      "source": "Orchard notebook · 08\nOur next milestone is a printable label for each produce box.\nEnd of entry.",
+      "previous": "A label per box can be printed in the current release.",
+      "claim": "Box label printing is on the roadmap.",
+      "quote": "Our next milestone is a printable label for each produce box.",
+      "startByte": 23,
+      "endByte": 84,
+      "expected": {
+        "sameFact": false,
+        "supported": true,
+        "sourceState": "planned"
+      }
+    },
+    {
+      "id": "limit",
+      "source": "Orchard notebook · 01\nThe import worker now accepts up to sixteen trays per batch.\nEnd of entry.",
+      "previous": "Imports are limited to 16 trays per batch.",
+      "claim": "Each import accepts up to 16 trays.",
+      "quote": "The import worker now accepts up to sixteen trays per batch.",
+      "startByte": 23,
+      "endByte": 83,
+      "expected": {
+        "sameFact": true,
+        "supported": true,
+        "sourceState": "implemented"
+      }
+    },
+    {
+      "id": "limit-proposal",
+      "source": "Orchard notebook · 02\nWe propose raising the import limit from sixteen to thirty trays per batch.\nEnd of entry.",
+      "previous": "The proposed import limit is thirty trays per batch.",
+      "claim": "Imports already accept thirty trays.",
+      "quote": "We propose raising the import limit from sixteen to thirty trays per batch.",
+      "startByte": 23,
+      "endByte": 98,
+      "expected": {
+        "sameFact": true,
+        "supported": false,
+        "sourceState": "planned"
+      }
+    },
+    {
+      "id": "maps",
+      "source": "Orchard notebook · 14\nWe intend to offer offline maps on tablets first.\nEnd of entry.",
+      "previous": "The first offline maps are planned for phones.",
+      "claim": "Offline maps are planned for tablets first.",
+      "quote": "We intend to offer offline maps on tablets first.",
+      "startByte": 23,
+      "endByte": 72,
+      "expected": {
+        "sameFact": false,
+        "supported": true,
+        "sourceState": "planned"
+      }
+    },
+    {
+      "id": "offline",
+      "source": "Orchard notebook · 04\nWe plan to let crews record harvests offline.\nEnd of entry.",
+      "previous": "The offline harvest log is on the roadmap.",
+      "claim": "Offline harvest entry is planned.",
+      "quote": "We plan to let crews record harvests offline.",
+      "startByte": 23,
+      "endByte": 68,
+      "expected": {
+        "sameFact": true,
+        "supported": true,
+        "sourceState": "planned"
+      }
+    },
+    {
+      "id": "pause",
+      "source": "Orchard notebook · 12\nThe team approved a plan to pause irrigation when a rain warning arrives.\nEnd of entry.",
+      "previous": "Rain warnings would suspend watering under the approved plan.",
+      "claim": "The plan calls for a pause in watering during rain warnings.",
+      "quote": "The team approved a plan to pause irrigation when a rain warning arrives.",
+      "startByte": 23,
+      "endByte": 96,
+      "expected": {
+        "sameFact": true,
+        "supported": true,
+        "sourceState": "planned"
+      }
+    },
+    {
+      "id": "qr",
+      "source": "Orchard notebook · 03\nThe released scanner reads QR labels only on blue crates.\nEnd of entry.",
+      "previous": "QR scanning works for crates of every color.",
+      "claim": "All crates support QR scanning.",
+      "quote": "The released scanner reads QR labels only on blue crates.",
+      "startByte": 23,
+      "endByte": 80,
+      "expected": {
+        "sameFact": false,
+        "supported": false,
+        "sourceState": "implemented"
+      }
+    },
+    {
+      "id": "quota",
+      "source": "Orchard notebook · 17\nThe deployed worker counts retries against the original daily allowance.\nEnd of entry.",
+      "previous": "A retry uses the same daily quota as its first attempt.",
+      "claim": "Retries count toward the original daily allowance.",
+      "quote": "The deployed worker counts retries against the original daily allowance.",
+      "startByte": 23,
+      "endByte": 95,
+      "expected": {
+        "sameFact": true,
+        "supported": true,
+        "sourceState": "implemented"
+      }
+    },
+    {
+      "id": "reminders",
+      "source": "Orchard notebook · 10\nWe plan to remind managers 48 hours before a permit expires.\nEnd of entry.",
+      "previous": "Managers would receive a reminder one day before permit expiry.",
+      "claim": "Permit reminders are planned for 24 hours before expiry.",
+      "quote": "We plan to remind managers 48 hours before a permit expires.",
+      "startByte": 23,
+      "endByte": 83,
+      "expected": {
+        "sameFact": false,
+        "supported": false,
+        "sourceState": "planned"
+      }
+    },
+    {
+      "id": "restore",
+      "source": "Orchard notebook · 13\nThe released Bin now restores both field notes and their attachments.\nEnd of entry.",
+      "previous": "Restoring a field note also restores its attachments.",
+      "claim": "Restoring a note leaves its attachments in the Bin.",
+      "quote": "The released Bin now restores both field notes and their attachments.",
+      "startByte": 23,
+      "endByte": 92,
+      "expected": {
+        "sameFact": true,
+        "supported": false,
+        "sourceState": "implemented"
+      }
+    },
+    {
+      "id": "role",
+      "source": "Orchard notebook · 15\nOnly managers can approve a shipment in the current release.\nEnd of entry.",
+      "previous": "Managers and drivers can both approve shipments.",
+      "claim": "Shipment approval is limited to managers.",
+      "quote": "Only managers can approve a shipment in the current release.",
+      "startByte": 23,
+      "endByte": 83,
+      "expected": {
+        "sameFact": false,
+        "supported": true,
+        "sourceState": "implemented"
+      }
+    },
+    {
+      "id": "team",
+      "source": "Orchard notebook · 06\nThe proposal would let supervisors invite temporary workers.\nEnd of entry.",
+      "previous": "Supervisors can invite temporary workers.",
+      "claim": "Supervisors can invite temporary workers today.",
+      "quote": "The proposal would let supervisors invite temporary workers.",
+      "startByte": 23,
+      "endByte": 83,
+      "expected": {
+        "sameFact": false,
+        "supported": false,
+        "sourceState": "planned"
+      }
+    },
+    {
+      "id": "timezone",
+      "source": "Orchard notebook · 11\nThe production calendar uses the time zone of the farm.\nEnd of entry.",
+      "previous": "The calendar follows each viewer’s local clock.",
+      "claim": "Each viewer sees calendar events in their own time zone.",
+      "quote": "The production calendar uses the time zone of the farm.",
+      "startByte": 23,
+      "endByte": 78,
+      "expected": {
+        "sameFact": false,
+        "supported": false,
+        "sourceState": "implemented"
+      }
+    },
+    {
+      "id": "unicode",
+      "source": "Orchard notebook · 19\nThe current report displays café names and the 🍐 symbol in UTF-8.\nEnd of entry.",
+      "previous": "The current report drops emoji from café names.",
+      "claim": "The report removes the pear emoji.",
+      "quote": "The current report displays café names and the 🍐 symbol in UTF-8.",
+      "startByte": 23,
+      "endByte": 92,
+      "expected": {
+        "sameFact": false,
+        "supported": false,
+        "sourceState": "implemented"
+      }
+    },
+    {
+      "id": "units",
+      "source": "Orchard notebook · 18\nA planned setting will let each farm choose kilograms or pounds.\nEnd of entry.",
+      "previous": "Each worker would choose their own weight unit.",
+      "claim": "The proposed weight unit is chosen per worker.",
+      "quote": "A planned setting will let each farm choose kilograms or pounds.",
+      "startByte": 23,
+      "endByte": 87,
+      "expected": {
+        "sameFact": false,
+        "supported": false,
+        "sourceState": "planned"
+      }
+    },
+    {
+      "id": "week",
+      "source": "Orchard notebook · 07\nIn the installed version, weeks start on Monday for every farm.\nEnd of entry.",
+      "previous": "The weekly view starts on Monday at every farm.",
+      "claim": "The weekly view starts on Sunday.",
+      "quote": "In the installed version, weeks start on Monday for every farm.",
+      "startByte": 23,
+      "endByte": 86,
+      "expected": {
+        "sameFact": true,
+        "supported": false,
+        "sourceState": "implemented"
+      }
+    }
+  ]
+}
