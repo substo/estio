@@ -78,3 +78,13 @@ test("old synthesis usage without a reported marker keeps the hold", async () =>
   assert.equal(calls[1].args.p_cost_micros, null);
   assert.equal(calls[1].args.p_input_tokens, null);
 });
+
+test("existing CRM text settles with the reservation estimate when usage has no calculated cost", async () => {
+  const { runLocationCrmRoute } = await import("./crm-route-loader");
+  calls.length = 0;
+  await runLocationCrmRoute({ ...plan, operation: "crm_text" }, "fixture",
+    { inputChars: estimate.inputChars, outputTokens: estimate.outputTokens },
+    async () => ({ ...zero, reported: false }), value => value);
+  assert.equal(calls[1].args.p_cost_micros, calls[0].args.p_estimated_micros);
+  assert.equal(calls[1].args.p_input_tokens, 0);
+});

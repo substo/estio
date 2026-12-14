@@ -75,12 +75,15 @@ export async function runLocationCrmRoute<T>(
     // Unknown provider outcome or failed settlement leaves the hold in place.
     try {
       const usage = usageOf(result);
-      const reported = plan.operation === "knowledge_synthesis" ? usage.reported === true : usage.reported !== false;
+      const synthesis = plan.operation === "knowledge_synthesis";
+      const reported = !synthesis || usage.reported === true;
       const actualMicros = !reported ? null : await cost(usage.model, usage.inputTokens, usage.outputTokens);
       const reportedZero = actualMicros === 0 && usage.inputTokens === 0 && usage.outputTokens === 0;
+      const settledMicros = synthesis ? (reportedZero ? 0 : actualMicros || null) : actualMicros || reservedMicros;
+      const model = usage.model.replace(/^models\//, "");
       await studio.call("studio_settle_crm_ai_spend", {
-        p_location_id: locationId, p_usage_id: usageId, p_cost_micros: reportedZero ? 0 : actualMicros || null,
-        p_model: /^[A-Za-z0-9._:-]{1,100}$/.test(usage.model.replace(/^models\//, "")) ? usage.model.replace(/^models\//, "") : null,
+        p_location_id: locationId, p_usage_id: usageId, p_cost_micros: settledMicros,
+        p_model: synthesis && !/^[A-Za-z0-9._:-]{1,100}$/.test(model) ? null : model.slice(0, 100),
         p_input_tokens: reported ? usage.inputTokens : null,
         p_output_tokens: reported ? usage.outputTokens : null,
         p_route: { ...route, elapsedMs: Math.round(performance.now() - started), execution: "hosted", actual: { kind: step.kind, model: usage.model } },
