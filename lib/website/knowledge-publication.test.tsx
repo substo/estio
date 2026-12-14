@@ -101,7 +101,10 @@ function fixture() {
       findFirst: async ({ where }: any) => where.published && where.slug === "about" ? ordinaryPage : null,
       findMany: async ({ where }: any) => where.published ? [ordinaryPage] : [],
     },
-    property: { findMany: async () => [{ slug: "public-property", updatedAt: new Date(snapshot.updatedAt) }] },
+    property: { findMany: async ({ where }: { where: unknown }) => {
+      assert.deepEqual(where, { locationId: "estate", publicationStatus: "PUBLISHED" });
+      return [{ slug: "public-property&lots", updatedAt: new Date(snapshot.updatedAt) }];
+    } },
     blogPost: { findMany: async () => [{ slug: "public-post" }] },
   };
   const modules = new Map<string, any>();
@@ -189,7 +192,7 @@ function fixture() {
   const estio = {
     page: load(`${estioRoot}/[slug]/page.tsx`),
     layout: load(`${estioRoot}/layout.tsx`),
-    sitemap: load(`${estioRoot}/sitemap.ts`),
+    sitemap: load(`${estioRoot}/sitemap.xml/route.ts`),
     props: { params: Promise.resolve({ domain, slug }) },
   };
   const substo = {
@@ -281,24 +284,36 @@ if (flight) {
 
   test("both sitemaps and slug routes respect the current address, host and withdrawal", async () => {
     const app = fixture();
-    async function check(edition: "estio" | "substo", { listed, found, host, route = app[edition] }: {
-      listed: boolean; found: boolean; host: string; route?: Route;
+    async function check(edition: "estio" | "substo", { listed, found, host, sitemapStatus = 200, route = app[edition] }: {
+      listed: boolean; found: boolean; host: string; sitemapStatus?: number; route?: Route;
     }) {
       app.setHost(host);
       assert.equal(route.page.dynamic, "force-dynamic");
       assert.equal(route.layout.dynamic, "force-dynamic");
       assert.equal(route.sitemap.dynamic, "force-dynamic");
-      let sitemap: string;
-      if (edition === "estio") {
-        sitemap = JSON.stringify(await route.sitemap.default(route.props));
-        if (sitemap !== "[]") assert.match(sitemap, /\/properties\/public-property/);
-      } else {
-        const response = await route.sitemap.GET(new Request(`https://${host}`), route.props);
-        assert.equal(response.headers.get("Cache-Control"), "no-store");
-        sitemap = await response.text();
-        if (response.ok) assert.match(sitemap, /\/blog\/public-post/);
+      const params = await route.props.params;
+      const path = "siteSlug" in params ? `/sites/${params.siteSlug}/sitemap.xml` : "/sitemap.xml";
+      const response = await route.sitemap.GET(
+        new Request(`https://${host}${path}`, { headers: { host } }),
+        { params: Promise.resolve(params) },
+      );
+      assert.equal(response.status, sitemapStatus);
+      assert.equal(response.headers.get("Cache-Control"), "no-store");
+      const sitemap = await response.text();
+      if (response.ok) {
+        assert.equal(response.headers.get("Content-Type"), "application/xml; charset=utf-8");
+        assert.match(sitemap, /<urlset xmlns="http:\/\/www.sitemaps.org\/schemas\/sitemap\/0.9">/);
+        if (edition === "estio") {
+          assert.ok(sitemap.includes(`<loc>https://${host}</loc>`));
+          assert.ok(sitemap.includes(`<loc>https://${host}/properties/search</loc>`));
+          assert.ok(sitemap.includes(`<loc>https://${host}/properties/public-property%26lots</loc>`));
+          assert.match(sitemap, /<lastmod>2026-12-14T00:00:00.000Z<\/lastmod><changefreq>weekly<\/changefreq><priority>0.9<\/priority>/);
+        } else {
+          assert.match(sitemap, /\/blog\/public-post<\/loc>/);
+        }
       }
-      assert.equal(sitemap.includes(edition === "estio" ? `/${slug}"` : `/${slug}<`), listed);
+      assert.equal(sitemap.includes(`/${slug}</loc>`), listed);
+      assert.doesNotMatch(sitemap, /\/pending<\/loc>/);
       assert.doesNotMatch(sitemap, /PRIVATE_|Orchard hours/);
       if (found) {
         assert.match((await route.page.generateMetadata(route.props)).title, /Orchard hours/);
@@ -310,18 +325,21 @@ if (flight) {
 
     await check("estio", { listed: true, found: true, host: domain });
     await check("substo", { listed: true, found: true, host: substoHost });
-    await check("estio", { listed: false, found: false, host: "estio.co" });
-    await check("estio", { listed: false, found: false, host: "alias.example.test",
+    await check("estio", { listed: false, found: false, host: "estio.co", sitemapStatus: 404 });
+    await check("estio", { listed: false, found: false, host: "alias.example.test", sitemapStatus: 404,
       route: { ...app.estio, props: { params: Promise.resolve({ domain: "alias.example.test", slug }) } } });
-    await check("substo", { listed: false, found: false, host: domain });
+    await check("substo", { listed: false, found: false, host: domain, sitemapStatus: 404 });
     for (const route of [app.estio, app.substo]) {
       app.setHost(route === app.estio ? domain : substoHost);
       const params = { ...await route.props.params, slug: "wrong", pageSlug: "wrong" };
       await assert.rejects(() => route.page.default({ params: Promise.resolve(params) }), /404/);
     }
+    app.reviseDraft();
+    await check("estio", { listed: true, found: true, host: domain });
+    await check("substo", { listed: true, found: true, host: substoHost });
     app.moveSite();
-    await check("estio", { listed: false, found: false, host: domain });
-    await check("substo", { listed: false, found: false, host: substoHost });
+    await check("estio", { listed: false, found: false, host: domain, sitemapStatus: 404 });
+    await check("substo", { listed: false, found: false, host: substoHost, sitemapStatus: 404 });
     await check("estio", { listed: false, found: false, host: "new.example.test",
       route: { ...app.estio, props: { params: Promise.resolve({ domain: "new.example.test", slug }) } } });
     await check("substo", { listed: false, found: false, host: substoHost,
