@@ -1,3 +1,4 @@
+import { createKnowledgeMaintenanceHandler } from "./knowledge-maintenance";
 import { projectAccessGrant, projectOid, projectTopicScope, type projectTurnAnchor } from "../knowledge-agent/project-policy";
 import { knowledgeEmbedding } from "../../ai/knowledge-embedding";
 import { readFile } from "node:fs/promises";
@@ -65,7 +66,9 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
   trace?: (summary: { jobId: string; calls: Array<{ tool: string; operation?: string; error?: string }>; cli?: CliEventTrace; failure?: string }) => void;
 }): StudioJobHandler {
   const exchangeCache = projectExchangeCache();
+  const maintain = createKnowledgeMaintenanceHandler(deps);
   return async (job, context) => {
+    if (job.payload.maintenanceVersion !== undefined) return maintain(job, context);
     const started = Date.now();
     const budget = job.payload.runBudget === undefined ? undefined : runBudget.parse(job.payload.runBudget);
     const timeLeft = () => budget ? Math.min(budget.unitMs - (Date.now() - started), Date.parse(budget.deadline) - Date.now()) : 300_000;

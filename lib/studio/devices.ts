@@ -145,6 +145,10 @@ export async function executeStudioDeviceCommand(token: string, brand: "estio" |
       body = { ...body, result: { ...result, pasteCheckpoint: checkpoint } };
     }
   }
+  if (operation === "complete" && body.result && typeof body.result === "object"
+    && "maintenance" in body.result && hasKnowledgeSecret(body.result.maintenance)) {
+    throw new StudioCommandError("Remove credentials and personal contact details.");
+  }
   if (operation === "knowledge_agent_tool") return executeKnowledgeAgentTool(studioDb, tokenHash, brand, estioAuthorizedBy, body);
   // The Knowledge agent fences its own run and delegates other operations to the existing device chain.
   if (operation === "claim_scheduled") {

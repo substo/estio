@@ -101,6 +101,12 @@ BEGIN
   ASSERT NOT studio.studio_knowledge_research_brief_current(loc,topic);
   ASSERT NOT studio.studio_knowledge_research_brief_current(loc,subject);
   ASSERT studio.studio_search_knowledge(loc,'orchard permit',subject,NULL)->'layers'='[]'::jsonb;
+  result:=studio.studio_knowledge_subject_maintenance(loc,'substo',actor,subject,gen_random_uuid(),'summaries');
+  ASSERT result->>'summaries'='1',result::text;
+  ASSERT (SELECT count(*)=2 AND bool_and(stale) FROM studio.studio_knowledge_briefs
+    WHERE location_id=loc AND topic_id IN (topic,subject));
+  ASSERT studio.studio_knowledge_subject_maintenance(loc,'substo',actor,subject,gen_random_uuid(),'summaries')->>'summaries'='0';
+
 
   -- Attach different Library citations to each price revision. The legacy and linked tools use
   -- the same query with different bounds. Insert direct Library evidence as older imports did.

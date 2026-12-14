@@ -1,3 +1,4 @@
+import { knowledgeMaintenanceComparison } from "../knowledge-maintenance-policy";
 import { applicability, checkPeriod, knowledgeAnswerSubmission, knowledgeAnswerWithContext } from "./answer";
 import { knowledgeQueryEmbedding } from "../../ai/knowledge-embedding";
 import { z } from "zod";
@@ -215,6 +216,7 @@ export const knowledgeAgentCompletion = z.union([z.object({
   usage: z.object({ input: z.number().int().min(0).max(10_000_000), cached: z.number().int().min(0).max(10_000_000), output: z.number().int().min(0).max(10_000_000) }).nullable(),
   projectPass: z.literal(true).optional(),
   pasteCheckpoint: knowledgeAgentTools.complete_intake.input.optional(),
+  maintenance: knowledgeMaintenanceComparison.optional(),
   wallMs: z.number().int().min(0).max(900_000),
   /** The agent's plain-words answer when the owner is discussing a pending update. */
   reply: z.string().trim().min(1).max(3000).optional(),

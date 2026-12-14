@@ -17,12 +17,13 @@ export function SubjectCrumbs({ subjectName, subjectHref, topicName }: { subject
 export type SubjectTab = { key: "review" | "sources" | "history"; label: string; href: string; count?: number; current?: boolean };
 
 /** Review · N, Sources, History. A tab that has no backend yet (Publish) is not shown. */
-export function SubjectTabs({ tabs, more }: { tabs: SubjectTab[]; more?: ReactNode }) {
+export function SubjectTabs({ tabs, more, maintenance }: { tabs: SubjectTab[]; more?: ReactNode; maintenance?: ReactNode }) {
   return <div className="kf-header-end">
     <nav aria-label="Subject" className="kf-tabs">
       {tabs.map(tab => <Link key={tab.key} href={tab.href} scroll={false} className="kf-tab" aria-current={tab.current ? "page" : undefined}>
         {tab.label}{tab.count ? <><span aria-hidden="true">·</span><span className="studio-count">{tab.count}</span><span className="sr-only"> waiting</span></> : null}
       </Link>)}
+      {maintenance}
       {more ? <MorePanel>{more}</MorePanel> : null}
     </nav>
   </div>;

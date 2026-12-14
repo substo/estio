@@ -188,6 +188,31 @@ BEGIN
  ASSERT studio.studio_knowledge_read(loc,subject,'read_section',jsonb_build_object('id',price))->>'text'=original;
  ASSERT studio.studio_knowledge_overview_children(loc,topic)#>'{statements}' @> jsonb_build_object(price,4);
  ASSERT studio.studio_knowledge_synthesis_snapshot(loc,topic)->'takeaways' @> jsonb_build_array(jsonb_build_object('id',price,'statement',original));
+ ASSERT (SELECT revision=4 AND stored_head=5 FROM studio.studio_knowledge_maintenance_due(
+   loc,subject,statement_timestamp()+interval '400 days',40) WHERE statement_id=price);
+ ASSERT (SELECT revision=4 FROM studio.studio_knowledge_due_facts(
+   loc,'substo',actor,subject,statement_timestamp()+interval '400 days',40) WHERE statement_id=price);
+ ASSERT NOT EXISTS (SELECT FROM studio.studio_knowledge_due_facts(loc,'substo',actor,subject,'2099-01-02',40) WHERE statement_id=price);
+ passage:='I have decided the orchard office accepts applications on Tuesdays from 2099-01-01.';
+ PERFORM pg_temp.stage(loc,actor,token,subject,topic,passage,jsonb_build_object('reads',jsonb_build_array(watched_fact),'changes',jsonb_build_array(
+  jsonb_build_object('key','scheduled-hours','op','revise','quote',passage,'text',passage,'targets',jsonb_build_array(watched_fact),
+    'base',jsonb_build_object(watched_fact,1),'extra','{"effectiveDate":"2099-01-01","ownerCorrection":true}'::jsonb))));
+ ASSERT (SELECT head_revision=2 FROM studio.studio_knowledge_statements WHERE (location_id,id)=(loc,watched_fact));
+ UPDATE studio.studio_knowledge_watches SET enabled=false WHERE (location_id,id)=(loc,watch);
+ ASSERT studio.studio_knowledge_maintenance_recheck(loc,'substo',actor,subject,statement_timestamp()+interval '400 days')=0;
+ UPDATE studio.studio_knowledge_watches SET enabled=true WHERE (location_id,id)=(loc,watch);
+ ASSERT studio.studio_knowledge_maintenance_recheck(loc,'substo',actor,subject,statement_timestamp()+interval '400 days')=1;
+ ASSERT studio.studio_knowledge_maintenance_recheck(loc,'substo',actor,subject,statement_timestamp()+interval '400 days')=0;
+ ASSERT EXISTS (SELECT FROM studio.studio_knowledge_maintenance_checks c JOIN studio.studio_jobs j ON j.id=c.job_id
+   WHERE (c.location_id,c.statement_id,c.watch_id)=(loc,watched_fact,watch)
+     AND c.revision=1 AND c.stored_head=2 AND j.kind='studio.knowledge_watch');
+ ASSERT NOT EXISTS (SELECT FROM studio.studio_knowledge_maintenance_checks WHERE (location_id,statement_id)=(loc,price));
+ ASSERT (SELECT studio.studio_knowledge_effective_revision(s)=1 AND head_revision=2 FROM studio.studio_knowledge_statements s
+   WHERE (location_id,id)=(loc,watched_fact));
+ ASSERT (studio.studio_knowledge_revision_effect(loc,watched_fact,1)).confirmed_at=(watched_freshness->>'confirmedAt')::timestamptz;
+
+
+
  passage:='I have decided that the Standard orchard entry opens at noon from 2025-03-01.';
  job:=(studio.studio_ask_knowledge(loc,'substo',actor,gen_random_uuid(),subject,NULL,passage,'subject',NULL,2)->>'jobId')::uuid;
  claim:=studio.studio_priority_device_command(token,'substo','claim',ask_capabilities)->0;

@@ -37,7 +37,8 @@ export function TopicHistory({ items, page, hasNext, locationId, subjectId }: {
           <p className="text-sm font-medium">{description(item)}</p>
           <p className="text-sm text-muted-foreground">{item.attribution} · <time dateTime={new Date(item.createdAt).toISOString()}>
             {new Date(item.createdAt).toISOString().slice(0, 16).replace("T", " ")} UTC
-          </time>{item.undone ? " · Undone" : ""}</p>
+          </time>{item.maintenanceMode === "automatic" ? " · Automatic maintenance"
+            : item.maintenanceMode === "approved" ? " · Approved maintenance" : ""}{item.undone ? " · Undone" : ""}</p>
           {item.operation === "pins" ? <p className="text-sm">Name {item.namePinned ? "pinned" : "unpinned"} · Position {item.positionPinned ? "pinned" : "unpinned"}</p> : null}
           {item.statementCount > 0 ? <p className="text-sm">{item.statementCount} {item.statementCount === 1 ? "Statement" : "Statements"} moved</p> : null}
           {item.reason ? <p className="text-sm">{item.reason}</p> : null}

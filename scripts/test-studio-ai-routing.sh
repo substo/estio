@@ -222,12 +222,14 @@ for migration in 20261219259000_knowledge_v2_statement_validity 20261219260000_k
   "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file="prisma/migrations/$migration/migration.sql"
 done
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=prisma/migrations/20261219262000_knowledge_v2_effective_consumers/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=prisma/migrations/20261219263000_knowledge_v2_subject_maintenance/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-phase6-conflict-assertions.sql \
   --file=studio/tests/knowledge-phase6-validity-assertions.sql \
   --file=studio/tests/knowledge-phase6-editorial-assertions.sql \
+  --file=studio/tests/knowledge-phase6-maintenance-assertions.sql \
   --file=studio/tests/knowledge-project-ollama-assertions.sql
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_erasure_storage?host=$routing_test_dir/socket" \
-  npx tsx --experimental-test-module-mocks --test studio/tests/knowledge-coding-reader.test.ts studio/tests/knowledge-coding-eval.test.ts lib/studio/knowledge-active-outline.db.test.ts
+  npx tsx --experimental-test-module-mocks --test studio/tests/knowledge-coding-reader.test.ts studio/tests/knowledge-coding-eval.test.ts lib/studio/knowledge-active-outline.db.test.ts lib/studio/companion/knowledge-maintenance.test.ts
 # The agent suite seeds legacy Insights and copies them into Statements on the disposable database.
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --command="CREATE OR REPLACE FUNCTION studio.studio_knowledge_v2_reader_enabled() RETURNS boolean LANGUAGE sql STABLE SET search_path='' AS 'SELECT false';"
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_erasure_storage?host=$routing_test_dir/socket" \

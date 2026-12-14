@@ -1,3 +1,5 @@
+import { readSubjectMaintenance } from "@/lib/studio/knowledge-maintenance";
+import { SubjectMaintenance } from "./subject-maintenance";
 import { listTopicStructureHistory, resolveSubjectTopic } from "@/lib/studio/knowledge-topic-structure";
 import { TopicHistory } from "./topic-structure-history";
 import { projectTopicStatus } from "@/lib/studio/knowledge-conversation-learning";
@@ -57,7 +59,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   const canDecide = editable && access.role === "ADMIN";
   const review = parseSubjectUpdates(query.updates, query.update, query.binding, query.runs);
   const structurePage = knowledgePage(query.structurePage);
-  const [entries, cascades, changeCounts, topicHistory] = editable
+  const [entries, cascades, changeCounts, topicHistory, maintenance] = editable
     ? await Promise.all([
       review.invalidScope ? [] : review.sourceId ? listImportReviewEntries(access, review.sourceId, { subjectId, bindingId: review.bindingId, jobIds: review.jobIds }, review.applied)
       : review.recent ? listV2ReviewEntries(locationId, subjectId, "recent") : Promise.all([
@@ -67,8 +69,9 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
       review.sourceId || review.invalidScope ? [] : listSubjectCascades(locationId, subject.id),
       countV2Changes(locationId, subjectId),
       canDecide ? listTopicStructureHistory(locationId, subjectId, review.recent ? structurePage : 0) : { items: [], hasNext: false },
+      canDecide ? readSubjectMaintenance(locationId, subjectId) : null,
     ])
-    : [[], [] as CascadeChain[], { pending: 0, recent: 0 }, { items: [], hasNext: false }];
+    : [[], [] as CascadeChain[], { pending: 0, recent: 0 }, { items: [], hasNext: false }, null];
   const navigation = subjectUpdateNavigation(entries, subjectId, review.updateId);
   const detailId = review.open && editable && !review.invalidScope ? (!review.sourceId && review.updateId || navigation.current?.id) : undefined;
   const detail = detailId ? await getInlineUpdate(locationId, detailId, subject) : null;
@@ -179,7 +182,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     {canLearn && <LearnProjectControl checkoutState={checkoutState ?? undefined} saved={checkoutState?.projectScopes} initiallyOpen={query.learn === "1"} />}
     <Link href={`/studio/knowledge/subjects/${subjectId}/settings`} className="studio-action">Knowledge settings</Link>
   </>;
-  const actions = <SubjectTabs tabs={tabs} more={more} />;
+  const actions = <SubjectTabs tabs={tabs} more={more} maintenance={maintenance && <SubjectMaintenance locationId={locationId} subjectId={subjectId} status={maintenance} />} />;
   const briefControls = !allTopics && editable ? <div className="flex flex-wrap gap-2" key={activeTopic}>
       {!brief?.pinned && <SubjectControl locationId={locationId} topicId={activeTopic} />}
       {access.role === "ADMIN" && <BriefEditor locationId={locationId} topicId={activeTopic} brief={brief} />}

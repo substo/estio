@@ -31,6 +31,7 @@ export type TopicStructureHistory = {
   positionPinned: boolean;
   undone: boolean;
   restoredOperation: TopicStructureChange["operation"] | null;
+  maintenanceMode?: "automatic" | "approved" | null;
 };
 
 function reportStructureError(error: unknown): never {
@@ -109,10 +110,16 @@ export async function listTopicStructureHistory(locationId: string, subjectId: s
       (h.after_state#>>ARRAY['nodes',h.topic_id::text,'namePinned'])::boolean AS "namePinned",
       (h.after_state#>>ARRAY['nodes',h.topic_id::text,'positionPinned'])::boolean AS "positionPinned",
       EXISTS (SELECT FROM studio.studio_knowledge_structure_history undo WHERE undo.location_id=h.location_id AND undo.reverts=h.id) AS undone,
-      restored.operation AS "restoredOperation"
+      restored.operation AS "restoredOperation",
+      CASE WHEN maintenance.job_id IS NOT NULL THEN
+        CASE WHEN command.request->>'action'='maintenance.approved' THEN 'approved' ELSE 'automatic' END
+      END AS "maintenanceMode"
     FROM studio.studio_knowledge_structure_history h
     LEFT JOIN public."User" u ON u."clerkId"=h.actor AND u."authRealm"::text=h.actor_app
     LEFT JOIN studio.studio_knowledge_structure_history restored ON restored.location_id=h.location_id AND restored.id=h.reverts
+    LEFT JOIN studio.studio_knowledge_maintenance_runs maintenance
+      ON (maintenance.location_id,maintenance.subject_id,maintenance.history_id)=(h.location_id,h.subject_id,h.id)
+    LEFT JOIN studio.studio_knowledge_commands command ON (command.location_id,command.request_id)=(h.location_id,h.id)
     WHERE (h.location_id,h.subject_id)=(${access.locationId},${subjectId}::uuid)
     ORDER BY h.created_at DESC,h.id DESC LIMIT 31 OFFSET ${page * 30}`);
   return { items: rows.slice(0, 30), hasNext: rows.length > 30 };

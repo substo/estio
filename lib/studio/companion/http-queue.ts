@@ -1,3 +1,4 @@
+import { knowledgeMaintenanceVersion } from "../knowledge-maintenance-policy";
 import { knowledgeProjectAccessVersion, knowledgeProjectOverviewVersion, knowledgeProjectTopicVersion, knowledgeProjectContinuationVersion, knowledgeProjectOllamaVersion } from "../knowledge-agent/tools";
 import { z } from "zod";
 import { erasureCacheHeartbeat, type ErasureCacheWork } from "../knowledge-erasure-device-policy";
@@ -148,7 +149,7 @@ export function createDeviceStudioQueue(credentials: DeviceCredentials, options:
       const scheduled = mode === "normal" || mode === "interactive" || mode === "light";
       const body = { workerId, limit, leaseSeconds,
         ...(scheduled ? { resourceMode: mode } : mode === "importKnowledge" ? { importKnowledgeOnly: true } : mode ? { ownerVideoOnly: true } : {}),
-        textReady: options.textReady?.() === true, summaryReady: options.summaryReady?.() === true, researchReady: options.researchReady?.() === true, videoReady: options.videoReady?.() === true, youtubeReady: options.youtubeReady?.() === true, assembleReady: options.assembleReady?.() === true, previewReady: options.previewReady?.() === true, sheetReady: options.sheetReady?.() === true, sourceDetailsReady: options.sourceDetailsReady?.() === true, ...(options.knowledgeAgentReady?.() ? { knowledgeAgentReady: true, knowledgeProjectAccessVersion, knowledgeProjectOverviewVersion, knowledgeProjectTopicVersion, knowledgeProjectContinuationVersion, knowledgeProjectOllamaVersion } : {}), ...(options.knowledgeDiscoveryReady?.() ? { knowledgeDiscoveryReady: true } : {}), ...(options.knowledgeTriageReady?.() ? { knowledgeTriageReady: true } : {}), ...(options.knowledgeFeatureCardReady?.() ? { knowledgeFeatureCardReady: true } : {}), ...(options.knowledgeRepositoryReady?.() ? { knowledgeRepositoryReady: true } : {}) };
+        textReady: options.textReady?.() === true, summaryReady: options.summaryReady?.() === true, researchReady: options.researchReady?.() === true, videoReady: options.videoReady?.() === true, youtubeReady: options.youtubeReady?.() === true, assembleReady: options.assembleReady?.() === true, previewReady: options.previewReady?.() === true, sheetReady: options.sheetReady?.() === true, sourceDetailsReady: options.sourceDetailsReady?.() === true, ...(options.knowledgeAgentReady?.() ? { knowledgeAgentReady: true, knowledgeProjectAccessVersion, knowledgeProjectOverviewVersion, knowledgeProjectTopicVersion, knowledgeProjectContinuationVersion, knowledgeProjectOllamaVersion, knowledgeMaintenanceVersion } : {}), ...(options.knowledgeDiscoveryReady?.() ? { knowledgeDiscoveryReady: true } : {}), ...(options.knowledgeTriageReady?.() ? { knowledgeTriageReady: true } : {}), ...(options.knowledgeFeatureCardReady?.() ? { knowledgeFeatureCardReady: true } : {}), ...(options.knowledgeRepositoryReady?.() ? { knowledgeRepositoryReady: true } : {}) };
       if (!scheduled) return call("claim", body, z.array(job).max(50));
       const reply = await call("claim_scheduled", body, z.object({ jobs: z.array(job).max(1), maintenanceAllowed: z.boolean() }));
       maintenanceAllowed = reply.maintenanceAllowed;
@@ -158,7 +159,7 @@ export function createDeviceStudioQueue(credentials: DeviceCredentials, options:
     extend: (jobId, workerId, leaseSeconds, leaseToken) => deviceCall(origin, token, "extend", { jobId, workerId, leaseSeconds, leaseToken }, z.boolean(), { ...options, timeoutMs: options.timeoutMs ?? 30_000 }),
     complete: async (jobId, workerId, { routeActual, ...result }, leaseToken) => {
       const body = { jobId, workerId, result, leaseToken, ...(routeActual ? { routeActual } : {}) };
-      if (completions && result.knowledgeAgent === true && (result.projectPass === true || result.pasteCheckpoint || result.checkpointOnly === true)) {
+      if (completions && result.knowledgeAgent === true && (result.projectPass === true || result.pasteCheckpoint || result.maintenance || result.checkpointOnly === true)) {
         const saved = await completions.save(body);
         try { return await sendCompletion(saved, false); }
         finally { completions.release(saved); }

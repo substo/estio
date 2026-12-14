@@ -1,3 +1,4 @@
+import { knowledgeMaintenanceVersion } from "./knowledge-maintenance-policy";
 import { z } from "zod";
 import { projectAccessRequest, projectOid, projectOverviewCheckpoint, projectTopicCheckpoint, projectTurnAnchor } from "./knowledge-agent/project-policy";
 import { companionResourceVersion, resourceWaitReasons } from "./companion/capacity";
@@ -223,6 +224,7 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
       if (v.knowledgeProjectOverviewVersion === 1) result.knowledgeProjectOverviewVersion = 1;
       if (v.knowledgeProjectContinuationVersion === 1) result.knowledgeProjectContinuationVersion = 1;
       if (v.knowledgeProjectOllamaVersion === 1) result.knowledgeProjectOllamaVersion = 1;
+      if (v.knowledgeMaintenanceVersion === knowledgeMaintenanceVersion) result.knowledgeMaintenanceVersion = knowledgeMaintenanceVersion;
       if (v.knowledgeProjectTopicVersion === 1) result.knowledgeProjectTopicVersion = 1;
       const checkouts = result.knowledgeConversationCheckouts as string[] | undefined;
       const roots = v.knowledgeProjectRoots;
@@ -460,10 +462,14 @@ export function readDeviceCommand(operation: DeviceOperation, value: unknown): R
     const { importKnowledgeOnly, ownerVideoOnly, waitForOwnerVideo, ...claim } = readDeviceCommand("claim", v);
     return { ...claim, resourceMode: v.resourceMode };
   }
-  if (operation === "claim") { valid(Number.isInteger(v.limit) && Number(v.limit) >= 1 && Number(v.limit) <= 50); return { ...out, limit: v.limit, ...(v.waitForOwnerVideo === true ? { waitForOwnerVideo: true } : {}), ...(v.importKnowledgeOnly === true ? { importKnowledgeOnly: true } : {}), ...(v.ownerVideoOnly === true ? { ownerVideoOnly: true } : {}), textReady: v.textReady === true, summaryReady: v.summaryReady === true, researchReady: v.researchReady === true, videoReady: v.videoReady === true, youtubeReady: v.youtubeReady === true, assembleReady: v.assembleReady === true, previewReady: v.previewReady === true, sheetReady: v.sheetReady === true, sourceDetailsReady: v.sourceDetailsReady === true, ...(v.knowledgeAgentReady === true ? { knowledgeAgentReady: true, ...(v.knowledgeProjectAccessVersion === 1 ? { knowledgeProjectAccessVersion: 1 } : {}), ...(v.knowledgeProjectOverviewVersion === 1 ? { knowledgeProjectOverviewVersion: 1 } : {}), ...(v.knowledgeProjectContinuationVersion === 1 ? { knowledgeProjectContinuationVersion: 1 } : {}), ...(v.knowledgeProjectOllamaVersion === 1 ? { knowledgeProjectOllamaVersion: 1 } : {}), ...(v.knowledgeProjectTopicVersion === 1 ? { knowledgeProjectTopicVersion: 1 } : {}) } : {}), ...(v.knowledgeDiscoveryReady === true ? { knowledgeDiscoveryReady: true } : {}), ...(v.knowledgeTriageReady === true ? { knowledgeTriageReady: true } : {}), ...(v.knowledgeRepositoryReady === true ? { knowledgeRepositoryReady: true } : {}) }; }
+  if (operation === "claim") { valid(Number.isInteger(v.limit) && Number(v.limit) >= 1 && Number(v.limit) <= 50); return { ...out, limit: v.limit, ...(v.waitForOwnerVideo === true ? { waitForOwnerVideo: true } : {}), ...(v.importKnowledgeOnly === true ? { importKnowledgeOnly: true } : {}), ...(v.ownerVideoOnly === true ? { ownerVideoOnly: true } : {}), textReady: v.textReady === true, summaryReady: v.summaryReady === true, researchReady: v.researchReady === true, videoReady: v.videoReady === true, youtubeReady: v.youtubeReady === true, assembleReady: v.assembleReady === true, previewReady: v.previewReady === true, sheetReady: v.sheetReady === true, sourceDetailsReady: v.sourceDetailsReady === true, ...(v.knowledgeAgentReady === true ? { knowledgeAgentReady: true, ...(v.knowledgeMaintenanceVersion === knowledgeMaintenanceVersion ? { knowledgeMaintenanceVersion } : {}), ...(v.knowledgeProjectAccessVersion === 1 ? { knowledgeProjectAccessVersion: 1 } : {}), ...(v.knowledgeProjectOverviewVersion === 1 ? { knowledgeProjectOverviewVersion: 1 } : {}), ...(v.knowledgeProjectContinuationVersion === 1 ? { knowledgeProjectContinuationVersion: 1 } : {}), ...(v.knowledgeProjectOllamaVersion === 1 ? { knowledgeProjectOllamaVersion: 1 } : {}), ...(v.knowledgeProjectTopicVersion === 1 ? { knowledgeProjectTopicVersion: 1 } : {}) } : {}), ...(v.knowledgeDiscoveryReady === true ? { knowledgeDiscoveryReady: true } : {}), ...(v.knowledgeTriageReady === true ? { knowledgeTriageReady: true } : {}), ...(v.knowledgeRepositoryReady === true ? { knowledgeRepositoryReady: true } : {}) }; }
   valid(typeof v.jobId === "string" && uuid.test(v.jobId) && typeof v.leaseToken === "string" && uuid.test(v.leaseToken));
   Object.assign(out, { jobId: v.jobId, leaseToken: v.leaseToken });
   if (operation === "knowledge_agent_tool") {
+    if (v.tool === "read_maintenance_context") {
+      valid(typeof v.capability === "string" && uuid.test(v.capability));
+      return { ...out, capability: v.capability, tool: v.tool, input: {} };
+    }
     if (v.tool === "project_access" || v.tool === "project_overview_checkpoint" || v.tool === "project_topic_checkpoint") {
       const input = (v.tool === "project_access" ? projectAccessRequest : v.tool === "project_topic_checkpoint" ? projectTopicCheckpoint : projectOverviewCheckpoint).safeParse(v.input);
       valid(input.success && typeof v.capability === "string" && uuid.test(v.capability));

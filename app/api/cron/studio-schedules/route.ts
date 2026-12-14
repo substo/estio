@@ -1,3 +1,4 @@
+import { dispatchKnowledgeMaintenance } from "@/lib/studio/knowledge-maintenance";
 import { deliverKnowledgeChangeNotifications } from "@/lib/studio/knowledge-change-notifications";
 import { deliverKnowledgeCliNotifications } from "@/lib/studio/knowledge-cli-notifications";
 import { deliverImportNotifications } from "@/lib/studio/import-notifications";
@@ -24,6 +25,7 @@ export async function GET(request: Request) {
     await deliverKnowledgeChangeNotifications().catch(() => console.warn("Knowledge change notification delivery failed."));
     await deliverKnowledgeCliNotifications().catch(() => console.warn("Knowledge CLI notification delivery failed."));
     await studioDb.call("studio_prune_youtube_schedule_authorizations");
+    const maintenance = await dispatchKnowledgeMaintenance(studioDb).catch(() => ({ queued: 0, checks: 0, summaries: 0, unconfirmed: 1 }));
     const result = await dispatchDueStudioSchedules({ db: studioDb, dispatchKnowledge: async () => {
       const reading = await dispatchReadingLevels(studioDb);
       const synthesis = await dispatchKnowledgeSynthesis(studioDb);
@@ -35,7 +37,7 @@ export async function GET(request: Request) {
     const discovery = await dispatchKnowledgeDiscovery(studioDb);
     // Triage is recommendation-only housekeeping. A failure there must not mark the whole sweep unconfirmed.
     const triage = await dispatchKnowledgeTriage(studioDb).catch(() => ({ sorted: 0, queued: 0, unconfirmed: 1 }));
-    return Response.json({ ...result, imports, discovery, triage, conversationWake: { serving: Boolean(revision), woken } }, { status: result.outcomes.unconfirmed || discovery.unconfirmed || imports.unconfirmed ? 503 : 200, headers: { "Cache-Control": "no-store" } });
+    return Response.json({ ...result, imports, discovery, triage, maintenance, conversationWake: { serving: Boolean(revision), woken } }, { status: result.outcomes.unconfirmed || discovery.unconfirmed || imports.unconfirmed || maintenance.unconfirmed ? 503 : 200, headers: { "Cache-Control": "no-store" } });
   } catch {
     return Response.json({ error: "Studio schedule dispatch could not be confirmed." }, { status: 503, headers: { "Cache-Control": "no-store" } });
   }
