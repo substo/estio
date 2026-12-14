@@ -19,3 +19,9 @@ I examined the comparison context and counted scheduled outline candidates befor
 At 60 children the owner's manual start also returned `insufficient_context`. The [context query](../../prisma/migrations/20261219263000_knowledge_v2_subject_maintenance/migration.sql) requires the full outline to fit in 40 nodes.
 
 Keep each comparison bounded. Let larger subjects advance through relevant sections without losing the root or parent relationships. Show partial coverage. Protect pins, unsampled material, permissions and saved revisions. Test retry, review and unchanged work. Avoid repeating subscription calls for an unchanged section.
+
+## Replay after 30f57d82
+
+I restored the same disposable database and applied the nine Phase 6 migrations through 20261219265000. The same 120 submissions and duplicate completions passed. The scheduler returned one candidate at 40, 41 and 61 nodes. The first comparison included all 40 nodes for the smaller outline. It included 32 siblings and their root at 41 and 61 nodes. The 61-node subject accepted a manual start. The quality report still returned 60 adds, 60 confirmations, 120 of 120 units, 180 verified citation positions and 60,120 simulated tokens.
+
+I also reran the [78-node regression](../../studio/tests/knowledge-phase6-maintenance-sections-assertions.sql) on this schema. Each comparison included the subject root and every parent of every returned node. The three eligible sections settled, including the depth-eight path. The next manual run returned unchanged. Changing one pin made just one section due again. Both transactions rolled back.
