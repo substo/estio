@@ -1,0 +1,33 @@
+# Phase 7 consumer checks at ce3bfcf4
+
+## What the current draft Assistant can do
+
+All four [consumer tests](../../lib/studio/knowledge-consumers.test.ts) passed with `node --import tsx --test lib/studio/knowledge-consumers.test.ts`. They cover typed v5 Knowledge arguments, layered results, brief pagination, pinned contracts and the choice between internal and web research.
+
+An additional offline check called [runAgentToolOn](../../lib/studio/agent-tool-core.ts) under AGENT_PROMPT_V5. A synthetic layers function held two same-Location subjects A and B. It honored each supplied subject ID. Both Statements matched the same phrase. Their evidence contained 349 ASCII letters, a light bulb emoji and the qualifier “only before June.” No user data, network, model or database was involved.
+
+| Model's subject argument | Returned items | B present | Complete quote | Well-formed Unicode |
+|---|---:|---|---|---|
+| A | 1 | No | No | No |
+| Omitted or null via the fallback in the tool | 2 | Yes | No | No |
+| B | 1 | Yes | No | No |
+
+The test supplied null for the middle case. The [server implementation](../../lib/studio/agent-tools.ts) forwards the model's subject argument. The [research option](../../lib/studio/knowledge-consumer-policy.ts) distinguishes internal and web research. These choices do not pin an individual subject for the whole draft. The existing Location-wide mode permits broader research. This check demonstrates the need for a selected-subject mode. It gives no evidence of a cross-Location disclosure.
+
+The [source SQL](../../prisma/migrations/20261218510000_studio_knowledge_evidence_store/migration.sql) allows up to 450 quote characters. The tool takes 350 UTF-16 units and labels that text as an exact quote. The sample split a surrogate pair and omitted the time condition. The observation had an evidence ID but no revision number. Test an exact, reopenable address and a clear excerpt boundary. Keep qualifiers available to the model. Include repeated quote text, multibyte passages and a newer revision in the test.
+
+## 7.1 Research, creation and CRM
+
+Extend the [current source workspace](../studio-product-concept.md), [draft tools](../../lib/studio/agent-tools.ts) and [brief worker](../../lib/studio/worker/script-brief.ts). Keep existing internal and explicit web modes. Bind a selected subject to the saved run on the server. Test a script outline and a brief with only its authorized accepted evidence. Check the actual provider payload, every read tool, the saved result and reopened citations. Include attempts to omit or substitute the subject and read an unrelated topic. Check stale evidence, revoked access, earlier draft material, Library links, web results, default business context and pending proposals. Show a gap when evidence is missing.
+
+The [CRM learning store](../../lib/ai/location-learning.ts) supplies both the [coordinator](../../lib/ai/coordinator.ts) and [runtime](../../lib/ai/runtime/engine.ts). Keep current entries. Reuse an approved, scoped read for appropriate CRM staff work. Keep customer-facing context separate. Verify that private Knowledge cannot reach a customer message or a different Location. Do not copy entire subjects into the CRM prompt.
+
+## 7.2 and 7.3 Public snapshots and isolation
+
+Website owns public pages. The [existing page](../../app/%28public-site%29/%5Bdomain%5D/%5Bslug%5D/page.tsx) resolves a published page and metadata under the site's Location. The [retired public draft migration](../../prisma/migrations/20261218440000_studio_remove_knowledge_public_draft/migration.sql) preserved old drafts for recovery. Keep those drafts private.
+
+Follow [§14.3](../knowledge-v2-architecture.md#143-public-content). Preview the exact selected text, check evidence and require explicit approval against the same revisions. Keep a separate immutable public projection. Read public content and metadata only from approved snapshots. Check approval races, revoked authority, domain and slug collisions, stale private versions, updates, withdrawal, caches and privacy erasure. Keep public rendering independent of live private reads.
+
+## 7.4 Acceptance
+
+Use the same two subjects and a second Location. Give excluded Statements, private source titles, identifiers and quotes distinct synthetic markers. Produce an outline and reopen each supporting citation. Publish a subset on a disposable site. Check the complete anonymous response including metadata, structured data and serialized client data. Change the private version. Check that the signed-in view reports **Public version out of date** and the public content stays identical until fresh approval. Recheck all markers after approval and withdrawal. Never publish real customer material for a test.

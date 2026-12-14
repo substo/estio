@@ -218,9 +218,11 @@ After Phase 4 integration the superseded Phase 3 build was in private temporary 
 
 ## Phase 7 — Connect the product
 
+[Consumer baseline and acceptance cases](2026-12-14/knowledge-v2-phase7-consumer-baseline.md). Four existing tests passed. A synthetic v5 draft tool check found a missing subject constraint and a split Unicode quote. Cover both in 7.1.
+
 | # | Item | Status | Owner model | Evidence |
 |---|---|---|---|---|
-| 7.1 | Knowledge-backed research, script outlines and briefs | todo | Sonnet | |
+| 7.1 | Knowledge-backed research, script outlines, briefs and scoped CRM access | todo | Sol | |
 | 7.2 | Published snapshots and public pages; "Public version out of date" (§14.3) | todo | Sol | |
 | 7.3 | Public/private isolation tests | todo | Sol | |
 | 7.4 | Owner acceptance test (§16 Phase 7) | todo | Tier 1 + owner | |
