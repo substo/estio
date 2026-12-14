@@ -182,7 +182,11 @@ The post-build cleanup check deferred this active checkout and cleared zero byte
 | 4.4 | Import results ("Added 3 · Updated 2") and notifications link to the result | doing | Sol | [Local b4721251](2026-12-14/knowledge-v2-phase4-import-results.md) passed 79 focused tests and PG17. Review uses the current import jobs. Deferred notices recheck access and decisions. Chrome fixtures at 360 and 1280 pixels covered keyboard links, skipped items, exact same-second focus and filtered Review. A newer capture shows the saved quote with a warning. |
 | 4.5 | Owner acceptance test (§16 Phase 4) | doing | Tier 1 + owner | The scripted channel retained two sources for one Statement. The saved quote resolved at 25.25 to 29.75 seconds. No connected account or signed-in player was used. |
 
-Phase 4 integration starts from b4721251. The release base d8b977ff includes seven pending Phase 3 migrations. The three Phase 4 migrations bring the expected total to ten, subject to a fresh ledger check. Live authorization and device acceptance remain separate.
+### Phase 4 integration on 14 December
+
+[Integration](2026-12-14/knowledge-v2-phase4-integration.md) fast-forwarded release/studio-go-live from d8b977ff to cbd5aa7d. Git confirmed the remote tip. Fix cd4027ee enforced restricted source visibility on legacy imports. All 144 focused tests and 112 prior routing tests passed. The new server test failed on missing fixture columns, then passed a targeted replay after correction. The next combined routing run must include it. TypeScript matched the 361 source diagnostics. Task build `G39dWJYMg8EddUteVsGXY` generated 110 pages.
+
+All ten pending migrations passed inside one rollback transaction. The schema, ledger, data and 431 quotes matched on a fresh connection. Check lock contention before deployment. The live server and idle Mac upgrade are pending. Keep deployment on hold for the project access fix and the Claude pause. The signed-in Library, player and approved channel checks remain open.
 
 ## Phase 5 — Software projects
 
@@ -190,7 +194,7 @@ Phase 4 integration starts from b4721251. The release base d8b977ff includes sev
 
 | # | Item | Status | Owner model | Evidence |
 |---|---|---|---|---|
-| 5.1 | Registered project folders, exclusions, local redaction (§10, §14.2) | todo | Sol | |
+| 5.1 | Registered project folders, exclusions, local redaction (§10, §14.2) | doing | Sol | [Code tool baseline](2026-12-14/knowledge-v2-phase5-read-boundary.md) confirmed unbound Library tool availability. Require explicit project scope, committed reads and redaction before any egress. |
 | 5.2 | Project overview pass; conversation index (§10.1) | todo | Sol | |
 | 5.3 | Learn this topic (§10.2); whole-exchange reading | todo | Sol | Test the 64,000-byte collector limit in `lib/studio/companion/knowledge-conversations.ts`. Check for a larger authorized context that fits the complete exchange. If none qualifies, explain the limit and keep the last complete cursor. |
 | 5.4 | Commit and conversation cursors (§10.3) | todo | Sol | |
