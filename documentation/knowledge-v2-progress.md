@@ -246,6 +246,14 @@ Production stays at da9a59c1 with Companion 77. The combined rollout, signed-in 
 | 7.3 | Public/private isolation tests | doing | Sol | At 6a03313e the page renderer passed its isolation test. A separate offline check of WebsiteShell found extra synthetic fields from the full configuration and Location in client footer props. [Local fix 3ff9ccca](2026-12-14/knowledge-v2-phase73-website-privacy.md) passed 33 tests. Independent replay kept the public footer and excluded both private markers. Twelve creation, CRM, Website layout and sitemap tests passed together. No production response was inspected. |
 | 7.4 | Owner acceptance test (§16 Phase 7) | doing | Tier 1 + owner | [Combined acceptance](2026-12-14/knowledge-v2-release-acceptance.md) lists the outstanding real-device and signed-in checks. On 6a03313e the disposable three-fact draft and Website approval, change, update and withdrawal tests passed together. |
 
+### Phase 7 integration and Estio HTTP hold
+
+[Integration evidence](2026-12-14/knowledge-v2-phase7-integration.md). Verified release fast-forward from 9812e357 to c90703db. Build `1LWkQoNiofSSOqCAoM-T5` passed on 15bc099b after the saved evidence test fixture update. The 133 routing tests, 152 focused checks and 58 Knowledge screen tests passed. The project still has 354 source diagnostics. No new messages appeared against the previous release. All 29 migrations rehearsed inside a rollback and a fresh connection verified all 431 citations. Production stays at da9a59c1 with Companion 77.
+
+**Hold deployment of c90703db.** I reran the built anonymous Estio HTTP fixture on loopback with localhost and IPv4 first. Approved and ordinary pages returned 200. Private drafts, wrong hosts and withdrawn pages returned 404. The private edit preserved the approved page. The sitemap returned 500. The installed Next.js 15.5.10 metadata loader invokes the sitemap handler with only an ID. The Estio sitemap expected a domain in params. The adapter test supplied params directly. Verify both sitemap paths via HTTP after correcting the handler.
+
+Cleanup reclaimed 3,771,375,616 allocated bytes from the idle detached Phase 6 compiler cache. The build, ID and verification evidence remain intact. Free space reached 26,444,345,344 bytes.
+
 ## Decision log
 
 | Date | Decision | Source |
