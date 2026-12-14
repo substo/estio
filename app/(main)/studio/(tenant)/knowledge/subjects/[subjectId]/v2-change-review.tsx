@@ -111,7 +111,8 @@ export function V2ChangeReview({ change, locationId, subjectId, subjectName, pat
     }
   }
 
-  const waiting = change.state === "pending" && canDecide && feedback?.tone !== "done";
+  const canReview = canDecide && (change.reason !== "conflict" || change.canResolveConflict !== false);
+  const waiting = change.state === "pending" && canReview && feedback?.tone !== "done";
   const keepable = waiting && !v2KeepDisabledReason(change, canDecide);
   const editable = keepable && !!change.after && ["add", "revise", "merge"].includes(change.kind);
 
@@ -139,7 +140,7 @@ export function V2ChangeReview({ change, locationId, subjectId, subjectName, pat
   });
 
   return <div data-review-command-pending={busy ? "true" : undefined}>
-    <V2ChangeView change={change} subjectName={subjectName} path={path} canDecide={canDecide} busy={busy}
+    <V2ChangeView change={change} subjectName={subjectName} path={path} canDecide={canReview} busy={busy}
       feedback={feedback} error={editing ? "" : error} confirmUndo={confirmUndo} onConfirmUndo={setConfirmUndo} onDecide={action => void decide(action)}
       onEdit={editable ? openEdit : undefined} onDiscuss={panel && change.quotes.length ? discuss : undefined} />
     <Dialog open={editing} onOpenChange={open => { if (!inFlight.current) setEditing(open); }}>

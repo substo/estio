@@ -123,7 +123,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   const sectionOf = (item: NonNullable<typeof result>["takeaways"][number]): OutlineSection => ({
     id: item.id, text: presentKnowledgeStatement(item.statement), evidence: item.evidence,
     topicId: item.topicId, topicLabel: item.topicId === (allTopics ? "" : activeTopic) || item.topicId === subjectId ? undefined : nameById.get(item.topicId),
-    headline: item.outline?.headline, bullets: item.outline?.bullets,
+    headline: item.outline?.headline, bullets: item.outline?.bullets, freshness: item.freshness,
     status: item.ownerConfirmed ? "Confirmed" as const : item.unconfirmed || item.codeVerification && item.codeVerification.state !== "verified" ? "Unconfirmed" as const
       : item.codeVerification?.state === "verified" ? "Verified" as const : undefined,
     href: `/studio/knowledge/${item.id}#citations`,

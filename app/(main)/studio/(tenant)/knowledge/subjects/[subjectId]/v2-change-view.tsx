@@ -89,6 +89,7 @@ export function V2ChangeView({ change, subjectName, path, canDecide, busy = null
   const undoReason = v2UndoDisabledReason(change, canDecide);
   const title = v2Title(change, subjectName);
   const pending = change.state === "pending";
+  const conflict = change.reason === "conflict";
   const decided = !!feedback && feedback.tone === "done";
   const changed = change.kind === "link" || change.kind === "confirm" || !change.before || !change.after || hasChanges(diffWords(change.before, change.after));
   return <section id={`knowledge-update-${change.id}`} tabIndex={-1} className="kf-change" data-action={change.kind} data-state={change.state}
@@ -113,7 +114,12 @@ export function V2ChangeView({ change, subjectName, path, canDecide, busy = null
       <p className="my-1 break-words font-medium">{change.levels.headline}</p>
       <ul>{change.levels.bullets.map((bullet, index) => <li key={index}>{presentKnowledgeStatement(readingBulletText(bullet))}</li>)}</ul>
     </details>}
-    <V2Quotes quotes={change.quotes} label="Cited quotes" />
+    {(change.effectiveFrom || change.effectiveUntil) && <p className="kf-reason">
+      {change.effectiveFrom && <>Effective from <time dateTime={change.effectiveFrom}>{change.effectiveFrom}</time>. </>}
+      {change.effectiveUntil && <>Ends <time dateTime={change.effectiveUntil}>{change.effectiveUntil}</time>.</>}
+    </p>}
+    {!!change.priorQuotes?.length && <V2Quotes quotes={change.priorQuotes} label="Current evidence" heading="Current evidence" />}
+    <V2Quotes quotes={change.quotes} label="Cited quotes" heading={conflict ? "Proposed evidence" : "Saved evidence"} />
 
     {change.restored && <section aria-label="Restored text" className="kf-restored" data-testid="v2-restored">
       <p className="kf-block-label">Restored by undo</p>
@@ -132,12 +138,12 @@ export function V2ChangeView({ change, subjectName, path, canDecide, busy = null
 
     {pending ? !decided && (canDecide ? <div className="kf-actions">
       <Button size={null} variant={null} className={`${buttonClass} studio-action-primary`} disabled={!!busy || !!keepReason} aria-keyshortcuts="K"
-        title={keepReason ?? undefined} onClick={() => onDecide?.("keep")}>{busy === "keep" ? "Saving…" : <>{change.localPaste ? "Keep in shared Knowledge" : "Keep"} <kbd aria-hidden="true">K</kbd></>}</Button>
+        title={keepReason ?? undefined} onClick={() => onDecide?.("keep")}>{busy === "keep" ? "Saving…" : <>{change.localPaste ? "Keep in shared Knowledge" : conflict ? "Keep proposed fact" : "Keep"} <kbd aria-hidden="true">K</kbd></>}</Button>
       {onEdit && <Button id={`edit-change-${change.id}`} size={null} variant={null} className={buttonClass} disabled={!!busy} aria-keyshortcuts="E"
         onClick={event => onEdit(event.currentTarget)}>Edit <kbd aria-hidden="true">E</kbd></Button>}
       <Button size={null} variant={null} className={buttonClass} disabled={!!busy} aria-keyshortcuts="S"
-        onClick={() => onDecide?.("skip")}>{busy === "skip" ? "Skipping…" : <>Skip <kbd aria-hidden="true">S</kbd></>}</Button>
-    </div> : <p className="kf-reason">An owner or admin can review this change.</p>)
+        onClick={() => onDecide?.("skip")}>{busy === "skip" ? "Skipping…" : <>{conflict ? "Keep current fact" : "Skip"} <kbd aria-hidden="true">S</kbd></>}</Button>
+    </div> : <p className="kf-reason">{conflict ? "A decision-maker can resolve this conflict." : "An owner or admin can review this change."}</p>)
       : change.state === "applied" && !change.undone && canDecide ? <div className="kf-actions">
         <Button size={null} variant={null} className={buttonClass} disabled={!!undoReason || !!busy} onClick={() => onConfirmUndo?.(true)}>
           <Undo2 aria-hidden className="mr-1 size-3.5" />{busy === "undo" ? "Undoing…" : "Undo"}</Button>

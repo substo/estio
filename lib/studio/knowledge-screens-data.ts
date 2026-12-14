@@ -30,6 +30,14 @@ export interface KnowledgeScreenEvidence {
   sourceUrl: string | null;
 }
 
+export type KnowledgeFreshness = {
+  effectiveFrom: string | null;
+  effectiveUntil: string | null;
+  confirmedAt: string | null;
+  refreshAfter: string | null;
+  state: "scheduled" | "expired" | "unconfirmed" | "due" | "fresh";
+};
+
 export interface KnowledgeTakeaway {
   id: string;
   topicId: string;
@@ -38,6 +46,7 @@ export interface KnowledgeTakeaway {
   outline?: ReadingLevels | null;
   levelReview?: ReadingLevelReview | null;
   ownerConfirmed?: boolean;
+  freshness?: KnowledgeFreshness;
   kind: string | null;
   lens: KnowledgeLens | null;
   authority: KnowledgeAuthority | null;
@@ -91,7 +100,7 @@ export async function listSubjectTakeaways(locationId: string, subjectId: string
         WHERE t.location_id=${access.locationId} AND t.subject_id=${subjectId}::uuid` : Prisma.empty}
     ), approved AS (
       SELECT i.id,i.location_id,i.source_id,i.topic_id,i.statement,i.version,
-        i.payload->>'origin'='owner_authored' AS "ownerConfirmed",i.payload->>'kind' AS kind,i.lens,i.authority,i.valid_from,i.levels,i.unconfirmed,
+        i.payload->>'origin'='owner_authored' AS "ownerConfirmed",i.payload->>'kind' AS kind,i.lens,i.authority,i.valid_from,i.levels,i.unconfirmed,i.freshness,
         coalesce(i.category, ${JSON.stringify(lensLabels)}::jsonb->>i.lens) AS category
       FROM studio.studio_knowledge_statement_heads i JOIN branch b ON b.id=i.topic_id
       WHERE i.location_id=${access.locationId} AND i.subject_id=${subjectId}::uuid
@@ -107,7 +116,7 @@ export async function listSubjectTakeaways(locationId: string, subjectId: string
       ORDER BY valid_from DESC NULLS LAST,id LIMIT ${takeawaysPageSize + 1} OFFSET ${page * takeawaysPageSize}
     )
     SELECT i.id,i.topic_id AS "topicId",i.statement,i.version::text AS version,i.kind,i.lens,i.authority,i.unconfirmed,i."ownerConfirmed",
-      i.levels AS outline,
+      i.levels AS outline,i.freshness,
       coalesce(entities.items,'[]') AS entities,coalesce(evidence.items,'[]') AS evidence,
       evidence.total AS "evidenceCount",coalesce(evidence.supported,false) AS "independentlySupported",
       (SELECT jsonb_build_object('state',c.state,'sha',c.commit_sha,'date',c.committed_at)

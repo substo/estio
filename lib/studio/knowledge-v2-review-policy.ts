@@ -35,6 +35,10 @@ export type V2Change = {
   draftScope?: string;
   edited?: boolean;
   attribution?: string;
+  canResolveConflict?: boolean;
+  effectiveFrom?: string;
+  effectiveUntil?: string;
+  priorQuotes?: V2Quote[];
   route?: string;
   levels?: ReadingLevels | null;
   reason: V2PendingReason | null;

@@ -325,6 +325,10 @@ Answers use exact supporting excerpts with saved Statement, revision and evidenc
 
 The version 2 prompt can return an explicit decision receipt. The Mac has no write tool. At leased completion, SQL verifies the speaker’s current authority, an exact quote from the immutable user turn, and the expected revision for a correction. Questions, suggestions, hypotheticals, quotations and assistant replies have no decision receipt. Admission uses subject learning mode and the conflict rule. The citation retains the author, server time and original turn. The reader can open their own original message from the citation.
 
+Ask AI uses the accepted revision effective today by default. For a dated question, the agent passes the same `asOf` date to search and read. SQL checks that date and the exact evidence again at completion. Saved answers reopen their original authorized citations. Dated claims include the date on screen.
+
+Knowledge learning can propose a scope, an effective start, an exclusive end and a refresh schedule. Use dates supported by the evidence. Keep separate editions and disjoint periods as separate facts. Review keeps both sides of an unresolved overlap available to the decision-maker. Undo restores the prior text, scope, dates and evidence. A successful watch check updates its own clock. Fact confirmation requires new cited support for that fact.
+
 Discuss with AI attaches one proposal to the saved turn. Its only model tool reads that proposal and the evidence available to the speaker. Completion cannot apply a change. Editing during review saves attributed text and derives literal reading levels in the versioned writer. These routes have no paid API or web fallback.
 
 Library record chat retains the Source Assistant route and prompt. Recent saved messages and their results are loaded for the requesting Account, scoped to the current source, Location and app. The Knowledge tab opens validated citations using saved timing and matches them to current extraction spans when available.

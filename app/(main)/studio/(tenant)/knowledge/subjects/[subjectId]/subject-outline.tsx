@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type SyntheticEvent, type ReactNode } from
 import { MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { readingBulletText, type ReadingLevelBullet } from "@/lib/studio/knowledge-reading-levels-policy";
-import type { KnowledgeScreenEvidence } from "@/lib/studio/knowledge-screens-data";
+import type { KnowledgeFreshness, KnowledgeScreenEvidence } from "@/lib/studio/knowledge-screens-data";
 import { EvidenceQuote, linkClass } from "../../screen-ui";
 import { ReadingBulletText } from "../../reading-bullet";
 import { useOptionalKnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel";
@@ -33,6 +33,7 @@ export type OutlineSection = {
   bullets?: ReadingLevelBullet[];
   editor?: ReactNode;
   status?: OutlineStatus;
+  freshness?: KnowledgeFreshness;
   evidence?: KnowledgeScreenEvidence[];
   references?: Array<{ path: string; line: number }>;
   href?: string;
@@ -53,6 +54,18 @@ export type OutlineTopic = {
   children?: OutlineTopic[];
   sections: OutlineSection[];
 };
+
+const freshnessLabels = { scheduled: "Scheduled", expired: "Expired", due: "Review due" } as const;
+
+function FactDates({ freshness }: { freshness: KnowledgeFreshness }) {
+  const { effectiveFrom, effectiveUntil, confirmedAt, refreshAfter } = freshness;
+  return <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+    {effectiveFrom && <div><dt className="inline">Effective from </dt><dd className="inline"><time dateTime={effectiveFrom}>{effectiveFrom}</time></dd></div>}
+    {effectiveUntil && <div><dt className="inline">Ends </dt><dd className="inline"><time dateTime={effectiveUntil}>{effectiveUntil}</time></dd></div>}
+    <div><dt className="inline">Last confirmed </dt><dd className="inline">{confirmedAt ? <time dateTime={confirmedAt}>{confirmedAt.slice(0, 10)}</time> : "Unknown"}</dd></div>
+    {refreshAfter && freshness.state !== "expired" && <div><dt className="inline">Review due </dt><dd className="inline"><time dateTime={refreshAfter}>{refreshAfter.slice(0, 10)}</time></dd></div>}
+  </dl>;
+}
 
 function bulletCitationNumbers(bullets: ReadingLevelBullet[]) {
   const numbers = new Map<string, number>();
@@ -192,6 +205,9 @@ export function SubjectOutline({ topicPaths, topicHrefs, locationId, canDecide, 
   }
 
   function statement(section: OutlineSection) {
+    const freshness = section.freshness;
+    const freshnessLabel = freshness && freshness.state in freshnessLabels
+      ? freshnessLabels[freshness.state as keyof typeof freshnessLabels] : null;
     const topic = topics.flatMap(item => [item, ...item.children ?? []]).find(item => item.sections.includes(section)) ?? topics[0];
     const current = overrides[section.id] ?? level;
     const chain = byTakeaway.get(section.id);
@@ -211,6 +227,7 @@ export function SubjectOutline({ topicPaths, topicHrefs, locationId, canDecide, 
       <div className="kf-headline">
         <span>{title}</span>
         {section.status && <span className="ml-1 mt-1"><StatusBadge status={section.status} /></span>}
+        {freshnessLabel && <span className="studio-status">{freshnessLabel}</span>}
         {panel && <Button variant="ghost" size="icon" className="ml-auto size-9 shrink-0 hover:bg-[var(--studio-soft)]" aria-label={`${ASK_AI} about ${section.headline ?? topic.name}`}
           onClick={event => {
             panel.setKnowledgeFocus({ topicId: topic.id, label: section.headline ?? topic.name, section: section.href ? section.id : section.id.includes("/step:") ? section.id.split("/")[1] : undefined, excerpt: section.text.slice(0, 500) });
@@ -221,6 +238,7 @@ export function SubjectOutline({ topicPaths, topicHrefs, locationId, canDecide, 
       {(current === 3 || current === 2 && section.href && !bullets?.length) && section.text !== title &&
         <p className="kf-fulltext">{section.text}</p>}
       {current === 3 && <>
+        {freshness && <FactDates freshness={freshness} />}
         {section.evidence?.length ? <ul className="knowledge-evidence space-y-1.5">{section.evidence.map((evidence, evidenceIndex) =>
           <EvidenceQuote key={evidence.id ?? evidenceIndex} evidence={evidence} statement={section.text} />)}</ul> : null}
         {section.references?.length ? <ul className="mt-2 space-y-0.5 text-xs text-muted-foreground">{section.references.map(({ path, line }, referenceIndex) =>

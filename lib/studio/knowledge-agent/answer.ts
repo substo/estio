@@ -5,12 +5,13 @@ export const knowledgeAgentAnswerVersion = 2;
 export const knowledgeAnswerScope = z.enum(["topic", "subject", "all"]);
 export type KnowledgeAnswerScope = z.infer<typeof knowledgeAnswerScope>;
 
-const claim = z.object({
+const currentClaim = z.object({
   statementId: z.string().uuid(),
   revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   evidenceId: z.string().uuid(),
   text: z.string().min(1).max(1200),
 }).strict();
+const claim = currentClaim.extend({ asOf: z.string().date().optional() });
 
 export const knowledgeAnswerResult = z.object({
   outcome: z.enum(["known", "uncertain", "unknown"]),
@@ -20,16 +21,30 @@ export const knowledgeAnswerResult = z.object({
   (value.outcome !== "unknown" || value.claims.length === 0),
 );
 
+const date = z.string().date();
+export const applicability = {
+  effectiveDate: date.optional().describe("First day the cited claim applies, only when supported by the evidence."),
+  effectiveUntil: date.optional().describe("First day the cited claim no longer applies."),
+  claimScope: z.string().trim().min(1).max(120).optional().describe("Edition, policy or other scope stated in the cited claim."),
+  refreshClass: z.enum(["volatile", "standard", "stable"]).optional().describe("Choose volatile for changeable facts such as prices and stable for records such as historical decisions."),
+};
+export function checkPeriod(input: { effectiveDate?: string; effectiveUntil?: string }, ctx: z.RefinementCtx) {
+  if (input.effectiveDate && input.effectiveUntil && input.effectiveUntil <= input.effectiveDate) {
+    ctx.addIssue({ code: "custom", path: ["effectiveUntil"], message: "The exclusive end must follow the start" });
+  }
+}
+
 const decisionFields = {
   quote: z.string().min(1).max(1200),
   text: z.string().min(1).max(4000),
-  target: claim.nullable(),
+  target: currentClaim.nullable(),
   conflict: z.boolean(),
+  ...applicability,
 };
 
 const ownerDecision = z.object({ ...decisionFields, levels: preparedReadingLevels }).strict().refine(value =>
   (!value.conflict || !!value.target) && preparedReadingLevelIssues(value.levels, value.text, 1).length === 0,
-);
+).superRefine(checkPeriod);
 
 const answerFields = {
   outcome: z.enum(["known", "uncertain", "unknown"]),

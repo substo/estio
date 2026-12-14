@@ -419,7 +419,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
           ...(discussionId ? { discussionId, goal: "Read this proposal with read_section and submit the receipt using its exact proposed or accepted evidence." } : {
             goal: contextAnswer
               ? "Classify the saved user message and use submit_answer to stage the final receipt. Search with distinct phrasing as needed and read relevant hits."
-              : "Answer this question using the scoped search and exact excerpts. Search with distinct phrasing as needed. Call read_section for relevant hits. Copy each selected claim object exactly. Return JSON with outcome and claims only.",
+              : "Answer this question using the scoped search and exact excerpts. Search with distinct phrasing as needed. Call read_section for relevant hits. For a dated question, send the same asOf date to search_knowledge and read_section. For a current question, omit asOf. Copy each selected claim object exactly. Return JSON with outcome and claims only.",
           }),
         } : { goal: pasteSection
           ? "Compare the current stored paste section with approved Knowledge. Use read_source_chunk once to read it. Cite exact quotes from that section. Follow the stored-paste instructions and final outcome contract. Stage the smallest durable changes and call complete_intake with this part ID and its accepted proposal IDs, or a skip reason. The queue handles subsequent sections."

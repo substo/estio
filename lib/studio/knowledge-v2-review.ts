@@ -16,7 +16,7 @@ import {
 import type { ReviewEntry } from "./knowledge-update-review-policy";
 
 type ChangeRow = {
-  actorName?: string | null; mine?: boolean; localPaste?: boolean; localProject?: boolean;
+  canResolveConflict?: boolean; actorName?: string | null; mine?: boolean; localPaste?: boolean; localProject?: boolean;
   id: string; receiptId: string; kind: V2Kind; status: "pending" | "applied" | "dismissed"; mode: string; conflict: boolean;
   why: string | null; pendingReason: string | null; createdAt: string; decidedAt: string | null; undoneBy: string | null; receipt: unknown;
 };
@@ -65,7 +65,7 @@ const asAuthority = (value: unknown): KnowledgeAuthority | null =>
   typeof value === "string" && authorities.includes(value) ? value as KnowledgeAuthority : null;
 
 type Receipt = {
-  input?: { operation?: string; text?: string; targetIds?: string[]; targetTopicId?: string; baseVersions?: Record<string, number>; levels?: unknown };
+  input?: { operation?: string; text?: string; targetIds?: string[]; targetTopicId?: string; baseVersions?: Record<string, number>; levels?: unknown; effectiveDate?: string; effectiveUntil?: string };
   edit?: { text?: string };
   evidence?: Array<{ authority?: string; title?: string; origin?: string; citation?: Record<string, unknown> & { quote?: string; ordinal?: number } }>;
 };
@@ -110,7 +110,8 @@ export async function getV2Change(locationId: string, subjectId: string, receipt
   const access = await getStudioAccess(locationId);
   if (!access || !isKnowledgeId(receiptId)) return null;
   const [row] = await studioDb.rows<ChangeRow>(Prisma.sql`
-    SELECT ${rowSelect},EXISTS (SELECT FROM studio.studio_knowledge_paste_runs r
+    SELECT ${rowSelect},studio.studio_knowledge_is_decision_maker(c.location_id,${access.app},${access.userId}) AS "canResolveConflict",
+      EXISTS (SELECT FROM studio.studio_knowledge_paste_runs r
       JOIN studio.studio_jobs j ON (j.location_id,j.id)=(r.location_id,r.job_id)
       WHERE (r.location_id,r.version_id)=(c.location_id,c.paste_version_id) AND j.payload @> '{"localOnly":true}') AS "localPaste",
       EXISTS (SELECT FROM studio.studio_jobs j WHERE j.location_id=c.location_id
@@ -123,9 +124,10 @@ export async function getV2Change(locationId: string, subjectId: string, receipt
   if (!row) return null;
   const receipt = asReceipt(row.receipt);
   const input = receipt.input ?? {};
-  const base: Pick<V2Change, "id" | "kind" | "reason" | "automatic" | "why" | "createdAt" | "decidedAt" | "attribution" | "route" | "localPaste" | "localProject"> = {
+  const base: Pick<V2Change, "id" | "kind" | "reason" | "automatic" | "why" | "createdAt" | "decidedAt" | "attribution" | "route" | "localPaste" | "localProject" | "canResolveConflict" | "effectiveFrom" | "effectiveUntil"> = {
     id: row.receiptId, kind: row.kind, reason: reasonOf(row), automatic: row.mode === "auto" && row.status === "applied",
-    localPaste: row.localPaste, localProject: row.localProject,
+    localPaste: row.localPaste, localProject: row.localProject, canResolveConflict: row.canResolveConflict,
+    effectiveFrom: input.effectiveDate, effectiveUntil: input.effectiveUntil,
     attribution: row.mine ? "You" : row.actorName || "Location account",
     route: row.localPaste ? "Paste processed by Ollama" : row.localProject ? "Project processed by Ollama" : row.mode !== "auto" ? "Subject review"
       : receipt.evidence?.[0]?.origin === "owner_decision" ? "Ask AI on paired Mac"
@@ -151,12 +153,14 @@ export async function getV2Change(locationId: string, subjectId: string, receipt
       return !head || head.status !== "approved" || head.version !== expected[id];
     });
     const first = byId.get(targets[0] ?? "");
+    const priorQuotes = first && row.conflict ? await revisionQuotes(access, first.id, first.version) : undefined;
+    if (row.conflict && first && !priorQuotes?.length && access.role !== "ADMIN") return null;
     const edits = row.kind === "add" || row.kind === "revise" || row.kind === "merge";
     const pendingTopic = input.targetTopicId && isKnowledgeId(input.targetTopicId) ? input.targetTopicId : first?.topicId ?? subjectId;
     const topic = await reviewTopic(locationId, subjectId, pendingTopic);
     const stale = staleRevision || !!first && first.topicId !== topic.topicId;
     return {
-      ...base, ...topic, state: row.status, undone: false, stale, draftScope: access.userId, levels: cleanPreparedReadingLevels(input.levels),
+      ...base, ...topic, state: row.status, undone: false, stale, priorQuotes, draftScope: access.userId, levels: cleanPreparedReadingLevels(input.levels),
       headline: first?.headline?.trim() || null,
       before: row.kind === "add" || row.kind === "link" ? null : first?.statement ?? null,
       after: edits ? input.text ?? null : row.kind === "confirm" ? first?.statement ?? null : null,

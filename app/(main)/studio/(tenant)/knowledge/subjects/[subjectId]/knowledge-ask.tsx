@@ -43,8 +43,9 @@ export function KnowledgeAnswerCard({ turn, learn, subjectId }: { turn: Knowledg
     {turn.outcome === "unknown" && <p>I could not find a supported answer in the selected Knowledge.</p>}
     {turn.claims.length > 0 && !!(turn.disputes?.length || turn.discussionQuotes?.length) && <h3 className="font-medium">Accepted evidence</h3>}
     {turn.claims.length > 0 && <ul className="space-y-2">
-      {turn.claims.map((claim, index) => <li key={claim.evidenceId}>
+      {turn.claims.map((claim, index) => <li key={`${claim.evidenceId}:${claim.revision}:${claim.asOf ?? ""}`}>
         <span className="whitespace-pre-wrap">{claim.text}</span>{" "}
+        {claim.asOf && <span className="text-sm text-muted-foreground">As of <time dateTime={claim.asOf}>{claim.asOf}</time>{" "}</span>}
         <EvidenceLink className="studio-chip knowledge-bullet-citation" openerId={`ask-evidence-${turn.id}-${index}`}
           aria-label={`Open saved evidence ${index + 1}`} href={evidenceHref(claim.statementId, claim.revision, claim.evidenceId)}>
           {index + 1}

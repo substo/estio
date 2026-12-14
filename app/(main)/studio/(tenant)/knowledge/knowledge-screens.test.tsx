@@ -438,6 +438,8 @@ test("a conflict waits for a decision and a viewer without decision rights canno
   const conflict = renderToStaticMarkup(<V2ChangeView canDecide subjectName="Platform" change={{ ...v2Base, reason: "conflict" }} />);
   assert.match(conflict, /Conflict in Platform/);
   assert.match(conflict, /Two sources disagree/);
+  assert.match(conflict, /Keep proposed fact/);
+  assert.match(conflict, /Keep current fact/);
   const viewer = renderToStaticMarkup(<V2ChangeView canDecide={false} subjectName="Platform" change={v2Base} />);
   assert.match(viewer, /An owner or admin can review this change/);
   assert.doesNotMatch(viewer, />Keep|>Skip/);
@@ -743,12 +745,20 @@ test("the subject outline follows the URL reading level and its topic label link
   mockClient();
   const { SubjectOutline } = await import("./subjects/[subjectId]/subject-outline");
   const { ReadingLevelProvider } = await import("./subjects/[subjectId]/reading-level");
+  const scoped = rootTopic({ sections: [{ ...sections[0], freshness: { state: "due", effectiveFrom: "2025-03-01", effectiveUntil: null,
+    confirmedAt: "2025-04-04T12:00:00Z", refreshAfter: "2025-04-11T12:00:00Z" } }, sections[1]] });
   const render = () => renderToStaticMarkup(<ReadingLevelProvider><SubjectOutline {...outlineProps({ all: true,
-    topicHrefs: { [id]: "/studio/knowledge/subjects/x?topic=a" }, topics: [rootTopic()] })} /></ReadingLevelProvider>);
-  assert.match(render(), /aria-pressed="true"[^>]*aria-keyshortcuts="1">Headlines/);
+    topicHrefs: { [id]: "/studio/knowledge/subjects/x?topic=a" }, topics: [scoped] })} /></ReadingLevelProvider>);
+  const headlines = render();
+  assert.match(headlines, /aria-pressed="true"[^>]*aria-keyshortcuts="1">Headlines/);
+  assert.match(headlines, /Review due/);
+  assert.doesNotMatch(headlines, /Last confirmed/);
   searchQuery = "level=3";
   const full = render();
   assert.match(full, /aria-pressed="true"[^>]*aria-keyshortcuts="3">Full text/);
+  assert.match(full, /Effective from[^]*dateTime="2025-03-01"/);
+  assert.match(full, /Last confirmed[^]*dateTime="2025-04-04T12:00:00Z"/);
+  assert.match(full, /Review due[^]*dateTime="2025-04-11T12:00:00Z"/);
   assert.match(full, /<a[^>]*href="\/studio\/knowledge\/subjects\/x\?topic=a&amp;level=3"[^>]*kf-topic-label|kf-topic-label[^>]*href="\/studio\/knowledge\/subjects\/x\?topic=a&amp;level=3"/);
   searchQuery = "";
 });

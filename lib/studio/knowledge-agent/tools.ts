@@ -1,4 +1,4 @@
-import { knowledgeAnswerSubmission, knowledgeAnswerWithContext } from "./answer";
+import { applicability, checkPeriod, knowledgeAnswerSubmission, knowledgeAnswerWithContext } from "./answer";
 import { knowledgeQueryEmbedding } from "../../ai/knowledge-embedding";
 import { z } from "zod";
 import { projectClaimKind, projectOid } from "./project-policy";
@@ -18,7 +18,7 @@ export const knowledgeAgentVersion = "studio.knowledge-agent.v1";
 const id = z.string().uuid();
 const cursor = z.string().regex(/^[A-Za-z0-9_-]+$/).max(2048).optional();
 const revision = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const date = z.string().date();
 const text = (max: number) => z.string().trim().min(1).max(max);
 const tool = <T extends z.ZodRawShape>(description: string, fields: T) => ({ description, input: z.object(fields).strict() });
 
@@ -39,18 +39,23 @@ const independentClaims = z.array(text(300)).min(1).max(8).describe(
  */
 const category = z.string().max(48).refine(value => !/[\p{Cc}]/u.test(value), "A category has no control characters").describe(
   "Optional. A short label (at most 48 characters) for the group this fact belongs to in this subject. Reuse a label from list_outline categories when it fits; otherwise name the group yourself. Omit it when no group fits.");
+const ownerCorrection = z.literal(true).optional().describe("Only for an explicit correction the decision-maker states as their own.");
 const pasteStatement = {
   text: text(4000), levels: preparedReadingLevels, independentClaims, category: category.optional(),
 };
 const pasteEvidence = z.array(z.object({ chunkId: id, quote: z.string().min(1).max(1200) }).strict()).min(1).max(8);
 const pasteChangeFields = { requestKey: text(100), ...pasteTargets, evidenceRefs: pasteEvidence, reason: text(600) };
 const pasteChange = z.discriminatedUnion("operation", [
-  z.object({ ...pasteChangeFields, operation: z.literal("add"), ...pasteStatement }).strict(),
+  z.object({ ...pasteChangeFields, operation: z.literal("add"), ...pasteStatement, ...applicability }).strict(),
   z.object({ ...pasteChangeFields, operation: z.literal("revise"), targetIds: z.tuple([id]), ...pasteStatement,
-    conflict: z.literal(true).optional(), effectiveDate: date.optional() }).strict(),
+    conflict: z.literal(true).optional(), ownerCorrection, ...applicability }).strict(),
   z.object({ ...pasteChangeFields, operation: z.literal("merge"), targetIds: z.array(id).min(2).max(8), ...pasteStatement }).strict(),
   z.object({ ...pasteChangeFields, operation: z.literal("confirm"), targetIds: z.tuple([id]) }).strict(),
 ]).superRefine((input, ctx) => {
+  if (input.operation === "add" || input.operation === "revise") checkPeriod(input, ctx);
+  if (input.operation === "revise" && input.ownerCorrection && input.conflict) {
+    ctx.addIssue({ code: "custom", path: ["ownerCorrection"], message: "Use conflict for a disputed claim" });
+  }
   for (const target of "targetIds" in input ? input.targetIds : []) {
     if (!input.baseVersions[target]) ctx.addIssue({ code: "custom", path: ["baseVersions", target], message: "Include the revision you read" });
   }
@@ -68,12 +73,12 @@ export const knowledgeAgentTools = {
   list_outline: tool("Read the approved outline, paths and coverage. Defaults to the entire subject.", {
     rootId: id.optional(), depth: z.number().int().min(0).max(10).optional(), cursor,
   }),
-  search_knowledge: tool("Search approved takeaways, topic names and aliases. Defaults to the entire subject. Try short distinct queries. If little or nothing relevant comes back, search again with your own rephrasings and synonyms (2-3 tries) before concluding Knowledge does not cover it.", {
+  search_knowledge: tool("Search approved takeaways, topic names and aliases. Use asOf only for a question about a specific past date. Defaults to current accepted facts in the subject. Try short distinct queries. If little or nothing relevant comes back, search again with your own rephrasings and synonyms (2-3 tries) before concluding Knowledge does not cover it.", {
     query: text(120), rootId: id.optional(), includeDescendants: z.boolean().optional(), asOf: date.optional(),
     relatedTo: id.optional(), limit: z.number().int().min(1).max(15).optional(), cursor,
   }),
-  read_section: tool("Read the full current approved passage before proposing a change. Other levels and explicit revisions can be requested.", {
-    id, level: z.enum(["full", "bullets", "headline"]).optional(), revision: revision.optional(), cursor,
+  read_section: tool("Read a full approved passage before proposing a change. For historical Ask AI, pass the same asOf date and revision as the search hit.", {
+    id, level: z.enum(["full", "bullets", "headline"]).optional(), revision: revision.optional(), asOf: date.optional(), cursor,
   }),
   submit_answer: {
     description: "Stage the final Ask AI receipt in this run after reading the evidence. Studio verifies it after the provider finishes.",
@@ -94,12 +99,16 @@ export const knowledgeAgentTools = {
         z.object({ turnId: z.string().regex(/^[a-f0-9]{32}$/), start: z.number().int().nonnegative(), end: z.number().int().positive(), quote: z.string().min(1).max(1200) }).strict(),
         z.object({ codePath: z.string().min(1).max(255), from: z.number().int().min(1), to: z.number().int().min(1), quote: text(1200) }).strict(),
         z.object({ codePath: z.string().min(1).max(255), removedFrom: projectOid, quote: text(1200) }).strict(),
-      ])).min(1).max(8), reason: text(600), effectiveDate: date.optional(),
+      ])).min(1).max(8), reason: text(600), ...applicability,
       structure: z.object({ name: text(100).optional() }).strict().optional(),
       projectClaim: projectClaimKind.optional(),
       conflict: z.literal(true).optional(),
       levels: preparedReadingLevels.optional(),
     }).strict().superRefine((input, ctx) => {
+      checkPeriod(input, ctx);
+      if (Object.keys(applicability).some(key => key in input) && !["insert", "revise", "flag_conflict"].includes(input.operation)) {
+        ctx.addIssue({ code: "custom", path: ["operation"], message: "Use Insert or Revise for applicability or refresh schedule" });
+      }
       if (input.conflict && (!input.projectClaim || input.operation !== "revise")) {
         ctx.addIssue({ code: "custom", path: ["conflict"], message: "Only a classified project revision can flag a conflict" });
       }
@@ -114,13 +123,13 @@ export const knowledgeAgentTools = {
     }),
   },
   propose_paste_change: {
-    description: 'Stage Add, Revise, Merge or Confirm for a stored paste. Search Knowledge and read the full text of every statement you compare. Include those revisions in baseVersions and cite exact quotes from the current paste section. A Statement is one independently changeable fact: if two parts of the text could later be confirmed, revised or contradicted separately, they are two facts and need two proposals. List every separate assertion of Add, Revise and Merge text in independentClaims (each part that could be true or false on its own, such as two editions, two policies or two limits that share a sentence); a list with more than one entry is rejected until you split the text. A proposal is not saved until complete_intake lists its proposal ID. When the paste restates or supports an existing statement in different words or with a new detail, call Confirm and quote the paste: Confirm adds evidence and keeps the statement text. Record Skip (complete_intake with a reason, no proposal) only for the same wording the subject has already learned or for material that supports nothing. For Merge list the survivor first. When the paste contradicts a current statement, set conflict on Revise if the paste is a lower or equally credible source than the statement or its authority is unclear; the change then waits in Review and the statement stays current. A correction the pasting person states as their own decision, when pastedBy is decision_maker, applies as a plain Revise without conflict. Add, Revise and Merge require text and levels. Revise and Confirm require one target ID, and Merge requires two to eight. Only Revise accepts conflict or effectiveDate. For new text give a headline, 3–6 labelled bullets, and full-text spans with zero-based evidenceRefs indexes. Span offsets count Unicode code points and exclude the end.',
+    description: 'Stage Add, Revise, Merge or Confirm for a stored paste. Search Knowledge and read the full text of every statement you compare. Include those revisions in baseVersions and cite exact quotes from the current paste section. A Statement is one independently changeable fact: if two parts of the text could later be confirmed, revised or contradicted separately, they are two facts and need two proposals. List every separate assertion of Add, Revise and Merge text in independentClaims (each part that could be true or false on its own, such as two editions, two policies or two limits that share a sentence); a list with more than one entry is rejected until you split the text. A proposal is not saved until complete_intake lists its proposal ID. When the paste restates or supports an existing statement in different words or with a new detail, call Confirm and quote the paste: Confirm adds evidence and keeps the statement text. Record Skip (complete_intake with a reason, no proposal) only for the same wording the subject has already learned or for material that supports nothing. For Merge list the survivor first. When the paste contradicts a current statement, set conflict on Revise if the paste is a lower or equally credible source than the statement or its authority is unclear; the change then waits in Review and the statement stays current. Set ownerCorrection on a Revise only when pastedBy is decision_maker and the person states the correction as their own. Use Add for a separate scope or disjoint period. Include the scope in the text and use only source-supported effective dates. Do not copy the date of the paste or check into the effective period. Skip unsupported assertions. Add, Revise and Merge require text and levels. Revise and Confirm require one target ID, and Merge requires two to eight. Only Revise accepts conflict. Add and Revise can give applicability and refreshClass. For new text give a headline, 3–6 labelled bullets, and full-text spans with zero-based evidenceRefs indexes. Span offsets count Unicode code points and exclude the end.',
     // Publish a flat MCP object. The operation-specific parser still enforces the full contract.
     input: z.object({
       ...pasteChangeFields, operation: z.enum(["add", "revise", "merge", "confirm"]),
       targetIds: z.array(id).min(1).max(8).optional(), text: pasteStatement.text.optional(),
       levels: pasteStatement.levels.optional(), independentClaims: independentClaims.optional(), category: pasteStatement.category,
-      conflict: z.literal(true).optional(), effectiveDate: date.optional(),
+      conflict: z.literal(true).optional(), ownerCorrection, ...applicability,
     }).strict().pipe(pasteChange),
   },
   read_code: tool("Find where something is rendered in the product's code. Give a query to search file names, or a path with from and to line numbers to read a short span. The code is the authority for where things are now.", {

@@ -364,8 +364,18 @@ test("bad coverage, altered evidence and malformed receipts fail without a secon
     error => error instanceof StudioJobError && error.message === "invalid_provider_result: turn_failed");
 });
 
+test("dated evidence keeps the search date and exact revision through the typed broker receipt", async () => {
+  const asOf = "2025-02-28";
+  const evidence = { ...calibration, asOf };
+  const question = "What was the calibration interval on 2025-02-28?";
+  const result = await contextFixture("codex", { question, asOf, receipt: { ...known, claims: [evidence] } });
+  assert.deepEqual(result.answer, { ...known, claims: [evidence] });
+  await assert.rejects(contextFixture("codex", { question, asOf, receipt: known, error: "unread_answer_evidence" }),
+    error => error instanceof StudioJobError && error.message === "invalid_provider_result: missing_answer_receipt");
+});
+
 async function contextFixture(provider: LocalProvider, fixture: {
-  question: string; receipt: Record<string, unknown>; discussion?: boolean; error?: string; failedTurn?: boolean;
+  question: string; receipt: Record<string, unknown>; asOf?: string; discussion?: boolean; error?: string; failedTurn?: boolean;
 }) {
   let runs = 0;
   const expectedTools = fixture.discussion ? ["read_section", "submit_answer"] : ["search_knowledge", "read_section", "submit_answer"];
@@ -384,6 +394,7 @@ async function contextFixture(provider: LocalProvider, fixture: {
     assert.equal(prompt.question, fixture.question);
     assert.equal(prompt.discussionId, fixture.discussion ? id : undefined);
     assert.match(skill, /identify each fact it asks for/);
+    assert.match(skill, /Use current accepted evidence for present-tense questions/);
     if (fixture.discussion) {
       assert.match(skill, /its exact quotes can provide complete coverage by themselves/);
       assert.match(skill, /only accepted claims establish the approved fact/);
@@ -413,8 +424,9 @@ async function contextFixture(provider: LocalProvider, fixture: {
       assert.deepEqual(answerTool.inputSchema.required, ["outcome", "claims"]);
       assert.deepEqual(answerTool.inputSchema.properties.decision.required, ["quote", "text", "target", "conflict", "levels"]);
       assert.match(skill, new RegExp('"discussionQuotes"'));
-      if (!fixture.discussion) await rpc("tools/call", { name: "search_knowledge", arguments: { query: "calibration interval" } });
-      await rpc("tools/call", { name: "read_section", arguments: { id } });
+      const dated = fixture.asOf ? { asOf: fixture.asOf } : {};
+      if (!fixture.discussion) await rpc("tools/call", { name: "search_knowledge", arguments: { query: "calibration interval", ...dated } });
+      await rpc("tools/call", { name: "read_section", arguments: { id, ...dated, ...(fixture.asOf ? { revision: calibration.revision } : {}) } });
       const receipt = await rpc("tools/call", { name: "submit_answer", arguments: fixture.receipt });
       assert.equal(receipt.isError, !!fixture.error);
       const receiptResponse = JSON.parse(receipt.content[0].text);
@@ -434,8 +446,10 @@ async function contextFixture(provider: LocalProvider, fixture: {
     usage: async () => ({}), fetcher: async (_url, init) => {
       const request = JSON.parse(String(init?.body));
       calls.push(request.tool);
+      assert.equal(request.input.asOf, fixture.asOf);
+      if (fixture.asOf && request.tool === "read_section") assert.equal(request.input.revision, calibration.revision);
       const data = request.tool === "search_knowledge" ? { items: [{ id }] } : fixture.discussion
-        ? { proposal: discussionQuote, quotes: [discussionQuote], accepted: [] } : { claims: [calibration] };
+        ? { proposal: discussionQuote, quotes: [discussionQuote], accepted: [] } : { claims: [fixture.asOf ? { ...calibration, asOf: fixture.asOf } : calibration] };
       return Response.json({ ok: true, data });
     },
   });
