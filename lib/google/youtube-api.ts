@@ -46,6 +46,13 @@ export function createYoutubeApi(auth: YoutubeAuth, fetcher: typeof fetch = fetc
     try { response = await fetcher(url, { headers: auth.accessToken ? { Authorization: `Bearer ${auth.accessToken}` } : {}, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15_000) }); }
     catch { throw new YoutubeError("youtube_unavailable", "YouTube could not be reached. Try again shortly."); }
     if (response.status === 403 && /commentsDisabled/.test(await response.clone().text().catch(() => ""))) throw new YoutubeError("comments_disabled", "Comments are turned off for this video.");
+    if (response.status === 400 && resource === "playlistItems" && params.pageToken) {
+      const problem = await response.clone().json().catch(() => null);
+      if (Array.isArray(problem?.error?.errors) && problem.error.errors.some((entry: { reason?: unknown } | null) =>
+        entry?.reason === "invalidPageToken")) {
+        throw new YoutubeError("youtube_page_token_invalid", "The uploads position expired.");
+      }
+    }
     if (!response.ok) throw new YoutubeError(response.status === 401 ? "google_reconnect" : response.status === 403 || response.status === 429 ? "youtube_quota_or_permission" : "youtube_unavailable",
       response.status === 403 || response.status === 429 ? "YouTube refused this request. Check API access and quota, or try later." : "YouTube is unavailable or needs renewed consent.");
     const body = await response.json();
@@ -79,13 +86,15 @@ export function createYoutubeApi(auth: YoutubeAuth, fetcher: typeof fetch = fetc
       return id;
     },
     async identity() { const body = await get("channels", { part: "snippet", mine: "true", maxResults: "1" }); return body.items[0]?.snippet?.title as string | undefined; },
-    async channelVideos(channelId: string, pageToken = "") {
+    async channelVideos(channelId: string, pageToken = "", limit: 5 | 20 = 20) {
       const channel = await get("channels", { part: "contentDetails", id: channelId, maxResults: "1" });
       const playlistId = channel.items[0]?.contentDetails?.relatedPlaylists?.uploads;
       if (typeof playlistId !== "string") throw new YoutubeError("youtube_channel_missing", "This channel has no available uploads.");
-      const body = await get("playlistItems", { part: "contentDetails", playlistId, maxResults: "20", ...(pageToken ? { pageToken } : {}) });
-      const rows = await videos(body.items.map(i => i?.contentDetails?.videoId).filter(i => typeof i === "string" && /^[A-Za-z0-9_-]{11}$/.test(i)));
-      return { videos: rows.filter(v => v.channelId === channelId), nextPageToken: body.nextPageToken ?? null };
+      const body = await get("playlistItems", { part: "contentDetails", playlistId, maxResults: String(limit), ...(pageToken ? { pageToken } : {}) });
+      const ids = [...new Set<string>(body.items.map(i => i?.contentDetails?.videoId)
+        .filter(i => typeof i === "string" && /^[A-Za-z0-9_-]{11}$/.test(i)))];
+      const byId = new Map((await videos(ids)).filter(v => v.channelId === channelId).map(video => [video.id, video]));
+      return { videos: ids.flatMap(id => byId.get(id) ?? []), nextPageToken: body.nextPageToken ?? null };
     },
     async search(query: string, pageToken = "", options?: { limit: 5 | 11; includeStatistics: true }) {
       const body = await get("search", { part: "snippet", type: "video", q: query, maxResults: String(options?.limit ?? 20), ...(pageToken ? { pageToken } : {}) });

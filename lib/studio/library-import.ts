@@ -69,7 +69,7 @@ export async function importStudioLibrary(locationId: string, command: { input: 
     if (keyed) { await link(tx, keyed.id); return { recordId: keyed.id }; }
     const keys = Array.isArray(row?.payload.importRequestKeys) ? row.payload.importRequestKeys.filter(k => typeof k === 'string') : [];
     if (keys.length >= 1000) throw new LibraryImportError('This source has reached its import retry limit.',409);
-    const missing = Object.fromEntries(Object.entries(metadata.payload).filter(([key, value]) => ['channelId','channelUrl','thumbnailUrl','channelName','description','summaryStatus','platform','format'].includes(key) && !row?.payload[key] && Boolean(value)));
+    const missing = Object.fromEntries(Object.entries(metadata.payload).filter(([key, value]) => ['channelId','channelUrl','thumbnailUrl','channelName','description','websiteText','summaryStatus','platform','format'].includes(key) && !row?.payload[key] && Boolean(value)));
     if (missing.summaryStatus) missing.summaryStatus = 'pending';
     const priorEvidence = row?.payload.importEvidence;
     const evidence = { ...(priorEvidence && typeof priorEvidence === 'object' ? priorEvidence : priorEvidence === undefined ? {} : { previousEvidence: priorEvidence }), enrichment: metadata.payload.importEvidence, enrichmentStatus: metadata.payload.description ? 'complete' : 'missing_description' };

@@ -1,7 +1,7 @@
 import { fixtureDb } from "../testing/fixture-db";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createYoutubeDiscoveryHandler, discoverScheduledYoutube, type YoutubeDiscoveryContext, type YoutubeDiscoveryDeps } from "./youtube-discovery";
+import { createYoutubeDiscoveryHandler, discoverScheduledYoutube, discoverWatchedYoutube, type YoutubeDiscoveryContext, type YoutubeDiscoveryDeps } from "./youtube-discovery";
 import { YoutubeError } from "../../google/youtube-api";
 import { StudioDbError as StudioRestError } from "../db";
 import { StudioJobError } from "./handlers";
@@ -21,8 +21,11 @@ function fixture(options: { lostFinish?: boolean; blockedFinish?: boolean; provi
   db: fixtureDb(async <T>(path: string, init?: RequestInit) => {
    if (!init) return [{ result: saved ? { links: [] } : null, actor_app: options.denied || options.outage ? "estio" : "substo", created_by_clerk_user_id: "profile-owner" }] as T;
    const body = JSON.parse(String(init.body)); calls.push({ path, body });
-   if (path.endsWith("studio_begin_youtube_discovery")) return (options.quota ? { outcome: "quota" } : input) as T;
-   if (path.endsWith("studio_finish_youtube_discovery")) {
+   if (path.endsWith("studio_begin_youtube_discovery")) {
+    const { brand, ...source } = input;
+    return (options.quota ? { outcome: "quota" } : { ...source, app: brand }) as T;
+   }
+   if (path.endsWith("studio_finish_youtube_discovery") || path.endsWith("studio_finish_knowledge_watch_discovery")) {
     if (options.blockedFinish) throw new StudioRestError(403, "42501");
     saved = true; if (options.lostFinish) throw Error("Lost committed response");
    }
@@ -30,7 +33,7 @@ function fixture(options: { lostFinish?: boolean; blockedFinish?: boolean; provi
   }),
   authorize: async (locationId, userId) => { assert.equal(locationId, "w"); assert.equal(userId, "profile-owner"); if (options.outage) throw Error("Authority unavailable"); return !options.denied; },
   videos: async (_db, fence) => { videoCalls.push(fence); if (options.videoFails) throw options.videoFails; },
- discover: async context => { assert.equal(context.userId, "profile-owner"); reads++; if (options.abort) controller.abort(); if (options.providerError) throw options.providerError; return ["aaaaaaaaaaa"]; },
+ discover: async context => { assert.equal(context.userId, "profile-owner"); assert.equal(context.brand, "substo"); reads++; if (options.abort) controller.abort(); if (options.providerError) throw options.providerError; return ["aaaaaaaaaaa"]; },
  };
  return { deps, calls, controller, videoCalls, count: () => reads };
 }
@@ -81,6 +84,7 @@ test("profile tokens are selected by realm/user/version; one subscribed source, 
    return [{ version: "grant-version", client_id: "fixture-client", refresh_cipher: cipher }] as T;
   };
   const ids = Array.from({ length: 12 }, (_, i) => String(i).padStart(11, "a")); let calls = 0; let allowSubscription = true;
+  const pages: string[] = [];
   const fetcher: typeof fetch = async (url, init) => {
    calls++;
    if (String(url) === "https://oauth2.googleapis.com/token") {
@@ -90,12 +94,27 @@ test("profile tokens are selected by realm/user/version; one subscribed source, 
    const u = new URL(String(url));
    if (u.pathname.endsWith("/subscriptions")) { assert.equal(u.searchParams.get("mine"), "true"); assert.equal(u.searchParams.get("forChannelId"), channel); return Response.json({ items: allowSubscription ? [{ snippet: { title: "Private subscription title", resourceId: { channelId: channel } } }] : [] }); }
    if (u.pathname.endsWith("/channels")) return Response.json({ items: [{ contentDetails: { relatedPlaylists: { uploads: "playlist" } } }] });
-   if (u.pathname.endsWith("/playlistItems")) return Response.json({ items: ids.map(id => ({ contentDetails: { videoId: id } })) });
-   if (u.pathname.endsWith("/videos")) return Response.json({ items: ids.map((id, index) => ({ id, status: { privacyStatus: index === 0 ? "unlisted" : "public" }, snippet: { title: "Provider title not persisted", channelId: channel } })) });
+   if (u.pathname.endsWith("/playlistItems")) {
+    const position = u.searchParams.get("pageToken") ?? "";
+    pages.push(position);
+    if (position === "expired") return Response.json({ error: { errors: [{ reason: "invalidPageToken" }] } }, { status: 400 });
+    const batch = u.searchParams.get("maxResults") === "5"
+      ? position ? ids.slice(5, 10) : ids.slice(0, 5)
+      : ids;
+    return Response.json({ items: batch.map(id => ({ contentDetails: { videoId: id } })), nextPageToken: position ? "older" : "after-head" });
+   }
+   if (u.pathname.endsWith("/videos")) return Response.json({ items: [...ids].reverse().map(id => ({
+    id, status: { privacyStatus: id === ids[0] ? "unlisted" : "public" }, snippet: { title: "Provider title not persisted", channelId: channel },
+   })) });
    throw Error("Unexpected API endpoint");
   };
   const found = await discoverScheduledYoutube(input, fixtureDb(rest), fetcher); assert.equal(found.length, 10); assert.equal(found.includes(ids[0]), false);
   assert.equal(found.every(id => typeof id === "string" && id.length === 11), true);
+  const watched = await discoverWatchedYoutube({ ...input, source: "approved_channel" }, "saved", fixtureDb(rest), fetcher);
+  assert.deepEqual(watched, { videos: ids.slice(1, 10), nextWatchPage: "older" });
+  assert.deepEqual(pages.slice(-2), ["", "saved"]);
+  const expired = await discoverWatchedYoutube({ ...input, source: "approved_channel" }, "expired", fixtureDb(rest), fetcher);
+  assert.deepEqual(expired, { videos: ids.slice(1, 5), nextWatchPage: "" });
   const count = calls; await assert.rejects(discoverScheduledYoutube({ ...input, connectionVersion: "other-version" }, fixtureDb(rest), fetcher)); assert.equal(calls, count);
   allowSubscription = false; await assert.rejects(discoverScheduledYoutube(input, fixtureDb(rest), fetcher), (error: YoutubeError) => error.code === "not_subscribed");
  } finally { for (const name of names) { if (before[name] === undefined) delete process.env[name]; else process.env[name] = before[name]; } }
@@ -111,4 +130,28 @@ test("a saved discovery result then queues Mac transcription work under the same
  await assert.rejects(createYoutubeDiscoveryHandler(failing.deps)(job, { workerId: "w1", signal: failing.controller.signal }), (e: any) => e instanceof StudioJobError && e.code === "video_enqueue_unavailable" && e.retryable);
  const revoked = fixture({ videoFails: new StudioRestError(403, "42501") });
  assert.deepEqual(await createYoutubeDiscoveryHandler(revoked.deps)(job, { workerId: "w1", signal: revoked.controller.signal }), { discoveryRunId: runId });
+});
+
+
+test("a channel watch pins its uploads page with the result and replays only the Library handoff", async () => {
+ const f = fixture({ lostFinish: true });
+ const watchJob = { ...job, payload: { ...job.payload, knowledgeWatchId: "watch", watchPage: "saved" } };
+ let reads = 0;
+ f.deps.discoverWatch = async (principal, cursor) => {
+  reads++;
+  assert.equal(principal.brand, "substo");
+  assert.equal(cursor, "saved");
+  return { videos: ["aaaaaaaaaaa"], nextWatchPage: "older" };
+ };
+ const handle = createYoutubeDiscoveryHandler(f.deps);
+ const context = { workerId: "worker", signal: f.controller.signal };
+ await assert.rejects(handle(watchJob, context));
+ assert.deepEqual(await handle(watchJob, context), { discoveryRunId: runId, alreadySaved: true });
+ assert.equal(reads, 1);
+ assert.equal(f.count(), 0);
+ assert.equal(f.videoCalls.length, 1);
+ assert.deepEqual(f.calls.at(-1)?.body, {
+  p_location: "w", p_run: runId, p_job: "j", p_worker: "worker", p_lease: "lease",
+  p_videos: ["aaaaaaaaaaa"], p_next_page: "older",
+ });
 });

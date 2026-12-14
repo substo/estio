@@ -13,7 +13,7 @@ import {
 } from "./knowledge-watches-policy";
 import { createKnowledgeWatchHandler } from "./knowledge-watches-collector";
 import { createKnowledgeRepositoryHandler, repositoryWatchPathMatches } from "./knowledge-watches-repository";
-import { collectWatchSection, watchPageContent, watchRobots } from "./knowledge-watches-web";
+import { collectWatchFeed, collectWatchSection, watchPageContent, watchRobots } from "./knowledge-watches-web";
 import type { StudioJob } from "./worker/queue";
 
 const base = "https://vendor.example";
@@ -91,8 +91,9 @@ test("honors robot groups, path precedence, crawl delay and same-section paginat
   assert.ok(!checked.some(url => url.includes("private") || url.includes("-old")));
   const many = Array.from({ length: 60 }, (_, i) => `${base}/docs/${i.toString().padStart(2, "0")}`);
   const result = await collectWatchSection(web, `${base}/docs`, "/docs", {}, undefined, many, async () => {});
-  assert.equal(result.cursor, many[23]);
-  assert.equal(result.frontier.length, 62);
+  assert.equal(result.cursor, `${base}/docs`);
+  assert.ok(result.frontier.includes(many[59]));
+  assert.ok(result.frontier.includes(`${base}/docs/start`));
 });
 
 test("an unchanged page bypasses both Library save and intake", async () => {
@@ -220,4 +221,115 @@ test("repository protocol admits only configured committed Markdown files and sk
     job.payload.items = Object.fromEntries(files.map(({ path, text }) => [path, createHash("sha256").update(text).digest("hex")]));
     assert.deepEqual(await handler(job, context), { repositoryFiles: [], cursor: null, history: "" });
   } finally { await rm(root, { force: true, recursive: true }); }
+});
+
+test("section work finds new HTML and sitemap URLs with 200 known pages", async () => {
+  const start = `${base}/docs`;
+  const known = Object.fromEntries(Array.from({ length: 200 }, (_, i) =>
+    [`${start}/${String(i).padStart(3, "0")}`, "known"]));
+  const htmlNew = `${start}/from-html`;
+  const mapNew = `${start}/from-map`;
+  const collected = new Set<string>();
+  let pageReads = 0;
+  let mapReads = 0;
+  const web = {
+    robots: async () => watchRobots(""),
+    read: async (url: string) => {
+      if (url.endsWith("/sitemap.xml")) {
+        mapReads++;
+        return page(url, `<urlset><url><loc>${mapNew}</loc></url></urlset>`);
+      }
+      pageReads++;
+      return page(url, `<main><p>Saved text</p><a href="${htmlNew}">New article</a></main>`);
+    },
+  };
+  let position: { cursor?: string; frontier: string[] } = { frontier: [] };
+  for (let run = 0; run < 16; run++) {
+    pageReads = 0;
+    position = await collectWatchSection(web, start, "/docs", known, position.cursor, position.frontier,
+      async item => { collected.add(item.key); });
+    assert.ok(pageReads <= 25);
+  }
+  assert.equal(mapReads, 16);
+  assert.ok(collected.has(htmlNew));
+  assert.ok(collected.has(mapNew));
+  assert.ok(Object.keys(known).every(key => collected.has(key)));
+});
+
+test("rechecks the body at a known URL and retains a failed entry that leaves a partial feed", async () => {
+  const feed = `${base}/feed.xml`;
+  const changed = `${base}/revised`;
+  const unread = `${base}/unread`;
+  const original = "Old edition";
+  const versions: string[] = [];
+  const known = { [changed]: watchFingerprint(original) } as Record<string, string>;
+  let xml = `<rss><channel><item><link>${changed}</link><pubDate>New date</pubDate></item>
+    <item><link>${unread}</link></item></channel></rss>`;
+  let unavailable = true;
+  const web = {
+    robots: async () => watchRobots(""),
+    read: async (url: string) => {
+      if (url === feed) return page(url, xml);
+      if (url === unread && unavailable) throw new Error("Temporary unavailable");
+      return page(url, `<main><p>${url === changed ? "Revised edition" : "First read"}</p></main>`);
+    },
+  };
+  const save = async (item: { key: string; text: string }) => {
+    const version = watchFingerprint(item.text);
+    if (known[item.key] !== version) versions.push(item.text);
+    known[item.key] = version;
+  };
+  const first = await collectWatchFeed(web, feed, known, undefined, [], save);
+  assert.equal(first.failed, true);
+  assert.deepEqual(first.frontier, [unread]);
+  assert.deepEqual(versions, ["Revised edition"]);
+  unavailable = false;
+  xml = `<feed><entry><link rel="alternate" href="${changed}"/><updated>Changed metadata only</updated></entry></feed>`;
+  const second = await collectWatchFeed(web, feed, known, first.cursor, first.frontier, save);
+  assert.equal(second.failed, false);
+  assert.deepEqual(second.frontier, []);
+  assert.deepEqual(versions, ["Revised edition", "First read"]);
+});
+
+test("the existing YouTube comments adapter offers scoped saved comment evidence", async () => {
+  const watchId = randomUUID();
+  const videoId = "fixture000A";
+  const recordId = randomUUID();
+  const deviceId = randomUUID();
+  const excerptId = randomUUID();
+  const url = `https://www.youtube.com/watch?v=${videoId}`;
+  const job = fixtureJob("studio.knowledge_watch", { watchId, token: randomUUID() });
+  const commands: string[] = [];
+  const db: StudioDb = {
+    one: async <T>(query: import("@prisma/client").Prisma.Sql) => query.values.includes(url) ? { id: recordId, version: 1 } as T : null,
+    rows: async <T>(query: import("@prisma/client").Prisma.Sql) => {
+      assert.deepEqual(query.values, [job.location_id, deviceId]);
+      return [{ data: { id: "fixture-comment", author: "Fixture reader", text: "The updated filter fits." } }] as T[];
+    },
+    call: async <T>(name: string, args?: Record<string, unknown>) => {
+      commands.push(name);
+      switch (name) {
+        case "studio_begin_knowledge_watch":
+          return { id: watchId, subject_id: randomUUID(), source_type: "youtube_comments", authority: "community",
+            target: { videoId, url, _watch: { app: "substo", actor: "watch-owner" } } } as T;
+        case "studio_pending_knowledge_watch_intake": return [] as T;
+        case "studio_knowledge_watch_companion_job":
+          assert.equal(args?.p_record, recordId);
+          assert.equal(args?.p_url, url);
+          return { id: deviceId, status: "succeeded", result: { outcome: "reached_end" } } as T;
+        case "studio_save_knowledge_watch_evidence":
+          assert.equal(args?.p_key, videoId);
+          assert.equal(args?.p_fingerprint, watchFingerprint("Fixture reader: The updated filter fits."));
+          return { id: excerptId, version: 1 } as T;
+        case "studio_offer_knowledge_watch_intake":
+          assert.equal(args?.p_source, excerptId);
+          return randomUUID() as T;
+        case "studio_checkpoint_knowledge_watch": return true as T;
+        case "studio_record_knowledge_watch_check": return { accepted: true } as T;
+        default: throw new Error(name);
+      }
+    },
+  };
+  await createKnowledgeWatchHandler(db)(job, context);
+  assert.ok(commands.includes("studio_offer_knowledge_watch_intake"));
 });

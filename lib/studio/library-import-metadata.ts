@@ -51,10 +51,36 @@ export function validatedYoutubeCreator(value: unknown): { channelUrl: string; c
     return { channelUrl: target.url, ...(target.url.match(/\/channel\/(UC[\w-]{22})$/)?.[1] ? { channelId: target.url.split('/').pop()! } : {}) };
   } catch { return null; }
 }
-export async function fetchLibraryImportMetadata(target: ReturnType<typeof libraryImportTarget>, dependencies = { page: fetchPublicPage, fetcher: fetch }, native?: { title: unknown; channelName: unknown; description: unknown; thumbnailUrl: unknown; channelUrl?: unknown } | null) {
+interface LibraryImportMetadata {
+  kind: 'channel' | 'reference';
+  title: string;
+  payload: {
+    title: string; url: string; platform: string; format: string; description: string;
+    channelName: string; channelId?: string; channelUrl?: string;
+    thumbnailUrl: string; websiteText?: string; summaryStatus: string; importEvidence: Record<string, unknown>;
+  };
+}
+
+export async function fetchLibraryImportMetadata(target: ReturnType<typeof libraryImportTarget>, dependencies: { page: typeof fetchPublicPage; fetcher: typeof fetch } = { page: fetchPublicPage, fetcher: fetch }, native?: { title: unknown; channelName: unknown; description: unknown; thumbnailUrl: unknown; channelUrl?: unknown } | null): Promise<LibraryImportMetadata> {
   let title = '', channelName = '', thumbnailUrl = '', description = '';
   let creator = native ? validatedYoutubeCreator(native.channelUrl) : null;
   const evidence: Record<string, unknown> = { sourceUrl: target.url, fetchedAt: new Date().toISOString(), method: 'public_page' };
+  if (target.platform === 'other') {
+    // Use the same readable page and robots policy as a scheduled page check.
+    const { createWatchWebClient, watchPageContent, watchPageScope } = await import('./knowledge-watches-web');
+    const web = createWatchWebClient(AbortSignal.timeout(35_000), dependencies.page);
+    try {
+      const page = await web.read(target.url, { scope: watchPageScope(target.url) });
+      const websiteText = watchPageContent(page).text;
+      title = text(page.ogTitle || page.title, 180);
+      if (!title || !websiteText) throw new Error('Public page title or text unavailable.');
+      description = text(page.ogDescription || page.description, 20000) || websiteText.slice(0, 20000);
+      thumbnailUrl = safeLibraryThumbnailUrl(page.ogImage);
+      evidence.descriptionSource = page.finalUrl;
+      return { kind: target.kind, title, payload: { title, url: target.url, platform: target.platform, format: target.format,
+        thumbnailUrl, channelName, description, websiteText, summaryStatus: 'not_generated', importEvidence: evidence } };
+    } catch { throw new LibraryImportError('Readable public page content is unavailable. Check the URL or try again later.', 422); }
+  }
   if (native) { title = text(native.title,180); channelName = text(native.channelName,500); description = text(native.description,20000); thumbnailUrl = safeLibraryThumbnailUrl(native.thumbnailUrl); evidence.method = 'youtube_data_api'; evidence.descriptionSource = description ? target.url : null; }
   if (target.videoId && !title) {
     const response = await dependencies.fetcher(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(target.url)}`, { redirect: 'error', signal: AbortSignal.timeout(8000), cache: 'no-store' });

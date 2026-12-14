@@ -9,7 +9,7 @@ import type { KnowledgeWatch } from "./knowledge-base";
 import { MAX_WATCH_ITEMS, readConversationTarget, readRepositoryTarget, watchDiffHint, watchFingerprint } from "./knowledge-watches-policy";
 import { repositoryWatchPathMatches } from "./knowledge-watches-repository";
 import { repositoryWatchResult } from "./knowledge-watches-repository-result";
-import { collectWatchFeed, collectWatchPage, collectWatchSection, createWatchWebClient, type WatchWebEvidence } from "./knowledge-watches-web";
+import { collectWatchFeed, collectWatchPage, collectWatchSection, createWatchWebClient, watchPageScope, type WatchWebEvidence } from "./knowledge-watches-web";
 import { fetchLibraryImportMetadata, libraryImportTarget } from "./library-import-metadata";
 import { authorizeEstioSchedule, currentEstioScheduleAuthority } from "./schedule-authority";
 import { StudioJobError, type StudioJobHandler } from "./worker/handlers";
@@ -58,6 +58,7 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
         currentEstioScheduleAuthority(actor, location, "ADMIN"))) {
         throw unavailable("The account that configured this source no longer manages this Location. Edit the source to reauthorize it.");
       }
+      const recoverableTextWatch = ["web_page", "web_section", "rss", "youtube_comments"].includes(watch.source_type);
       const known = { ...state.items };
       const order = new Set(state.order ?? Object.keys(known));
       const save = async (evidence: WatchWebEvidence, fingerprint: string, patch: Record<string, unknown>, youtube = false) => {
@@ -68,15 +69,20 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
         if (!record) throw unavailable("The source changed while it was being checked.");
         return record;
       };
-      const queue = async (recordId: string) => {
+      let waitingForReader = false;
+      const queue = async (recordId: string, allowDeferred = false) => {
         context.signal.throwIfAborted();
         const started = await call<string | null>("studio_offer_knowledge_watch_intake", { p_source: recordId });
-        if (started) return;
+        if (started) return true;
+        if (allowDeferred) {
+          waitingForReader = true;
+          return false;
+        }
         if (job.attempts < job.max_attempts) throw new StudioJobError("knowledge_watch_wait", "Waiting for your Mac to read earlier updates.", true, 300);
         throw unavailable("Your paired Mac is not ready to read this update. The next check will retry.");
       };
       const intake = async (key: string, id: string, fingerprint: string) => {
-        await queue(id);
+        if (!await queue(id, recoverableTextWatch)) return;
         // This is a discovery checkpoint. SQL records the read outcome when the learning lease commits.
         await checkpoint(key, fingerprint);
       };
@@ -98,10 +104,16 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
         if (known[evidence.key] === fingerprint) return;
         const old = await db.one<{ text: string | null; diff: ReturnType<typeof watchDiffHint>; fingerprint: string }>(Prisma.sql`
           SELECT content AS text,meta#>'{importEvidence,diff}' AS diff,
-            meta#>>'{knowledgeWatch,fingerprint}' AS fingerprint FROM studio.studio_knowledge_excerpts
-          WHERE location_id=${job.location_id}
-            AND meta#>>'{knowledgeWatch,id}'=${watch.id} AND meta#>>'{knowledgeWatch,key}'=${evidence.key}
-          ORDER BY created_at DESC,id LIMIT 1`);
+            meta#>>'{knowledgeWatch,fingerprint}' AS fingerprint
+          FROM studio.studio_knowledge_excerpts x
+          JOIN studio.studio_knowledge_watches w ON (w.location_id,w.id)=(x.location_id,${watch.id}::uuid)
+          WHERE x.location_id=${job.location_id}
+            AND CASE WHEN x.meta->'knowledgeWatch' ? 'targetHash'
+              THEN x.meta#>>'{knowledgeWatch,targetHash}'=md5((w.target-'_watch')::text)
+              ELSE (w.target#>'{_watch,items}')->>(x.meta#>>'{knowledgeWatch,key}')=x.meta#>>'{knowledgeWatch,fingerprint}'
+            END
+            AND x.meta#>>'{knowledgeWatch,id}'=${watch.id} AND meta#>>'{knowledgeWatch,key}'=${evidence.key}
+          ORDER BY x.created_at DESC,x.id LIMIT 1`);
         const diff = old?.fingerprint === fingerprint ? old.diff : old?.text ? watchDiffHint(old.text, evidence.text) : null;
         const record = await save(evidence, fingerprint, {
           ...(evidence.url ? { url: evidence.url } : {}), platform: "other", format: "post",
@@ -138,10 +150,12 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
         return device;
       };
 
-      if (["web_page", "web_section", "rss", "youtube_comments"].includes(watch.source_type)) {
+      if (recoverableTextWatch) {
         const unread = await call<string[] | null>("studio_pending_knowledge_watch_intake");
         if (!unread) return { obsolete: true };
-        for (const id of unread) await queue(id);
+        for (const id of unread) {
+          if (!await queue(id, true)) break;
+        }
       }
 
       let pending = false;
@@ -154,10 +168,10 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
         pending = discovery.status === "queued" || discovery.status === "running";
         if (!pending) {
           if (discovery.status !== "succeeded") throw unavailable("YouTube discovery couldn’t finish. Check the authorizing account’s YouTube connection.");
-          const links = await db.one<{ ids: string[] }>(Prisma.sql`
-            SELECT ARRAY(SELECT x->>'videoId' FROM jsonb_array_elements(result->'links') x ORDER BY x->>'videoId') AS ids
+          const links = await db.one<{ ids: string[]; cursor: string | null }>(Prisma.sql`
+            SELECT ARRAY(SELECT x->>'videoId' FROM jsonb_array_elements(result->'links') x ORDER BY x->>'videoId') AS ids, result->>'nextWatchPage' AS cursor
             FROM studio.studio_youtube_schedule_runs WHERE location_id=${job.location_id} AND job_id=${discovery.id}::uuid`);
-          return await finish(watchFingerprint(JSON.stringify(links?.ids ?? [])), null) as Record<string, unknown>;
+          return await finish(watchFingerprint(JSON.stringify(links?.ids ?? [])), null, links?.cursor ?? undefined) as Record<string, unknown>;
         }
       } else if (watch.source_type === "youtube_comments") {
         const ids = channelId ? (await channelVideos()).slice(0, 3) : [String(watch.target.videoId)];
@@ -170,9 +184,11 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
             continue;
           }
           const rows = await db.rows<{ data: { id: string; text: string; author: string; likes?: number } }>(Prisma.sql`
-            SELECT data FROM studio.studio_source_details_comments WHERE job_id=${device.id}::uuid
-              AND data->>'parentId' IS NULL ORDER BY
-              COALESCE((data->>'likes')::bigint,0) DESC,item_key LIMIT 25`);
+            SELECT c.data FROM studio.studio_source_details_comments c
+            JOIN studio.studio_jobs j ON j.id=c.job_id
+            WHERE (j.location_id,j.id)=(${job.location_id},${device.id}::uuid)
+              AND c.data->>'parentId' IS NULL
+            ORDER BY COALESCE((c.data->>'likes')::bigint,0) DESC,c.item_key LIMIT 25`);
           const text = rows.map(({ data }) => `${data.author || "YouTube commenter"}: ${data.text}`)
             .sort().join("\n\n").slice(0, 40_000);
           if (!text && device.result?.outcome !== "reached_end") partialError = "The Mac could not read comments for one or more videos.";
@@ -328,13 +344,12 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
         }
       } else {
         const web = deps.web(context.signal);
-        const original = new URL(url!);
-        // Cross-host feed entries can be collected, but cross-host redirects cannot change the watched page.
-        const scope = watch.source_type === "web_page" ? (link: URL) =>
-          link.hostname === original.hostname && (original.protocol === "http:" || link.protocol === "https:") : undefined;
-        if (watch.source_type === "web_page") await collectWatchPage(web, url!, saveText, scope);
-        if (watch.source_type === "rss" && await collectWatchFeed(web, url!, known, saveText, scope)) {
-          partialError = "Some feed items couldn’t be read.";
+        if (watch.source_type === "web_page") await collectWatchPage(web, url!, saveText, watchPageScope(url!));
+        if (watch.source_type === "rss") {
+          const feed = await collectWatchFeed(web, url!, known, state.cursor, (state.frontier ?? []) as string[], saveText);
+          cursor = feed.cursor;
+          frontier = feed.frontier;
+          if (feed.failed) partialError = "Some feed items couldn’t be read.";
         }
         if (watch.source_type === "web_section") {
           const section = await collectWatchSection(web, url!, String(watch.target.includePathPrefix), known, state.cursor, (state.frontier ?? []) as string[], saveText);
@@ -345,6 +360,13 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
       }
       if (pending && job.attempts < job.max_attempts) throw new StudioJobError("knowledge_watch_wait", "Waiting for source collection.", true, 90);
       if (pending) partialError = "Collection did not finish in time. The next check will retry.";
+      if (waitingForReader) {
+        if (!cursor && !frontier && job.attempts < job.max_attempts) {
+          throw new StudioJobError("knowledge_watch_wait", "Waiting for your Mac to read earlier updates.", true, 300);
+        }
+        partialError ??= "Your paired Mac is not ready to read this update. The next check will retry.";
+        if (!cursor && !frontier) throw unavailable(partialError);
+      }
       const fingerprint = watchFingerprint(JSON.stringify(watch.source_type === "code_changes" ? frontier ?? state.frontier ?? [] : Object.entries(known).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)));
       return await finish(fingerprint, partialError, cursor, frontier) as Record<string, unknown>;
     } catch (error) {

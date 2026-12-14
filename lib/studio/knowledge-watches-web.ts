@@ -121,24 +121,55 @@ function pageEvidence(url: string, page: Page, text = watchPageContent(page).tex
   return { key: url, url: page.finalUrl, title: page.title ?? new URL(url).pathname, text };
 }
 
+export function watchPageScope(address: string) {
+  const original = new URL(address);
+  return (link: URL) => link.hostname === original.hostname && (original.protocol === "http:" || link.protocol === "https:");
+}
+
 export async function collectWatchPage(web: WebClient, url: string, save: SaveWeb, scope?: (url: URL) => boolean) {
   await save(pageEvidence(url, await web.read(url, { scope })));
 }
 
-export async function collectWatchFeed(web: WebClient, url: string, known: Record<string, string>, save: SaveWeb, scope?: (url: URL) => boolean) {
-  const feed = await web.read(url, { xml: true, scope });
-  const links = parseWatchFeed(feed.raw ?? "", feed.finalUrl).filter(link => !known[link] && (!scope || scope(new URL(link))));
+function rotateLinks(links: Iterable<string>, cursor?: string) {
+  const ordered = [...new Set(links)].sort();
+  const next = cursor ? ordered.findIndex(link => link > cursor) : 0;
+  return next > 0 ? [...ordered.slice(next), ...ordered.slice(0, next)] : ordered;
+}
+
+export async function collectWatchFeed(
+  web: WebClient, url: string, known: Record<string, string>, cursor: string | undefined,
+  discovered: string[], save: SaveWeb,
+) {
+  const backlog = new Set(discovered);
+  let links: string[] = [];
   let failed = false;
-  for (const link of links.reverse().slice(0, MAX_SECTION_PAGES)) {
+  try {
+    const feed = await web.read(url, { xml: true });
+    links = parseWatchFeed(feed.raw ?? "", feed.finalUrl);
+  } catch (error) {
+    if (!backlog.size) throw error;
+    failed = true;
+  }
+  for (const link of links) {
+    if (!known[link] && backlog.size < MAX_WATCH_ITEMS) backlog.add(link);
+  }
+  const retry = [...backlog].slice(0, Math.floor(MAX_SECTION_PAGES / 2));
+  const refresh = rotateLinks(links, cursor).filter(link => !retry.includes(link)).slice(0, MAX_SECTION_PAGES - retry.length);
+  for (const link of [...retry, ...refresh]) {
     let evidence: WatchWebEvidence;
-    try { evidence = pageEvidence(link, await web.read(link, { scope })); }
-    catch {
+    try { evidence = pageEvidence(link, await web.read(link)); }
+    catch (error) {
+      backlog.delete(link);
+      if (error instanceof PublicPageFetchError && [404, 410].includes(error.status ?? 0)) continue;
       failed = true;
+      // Move a failed read behind the other unread items, including when it left the feed.
+      if (backlog.size < MAX_WATCH_ITEMS) backlog.add(link);
       continue;
     }
     await save(evidence);
+    backlog.delete(link);
   }
-  return failed;
+  return { cursor: refresh.at(-1) ?? cursor, failed, frontier: [...backlog] };
 }
 
 export async function collectWatchSection(
@@ -147,26 +178,34 @@ export async function collectWatchSection(
   const origin = new URL(start).origin;
   const scope = (url: URL) => sectionUrl(url.href, start, origin, prefix) !== null;
   const policy = await web.robots(origin);
-  const frontier = new Set<string>();
-  const add = (value: string, base: string) => {
+  const scoped = (value: string, base: string) => {
     const link = sectionUrl(value, base, origin, prefix);
-    if (link && frontier.size < MAX_WATCH_ITEMS && policy.allowed(new URL(link))) frontier.add(link);
+    return link && policy.allowed(new URL(link)) ? link : null;
   };
-  Object.keys(known).sort().forEach(link => add(link, start));
-  discovered.forEach(link => add(link, start));
-  if (!/\.xml$/i.test(new URL(start).pathname)) add(start, start);
-  const rootMaps = /\.xml$/i.test(new URL(start).pathname) ? [start] : [...policy.sitemaps, `${origin}/sitemap.xml`];
-  const maps = new Set(rootMaps);
+  const backlog = new Set<string>();
+  const remember = (link: string | null) => {
+    if (link && backlog.size < MAX_WATCH_ITEMS) backlog.add(link);
+  };
+  discovered.forEach(link => remember(scoped(link, start)));
+  const refresh = new Set<string>();
+  const addRefresh = (value: string, base: string) => {
+    const link = scoped(value, base);
+    if (link) refresh.add(link);
+  };
+  Object.keys(known).forEach(link => addRefresh(link, start));
+  const explicitMap = /\.xml$/i.test(new URL(start).pathname);
+  if (!explicitMap) addRefresh(start, start);
+  const maps = new Set(explicitMap ? [start] : [...policy.sitemaps, `${origin}/sitemap.xml`]);
   let mapCount = 0;
   for (const map of maps) {
-    if (mapCount >= 5 || frontier.size >= MAX_WATCH_ITEMS) break;
+    if (mapCount >= 5) break;
     const link = sectionUrl(map, start, origin, "/");
     if (!link || !policy.allowed(new URL(link))) continue;
     mapCount++;
     try {
       const file = await web.read(link, { xml: true, scope: hop => hop.origin === origin });
       const { pages, sitemaps } = parseWatchSitemap(file.raw ?? "");
-      pages.forEach(page => add(page, file.finalUrl));
+      pages.forEach(page => addRefresh(page, file.finalUrl));
       sitemaps.slice(0, 5).forEach(nested => {
         try { maps.add(new URL(nested, file.finalUrl).href); } catch { /* Invalid sitemap link. */ }
       });
@@ -175,32 +214,46 @@ export async function collectWatchSection(
       // An optional sitemap can be absent or inaccessible. Continue crawling the start page.
     }
   }
-  const ordered = [...frontier].sort();
-  const pending = cursor ? [...ordered.filter(link => link > cursor), ...ordered.filter(link => link <= cursor)] : ordered;
+
+  const deferred = [...backlog].slice(0, Math.floor(MAX_SECTION_PAGES / 2));
+  const ordered = rotateLinks(refresh, cursor).filter(link => !deferred.includes(link));
+  const pending = [...deferred, ...ordered.slice(0, MAX_SECTION_PAGES - deferred.length)];
+  const last = ordered[Math.min(ordered.length, MAX_SECTION_PAGES - deferred.length) - 1] ?? cursor;
   const seen = new Set(pending);
-  let last = cursor;
   let saved = 0;
   let failed = false;
-  for (let index = 0; index < Math.min(pending.length, MAX_SECTION_PAGES); index++) {
-    const url = pending[index];
-    last = url;
-    let page: Page;
-    try { page = await web.read(url, { scope }); }
-    catch (error) {
-      // Continue across optional or retired pages. Surface partial failures and rotate onward.
-      if (url === start || !(error instanceof PublicPageFetchError && [404, 410].includes(error.status ?? 0))) failed = true;
-      continue;
+  for (const url of pending) {
+    backlog.delete(url);
+    let page: Page | undefined;
+    let content: ReturnType<typeof watchPageContent> | undefined;
+    try {
+      page = await web.read(url, { scope });
+      content = watchPageContent(page);
+      if (!content.text) throw new Error("The page did not contain readable text.");
+    } catch (error) {
+      if (url !== start && error instanceof PublicPageFetchError && [404, 410].includes(error.status ?? 0)) continue;
+      failed = true;
+      remember(url);
     }
-    const { text, links } = watchPageContent(page);
-    if (!text) { failed = true; continue; }
-    await save(pageEvidence(url, page, text));
-    saved++;
-    for (const link of links) {
-      add(link, page.finalUrl);
-      const candidate = sectionUrl(link, page.finalUrl, origin, prefix);
-      if (candidate && frontier.has(candidate) && !seen.has(candidate)) { seen.add(candidate); pending.push(candidate); }
+    if (page && content?.text) {
+      await save(pageEvidence(url, page, content.text));
+      saved++;
+      for (const value of content.links) {
+        const link = scoped(value, page.finalUrl);
+        if (link && !seen.has(link) && !known[link]) remember(link);
+      }
+    }
+    if (pending.length < MAX_SECTION_PAGES) {
+      for (const link of backlog) {
+        if (pending.length >= MAX_SECTION_PAGES) break;
+        if (!seen.has(link)) { seen.add(link); pending.push(link); }
+      }
     }
   }
-  if (!saved) throw new Error("No readable pages were found in this section.");
-  return { cursor: last, failed, frontier: [...frontier] };
+  if (!saved && !failed) throw new Error("No readable pages were found in this section.");
+  // Preserve sitemap discoveries that were beyond this batch if the map disappears.
+  for (const link of ordered) {
+    if (!seen.has(link) && !known[link]) remember(link);
+  }
+  return { cursor: last, failed, frontier: [...backlog] };
 }

@@ -10,10 +10,14 @@ export interface YoutubeDiscoveryContext {
   outcome: "ready"; brand: "estio" | "substo"; userId: string; connectionVersion: string;
   source: "approved_channel" | "search" | "subscription"; channelId: string; query: string;
 }
+type DiscoveryInput = Omit<YoutubeDiscoveryContext, "brand"> & { app: YoutubeDiscoveryContext["brand"] };
+type WatchPage = { videos: string[]; nextWatchPage: string };
+
 export interface YoutubeDiscoveryDeps {
   db: StudioDb;
   authorize(locationId: string, userId: string): Promise<boolean>;
   discover(context: YoutubeDiscoveryContext): Promise<string[]>;
+  discoverWatch?(context: YoutubeDiscoveryContext, cursor: string): Promise<WatchPage>;
   /** After the result is saved. Defaults to Mac transcription gating/suggestions; a failure retries the job (the saved result is reused). */
   videos?(db: StudioDb, fence: { location: string; run: string; job: string; worker: string; lease: string }): Promise<unknown>;
 }
@@ -23,8 +27,10 @@ export function createYoutubeDiscoveryHandler(deps: YoutubeDiscoveryDeps): Studi
     if (!/^[0-9a-f-]{36}$/i.test(id)) throw new StudioJobError("invalid_job_payload", "This discovery job is invalid.", false);
     const [run] = await deps.db.rows<{ result: Record<string, unknown> | null; actor_app: string; created_by_clerk_user_id: string }>(Prisma.sql`select result,actor_app,created_by_clerk_user_id from studio.studio_youtube_schedule_runs t where location_id = ${job.location_id} and id = ${id}::uuid and job_id = ${job.id}::uuid limit 1`);
     if (!run) throw new StudioJobError("discovery_missing", "This discovery run is unavailable.", false);
+    const watched = typeof job.payload.knowledgeWatchId === "string";
     const afterSaved = async () => {
-      // Approved channels: gated Mac transcription. Others: suggestions only. Never fails the saved discovery result.
+      // The result is durable before the gated Mac transcription or suggestion is offered.
+      active();
       try {
         const fence = { location: job.location_id, run: id, job: job.id, worker: context.workerId, lease: job.lease_token };
         if (deps.videos) await deps.videos(deps.db, fence);
@@ -35,9 +41,14 @@ export function createYoutubeDiscoveryHandler(deps: YoutubeDiscoveryDeps): Studi
           });
         }
       }
-      catch (error) { if (error instanceof StudioDbError && error.code === "42501") return; throw new StudioJobError("video_enqueue_unavailable", "Saved discovery; Mac transcription queueing will retry.", true, 300); }
+      catch (error) {
+        if (error instanceof StudioDbError && error.code === "42501") {
+          if (watched) throw error;
+          return;
+        }
+        throw new StudioJobError("video_enqueue_unavailable", "Saved discovery; Mac transcription queueing will retry.", true, 300);
+      }
     };
-    if (run.result) { await afterSaved(); return { discoveryRunId: id, alreadySaved: true }; }
     const fence = { p_location: job.location_id, p_run: id, p_job: job.id, p_worker: context.workerId, p_lease: job.lease_token };
     const rpc = <T>(name: string, body: Record<string, unknown> = {}) => deps.db.call<T>(name, { ...fence, ...body });
     const active = () => { if (context.signal.aborted) throw new StudioJobError("worker_lease_lost", "The worker lost its lease.", true); };
@@ -50,14 +61,21 @@ export function createYoutubeDiscoveryHandler(deps: YoutubeDiscoveryDeps): Studi
     }
     try {
       await authority();
-      const input = await rpc<YoutubeDiscoveryContext | { outcome: "saved"; result: unknown } | { outcome: "quota" }>("studio_begin_youtube_discovery");
+      if (run.result) { await afterSaved(); return { discoveryRunId: id, alreadySaved: true }; }
+      const input = await rpc<DiscoveryInput | { outcome: "saved"; result: unknown } | { outcome: "quota" }>("studio_begin_youtube_discovery");
       if (input.outcome === "saved") { await afterSaved(); return { discoveryRunId: id, alreadySaved: true }; }
       if (input.outcome === "quota") throw new StudioJobError("discovery_daily_limit", "This workspace reached its daily discovery limit.", true, 3600);
       active();
-      const videos = await deps.discover(input);
+      const { app, ...source } = input;
+      const discovery = { ...source, brand: app };
+      const page = watched && deps.discoverWatch
+        ? await deps.discoverWatch(discovery, String(job.payload.watchPage ?? ""))
+        : undefined;
+      const videos = page?.videos ?? await deps.discover(discovery);
       if (videos.length > 10 || new Set(videos).size !== videos.length || videos.some(v => !/^[A-Za-z0-9_-]{11}$/.test(v))) throw new Error("Invalid discovery result");
       await authority(); active();
-      await rpc("studio_finish_youtube_discovery", { p_videos: videos });
+      if (page) await rpc("studio_finish_knowledge_watch_discovery", { p_videos: videos, p_next_page: page.nextWatchPage });
+      else await rpc("studio_finish_youtube_discovery", { p_videos: videos });
       await afterSaved();
       return { discoveryRunId: id };
     } catch (error) {
@@ -80,7 +98,27 @@ export async function discoverScheduledYoutube(input: YoutubeDiscoveryContext, d
   const result = input.source === "search" ? await api.search(input.query) : await api.channelVideos(input.channelId);
   return [...new Set(result.videos.map(video => video.id))].slice(0, 10);
 }
+export async function discoverWatchedYoutube(input: YoutubeDiscoveryContext, cursor: string, db: StudioDb, fetcher: typeof fetch = fetch) {
+  const grant = await readProfileYoutubeAccess(db, { brand: input.brand, userId: input.userId }, input.connectionVersion, fetcher);
+  const api = createYoutubeApi({ accessToken: grant.token }, fetcher);
+  const head = await api.channelVideos(input.channelId, "", 5);
+  const next = cursor || head.nextPageToken;
+  let older: Awaited<ReturnType<typeof api.channelVideos>> | undefined;
+  if (next) {
+    try { older = await api.channelVideos(input.channelId, next, 5); }
+    catch (error) {
+      // A stale position can be invalidated when the uploads playlist changes.
+      if (!(cursor && error instanceof YoutubeError && error.code === "youtube_page_token_invalid")) throw error;
+    }
+  }
+  return {
+    videos: [...new Set([...head.videos, ...(older?.videos ?? [])].map(video => video.id))].slice(0, 10),
+    nextWatchPage: older?.nextPageToken ?? "",
+  };
+}
+
 export function productionYoutubeDiscoveryDeps(db: StudioDb): YoutubeDiscoveryDeps {
   return { db, authorize: (locationId, userId) => authorizeEstioSchedule(db, locationId, userId),
-    discover: input => discoverScheduledYoutube(input, db) };
+    discover: input => discoverScheduledYoutube(input, db),
+    discoverWatch: (input, cursor) => discoverWatchedYoutube(input, cursor, db) };
 }

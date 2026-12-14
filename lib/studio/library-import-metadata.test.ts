@@ -37,3 +37,46 @@ test('selected Facebook and LinkedIn handles resolve public profile URLs',()=>{
   assert.equal(libraryImportTarget('@creator','facebook').url,'https://www.facebook.com/creator');
   assert.equal(libraryImportTarget('@creator','linkedin').url,'https://www.linkedin.com/in/creator');
 });
+
+test('one-time website imports save readable body text and keep publisher metadata', async () => {
+  const target = libraryImportTarget('https://vendor.example/docs');
+  const read: string[] = [];
+  const data = await fetchLibraryImportMetadata(target, {
+    fetcher: async () => { throw Error('Unexpected provider request'); },
+    page: async (address, options) => {
+      const url = new URL(address);
+      await options?.beforeRequest?.(url);
+      read.push(url.pathname);
+      return {
+        url: url.href, finalUrl: url.href, status: 200, contentType: 'text/html',
+        title: 'Packing instructions', description: 'Publisher description', ogTitle: null, ogDescription: null,
+        ogImage: 'https://vendor.example/cover.png', text: '', truncated: false,
+        raw: url.pathname === '/robots.txt' ? 'User-agent: *\nAllow: /docs' :
+          '<nav>Menu</nav><main><p>Dry seeds rest before packing.</p></main><footer>Footer</footer>',
+      };
+    },
+  });
+  assert.deepEqual(read, ['/robots.txt', '/docs']);
+  assert.equal(data.payload.websiteText, 'Dry seeds rest before packing.');
+  assert.equal(data.payload.description, 'Publisher description');
+  assert.equal(data.payload.thumbnailUrl, 'https://vendor.example/cover.png');
+});
+
+test('one-time website imports respect a robots denial before requesting the page', async () => {
+  const target = libraryImportTarget('https://vendor.example/docs');
+  let pages = 0;
+  await assert.rejects(fetchLibraryImportMetadata(target, {
+    fetcher: async () => { throw Error('Unexpected provider request'); },
+    page: async (address, options) => {
+      const url = new URL(address);
+      await options?.beforeRequest?.(url);
+      if (url.pathname === '/docs') pages++;
+      return {
+        url: url.href, finalUrl: url.href, status: 200, contentType: 'text/plain',
+        title: null, description: null, ogTitle: null, ogDescription: null, ogImage: null, text: '', truncated: false,
+        raw: 'User-agent: StudioCrawler\nDisallow: /docs',
+      };
+    },
+  }), /Readable public page content is unavailable/);
+  assert.equal(pages, 0);
+});
