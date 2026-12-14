@@ -2,7 +2,7 @@ import db from "@/lib/db";
 import { Prisma } from "@prisma/client";
 import { createStudioDb } from "@/lib/studio/db";
 import { safeDeviceCapabilities } from "@/lib/studio/devices-policy";
-import type { AiRoutedOperation } from "./workflow-capabilities";
+import { AI_DEVICE_ADAPTERS, type AiRoutedOperation } from "./workflow-capabilities";
 import type { AiConnections } from "./connections-model";
 import { loadAiConnections, type AiDeviceRow } from "./connections-store";
 
@@ -12,18 +12,56 @@ import { loadAiConnections, type AiDeviceRow } from "./connections-store";
  * listed with its owner so routing can pick only the requester's own (see lib/ai/routing.ts); strip owners before display.
  */
 const studioDb = createStudioDb(db);
+type DeviceRouteRow = AiDeviceRow & {
+  allowed_kinds: string[];
+  config_status: string;
+  config_version: number;
+  applied_config_version: number;
+  desired_config: { textProvider?: string; textModel?: string; features?: { text?: boolean } } | null;
+};
 
 export async function getAiConnections(locationId: string, operation?: AiRoutedOperation): Promise<AiConnections> {
-  const requiredCapability = operation === "knowledge_code" ? "knowledgeCodeVersion"
-    : operation === "knowledge_curate" ? "knowledgeCuratorVersion"
-    : operation === "knowledge_synthesis" ? "knowledgeSynthesisVersion"
-    : operation === "knowledge_web_research" ? "knowledgeWebResearchVersion"
-    : operation === "knowledge_triage" ? "knowledgeTriageVersion" : null;
-  return loadAiConnections(locationId, {
-    listDevices: () => studioDb.rows<AiDeviceRow>(Prisma.sql`
-      select id, name, created_by, revoked_at, paused, processing_enabled, seen_at, report from studio.studio_devices t
-      where location_id = ${locationId} and revoked_at is null
-      ${requiredCapability ? Prisma.sql`and report->>${requiredCapability}=${operation === "knowledge_synthesis" ? "2" : "1"}` : Prisma.empty} order by seen_at desc nulls last limit 20`),
-    safeCapabilities: safeDeviceCapabilities,
-  });
+  const adapter = operation && AI_DEVICE_ADAPTERS[operation];
+  const devices = await studioDb.rows<DeviceRouteRow>(Prisma.sql`
+    select t.id, t.name, t.created_by, t.revoked_at, t.paused, t.processing_enabled, t.seen_at, t.report,
+      t.allowed_kinds, t.config_status, t.config_version, t.applied_config_version, t.desired_config
+    from studio.studio_devices t
+    where t.location_id = ${locationId} and t.revoked_at is null
+      and exists (select from studio.studio_location_members m
+        where (m.location_id,m.location_app,m.clerk_user_id)=(t.location_id,t.app,t.created_by))
+    order by t.seen_at desc nulls last, t.id`);
+  const result = await loadAiConnections(locationId, { listDevices: async () => devices, safeCapabilities: safeDeviceCapabilities });
+  if (!adapter) return result;
+  const byId = new Map(devices.map(device => [device.id, device]));
+  return {
+    ...result,
+    connections: result.connections?.map(connection => {
+      if (!connection.deviceId || connection.status !== "ready") return connection;
+      const device = byId.get(connection.deviceId);
+      const report = device?.report;
+      const config = device?.desired_config;
+      const provider = connection.kind === "device_codex" ? "codex" : "claude";
+      const handles = Array.isArray(report?.handlers) && report.handlers.includes(adapter.handler);
+      const supported = !adapter.capability || adapter.versions?.includes(String(report?.[adapter.capability]));
+      const text = adapter.handler === "studio.text_run";
+      const permission = text || adapter.knowledgeRuntime ? "studio.text_run" : "studio.onboarding_research";
+      if (!device?.allowed_kinds.includes(permission)) {
+        return { ...connection, status: "unavailable", reason: "Allow this type of work in Connected computer settings." };
+      }
+      if (text && (config?.features?.text !== true || device.config_status !== "applied" ||
+        device.config_version !== device.applied_config_version)) {
+        return { ...connection, status: "unavailable", reason: "Turn on Text work and apply Setup on this Mac." };
+      }
+      if (text && report?.textRouteVersion !== 1 && config?.textProvider !== provider) {
+        return { ...connection, status: "unavailable", reason: "Update the Studio companion to use this subscription from the Location order." };
+      }
+      if (!handles || !supported || (adapter.handler !== "studio.text_run" && report?.deviceAiRouteVersion !== 1)) {
+        return { ...connection, status: "unavailable", reason: "Update the Studio companion to run this operation." };
+      }
+      if (adapter.knowledgeRuntime && !(Array.isArray(report?.knowledgeAgentProviders) && report.knowledgeAgentProviders.includes(provider))) {
+        return { ...connection, status: "unavailable", reason: "The subscription must pass the Knowledge compatibility check." };
+      }
+      return { ...connection, defaultModel: config?.textProvider === provider ? config.textModel ?? null : null };
+    }),
+  };
 }

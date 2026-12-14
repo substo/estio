@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { AI_MODEL_ID_PATTERN, type AiConnection } from "./connections-model";
 import {
-  AI_CONNECTION_KINDS, AI_ROUTED_OPERATIONS, AI_TASK_FAMILIES, PAID_CONNECTION_KINDS, PERSONAL_CONNECTION_KINDS, aiFundingRank,
+  AI_CONNECTION_KINDS, AI_DEVICE_ADAPTERS, AI_ROUTED_OPERATIONS, AI_TASK_FAMILIES, PAID_CONNECTION_KINDS, PERSONAL_CONNECTION_KINDS, aiFundingRank,
   type AiConnectionKind, type AiRoutedOperation, type AiTaskFamily,
 } from "./workflow-capabilities";
 
@@ -39,7 +39,7 @@ export const AI_KIND_LABELS: Record<AiConnectionKind, string> = {
   device_codex: "Codex", device_claude: "Claude", chatgpt_subscription: "Location ChatGPT", openai_key: "OpenAI API", gemini_key: "Gemini API",
 };
 export type AiRouteBudget = { capMicros: number; usedMicros: number; estimateMicros: number };
-export type AiRouteCandidate = { kind: AiConnectionKind; model: string | null; connectionId: string; deviceId?: string; paid: boolean; label: string };
+export type AiRouteCandidate = { kind: AiConnectionKind; model: string | null; connectionId: string; deviceId?: string; delegated?: boolean; paid: boolean; label: string };
 export type AiRouteSkip = { kind: AiConnectionKind; reason: string };
 export type AiRouteDecision = {
   operation: AiRoutedOperation;
@@ -75,43 +75,56 @@ export function resolveAiRoute(input: {
   /** Clerk user id of the person asking; null for background work. */
   requester: { userId: string } | null;
   budget: AiRouteBudget | null;
-  preferPersonal?: boolean;
-  /**
-   * Accounts that explicitly allowed their own subscription to run unattended Location jobs. Without this list a personal
-   * subscription runs only its owner's jobs (the requester). The requester's own connections are always tried first.
-   */
+  background?: boolean;
+  paidApproved?: boolean;
   optedInOwners?: readonly string[];
+  /** A source that needs a specific device cannot move to another Mac or hosted adapter. */
+  requiredDeviceId?: string;
+  /** A local-only source cannot be sent to a subscription CLI or hosted service. */
+  localOnly?: boolean;
 }): AiRouteDecision {
   const spec = AI_ROUTED_OPERATIONS[input.operation];
   const candidates: AiRouteCandidate[] = [];
   const skipped: AiRouteSkip[] = [];
   const skip = (kind: AiConnectionKind, reason: string) => { skipped.push({ kind, reason }); };
   let requested: AiRouteDecision["requested"] = null;
-  const chain = input.operation === "knowledge_curate" || input.preferPersonal
-    ? [...input.settings.chain].sort((a, b) => Number(PERSONAL_CONNECTION_KINDS.includes(b.kind)) - Number(PERSONAL_CONNECTION_KINDS.includes(a.kind)))
-    : input.settings.chain;
+  const chain = orderAiRouteSteps(input.settings.chain);
+  const owners = new Set(input.requester ? [input.requester.userId] : []);
+  if (input.background && input.requester && AI_DEVICE_ADAPTERS[input.operation]?.teamSubscription) {
+    for (const owner of input.optedInOwners ?? []) owners.add(owner);
+  }
   for (const step of chain) {
     const label = AI_KIND_LABELS[step.kind];
     if (!(spec.kinds as readonly AiConnectionKind[]).includes(step.kind)) { skip(step.kind, capabilityReason(step.kind, spec.modality, input.operation)); continue; }
     const personal = PERSONAL_CONNECTION_KINDS.includes(step.kind);
-    const owners = new Set([...(input.requester ? [input.requester.userId] : []), ...(input.optedInOwners ?? [])]);
-    if (personal && !owners.size) { skip(step.kind, `${label}: background work can't use a personal subscription`); continue; }
     // Never a teammate's Mac unless that teammate opted in: only the requester's connections and opted-in owners are considered.
     const pool = input.connections.filter(c => c.kind === step.kind && (!personal || (!!c.ownerUserId && owners.has(c.ownerUserId))));
     const firstModel = pool[0] ? modelFor(step, spec.family, input.settings.taskDefaults, pool[0]) : step.model;
     requested ??= { kind: step.kind, model: firstModel ?? null };
+    if (input.localOnly) { skip(step.kind, `${label}: this operation has no on-device model for local-only evidence`); continue; }
+    if (personal && !owners.size) { skip(step.kind, `${label}: this job has no authorised subscription owner`); continue; }
+    if (PAID_CONNECTION_KINDS.includes(step.kind) && input.background && !input.paidApproved) {
+      skip(step.kind, `${label}: unattended work needs explicit approval to spend`);
+      continue;
+    }
     if (!pool.length) { skip(step.kind, personal ? `${label} isn't set up on your Mac` : `${label} isn't connected`); continue; }
     if (PAID_CONNECTION_KINDS.includes(step.kind)) {
       if (!input.budget || input.budget.capMicros <= 0) { skip(step.kind, `${label}: no monthly cap set`); continue; }
       if (input.budget.usedMicros + input.budget.estimateMicros > input.budget.capMicros) { skip(step.kind, `${label}: monthly cap reached`); continue; }
     }
     const own = (c: AiConnection) => Number(!!input.requester && c.ownerUserId === input.requester.userId);
-    const ready = pool.filter(c => c.status === "ready").sort((a, b) => own(b) - own(a) || (b.remainingPercent ?? 50) - (a.remainingPercent ?? 50));
-    if (!ready.length) { const why = statusReason(pool[0]); skip(step.kind, why.startsWith(label) ? why : `${label}: ${why.charAt(0).toLowerCase()}${why.slice(1)}`); continue; }
-    const connection = ready[0];
+    const available = pool.filter(c => !input.requiredDeviceId || c.deviceId === input.requiredDeviceId);
+    if (!available.length) { skip(step.kind, `${label}: unavailable on the required device`); continue; }
+    const ready = available.filter(c => c.status === "ready").sort((a, b) => own(b) - own(a) || (b.remainingPercent ?? 50) - (a.remainingPercent ?? 50));
+    if (!ready.length) { const why = statusReason(available[0]); skip(step.kind, why.startsWith(label) ? why : `${label}: ${why.charAt(0).toLowerCase()}${why.slice(1)}`); continue; }
+    const connection = ready.find(c => {
+      const chosen = modelFor(step, spec.family, input.settings.taskDefaults, c);
+      return !chosen || c.modelsSource !== "reported" || c.models.some(m => m.id === chosen);
+    });
+    if (!connection) { skip(step.kind, `${label}: model ${modelFor(step, spec.family, input.settings.taskDefaults, ready[0])} isn't available`); continue; }
     const chosen = modelFor(step, spec.family, input.settings.taskDefaults, connection);
-    if (chosen && connection.modelsSource === "reported" && !connection.models.some(m => m.id === chosen)) { skip(step.kind, `${label}: model ${chosen} isn't available`); continue; }
-    candidates.push({ kind: step.kind, model: chosen ?? null, connectionId: connection.id, ...(connection.deviceId ? { deviceId: connection.deviceId } : {}), paid: connection.paid, label });
+    candidates.push({ kind: step.kind, model: chosen ?? null, connectionId: connection.id, ...(connection.deviceId ? { deviceId: connection.deviceId } : {}),
+      ...(personal && !own(connection) ? { delegated: true } : {}), paid: PAID_CONNECTION_KINDS.includes(step.kind), label });
   }
   const first = candidates[0];
   const switched = first && requested && (requested.kind !== first.kind) ? skipped.find(s => s.kind === requested!.kind) : undefined;
@@ -120,6 +133,11 @@ export function resolveAiRoute(input: {
     switchReason: switched && first ? `${switched.reason} → ${first.label}` : null,
     stopReason: first ? null : !input.settings.chain.length ? "No AI connections are ordered for this Location." : skipped.map(s => s.reason).join("; "),
   };
+}
+
+/** Respect the saved order within each funding group. Paid fallbacks always follow subscriptions and local models. */
+export function orderAiRouteSteps<T extends { kind: AiConnectionKind }>(steps: readonly T[]): T[] {
+  return [...steps].sort((a, b) => aiFundingRank(a.kind) - aiFundingRank(b.kind));
 }
 
 /** What an unattended job does with a resolved route: run on the first eligible step, or wait. It never fails over to paid on its own. */
@@ -135,8 +153,7 @@ export type AiAdmission =
  */
 export function admitUnattendedRoute(decision: AiRouteDecision, options: { paidApproved?: boolean } = {}): AiAdmission {
   const eligible = decision.candidates.filter(c => !c.paid || options.paidApproved === true);
-  const ordered = eligible.map((c, index) => ({ c, index })).sort((a, b) => aiFundingRank(a.c.kind) - aiFundingRank(b.c.kind) || a.index - b.index).map(x => x.c);
-  const first = ordered[0];
+  const first = orderAiRouteSteps(eligible)[0];
   if (first) return { state: "run", candidate: first, switchReason: decision.requested && decision.requested.kind !== first.kind ? decision.switchReason ?? `${first.label} runs this` : null };
   const held = decision.candidates.filter(c => c.paid).map(c => `${c.label}: paid, needs your explicit approval`);
   const reasons = [...decision.skipped.map(s => s.reason), ...held];
@@ -162,7 +179,7 @@ export function nextAiRoute(decision: AiRouteDecision, current: AiConnectionKind
 export function describeTextRoute(decision: AiRouteDecision): string | null {
   const step = decision.candidates[0];
   if (!step) return null;
-  const via = step.kind === "device_codex" || step.kind === "device_claude" ? `${step.label} on your Mac` : `${step.label}${step.paid ? " (paid)" : ""}`;
+  const via = step.kind === "device_codex" || step.kind === "device_claude" ? `${step.label} on ${step.delegated ? "an opted-in Mac" : "your Mac"}` : `${step.label}${step.paid ? " (paid)" : ""}`;
   const asked = decision.requested;
   if (!asked || asked.kind === step.kind) return `Using ${via}${step.model ? ` · ${step.model}` : ""}.`;
   const why = decision.skipped.find(s => s.kind === asked.kind)?.reason ?? `${AI_KIND_LABELS[asked.kind]} isn't available`;

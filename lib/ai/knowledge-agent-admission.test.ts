@@ -41,12 +41,12 @@ test("a paid step stays held for an unattended job unless this run was explicitl
 
 test("subscriptions come before a user-added paid fallback, whatever order they were saved in", () => {
   const route = resolveAiRoute({ operation: "knowledge_synthesis", settings: chain("openai_key", "chatgpt_subscription"), connections: connections([]), requester: null, budget });
-  assert.deepEqual(route.candidates.map(candidate => candidate.kind), ["openai_key", "chatgpt_subscription"]);
+  assert.deepEqual(route.candidates.map(candidate => candidate.kind), ["chatgpt_subscription", "openai_key"]);
   const admission = admitUnattendedRoute(route, { paidApproved: true });
   assert.ok(admission.state === "run" && admission.candidate.kind === "chatgpt_subscription");
   const unapproved = admitUnattendedRoute(route);
   assert.ok(unapproved.state === "run" && unapproved.candidate.kind === "chatgpt_subscription");
-  assert.equal(admitUnattendedRoute({ ...route, candidates: route.candidates.slice(0, 1) }).state, "wait");
+  assert.equal(admitUnattendedRoute({ ...route, candidates: route.candidates.slice(1) }).state, "wait");
   assert.equal(aiFundingRank("device_codex"), 0);
   assert.equal(aiFundingRank("openai_key"), 1);
   assert.ok(Object.keys(AI_CONNECTION_FUNDING).every(kind => AI_ROUTED_OPERATIONS.knowledge_agent.kinds.every(allowed => allowed !== kind || AI_CONNECTION_FUNDING[allowed] === "subscription")));
@@ -54,7 +54,7 @@ test("subscriptions come before a user-added paid fallback, whatever order they 
 
 test("another member's subscription runs an unattended job only after its owner opted in", () => {
   const list = connections([mac("mine", "user_me", { codex: false, claude: false }), mac("theirs", "user_teammate", { codex: true })]);
-  const input = { operation: "knowledge_agent" as const, settings: chain("device_codex"), connections: list, requester: me, budget };
+  const input = { operation: "knowledge_paste" as const, background: true, settings: chain("device_codex"), connections: list, requester: me, budget };
   assert.deepEqual(resolveAiRoute(input).candidates, [], "without opt-in only the requester's own Mac is considered");
   const opted = resolveAiRoute({ ...input, optedInOwners: ["user_teammate"] });
   assert.deepEqual(opted.candidates.map(candidate => [candidate.kind, candidate.deviceId]), [["device_codex", "theirs"]]);
@@ -63,15 +63,15 @@ test("another member's subscription runs an unattended job only after its owner 
 
 test("the requester's own Mac is tried before an opted-in teammate's", () => {
   const list = connections([mac("theirs", "user_teammate", { codex: true }), mac("mine", "user_me", { codex: true })]);
-  const route = resolveAiRoute({ operation: "knowledge_agent", settings: chain("device_codex"), connections: list, requester: me, budget, optedInOwners: ["user_teammate"] });
+  const route = resolveAiRoute({ operation: "knowledge_paste", background: true, settings: chain("device_codex"), connections: list, requester: me, budget, optedInOwners: ["user_teammate"] });
   assert.equal(route.candidates[0].deviceId, "mine");
 });
 
-test("background learning with no requester uses only an opted-in subscription", () => {
+test("a grant cannot run a job without a requesting identity", () => {
   const list = connections([mac("theirs", "user_teammate", { codex: true })]);
-  const input = { operation: "knowledge_agent" as const, settings: chain("device_codex"), connections: list, requester: null, budget };
+  const input = { operation: "knowledge_paste" as const, background: true, settings: chain("device_codex"), connections: list, requester: null, budget };
   assert.equal(admitUnattendedRoute(resolveAiRoute(input)).state, "wait");
-  assert.equal(admitUnattendedRoute(resolveAiRoute({ ...input, optedInOwners: ["user_teammate"] })).state, "run");
+  assert.equal(admitUnattendedRoute(resolveAiRoute({ ...input, optedInOwners: ["user_teammate"] })).state, "wait");
 });
 
 test("the waiting sentence gives the reasons in plain words and promises nothing paid", () => {

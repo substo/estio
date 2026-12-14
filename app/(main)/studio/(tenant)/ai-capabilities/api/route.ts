@@ -8,7 +8,7 @@ import { settingsService } from "@/lib/settings/service";
 import { SETTINGS_DOMAINS, SETTINGS_SECRET_KEYS } from "@/lib/settings/constants";
 import { resolveLocationAiRoute } from "@/lib/ai/routing-service";
 import { describeTextRoute } from "@/lib/ai/routing";
-import { MAC_SUBSCRIPTION_KINDS, macPreferredKind } from "@/lib/studio/text-route";
+import { MAC_SUBSCRIPTION_KINDS } from "@/lib/studio/text-route";
 import { IDEA_REVIEW_MODEL } from "@/lib/studio/idea-review-policy";
 export const dynamic = "force-dynamic";
 export const GET = withStudioRoute(async (request, { params }) => {
@@ -45,7 +45,7 @@ export const GET = withStudioRoute(async (request, { params }) => {
   const [apiKeyPresent, route, macRoute] = await Promise.all([
     settingsService.hasSecret({ scopeType: "LOCATION", scopeId: access.locationId, domain: SETTINGS_DOMAINS.LOCATION_AI, secretKey: SETTINGS_SECRET_KEYS.OPENAI_API_KEY }),
     resolveLocationAiRoute(access.locationId, operation, { access }),
-    macPreferredKind(access).then(first => resolveLocationAiRoute(access.locationId, operation, { access, only: MAC_SUBSCRIPTION_KINDS, first })),
+    resolveLocationAiRoute(access.locationId, operation, { access, only: MAC_SUBSCRIPTION_KINDS }),
   ]);
   // Companion-version gates stay per workflow; the Setup provider's own limit never blocks the other subscription.
   const gate = devices.find(d => !d.ready && /Update and restart|Update the Studio companion|Turn on Text work/.test(d.reason ?? ""));

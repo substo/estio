@@ -1,9 +1,13 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
-import { callLLMWithMetadata } from "@/lib/ai/llm";
+import { callLLMWithMetadata, executeCrmRouteStep } from "@/lib/ai/llm";
 import { resolveLocationAiRoute } from "@/lib/ai/routing-service";
 import { resolveLocationAiRoute as resolveBackgroundAiRoute } from "@/lib/ai/location-ai-route";
+import { runLocationCrmRoute } from "@/lib/ai/crm-route-loader";
+import { classifyAiAttemptFailure } from "@/lib/ai/route-errors";
+import type { AiRouteCandidate, AiRouteDecision } from "@/lib/ai/routing";
+import { withAiWorkflowInstructions } from "@/lib/ai/workflow-capabilities";
 import { getStudioAccess } from "./access";
 import { authorizeEstioSchedule } from "./schedule-authority";
 import type { StudioDb } from "./db";
@@ -73,7 +77,6 @@ type TriageTarget = { target: "outline"; outlineId: string };
 interface TriageItem { key: string; statement: string }
 type Access = TriageActor;
 
-const HOSTED_AUTO_KINDS = new Set(["chatgpt_subscription"]);
 
 /** Location rules plus each subject's own rules. Scope "location" when the items span subjects. */
 async function collectRules(access: Access, subjectId: string | null, extraSubjects: string[] = []) {
@@ -97,17 +100,19 @@ async function resolveTriageRoute(access: Access, background: boolean) {
   } catch { return null; }
 }
 
-async function requestMacTriage(access: Access, target: TriageTarget, scope: string, items: TriageItem[], rules: TriageRule[], version: number, nonce: string) {
+async function requestMacTriage(access: Access, target: TriageTarget, scope: string, items: TriageItem[], rules: TriageRule[], version: number, nonce: string, candidate: AiRouteCandidate) {
   const batch = items.slice(0, TRIAGE_BATCH).map((item, index) => ({ id: `t${index + 1}`, key: item.key, statement: item.statement.slice(0, 300) }));
   const outcome = await studioDb.call<{ outcome: string; jobId?: string }>("studio_request_knowledge_triage", {
     p_location: access.locationId, p_app: access.app, p_user: access.userId, p_target: target.target,
     p_outline: target.target === "outline" ? target.outlineId : null, p_scope: scope, p_items: batch,
-    p_rules: rules.map(rule => ({ text: rule.text })), p_rules_version: version, p_nonce: nonce,
+    p_rules: rules.map(rule => ({ text: rule.text })), p_rules_version: version, p_nonce: nonce, p_kind: candidate.kind,
   });
   return outcome.outcome;
 }
 
-async function hostedDecisions(access: Access, items: TriageItem[], rules: TriageRule[], background: boolean) {
+async function hostedDecisions(access: Access, items: TriageItem[], rules: TriageRule[],
+  decision: AiRouteDecision, candidate: AiRouteCandidate) {
+  const system = withAiWorkflowInstructions(`${triageInstructions}\n[${KNOWLEDGE_TRIAGE_PROMPT}]`, "knowledge_triage");
   const out: Array<{ key: string; decision: "keep" | "skip"; reason: string }> = [];
   let model = "";
   for (let start = 0; start < items.length; start += TRIAGE_BATCH) {
@@ -115,15 +120,20 @@ async function hostedDecisions(access: Access, items: TriageItem[], rules: Triag
     const ids = batch.map((_, index) => `t${index + 1}`);
     const prompt = buildTriagePrompt(rules.map(rule => rule.text), batch.map((item, index) => ({ id: ids[index], statement: item.statement.slice(0, 400), topic: "" })));
     try {
-      const result = await callLLMWithMetadata(null, `${triageInstructions}\n[${KNOWLEDGE_TRIAGE_PROMPT}]`, prompt, {
-        locationId: access.locationId, operation: "crm_extraction", executionMode: background ? "background" : "interactive", jsonMode: true, jsonSchema: triageSchema,
+      const { value: result } = await runLocationCrmRoute({
+        operation: "crm_extraction", family: "research", requested: decision.requested,
+        steps: [{ ...candidate, personal: false }], skipped: decision.skipped,
+        switchReason: decision.switchReason, stopReason: decision.stopReason,
+      }, access.locationId, { inputChars: system.length + prompt.length, outputTokens: 2400 },
+      step => executeCrmRouteStep(step, system, prompt, {
+        locationId: access.locationId, executionMode: "background", jsonMode: true, jsonSchema: triageSchema,
         jsonSchemaName: "studio_knowledge_triage", store: false, maxOutputTokens: 2400,
-      });
-      model = result.route?.actual?.model ?? model;
+      }), result => ({ model: result.model, inputTokens: result.usage.promptTokens, outputTokens: result.usage.completionTokens }));
+      model = result.model;
       for (const item of readTriageDecisions(JSON.parse(result.text), ids)) out.push({ key: batch[ids.indexOf(item.id)].key, decision: item.decision, reason: item.reason });
-    } catch {
-      if (out.length) break;
-      throw new StudioCommandError("No AI in this Location’s order could sort these right now. Check AI settings and try again.", 409);
+    } catch (error) {
+      if (start > 0) break;
+      throw error;
     }
   }
   return { decisions: out, model };
@@ -158,26 +168,36 @@ async function runTriageFor(access: Access, target: TriageTarget, subjectId: str
     throw new StudioCommandError("Add a review preference first.");
   }
   if (!items.length) return { saved: 0, remaining: 0, skipped: "nothing_to_sort" };
-  const decision = await resolveTriageRoute(access, background);
-  const kinds = decision?.candidates.map(candidate => candidate.kind) ?? [];
-  if (kinds.some(kind => kind === "device_codex" || kind === "device_claude")) {
-    const outcome = await requestMacTriage(access, target, prefs.scope, items, prefs.rules, prefs.version, auto ? "" : randomUUID());
-    if (outcome === "queued" || outcome === "already_queued") return { saved: 0, remaining, queued: true, via: "mac" };
-    if (outcome === "already_attempted") return { saved: 0, remaining, skipped: "already_attempted" };
-  }
-  const hosted = kinds.filter(kind => !kind.startsWith("device_")).filter(kind => !auto || HOSTED_AUTO_KINDS.has(kind));
-  if (!hosted.length) {
+  const decision = await resolveTriageRoute(access, background || auto);
+  if (!decision) {
     if (auto) return { saved: 0, remaining, skipped: "no_route" };
-    throw new StudioCommandError(decision?.stopReason ?? "No AI in this Location’s order is ready to sort these. Check AI settings, then try again.", 409);
+    throw new StudioCommandError("Could not check the Location’s AI order. Try again.", 409);
   }
-  const { decisions, model } = await hostedDecisions(access, items, prefs.rules, background);
-  if (decisions.length) {
-    await studioDb.call("studio_record_knowledge_agent_triage", {
+  for (const candidate of decision.candidates) {
+    if (candidate.deviceId) {
+      const outcome = await requestMacTriage(access, target, prefs.scope, items, prefs.rules, prefs.version, auto ? "" : randomUUID(), candidate);
+      if (outcome === "queued" || outcome === "already_queued") return { saved: 0, remaining, queued: true, via: "mac" };
+      if (outcome === "already_attempted") return { saved: 0, remaining, skipped: "already_attempted" };
+      continue;
+    }
+    let hosted: Awaited<ReturnType<typeof hostedDecisions>>;
+    try {
+      hosted = await hostedDecisions(access, items, prefs.rules, decision, candidate);
+    } catch (error) {
+      if (classifyAiAttemptFailure(error).stage === "before_generation") continue;
+      throw new StudioCommandError("Sorting stopped without a validated result. Try again.", 409);
+    }
+    const { decisions, model } = hosted;
+    if (decisions.length) {
+      await studioDb.call("studio_record_knowledge_agent_triage", {
         p_location: access.locationId, p_app: access.app, p_actor: access.userId, p_outline: target.outlineId,
         p_scope: prefs.scope, p_rules_version: prefs.version, p_model: model || null, p_decisions: decisions,
       });
+    }
+    return { saved: decisions.length, remaining: Math.max(0, remaining - decisions.length), via: "hosted" };
   }
-  return { saved: decisions.length, remaining: Math.max(0, remaining - decisions.length), via: "hosted" };
+  if (auto) return { saved: 0, remaining, skipped: "no_route" };
+  throw new StudioCommandError(decision.stopReason ?? "No AI in this Location’s order is ready to sort these. Check AI settings, then try again.", 409);
 }
 
 export const runAgentTriage = (locationId: string, outlineId: string, subjectId: string | null, auto = false) => {

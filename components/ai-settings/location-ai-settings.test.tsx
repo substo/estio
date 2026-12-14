@@ -41,6 +41,9 @@ test("order editing: move, bounds, add, remove", () => {
   assert.equal(moveStep(chain, 2, 1), chain);
   assert.deepEqual(addStep(chain, "openai_key").map(s => s.kind).at(-1), "openai_key");
   assert.equal(addStep(chain, "device_codex").length, 3);
+  const withPaid = addStep(chain, "openai_key");
+  assert.equal(moveStep(withPaid, 3, -1), withPaid);
+  assert.deepEqual(addStep([{ kind: "openai_key", model: null }], "device_codex").map(step => step.kind), ["device_codex", "openai_key"]);
   assert.deepEqual(missingKinds(removeStep(chain, 0)), ["device_codex", "openai_key", "gemini_key"]);
 });
 
@@ -69,7 +72,7 @@ test("populated admin view shows all four sections, statuses, paid marks and the
   for (const title of ["Connections", "Models per task", "Fallback order", "Usage &amp; limits"]) assert.match(html, new RegExp(`>${title}</h2>`));
   assert.match(html, /Limit reached · resets/);
   assert.match(html, />paid</);
-  assert.match(html, /never a teammate&#x27;s subscription/);
+  assert.match(html, /Team use is available for saved Knowledge pastes/);
   assert.match(html, /This is the default order: no paid steps/);
   assert.match(html, /aria-label="Move Codex down"/);
   assert.match(html, /aria-label="Move Codex up"[^>]*disabled/);
@@ -85,7 +88,7 @@ test("populated admin view shows all four sections, statuses, paid marks and the
 
 test("read-only view for non-admins has no editing controls", () => {
   const html = render({ routing: view({ canManage: false }) });
-  assert.match(html, /View only/);
+  assert.match(html, /Only a Location admin/);
   assert.doesNotMatch(html, /Save order and models|Move Codex|Save cap|Add key|Restore default/);
 });
 
@@ -98,4 +101,14 @@ test("empty Location: nothing connected, no cap, empty order", () => {
   assert.match(html, /No cap set: paid steps are skipped/);
   assert.match(html, /No subscription is connected yet/);
   assert.match(html, /Nothing in the fallback order can run this/);
+});
+
+
+test("Location members can grant and revoke their own team permission", () => {
+  const grant = render({ routing: view({ canManage: false, subscriptionOptIn: { enabled: false, canChange: true } }) });
+  assert.match(grant, /aria-pressed="false"[^>]*>Allow team use/);
+  const revoke = render({ routing: view({ canManage: false, subscriptionOptIn: { enabled: true, canChange: true } }) });
+  assert.match(revoke, /aria-pressed="true"[^>]*>Turn off team use/);
+  const impersonated = render({ routing: view({ canManage: false, subscriptionOptIn: { enabled: true, canChange: false } }) });
+  assert.match(impersonated, /<button[^>]*aria-pressed="true"[^>]*disabled[^>]*>Turn off team use/);
 });

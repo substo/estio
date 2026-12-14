@@ -5,10 +5,11 @@ import { settingsService } from "@/lib/settings/service";
 import { getStudioAccess, type StudioAccess } from "@/lib/studio/access";
 import { canManageStudioAi } from "@/lib/studio/ai-settings-policy";
 import { studioDb } from "@/lib/studio/studio-db";
+import { StudioDbError } from "@/lib/studio/db";
 import { aiRoutingDocument, getLocationAiBudget, readLocationAiRouting, type AiRoutingBudget } from "./routing-store";
 import { getAiConnections } from "./connections";
 import { toClientConnection, type AiClientConnection } from "./connections-model";
-import { aiRoutingSettingsSchema, type AiRoutingSettings } from "./routing";
+import { aiRoutingSettingsSchema, orderAiRouteSteps, type AiRoutingSettings } from "./routing";
 import type { AiRoutedOperation } from "./workflow-capabilities";
 
 import { AiRoutingError, resolveLocationAiRoute as resolveAuthorizedLocationAiRoute, toStudioTextRoute, type LocationAiRouteOptions } from "./location-ai-route";
@@ -32,6 +33,7 @@ export type LocationAiRoutingView = {
   version: number;
   budget: AiRoutingBudget;
   canManage: boolean;
+  subscriptionOptIn?: { enabled: boolean; canChange: boolean };
 };
 const readRouting = readLocationAiRouting;
 const routingDoc = aiRoutingDocument;
@@ -45,11 +47,28 @@ async function requireAccess(locationId: string) {
 /** GET model for /api/studio/ai-routing and both settings pages. Only the viewer's own Mac subscriptions are listed. */
 export async function getLocationAiRouting(locationId: string): Promise<LocationAiRoutingView> {
   const access = await requireAccess(locationId);
-  const [{ settings, saved, version }, ai, budget, actor] = await Promise.all([
-    readRouting(access.locationId), getAiConnections(access.locationId), getLocationAiBudget(access.locationId), auth().then(a => a.actor ?? null)]);
+  const [{ settings, saved, version }, ai, budget, actor, owners] = await Promise.all([
+    readRouting(access.locationId), getAiConnections(access.locationId), getLocationAiBudget(access.locationId), auth().then(a => a.actor ?? null),
+    studioDb.call<string[]>("studio_knowledge_subscription_optin_owners", { p_location: access.locationId }),
+  ]);
   const visible = (ai.connections ?? []).filter(c => c.scope !== "device" || c.ownerUserId === access.userId);
-  return { connections: visible.map(c => toClientConnection(c, access.userId)), chain: settings.chain, taskDefaults: settings.taskDefaults, knowledgeEmbeddingOrder: settings.knowledgeEmbeddingOrder, saved, version, budget,
-    canManage: canManageStudioAi(access) && !actor };
+  return { connections: visible.map(c => toClientConnection(c, access.userId)), chain: orderAiRouteSteps(settings.chain), taskDefaults: settings.taskDefaults, knowledgeEmbeddingOrder: settings.knowledgeEmbeddingOrder, saved, version, budget,
+    canManage: canManageStudioAi(access) && !actor,
+    subscriptionOptIn: { enabled: owners.includes(access.userId), canChange: !actor } };
+}
+
+/** A member controls only their own grant, independently of the Location order. */
+export async function saveKnowledgeSubscriptionOptIn(locationId: string, enabled: boolean) {
+  const access = await requireAccess(locationId);
+  if ((await auth()).actor) throw new AiRoutingError("Sign in as yourself to change your subscription permission.", 403);
+  try {
+    return await studioDb.call<{ optedIn: boolean }>("studio_set_knowledge_subscription_optin", {
+      p_location: access.locationId, p_app: access.app, p_user: access.userId, p_enabled: enabled,
+    });
+  } catch (error) {
+    if (error instanceof StudioDbError && error.code === "42501") throw new AiRoutingError("Location access changed. Reload and try again.", 403);
+    throw error;
+  }
 }
 
 /** Save the order and per-task models. The monthly cap is saved through the existing budget command (atomic, AI-manager locked). */
@@ -73,7 +92,7 @@ export async function saveLocationAiRouting(locationId: string, input: { chain: 
 
 /** Resolve an operation using the request's Location membership. */
 export async function resolveLocationAiRoute(locationId: string, operation: AiRoutedOperation,
-  options: LocationAiRouteOptions & { access?: StudioAccess } = {}) {
+  options: LocationAiRouteOptions & { access?: StudioAccess; authorizedBackgroundMac?: boolean } = {}) {
   const access = options.access ?? await requireAccess(locationId);
   return resolveAuthorizedLocationAiRoute(access.locationId, operation, { ...options, actorId: access.userId });
 }

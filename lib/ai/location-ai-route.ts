@@ -1,7 +1,8 @@
 import { getAiConnections } from "./connections";
 import { getLocationAiBudget, readLocationAiRouting } from "./routing-store";
 import { resolveAiRoute, type AiRouteDecision } from "./routing";
-import type { AiConnectionKind, AiRoutedOperation } from "./workflow-capabilities";
+import { studioDb } from "@/lib/studio/studio-db";
+import { AI_DEVICE_ADAPTERS, type AiConnectionKind, type AiRoutedOperation } from "./workflow-capabilities";
 
 export class AiRoutingError extends Error {
   constructor(message: string, public readonly status = 400) { super(message); }
@@ -14,26 +15,24 @@ export interface LocationAiRouteOptions {
   background?: boolean;
   estimateMicros?: number;
   only?: readonly AiConnectionKind[];
-  first?: AiConnectionKind | null;
-  /** Accounts that allowed their own subscription to run unattended Location jobs. */
-  optedInOwners?: readonly string[];
+  requiredDeviceId?: string;
+  localOnly?: boolean;
 }
 
 /** The caller has already authorized the Location. Background work without recorded consent gets no personal routes. */
 export async function resolveLocationAiRoute(locationId: string, operation: AiRoutedOperation,
   options: LocationAiRouteOptions & ({ actorId: string; authorizedBackgroundMac?: boolean } | { background: true; actorId?: never; authorizedBackgroundMac?: false })): Promise<AiRouteDecision> {
-  const [{ settings: saved }, ai, budget] = await Promise.all([
+  const [{ settings: saved }, ai, budget, owners] = await Promise.all([
     readLocationAiRouting(locationId), getAiConnections(locationId, operation), getLocationAiBudget(locationId),
+    AI_DEVICE_ADAPTERS[operation]?.teamSubscription && options.background
+      ? studioDb.call<string[]>("studio_knowledge_subscription_optin_owners", { p_location: locationId })
+      : [],
   ]);
-  let settings = saved;
-  if (options.only) {
-    const chain = settings.chain.filter(step => options.only?.includes(step.kind));
-    const lead = chain.find(step => step.kind === options.first);
-    settings = { ...settings, chain: lead ? [lead, ...chain.filter(step => step !== lead)] : chain };
-  }
+  const settings = options.only ? { ...saved, chain: saved.chain.filter(step => options.only?.includes(step.kind)) } : saved;
   return resolveAiRoute({
     operation, settings, connections: ai.connections ?? [],
-    preferPersonal: options.background && options.authorizedBackgroundMac, optedInOwners: options.optedInOwners,
+    background: options.background, optedInOwners: owners,
+    requiredDeviceId: options.requiredDeviceId, localOnly: options.localOnly,
     requester: options.actorId && (!options.background || options.authorizedBackgroundMac) ? { userId: options.actorId } : null,
     budget: { capMicros: budget.capMicros, usedMicros: budget.spentMicros + budget.heldMicros,
       estimateMicros: options.estimateMicros ?? DEFAULT_PAID_ESTIMATE_MICROS },

@@ -157,10 +157,10 @@ test("subject paste intake stores exactly 5,000,000 UTF-8 bytes and replays ever
 
   const first = await submit(command);
   assert.equal(first.status, 200);
-  assert.deepEqual(await first.json(), { submissionId: command.requestId });
+  assert.equal((await first.json()).submissionId, command.requestId);
   const again = await submit(command);
   assert.equal(again.status, 200);
-  assert.deepEqual(await again.json(), { submissionId: command.requestId });
+  assert.equal((await again.json()).submissionId, command.requestId);
   assert.equal((await submit({ ...command, text: "Different content" })).status, 409);
 
   const versions = await db.rows<{ id: string; byte_length: number; actor: string }>(Prisma.sql`

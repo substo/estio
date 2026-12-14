@@ -14,7 +14,7 @@ import type { AiRouteStep } from "@/lib/ai/routing";
 import type { LocationAiRoutingView } from "@/lib/ai/routing-service";
 import type { AiConnectionKind, AiTaskFamily } from "@/lib/ai/workflow-capabilities";
 import {
-  AI_KIND_LABELS, STATUS_LABELS, TASK_FAMILIES, TASK_FAMILY_LABELS, addStep, defaultChain, formatReset, formatUsdMicros, isPaidKind,
+  AI_KIND_LABELS, STATUS_LABELS, TASK_FAMILIES, TASK_FAMILY_LABELS, addStep, canMoveStep, defaultChain, formatReset, formatUsdMicros, isPaidKind,
   kindsForFamily, missingKinds, modelOptions, moveStep, providerModelLabel, removeStep, routingPayload, sameRouting, setStepModel,
   setTaskModel, summarizeKinds, type KindSummary, type TaskDefaults,
 } from "./settings-model";
@@ -74,6 +74,8 @@ export function LocationAiSettingsView({ locationId, routing: initial, openAiKey
   const [taskDefaults, setTaskDefaults] = useState<TaskDefaults>(initial.taskDefaults);
   const embeddingEnabled = (view: LocationAiRoutingView) => view.knowledgeEmbeddingOrder?.length !== 0;
   const [embeddings, setEmbeddings] = useState(embeddingEnabled(initial));
+  const [savingPermission, setSavingPermission] = useState(false);
+  const [permissionMessage, setPermissionMessage] = useState<{ text: string; error?: boolean }>();
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<{ error?: string; saved?: string; conflict?: boolean }>({});
   const [announcement, setAnnouncement] = useState("");
@@ -84,7 +86,7 @@ export function LocationAiSettingsView({ locationId, routing: initial, openAiKey
     setPreviousInitial(initial);
     // Server actions refresh connection and budget data. Preserve unsaved routing edits and their version fence.
     if (dirty || initial.version < routing.version) {
-      setRouting({ ...routing, connections: initial.connections, budget: initial.budget, canManage: initial.canManage });
+      setRouting({ ...routing, connections: initial.connections, budget: initial.budget, canManage: initial.canManage, subscriptionOptIn: initial.subscriptionOptIn });
     } else {
       setRouting(initial);
       setChain(initial.chain);
@@ -110,6 +112,24 @@ export function LocationAiSettingsView({ locationId, routing: initial, openAiKey
     } catch { setResult({ error: "Could not reach the server. Check your connection and try again." }); }
     finally { setSaving(false); }
   }
+  async function saveSubscriptionPermission(enabled: boolean) {
+    setSavingPermission(true);
+    setPermissionMessage(undefined);
+    try {
+      const { ok, body } = await request({ method: "PATCH", body: JSON.stringify({ enabled }) });
+      if (!ok || body.optedIn !== enabled) {
+        setPermissionMessage({ text: body.error ?? "Could not save your permission. Try again.", error: true });
+        return;
+      }
+      setRouting(current => ({ ...current, subscriptionOptIn: { enabled, canChange: true } }));
+      setPermissionMessage({ text: enabled ? "Team use allowed." : "Team use turned off." });
+    } catch {
+      setPermissionMessage({ text: "Could not reach the server. Try again.", error: true });
+    } finally {
+      setSavingPermission(false);
+    }
+  }
+
   async function reload() {
     setSaving(true);
     try { const { ok, body } = await request(); if (ok) { apply(body as LocationAiRoutingView); setResult({ saved: "Reloaded the latest settings." }); } else setResult({ error: "Could not reload. Refresh the page." }); }
@@ -118,8 +138,20 @@ export function LocationAiSettingsView({ locationId, routing: initial, openAiKey
   }
 
   return <div className="space-y-6">
-    {!canManage ? <p className="rounded-md border bg-muted/40 p-3 text-sm text-muted-foreground">View only. Only a Location admin, signed in as themselves, can change AI settings.</p> : null}
+    {!canManage ? <p className="rounded-md border bg-muted/40 p-3 text-sm text-muted-foreground">Only a Location admin can change the Location order and models.</p> : null}
     <ConnectionsSection connections={routing.connections} kinds={kinds} links={links} canManage={canManage} openAiKey={openAiKey} encryptionReady={encryptionReady} keyForm={keyForm} geminiKeyForm={geminiKeyForm} />
+    {routing.subscriptionOptIn ? <Section id="subscription-sharing" title="Team use of my subscription"
+      description="Allow this Location to use my Mac subscription for teammates’ saved Knowledge paste jobs. I can turn this off at any time.">
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="button" variant="outline" aria-pressed={routing.subscriptionOptIn.enabled}
+          aria-label="Allow team use of my subscription" disabled={!routing.subscriptionOptIn.canChange || savingPermission || saving}
+          onClick={() => saveSubscriptionPermission(!routing.subscriptionOptIn?.enabled)}>
+          {savingPermission ? "Saving…" : routing.subscriptionOptIn.enabled ? "Turn off team use" : "Allow team use"}
+        </Button>
+        <span className="text-sm text-muted-foreground">{routing.subscriptionOptIn.enabled ? "Allowed" : "Off"}</span>
+      </div>
+      {permissionMessage ? <p role={permissionMessage.error ? "alert" : "status"} className={permissionMessage.error ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>{permissionMessage.text}</p> : null}
+    </Section> : null}
     <div className="space-y-6" inert={saving}>
       <ModelsSection chain={chain} taskDefaults={taskDefaults} kinds={kinds} canManage={canManage} onChange={edit(setTaskDefaults)} />
       <OrderSection chain={chain} saved={routing.saved || dirty} kinds={kinds} canManage={canManage} capMicros={routing.budget.capMicros} onChange={edit(setChain)} announce={setAnnouncement} />
@@ -134,7 +166,7 @@ export function LocationAiSettingsView({ locationId, routing: initial, openAiKey
     </div>
     <p aria-live="polite" className="sr-only">{announcement}</p>
     {canManage ? <div className={cn("flex flex-wrap items-center gap-3 rounded-xl border bg-background p-3", dirty && "sticky bottom-2 z-10 shadow-md")}>
-      <Button type="button" onClick={save} disabled={!dirty || saving}>{saving ? "Saving…" : "Save order and models"}</Button>
+      <Button type="button" onClick={save} disabled={!dirty || saving || savingPermission}>{saving ? "Saving…" : "Save order and models"}</Button>
       {dirty ? <Button type="button" variant="ghost" onClick={() => { setChain(routing.chain); setTaskDefaults(routing.taskDefaults); setEmbeddings(embeddingEnabled(routing)); setResult({}); }} disabled={saving}>Discard changes</Button> : null}
       {result.error ? <p role="alert" className="text-sm text-destructive">{result.error}{result.conflict ? <> <Button type="button" variant="link" size="sm" className="h-auto px-1" onClick={reload}>Reload</Button></> : null}</p>
         : result.saved ? <p role="status" className="text-sm text-muted-foreground">{result.saved}</p>
@@ -259,7 +291,7 @@ function OrderSection({ chain, saved, kinds, canManage, capMicros, onChange, ann
     onChange(next);
     announce(`${AI_KIND_LABELS[kind]} moved to position ${position + 1} of ${chain.length}.`);
     // Keep focus on the moved step; at an end, the pressed button disables, so focus its sibling.
-    const atEnd = delta === -1 ? position === 0 : position === chain.length - 1;
+    const atEnd = !canMoveStep(next, position, delta);
     requestAnimationFrame(() => buttons.current.get(`${kind}:${atEnd ? (delta === -1 ? "down" : "up") : (delta === -1 ? "up" : "down")}`)?.focus());
   }
   function onRowKey(event: KeyboardEvent<HTMLLIElement>, index: number) {
@@ -267,7 +299,7 @@ function OrderSection({ chain, saved, kinds, canManage, capMicros, onChange, ann
     event.preventDefault(); move(index, event.key === "ArrowUp" ? -1 : 1);
   }
   return <Section id="ai-order" title="Fallback order" description="Requests that follow this order skip connections that cannot run the task or are out of capacity or budget.">
-    <p className="text-sm">Fallback can use the requester&apos;s own Mac and Location connections, never a teammate&apos;s subscription.</p>
+    <p className="text-sm">Subscriptions run before paid fallbacks. Team use is available for saved Knowledge pastes with permission above.</p>
     {!saved ? <p className="text-sm text-muted-foreground">This is the default order: no paid steps.</p> : null}
     {chain.length ? <ol className="space-y-2" aria-describedby={canManage ? `${id}-keys` : undefined}>
       {chain.map((step, index) => {
@@ -282,9 +314,9 @@ function OrderSection({ chain, saved, kinds, canManage, capMicros, onChange, ann
             {step.model ? <span className="text-xs text-muted-foreground">{providerModelLabel(step.kind, step.model)}</span> : null}
           </div>
           {canManage ? <div className="flex items-center gap-1">
-            <Button type="button" variant="outline" size="icon" className="h-9 w-9" aria-label={`Move ${summary.label} up`} disabled={index === 0}
+            <Button type="button" variant="outline" size="icon" className="h-9 w-9" aria-label={`Move ${summary.label} up`} disabled={!canMoveStep(chain, index, -1)}
               ref={el => { buttons.current.set(`${step.kind}:up`, el); }} onClick={() => move(index, -1)}><ArrowUp aria-hidden className="h-4 w-4" /></Button>
-            <Button type="button" variant="outline" size="icon" className="h-9 w-9" aria-label={`Move ${summary.label} down`} disabled={index === chain.length - 1}
+            <Button type="button" variant="outline" size="icon" className="h-9 w-9" aria-label={`Move ${summary.label} down`} disabled={!canMoveStep(chain, index, 1)}
               ref={el => { buttons.current.set(`${step.kind}:down`, el); }} onClick={() => move(index, 1)}><ArrowDown aria-hidden className="h-4 w-4" /></Button>
             <Button type="button" variant="ghost" size="icon" className="h-9 w-9" aria-label={`Remove ${summary.label} from the order`}
               onClick={() => { onChange(removeStep(chain, index)); announce(`${summary.label} removed from the order.`); }}><X aria-hidden className="h-4 w-4" /></Button>
@@ -302,7 +334,7 @@ function OrderSection({ chain, saved, kinds, canManage, capMicros, onChange, ann
             <SelectTrigger id={`${id}-add`} className="w-full sm:w-56"><SelectValue placeholder="Choose a connection" /></SelectTrigger>
             <SelectContent>{addable.map(kind => <SelectItem key={kind} value={kind}>{AI_KIND_LABELS[kind]}{isPaidKind(kind) ? " (paid)" : ""} · {STATUS_LABELS[kinds[kind].status]}</SelectItem>)}</SelectContent>
           </Select>
-          <Button type="button" variant="outline" disabled={!adding} onClick={() => { if (adding) { onChange(addStep(chain, adding)); announce(`${AI_KIND_LABELS[adding]} added at the end.`); setAdding(""); } }}>Add</Button>
+          <Button type="button" variant="outline" disabled={!adding} onClick={() => { if (adding) { onChange(addStep(chain, adding)); announce(`${AI_KIND_LABELS[adding]} added.`); setAdding(""); } }}>Add</Button>
         </div>
       </div> : null}
       <Button type="button" variant="ghost" onClick={() => { onChange(defaultChain()); announce("Default order restored."); }}>Restore default order</Button>

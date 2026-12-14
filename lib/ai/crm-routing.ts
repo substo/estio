@@ -1,6 +1,6 @@
 import type { AiConnection } from "./connections-model";
 import { AiRouteUnavailableError, classifyAiAttemptFailure } from "./route-errors";
-import { AI_KIND_LABELS, nextAiRoute, resolveAiRoute, type AiRouteBudget, type AiRouteDecision, type AiRouteSkip, type AiRoutingSettings } from "./routing";
+import { AI_KIND_LABELS, nextAiRoute, orderAiRouteSteps, resolveAiRoute, type AiRouteBudget, type AiRouteDecision, type AiRouteSkip, type AiRoutingSettings } from "./routing";
 import { AI_ROUTED_OPERATIONS, type AiConnectionKind, type AiTaskFamily } from "./workflow-capabilities";
 
 /**
@@ -84,7 +84,7 @@ export function planCrmRoute(input: {
   const hint = String(input.hintModel || "").trim();
   const hintKind = hint ? modelKind(hint) : null;
   const legacy = legacyTaskModels(input.payload, family);
-  const chain = input.settings.chain;
+  const chain = orderAiRouteSteps(input.settings.chain);
   const capableKinds: readonly AiConnectionKind[] = AI_ROUTED_OPERATIONS[operation].kinds;
   const connections = input.connections.filter(connection => connection.scope !== "device");
   const personalSlot = input.interactive && operation.startsWith("crm_") && capableKinds.includes("device_codex");

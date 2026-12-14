@@ -3,7 +3,7 @@ import { isAllowedRequestOrigin } from "@/lib/auth/request-origin-policy";
 import { studioRouteParams, withStudioRoute } from "@/lib/studio/route-context";
 import { readMonthlyBudget } from "@/lib/studio/ai-settings-policy";
 import { SettingsVersionConflictError } from "@/lib/settings/errors";
-import { AiRoutingError, getLocationAiRouting, saveLocationAiRouting } from "@/lib/ai/routing-service";
+import { AiRoutingError, getLocationAiRouting, saveLocationAiRouting, saveKnowledgeSubscriptionOptIn } from "@/lib/ai/routing-service";
 
 /**
  * The active Location's AI routing for both apps (the shared /settings/ai page for Estio CRM and Studio).
@@ -24,10 +24,14 @@ export const GET = withStudioRoute(async (request, { params }) => {
   try { return json(await getLocationAiRouting(locationId)); } catch (error) { return failure(error); }
 });
 
-export const PUT = withStudioRoute(async (request, { params }) => {
+function trustedOrigin(request: Request) {
   const origin = request.headers.get("origin"); const requestOrigin = new URL(request.url).origin;
-  if (!origin || request.headers.get("sec-fetch-site") === "cross-site" || !isAllowedRequestOrigin({ origin, requestOrigin, appUrl: requestOrigin, host: request.headers.get("host"),
-    forwardedHost: request.headers.get("x-forwarded-host"), forwardedProto: request.headers.get("x-forwarded-proto") }))
+  return !!origin && request.headers.get("sec-fetch-site") !== "cross-site" && isAllowedRequestOrigin({ origin, requestOrigin, appUrl: requestOrigin, host: request.headers.get("host"),
+    forwardedHost: request.headers.get("x-forwarded-host"), forwardedProto: request.headers.get("x-forwarded-proto") });
+}
+
+export const PUT = withStudioRoute(async (request, { params }) => {
+  if (!trustedOrigin(request))
     return json({ error: "Request origin could not be verified." }, 403);
   const { locationId } = await studioRouteParams(params, request);
   const text = await request.text();
@@ -41,4 +45,15 @@ export const PUT = withStudioRoute(async (request, { params }) => {
     if (error instanceof Error && error.message.startsWith("Enter a monthly budget") || error instanceof Error && error.message.startsWith("The monthly budget")) return json({ error: error.message }, 400);
     return failure(error);
   }
+});
+
+
+const optInBody = z.object({ enabled: z.boolean() }).strict();
+export const PATCH = withStudioRoute(async (request, { params }) => {
+  if (!trustedOrigin(request)) return json({ error: "Request origin could not be verified." }, 403);
+  const { locationId } = await studioRouteParams(params, request);
+  const parsed = optInBody.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return json({ error: "Invalid subscription permission." }, 400);
+  try { return json(await saveKnowledgeSubscriptionOptIn(locationId, parsed.data.enabled)); }
+  catch (error) { return failure(error); }
 });

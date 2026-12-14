@@ -58,7 +58,7 @@ test("background work skips personal steps and uses Location-owned connections",
   const list = connections([mac("d1", "user_me", { codex: true, claude: true })]);
   const r = resolveAiRoute({ operation: "crm_text", settings: chain("device_codex", "chatgpt_subscription"), connections: list, requester: null, budget });
   assert.deepEqual(r.candidates.map(c => c.kind), ["chatgpt_subscription"]);
-  assert.match(r.skipped[0].reason, /background work can't use a personal subscription/);
+  assert.match(r.skipped[0].reason, /no authorised subscription owner/);
 });
 
 test("capability mismatch is skipped: no audio through a text subscription, no hosted ChatGPT for Studio text", () => {
@@ -151,9 +151,20 @@ test("recorded Knowledge authorization prefers its own Mac before Location conne
   const settings = chain("openai_key", "device_codex");
   const list = connections([mac("teammate", "user_other", { codex: true }), mac("own", "user_me", { codex: true })]);
   for (const operation of ["knowledge_extract", "knowledge_synthesis"] as const) {
-    const route = resolveAiRoute({ operation, settings, connections: list, requester: me, budget, preferPersonal: true });
-    assert.deepEqual(route.candidates.map(c => [c.kind, c.deviceId]), [["device_codex", "own"], ["openai_key", undefined]]);
+    const route = resolveAiRoute({ operation, settings, connections: list, requester: me, budget, background: true });
+    assert.deepEqual(route.candidates.map(c => [c.kind, c.deviceId]), [["device_codex", "own"]]);
     const fallback = resolveAiRoute({ operation, settings, connections: list, requester: null, budget });
     assert.deepEqual(fallback.candidates.map(c => c.kind), ["openai_key"]);
   }
+});
+
+
+test("required-device and local-only evidence cannot fall through to a remote adapter", () => {
+  const operation = "knowledge_synthesis" as const;
+  const settings = chain("chatgpt_subscription", "device_codex", "openai_key");
+  const list = connections([mac("paired", "user_me", { codex: true })]);
+  const input = { operation, settings, connections: list, requester: me, budget };
+  assert.deepEqual(resolveAiRoute({ ...input, requiredDeviceId: "paired" }).candidates.map(c => c.kind), ["device_codex"]);
+  assert.match(resolveAiRoute({ ...input, requiredDeviceId: "different" }).stopReason ?? "", /required device/);
+  assert.match(resolveAiRoute({ ...input, localOnly: true }).stopReason ?? "", /local-only evidence/);
 });

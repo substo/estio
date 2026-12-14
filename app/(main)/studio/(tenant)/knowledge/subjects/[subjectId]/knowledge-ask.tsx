@@ -281,7 +281,7 @@ export function KnowledgeAsk({ locationId, subjectId, setup, autoSend, discussio
     setPasteRefreshUntil(Date.now() + 90_000);
     updateDraft("");
     setPasteMode(false);
-    setNotice("Paste saved.");
+    setNotice(typeof saved.data.waitingReason === "string" ? `Paste saved. Waiting for an AI connection. ${saved.data.waitingReason}` : "Paste saved.");
   }
 
   function learn() {

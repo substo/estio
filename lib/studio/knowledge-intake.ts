@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { resolveLocationAiRoute } from "@/lib/ai/location-ai-route";
 import { redactEvidenceSecrets } from "./companion/knowledge-conversation-redaction";
 import { StudioDbError } from "./db";
 import { StudioCommandError } from "./command-error";
@@ -34,7 +35,12 @@ export async function executeKnowledgeIntake(locationId: string, command: z.infe
         p_topic: command.topicId, p_submission: command.requestId, p_content: "\\x" + body.toString("hex"),
         p_display: redactEvidenceSecrets(command.text.replaceAll("\0", "�"), true),
       });
-      return { submissionId };
+      // Route readiness can change before the Mac claims the saved paste.
+      const decision = await resolveLocationAiRoute(locationId, "knowledge_paste", {
+        actorId: access.userId, background: true, authorizedBackgroundMac: true,
+      }).catch(() => null);
+      const waitingReason = decision && !decision.candidates.length ? decision.stopReason : null;
+      return waitingReason ? { submissionId, waitingReason } : { submissionId };
     }
     return await requestImportedKnowledge(locationId, command.sourceId, undefined, command.subjectId);
   } catch (error) {

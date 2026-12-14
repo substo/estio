@@ -1,5 +1,5 @@
 import type { AiClientConnection, AiConnectionStatus, AiModelOption } from "@/lib/ai/connections-model";
-import { AI_KIND_LABELS, DEFAULT_AI_ROUTING, type AiRouteStep, type AiRoutingSettings } from "@/lib/ai/routing";
+import { AI_KIND_LABELS, DEFAULT_AI_ROUTING, orderAiRouteSteps, type AiRouteStep, type AiRoutingSettings } from "@/lib/ai/routing";
 import {
   AI_CONNECTION_KINDS, AI_ROUTED_OPERATIONS, AI_TASK_FAMILIES, PAID_CONNECTION_KINDS, PERSONAL_CONNECTION_KINDS,
   type AiConnectionKind, type AiTaskFamily,
@@ -43,7 +43,7 @@ export type KindSummary = {
 export function summarizeKinds(connections: AiClientConnection[]): Record<AiConnectionKind, KindSummary> {
   const out = {} as Record<AiConnectionKind, KindSummary>;
   for (const kind of AI_CONNECTION_KINDS) {
-    // Personal steps only ever use the viewer's own Mac, so a teammate's Mac never counts toward a status.
+    // The Settings summary shows readiness for the viewer's own devices.
     const own = connections.filter(c => c.kind === kind && (c.scope !== "device" || c.mine !== false));
     const best = [...own].sort((a, b) => STATUS_RANK[a.status] - STATUS_RANK[b.status])[0];
     const models = new Map<string, AiModelOption>();
@@ -68,16 +68,21 @@ export function modelOptions(summary: KindSummary, selected: string | null | und
   return [...summary.models, { id: selected, label: `${selected} (not reported now)` }];
 }
 
+export function canMoveStep(chain: AiRouteStep[], index: number, delta: -1 | 1) {
+  const step = chain[index], target = chain[index + delta];
+  return !!step && !!target && isPaidKind(step.kind) === isPaidKind(target.kind);
+}
+
 export function moveStep(chain: AiRouteStep[], index: number, delta: -1 | 1): AiRouteStep[] {
   const target = index + delta;
-  if (index < 0 || index >= chain.length || target < 0 || target >= chain.length) return chain;
+  if (!canMoveStep(chain, index, delta)) return chain;
   const next = [...chain];
   [next[index], next[target]] = [next[target], next[index]];
   return next;
 }
 export const removeStep = (chain: AiRouteStep[], index: number) => chain.filter((_, i) => i !== index);
 export const addStep = (chain: AiRouteStep[], kind: AiConnectionKind): AiRouteStep[] =>
-  chain.some(s => s.kind === kind) ? chain : [...chain, { kind, model: null }];
+  chain.some(s => s.kind === kind) ? chain : orderAiRouteSteps([...chain, { kind, model: null }]);
 export const setStepModel = (chain: AiRouteStep[], index: number, model: string | null) =>
   chain.map((s, i) => (i === index ? { ...s, model: model || null } : s));
 export const missingKinds = (chain: AiRouteStep[]) => AI_CONNECTION_KINDS.filter(kind => !chain.some(s => s.kind === kind));

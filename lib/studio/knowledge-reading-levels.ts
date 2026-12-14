@@ -20,15 +20,15 @@ export type ReadingLevelCommand = {
   { action: "editText" | "editLevels" | "accept" | "skip" | "policy"; input: Record<string, unknown> }
 );
 
-type Outcome = { outcome: "queued" | "current" | "review" | "route_unavailable" | "saved"; jobId?: string };
+type Outcome = { outcome: "queued" | "current" | "review" | "route_unavailable" | "saved"; jobId?: string; reason?: string };
 
 async function queue(db: StudioDb, locationId: string, app: "substo" | "estio", actor: string, requestId: string,
   kind: "takeaway" | "topic", targetId: string, background = false) {
-  const decision = await resolveLocationAiRoute(locationId, "knowledge_synthesis", {
+  const decision = await resolveLocationAiRoute(locationId, "knowledge_reading_levels", {
     actorId: actor, only: ["device_codex", "device_claude"],
     ...(background ? { background: true, authorizedBackgroundMac: true } : {}),
   });
-  if (!decision.candidates.length) return { outcome: "route_unavailable" } as const;
+  if (!decision.candidates.length) return { outcome: "route_unavailable", reason: decision.stopReason ?? undefined } as const;
   return db.call<Outcome>("studio_queue_reading_levels", {
     p_location: locationId, p_app: app, p_user: actor, p_request: requestId,
     p_kind: kind, p_target: targetId, p_route: toStudioTextRoute(decision), p_backfill: false,
@@ -50,7 +50,7 @@ export async function executeReadingLevelCommand(locationId: string, command: Re
   }
   if (action === "queue") {
     const result = await queue(studioDb, locationId, access.app, access.userId, requestId, kind, targetId);
-    if (result.outcome === "route_unavailable") throw new StudioCommandError("Connect a ready paired Mac. For cited reading levels, update it to Companion 40 or later.", 409);
+    if (result.outcome === "route_unavailable") throw new StudioCommandError(result.reason ?? "Connect a ready paired Mac. For cited reading levels, update it to Companion 40 or later.", 409);
     return result;
   }
   return studioDb.call<Outcome>("studio_change_reading_levels", {
@@ -88,7 +88,7 @@ export async function dispatchKnowledgeCascades(db: StudioDb) {
     if (Date.now() >= deadline) break;
     try {
       if (chain.app === "estio" && !await authorizeEstioSchedule(db, chain.location_id, chain.actor)) continue;
-      const decision = await resolveLocationAiRoute(chain.location_id, "knowledge_synthesis", {
+      const decision = await resolveLocationAiRoute(chain.location_id, "knowledge_reading_cascade", {
         actorId: chain.actor, only: ["device_codex", "device_claude"], background: true, authorizedBackgroundMac: true,
       });
       if (!decision.candidates.length) continue;
