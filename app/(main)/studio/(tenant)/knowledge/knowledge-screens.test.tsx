@@ -359,6 +359,9 @@ function mockClient() {
   } });
   mock.module("./_review/actions", { namedExports: { openBulkBatch() {}, sealBulkBatch() {}, submitUpdateCommand() {}, alwaysApplyFromSource() {} } });
   mock.module("./_review/discussion-actions", { namedExports: { askKnowledge() {}, decideKnowledgeSetupProposal() {}, readKnowledgeAnswer() {}, readKnowledgeConversation() {}, readKnowledgeLearning() {}, readUpdateDiscussion() {}, startUpdateDiscussion() {} } });
+  mock.module("./subjects/topic-structure-actions", { namedExports: {
+    loadSplitStatements() {}, previewSubjectTopicChange() {}, submitSubjectTopicChange() {},
+  } });
   mock.module("./subjects/actions", { namedExports: { submitChangeCommand() {}, submitSubjectCommand() {}, submitReadingLevelCommand() {}, retryCascadeStep() {} } });
 }
 
@@ -971,4 +974,24 @@ test("Library transcript markup keeps distinct same-second targets and displays 
   const unavailable = renderToStaticMarkup(<SavedTranscriptProof citation={null} />);
   assert.match(unavailable, /This saved citation is unavailable/);
   assert.doesNotMatch(unavailable, /membership|Version/);
+});
+
+test("topic history shows attribution, retained links, pins, and available Undo controls", async () => {
+  mockClient();
+  const { TopicHistory } = await import("./subjects/[subjectId]/topic-structure-history");
+  const shared = { attribution: "You", createdAt: "2026-12-14T12:00:00Z", reason: null, restoredOperation: null };
+  const html = renderToStaticMarkup(<TopicHistory locationId="fixture" subjectId={id} page={1} hasNext items={[
+    { ...shared, id: "change-a", topicId: sourceId, operation: "merge", topicName: "Water supply", destinationName: "Garden",
+      statementCount: 1, namePinned: false, positionPinned: false, undone: false },
+    { ...shared, id: "change-b", topicId: sourceId, operation: "pins", topicName: "Water supply", destinationName: null,
+      statementCount: 0, namePinned: true, positionPinned: false, undone: true },
+  ]} />);
+  assert.match(html, /Topic history/);
+  assert.match(html, /You[^<]*<time/);
+  assert.match(html, new RegExp(`topic=${sourceId}`));
+  assert.match(html, /Name pinned · Position unpinned/);
+  assert.match(html, /1 Statement moved/);
+  assert.equal((html.match(/aria-label="Undo topic change/g) ?? []).length, 1);
+  assert.match(html, /Newer changes/);
+  assert.match(html, /Older changes/);
 });

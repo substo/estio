@@ -10,9 +10,6 @@ const base = z.object({ requestId: id });
 export const subjectCommand = z.discriminatedUnion("action", [
   base.extend({ action: z.literal("create"), name: topicName, template: z.enum(["platform", "product", "market", "blank"]) }),
   base.extend({ action: z.literal("renameSubject"), subjectId: id, name: topicName }),
-  base.extend({ action: z.literal("renameTopic"), topicId: id, name: topicName }),
-  base.extend({ action: z.literal("move"), topicId: id, parentId: id }),
-  base.extend({ action: z.literal("merge"), topicId: id, intoId: id }),
   base.extend({ action: z.literal("ourBusiness"), subjectId: id.nullable() }),
   base.extend({ action: z.literal("refresh"), topicId: id }),
   base.extend({ action: z.literal("editBrief"), topicId: id, layers: z.object({
@@ -22,6 +19,31 @@ export const subjectCommand = z.discriminatedUnion("action", [
   }).nullable() }),
 ]);
 export type SubjectCommand = z.input<typeof subjectCommand>;
+
+const topicChange = z.object({ topicId: id, reason: z.string().trim().min(1).max(1000).optional() });
+export const topicStructureChange = z.discriminatedUnion("operation", [
+  topicChange.extend({ operation: z.literal("rename"), name: topicName }).strict(),
+  topicChange.extend({ operation: z.literal("move"), destinationId: id }).strict(),
+  topicChange.extend({ operation: z.literal("merge"), destinationId: id }).strict(),
+  topicChange.extend({ operation: z.literal("split"), name: topicName, statementIds: z.array(id).min(1) }).strict(),
+  topicChange.extend({ operation: z.literal("pins"), namePinned: z.boolean(), positionPinned: z.boolean() }).strict(),
+]);
+export type TopicStructureChange = z.infer<typeof topicStructureChange>;
+
+// Maintenance can carry this preview into Review. Applying it requires a current admin decision.
+export const topicStructureProposal = z.object({ subjectId: id, change: topicStructureChange }).strict();
+export type TopicStructureProposal = z.infer<typeof topicStructureProposal>;
+const structureToken = z.string().regex(/^[a-f0-9]{64}$/);
+
+export const topicStructureDecision = z.discriminatedUnion("action", [
+  base.extend({ action: z.literal("apply"), proposal: topicStructureProposal, token: structureToken }).strict(),
+  base.extend({ action: z.literal("undo"), subjectId: id, historyId: id }).strict(),
+]);
+export type TopicStructureDecision = z.infer<typeof topicStructureDecision>;
+
+export const splitStatementPage = z.object({ subjectId: id, topicId: id, after: id.optional() }).strict();
+export type SplitStatementPage = z.infer<typeof splitStatementPage>;
+
 
 const edits = z.object({
   statement: z.string().trim().min(1).max(4000).optional(),

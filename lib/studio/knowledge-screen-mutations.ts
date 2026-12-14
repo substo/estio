@@ -2,8 +2,8 @@ import "server-only";
 import { revalidatePath } from "next/cache";
 import { StudioCommandError } from "./command-error";
 import {
-  applyKnowledgeUpdate, createSubject, dismissKnowledgeUpdate, mergeTopics, moveTopic,
-  renameSubject, renameTopic, setOurBusiness, undoKnowledgeUpdate, type KnowledgeUpdateResult,
+  applyKnowledgeUpdate, createSubject, dismissKnowledgeUpdate,
+  renameSubject, setOurBusiness, undoKnowledgeUpdate, type KnowledgeUpdateResult,
 } from "./knowledge-base";
 import { StudioDbError } from "./db";
 import { Prisma } from "@prisma/client";
@@ -39,15 +39,6 @@ export async function executeSubjectCommand(locationId: string, command: Subject
       break;
     case "renameSubject":
       result = await renameSubject(locationId, requestId, command.subjectId, command.name);
-      break;
-    case "renameTopic":
-      result = await renameTopic(locationId, requestId, command.topicId, command.name);
-      break;
-    case "move":
-      result = await moveTopic(locationId, requestId, command.topicId, command.parentId);
-      break;
-    case "merge":
-      result = await mergeTopics(locationId, requestId, command.topicId, command.intoId);
       break;
     case "ourBusiness":
       result = await setOurBusiness(locationId, requestId, command.subjectId);

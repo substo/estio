@@ -68,3 +68,42 @@ test("the subject outline reads an automatic paste and removes it after Undo", a
   const afterUndo = await listSubjectTakeaways(locationId, added.subjectId, added.topicId, undefined, 0);
   assert.ok(afterUndo && !afterUndo.takeaways.some(row => row.id === added.id));
 });
+
+test("a saved topic selection survives a merge chain in its subject and appears in topic history", async () => {
+  const { getSubject } = await import("./knowledge-base");
+  const { topicOptions, subjectHref } = await import("./knowledge-screens-presenter");
+  const { listTopicStructureHistory, resolveSubjectTopic } = await import("./knowledge-topic-structure");
+  const locationId = "kb-active-readers";
+  const member = { p_location: locationId, p_app: "substo", p_user: "kb-active-owner" };
+  const makeSubject = (name: string) => db.call<{ topicId: string }>("studio_create_knowledge_subject", {
+    ...member, p_request: crypto.randomUUID(), p_name: name, p_template: "product", p_lenses: ["feature"],
+  });
+  const { topicId: subject } = await makeSubject(`Topic identity ${crypto.randomUUID()}`);
+  const { topicId: otherSubject } = await makeSubject(`Other identity ${crypto.randomUUID()}`);
+  const makeTopic = (name: string) => db.call<{ topicId: string }>("studio_create_knowledge_topic", {
+    ...member, p_request: crypto.randomUUID(), p_subject: subject, p_parent: null, p_name: name,
+  });
+  const { topicId: old } = await makeTopic("Water supply");
+  const { topicId: middle } = await makeTopic("Irrigation");
+  const { topicId: current } = await makeTopic("Garden systems");
+  const savedLink = new URL(subjectHref(subject, old), "https://studio.example.invalid");
+  const merge = (from: string, into: string) => db.call("studio_merge_knowledge_topics", {
+    ...member, p_request: crypto.randomUUID(), p_from: from, p_into: into,
+  });
+
+  await merge(old, middle);
+  await merge(middle, current);
+  const loaded = await getSubject(locationId, subject);
+  assert.ok(loaded);
+  assert.deepEqual(topicOptions(loaded.tree).map(option => option.node.id), [subject, current]);
+  const topic = savedLink.searchParams.get("topic")!;
+  assert.equal(await resolveSubjectTopic(locationId, subject, topic), current);
+  assert.equal(await resolveSubjectTopic(locationId, otherSubject, topic), null);
+  assert.equal(await resolveSubjectTopic("different-location", subject, topic), null);
+
+  const history = await listTopicStructureHistory(locationId, subject, 0);
+  assert.deepEqual(history.items.map(entry => [entry.topicName, entry.destinationName, entry.attribution]), [
+    ["Irrigation", "Garden systems", "You"],
+    ["Water supply", "Irrigation", "You"],
+  ]);
+});

@@ -37,6 +37,8 @@ export interface KnowledgeTopicNode {
   parent_id: string | null;
   depth: number;
   name: string;
+  namePinned?: boolean;
+  positionPinned?: boolean;
   kind?: "page" | "aspect";
   group?: string | null;
   pageLabel?: string;
@@ -188,7 +190,7 @@ export async function listSubjects(locationId: string): Promise<KnowledgeSubject
         WHERE location_id=t.location_id AND subject_id=t.id AND status='approved'
           AND superseded_by IS NULL AND lens IS NOT NULL GROUP BY lens
       ) counts) AS "lensCounts",
-      (SELECT count(*)::int FROM studio.studio_knowledge_topics c WHERE c.location_id=t.location_id AND c.subject_id=t.id AND c.depth>0) AS "topicCount",
+      (SELECT count(*)::int FROM studio.studio_knowledge_topics c WHERE c.location_id=t.location_id AND c.subject_id=t.id AND c.depth>0 AND c.merged_into IS NULL) AS "topicCount",
       (SELECT count(*)::int FROM studio.studio_knowledge_subject_sources s WHERE s.location_id=t.location_id AND s.subject_id=t.id) AS "sourceCount"
     FROM studio.studio_knowledge_topics t
     LEFT JOIN studio.studio_knowledge_briefs b ON b.location_id=t.location_id AND b.topic_id=t.id
@@ -212,8 +214,8 @@ export async function getSubject(locationId: string, subjectId: string): Promise
     FROM studio.studio_knowledge_topics root
     CROSS JOIN LATERAL (
       WITH RECURSIVE subject_topics AS (
-        SELECT id,parent_id,depth,payload FROM studio.studio_knowledge_topics
-        WHERE location_id=root.location_id AND subject_id=root.id
+        SELECT id,parent_id,depth,payload,name_pinned,position_pinned,structure_version FROM studio.studio_knowledge_topics
+        WHERE location_id=root.location_id AND subject_id=root.id AND merged_into IS NULL
       ), code_roots AS (
         SELECT DISTINCT u.proposed_topic_path->>0 AS name
         FROM studio.studio_knowledge_updates u
@@ -226,7 +228,10 @@ export async function getSubject(locationId: string, subjectId: string): Promise
         UNION
         SELECT t.id FROM subject_topics t JOIN legacy l ON l.id=t.parent_id
       ), occupied AS (
-        SELECT t.id,t.parent_id FROM subject_topics t WHERE EXISTS (
+        SELECT t.id,t.parent_id FROM subject_topics t WHERE t.structure_version>0 OR EXISTS (
+          SELECT FROM studio.studio_knowledge_topics old
+          WHERE (old.location_id,old.subject_id,old.merged_into)=(root.location_id,root.id,t.id)
+        ) OR EXISTS (
           SELECT 1 FROM studio.studio_knowledge_statement_heads i WHERE i.location_id=root.location_id AND i.topic_id=t.id AND i.status='approved'
         ) OR EXISTS (
           SELECT 1 FROM studio.studio_knowledge_briefs b WHERE b.location_id=root.location_id AND b.topic_id=t.id AND NOT b.stale
@@ -234,7 +239,7 @@ export async function getSubject(locationId: string, subjectId: string): Promise
         UNION
         SELECT t.id,t.parent_id FROM subject_topics t JOIN occupied child ON child.parent_id=t.id
       ), topics AS (
-        SELECT t.id,t.parent_id,t.depth,t.payload->>'name' AS name,
+        SELECT t.id,t.parent_id,t.depth,t.payload->>'name' AS name,t.name_pinned AS "namePinned",t.position_pinned AS "positionPinned",
           'aspect'::text AS kind,NULL::text AS "group",NULL::text AS route
         FROM subject_topics t
         WHERE t.id NOT IN (SELECT id FROM legacy) OR t.id IN (SELECT id FROM occupied)
@@ -369,21 +374,6 @@ export function setOurBusiness(locationId: string, requestId: string, subjectId:
 export function createTopic(locationId: string, requestId: string, subjectId: string, parentId: string | null, name: string) {
   return command<KnowledgeTopicResult>("studio_create_knowledge_topic", locationId, requestId,
     { p_subject: requireId(subjectId), p_parent: parentId === null ? null : requireId(parentId), p_name: name });
-}
-
-export function renameTopic(locationId: string, requestId: string, topicId: string, name: string) {
-  return command<KnowledgeTopicResult>("studio_rename_knowledge_topic", locationId, requestId,
-    { p_topic: requireId(topicId), p_name: name });
-}
-
-export function moveTopic(locationId: string, requestId: string, topicId: string, parentId: string) {
-  return command<KnowledgeTopicResult>("studio_move_knowledge_topic", locationId, requestId,
-    { p_topic: requireId(topicId), p_parent: requireId(parentId) });
-}
-
-export function mergeTopics(locationId: string, requestId: string, fromId: string, intoId: string) {
-  return command<KnowledgeTopicResult>("studio_merge_knowledge_topics", locationId, requestId,
-    { p_from: requireId(fromId), p_into: requireId(intoId) });
 }
 
 export function applyKnowledgeUpdate(

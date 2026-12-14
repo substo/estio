@@ -82,7 +82,7 @@ function ReadingBullets({ bullets, numbers }: { bullets: ReadingLevelBullet[]; n
 }
 
 const levels = [[1, "Headlines"], [2, "Bullets"], [3, "Full text"]] as const;
-export function SubjectOutline({ topicPaths, topicHrefs, locationId, canDecide, updatesToolbar, reviewing, reviewDetail, afterReviewDecision, emptyReview, subjectId, initialCascades, subjectName, headline, overviewBullets, overviewSummary, topics, all, overviewId, targetId, fullBrief, briefControls, overviewEditor, refreshingLevels, filter, footer, emptyFilter }: {
+export function SubjectOutline({ topicPaths, topicHrefs, locationId, canDecide, updatesToolbar, topicHistory, reviewing, reviewDetail, afterReviewDecision, emptyReview, subjectId, initialCascades, subjectName, headline, overviewBullets, overviewSummary, topics, all, overviewId, targetId, fullBrief, briefControls, overviewEditor, refreshingLevels, filter, footer, emptyFilter }: {
   /** Topic names from the subject root to each topic, read from the topic tree. */
   topicPaths?: Record<string, string[]>;
   /** Where each topic opens. The all-topics list links its topic labels to them. */
@@ -90,6 +90,7 @@ export function SubjectOutline({ topicPaths, topicHrefs, locationId, canDecide, 
   locationId: string;
   canDecide: boolean;
   updatesToolbar?: ReactNode;
+  topicHistory?: ReactNode;
   reviewing?: boolean;
   reviewDetail?: Awaited<ReturnType<typeof getInlineUpdate>>;
   afterReviewDecision?: string;
@@ -242,7 +243,8 @@ export function SubjectOutline({ topicPaths, topicHrefs, locationId, canDecide, 
     {updatesToolbar}
     {reviewDetail ? <UpdateReview key={reviewDetail.update.id} detail={reviewDetail} locationId={locationId}
       canDecide={canDecide} afterDecision={afterReviewDecision} onCascadeChanged={checkCascade} path={topicPaths?.[reviewDetail.update.topicId]} />
-      : <p className="knowledge-empty">{emptyReview ?? "Nothing waits for review."}</p>}
+      : !topicHistory && <p className="knowledge-empty">{emptyReview ?? "Nothing waits for review."}</p>}
+    {topicHistory}
     {looseCascades.map(chain => <CascadeSteps key={chain.id} chain={chain} locationId={locationId} canDecide={canDecide} onChanged={checkCascade} />)}
   </div>;
 

@@ -94,13 +94,15 @@ async function revisionQuotes(access: NonNullable<Awaited<ReturnType<typeof getS
 
 type Head = { id: string; statement: string; version: number; topicId: string; status: string; headline: string | null };
 
-/** The name of a topic of this Location, or null for the subject root itself (its name is already in the context line). */
-async function topicNameOf(locationId: string, subjectId: string, topicId: string): Promise<string | null> {
-  if (topicId === subjectId || !isKnowledgeId(topicId)) return null;
-  const [row] = await studioDb.rows<{ name: string | null }>(Prisma.sql`
-    SELECT t.payload->>'name' AS name FROM studio.studio_knowledge_topics t
-    WHERE t.location_id=${locationId} AND t.subject_id=${subjectId}::uuid AND t.id=${topicId}::uuid`);
-  return row?.name?.trim() || null;
+/** Keep a receipt's address immutable and resolve it only when presenting it in its subject. */
+async function reviewTopic(locationId: string, subjectId: string, topicId: string) {
+  if (topicId === subjectId || !isKnowledgeId(topicId)) return { topicId: subjectId, topicName: null };
+  return await studioDb.one<{ topicId: string; topicName: string | null }>(Prisma.sql`
+    SELECT t.id AS "topicId",CASE WHEN t.id<>t.subject_id THEN nullif(btrim(t.payload->>'name'),'') END AS "topicName"
+    FROM studio.studio_knowledge_topics t
+    WHERE t.location_id=${locationId} AND t.subject_id=${subjectId}::uuid
+      AND t.id=studio.studio_knowledge_current_topic(${locationId},${subjectId}::uuid,${topicId}::uuid)`)
+    ?? { topicId: subjectId, topicName: null };
 }
 
 /** One change of a subject with its before and after text and cited quotes, or null when it is not a change of this subject. */
@@ -141,19 +143,21 @@ export async function getV2Change(locationId: string, subjectId: string, receipt
     const heads = targets.length ? await studioDb.rows<Head>(Prisma.sql`
       SELECT h.id,h.statement,h.version::int AS version,h.topic_id AS "topicId",h.status,h.levels->>'headline' AS headline
       FROM studio.studio_knowledge_statement_heads h
-      WHERE h.location_id=${locationId} AND h.id=ANY(${targets}::uuid[])`) : [];
+      WHERE h.location_id=${locationId} AND h.subject_id=${subjectId}::uuid AND h.id=ANY(${targets}::uuid[])`) : [];
     const byId = new Map(heads.map(head => [head.id, head]));
     const expected = input.baseVersions ?? {};
-    const stale = targets.length > 0 && targets.some(id => {
+    const staleRevision = targets.length > 0 && targets.some(id => {
       const head = byId.get(id);
       return !head || head.status !== "approved" || head.version !== expected[id];
     });
     const first = byId.get(targets[0] ?? "");
     const edits = row.kind === "add" || row.kind === "revise" || row.kind === "merge";
     const pendingTopic = input.targetTopicId && isKnowledgeId(input.targetTopicId) ? input.targetTopicId : first?.topicId ?? subjectId;
+    const topic = await reviewTopic(locationId, subjectId, pendingTopic);
+    const stale = staleRevision || !!first && first.topicId !== topic.topicId;
     return {
-      ...base, state: row.status, undone: false, stale, draftScope: access.userId, levels: cleanPreparedReadingLevels(input.levels),
-      topicId: pendingTopic, headline: first?.headline?.trim() || null, topicName: await topicNameOf(locationId, subjectId, pendingTopic),
+      ...base, ...topic, state: row.status, undone: false, stale, draftScope: access.userId, levels: cleanPreparedReadingLevels(input.levels),
+      headline: first?.headline?.trim() || null,
       before: row.kind === "add" || row.kind === "link" ? null : first?.statement ?? null,
       after: edits ? input.text ?? null : row.kind === "confirm" ? first?.statement ?? null : null,
       linked: row.kind === "link" ? byId.get(targets[1] ?? "")?.statement ?? null : null,
@@ -200,8 +204,8 @@ export async function getV2Change(locationId: string, subjectId: string, receipt
   const quotes = main ? await revisionQuotes(access, main.statementId, main.next) : [];
   if (main && !quotes.length && access.role !== "ADMIN") return null;
   return {
-    ...base, state: "applied", undone: !!row.undoneBy, stale, topicId, edited: !!receipt.edit, levels: cleanReadingLevels(main?.levels),
-    headline: (main?.headline ?? (row.kind === "link" ? linkHeadline : null))?.trim() || null, topicName: await topicNameOf(locationId, subjectId, topicId),
+    ...base, ...await reviewTopic(locationId, subjectId, topicId), state: "applied", undone: !!row.undoneBy, stale, edited: !!receipt.edit, levels: cleanReadingLevels(main?.levels),
+    headline: (main?.headline ?? (row.kind === "link" ? linkHeadline : null))?.trim() || null,
     before: main?.beforeText ?? (row.kind === "link" ? linkedById.get(linkOther[0] ?? "")?.statement ?? null : null),
     after: row.kind === "link" ? null : main?.afterText ?? null,
     linked: row.kind === "link" ? linkedById.get(linkOther[1] ?? "")?.statement ?? null : null,
@@ -273,7 +277,7 @@ export async function listLatestChanges(locationId: string, limit = 5): Promise<
       WHERE c.status='pending' AND h.location_id=c.location_id AND h.id::text=c.receipt#>>'{input,targetIds,0}'
     ) hd ON true
     LEFT JOIN studio.studio_knowledge_topics tp ON tp.location_id=c.location_id AND tp.subject_id=c.subject_id
-      AND tp.id::text=coalesce(eff.topic_id,hd.topic_id,c.receipt#>>'{input,targetTopicId}')
+      AND tp.id=studio.studio_knowledge_current_topic(c.location_id,c.subject_id,coalesce(eff.topic_id,hd.topic_id,c.receipt#>>'{input,targetTopicId}')::uuid)
     WHERE c.location_id=${locationId} AND c.kind IN ('add','revise','merge','link','confirm') AND c.status IN ('pending','applied')
       AND c.undone_by_change_id IS NULL
     ORDER BY coalesce(c.decided_at,c.created_at) DESC,c.id LIMIT ${limit}`);

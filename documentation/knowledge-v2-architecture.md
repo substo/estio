@@ -335,7 +335,7 @@ I would give it the following instructions.
 
 Each topic has a permanent identity independent of its title or position.
 
-A merge retains the previous identities as redirects. A split records where each statement moved.
+A merge retains each previous identity and resolves it within the authorized subject. Saved addresses use the same subject page. A split records each Statement placement.
 
 I would also allow users to pin a topic name or position.
 
@@ -1318,7 +1318,7 @@ Then change a small part of the project and verify incremental learning.
 Build:
 
 - Topic splitting, merging and renaming.
-- Structural history and redirects.
+- Structural history and internal resolution of former topic IDs.
 - Learned editorial preferences.
 - Conflict resolution.
 - Freshness management.

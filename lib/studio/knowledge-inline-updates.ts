@@ -6,6 +6,7 @@ import { canEditUpdate, topicOptions } from "./knowledge-screens-presenter";
 import { summarisePassage, type InlineUpdate, type UpdateLevels } from "./knowledge-inline-updates-policy";
 import { cleanPreparedReadingLevels, cleanReadingLevels } from "./knowledge-reading-levels-policy";
 import { studioDb } from "./studio-db";
+import { resolveSubjectTopic } from "./knowledge-topic-structure";
 import { getV2Change } from "./knowledge-v2-review";
 import type { V2Change } from "./knowledge-v2-review-policy";
 
@@ -30,9 +31,11 @@ export async function inlineUpdatesFromCards(locationId: string, subjectId: stri
   const byId = new Map(options.map(({ node, path }) => [node.id, { node, path }]));
   const byPath = new Map(options.map(({ node, path }) => [path.join("\u0000"), node.id]));
   const order = new Map(options.map(({ node }, index) => [node.id, index]));
+  const former = [...new Set(result.items.flatMap(({ update }) => update.topic_id && !byId.has(update.topic_id) ? [update.topic_id] : []))];
+  const resolved = new Map(await Promise.all(former.map(async id => [id, await resolveSubjectTopic(locationId, subjectId, id)] as const)));
   const resolve = ({ update, target }: (typeof result.items)[number]) => {
     const targetTopic = target?.topicId;
-    return [update.topic_id, targetTopic, byPath.get(update.proposed_topic_path.join("\u0000"))].find(id => id && byId.has(id)) ?? subjectId;
+    return [update.topic_id && (resolved.get(update.topic_id) ?? update.topic_id), targetTopic, byPath.get(update.proposed_topic_path.join("\u0000"))].find(id => id && byId.has(id)) ?? subjectId;
   };
   // What a new takeaway would sit beside: the saved text already in its topic, in the order the outline shows it.
   const addTopics = [...new Set(result.items.flatMap(card => card.update.action === "add" ? [resolve(card)] : []))];
