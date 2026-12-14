@@ -206,6 +206,8 @@ After Phase 4 integration the superseded Phase 3 build was in private temporary 
 
 ### Phase 5 integration
 
+**Deployment hold on 7448ae80.** A post-integration [final-schema regression test](2026-12-14/knowledge-v2-phase6-conflict-baseline.md) found that project validation blocks pasted contradictions. Resolve this first in 6.3 before releasing the batch.
+
 [Release checks](2026-12-14/knowledge-v2-phase5-integration.md) on 2026-12-14. Verified the remote fast-forward from cbd5aa7d to 7448ae80. Build `9QagytpWa_T6UB-atb2Lt` produced 110 static pages. All 213 focused tests passed. TypeScript matched the 361 source diagnostics in the baseline. Changed modules had none.
 
 The first PG17 start failed under the inherited locale. Set LC_ALL=C. The recovery test timed out and had two competing diagnostic claims. Fix cfea179b isolated the diagnostic claim and allowed 15 seconds. The fresh replay passed the remaining checks. The five questions, incremental updates, revocation and coding transport passed on synthetic data. All 16 pending migrations ran in a production rollback transaction. A fresh connection confirmed parity and all 431 saved citations. Production remains at da9a59c1 with companion 77. The coordinated release, signed-in checks and real project acceptance are still open.
@@ -220,7 +222,7 @@ After integration, the detached Phase 4 build passed provenance, cache layout, f
 |---|---|---|---|---|
 | 6.1 | Topic split / merge / rename with internal identity resolution and pinned topics (§4.3) | doing | Sol | [Disposable baseline](2026-12-14/knowledge-v2-phase6-topic-baseline.md) confirmed loss of the original topic ID. Child placement and replay passed. |
 | 6.2 | Learned editorial preferences (§8.3) | todo | Sol | |
-| 6.3 | Conflict handling and freshness (§7.3, §7.4) | todo | Sol | |
+| 6.3 | Conflict handling and freshness (§7.3, §7.4) | doing | Sol | [Baseline failure](2026-12-14/knowledge-v2-phase6-conflict-baseline.md) on 7448ae80. Confirm and replay passed. A disputed paste failed with KA003. A dated control retained the effective date only in the receipt. Fix before deployment. |
 | 6.4 | Subject maintenance runs; quality reporting (§17) | todo | Sol | |
 | 6.5 | Owner acceptance test (§16 Phase 6) | todo | Tier 1 + owner | |
 
