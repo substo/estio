@@ -11,6 +11,12 @@
 - The final routing suite runs alongside the grant, budget, recovery and replay fixtures on disposable PostgreSQL 17.10 with pgvector 0.8.0. The [adapter fixtures](../../studio/tests/knowledge-recovery.test.ts) exercise actual saved order, pinned Mac takeover rejection, stale completion, provider attribution, no paid charge from Ollama, manual review, and lost paid responses. Extraction runs through the real metered, structured OpenAI adapter with fake HTTP. The provider hold is retained on a lost response. An authorized result settles once.
 - 249 focused routing, adapter, prompt, E5, Settings and rendered screen tests passed. Changed-file TypeScript and `git diff --check` passed.
 
+## Independent check on the paired Mac
+
+I checked the client from `46fac506` against the local Ollama daemon on 14 December. The loopback version endpoint returned 0.40.19. The status endpoint returned `cloud.disabled=false`. A separate read of the model list found zero installed entries. The actual discovery method returned zero models. Replaying the same status through the injected transport confirmed that discovery stopped after the status check. It made no chat request.
+
+The 14 tests in `lib/studio/companion/knowledge-ollama.test.ts`, `lib/studio/companion/knowledge-cli-admission.test.ts` and `lib/ai/knowledge-agent-admission.test.ts` passed again. No model was installed, no configuration changed and no inference ran. This confirms rejection of the current setup. Positive local generation remains verified only with a simulated adapter.
+
 ## Integration limits
 
 - A fresh lease checks the order across eligible Macs. In-lease fallback uses candidates on the assigned Mac. Ollama supports stored paste comparison. An oversized whole conversation exchange waits at its saved position with the supported size limit. Conversation analysis and other unsupported operations have no Ollama route.
