@@ -241,8 +241,8 @@ Production stays at da9a59c1 with Companion 77. The combined rollout, signed-in 
 
 | # | Item | Status | Owner model | Evidence |
 |---|---|---|---|---|
-| 7.1 | Knowledge-backed research, script outlines, briefs and scoped CRM access | doing | Sol | [Local d5a6a8d3](2026-12-14/knowledge-v2-phase7-subject-creation.md) added selected-subject research, outlines and briefs with Companion 84. Passed 52 tests, scoped database checks and mobile and desktop fixtures. Independent replay created a blank draft, reopened three exact citations and withheld the archived draft. CRM staff lookup is in progress. |
-| 7.2 | Published snapshots and public pages; "Public version out of date" (§14.3) | todo | Sol | |
+| 7.1 | Knowledge-backed research, script outlines, briefs and scoped CRM access | doing | Sol | [Local d5a6a8d3](2026-12-14/knowledge-v2-phase7-subject-creation.md) added selected-subject research, outlines and briefs with Companion 84. Passed 52 tests, scoped database checks and mobile and desktop fixtures. Independent replay created a blank draft, reopened three exact citations and withheld the archived draft. [CRM lookup 66ff6d8f](2026-12-14/knowledge-v2-phase7-crm-lookup.md) passed 58 checks. Independent PG17 and eight focused tests covered both editions, exact revision access, changed membership and exclusion from both customer draft prompts. Integrated release and signed-in checks remain open. |
+| 7.2 | Published snapshots and public pages; "Public version out of date" (§14.3) | doing | Sol | [Website controls](2026-12-14/knowledge-v2-phase7-consumer-baseline.md) verified same-Location draft conflicts and independent addresses across two Locations. |
 | 7.3 | Public/private isolation tests | todo | Sol | |
 | 7.4 | Owner acceptance test (§16 Phase 7) | todo | Tier 1 + owner | |
 
