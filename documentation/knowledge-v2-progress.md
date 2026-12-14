@@ -206,9 +206,11 @@ After Phase 4 integration the superseded Phase 3 build was in private temporary 
 
 ## Phase 6 — Autonomous maintenance
 
+[Maintenance plan and saved-link risk](knowledge-v2-phase6-plan.md). Resolve former topic identities within the existing subject page. Keep one URL scheme and preserve historical links.
+
 | # | Item | Status | Owner model | Evidence |
 |---|---|---|---|---|
-| 6.1 | Topic split / merge / rename with redirects and pinned topics (§4.3) | todo | Sol | |
+| 6.1 | Topic split / merge / rename with internal identity resolution and pinned topics (§4.3) | todo | Sol | |
 | 6.2 | Learned editorial preferences (§8.3) | todo | Sol | |
 | 6.3 | Conflict handling and freshness (§7.3, §7.4) | todo | Sol | |
 | 6.4 | Subject maintenance runs; quality reporting (§17) | todo | Sol | |
