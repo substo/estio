@@ -8,6 +8,8 @@ The main orchestrator thread owns this file. Update it after every slice merges,
 
 **Current release, 15 December 2026.** [Green](2026-12-15/knowledge-v2-companion-92-live.md) serves `a023f872`, web build `QXpKZji99Tf08tWj_xzZz`. [Companion 93](2026-12-15/knowledge-v2-companion-93-release.md#mac-update-and-remaining-live-check) runs `ae735daa`. E5 and both startup checks passed. The previous comparison stopped at 135,595 tokens. All 33 turns still need live confirmation. The existing check runs on 16 December at 02:23 UTC. [Combined acceptance](2026-12-14/knowledge-v2-release-acceptance.md) remains open. Production erasure stays off by owner decision.
 
+**Reader and removal release.** [Integration evidence](2026-12-15/knowledge-v2-subject-release-checks.md#release-handoff). Rows 2.12–2.18 reached the verified remote and clean canonical branch at `f2d475db`. Harbour Library preview completed in 2.11 seconds with no blockers. The owner has the combined production approval request. The live web check remains pending.
+
 ## How to update
 
 - Status values: `todo`, `doing`, `blocked`, `done`, `dropped`.

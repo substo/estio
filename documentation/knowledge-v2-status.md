@@ -8,7 +8,7 @@ All seven phases have code in production. Paste, Ask AI, correction, Undo and sa
 
 ## Reader and cleanup update
 
-**The eight page changes passed integration. Deployment is pending.** No test subject or file was deleted in production.
+**The eight page changes are on the [verified release branch](2026-12-15/knowledge-v2-subject-release-checks.md#release-handoff) at `f2d475db`. Deployment is pending.** No test subject or file was deleted in production.
 
 - **Reader.** All three reading levels exist. The switch updated the address but did not redraw the text. Switching topics left previous controls on screen. The [browser regression](2026-12-15/knowledge-v2-page-audit.md#independent-browser-regression) now shows one button pair after repeated navigation at four widths.
 - **Remove subject.** The subject list and the subject page now offer a preview in the candidate. A [populated disposable subject](2026-12-15/knowledge-subject-bin-verification.md) passed Bin, restore, 30-day expiry and Delete forever. The [attachment tests](2026-12-15/knowledge-subject-owned-files-verification.md) verified that shared files survive and deletion retries unfinished work. These tests used synthetic storage. Restore recovered saved evidence after a Library original was removed. It left the original removed and watches paused.

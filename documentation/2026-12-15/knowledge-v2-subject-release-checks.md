@@ -51,3 +51,11 @@ All four migration files ran together at Read Committed. Role checks passed. The
 The [disposable benchmark](knowledge-subject-bin-latency-follow-up.md) includes the before and after results. All 140 routing tests and SQL assertions passed. Two sessions exercised concurrent writes and foreign references. The 73 focused checks, 40-entry type check and both startup tests passed during integration. The full build at `183145ae` generated 110 pages. Git confirmed that all application and build inputs stayed identical through `4731043a`. Only the unpublished migration, tests and documentation changed. The new SQL was verified separately against its exact file hashes.
 
 **Next live check.** After the approved rollout, open the fictional subject and preview removal. Cancel it. Verify the three reading levels, one pair of summary actions, search navigation, and the five page changes. Leave pending proposals, files and all live records intact. Destructive acceptance uses disposable data only.
+
+## Release handoff
+
+The coordinator fast-forwarded `release/studio-go-live` from `ae735daa` to `f2d475dbd1dd400a74c44e1a9f18d158c1ff3bec`. Git verified the remote tip. The clean canonical checkout matched the same revision, with no included local changes. The final commit changes documentation only. The four SQL hashes still match the rehearsal. The active task checkout is marked keep for acceptance.
+
+The previous application build remains available. Its idle compiler cache was compressed and all ten file digests matched. The compressed copy uses 516,297,806 bytes for 3,779,039,232 allocated bytes of original cache. After the other build released space, the common volume had 28,138,373,120 bytes available. The Mac reported Companion 93, E5, Setup 14 and no work in progress. Estio had no paired device. No recent paid reservation or settlement appeared in either edition.
+
+Before rollout the green manifest, Estio HTML, canonical build artifact and version endpoint agreed on build `QXpKZji99Tf08tWj_xzZz`, revision `a023f872`. Web, Studio, scraper and viewing relay processes were online. The release handoff does not establish a production deployment.
