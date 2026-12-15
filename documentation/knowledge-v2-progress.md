@@ -4,7 +4,7 @@ Source of truth for the Knowledge v2 build. Scope: [knowledge-v2-architecture.md
 
 The main orchestrator thread owns this file. Update it after every slice merges, deploys or fails.
 
-**Current release, 15 December 2026.** All seven phases have shipped to production. Green serves `e9727d40`, build `T0Pgel_T4n3O9llm_PqBR`. The [idle Mac update](2026-12-15/knowledge-v2-companion-90-live.md) at `e87eb26b` passed. Companion 90 reports Codex and E5 ready. Scheduled conversation learning still awaits its first saved comparison. [Combined acceptance](2026-12-14/knowledge-v2-release-acceptance.md) remains open. Production erasure stays off by owner decision.
+**Current release, 15 December 2026.** Blue serves `6841c700`, build `F4o8_Nkub3tX2j7Fca6y6`. The [production checks](2026-12-15/knowledge-v2-companion-91-live.md) verified Companion 91, six exact citation destinations, narrow Review and one recovery notice. The automatic sweep on Companion 90 stopped at the native token limit. No comparison committed. Nested Back focus also needs correction. [Combined acceptance](2026-12-14/knowledge-v2-release-acceptance.md) remains open. Production erasure stays off by owner decision.
 
 ## How to update
 
@@ -369,6 +369,8 @@ The clean canonical checkout matched the remote tip. Both standalone checks and 
 **[Reader and Companion 91 integration](2026-12-15/knowledge-v2-companion-91-release.md).** The release branch advanced from `e87eb26b` to `6841c700646c0a8a59553794da74ee83e1b28fb5` in one fast-forward. The verified build commit differs only by two documentation files. I confirmed zero active jobs, leases or holds before updating the canonical checkout. Its release guard accepted the serving ancestor. All 119 canonical tests and both startup checks passed. The checkout is clean. The Mac reported ready again after temporary memory pressure during the task build. Hosted rollout, companion restart and signed-in verification remained pending at handoff.
 
 **[Final source checks](2026-12-15/knowledge-v2-final-source-readers.md).** On 15 December, the disposable project and channel checks for 4.5 and 5.7 reopened 14 current and historical citations on the final schema. Five project queries ranked the expected Statement first. The Library reader verified the transcript line and rejected a different record. The three Phase 7 database checks passed in the same cluster. The owner restricted new sources to disposable data. Signed-in and physical checks remain separate.
+
+**[Release and acceptance on 6841c700](2026-12-15/knowledge-v2-companion-91-live.md).** The deployment passed with no migrations. The Mac updated only after the comparison ended. One exchange reported 555,089 tokens against 96,000 and left all 33 turns outstanding. The automatic check moved to 16 December at 03:42 Cyprus time. No forced replay, paid calls or new sources. The signed-in reader passed all six quote checks. Back in Loans focused the section instead of the citation. The proposal and notice stayed untouched.
 
 ## Decision log
 
