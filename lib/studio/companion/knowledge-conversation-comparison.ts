@@ -3,14 +3,16 @@ import { knowledgeAgentTools, knowledgeAgentWriteTools, type KnowledgeAgentTool 
 const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
 const searchDefault = 3;
 const searchMax = 4;
+// These are serialized UTF-8 bytes. Native token usage is checked separately.
 const receiptReserve = 2_500;
 const callOverhead = 64;
 const minimumResultBytes = 256;
 
 export const conversationComparisonGuide = `Call read_thread first. Follow its nextCursor in order until the last page. Keep all source part IDs for complete_intake.
 Group durable claims by subject. Search each group with a short query. Search returns ${searchDefault} leads by default and at most ${searchMax} per page. Follow nextCursor with the same arguments when you need more hits. Try distinct terms when the first results miss.
-Use list_outline for placement. The default depth is 1. Page or narrow to a relevant branch as needed. An outline entry with no parent ID is the page root or its direct child. Search hits give previews. Use read_section with the full level for Statements you compare or target. A previouslyShown entry refers to the same evidence already sent in this run.
+Use list_outline for placement. The default depth is 1. Page or narrow to a relevant branch as needed. An outline entry with no parent ID is the page root or its direct child. When an entry has nameSuffix, its full name is the page namePrefix followed by that suffix. Search hits give previews. Use read_section with the full level for Statements you compare or target. A previouslyShown entry refers to the same evidence already sent in this run.
 Use runBudgetRemaining.readBytes to plan further reads. Keep searches small. If a first search page exceeds the allowance, retry the same query with a smaller limit. A full required passage must fit. If required evidence still cannot fit, stop and report the limit.
+Use runBudgetRemaining.writeBytes to plan the full proposal requests, including reading levels and quotes. Stage each group after comparing its evidence so searches for other groups cannot spend its proposal space. Allow for these bytes before sending each proposal. Correct a validation error with the same requestKey. Keep all required evidence and reading levels.
 Stage only supported changes. Use exact source quotes and include all source part IDs and accepted proposal receipts in complete_intake. Use one skipReason when the same reason applies to all uncovered parts.`;
 
 type Result = Record<string, unknown>;
@@ -24,9 +26,34 @@ function select(item: Result, keys: string[]) {
   return Object.fromEntries(keys.filter(key => item[key] != null).map(key => [key, item[key]]));
 }
 
-export function conversationComparison(available: number, timeLeft: () => number) {
+function compactOutlineNames(page: Result) {
+  const entries = items(page.items);
+  const named = entries.filter((entry): entry is Result & { name: string } =>
+    typeof entry.name === "string" && entry.id !== page.rootId);
+  if (named.length < 2) return page;
+  // Common display text can be restored exactly. Keep IDs, hierarchy and versions.
+  const first = named[0].name;
+  let end = first.length;
+  for (const { name } of named.slice(1)) {
+    let index = 0;
+    while (index < end && first[index] === name[index]) index++;
+    end = index;
+  }
+  const split = first.lastIndexOf(" ", end - 1) + 1;
+  if (split < 24) return page;
+  const namePrefix = first.slice(0, split);
+  return { ...page, namePrefix, items: entries.map(entry => {
+    if (entry.id === page.rootId || typeof entry.name !== "string") return entry;
+    const { name, ...metadata } = entry;
+    return { ...metadata, nameSuffix: name.slice(split) };
+  }) };
+}
+
+export function conversationComparison(available: number, timeLeft: () => number, canRecollect = false) {
   let remaining = available;
-  let writeReserve = 4_000;
+  // Reserve multiple requests and acknowledgments. Smaller leases retain their
+  // read space. Actual admitted writes draw down this reserve.
+  let writeReserve = canRecollect ? Math.max(4_000, Math.min(9_000, Math.floor(available / 8))) : 4_000;
   let threadCursor: string | undefined;
   let threadComplete = false;
   let completed = false;
@@ -40,6 +67,7 @@ export function conversationComparison(available: number, timeLeft: () => number
   const reserve = () => receiptReserve + bytes([...sourceParts]) + bytes([...proposals.keys()]);
   const allowance = () => ({
     contextBytes: Math.max(0, remaining), readBytes: Math.max(0, remaining - reserve() - writeReserve),
+    writeBytes: Math.max(0, remaining - reserve()),
     timeMs: Math.max(0, Math.floor(timeLeft())), paidMicros: 0,
   });
 
@@ -67,8 +95,9 @@ export function conversationComparison(available: number, timeLeft: () => number
     async invoke(tool: KnowledgeAgentTool, input: unknown, dispatch: Dispatch): Promise<Result> {
       // Once staged, the handler commits only after validating provider usage.
       if (completed) return { error: "intake_already_staged" };
-      const before = remaining;
-      remaining -= bytes(input) + callOverhead;
+      const writing = knowledgeAgentWriteTools.has(tool);
+      const requestBytes = bytes(input) + callOverhead;
+      remaining -= requestBytes;
       if (!threadComplete && tool !== "read_thread") {
         return respond({ error: "incomplete_coverage", message: "Call read_thread first. Follow its nextCursor through the last page, then retry this call." });
       }
@@ -111,15 +140,19 @@ export function conversationComparison(available: number, timeLeft: () => number
       const deviceInput = search ? { ...search, limit } : outline ? { ...outline, depth: outline.depth ?? 1 } : input;
       const { limit: _limit, ...searchScope } = search ?? {};
       const key = tool === "complete_intake" ? tool
-        : tool + JSON.stringify(search ? searchScope : section ? { ...section, level } : deviceInput);
+        : tool + (proposal ? proposal.requestKey : JSON.stringify(search ? searchScope : section ? { ...section, level } : deviceInput));
       const smallerSearch = Boolean(search && !search.cursor && limit && limit > 1);
-      const writing = knowledgeAgentWriteTools.has(tool);
       const usable = remaining - (tool === "complete_intake" ? 0 : reserve() + (writing ? 0 : writeReserve));
       if (usable < minimumResultBytes) return budgetError(key, tool, minimumResultBytes, usable, smallerSearch);
 
       // Every read, including a repeat, reaches the device authorization and revision fences.
       const result = await dispatch(tool, deviceInput);
-      if (result.error) return respond(result);
+      if (result.error) {
+        if (result.error === "knowledge_context_limit" || writing && result.error === "budget_exhausted") {
+          blocked.set(key, String(result.message));
+        }
+        return respond(result);
+      }
       const observed = new Map<string, string>();
       const show = (item: Result, kind: string, reference: Result) => {
         const id = kind + JSON.stringify(reference);
@@ -143,24 +176,34 @@ export function conversationComparison(available: number, timeLeft: () => number
           }),
         };
       } else if (outline) {
-        content = {
+        content = compactOutlineNames({
           ...select(result, ["rootId", "path", "approvedCount", "topicCount", "categories", "hasMore", "nextCursor", "coverage"]),
           items: items(result.items).map(topic => show({
             ...select(topic, ["id", "name", "version", "directCount"]),
             parentId: topic.parent_id === result.rootId ? undefined : topic.parent_id,
           }, tool, select(topic, ["id", "version"]))),
-        };
+        });
       } else if (section) {
         content = show(result, tool, { id: section.id, revision: result.revision, asOf: section.asOf, level });
-      } else if (tool === "read_thread" && threadCursor) {
-        const { readHead: _readHead, earlierProposals: _earlierProposals, ...page } = result;
-        content = page;
+      } else if (tool === "read_thread") {
+        // Part IDs anchor exact, unmodified text. The cursor already gives its order.
+        content = {
+          ...select(result, ["hasMore", "nextCursor", "coverage", ...(threadCursor ? [] : ["readHead", "earlierProposals"])]),
+          parts: items(result.parts).map(part => select(part, ["partId", "text"])),
+        };
+      } else if (proposal && typeof result.proposalId === "string") {
+        // Affected IDs repeat the request. The server receipt is all completion needs.
+        content = { proposalId: result.proposalId };
       }
 
       const deliveredParts = tool === "read_thread" ? items(content.parts).map(part => part.partId as string) : [];
       const required = bytes({ ...content, runBudgetRemaining: allowance() }) + callOverhead;
       const coverageBytes = deliveredParts.length ? bytes([...sourceParts, ...deliveredParts]) - bytes([...sourceParts]) : 0;
-      if (required + coverageBytes > usable) return budgetError(key, tool, required + coverageBytes, usable, smallerSearch);
+      const proposalBytes = proposal && typeof result.proposalId === "string" && !proposals.has(result.proposalId)
+        ? bytes([result.proposalId]) - 1 : 0;
+      if (required + coverageBytes + proposalBytes > usable) {
+        return budgetError(key, tool, required + coverageBytes + proposalBytes, usable, smallerSearch);
+      }
 
       // A server-side read may already have returned successfully. Only delivered
       // results can satisfy the companion's evidence and coverage checks.
@@ -176,7 +219,7 @@ export function conversationComparison(available: number, timeLeft: () => number
         proposals.set(result.proposalId, proposal.evidenceRefs.flatMap(ref => "chunkId" in ref ? [ref.chunkId] : []));
       }
       if (tool === "complete_intake" && result.completionPending === true) completed = true;
-      if (writing && tool !== "complete_intake") writeReserve = Math.max(0, writeReserve - (before - remaining + required));
+      if (writing && tool !== "complete_intake") writeReserve = Math.max(0, writeReserve - requestBytes - required);
       return respond(content);
     },
   };

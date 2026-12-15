@@ -12,6 +12,7 @@ import { createStudioDb, StudioDbError } from "../../lib/studio/db";
 import { PAIRING_CODE_ALPHABET, readDeviceCommand, type DeviceOperation } from "../../lib/studio/devices-policy";
 import { createKnowledgeWatchHandler } from "../../lib/studio/knowledge-watches-collector";
 import { createKnowledgeAgentHandler } from "../../lib/studio/companion/knowledge-agent";
+import { createConversationRecovery } from "../../lib/studio/companion/knowledge-conversation-recovery";
 import { createKnowledgeConversationsHandler } from "../../lib/studio/companion/knowledge-conversations";
 import { createLocalTextAdapter } from "../../lib/studio/companion/providers";
 import { executeKnowledgeAgentTool } from "../../lib/studio/knowledge-agent/device";
@@ -92,9 +93,14 @@ test("scheduled conversations compare and resume at whole exchanges under the re
   const handler = createKnowledgeWatchHandler(db, { web: () => assert.fail("Unexpected web request") });
   const run = (job: StudioJob) => handler(job, { workerId: hostId, signal: new AbortController().signal });
   const waiting = (error: unknown) => error instanceof StudioJobError && error.code === "knowledge_watch_wait";
-  const collectOnMac = createKnowledgeConversationsHandler({ enabled: () => true, repositories: () => [repoPath], home });
+  const collectorOptions = { enabled: () => true, repositories: () => [repoPath], home };
+  const ordinaryCollector = createKnowledgeConversationsHandler(collectorOptions);
+  let collectOnMac = ordinaryCollector;
   const collect = async (job: StudioJob) => conversationResult.parse(await collectOnMac(job, { workerId, signal: new AbortController().signal }));
   const related = randomUUID();
+  const denseFacts = ["west damper", "north valve", "south gauge", "east sensor"].map((item, index) =>
+    `The ${item} inspection found calibration mark ${index + 71} in the orchard equipment log. `
+    + "The recorded result applies to the ventilated growing bay after the spring equipment service, with the original instrument retained in place.");
   const firstQuote = "Orchard growing conditions, observation 1.";
   const revisionText = "The grower checks the soil before opening the vents.";
   const insertText = "The sensor has a blue calibration tag.";
@@ -104,6 +110,9 @@ test("scheduled conversations compare and resume at whole exchanges under the re
   const completedBatches: { readHead: unknown; parts: string[]; outlineBytes: number; remaining: number; fanout: boolean }[] = [];
   let mcpFailure: unknown;
   let overLimit = false;
+  let denseTrace: "original" | "retry" | undefined;
+  let denseExpected: { turns: string[]; readHead: unknown } | undefined;
+  let denseReceipts: string[] = [];
   let tryV2Revision = false;
   let staleAtFinalization = false;
   let revisionTarget: { id: string; topicId: string; revision: number; text: string } | undefined;
@@ -150,6 +159,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       const first = await rpc("read_thread");
       assert.equal(first.error, undefined, first.message);
       const parts = [...first.parts];
+      let threadPages = 1;
       let budgetLeft = first.runBudgetRemaining;
       for (let cursor = first.nextCursor; cursor;) {
         const page = await rpc("read_thread", { cursor });
@@ -160,6 +170,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
           Buffer.byteLength(JSON.stringify(content)) + Buffer.byteLength(JSON.stringify({ cursor })));
         budgetLeft = runBudgetRemaining;
         parts.push(...page.parts);
+        threadPages++;
         cursor = page.nextCursor;
       }
       assert.equal(new Set(parts.map(part => part.partId)).size, parts.length);
@@ -188,6 +199,106 @@ test("scheduled conversations compare and resume at whole exchanges under the re
         assert.equal(decision.completionPending, true, decision.message);
         return reply([...events, { type: "item.completed", item: { type: "agent_message", text: "Staged the scoped change." } },
           { type: "turn.completed" }].map(event => JSON.stringify(event)).join("\n"));
+      }
+      if (denseTrace) {
+        assert.ok(denseExpected);
+        assert.deepEqual(first.readHead, denseExpected.readHead);
+        const normalize = (text: string) => text.replaceAll(/\[Codex[^\n]*\]\n/g, "").replaceAll(/\s/g, "");
+        const delivered = parts.map(part => part.text).join("");
+        assert.equal(createHash("sha256").update(normalize(delivered)).digest("hex"),
+          createHash("sha256").update(normalize(denseExpected.turns.join(""))).digest("hex"),
+          "Every turn in the leased unit must reach the native session");
+        denseReceipts = [];
+        const done = () => reply([...events, { type: "item.completed", item: { type: "agent_message", text: "Inspection comparison finished." } },
+          { type: "turn.completed", usage: { input_tokens: overLimit ? 96_000 : 18_000, output_tokens: 500 } }].map(event => JSON.stringify(event)).join("\n"));
+        const queries = ["orchard", "vents", "soil", "wind", "south", "bed", "orchard vents",
+          "orchard soil", "soil moisture", "wind shield", "growing conditions", "south bed", "soil stable",
+          "orchard wind", "vents bed", "wind conditions", "shield protects", "vents stable", "moisture stable",
+          "growing season", "orchard record", "orchard shield", "soil bed"];
+        let query = 0;
+        let section = 0;
+        let outlineCursor: string | undefined;
+        const topics: string[] = [];
+        const hits = new Set<string>();
+        const order = "SO SSSSSS OO SSSSSSSSS RRR S R SS O S R SSS O R".replaceAll(" ", "");
+        for (const step of order) {
+          const result = step === "S" ? await rpc("search_knowledge", { query: queries[query++], limit: 4 })
+            : step === "O" ? await rpc("list_outline", { depth: 1, cursor: outlineCursor })
+            : await rpc("read_section", { id: topics[section++] });
+          if (result.error === "knowledge_context_limit") {
+            t.diagnostic(`Dense trace stopped at ${step} ${query}/${section}: ${result.message}`);
+            return done();
+          }
+          assert.equal(result.error, undefined, `Dense trace ${step} ${query}/${section}: ${result.message}`);
+          if (step === "S") for (const hit of result.items) hits.add(hit.id);
+          budgetLeft = result.runBudgetRemaining;
+          if (step === "O") {
+            topics.push(...result.items.filter((item: { id: string }) => item.id !== prompt.subjectId)
+              .map((item: { id: string }) => item.id));
+            outlineCursor = result.nextCursor;
+          }
+        }
+        assert.equal(query, 23);
+        assert.equal(section, 6);
+        assert.ok(hits.size >= 8, `Expected distinct search evidence, saw ${hits.size} hits`);
+        if (denseTrace === "original") assert.equal(threadPages, 3);
+        if (denseTrace === "retry") {
+          for (const number of [11, 23, 35, 47]) {
+            const extra = await rpc("search_knowledge", { query: `Orchard record ${number}` });
+            assert.equal(extra.error, undefined, extra.message);
+            for (const hit of extra.items) hits.add(hit.id);
+          }
+          assert.ok(hits.size >= 12, `Expected varied evidence in the denser retry, saw ${hits.size} hits`);
+        }
+        t.diagnostic(`Dense trace ${threadPages} thread pages and ${parts.length} parts left ${budgetLeft.readBytes} read bytes and ${budgetLeft.contextBytes} total bytes before its extra reads and writes.`);
+        for (const [index, fact] of denseFacts.entries()) {
+          const part = parts.find(candidate => candidate.text.includes(fact));
+          if (!part) continue;
+          const split = fact.indexOf(". ") + 1;
+          const change = {
+            levels: {
+              headline: "Orchard calibration inspection result",
+              bullets: [
+                `**Inspection finding:** ${fact.slice(0, split)}`,
+                `**Equipment scope:** ${fact.slice(split + 1)}`,
+                "**Service timing:** The equipment result applies after the spring equipment service.",
+              ].map(text => ({ text, citations: [0] })),
+              sentenceSpans: [{ start: 0, end: split, citations: [0] }, { start: split + 1, end: fact.length, citations: [0] }],
+            },
+            requestKey: `dense-fact-${index}`, operation: "insert", targetTopicId: topics[index],
+            text: fact, reason: "Record the dated results of the orchard equipment inspection and retain the specified conditions.",
+            evidenceRefs: [{ chunkId: part.partId, quote: fact }],
+          };
+          const invalid = await rpc("propose_change", {
+            ...change, evidenceRefs: [{ chunkId: part.partId, quote: fact.replace("inspection", "survey") }],
+          });
+          if (invalid.error === "knowledge_context_limit") {
+            t.diagnostic(`Proposal ${index + 1} was refused: ${invalid.message}`);
+            return done();
+          }
+          assert.equal(invalid.error, "invalid_evidence", invalid.message);
+          const proposal = await rpc("propose_change", change);
+          if (proposal.error === "knowledge_context_limit") {
+            t.diagnostic(`Proposal ${index + 1} was refused: ${proposal.message}`);
+            return done();
+          }
+          assert.equal(proposal.error, undefined, proposal.message);
+          assert.equal(typeof proposal.proposalId, "string");
+          const replay = await rpc("propose_change", change);
+          if (replay.error === "knowledge_context_limit") {
+            t.diagnostic(`Proposal ${index + 1} replay was refused: ${replay.message}`);
+            return done();
+          }
+          assert.equal(replay.proposalId, proposal.proposalId, replay.message);
+          denseReceipts.push(proposal.proposalId);
+        }
+        const decision = await rpc("complete_intake", {
+          processedPartIds: parts.map(part => part.partId), proposalIds: denseReceipts,
+          skipReason: "The rest of the batch repeats routine inspection notes.",
+        });
+        assert.equal(decision.completionPending, true, decision.message);
+        t.diagnostic(`Dense trace left ${decision.runBudgetRemaining.contextBytes} bytes after its receipt.`);
+        return done();
       }
       // The giant exchange consumes more of its allowance. Follow the same
       // read-budget guidance a model receives and keep that comparison focused.
@@ -548,8 +659,8 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       p_input: { sourceType: "agent_conversations", subjectId: subject, authority: "internal", cadenceHours: 24,
         target: { repoPath, agents: ["codex"], backfillDays: "all" } },
     });
-    const scheduledCheck = async (continuation = false, sourceWatch = watch) => {
-      const [{ id, delayed }] = continuation
+    const scheduledCheck = async (continuation = false, sourceWatch = watch, due = false) => {
+      const [{ id, delayed }] = continuation || due
         ? await client.$queryRaw<{ id: string; delayed: boolean }[]>`
           SELECT j.id,j.run_after>clock_timestamp() AS delayed FROM studio.studio_jobs j
           JOIN studio.studio_knowledge_watches w ON w.location_id=j.location_id
@@ -578,18 +689,19 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       SELECT target->'_watch' AS state,last_error,last_fingerprint,next_run_at>clock_timestamp() AS backoff
       FROM studio.studio_knowledge_watches WHERE id=${watch}::uuid`)[0];
 
-    const compareOnMac = createKnowledgeAgentHandler({
-      deviceId: device, enabled: () => true, credentials, usage: async () => ({}), fetcher,
+    const makeAgent = (conversationRecovery?: ReturnType<typeof createConversationRecovery>) => createKnowledgeAgentHandler({
+      deviceId: device, enabled: () => true, credentials, usage: async () => ({}), fetcher, conversationRecovery,
       adapter: provider => { assert.equal(provider, "codex"); return adapter; },
     });
+    let compareOnMac = makeAgent();
     const runMac = (job: StudioJob) => runStudioJob(job, {
       queue: macQueue, workerId, handlers: {
         "studio.knowledge_agent": compareOnMac, "studio.knowledge_repository": collectOnMac,
       },
     });
     const checks: StudioJob[] = [];
-    const start = async (continuation = false, sourceWatch = watch) => {
-      const job = await scheduledCheck(continuation, sourceWatch);
+    const start = async (continuation = false, sourceWatch = watch, due = false) => {
+      const job = await scheduledCheck(continuation, sourceWatch, due);
       if (sourceWatch === watch) checks.push(job);
       await assert.rejects(() => run(job), waiting);
       const [collection] = await claim();
@@ -767,7 +879,135 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       return turnText(turn, size);
     });
     assert.equal(appended.reduce((total, turn) => total + Buffer.byteLength(turn), 0), 24_951);
-    texts.push(...appended);
+    const denseWatch = randomUUID();
+    await client.$executeRaw`
+      INSERT INTO studio.studio_knowledge_watches(location_id,id,subject_id,source_type,target,authority,cadence_hours,trust_auto_apply)
+      SELECT location_id,${denseWatch}::uuid,subject_id,source_type,
+        (target-'_watch')||jsonb_build_object('_watch',jsonb_build_object('app',${app}::text,'actor',${actor}::text,
+          'frontier',jsonb_build_array(${JSON.stringify(last.positions)}::jsonb))),
+        authority,cadence_hours,false
+      FROM studio.studio_knowledge_watches WHERE id=${watch}::uuid`;
+    const denseStart = texts.length;
+    const denseAppended = appended.map((text, index) => {
+      const fact = denseFacts[index];
+      return fact ? fact + "\n" + text.slice(fact.length + 1) : text;
+    });
+    const finalTurns = Array.from({ length: 10 }, (_, index) => {
+      const turn = denseStart + appended.length + index;
+      if (index % 5 === 0) userTurns.add(turn);
+      return turnText(turn, 3100);
+    });
+    texts.push(...denseAppended, ...finalTurns);
+    await writeFile(file, source());
+    await client.$executeRaw`UPDATE studio.studio_knowledge_briefs
+      SET brief='Inspection 1: record the soil moisture and wind shield clearances for '
+        ||left(topic_id::text,8)||' before opening the south bed vents.'
+      WHERE location_id=${loc}`;
+    const recoveryDirectory = join(home, "comparison-recovery");
+    const freshRecovery = () => {
+      const recovery = createConversationRecovery(recoveryDirectory, device);
+      collectOnMac = createKnowledgeConversationsHandler({ ...collectorOptions, recovery });
+      compareOnMac = makeAgent(recovery);
+    };
+    freshRecovery();
+    await heartbeat({ ...report, version: "studio-companion-87" });
+    const dense = await start(false, denseWatch);
+    const denseDelta = await collect(dense.collection);
+    assert.deepEqual(denseDelta.turns.map(turn => turn.text), denseAppended);
+    assert.equal(denseDelta.turns.filter(turn => turn.role === "user").length, 8);
+    assert.equal(Math.max(...denseDelta.turns.map(turn => Buffer.byteLength(turn.text))), 2659);
+    const expectSource = (delta: typeof denseDelta, prior: unknown) => ({
+      turns: delta.turns.map(turn => turn.text),
+      readHead: { [conversation]: { from: prior, through: delta.positions[conversation] } },
+    });
+    denseExpected = expectSource(denseDelta, last.positions[conversation]);
+    denseTrace = "original";
+    await runMac(dense.collection);
+    const denseAgent = await compare(dense.job, dense.collection);
+    denseTrace = undefined;
+    assert.deepEqual(await client.$queryRaw`
+      SELECT status,last_error_code FROM studio.studio_jobs WHERE id=${denseAgent.id}::uuid`,
+      [{ status: "failed", last_error_code: "knowledge_context_limit" }]);
+    const densePosition = async () => (await client.$queryRaw<{ positions: object }[]>`
+      SELECT target#>'{_watch,frontier,0}' AS positions FROM studio.studio_knowledge_watches WHERE id=${denseWatch}::uuid`)[0].positions;
+    assert.deepEqual(await densePosition(), last.positions);
+    const nextDue = async (failed: StudioJob) => {
+      const before = await densePosition();
+      await assert.rejects(() => run(failed), { code: "knowledge_context_limit" });
+      assert.equal(await queue.fail(failed.id, hostId,
+        { code: "knowledge_context_limit", message: "Synthetic context stop", retryable: false }, failed.lease_token), "failed");
+      assert.deepEqual(await densePosition(), before);
+      // Advance the disposable clock. Offer the next check through the deployed scheduler.
+      await client.$executeRaw`
+        UPDATE studio.studio_knowledge_watches SET next_run_at='2000-01-01' WHERE id=${denseWatch}::uuid`;
+      assert.equal((await client.$queryRaw<{ id: string }[]>`
+        SELECT studio.studio_claim_due_knowledge_watches(1) AS id`)[0].id.length, 36);
+      freshRecovery();
+      return start(false, denseWatch, true);
+    };
+    const recovered: string[] = [];
+    const densePublished: string[] = [];
+    let denseCompleted = 0;
+    let previousRefusal: number | undefined = denseDelta.turns.length;
+    let pass = await nextDue(dense.job);
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const before = await densePosition();
+      assert.deepEqual(pass.collection.payload.positions, before);
+      const delta = await collect(pass.collection);
+      assert.equal(delta.turns[0].role, "user");
+      if (previousRefusal !== undefined) assert.ok(delta.turns.length < previousRefusal, "Retry makes a strictly smaller unit");
+      t.diagnostic(`Recovery attempt ${attempt + 1} collected ${delta.turns.length} whole-exchange turns.`);
+      await runMac(pass.collection);
+      const stress = recovered.length < appended.length;
+      denseExpected = expectSource(delta, pass.collection.payload.positions &&
+        (pass.collection.payload.positions as Record<string, unknown>)[conversation]);
+      denseTrace = stress ? "retry" : undefined;
+      const agent = await compare(pass.job, pass.collection);
+      denseTrace = undefined;
+      const [outcome] = await client.$queryRaw<{ status: string; last_error_code: string | null }[]>`
+        SELECT status,last_error_code FROM studio.studio_jobs WHERE id=${agent.id}::uuid`;
+      assert.deepEqual(await densePosition(), before);
+      if (outcome.last_error_code === "knowledge_context_limit") {
+        previousRefusal = delta.turns.length;
+        pass = await nextDue(pass.job);
+        continue;
+      }
+      assert.equal(outcome.status, "succeeded", outcome.last_error_code ?? undefined);
+      previousRefusal = undefined;
+      denseCompleted++;
+      recovered.push(...delta.turns.map(turn => turn.text));
+      if (stress) densePublished.push(...denseReceipts);
+      await finish(pass.job, true, delta.more);
+      assert.deepEqual(await densePosition(), delta.positions);
+      if (!delta.more) break;
+      pass = await start(true, denseWatch);
+    }
+    assert.equal(densePublished.length, denseFacts.length);
+    assert.equal(new Set(densePublished).size, denseFacts.length);
+    assert.deepEqual(recovered, [...denseAppended, ...finalTurns]);
+    for (const [index, receipt] of densePublished.entries()) {
+      assert.deepEqual(await db.call<string[]>("studio_read_knowledge_pending_quotes", {
+        p_location: loc, p_app: app, p_user: actor, p_subject: subject, p_receipt: receipt,
+      }), [denseFacts[index]]);
+    }
+    assert.deepEqual(await client.$queryRaw`
+      SELECT status,result->>'reason' AS reason FROM studio.studio_knowledge_changes
+      WHERE location_id=${loc} AND receipt->>'conversationWatchId'=${denseWatch} ORDER BY idempotency_key`,
+      denseFacts.map(() => ({ status: "pending", reason: "ask_first" })));
+    await client.$executeRaw`UPDATE studio.studio_knowledge_briefs SET brief='The south bed is checked before the vents open.'
+      WHERE location_id=${loc}`;
+    const finishedPosition = await densePosition();
+    const denseReplay = await start(false, denseWatch);
+    assert.deepEqual(denseReplay.collection.payload.positions, finishedPosition);
+    assert.deepEqual((await collect(denseReplay.collection)).turns, []);
+    await runMac(denseReplay.collection);
+    await finish(denseReplay.job, false);
+    assert.deepEqual(await densePosition(), finishedPosition);
+    assert.deepEqual(await claim(), []);
+    collectOnMac = ordinaryCollector;
+    compareOnMac = makeAgent();
+    for (let index = 0; index < finalTurns.length; index += 5) userTurns.delete(denseStart + appended.length + index);
+    texts.splice(denseStart, denseAppended.length + finalTurns.length, ...appended);
     await writeFile(file, source());
     await client.$executeRaw`UPDATE studio.studio_knowledge_briefs SET brief=repeat('Orchard soil. ', 7000)
       WHERE location_id=${loc} AND topic_id=${related}::uuid`;
@@ -828,10 +1068,13 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     assert.deepEqual(await client.$queryRaw`SELECT status FROM studio.studio_jobs WHERE id=${rejectedRevision.id}::uuid`, [{ status: "failed" }]);
     assert.deepEqual(await savedProposals(), [{ quote: firstQuote }]);
     assert.deepEqual(await client.$queryRaw`
-      SELECT count(*)::int AS changes FROM studio.studio_knowledge_changes WHERE location_id=${loc}`, [{ changes: 1 }]);
+      SELECT count(*)::int AS changes FROM studio.studio_knowledge_changes WHERE location_id=${loc}
+        AND receipt->>'conversationWatchId' IS DISTINCT FROM ${denseWatch}`, [{ changes: 1 }]);
     assert.deepEqual(await client.$queryRaw`
-      SELECT count(*)::int AS quotes FROM studio.studio_knowledge_excerpts WHERE location_id=${loc}
-        AND meta->>'origin'='knowledge_agent_conversation'`, [{ quotes: 1 }]);
+      SELECT count(*)::int AS quotes FROM studio.studio_knowledge_excerpts x
+      JOIN studio.studio_knowledge_subject_sources s ON (s.location_id,s.id)=(x.location_id,x.source_id)
+      WHERE x.location_id=${loc} AND s.watch_id=${watch}::uuid
+        AND x.meta->>'origin'='knowledge_agent_conversation'`, [{ quotes: 1 }]);
     assert.deepEqual(await client.$queryRaw`
       SELECT completion_hash FROM studio.studio_knowledge_run_usage WHERE job_id=${rejectedRevision.id}::uuid`, [{ completion_hash: null }]);
     await assertStopped(revisionStop.job, "knowledge_watch_collection", /stopped before finishing/);
@@ -977,7 +1220,8 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     assert.deepEqual(await history(), undoneHistory);
     assert.deepEqual(await client.$queryRaw`
       SELECT kind,status,conflict,count(*)::int AS count FROM studio.studio_knowledge_changes
-      WHERE location_id=${loc} GROUP BY kind,status,conflict ORDER BY kind,status`,
+      WHERE location_id=${loc} AND receipt->>'conversationWatchId' IS DISTINCT FROM ${denseWatch}
+      GROUP BY kind,status,conflict ORDER BY kind,status`,
       [
         { kind: "add", status: "applied", conflict: false, count: 1 },
         { kind: "add", status: "pending", conflict: false, count: 1 },
@@ -1001,11 +1245,12 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     assert.equal((await savedProposals()).length, 2);
     assert.deepEqual(await client.$queryRaw`
       SELECT count(DISTINCT source_id)::int AS sources
-      FROM studio.studio_knowledge_agent_intakes WHERE location_id=${loc}`, [{ sources: compared.length + 1 }]);
+      FROM studio.studio_knowledge_agent_intakes i JOIN studio.studio_jobs j ON j.id=i.job_id
+      WHERE i.location_id=${loc} AND j.payload->>'watchId'=${watch}`, [{ sources: compared.length + 1 }]);
     assert.deepEqual(await client.$queryRaw`SELECT count(*)::int AS paid FROM studio.studio_ai_usage WHERE location_id=${loc}`, [{ paid: 0 }]);
     assert.deepEqual(await client.$queryRaw`
       SELECT count(*)::int AS metered FROM studio.studio_knowledge_run_usage WHERE location_id=${loc}
-        AND token_allowance=96000 AND input_tokens=18000 AND output_tokens=500`, [{ metered: compared.length }]);
+        AND token_allowance=96000 AND input_tokens=18000 AND output_tokens=500`, [{ metered: compared.length + denseCompleted }]);
 
     const thread = randomUUID();
     // The existing Ask AI fixture covers authorization of a named-thread

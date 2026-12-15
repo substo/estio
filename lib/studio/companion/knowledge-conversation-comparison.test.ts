@@ -94,3 +94,21 @@ test("coverage accepts only delivered parts and proposal receipts", async () => 
   }, async () => ({ completionPending: true }));
   assert.equal(completed.completionPending, true);
 });
+
+test("outline compression preserves each complete name and revision", async () => {
+  const meter = conversationComparison(15_000, () => 10_000);
+  await meter.invoke("read_thread", {}, async () => source);
+  const root = { id: targetId, name: "Orchard", version: 1 };
+  const names = ["North bed", "South bed", "West bed"].map(bed => `Growing season ventilation inspection: ${bed}`);
+  const update = async () => ({
+    rootId: root.id, items: [root, ...names.map((name, index) => ({
+      id: `topic-${index}`, name, version: 2, parent_id: root.id,
+    }))],
+  });
+  const result = await meter.invoke("list_outline", {}, update);
+  const topics = result.items as Array<{ name?: string; nameSuffix?: string; version: number }>;
+  assert.deepEqual(topics.slice(1).map(item => item.name ?? String(result.namePrefix) + item.nameSuffix), names);
+  assert.deepEqual(topics.map(item => item.version), [1, 2, 2, 2]);
+  const repeat = await meter.invoke("list_outline", {}, update);
+  assert.ok((repeat.items as Array<{ previouslyShown?: boolean }>).every(item => item.previouslyShown));
+});

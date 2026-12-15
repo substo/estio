@@ -1,3 +1,4 @@
+import type { ConversationRecovery } from "./knowledge-conversation-recovery";
 import type { ProjectSourcePolicy } from "../knowledge-agent/project-policy";
 import { codeRef } from "../knowledge-code-policy";
 import { execFile } from "node:child_process";
@@ -928,7 +929,10 @@ export async function collectKnowledgeConversations(input: {
   indexHeads?: boolean;
   /** Cumulative backfill progress from earlier runs. Absent when the backfill starts. */
   progress?: ConversationProgress | null;
-}, options: { home?: string; signal?: AbortSignal } = {}): Promise<ConversationBatch> {
+}, options: {
+  home?: string; signal?: AbortSignal;
+  scheduled?: { limit?: number; record: (batch: ConversationBatch, exchanges: number) => Promise<void> };
+} = {}): Promise<ConversationBatch> {
   const home = await realpath(options.home ?? homedir());
   const { signal } = options;
   const since = new Date(input.since).toISOString();
@@ -979,7 +983,8 @@ export async function collectKnowledgeConversations(input: {
       return false;
     }
     if (!tooBig) {
-      if (input.projectLoop && exchange.turns.length && groups.size > 0 && !groups.has(id)) { batch.more = true; return false; }
+      if (exchange.turns.length && exchangesRead >= (options.scheduled?.limit ?? Infinity)) { batch.more = true; return false; }
+      if ((input.projectLoop || options.scheduled) && exchange.turns.length && groups.size > 0 && !groups.has(id)) { batch.more = true; return false; }
       if (!(id in batch.positions) && Object.keys(batch.positions).length >= 100) { batch.more = true; return false; }
       if (batch.turns.length && (bytes + cost > MAX_BATCH_BYTES || batch.turns.length + exchange.turns.length > MAX_BATCH_TURNS
         || (cost > 0 && group.turns > 0 && group.cost + cost > recordBytes)
@@ -1244,6 +1249,7 @@ export async function collectKnowledgeConversations(input: {
     batch.threadRead = { exchanges: exchangesRead, subagents: Math.max(0, t3Sessions.length - 1), skipped: oversized };
   }
   if (input.conversationAgent && input.learning?.kind === "topic") batch.matchedThreads = [...matchedThreads].slice(-2000);
+  await options.scheduled?.record(batch, exchangesRead);
   return conversationResult.parse({ ...batch, ...(heads.length ? { heads } : {}), ...(oversized ? { oversized } : {}) });
 }
 
@@ -1390,7 +1396,7 @@ export async function measureKnowledgeConversations(input: { repoPath: string; a
   };
 }
 
-export function createKnowledgeConversationsHandler(deps: { enabled: () => boolean; repositories?: () => string[]; home?: string }): StudioJobHandler {
+export function createKnowledgeConversationsHandler(deps: { enabled: () => boolean; repositories?: () => string[]; home?: string; recovery?: ConversationRecovery }): StudioJobHandler {
   return async (job, { signal }) => {
     const target = readConversationTarget(job.payload);
     const unavailable = () => new StudioJobError("knowledge_conversations_unavailable", "Allow this checkout in the authorizing Mac’s Studio repository configuration.", false);
@@ -1401,8 +1407,9 @@ export function createKnowledgeConversationsHandler(deps: { enabled: () => boole
     const since = iso(job.payload.since);
     if (!since) throw unavailable();
     const progress = conversationProgress.safeParse(job.payload.progress);
+    const scheduled = job.payload.conversationAgent === true ? await deps.recovery?.collection(job) : undefined;
     return collectKnowledgeConversations({ ...target, repoPath: root, since, positions: conversationPositions.parse(job.payload.positions ?? {}),
       learning: job.payload.conversationLearning ? conversationLearningScope.parse(job.payload.conversationLearning) : undefined,
-      conversationAgent: job.payload.conversationAgent === true, topicThreads: conversationThreadMatches.parse(job.payload.topicThreads ?? []), indexHeads: job.payload.conversationIndex === true, quickTest: job.payload.quickTest === true, projectLoop: job.payload.localProjectCollection === true, progress: progress.success ? progress.data : null }, { signal, home: deps.home });
+      conversationAgent: job.payload.conversationAgent === true, topicThreads: conversationThreadMatches.parse(job.payload.topicThreads ?? []), indexHeads: job.payload.conversationIndex === true, quickTest: job.payload.quickTest === true, projectLoop: job.payload.localProjectCollection === true, progress: progress.success ? progress.data : null }, { signal, home: deps.home, scheduled });
   };
 }

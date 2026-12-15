@@ -1,3 +1,4 @@
+import type { ConversationRecovery } from "./knowledge-conversation-recovery";
 import { conversationComparison, conversationComparisonGuide } from "./knowledge-conversation-comparison";
 import { createKnowledgeMaintenanceHandler } from "./knowledge-maintenance";
 import { projectAccessGrant, projectOid, projectTopicScope, type projectTurnAnchor } from "../knowledge-agent/project-policy";
@@ -61,6 +62,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
   repositories?: () => Promise<string[]>;
   fetcher?: typeof fetch;
   conversationHome?: string;
+  conversationRecovery?: ConversationRecovery;
   ollama?: KnowledgeOllama;
   encodeQuery?: (query: string, signal: AbortSignal) => Promise<number[]>;
   /** Content-free call summary (tool, operation, error code) so a run can be diagnosed without storing source text. */
@@ -232,8 +234,9 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       const local = "ollama" in choice;
       const skill = projectSkill ?? (local ? localSkill() : await nativeSkill());
       const sessionTools = local ? localTools : tools;
-      // Ollama checks the complete serialized request before every inference. The
-      // CLI receives observations through the broker, so subtract those here.
+      // The broker uses one serialized byte per allowance unit as a conservative
+      // admission estimate. It does not convert bytes into measured model tokens.
+      // Keep native overhead separate and validate native usage before publication.
       let remainingContext = budget ? budget.unitTokens - Buffer.byteLength(skill)
         - (conversationOnly ? 0 : editorialBytes) - (local ? 0 : 8_000) : Infinity;
       const checkContext = (text: string, operation: string) => {
@@ -265,7 +268,9 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       const readClaims: unknown[] = [];
       const readQuotes = new Set<unknown>();
       let readDiscussion = false;
-      const comparison = !local && meteredConversation ? conversationComparison(remainingContext, timeLeft) : undefined;
+      const comparison = !local && meteredConversation
+        ? conversationComparison(remainingContext, timeLeft, sourceKind === "watch" && Boolean(deps.conversationRecovery))
+        : undefined;
       readComparison = comparison;
       const dispatch = async (tool: KnowledgeAgentTool, args: unknown): Promise<Record<string, unknown>> => {
         signal.throwIfAborted();
@@ -528,6 +533,9 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       }, [...sessionTools], error => {
         if (pasteSection && pasteToolErrors.has(error)) pasteToolError ??= error;
         if (overview && pasteToolErrors.has(error)) projectToolError ??= error;
+        if (comparison && error === "transport_limit" && !stagedIntake) {
+          contextLimit ??= "The comparison exhausted its tool transport allowance before recording coverage.";
+        }
         if (!comparison && error === "knowledge_context_limit") contextLimit ??= "A whole unit exceeds the available context. Review the Research model and run limits.";
       }, budget && !local && !comparison ? checkContext : undefined, budget && !local && !comparison ? () => ({
         contextBytes: Math.max(0, remainingContext), timeMs: Math.max(0, Math.floor(timeLeft())), paidMicros: 0,
@@ -621,6 +629,13 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
           `The whole exchange requires ${exchanges.bytes.toLocaleString("en-US")} context bytes. No eligible model can read it. Its position has not advanced.`, false);
         result = await runLocalRoute(eligible, deps, context.signal, (adapter, step) => runAttempt({ adapter, step }), onStarted);
       }
+    } catch (error) {
+      if (sourceKind === "watch" && meteredConversation && !context.signal.aborted && error instanceof StudioJobError
+        && ["knowledge_context_limit", "knowledge_token_limit", "knowledge_time_limit"].includes(error.code)) {
+        failure = error.code;
+        await deps.conversationRecovery?.reduce(job);
+      }
+      throw error;
     } finally {
       const diagnostics = cli?.events.filter(event => event.diagnostic);
       const eventTrace = failure ? cli : diagnostics?.length && cli ? { count: cli.count, events: diagnostics } : undefined;

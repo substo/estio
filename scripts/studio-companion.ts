@@ -1,4 +1,5 @@
 #!/usr/bin/env tsx
+import { createConversationRecovery } from "../lib/studio/companion/knowledge-conversation-recovery";
 import { knowledgeMaintenanceVersion } from "../lib/studio/knowledge-maintenance-policy";
 import { KnowledgeOllama } from "../lib/studio/companion/knowledge-ollama";
 import { knowledgeAgentAnswerVersion } from "../lib/studio/knowledge-agent/answer";
@@ -65,7 +66,7 @@ import { detectModel, hubDirectory, ModelManager, modelVenv } from "../lib/studi
 import { createPlaywrightYoutubeBrowser, createYoutubeSearchHandler, findChrome, openYoutubeLogin, youtubeBrowserProfile } from "../lib/studio/companion/youtube-search";
 import { CompanionMetrics, featureForStudioJob, readCompanionResources } from "../lib/studio/companion/metrics";
 
-const version = "studio-companion-86";
+const version = "studio-companion-87";
 const rediscoverMs = 10 * 60_000;
 const usage = "Usage: npm run start:studio-companion -- pair --origin <https origin> [--name 'My Mac'] | start [--once] | readiness | youtube-login\nRun in the background: bash scripts/studio-companion-launchagent.sh install";
 const messages: Record<string, string> = {
@@ -337,14 +338,15 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
     const characterSheet = createCharacterSheetHandler({ progress: storyboardProgressWriter(credentials), enabled: () => gate().processing, ready: sheetReady, draw: createCodexFrameDrawer(), transcribe: createFootageTranscriber({ tools: async () => { videoTools = await discoverVideoTools(); return videoTools; }, scriptsDir: fileURLToPath(new URL("./studio-video", import.meta.url)) }) });
     const livingCode = createKnowledgeCodeHandler({ enabled: knowledgeRepositoryReady });
     const repositoryDocs = createKnowledgeRepositoryHandler({ enabled: knowledgeRepositoryReady });
-    const codingConversations = createKnowledgeConversationsHandler({ enabled: knowledgeRepositoryReady });
+    const conversationRecovery = createConversationRecovery(join(defaultConfigDir(), "conversation-comparisons"), config.deviceId);
+    const codingConversations = createKnowledgeConversationsHandler({ enabled: knowledgeRepositoryReady, recovery: conversationRecovery });
     const knowledgeRepository: StudioJobHandler = (job, context) =>
       (job.payload.sourceType === "code_changes" ? livingCode : job.payload.sourceType === "agent_conversations" ? codingConversations : repositoryDocs)(job, context);
     const knowledgeTriage = createKnowledgeTriageHandler({ adapter: p => adapters[p], usage: usageNow, deviceId: config.deviceId, enabled: () => gate().processing });
     const knowledgeDiscovery = createKnowledgeDiscoveryHandler({ adapter: p => adapters[p], usage: usageNow, deviceId: config.deviceId, enabled: () => gate().processing });
     const rawHandlers: Record<string, StudioJobHandler> = { "studio.knowledge_discover": withShutdown(knowledgeDiscovery), "studio.knowledge_triage": withShutdown(knowledgeTriage), "studio.knowledge_repository": withShutdown(knowledgeRepository), "studio.source_details": withShutdown(sourceDetails), "studio.character_sheet": withShutdown(characterSheet), "studio.voice_preview": withShutdown(voicePreview), "studio.video_assemble": withShutdown(videoAssemble), "studio.video_edit": withShutdown(videoEdit), "studio.open_editor": withShutdown(openEditor), "studio.video_transcribe": erasureCache.wrap(withShutdown(video)), "studio.youtube_search": withShutdown(youtubeSearch), "studio.text_run": withShutdown(textRun), "studio.library_summary": summary, "studio.onboarding_research": withShutdown(research), "studio.diagnostic": withShutdown(diagnostic) };
     rawHandlers["studio.knowledge_agent"] = withShutdown(createKnowledgeAgentHandler({
-      ollama,
+      ollama, conversationRecovery,
       encodeQuery: async (query, signal) => {
         if (!embeddingEnabled() || resources.waitReason()) throw new Error("knowledge_encoder_unavailable");
         const [vector] = await encoder.encode("query", [query], signal);
