@@ -29,3 +29,17 @@ test("rejects unplayable entries and uses the short edge for portrait feeds", ()
     { ...video("drm", 2160), has_drm: true }, video("not/a/format", 2160)], 50), ["portrait", "720"]);
   assert.deepEqual(ids([video("oversized", 1080, { filesize: cap + 1 })], 50), []);
 });
+
+test("long videos on M1 and M2 prefer legible, accelerated renditions", () => {
+  const high = { ...video("4k-av1", 2160, { filesize: cap - 1 }), vcodec: "av01" };
+  const fullHd = { ...video("1080-av1", 1080), vcodec: "av01" };
+  const accelerated = video("1080-h264", 1080, { filesize: cap / 3 });
+  const softwareOnly = [high, fullHd];
+  const formats = [...softwareOnly, accelerated];
+  for (const chip of ["Apple M1", "Apple M2 Max"]) {
+    assert.equal(slideFormats(formats, 1125, cap, chip)[0].id, accelerated.format_id);
+    assert.equal(slideFormats(softwareOnly, 1125, cap, chip)[0].id, fullHd.format_id);
+  }
+  assert.equal(slideFormats(formats, 599, cap, "Apple M1")[0].id, high.format_id);
+  assert.equal(slideFormats(formats, 1125, cap, "Apple M3")[0].id, high.format_id);
+});

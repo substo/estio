@@ -13,7 +13,7 @@ import { runNativeProcess, CompanionProcessError, type ProcessRequest, type Proc
 import type { LocalProvider, LocalTextAdapter } from "./providers";
 import { commentExtractorArgs, parseYoutubeSourceMeta, youtubeSourceMetadataTemplate, type SourceMeta } from "../youtube-source-meta";
 import { videoProcessEnvironment, type VideoTools } from "./video-tools";
-import { slideFormats } from "./slide-formats";
+import { preferAcceleratedSlides, slideFormats } from "./slide-formats";
 import type { FrameDeclaration, VideoDeviceApi, VideoLease } from "./video-api";
 import {
   VIDEO_LIMITS, VIDEO_REQUIRED_TOOLS, buildRelevancePrompt, canonicalYoutubeVideo, chunkSegments, gateOutcome, normalizeSegments, relevanceBand, relevanceJsonSchema,
@@ -48,6 +48,7 @@ export interface VideoTranscribeDeps {
   deviceId?: string;
   reportRoute?: ReportLocalRoute;
   scriptsDir: string;
+  chip?: () => string;
   run?: ProcessRunner;
   tmpRoot?: string;
   readFile?: typeof readFile;
@@ -70,13 +71,13 @@ const MB = 1024 * 1024;
 // This file contains short-lived signed media URLs and stays in the private job directory.
 const PLAYBACK_TEMPLATE = "%(.{id,extractor,extractor_key,title,duration,is_live,live_status,formats,http_headers})j";
 
-function slideMediaDetail(stdout: string): string {
+function slideMediaInfo(stdout: string) {
   const { streams } = JSON.parse(stdout) as { streams?: Array<{ width?: number; height?: number; codec_name?: string }> };
   const stream = streams?.[0];
   const resolution = Math.min(stream?.width ?? 0, stream?.height ?? 0);
   const codec = stream?.codec_name;
   if (!Number.isSafeInteger(resolution) || resolution < 1 || !codec || !/^[a-z0-9_]{1,24}$/.test(codec)) throw new Error("video_stream_missing");
-  return `yt-dlp, ${resolution}p ${codec === "h264" ? "H.264" : codec === "hevc" ? "H.265" : codec.toUpperCase()}`;
+  return { resolution, codec, detail: `yt-dlp, ${resolution}p ${codec === "h264" ? "H.264" : codec === "hevc" ? "H.265" : codec.toUpperCase()}` };
 }
 /** YouTube player clients, tried in order after yt-dlp's own default (null). Public videos only: no cookies or sign-in are ever used. */
 export const YOUTUBE_CLIENT_ORDER: ReadonlyArray<string | null> = [null, "tv", "web_safari", "mweb", "tv_simply"];
@@ -379,6 +380,7 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
       return boundedFile("audio", /^(m4a|webm|mp4|ogg|opus|aac|mp3)$/);
     };
     let reusablePlayback = false;
+    const chip = deps.chip?.() ?? "";
     const savePlayback = visualToolsReady && !cachedMedia;
     const preparePlayback = async () => {
       if (!savePlayback) return;
@@ -392,9 +394,19 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
         } catch { /* The slide pass can refresh the formats under the pacing rules. */ }
       }
     };
+    const probeMedia = async (path: string) => {
+      const probe = await exec(tools.paths.ffprobe!, ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,codec_name", "-of", "json", path], 30_000);
+      return slideMediaInfo(probe.stdout);
+    };
     let mediaMemo: Promise<{ path: string; detail: string }> | undefined;
     const media = () => mediaMemo ??= (async () => {
       let path = cachedMedia;
+      const cachedInfo = cachedMedia ? await probeMedia(cachedMedia) : null;
+      if (cachedInfo && cachedInfo.resolution > 1080 && !["h264", "hevc"].includes(cachedInfo.codec)
+        && preferAcceleratedSlides(chip, payload.saved?.durationSeconds ?? meta?.duration ?? 0)) {
+        deps.log?.({ event: "video_slide_cache_decoder", jobId: job.id, media: cachedInfo.detail });
+        path = null;
+      }
       if (!path) {
         const started = performance.now();
         const download = async (prefix: string) => {
@@ -403,7 +415,7 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
           if (info.id !== video.videoId || info.is_live || !(duration > 0) || duration > payload.limits.maxSeconds) {
             throw new Error("video_media_missing");
           }
-          const candidates = slideFormats(info.formats, duration, maxMediaBytes);
+          const candidates = slideFormats(info.formats, duration, maxMediaBytes, chip);
           if (!candidates.length) throw new Error("video_no_slide_format");
           for (const [index, format] of candidates.entries()) {
             const remaining = 40 * 60_000 - (performance.now() - started);
@@ -456,9 +468,9 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
         }
         logTiming("slide_download", started);
       }
-      const probe = await exec(tools.paths.ffprobe!, ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,codec_name", "-of", "json", path], 30_000);
-      const detail = slideMediaDetail(probe.stdout);
-      if (cachedMedia) {
+      const usedCache = path === cachedMedia;
+      const { detail } = usedCache && cachedInfo ? cachedInfo : await probeMedia(path);
+      if (usedCache) {
         await utimes(path, new Date(), new Date()).catch(() => undefined);
       } else if (mediaCacheDir && !signal.aborted) {
         const ext = path.slice(path.lastIndexOf("."));

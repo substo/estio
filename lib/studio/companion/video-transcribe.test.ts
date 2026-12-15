@@ -37,7 +37,7 @@ const meta = { title: "Pricing tiers", description: "All about tiers", channel: 
 
 const rendition = (id: string, height: number, filesize?: number) =>
   ({ format_id: id, width: Math.round(height * 16 / 9), height, ext: "mp4", vcodec: "avc1", ...(filesize === undefined ? {} : { filesize }) });
-const playback = (formats = [rendition("1080", 1080)]) => ({ ...meta, id: "aaaaaaaaaaa", formats });
+const playback = (formats = [rendition("1080", 1080)], overrides: Record<string, unknown> = {}) => ({ ...meta, ...overrides, id: "aaaaaaaaaaa", formats });
 
 interface Options { formats?: ReturnType<typeof rendition>[]; oversizedIds?: string[]; skippedIds?: string[]; reusePlayback?: boolean; reuseFails?: boolean; oversizedComments?: boolean; metaOverride?: Record<string, unknown>; parakeetFails?: boolean; captions?: boolean; videoFails?: boolean; extractFails?: boolean; uploadFails?: boolean; verifyMissing?: number; tools?: VideoTools; enabled?: boolean; controller?: AbortController; failAudio?: "timeout" | "other"; clientFailures?: Record<string, string>; failAll?: string; captionsWarning?: string; clock?: { t: number } }
 function fixture(options: Options = {}) {
@@ -62,11 +62,11 @@ function fixture(options: Options = {}) {
         const failure = options.failAll ?? options.clientFailures?.[client];
         if (failure) throw new CompanionProcessError("cli_failed", failure);
         if (args.includes("--print") && args[args.indexOf("--print") + 1].includes(",formats,")) {
-          return { stdout: JSON.stringify(playback(options.formats)), stderr: "" };
+          return { stdout: JSON.stringify(playback(options.formats, options.metaOverride)), stderr: "" };
         }
         if (args.includes("--print") && !isAudioDownload(request)) {
           if (options.oversizedComments && args.includes("--write-comments")) throw new CompanionProcessError("cli_output_limit");
-          if (args.includes("--print-to-file")) await writeFile(join(request.cwd, "playback.json"), JSON.stringify(playback(options.formats)));
+          if (args.includes("--print-to-file")) await writeFile(join(request.cwd, "playback.json"), JSON.stringify(playback(options.formats, options.metaOverride)));
           return { stdout: JSON.stringify({ ...meta, ...options.metaOverride }), stderr: "" };
         }
         if (args.includes("--write-subs")) {
@@ -80,7 +80,7 @@ function fixture(options: Options = {}) {
           const stdout = args.includes("--print") ? JSON.stringify({ ...meta, ...options.metaOverride }) : "";
           if (stdout) request.onStdout?.(Buffer.from(stdout));
           if (options.reusePlayback && args.includes("--print-to-file")) {
-            await writeFile(join(request.cwd, "playback.json"), `{"id":"previous-attempt"}\n${JSON.stringify(playback(options.formats))}\n`);
+            await writeFile(join(request.cwd, "playback.json"), `{"id":"previous-attempt"}\n${JSON.stringify(playback(options.formats, options.metaOverride))}\n`);
           }
           if (options.metaOverride?.is_live !== true && Number(options.metaOverride?.duration ?? meta.duration) > 0 && Number(options.metaOverride?.duration ?? meta.duration) <= 7200) {
             await writeFile(join(request.cwd, "audio.m4a"), "audio");
@@ -88,7 +88,7 @@ function fixture(options: Options = {}) {
           return { stdout, stderr: "" };
         }
         if (args.includes("--load-info-json")) {
-          assert.deepEqual(JSON.parse(await readFile(join(request.cwd, "playback.json"), "utf8")), playback(options.formats));
+          assert.deepEqual(JSON.parse(await readFile(join(request.cwd, "playback.json"), "utf8")), playback(options.formats, options.metaOverride));
           const reused = args.some(arg => arg.endsWith("/reused-video.%(ext)s"));
           if (options.videoFails || reused && options.reuseFails) throw new CompanionProcessError("cli_failed", "403");
           const selected = formatSelected(args);
@@ -705,4 +705,33 @@ test("the transcript stays saved when no slide rendition fits the Mac's limit", 
   assert.deepEqual(result.transcript, { chunks: 1, segments: 3 });
   assert.deepEqual(result.visual, { status: "failed", error: "No available video quality fits the Mac’s download limit. The transcript is saved." });
   assert.ok(!ytRuns(f).some(run => run.args.includes("--load-info-json")));
+});
+
+test("M1 slide redo replaces a cached high-resolution software rendition", async () => {
+  const mediaCacheDir = await mkdtemp(join(tmpdir(), "slide-cache-"));
+  try {
+    const cachedPath = join(mediaCacheDir, "aaaaaaaaaaa.ocr.mp4");
+    await writeFile(cachedPath, "old 2160p AV1");
+    const f = fixture({ metaOverride: { duration: 1125 }, formats: [
+      { ...rendition("401", 2160, 480 * 1024 * 1024), vcodec: "av01" },
+      rendition("137", 1080, 130 * 1024 * 1024),
+    ] });
+    const deps = { ...f.deps(), mediaCacheDir, chip: () => "Apple M1" };
+    const run = deps.run!;
+    const seen: string[] = [];
+    deps.api.progress = async (_lease, progress) => { if (progress.detail) seen.push(progress.detail); };
+    deps.run = request => {
+      if (request.command !== "/tools/ffprobe") return run(request);
+      const oldCache = request.args.at(-1) === cachedPath;
+      const streams = [oldCache ? { width: 3840, height: 2160, codec_name: "av1" }
+        : { width: 1920, height: 1080, codec_name: "h264" }];
+      return Promise.resolve({ stdout: JSON.stringify({ streams }), stderr: "" });
+    };
+    const retry = job({ pass: "slides", saved: { method: "local-parakeet-tdt-v3-4bit", durationSeconds: 1125, chunks: 1, segments: 3 } });
+    const result = await createVideoTranscribeHandler(deps)(retry, context());
+    assert.deepEqual(result.visual, { status: "ready", frames: 2 });
+    assert.equal(formatSelected(ytRuns(f).find(isSlideDownload)!.args), 'bv*[format_id="137"]');
+    assert.equal(await readFile(cachedPath, "utf8"), "video");
+    assert.ok(seen.some(detail => detail.includes("yt-dlp, 1080p H.264")));
+  } finally { await rm(mediaCacheDir, { recursive: true, force: true }); }
 });

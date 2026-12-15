@@ -24,6 +24,10 @@ Knowledge intake started from the saved transcript during the slide scan. It sto
 
 Companion 94 claimed the job. yt-dlp rejected an unquoted, numeric format ID because the filter compared a number with a string. Companion 95 quotes the ID. The installed yt-dlp selected format 401 at 2160p after this change.
 
+## Long slide scans on older Macs
+
+Companion 95 downloaded the 2160p AV1 stream within the byte limit. The M1 decoded the stream in software and projected a scan beyond the 15-minute limit. Companion 96 prioritizes H.264 and HEVC at 1080p or above for videos of ten minutes or longer on M1 and M2 Macs. A redo checks the cached stream before it reuses high-resolution software video. [Apple media engine specifications](https://support.apple.com/en-us/111902), [Apple AV1 decode specifications](https://support.apple.com/en-gb/117735).
+
 ## Verification
 
 The TypeScript tests cover format sizing, the fallback chain, cancellation of an oversized partial file, and the saved transcript during slide work. The frame extractor's Python tests cover OCR and extraction. The scheduled-claim SQL test checks that a partial transcription with failed slides can produce a summary from its saved transcript.
