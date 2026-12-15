@@ -372,6 +372,8 @@ The clean canonical checkout matched the remote tip. Both standalone checks and 
 
 **[Release and acceptance on 6841c700](2026-12-15/knowledge-v2-companion-91-live.md).** The deployment passed with no migrations. The Mac updated only after the comparison ended. One exchange reported 555,089 tokens against 96,000 and left all 33 turns outstanding. The automatic check moved to 16 December at 03:42 Cyprus time. No forced replay, paid calls or new sources. The signed-in reader passed all six quote checks. Back in Loans focused the section instead of the citation. The proposal and notice stayed untouched.
 
+**[Companion 92 release checks](2026-12-15/knowledge-v2-companion-92-release.md).** Clean `07e67176` includes the [scheduled comparison changes](2026-12-15/knowledge-v2-companion-92-scheduled-comparison.md) and nested citation focus. The grouped disposable replay saved four cited proposals under the unchanged allowance. The full build, 116 combined tests, two startup checks and changed-entry TypeScript passed. The PostgreSQL run passed 136 tests. Live comparison and hosted Back focus remain open.
+
 ## Decision log
 
 | Date | Decision | Source |
