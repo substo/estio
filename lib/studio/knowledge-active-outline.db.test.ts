@@ -9,12 +9,12 @@ if (!url || !new URL(url).searchParams.get("host")?.includes("estio-studio-test.
 }
 const client = new PrismaClient({ datasources: { db: { url } } });
 const db = createStudioDb(client);
-let outlineActor = { role: "ADMIN", userId: "kb-active-owner" };
+let outlineActor = { role: "ADMIN", userId: "kb-active-owner", app: "substo" };
 after(() => client.$disconnect());
 mock.module("server-only", { namedExports: {} });
 mock.module(new URL("./studio-db.ts", import.meta.url).href, { namedExports: { studioDb: db } });
 mock.module(new URL("./access.ts", import.meta.url).href, { namedExports: {
-  getStudioAccess: async (locationId: string) => ({ locationId, app: "substo", ...outlineActor }),
+  getStudioAccess: async (locationId: string) => ({ locationId, ...outlineActor }),
 } });
 
 test("the home reads the latest changes and counts, and the review reads the statement headline and topic", async () => {
@@ -75,7 +75,7 @@ test("the subject outline reads an automatic paste and removes it after Undo", a
   assert.ok(afterUndo && !afterUndo.takeaways.some(row => row.id === added.id));
 });
 
-test("bullet links resolve beyond the Full text cap and stay pinned after a new revision", async () => {
+test("shared readers page through only authorized evidence and reopen exact historical citations", async () => {
   const { listSubjectTakeaways } = await import("./knowledge-screens-data");
   const locationId = "kb-active-readers";
   const owner = { p_location: locationId, p_app: "substo", p_user: "kb-active-owner" };
@@ -84,12 +84,40 @@ test("bullet links resolve beyond the Full text cap and stay pinned after a new 
   });
   const statementId = crypto.randomUUID();
   const evidenceId = (index: number) => `31000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
-  async function saveRevision(revision: number, quote: string, visibility = "location") {
-    const cited = evidenceId(revision === 1 ? 21 : 22);
+  const marker = "Synthetic evidence only KV2-27-059E";
+  const privateMetadata = "Synthetic source metadata KV2-27-D7F1";
+  const removedSource = crypto.randomUUID();
+  const privateSource = crypto.randomUUID();
+  const revocableSource = crypto.randomUUID();
+  const old = evidenceId(21);
+  const restricted = evidenceId(22);
+  const later = evidenceId(73);
+  await client.$executeRaw`
+    INSERT INTO studio.studio_records(location_id,id,kind,title,payload)
+    VALUES (${locationId},${privateSource}::uuid,'reference',${privateMetadata},'{"visibility":"private"}'),
+      (${locationId},${revocableSource}::uuid,'reference','Shared archive','{}')`;
+  await client.$executeRaw`
+    INSERT INTO studio.studio_knowledge_removed_library(location_id,record_id,restricted)
+    VALUES (${locationId},${removedSource}::uuid,false)`;
+  const frameObject = crypto.randomUUID();
+  await client.$executeRaw`
+    INSERT INTO studio.studio_media_objects(id,location_id,bucket_id,object_key,original_filename)
+    VALUES (${frameObject}::uuid,${locationId},'test-media',${locationId} || '/fixture/frame.png','frame.png')`;
+  await client.$executeRaw`
+    INSERT INTO studio.studio_knowledge_media_links(location_id,ref_kind,ref_id,frame_file,knowledge_source_digest,
+      media_source_digest,bucket_id,sha256,byte_size,content_type,object_key,status,media_object_id,
+      reserved_by_clerk_user_id,verified_by_clerk_user_id,verified_at)
+    VALUES (${locationId},'evidence',${restricted}::uuid,'private-frame.png',repeat('1',64),repeat('1',64),
+      'test-media',repeat('1',64),1,'image/png',${locationId} || '/legacy-knowledge/evidence/' || ${restricted} || '/' || repeat('1',64),
+      'verified',${frameObject}::uuid,${owner.p_user},${owner.p_user},now())`;
+  async function saveRevision(revision: number, quote: string) {
+    const citations = revision === 1 ? [old] : [restricted, later];
+    const ids = revision === 1 ? Array.from({ length: 21 }, (_, index) => evidenceId(index + 1))
+      : Array.from({ length: 52 }, (_, index) => evidenceId(index + 22));
     const levels = {
       headline: quote,
-      bullets: ["Copy schedule", "Archive timing", "Backup cadence"].map(label => ({ text: `**${label}:** ${quote}`, citations: [cited] })),
-      sentenceSpans: [{ start: 0, end: quote.length, citations: [cited] }],
+      bullets: ["Copy schedule", "Archive timing", "Backup cadence"].map(label => ({ text: `**${label}:** ${quote}`, citations })),
+      sentenceSpans: [{ start: 0, end: quote.length, citations }],
     };
     await client.$transaction(async tx => {
       if (revision === 1) await tx.$executeRaw`
@@ -100,20 +128,27 @@ test("bullet links resolve beyond the Full text cap and stay pinned after a new 
           level_state,reason,original_status,actor_app,actor_clerk_user_id)
         VALUES (${locationId},${statementId}::uuid,${revision},${quote},${JSON.stringify(levels)}::jsonb,
           'current','fixture','approved','substo','kb-active-owner')`;
-      const ids = revision === 1 ? Array.from({ length: 21 }, (_, index) => evidenceId(index + 1)) : [cited];
       await tx.$executeRaw`
-        INSERT INTO studio.studio_knowledge_statement_evidence(location_id,statement_id,revision_no,evidence_id,payload,authority,relation)
-        SELECT ${locationId},${statementId}::uuid,${revision},id,
-          jsonb_build_object('quote',${quote}::text,'visibility',${visibility}::text),'internal','supports'
+        INSERT INTO studio.studio_knowledge_statement_evidence(location_id,statement_id,revision_no,evidence_id,source_id,payload,authority,relation)
+        SELECT ${locationId},${statementId}::uuid,${revision},id,CASE id
+          WHEN ${old}::uuid THEN ${removedSource}::uuid
+          WHEN ${restricted}::uuid THEN ${privateSource}::uuid
+          WHEN ${later}::uuid THEN ${revocableSource}::uuid END,
+          CASE WHEN id=${restricted}::uuid THEN jsonb_build_object(
+            'quote',${quote}::text || ' ' || ${marker}::text,'visibility','restricted','frame_file','private-frame.png',
+            'code',jsonb_build_object('commit',${privateMetadata}::text))
+            ELSE jsonb_build_object('quote',${quote}::text,'visibility','location') END,
+          CASE WHEN id=${restricted}::uuid THEN 'internal' ELSE 'community' END,'supports'
         FROM unnest(${ids}::uuid[]) AS id`;
       if (revision > 1) await tx.$executeRaw`
-        UPDATE studio.studio_knowledge_statements SET head_revision=${revision}
+        UPDATE studio.studio_knowledge_statements SET head_revision=${revision},source_id=${privateSource}::uuid,
+          payload=jsonb_build_object('fixturePrivateMetadata',${privateMetadata}::text)
         WHERE (location_id,id)=(${locationId},${statementId}::uuid)`;
     });
-    return cited;
   }
+
   const oldQuote = "The archive keeps daily copies.";
-  const old = await saveRevision(1, oldQuote);
+  await saveRevision(1, oldQuote);
   const readOutline = async () => (await listSubjectTakeaways(locationId, subjectId, subjectId, undefined, 0))?.takeaways[0];
   const before = await readOutline();
   assert.equal(before?.evidenceCount, 21);
@@ -122,15 +157,28 @@ test("bullet links resolve beyond the Full text cap and stay pinned after a new 
   assert.deepEqual(before.bulletCitations?.[old], { kind: "evidence", href: `/studio/knowledge/evidence/${statementId}/1/${old}` });
 
   const currentQuote = "The archive keeps weekly copies.";
-  const current = await saveRevision(2, currentQuote, "restricted");
+  await saveRevision(2, currentQuote);
+  const { getStudioKnowledgeInsight } = await import("./knowledge");
+  const readDetail = (evidence = 0) => getStudioKnowledgeInsight(locationId, statementId, { evidence, reviews: 0, units: 0 });
+  const forEvidence = (revision: number, id: string) => ({
+    kind: "evidence", href: `/studio/knowledge/evidence/${statementId}/${revision}/${id}`,
+  });
   const after = await readOutline();
-  assert.deepEqual(after?.bulletCitations, { [current]: { kind: "evidence", href: `/studio/knowledge/evidence/${statementId}/2/${current}` } });
-  const open = (revision: number, id: string) => db.call<{ status: string; historical?: boolean; quote?: string }>(
-    "studio_knowledge_resolve_evidence", { ...owner, p_statement: statementId, p_revision: revision, p_evidence: id });
+  assert.equal(after?.evidenceCount, 52);
+  assert.equal(after?.independentlySupported, true);
+  assert.equal(after?.codeVerification?.sha, privateMetadata);
+  assert.deepEqual(after?.bulletCitations, { [restricted]: forEvidence(2, restricted), [later]: forEvidence(2, later) });
+  const ownerDetail = await readDetail();
+  assert.equal(ownerDetail?.evidence[0]?.payload.quote, `${currentQuote} ${marker}`);
+  assert.equal(ownerDetail?.record?.title, privateMetadata);
+  assert.equal(ownerDetail?.verifiedFrames.evidence.has(restricted), true);
+  const open = (revision: number, id: string, userId = owner.p_user) => db.call<{ status: string; historical?: boolean; quote?: string; source?: { removed: boolean } }>(
+    "studio_knowledge_resolve_evidence", { ...owner, p_user: userId, p_statement: statementId, p_revision: revision, p_evidence: id });
   const historical = await open(1, old);
   assert.equal(historical.quote, oldQuote);
   assert.equal(historical.historical, true);
-  assert.equal((await open(2, current)).quote, currentQuote);
+  assert.equal(historical.source?.removed, true);
+  assert.equal((await open(2, restricted)).quote, `${currentQuote} ${marker}`);
   assert.equal((await open(2, old)).status, "unavailable");
 
   const userId = "kb-active-member";
@@ -140,11 +188,57 @@ test("bullet links resolve beyond the Full text cap and stay pinned after a new 
   await client.$executeRaw`
     INSERT INTO public."UserLocationRole"(id,"userId","locationId",role) VALUES (${userId},${userId},${locationId},'MEMBER')`;
   const previousActor = outlineActor;
-  outlineActor = { role: "MEMBER", userId };
+  // Deliberately keep the cached app role elevated. The database membership controls these reads.
+  outlineActor = { role: "ADMIN", userId, app: "substo" };
   try {
+    assert.equal((await open(2, restricted, userId)).status, "unavailable");
+    assert.equal((await open(1, old, userId)).quote, oldQuote);
     const member = await readOutline();
     assert.equal(member?.statement, currentQuote);
-    assert.equal(member.bulletCitations, undefined);
+    assert.equal(member.evidenceCount, 51);
+    assert.equal(member.independentlySupported, false);
+    assert.equal(member.codeVerification, null);
+    assert.deepEqual(member.evidence.map(item => item.id), Array.from({ length: 20 }, (_, index) => evidenceId(23 + index)));
+    assert.deepEqual(member.bulletCitations, { [later]: forEvidence(2, later) });
+    assert.ok(member.outline?.bullets.every(bullet => typeof bullet !== "string" && bullet.citations.join() === later));
+
+    const detail = await readDetail();
+    assert.equal(detail?.insight.statement, currentQuote);
+    assert.equal(detail.insight.source_id, null);
+    assert.equal(detail.record, null);
+    assert.equal(detail.hasMoreEvidence, true);
+    assert.deepEqual(detail.evidence.map(item => item.id), Array.from({ length: 50 }, (_, index) => evidenceId(23 + index)));
+    const next = await readDetail(1);
+    assert.deepEqual(next?.evidence.map(item => item.id), [later]);
+    assert.equal(next?.hasMoreEvidence, false);
+    for (const result of [member, detail, next]) {
+      const serialized = JSON.stringify(result);
+      for (const value of [marker, privateMetadata, restricted, privateSource, "private-frame.png"]) assert.equal(serialized.includes(value), false);
+    }
+    assert.equal(detail.verifiedFrames.evidence.has(restricted), false);
+
+    await client.$executeRaw`UPDATE studio.studio_records SET payload='{"visibility":"restricted"}'
+      WHERE (location_id,id)=(${locationId},${revocableSource}::uuid)`;
+    assert.equal((await open(2, later, userId)).status, "unavailable");
+    const revoked = await readOutline();
+    assert.equal(revoked?.evidenceCount, 50);
+    assert.equal(revoked.bulletCitations, undefined);
+    assert.equal(JSON.stringify(revoked).includes(later), false);
+    assert.equal((await readDetail())?.hasMoreEvidence, false);
+    assert.deepEqual((await readDetail(1))?.evidence, []);
+
+    outlineActor = { ...outlineActor, app: "estio" };
+    assert.deepEqual((await listSubjectTakeaways(locationId, subjectId, subjectId, undefined, 0))?.takeaways, []);
+    assert.equal(await readDetail(), null);
+
+    outlineActor = { ...outlineActor, app: "substo" };
+    await client.$executeRaw`
+      UPDATE studio.studio_knowledge_statements SET status='pending'
+      WHERE (location_id,id)=(${locationId},${statementId}::uuid)`;
+    assert.equal(await readDetail(), null);
+    assert.equal(await readOutline(), undefined);
+    outlineActor = previousActor;
+    assert.equal((await readDetail())?.insight.status, "pending");
   } finally {
     outlineActor = previousActor;
   }

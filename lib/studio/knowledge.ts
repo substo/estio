@@ -4,6 +4,8 @@ import { auth } from "@clerk/nextjs/server";
 import { getStudioAccess } from "./access";
 import { Prisma } from "@prisma/client";
 import { isKnowledgeId, knowledgeListQuery, maySubmitKnowledgeReview, type KnowledgeReviewAction, type KnowledgeStatus } from "./knowledge-policy";
+import { knowledgeReader, readableSavedEvidence, savedEvidenceSources, sharedStatement } from "./knowledge-reader-sql";
+import { stripCitationTokens } from "./knowledge-reading-levels-policy";
 import { studioDb } from "./studio-db";
 
 type KnowledgePayload = Record<string, unknown>;
@@ -82,10 +84,43 @@ export async function getStudioKnowledgeInsight(locationId: string, insightId: s
   const access = await getStudioAccess(locationId);
   if (!access || !isKnowledgeId(insightId)) return null;
   const location = access.locationId;
-  const insight = await studioDb.one<KnowledgeInsight>(Prisma.sql`
-    select id, source_id, topic_id, status, statement, version::int AS version, payload from studio.studio_knowledge_statement_heads
-    where location_id = ${location} and id = ${insightId}::uuid`);
+  const reader = knowledgeReader(access);
+  const insight = await studioDb.one<KnowledgeInsight & { subject_id: string | null }>(Prisma.sql`
+    SELECT h.id,h.subject_id,h.topic_id,h.status,h.statement,h.version::int AS version,
+      CASE WHEN reader."canReadPrivate" THEN h.payload ELSE jsonb_strip_nulls(jsonb_build_object(
+        'kind',h.payload->'kind','suggested_topic',h.payload->'suggested_topic','origin',h.payload->'origin'
+      )) END AS payload,
+      CASE WHEN reader."canReadPrivate" OR (
+        coalesce(src.payload->>'visibility','') NOT IN ('private','restricted')
+        AND coalesce(record.payload->>'visibility','') NOT IN ('private','restricted')
+        AND NOT EXISTS (
+          SELECT FROM studio.studio_knowledge_excerpts x
+          JOIN studio.studio_knowledge_subject_sources ss ON (ss.location_id,ss.id)=(x.location_id,x.source_id)
+          WHERE (x.location_id,x.id)=(h.location_id,h.source_id)
+            AND (x.meta->>'visibility' IN ('private','restricted') OR ss.visibility='restricted'
+              OR (x.subject_id IS NOT NULL AND x.subject_id IS DISTINCT FROM h.subject_id)
+              OR (ss.subject_id IS NOT NULL AND ss.subject_id IS DISTINCT FROM h.subject_id))
+        )
+        AND NOT EXISTS (
+          SELECT FROM studio.studio_knowledge_removed_library removed
+          WHERE (removed.location_id,removed.record_id)=(h.location_id,h.source_id) AND removed.restricted
+        )
+        AND NOT EXISTS (
+          SELECT FROM studio.studio_knowledge_statement_evidence e
+          ${savedEvidenceSources}
+          WHERE (e.location_id,e.statement_id,e.revision_no)=(h.location_id,h.id,h.version)
+            AND h.source_id IN (e.source_id,e.excerpt_id,ss.id,ss.library_record_id)
+            AND (${readableSavedEvidence(access, Prisma.sql`h.subject_id`)}) IS NOT TRUE
+        )
+      ) THEN h.source_id END AS source_id
+    FROM studio.studio_knowledge_statement_heads h
+    CROSS JOIN (${reader}) reader
+    LEFT JOIN studio.studio_knowledge_sources src ON (src.location_id,src.id)=(h.location_id,h.source_id)
+    LEFT JOIN studio.studio_records record ON (record.location_id,record.id)=(h.location_id,h.source_id)
+    WHERE (h.location_id,h.id)=(${location},${insightId}::uuid)
+      AND (reader."canReadPrivate" OR h.status IN ('approved','superseded') AND (${sharedStatement}))`);
   if (!insight) return null;
+  insight.statement = stripCitationTokens(insight.statement);
   // One page of each list: 51 rows tell whether there is a next page.
   const [source, topic, record, evidenceRows, reviewRows, unitRows, selectedInDrafts] = await Promise.all([
     studioDb.one<KnowledgeSource>(Prisma.sql`
@@ -93,19 +128,33 @@ export async function getStudioKnowledgeInsight(locationId: string, insightId: s
     insight.topic_id ? studioDb.one<KnowledgeTopic>(Prisma.sql`
       select id, payload from studio.studio_knowledge_topics where location_id = ${location} and id = ${insight.topic_id}::uuid`) : Promise.resolve(null),
     studioDb.one<KnowledgeLibraryRecord>(Prisma.sql`
-      select id, kind, title from studio.studio_records where location_id = ${location} and id = ${insight.source_id}::uuid`),
+      select id, kind, title from studio.studio_records where location_id = ${location} and id = ${insight.source_id}::uuid and deleted_at is null`),
     studioDb.rows<KnowledgeEvidence>(Prisma.sql`
-      select e.evidence_id AS id, e.source_id, e.payload, r.kind as record_kind from studio.studio_knowledge_statement_evidence e
-      left join studio.studio_records r on r.location_id=e.location_id and r.id=e.source_id
-      where e.location_id = ${location} and e.statement_id = ${insight.id}::uuid AND e.revision_no=${insight.version}
-      order by e.evidence_id asc limit 51 offset ${pages.evidence * 50}`),
-    // Imported review IDs are random UUIDs; event time orders the history.
+      SELECT e.evidence_id AS id,e.source_id,e.payload,r.kind AS record_kind
+      FROM studio.studio_knowledge_statement_evidence e
+      CROSS JOIN (${reader}) reader
+      ${savedEvidenceSources}
+      WHERE (e.location_id,e.statement_id,e.revision_no)=(${location},${insight.id}::uuid,${insight.version})
+        AND ${readableSavedEvidence(access, Prisma.sql`${insight.subject_id}::uuid`)}
+      ORDER BY e.evidence_id LIMIT 51 OFFSET ${pages.evidence * 50}`),
+    // Imported review history can include drafts and receipt data. Members see published events.
     studioDb.rows<KnowledgeReview>(Prisma.sql`
-      select id, payload from studio.studio_knowledge_reviews where location_id = ${location} and insight_id = ${insight.id}::uuid
-      order by payload->>'at' asc, id asc limit 51 offset ${pages.reviews * 50}`),
+      SELECT review.id,CASE WHEN reader."canReadPrivate" THEN review.payload ELSE
+        (SELECT coalesce(jsonb_object_agg(key,value),'{}') FROM jsonb_each(review.payload)
+         WHERE key IN ('action','previous_status','new_status','at','actor_app','actor_clerk_user_id'))
+        END AS payload
+      FROM studio.studio_knowledge_reviews review
+      CROSS JOIN (${reader}) reader
+      WHERE (review.location_id,review.insight_id)=(${location},${insight.id}::uuid)
+        AND (reader."canReadPrivate" OR (review.payload->>'previous_status' IN ('approved','superseded')
+          AND review.payload->>'new_status' IN ('approved','superseded')))
+      ORDER BY review.payload->>'at',review.id LIMIT 51 OFFSET ${pages.reviews * 50}`),
     studioDb.rows<KnowledgeSourceUnit>(Prisma.sql`
-      select id, transcription_id, unit_index, payload from studio.studio_knowledge_source_units where location_id = ${location} and source_id = ${insight.source_id}::uuid
-      order by unit_index asc, id asc limit 51 offset ${pages.units * 50}`),
+      SELECT u.id,u.transcription_id,u.unit_index,u.payload FROM studio.studio_knowledge_source_units u
+      CROSS JOIN (${reader}) reader
+      WHERE (u.location_id,u.source_id)=(${location},${insight.source_id}::uuid)
+        AND (reader."canReadPrivate" OR coalesce(u.payload->>'visibility','') NOT IN ('private','restricted'))
+      ORDER BY u.unit_index,u.id LIMIT 51 OFFSET ${pages.units * 50}`),
     studioDb.rows<{ id: string; title: string; cited: boolean; turn_id: string; proposal_index: number | null }>(Prisma.sql`
       select drafts.id,drafts.title,drafts.turn_id,drafts.proposal_index,drafts.proposal_index is not null as cited from (
         select distinct on (r.id) r.id,r.title,t.created_at,t.id as turn_id,citation.proposal_index
@@ -131,7 +180,7 @@ export async function getStudioKnowledgeInsight(locationId: string, insightId: s
   const frameLinks = async (refKind: "evidence" | "unit", ids: string[]) => ids.length ? studioDb.rows<{ ref_id: string }>(Prisma.sql`
     select ref_id from studio.studio_knowledge_media_links
     where location_id = ${location} and ref_kind = ${refKind} and status = 'verified' and ref_id = any(${ids}::uuid[])`) : [];
-  const [evidenceFrames, unitFrames] = await Promise.all([frameLinks("evidence", evidenceRows.map(row => row.id)), frameLinks("unit", unitRows.map(row => row.id))]);
+  const [evidenceFrames, unitFrames] = await Promise.all([frameLinks("evidence", evidenceRows.slice(0, 50).map(row => row.id)), frameLinks("unit", unitRows.slice(0, 50).map(row => row.id))]);
   return {
     access, insight, source, topic, record, selectedInDrafts,
     verifiedFrames: { evidence: new Set(evidenceFrames.map(row => row.ref_id)), unit: new Set(unitFrames.map(row => row.ref_id)) },

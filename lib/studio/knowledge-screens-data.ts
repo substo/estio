@@ -6,7 +6,8 @@ import type { KnowledgeAuthority, KnowledgeLens } from "./knowledge-base-policy"
 import type { KnowledgeInsightStatus } from "./knowledge";
 import { lensLabels, parseBriefCitations } from "./knowledge-screens-presenter";
 import { evidenceHref } from "./knowledge-evidence-policy";
-import { cleanReadingLevels, type ReadingLevels, type ReadingLevelReview } from "./knowledge-reading-levels-policy";
+import { knowledgeReader, readableSavedEvidence, savedEvidenceInScope, savedEvidenceSources, savedEvidenceStatus, sharedStatement } from "./knowledge-reader-sql";
+import { cleanReadingLevels, stripCitationTokens, type ReadingLevels, type ReadingLevelReview } from "./knowledge-reading-levels-policy";
 import { studioDb } from "./studio-db";
 
 export interface KnowledgeEntity {
@@ -81,9 +82,11 @@ export async function listSubjectCategoryTopics(locationId: string, subjectId: s
   if (!access) return [];
   const rows = await studioDb.rows<{ id: string }>(Prisma.sql`
     WITH RECURSIVE homes AS (
-      SELECT DISTINCT i.topic_id AS id FROM studio.studio_knowledge_statement_heads i
-      WHERE i.location_id=${access.locationId} AND i.subject_id=${subjectId}::uuid AND i.status='approved' AND i.superseded_by IS NULL
-        AND lower(coalesce(i.category, ${JSON.stringify(lensLabels)}::jsonb->>i.lens))=${category}
+      SELECT DISTINCT h.topic_id AS id FROM studio.studio_knowledge_statement_heads h
+      CROSS JOIN (${knowledgeReader(access)}) reader
+      WHERE h.location_id=${access.locationId} AND h.subject_id=${subjectId}::uuid AND h.status='approved' AND h.superseded_by IS NULL
+        AND (reader."canReadPrivate" OR (${sharedStatement}))
+        AND lower(coalesce(h.category, ${JSON.stringify(lensLabels)}::jsonb->>h.lens))=${category}
     ), up AS (
       SELECT t.id,t.parent_id FROM studio.studio_knowledge_topics t JOIN homes h ON h.id=t.id WHERE t.location_id=${access.locationId}
       UNION
@@ -103,12 +106,14 @@ export async function listSubjectTakeaways(locationId: string, subjectId: string
         SELECT t.id FROM studio.studio_knowledge_topics t JOIN branch b ON b.id=t.parent_id
         WHERE t.location_id=${access.locationId} AND t.subject_id=${subjectId}::uuid` : Prisma.empty}
     ), approved AS (
-      SELECT i.id,i.location_id,i.source_id,i.topic_id,i.statement,i.version,
-        i.payload->>'origin'='owner_authored' AS "ownerConfirmed",i.payload->>'kind' AS kind,i.lens,i.authority,i.valid_from,i.levels,i.unconfirmed,i.freshness,
-        coalesce(i.category, ${JSON.stringify(lensLabels)}::jsonb->>i.lens) AS category
-      FROM studio.studio_knowledge_statement_heads i JOIN branch b ON b.id=i.topic_id
-      WHERE i.location_id=${access.locationId} AND i.subject_id=${subjectId}::uuid
-        AND i.status='approved' AND i.superseded_by IS NULL
+      SELECT h.id,h.location_id,h.subject_id,h.source_id,h.topic_id,h.statement,h.version,reader."canReadPrivate",
+        h.payload->>'origin'='owner_authored' AS "ownerConfirmed",h.payload->>'kind' AS kind,h.lens,h.authority,h.valid_from,h.levels,h.unconfirmed,h.freshness,
+        coalesce(h.category, ${JSON.stringify(lensLabels)}::jsonb->>h.lens) AS category
+      FROM studio.studio_knowledge_statement_heads h JOIN branch b ON b.id=h.topic_id
+      CROSS JOIN (${knowledgeReader(access)}) reader
+      WHERE h.location_id=${access.locationId} AND h.subject_id=${subjectId}::uuid
+        AND h.status='approved' AND h.superseded_by IS NULL
+        AND (reader."canReadPrivate" OR (${sharedStatement}))
     )`;
   const [categories, rows] = await Promise.all([
     studioDb.rows<{ label: string; key: string; count: number }>(Prisma.sql`${branch}
@@ -123,10 +128,9 @@ export async function listSubjectTakeaways(locationId: string, subjectId: string
       i.levels AS outline,i.freshness,
       coalesce(entities.items,'[]') AS entities,coalesce(evidence.items,'[]') AS evidence,
       evidence.total AS "evidenceCount",coalesce(evidence.supported,false) AS "independentlySupported",
-      (SELECT jsonb_build_object('state',c.state,'sha',c.commit_sha,'date',c.committed_at)
-        FROM studio.studio_knowledge_code_freshness c WHERE c.location_id=i.location_id AND c.insight_id=i.id
-        ORDER BY (c.state='verified') DESC,c.committed_at DESC LIMIT 1) AS "codeVerification"
+      evidence."codeVerification"
     FROM page i
+    CROSS JOIN LATERAL (SELECT i."canReadPrivate") reader
     LEFT JOIN LATERAL (
       SELECT jsonb_agg(jsonb_build_object('id',e.id,'name',e.name,'kind',e.kind,'role',link.role) ORDER BY lower(e.name),e.id,link.role) AS items
       FROM studio.studio_knowledge_entity_links link
@@ -134,27 +138,41 @@ export async function listSubjectTakeaways(locationId: string, subjectId: string
       WHERE link.location_id=i.location_id AND link.insight_id=i.id
     ) entities ON true
     LEFT JOIN LATERAL (
-      WITH ranked AS (
+      WITH ranked AS MATERIALIZED (
         SELECT e.evidence_id AS id,e.source_id AS "sourceId",e.statement_id AS "statementId",e.revision_no::int AS revision,
-          e.payload || CASE WHEN x.meta#>>'{importEvidence,sourceType}'='repository_docs' OR EXISTS (
+          (SELECT coalesce(jsonb_object_agg(key,value),'{}') FROM jsonb_each(e.payload)
+            WHERE key IN ('quote','start_sec','source_url','unverified_by_code','evidence_role',
+              'type','path','pathLine','conversationAt','speaker','role','basis'))
+          || CASE WHEN x.meta#>>'{importEvidence,sourceType}'='repository_docs' OR EXISTS (
             SELECT 1 FROM studio.studio_knowledge_watches w WHERE w.location_id=e.location_id
               AND w.source_type='repository_docs' AND w.id::text=x.meta#>>'{knowledgeWatch,id}'
           ) THEN '{"unverified_by_code":true}'::jsonb ELSE '{}'::jsonb END AS citation,e.authority,${sourcePresentation(true)},
           row_number() OVER (ORDER BY e.evidence_id) AS position
         FROM studio.studio_knowledge_statement_evidence e
-        ${evidenceSourceJoins}
-        WHERE e.location_id=i.location_id AND e.statement_id=i.id AND e.revision_no=i.version
+        ${savedEvidenceSources}
+        WHERE (e.location_id,e.statement_id,e.revision_no)=(i.location_id,i.id,i.version)
+          AND ${readableSavedEvidence(access, Prisma.sql`i.subject_id`)}
       )
       SELECT count(*)::int AS total,
         bool_or(authority IN ('official','internal') OR (authority='expert' AND "sourceId"<>i.source_id)) AS supported,
-        jsonb_agg(to_jsonb(ranked)-'position' ORDER BY position) FILTER (WHERE position<=20) AS items
+        jsonb_agg(to_jsonb(ranked)-'position' ORDER BY position) FILTER (WHERE position<=20) AS items,
+        (SELECT jsonb_build_object('state',c.state,'sha',c.commit_sha,'date',c.committed_at)
+         FROM studio.studio_knowledge_code_freshness c JOIN ranked visible ON visible.id=c.evidence_id
+         WHERE (c.location_id,c.insight_id)=(i.location_id,i.id)
+         ORDER BY (c.state='verified') DESC,c.committed_at DESC LIMIT 1) AS "codeVerification"
       FROM ranked
     ) evidence ON true
     ORDER BY i.valid_from DESC NULLS LAST,i.id`),
   ]);
   const takeaways = rows.slice(0, takeawaysPageSize).map(row => ({ ...row, outline: cleanReadingLevels(row.outline) }));
   const citations = await resolveStatementBulletCitations(access, subjectId, takeaways);
-  for (const takeaway of takeaways) takeaway.bulletCitations = citations.get(takeaway.id);
+  for (const takeaway of takeaways) {
+    const targets = citations.get(takeaway.id);
+    takeaway.bulletCitations = targets;
+    if (takeaway.outline) takeaway.outline.bullets = takeaway.outline.bullets.map(bullet =>
+      typeof bullet === "string" ? bullet : { ...bullet, citations: bullet.citations.filter(id => targets?.[id]) });
+    takeaway.statement = stripCitationTokens(takeaway.statement);
+  }
   return { categories, takeaways, hasNext: rows.length > takeawaysPageSize };
 }
 
@@ -171,22 +189,24 @@ async function resolveStatementBulletCitations(access: StudioAccess, subjectId: 
   });
   const targets = new Map<string, Record<string, KnowledgeBulletCitation>>();
   if (!refs.length) return targets;
-  const { locationId, app, userId, role } = access;
+  const { locationId } = access;
   const rows = await studioDb.rows<{ statementId: string; revision: number; evidenceId: string; kind: KnowledgeBulletCitation["kind"] | null }>(Prisma.sql`
     SELECT ref."statementId",ref.revision,ref."evidenceId",
-      CASE WHEN studio.studio_knowledge_resolve_evidence(${locationId},${app},${userId},
-        ref."statementId",ref.revision,ref."evidenceId")->>'status' IN ('ok','erased') THEN 'evidence'
-        WHEN ref."legacyStatement" AND NOT EXISTS (
-          SELECT FROM studio.studio_knowledge_statement_evidence e
-          WHERE (e.location_id,e.statement_id,e.revision_no,e.evidence_id)=(${locationId},ref."statementId",ref.revision,ref."evidenceId")
-        ) AND EXISTS (
+      CASE
+        WHEN ${savedEvidenceStatus(access, Prisma.sql`ref."statementId"`, Prisma.sql`ref.revision`, Prisma.sql`ref."evidenceId"`)}
+          IN ('ok','erased') AND (e.evidence_id IS NULL OR (${savedEvidenceInScope(Prisma.sql`${subjectId}::uuid`)})) THEN 'evidence'
+        WHEN ref."legacyStatement" AND e.evidence_id IS NULL AND EXISTS (
           SELECT FROM studio.studio_knowledge_statement_heads h
           WHERE (h.location_id,h.subject_id,h.id)=(${locationId},${subjectId}::uuid,ref."evidenceId")
             AND h.status IN ('approved','superseded')
-            AND (${role === "ADMIN"} OR coalesce(h.payload->>'visibility','') NOT IN ('restricted','private'))
+            AND (reader."canReadPrivate" OR (${sharedStatement}))
         ) THEN 'statement'
       END AS kind
-    FROM jsonb_to_recordset(${JSON.stringify(refs)}::jsonb) AS ref("statementId" uuid,revision bigint,"evidenceId" uuid,"legacyStatement" boolean)`);
+    FROM jsonb_to_recordset(${JSON.stringify(refs)}::jsonb) AS ref("statementId" uuid,revision bigint,"evidenceId" uuid,"legacyStatement" boolean)
+    CROSS JOIN (${knowledgeReader(access)}) reader
+    LEFT JOIN studio.studio_knowledge_statement_evidence e
+      ON (e.location_id,e.statement_id,e.revision_no,e.evidence_id)=(${locationId},ref."statementId",ref.revision,ref."evidenceId")
+    ${savedEvidenceSources}`);
   for (const { statementId, revision, evidenceId, kind } of rows) {
     if (!kind) continue;
     const byId = targets.get(statementId) ?? {};

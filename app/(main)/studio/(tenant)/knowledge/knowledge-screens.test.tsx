@@ -622,7 +622,7 @@ test("Statement bullets open exact saved revisions while overview and topic bull
   const saved = {
     ...sections[0], id: statementId, href: `/studio/knowledge/${statementId}#citations`,
     bullets: [
-      { text: "Saved position.", citations: [evidenceId, sourceId, id] },
+      { text: "Saved position.", citations: [sourceId, evidenceId, id] },
       "Legacy wording.",
       { text: "Repeated position.", citations: [evidenceId] },
     ],
