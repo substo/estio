@@ -1,59 +1,11 @@
 /*
  * Knowledge "Form" design tokens and screens (owner decision 2026-12-12).
- * Everything is scoped to `.knowledge-form`, so other Studio and CRM screens keep their own look. The `--form-*` tokens
- * hold the Form values (colours, radii, type scale, motion). Inside the scope the existing `--studio-*` tokens point at
- * them, so shared Studio parts (buttons, chips, dialogs' inner text) follow Form with dark mode. System fonts only.
- * The same names are exposed to Tailwind as `form-*` (tailwind.config.ts).
+ * Every rule here is scoped to `.knowledge-form`, so other Studio and CRM screens keep their own look. The `--form-*`
+ * values come from the app-wide token file (components/form/tokens.css, light and dark); this file declares none.
+ * Inside the scope the existing `--studio-*` tokens point at them, so shared Studio parts (buttons, chips, dialogs'
+ * inner text) follow Form with dark mode. System fonts only. Tailwind exposes the tokens as `form-*`.
  */
 .knowledge-form {
-  /* Colour: light */
-  --form-canvas: #fff;
-  --form-surface: #fff;
-  --form-ink: #101114;
-  --form-body: #2b2d33;
-  --form-muted: #63666e;
-  --form-line: #e7e8eb;
-  --form-soft: #f4f5f7;
-  --form-accent: #075fe8;
-  --form-on-accent: #fff;
-  --form-removed: #cf5959;
-  --form-added: #30986b;
-  --form-removed-text: #9b1c1c;
-  --form-added-text: #176b3a;
-  --form-notice: #8a5a00;
-  --form-notice-bg: #fff3d6;
-  /* Radius */
-  --form-radius-pill: 100px;
-  --form-radius-block: 19px;
-  --form-radius-chip: 9px;
-  --form-radius-cite: 7px;
-  --form-radius-tile: 28px;
-  /* Type scale (system fonts) */
-  --form-font: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, system-ui, sans-serif;
-  --form-text-small: 0.8125rem;
-  --form-text-control: 0.875rem;
-  --form-text-body: 0.9375rem;
-  --form-text-lead: 1.0625rem;
-  --form-text-h3: 1.1875rem;
-  --form-text-h2: 1.4375rem;
-  --form-text-h1: clamp(2.125rem, 4vw, 3rem);
-  --form-weight-title: 670;
-  --form-weight-heading: 620;
-  --form-weight-control: 550;
-  --form-track-title: -0.055em;
-  --form-track-heading: -0.028em;
-  /* Spacing */
-  --form-space-1: 0.375rem;
-  --form-space-2: 0.625rem;
-  --form-space-3: 1rem;
-  --form-space-4: 1.5rem;
-  --form-space-5: 2.25rem;
-  /* Motion */
-  --form-ease: cubic-bezier(0.22, 0.75, 0.19, 1);
-  --form-duration-fast: 0.15s;
-  --form-duration: 0.22s;
-  --form-duration-slow: 0.33s;
-
   /* Studio parts follow Form inside this scope. */
   --studio-font: var(--form-font);
   --studio-canvas: var(--form-canvas);
@@ -78,21 +30,6 @@
 }
 
 .dark .knowledge-form {
-  --form-canvas: #08090b;
-  --form-surface: #18191c;
-  --form-ink: #f7f8fb;
-  --form-body: #dcdde2;
-  --form-muted: #a8aab1;
-  --form-line: #282a30;
-  --form-soft: #1b1c21;
-  --form-accent: #85b4ff;
-  --form-on-accent: #061021;
-  --form-removed: #d96b6b;
-  --form-added: #4bb98a;
-  --form-removed-text: #ffb4b4;
-  --form-added-text: #8fe0b8;
-  --form-notice: #f5c46b;
-  --form-notice-bg: #3a2c0c;
   --studio-verified: #8fe0b8;
   --studio-verified-bg: #12301f;
   --studio-unconfirmed: #f5c46b;

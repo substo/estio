@@ -1,0 +1,4 @@
+interface:
+  display_name: "Extract taste"
+  short_description: "Turn a visual source into a live taste canvas"
+  default_prompt: "Use $extract-taste to turn this source into a taste canvas under design/taste/."

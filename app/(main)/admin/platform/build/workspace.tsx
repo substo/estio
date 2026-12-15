@@ -62,7 +62,8 @@ export default function BuildWorkspace() {
       <Pill ok={online}>{online ? "Mac connected" : "Mac offline"}</Pill>
       <button className="contents" disabled={busy || !data} onClick={() => send({ action: "pause", paused: !paused })} title={paused ? "Resume: approved tasks start" : "Pause: nothing new starts"}><Pill ok={!paused}>{paused ? "Paused · resume" : "Running · pause"}</Pill></button>
       {Object.entries(w?.usage ?? {}).map(([bucket, u]) => <UsageGauge key={bucket} name={bucket === "claudeAgent" ? "Claude" : bucket === "codex" ? "Codex" : bucket} usage={u} />)}
-      <button className={`${btn} ml-auto`} onClick={() => setSettings(!settings)} aria-expanded={settings}>⚙ Settings</button>
+      <Link href="/admin/platform/build/design" className={`${btn} ml-auto`}>Design</Link>
+      <button className={btn} onClick={() => setSettings(!settings)} aria-expanded={settings}>⚙ Settings</button>
     </header>
     {offline >= 2 && <p role="status" className="rounded-md border p-3 text-sm text-muted-foreground">Connection lost, retrying… Nothing you started is affected.</p>}
     {error && <p role="alert" className="rounded-md border border-red-400 p-3 text-sm">{error}</p>}

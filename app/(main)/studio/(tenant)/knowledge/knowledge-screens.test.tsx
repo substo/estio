@@ -524,11 +524,13 @@ test("the review controls are real buttons that wrap on a 390px screen and keep 
 
 // ---- Form: tokens, subject page pieces, review bar ----
 
-test("the Form tokens are scoped to Knowledge, cover light and dark, and use system fonts and reduced motion", async () => {
+test("Knowledge reads the app-wide Form tokens (light and dark), declares none itself, and keeps reduced motion", async () => {
   const { readFileSync } = await import("node:fs");
   const css = readFileSync(new URL("./knowledge-form.css", import.meta.url), "utf8");
-  for (const token of ["--form-canvas", "--form-ink", "--form-accent", "--form-radius-pill", "--form-text-h1", "--form-ease", "--form-duration"]) assert.match(css, new RegExp(`${token}:`));
-  assert.match(css, /\.dark \.knowledge-form \{[^}]*--form-canvas: #08090b/);
+  const tokens = readFileSync(new URL("../../../../../components/form/tokens.css", import.meta.url), "utf8");
+  for (const token of ["--form-canvas", "--form-ink", "--form-accent", "--form-radius-pill", "--form-text-h1", "--form-ease", "--form-duration"]) assert.match(tokens, new RegExp(`${token}:`));
+  assert.match(tokens, /\.dark,\s*\.form-dark \{[^}]*--form-canvas: #08090b/);
+  assert.doesNotMatch(css, /^\s*--form-[\w-]+:/m);
   assert.match(css, /prefers-reduced-motion: reduce/);
   assert.doesNotMatch(css, /@import|url\(|@font-face|googleapis/);
   // Every rule belongs to the Form scope or a kf- class, so no other Studio or CRM screen changes.
@@ -690,7 +692,7 @@ test("the review replaces the reading page: bar, the change in place, nothing el
 test("Form styles carry dark mode through the dark class and keep keyboard focus visible", async () => {
   const { readFileSync } = await import("node:fs");
   const css = readFileSync(new URL("./knowledge-form.css", import.meta.url), "utf8");
-  assert.match(css, /\.dark \.knowledge-form \{[^}]*--form-ink: #f7f8fb/);
+  assert.match(readFileSync(new URL("../../../../../components/form/tokens.css", import.meta.url), "utf8"), /\.dark,\s*\.form-dark \{[^}]*--form-ink: #f7f8fb/);
   assert.match(css, /\.knowledge-form :focus-visible \{ outline: 3px solid var\(--form-accent\)/);
   const page = readFileSync(new URL("./subjects/[subjectId]/page.tsx", import.meta.url), "utf8");
   assert.match(page, /className="studio-visual knowledge-subject knowledge-form"/);
