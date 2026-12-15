@@ -10,18 +10,32 @@ assert.ok(url && new URL(url).searchParams.get("host")?.includes("estio-studio-t
 const client = new PrismaClient({ datasourceUrl: url });
 const db = createStudioDb(client);
 const queries: string[] = [];
+const queueTimes: number[] = [];
 const owner: StudioAccess = { locationId: "phase4-source-fixture", app: "substo", userId: "source-owner", role: "ADMIN", locationName: "Fixture" };
 const member: StudioAccess = { ...owner, userId: "phase4-result-member", role: "MEMBER" };
 let access = member;
 let afterQueueRead: (() => Promise<void>) | undefined;
+let failQueueRead = false;
 after(() => client.$disconnect());
 mock.module("server-only", {});
+mock.module("next/cache", { namedExports: { revalidatePath() {} } });
+mock.module(new URL("../../lib/db.ts", import.meta.url).href, { defaultExport: client });
+mock.module(new URL("../../lib/studio/route-context.ts", import.meta.url).href, {
+  namedExports: { studioRouteParams: async () => ({ locationId: access.locationId }) },
+});
 mock.module(new URL("../../lib/studio/studio-db.ts", import.meta.url).href, { namedExports: { studioDb: {
   ...db,
   rows: async (query: Prisma.Sql) => {
     queries.push(query.sql);
+    const queueRead = query.sql.includes("ORDER BY c.created_at,c.id");
+    if (queueRead && failQueueRead) {
+      failQueueRead = false;
+      throw new Error("Injected successor query failure");
+    }
+    const start = performance.now();
     const rows = await db.rows(query);
-    if (afterQueueRead && query.sql.includes("ORDER BY c.created_at,c.id")) {
+    if (queueRead) queueTimes.push(performance.now() - start);
+    if (afterQueueRead && queueRead) {
       const decide = afterQueueRead;
       afterQueueRead = undefined;
       await decide();
@@ -41,11 +55,12 @@ function receipt(n: number) {
 }
 const pending = (n?: number) => parseSubjectUpdates("1", n === undefined ? undefined : receipt(n));
 
-test("subject review opens the exact receipt across the old boundary with current, visible metadata", async () => {
+test("subject review opens the exact receipt across the old boundary with current, visible metadata", async t => {
   const { getSubject } = await import("../../lib/studio/knowledge-base");
   const { readSubjectReview, nextSubjectReviewHref } = await import("../../lib/studio/knowledge-subject-review");
   const { executeV2Change, listV2ReviewEntries } = await import("../../lib/studio/knowledge-v2-review");
   const { listLibraryImportResults } = await import("../../lib/studio/import-results");
+  const { submitChangeCommand } = await import("../../app/(main)/studio/(tenant)/knowledge/subjects/actions");
   const record = await db.one<{ id: string }>(Prisma.sql`
     SELECT id FROM studio.studio_records WHERE location_id=${member.locationId} AND title='Stored instructions'`);
   assert.ok(record);
@@ -62,8 +77,11 @@ test("subject review opens the exact receipt across the old boundary with curren
   assert.equal(queries.filter(query => query.includes('c.receipt\n') || query.includes('c.receipt,')).length, 1);
   assert.equal(queries.filter(query => query.includes('ORDER BY c.created_at,c.id')).length, 1);
 
+  const selectionTimes: number[] = [];
   for (const n of [199, 200, 201, 205]) {
+    const start = performance.now();
     const read = await readSubjectReview(member, subject, pending(n));
+    selectionTimes.push(performance.now() - start);
     assert.equal(read.selected, true);
     assert.equal(read.navigation.position, n);
     assert.equal(read.navigation.local.length, 205);
@@ -74,6 +92,8 @@ test("subject review opens the exact receipt across the old boundary with curren
     assert.equal(read.detail?.v2?.quotes[0]?.quote, "Seed sacks are weighed at intake.");
     assert.notEqual(read.detail?.update.topicId, subject.id);
   }
+  t.diagnostic(`205 pending proposals, PostgreSQL queue read (5 samples, including first): ${queueTimes.map(ms => ms.toFixed(1)).join(", ")} ms`);
+  t.diagnostic(`205 pending proposals, server selection with detail (4 boundary links): ${selectionTimes.map(ms => ms.toFixed(1)).join(", ")} ms`);
 
   for (const n of [206, 207, 208, 500]) {
     const missing = await readSubjectReview(member, subject, pending(n));
@@ -86,6 +106,7 @@ test("subject review opens the exact receipt across the old boundary with curren
   assert.equal(recent.navigation.local.length, 20);
   assert.ok(recent.navigation.local.every(item => ![receipt(201), receipt(323)].includes(item.id)));
   assert.equal(recent.detail?.v2?.state, "dismissed");
+  assert.equal(await nextSubjectReviewHref(member, subject.id, parseSubjectUpdates("recent", undefined), receipt(302)), undefined);
   assert.equal((await readSubjectReview(member, subject, parseSubjectUpdates("recent", receipt(201)))).detail, null);
 
   const scoped = parseSubjectUpdates(`source:${record.id}`, receipt(200), undefined, importResult.jobIds.join(":"));
@@ -119,20 +140,37 @@ test("subject review opens the exact receipt across the old boundary with curren
   const after = await readSubjectReview(owner, subject, pending(202));
   assert.equal(after.navigation.position, 200);
   assert.equal(after.navigation.local.length, 204);
-  assert.equal((await executeV2Change(owner.locationId, subject.id, "skip", receipt(199), crypto.randomUUID())).outcome, "dismissed");
+  failQueueRead = true;
+  const saved = await submitChangeCommand(owner.locationId, {
+    action: "skip", subjectId: subject.id, changeId: receipt(199), requestId: crypto.randomUUID(), scope: { updates: "1" },
+  });
+  assert.ok(saved.ok, saved.ok ? undefined : `Decision returned status ${saved.status}`);
+  assert.equal(saved.data.outcome, "dismissed");
+  assert.equal(failQueueRead, false);
+  assert.equal(saved.data.nextHref, undefined);
+  const refreshed = await readSubjectReview(owner, subject, pending(199));
+  assert.equal(refreshed.detail?.v2?.state, "dismissed");
+  assert.equal(refreshed.navigation.position, 0);
+  assert.equal(refreshed.navigation.local.length, 203);
   assert.equal(await nextSubjectReviewHref(owner, subject.id, pending(), receipt(199)), subjectUpdatesHref(subject.id, { updateId: receipt(202) }));
 
   const legacyId = crypto.randomUUID();
+  const foreignLegacyId = crypto.randomUUID();
   await client.$executeRaw`
     INSERT INTO studio.studio_knowledge_updates(id,location_id,subject_id,topic_id,action,proposed_statement,proposed_kind,evidence_refs,reasoning,authority,status,idempotency_key)
     VALUES
       (${legacyId}::uuid,${owner.locationId},${subject.id}::uuid,${subject.id}::uuid,'add','A legacy proposal.','claim','[]','fixture','internal','proposed','review-queue-legacy'),
+      (${foreignLegacyId}::uuid,${owner.locationId},${otherSubject.id}::uuid,${otherSubject.id}::uuid,'add','A different subject proposal.','claim','[]','fixture','internal','proposed','review-queue-foreign-legacy'),
       (${receipt(1)}::uuid,${owner.locationId},${subject.id}::uuid,${subject.id}::uuid,'add','An earlier copy.','claim','[]','fixture','internal','proposed','review-queue-copy'),
       (${receipt(206)}::uuid,${owner.locationId},${subject.id}::uuid,${subject.id}::uuid,'add','An inaccessible copy.','claim','[]','fixture','internal','proposed','review-queue-hidden-copy')`;
   const mixed = await readSubjectReview(owner, subject, pending());
   assert.equal(mixed.detail?.update.id, legacyId);
+  assert.equal(mixed.navigation.previous, undefined);
   assert.equal(mixed.navigation.next?.id, receipt(1));
   assert.equal(mixed.navigation.local.length, 204);
+  const last = await readSubjectReview(owner, subject, pending(206));
+  assert.equal(last.navigation.next, undefined);
+  assert.equal(last.navigation.previous?.id, receipt(205));
 
   afterQueueRead = async () => {
     assert.equal((await executeV2Change(owner.locationId, subject.id, "skip", receipt(204), crypto.randomUUID())).outcome, "dismissed");
@@ -142,6 +180,7 @@ test("subject review opens the exact receipt across the old boundary with curren
   assert.equal(racing.detail?.v2?.state, "dismissed");
   assert.equal(racing.navigation.local.length, 203);
   assert.equal(racing.navigation.next, undefined);
+
   access = member;
   const hidden = await readSubjectReview(member, subject, pending(206));
   assert.equal(hidden.detail, null);

@@ -50,13 +50,21 @@ export async function submitChangeCommand(expectedLocationId: string, input: { a
     if (!["keep", "edit", "skip", "undo"].includes(input.action)) throw new StudioCommandError("Check the Knowledge fields and try again.");
     const { executeV2Change } = await import("@/lib/studio/knowledge-v2-review");
     const outcome = await executeV2Change(locationId, input.subjectId, input.action, input.changeId, input.requestId, input.text);
-    revalidatePath("/studio/knowledge", "layout");
-    if (outcome.outcome !== "applied" && outcome.outcome !== "dismissed") return { ...outcome, nextHref: undefined };
-    const access = await getStudioAccess(locationId);
-    if (!access) return { ...outcome, nextHref: undefined };
-    const review = parseSubjectUpdates(input.scope?.updates, undefined, input.scope?.binding, input.scope?.runs);
-    const { nextSubjectReviewHref } = await import("@/lib/studio/knowledge-subject-review");
-    const nextHref = await nextSubjectReviewHref(access, input.subjectId, review, input.changeId.toLowerCase());
+    let nextHref: string | undefined;
+    try {
+      revalidatePath("/studio/knowledge", "layout");
+      if (outcome.outcome === "applied" || outcome.outcome === "dismissed") {
+        const access = await getStudioAccess(locationId);
+        if (access) {
+          const review = parseSubjectUpdates(input.scope?.updates, undefined, input.scope?.binding, input.scope?.runs);
+          const { nextSubjectReviewHref } = await import("@/lib/studio/knowledge-subject-review");
+          nextHref = await nextSubjectReviewHref(access, input.subjectId, review, input.changeId.toLowerCase());
+        }
+      }
+    } catch {
+      // The command already returned its outcome. The client can leave review or refresh without resubmitting.
+      console.warn("[studio-knowledge-screens] Could not refresh review after the command.");
+    }
     return { ...outcome, nextHref };
   });
 }

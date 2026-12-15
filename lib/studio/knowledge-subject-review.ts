@@ -7,6 +7,12 @@ import { listReviewEntries } from "./knowledge-update-review";
 import { subjectUpdateNavigation, subjectUpdatesHref, type SubjectReview } from "./knowledge-update-review-policy";
 import { listV2ReviewEntries } from "./knowledge-v2-review";
 
+function reviewNavigation(entries: Awaited<ReturnType<typeof listSubjectReviewEntries>>, subjectId: string, updateId?: string) {
+  const navigation = subjectUpdateNavigation(entries, subjectId, updateId);
+  // Keep the entire mixed queue on its subject. Pure legacy queues keep their existing cross-subject links.
+  return navigation.local.some(entry => entry.v2) ? subjectUpdateNavigation(navigation.local, subjectId, updateId) : navigation;
+}
+
 export async function listSubjectReviewEntries(access: StudioAccess, subjectId: string, review: SubjectReview, includeLegacy: boolean, decidedId?: string) {
   if (review.invalidScope) return [];
   const { locationId } = access;
@@ -25,7 +31,7 @@ export async function readSubjectReview(access: StudioAccess, subject: Pick<Know
   const { locationId } = access;
   const list = () => listSubjectReviewEntries(access, subject.id, review, Boolean(review.open || subject.pendingUpdates));
   let entries = await list();
-  let navigation = subjectUpdateNavigation(entries, subject.id, review.updateId);
+  let navigation = reviewNavigation(entries, subject.id, review.updateId);
   const detailId = navigation.current?.id ?? (!review.sourceId && !review.recent ? review.updateId : undefined);
   const detail = review.open && !review.invalidScope && detailId
     ? await getInlineUpdate(locationId, detailId, subject, navigation.current ? !!navigation.current.v2 : undefined)
@@ -38,7 +44,7 @@ export async function readSubjectReview(access: StudioAccess, subject: Pick<Know
   if (review.open && navigation.current && !selected) {
     // A decision or source removal can land after the metadata read. Refresh the count without opening a different receipt.
     entries = await list();
-    navigation = subjectUpdateNavigation(entries, subject.id, detailId);
+    navigation = reviewNavigation(entries, subject.id, detailId);
   }
   return {
     entries,
@@ -53,7 +59,7 @@ export async function readSubjectReview(access: StudioAccess, subject: Pick<Know
 export async function nextSubjectReviewHref(access: StudioAccess, subjectId: string, review: SubjectReview, decidedId: string) {
   if (review.invalidScope || review.applied || review.recent) return undefined;
   const entries = await listSubjectReviewEntries(access, subjectId, review, true, decidedId);
-  const { current, previous, next, local } = subjectUpdateNavigation(entries, subjectId, decidedId);
+  const { current, previous, next, local } = reviewNavigation(entries, subjectId, decidedId);
   const adjacent = next ?? previous;
   if (adjacent) return subjectUpdatesHref(adjacent.subjectId, { ...review, updateId: adjacent.id });
   if (review.sourceId || (!current && local.length > 0)) return subjectUpdatesHref(subjectId, { ...review, updateId: undefined });

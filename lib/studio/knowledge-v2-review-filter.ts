@@ -61,7 +61,8 @@ export function v2ReviewVisible(reader: Reader) {
         WHEN jsonb_typeof(c.receipt->'evidence')='array' THEN
           jsonb_array_length(c.receipt->'evidence') BETWEEN 1 AND 8
           AND jsonb_array_length(c.receipt->'evidence')=jsonb_array_length(
-            studio.studio_read_knowledge_pending_quotes(c.location_id,${reader.app},${reader.userId},c.subject_id,c.idempotency_key::uuid))
+            studio.studio_read_knowledge_pending_quotes(c.location_id,${reader.app},${reader.userId},c.subject_id,
+              CASE WHEN pg_input_is_valid(c.idempotency_key,'uuid') THEN c.idempotency_key::uuid END))
           AND (NOT c.conflict OR NOT EXISTS (
             SELECT FROM studio.studio_knowledge_statement_heads h
             WHERE (h.location_id,h.subject_id)=(c.location_id,c.subject_id)
