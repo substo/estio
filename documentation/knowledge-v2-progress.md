@@ -342,10 +342,13 @@ The clean canonical checkout matched the remote tip. Both standalone checks and 
 
 **[5.4 scheduled retry and Companion 89](2026-12-15/knowledge-v2-companion-89-live.md#scheduled-comparison-on-companion-88).** Companion 88 exhausted its read allowance after 41 tool requests. The search needed 256 bytes with 117 left. No comparison completed, no change reached Review and the position stayed fixed. The idle update preserved the one-exchange retry limit. The next check is eligible on 16 December at 01:15:54 Cyprus time. The read-only follow-up moved to 01:32. Both editions reported zero paid holds and recent settlements.
 
+**[5.4 grouped comparison](2026-12-15/knowledge-v2-companion-90-release.md).** The grouped reader in `d1689d15` missed unserved argument bytes on early failure. The regression failed before `96fe219f` and passed afterward. The final replay used 15 calls instead of 35 in both dense fixtures. All 135 database tests, 55 focused tests, two startup tests, strict TypeScript and the full build passed. The hosted parser accepted the individual reads. The existing server stays in place. The scheduled live test remains open.
+
 ## Decision log
 
 | Date | Decision | Source |
 |---|---|---|
+| 2026-12-15 | Allow Companion 90 and future verified Mac-only Knowledge fixes while idle. Keep Claude limited to startup checks. This permission excludes server deployments, paid calls and forced replays. | Owner |
 | 2026-12-15 | Deploy both fixes in `e9727d40` with the two migrations. Update the idle Mac to Companion 89. | Owner |
 | 2026-12-15 | Deploy the [combined Review and notification release](2026-12-15/knowledge-v2-companion-88-live.md) at `756223ab`. Update the idle Mac to Companion 88. | Owner |
 | 2026-12-15 | Start Companion 85, deploy 4c91a9f7 and verify the scheduled import. Claude is limited to startup checks. | Owner |
