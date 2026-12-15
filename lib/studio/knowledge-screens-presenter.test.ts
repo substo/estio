@@ -25,7 +25,7 @@ test("lens comparison prefers creator attribution, deduplicates links and retain
 });
 
 test("brief citation parsing retains punctuation, invalid tokens, and adjacent citations", () => {
-  assert.deepEqual(parseBriefCitations(`Evidence [t:invalid] [t:${id.toUpperCase()}][t:${id}].`), [
+  assert.deepEqual(parseBriefCitations(`Evidence [t:invalid] [T:${id.toUpperCase()}][t:${id}].`), [
     { text: "Evidence [t:invalid] " }, { id }, { id }, { text: "." },
   ]);
   assert.deepEqual(parseBriefCitations(""), []);

@@ -9,11 +9,12 @@ if (!url || !new URL(url).searchParams.get("host")?.includes("estio-studio-test.
 }
 const client = new PrismaClient({ datasources: { db: { url } } });
 const db = createStudioDb(client);
+let outlineActor = { role: "ADMIN", userId: "kb-active-owner" };
 after(() => client.$disconnect());
 mock.module("server-only", { namedExports: {} });
 mock.module(new URL("./studio-db.ts", import.meta.url).href, { namedExports: { studioDb: db } });
 mock.module(new URL("./access.ts", import.meta.url).href, { namedExports: {
-  getStudioAccess: async (locationId: string) => ({ locationId, app: "substo", role: "ADMIN", userId: "kb-active-owner" }),
+  getStudioAccess: async (locationId: string) => ({ locationId, app: "substo", ...outlineActor }),
 } });
 
 test("the home reads the latest changes and counts, and the review reads the statement headline and topic", async () => {
@@ -60,6 +61,11 @@ test("the subject outline reads an automatic paste and removes it after Undo", a
   assert.equal(item?.outline?.headline, "Supported change");
   assert.equal(item?.evidence[0]?.title, "Pasted text");
   assert.equal(item?.evidence[0]?.citation.quote, statement);
+  const citation = item?.evidence[0]?.id;
+  assert.ok(citation);
+  assert.deepEqual(item.bulletCitations?.[citation], {
+    kind: "evidence", href: `/studio/knowledge/evidence/${item.id}/${item.version}/${citation}`,
+  });
   assert.deepEqual((await listSubjectTakeaways("another-location", added.subjectId, added.topicId, undefined, 0))?.takeaways, []);
   const undone = await db.call<{ outcome: string }>("studio_undo_knowledge_update", {
     p_location: locationId, p_app: "substo", p_user: "kb-active-owner", p_request: crypto.randomUUID(), p_update: added.receiptId,
@@ -67,6 +73,81 @@ test("the subject outline reads an automatic paste and removes it after Undo", a
   assert.equal(undone.outcome, "undone");
   const afterUndo = await listSubjectTakeaways(locationId, added.subjectId, added.topicId, undefined, 0);
   assert.ok(afterUndo && !afterUndo.takeaways.some(row => row.id === added.id));
+});
+
+test("bullet links resolve beyond the Full text cap and stay pinned after a new revision", async () => {
+  const { listSubjectTakeaways } = await import("./knowledge-screens-data");
+  const locationId = "kb-active-readers";
+  const owner = { p_location: locationId, p_app: "substo", p_user: "kb-active-owner" };
+  const { topicId: subjectId } = await db.call<{ topicId: string }>("studio_create_knowledge_subject", {
+    ...owner, p_request: crypto.randomUUID(), p_name: "Synthetic evidence cap", p_template: "product", p_lenses: ["feature"],
+  });
+  const statementId = crypto.randomUUID();
+  const evidenceId = (index: number) => `31000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+  async function saveRevision(revision: number, quote: string, visibility = "location") {
+    const cited = evidenceId(revision === 1 ? 21 : 22);
+    const levels = {
+      headline: quote,
+      bullets: ["Copy schedule", "Archive timing", "Backup cadence"].map(label => ({ text: `**${label}:** ${quote}`, citations: [cited] })),
+      sentenceSpans: [{ start: 0, end: quote.length, citations: [cited] }],
+    };
+    await client.$transaction(async tx => {
+      if (revision === 1) await tx.$executeRaw`
+        INSERT INTO studio.studio_knowledge_statements(location_id,id,subject_id,topic_id,status,authority,head_revision)
+        VALUES (${locationId},${statementId}::uuid,${subjectId}::uuid,${subjectId}::uuid,'approved','internal',1)`;
+      await tx.$executeRaw`
+        INSERT INTO studio.studio_knowledge_statement_revisions(location_id,statement_id,revision_no,full_text,levels,
+          level_state,reason,original_status,actor_app,actor_clerk_user_id)
+        VALUES (${locationId},${statementId}::uuid,${revision},${quote},${JSON.stringify(levels)}::jsonb,
+          'current','fixture','approved','substo','kb-active-owner')`;
+      const ids = revision === 1 ? Array.from({ length: 21 }, (_, index) => evidenceId(index + 1)) : [cited];
+      await tx.$executeRaw`
+        INSERT INTO studio.studio_knowledge_statement_evidence(location_id,statement_id,revision_no,evidence_id,payload,authority,relation)
+        SELECT ${locationId},${statementId}::uuid,${revision},id,
+          jsonb_build_object('quote',${quote}::text,'visibility',${visibility}::text),'internal','supports'
+        FROM unnest(${ids}::uuid[]) AS id`;
+      if (revision > 1) await tx.$executeRaw`
+        UPDATE studio.studio_knowledge_statements SET head_revision=${revision}
+        WHERE (location_id,id)=(${locationId},${statementId}::uuid)`;
+    });
+    return cited;
+  }
+  const oldQuote = "The archive keeps daily copies.";
+  const old = await saveRevision(1, oldQuote);
+  const readOutline = async () => (await listSubjectTakeaways(locationId, subjectId, subjectId, undefined, 0))?.takeaways[0];
+  const before = await readOutline();
+  assert.equal(before?.evidenceCount, 21);
+  assert.equal(before.evidence.length, 20);
+  assert.ok(!before.evidence.some(entry => entry.id === old));
+  assert.deepEqual(before.bulletCitations?.[old], { kind: "evidence", href: `/studio/knowledge/evidence/${statementId}/1/${old}` });
+
+  const currentQuote = "The archive keeps weekly copies.";
+  const current = await saveRevision(2, currentQuote, "restricted");
+  const after = await readOutline();
+  assert.deepEqual(after?.bulletCitations, { [current]: { kind: "evidence", href: `/studio/knowledge/evidence/${statementId}/2/${current}` } });
+  const open = (revision: number, id: string) => db.call<{ status: string; historical?: boolean; quote?: string }>(
+    "studio_knowledge_resolve_evidence", { ...owner, p_statement: statementId, p_revision: revision, p_evidence: id });
+  const historical = await open(1, old);
+  assert.equal(historical.quote, oldQuote);
+  assert.equal(historical.historical, true);
+  assert.equal((await open(2, current)).quote, currentQuote);
+  assert.equal((await open(2, old)).status, "unavailable");
+
+  const userId = "kb-active-member";
+  await client.$executeRaw`
+    INSERT INTO public."User"(id,"authRealm","clerkId",email) VALUES (${userId},'substo',${userId},'outline-member@example.test')`;
+  await client.$executeRaw`INSERT INTO public."_LocationToUser"("A","B") VALUES (${locationId},${userId})`;
+  await client.$executeRaw`
+    INSERT INTO public."UserLocationRole"(id,"userId","locationId",role) VALUES (${userId},${userId},${locationId},'MEMBER')`;
+  const previousActor = outlineActor;
+  outlineActor = { role: "MEMBER", userId };
+  try {
+    const member = await readOutline();
+    assert.equal(member?.statement, currentQuote);
+    assert.equal(member.bulletCitations, undefined);
+  } finally {
+    outlineActor = previousActor;
+  }
 });
 
 test("a saved topic selection survives a merge chain in its subject and appears in topic history", async () => {

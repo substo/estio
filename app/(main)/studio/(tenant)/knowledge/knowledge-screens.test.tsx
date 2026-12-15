@@ -305,17 +305,26 @@ test("An unverified or quote-only position is labelled and carries no byte range
   assert.match(only, /Not recorded|Saved quote only/);
 });
 
-test("A reader without access, or a guessed address, gets not-found and no title, quote or link", async () => {
+test("the saved evidence route opens the exact revision and rejects unavailable or malformed addresses", async () => {
   const lookups: unknown[][] = [];
   mockClient();
   mock.module("@/lib/studio/route-context", { namedExports: { studioRouteParams: async (params: Promise<object>) => ({ ...(await params), locationId: "loc" }) } });
-  mock.module("@/lib/studio/knowledge-subject-sources", { namedExports: { getSavedEvidence: async (...args: unknown[]) => { lookups.push(args); return null; } } });
+  mock.module("@/lib/studio/knowledge-subject-sources", { namedExports: { getSavedEvidence: async (...args: unknown[]) => {
+    lookups.push(args);
+    return args[0] === "loc" && args[1] === statementId && args[2] === 1 && args[3] === evidenceId
+      ? savedEvidence({ revision: 1, headRevision: 2, historical: true, quote: "The archived quote." })
+      : null;
+  } } });
   mock.module("@/lib/studio/subject-creation", { namedExports: { subjectCreationCitation: async () => assert.fail("Unexpected creation citation lookup") } });
   const { default: Page } = await import("./evidence/[statementId]/[revision]/[evidenceId]/page");
   const searchParams = Promise.resolve({});
+  const historical = renderToStaticMarkup(await Page({ params: Promise.resolve({ statementId, revision: "1", evidenceId }), searchParams }));
+  assert.match(historical, /The archived quote/);
+  assert.match(historical, /Earlier revision 1\. The current revision is 2\./);
   await assert.rejects(() => Page({ params: Promise.resolve({ statementId, revision: "2", evidenceId }), searchParams }), /NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/);
   await assert.rejects(() => Page({ params: Promise.resolve({ statementId, revision: "2x", evidenceId }), searchParams }), /NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/);
-  assert.equal(lookups.length, 1, "a malformed revision never reaches the database");
+  assert.deepEqual(lookups, [["loc", statementId, 1, evidenceId], ["loc", statementId, 2, evidenceId]],
+    "a malformed revision never reaches the database");
 });
 
 test("Focus returns to the control that opened a citation, once", async () => {
@@ -602,6 +611,37 @@ test("review exposes editing and discussion alongside the prepared levels", asyn
     subjectName="Platform" canDecide />);
   assert.match(applied, /Edited and kept/);
   assert.match(applied, />Undo<\/button>/);
+});
+
+test("Statement bullets open exact saved revisions while overview and topic bullets open Statements", async () => {
+  mockClient();
+  const { SubjectOutline } = await import("./subjects/[subjectId]/subject-outline");
+  const overviewBullet = { text: "Overview citation.", citations: [statementId] };
+  const legacyStatement = `/studio/knowledge/${id}#citations`;
+  const viewer = `/studio/knowledge/evidence/${statementId}/2/${evidenceId}`;
+  const saved = {
+    ...sections[0], id: statementId, href: `/studio/knowledge/${statementId}#citations`,
+    bullets: [
+      { text: "Saved position.", citations: [evidenceId, sourceId, id] },
+      "Legacy wording.",
+      { text: "Repeated position.", citations: [evidenceId] },
+    ],
+    bulletCitations: { [evidenceId]: { kind: "evidence", href: viewer }, [id]: { kind: "statement", href: legacyStatement } },
+  };
+  const outline = rootTopic({ sections: [saved], bullets: [overviewBullet] });
+  const html = renderToStaticMarkup(<SubjectOutline {...outlineProps({ topics: [outline], overviewBullets: [overviewBullet] })} />);
+  const chips = [...html.matchAll(/<a [^>]*knowledge-bullet-citation[^>]*>/g)].map(match => match[0]);
+  const savedChips = chips.filter(chip => chip.includes(`href="${viewer}"`));
+  assert.equal(savedChips.length, 2, "both bullets link to the same saved revision");
+  assert.ok(savedChips.every(chip => /aria-label="Open saved evidence 2"/.test(chip)));
+  assert.equal(new Set(savedChips.map(chip => chip.match(/ id="([^"]+)"/)?.[1])).size, 2);
+  assert.ok(chips.some(chip => chip.includes(`href="/studio/knowledge/${statementId}#citations"`)));
+  assert.ok(chips.some(chip => chip.includes(`href="${legacyStatement}"`) && chip.includes('aria-label="Takeaway 3"')));
+  assert.doesNotMatch(html, new RegExp(`/studio/knowledge/(?:${evidenceId}|${sourceId})#citations`));
+  assert.match(html, /Legacy wording/);
+  assert.ok(html.includes(`href="/studio/knowledge/${statementId}#review-history"`));
+  const topicHtml = renderToStaticMarkup(<SubjectOutline {...outlineProps({ topics: [outline], overviewId: undefined })} />);
+  assert.ok(topicHtml.includes(`href="/studio/knowledge/${statementId}#citations"`));
 });
 
 test("a populated subject page shows title, lead, artwork slot, statement count, levels and statements with topic labels", async () => {

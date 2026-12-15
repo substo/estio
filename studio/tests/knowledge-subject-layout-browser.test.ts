@@ -24,6 +24,7 @@ async function assets() {
       import { UpdateToolbar } from "${subject}/update-review";
       import { SubjectOutline } from "${subject}/subject-outline";
       import { ReadingLevelProvider } from "${subject}/reading-level";
+      import { EvidenceFocusReturn } from "${knowledge}/evidence/evidence-link";
       import { SavedEvidenceViewer } from "${knowledge}/evidence/saved-evidence-viewer";
 
       const params = new URLSearchParams(location.search);
@@ -58,6 +59,7 @@ async function assets() {
               <SavedEvidenceViewer evidence={evidence} />
             </main>
             : <main className="studio-visual knowledge-subject knowledge-form">
+              <EvidenceFocusReturn />
               <KnowledgeChatPanel contextKey={id} description={tree.name}
                 initialFocus={{ topicId: "loans", label: "Loans" }}
                 toolbar={<SubjectCrumbs subjectName={tree.name} subjectHref="/" />}
@@ -70,7 +72,11 @@ async function assets() {
                     <TopicTree locationId="fixture" tree={tree} editable selected={pending ? "loans" : id} marked={pending ? "loans" : undefined} />
                     <SubjectOutline locationId="fixture" subjectId={id} subjectName={tree.name} canDecide
                       overviewId={id} overviewBullets={[]} all={false} initialCascades={[]} topicPaths={{ loans: ["Loans"] }}
-                      topics={[{ id, name: tree.name, href: "/", bullets: [], sections: [{ id: "takeaway", text: quote }] }]}
+                      topics={[{ id, name: tree.name, href: "/", bullets: [], sections: [{
+                        id: "10000000-0000-4000-8000-000000000001", text: quote,
+                        bullets: [{ text: quote, citations: ["10000000-0000-4000-8000-000000000002"] }],
+                        bulletCitations: { "10000000-0000-4000-8000-000000000002": { kind: "evidence", href: "${evidencePath}" } },
+                      }] }]}
                       reviewing={review} reviewDetail={pending ? { v2: change, update: { id: change.id, topicId: "loans" },
                         subjectId: id, subjectName: tree.name } : null}
                       updatesToolbar={review && <UpdateToolbar locationId="fixture" exit="?view=subject" position={pending ? 1 : 0}
@@ -178,6 +184,20 @@ test("subject actions and a pending topic fit without widening the document", { 
           assert.equal(await settings.evaluate(node => node === document.activeElement), true);
           await page.keyboard.press("Escape");
           assert.equal(await more.evaluate(node => node === document.activeElement), true);
+          if (state === "subject") {
+            const citation = page.getByRole("link", { name: "Open saved evidence 1" });
+            assert.equal(await citation.getAttribute("href"), evidencePath);
+            await assertReachable(citation, width);
+            await citation.focus();
+            await page.keyboard.press("Enter");
+            await page.waitForURL(`${origin}${evidencePath}`);
+            await page.getByTestId("evidence-quote").getByText("Library loans last sixteen days.").waitFor();
+            await assertPageWidth(page, width);
+            await page.getByRole("button", { name: "Back", exact: true }).click();
+            await page.waitForURL(`${origin}/?view=subject${suffix}`);
+            await citation.waitFor();
+            await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Open saved evidence 1");
+          }
           if (state === "empty") await page.getByText("Nothing waits for review.").waitFor();
           if (state !== "review") continue;
           const rail = page.getByRole("navigation", { name: width < 900 ? "Topic shortcuts" : "Topics", exact: true });

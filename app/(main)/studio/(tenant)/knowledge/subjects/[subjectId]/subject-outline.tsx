@@ -6,8 +6,9 @@ import { useEffect, useRef, useState, type SyntheticEvent, type ReactNode } from
 import { MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { readingBulletText, type ReadingLevelBullet } from "@/lib/studio/knowledge-reading-levels-policy";
-import type { KnowledgeFreshness, KnowledgeScreenEvidence } from "@/lib/studio/knowledge-screens-data";
+import type { KnowledgeBulletCitation, KnowledgeFreshness, KnowledgeScreenEvidence } from "@/lib/studio/knowledge-screens-data";
 import { EvidenceQuote, linkClass } from "../../screen-ui";
+import { EvidenceLink } from "../../evidence/evidence-link";
 import { ReadingBulletText } from "../../reading-bullet";
 import { useOptionalKnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel";
 import { ASK_AI } from "@/lib/branding/ask-ai";
@@ -31,6 +32,7 @@ export type OutlineSection = {
   topicLabel?: string;
   headline?: string;
   bullets?: ReadingLevelBullet[];
+  bulletCitations?: Record<string, KnowledgeBulletCitation>;
   editor?: ReactNode;
   status?: OutlineStatus;
   freshness?: KnowledgeFreshness;
@@ -67,31 +69,26 @@ function FactDates({ freshness }: { freshness: KnowledgeFreshness }) {
   </dl>;
 }
 
-function bulletCitationNumbers(bullets: ReadingLevelBullet[]) {
-  const numbers = new Map<string, number>();
-  for (const bullet of bullets) {
-    if (typeof bullet === "string") continue;
-    for (const id of bullet.citations) {
-      if (!numbers.has(id)) numbers.set(id, numbers.size + 1);
-    }
-  }
-  return numbers;
+function statementCitations(bullet: ReadingLevelBullet, targets: OutlineSection["bulletCitations"]) {
+  return typeof bullet === "string" ? [] : bullet.citations.flatMap(id => targets?.[id] ?? []);
 }
 
-function BulletCitationLinks({ bullet, numbers }: { bullet: ReadingLevelBullet; numbers: Map<string, number> }) {
-  if (typeof bullet === "string") return null;
-  return bullet.citations.map(id => <Link key={id} href={`/studio/knowledge/${id}#citations`}
-    className="studio-chip knowledge-bullet-citation" aria-label={`Takeaway ${numbers.get(id)}`}>
-    {numbers.get(id)}
-  </Link>);
+/** Topic and subject layers cite the Statements used to write the summary. */
+function summaryCitations(bullet: ReadingLevelBullet): KnowledgeBulletCitation[] {
+  return typeof bullet === "string" ? [] : bullet.citations.map(id => ({ kind: "statement", href: `/studio/knowledge/${id}#citations` }));
 }
 
-function ReadingBullets({ bullets, numbers }: { bullets: ReadingLevelBullet[]; numbers?: Map<string, number> }) {
-  return <ul className="kf-bullets">
-    {bullets.map((bullet, index) => <li key={index}><ReadingBulletText text={readingBulletText(bullet)} />
-      {numbers && <BulletCitationLinks bullet={bullet} numbers={numbers} />}
-    </li>)}
-  </ul>;
+function BulletCitationLinks({ citations, numbers, opener }: {
+  citations: KnowledgeBulletCitation[]; numbers: Map<string, number>; opener?: string;
+}) {
+  const className = "studio-chip knowledge-bullet-citation";
+  return citations.map(({ kind, href }) => {
+    const number = numbers.get(href);
+    return kind === "evidence" && opener
+      ? <EvidenceLink key={href} href={href} openerId={`bullet-evidence-${opener}-${href.split("/").at(-1)}`}
+        className={className} aria-label={`Open saved evidence ${number}`}>{number}</EvidenceLink>
+      : <Link key={href} href={href} className={className} aria-label={`Takeaway ${number}`}>{number}</Link>;
+  });
 }
 
 const levels = [[1, "Headlines"], [2, "Bullets"], [3, "Full text"]] as const;
@@ -180,12 +177,15 @@ export function SubjectOutline({ topicPaths, topicHrefs, locationId, canDecide, 
   const hasOverview = Boolean(overviewId && (overviewText || lines.length));
   const active = !all ? topics[0] : undefined;
   const rows = topics.flatMap(topic => [topic, ...topic.children ?? []]).flatMap(topic => topic.sections);
-  const citationNumbers = bulletCitationNumbers([
-    ...overviewBullets,
-    ...cascades.flatMap(chain => chain.steps.flatMap(step => step.before?.bullets ?? [])),
-    ...topics.flatMap(topic => [topic.bullets, ...[topic, ...topic.children ?? []].flatMap(item => item.sections.map(section => section.bullets ?? []))]).flat(),
-  ]);
-  const overviewCitations = [...new Set(overviewBullets.flatMap(bullet => typeof bullet === "string" ? [] : bullet.citations))];
+  const overviewCitations = [...new Map(overviewBullets.flatMap(summaryCitations).map(target => [target.href, target])).values()];
+  const citationNumbers = new Map<string, number>();
+  for (const { href } of [
+    ...overviewCitations,
+    ...topics.flatMap(topic => topic.bullets.flatMap(summaryCitations)),
+    ...rows.flatMap(section => (section.bullets ?? []).flatMap(bullet => statementCitations(bullet, section.bulletCitations))),
+  ]) {
+    if (!citationNumbers.has(href)) citationNumbers.set(href, citationNumbers.size + 1);
+  }
   const shownHighlight = highlight && topics.some(topic => topic.id === highlight.topic.id) ? highlight : null;
   const title = all ? "All topics" : overviewId ? subjectName : active?.name ?? subjectName;
   const lead = overviewId ? overviewText ?? overviewSummary : active?.headline ?? active?.summary;
@@ -211,9 +211,9 @@ export function SubjectOutline({ topicPaths, topicHrefs, locationId, canDecide, 
     const topic = topics.flatMap(item => [item, ...item.children ?? []]).find(item => item.sections.includes(section)) ?? topics[0];
     const current = overrides[section.id] ?? level;
     const chain = byTakeaway.get(section.id);
-    const savedLevels = chain?.steps.find(step => step.kind === "levels" && step.status === "applied")?.before;
-    const bullets = savedLevels?.bullets ?? section.bullets;
-    const title = savedLevels?.headline ?? section.headline ?? (section.href ? "Headline not generated yet" : section.text);
+    // The section's text, levels and citation targets come from the same head revision.
+    const bullets = section.bullets;
+    const title = section.headline ?? (section.href ? "Headline not generated yet" : section.text);
     const anchor = targetId && section.topicId === targetId && !anchored.has(targetId) ? targetId : undefined;
     if (anchor) anchored.add(anchor);
     return <li className="kf-statement" key={section.id} id={anchor ? `knowledge-section-${anchor}` : undefined} tabIndex={anchor ? -1 : undefined}
@@ -234,7 +234,11 @@ export function SubjectOutline({ topicPaths, topicHrefs, locationId, canDecide, 
             panel.show(event.currentTarget);
           }}><MessageSquare className="size-4" aria-hidden="true" /></Button>}
       </div>
-      {current === 2 && !!bullets?.length && <ReadingBullets bullets={bullets} numbers={citationNumbers} />}
+      {current === 2 && !!bullets?.length && <ul className="kf-bullets">
+        {bullets.map((bullet, index) => <li key={index}><ReadingBulletText text={readingBulletText(bullet)} />
+          <BulletCitationLinks citations={statementCitations(bullet, section.bulletCitations)} numbers={citationNumbers} opener={`${section.id}-${index}`} />
+        </li>)}
+      </ul>}
       {(current === 3 || current === 2 && section.href && !bullets?.length) && section.text !== title &&
         <p className="kf-fulltext">{section.text}</p>}
       {current === 3 && <>
@@ -272,8 +276,7 @@ export function SubjectOutline({ topicPaths, topicHrefs, locationId, canDecide, 
         <div className="min-w-0">
           <h1 ref={heading} tabIndex={-1}>{title}</h1>
           {lead && <p className="kf-lead">{lead}{overviewId && overviewCitations.length > 0 && <span className="kf-cites">
-            {overviewCitations.map(id => <Link key={id} href={`/studio/knowledge/${id}#citations`} className="studio-chip knowledge-bullet-citation"
-              aria-label={`Takeaway ${citationNumbers.get(id)}`}>{citationNumbers.get(id)}</Link>)}</span>}</p>}
+            <BulletCitationLinks citations={overviewCitations} numbers={citationNumbers} /></span>}</p>}
         </div>
         <SubjectArtwork seed={subjectId} />
       </div>
@@ -282,7 +285,7 @@ export function SubjectOutline({ topicPaths, topicHrefs, locationId, canDecide, 
 
       {level > 1 && (hasOverview ? lines.length > 0 : !!detailBullets?.length) && <div className="kf-overview-bullets">
         <ul className="kf-bullets">{(hasOverview ? lines : (detailBullets ?? []).map(bullet => ({ text: readingBulletText(bullet), bullet }))).map((line, index) =>
-          <li key={index}><ReadingBulletText text={line.text} />{level === 2 && <BulletCitationLinks bullet={line.bullet} numbers={citationNumbers} />}</li>)}</ul>
+          <li key={index}><ReadingBulletText text={line.text} />{level === 2 && <BulletCitationLinks citations={summaryCitations(line.bullet)} numbers={citationNumbers} />}</li>)}</ul>
       </div>}
       {level === 2 && !lines.length && !detailBullets?.length && (overviewId ? overviewSummary && overviewSummary !== lead : active?.summary && active.summary !== lead) &&
         <p className="kf-fulltext">{overviewId ? overviewSummary : active?.summary}</p>}

@@ -68,7 +68,7 @@ export function groupTakeaways(takeaways: readonly KnowledgeTakeaway[], lens?: K
 export function parseBriefCitations(text: string): Array<{ text: string } | { id: string }> {
   const parts: Array<{ text: string } | { id: string }> = [];
   let from = 0;
-  for (const match of text.matchAll(/\[t:([^\]\s]+)\]/g)) {
+  for (const match of text.matchAll(/\[t:([^\]\s]+)\]/gi)) {
     if (!isKnowledgeId(match[1])) continue;
     const at = match.index ?? 0;
     if (at > from) parts.push({ text: text.slice(from, at) });

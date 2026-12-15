@@ -1,10 +1,11 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
-import { getStudioAccess } from "./access";
+import { getStudioAccess, type StudioAccess } from "./access";
 import { listUpdates, type KnowledgeEntityKind, type KnowledgeEntityRole, type KnowledgeUpdate, type KnowledgeUpdateFilters, type KnowledgeWatch } from "./knowledge-base";
 import type { KnowledgeAuthority, KnowledgeLens } from "./knowledge-base-policy";
 import type { KnowledgeInsightStatus } from "./knowledge";
-import { lensLabels } from "./knowledge-screens-presenter";
+import { lensLabels, parseBriefCitations } from "./knowledge-screens-presenter";
+import { evidenceHref } from "./knowledge-evidence-policy";
 import { cleanReadingLevels, type ReadingLevels, type ReadingLevelReview } from "./knowledge-reading-levels-policy";
 import { studioDb } from "./studio-db";
 
@@ -44,6 +45,7 @@ export interface KnowledgeTakeaway {
   statement: string;
   version?: string;
   outline?: ReadingLevels | null;
+  bulletCitations?: Record<string, KnowledgeBulletCitation>;
   levelReview?: ReadingLevelReview | null;
   ownerConfirmed?: boolean;
   freshness?: KnowledgeFreshness;
@@ -57,6 +59,8 @@ export interface KnowledgeTakeaway {
   unconfirmed?: boolean;
   codeVerification?: { state: "verified" | "stale" | "removed"; sha: string; date: string };
 }
+
+export type KnowledgeBulletCitation = { kind: "evidence" | "statement"; href: string };
 
 export const takeawaysPageSize = 30;
 
@@ -149,7 +153,50 @@ export async function listSubjectTakeaways(locationId: string, subjectId: string
     ORDER BY i.valid_from DESC NULLS LAST,i.id`),
   ]);
   const takeaways = rows.slice(0, takeawaysPageSize).map(row => ({ ...row, outline: cleanReadingLevels(row.outline) }));
+  const citations = await resolveStatementBulletCitations(access, subjectId, takeaways);
+  for (const takeaway of takeaways) takeaway.bulletCitations = citations.get(takeaway.id);
   return { categories, takeaways, hasNext: rows.length > takeawaysPageSize };
+}
+
+/** Resolve the revision read above with the viewer's access check, independently of the Full text excerpt limit. */
+async function resolveStatementBulletCitations(access: StudioAccess, subjectId: string, takeaways: KnowledgeTakeaway[]) {
+  const refs = takeaways.flatMap(({ id, version, statement, outline }) => {
+    const revision = Number(version);
+    if (!outline || !Number.isSafeInteger(revision) || revision < 1) return [];
+    const ids = new Set(outline.bullets.flatMap(bullet => typeof bullet === "string" ? [] : bullet.citations));
+    if (!ids.size) return [];
+    // Imported levels can preserve explicit [t:...] markers from the legacy full text.
+    const legacy = new Set(parseBriefCitations(statement).flatMap(part => "id" in part ? [part.id] : []));
+    return [...ids].map(evidenceId => ({ statementId: id, revision, evidenceId, legacyStatement: legacy.has(evidenceId) }));
+  });
+  const targets = new Map<string, Record<string, KnowledgeBulletCitation>>();
+  if (!refs.length) return targets;
+  const { locationId, app, userId, role } = access;
+  const rows = await studioDb.rows<{ statementId: string; revision: number; evidenceId: string; kind: KnowledgeBulletCitation["kind"] | null }>(Prisma.sql`
+    SELECT ref."statementId",ref.revision,ref."evidenceId",
+      CASE WHEN studio.studio_knowledge_resolve_evidence(${locationId},${app},${userId},
+        ref."statementId",ref.revision,ref."evidenceId")->>'status' IN ('ok','erased') THEN 'evidence'
+        WHEN ref."legacyStatement" AND NOT EXISTS (
+          SELECT FROM studio.studio_knowledge_statement_evidence e
+          WHERE (e.location_id,e.statement_id,e.revision_no,e.evidence_id)=(${locationId},ref."statementId",ref.revision,ref."evidenceId")
+        ) AND EXISTS (
+          SELECT FROM studio.studio_knowledge_statement_heads h
+          WHERE (h.location_id,h.subject_id,h.id)=(${locationId},${subjectId}::uuid,ref."evidenceId")
+            AND h.status IN ('approved','superseded')
+            AND (${role === "ADMIN"} OR coalesce(h.payload->>'visibility','') NOT IN ('restricted','private'))
+        ) THEN 'statement'
+      END AS kind
+    FROM jsonb_to_recordset(${JSON.stringify(refs)}::jsonb) AS ref("statementId" uuid,revision bigint,"evidenceId" uuid,"legacyStatement" boolean)`);
+  for (const { statementId, revision, evidenceId, kind } of rows) {
+    if (!kind) continue;
+    const byId = targets.get(statementId) ?? {};
+    byId[evidenceId] = {
+      kind,
+      href: kind === "evidence" ? evidenceHref(statementId, revision, evidenceId) : `/studio/knowledge/${evidenceId}#citations`,
+    };
+    targets.set(statementId, byId);
+  }
+  return targets;
 }
 
 interface InsightVersion {
