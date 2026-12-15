@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS public.settings_secrets(scope_type text,scope_id text
 
 DO $$
 DECLARE loc text:='correction-fixture'; actor text:='correction-owner'; foreign_actor text:='foreign-correction-owner';
-  token text:=repeat('d',64); pair_hash text:=repeat('e',64); device uuid; rec uuid:=gen_random_uuid(); capture uuid:=gen_random_uuid();
+  token text:=encode(sha256(uuid_send(gen_random_uuid())),'hex'); pair_hash text:=repeat('e',64); device uuid; rec uuid:=gen_random_uuid(); capture uuid:=gen_random_uuid();
   redo uuid:=gen_random_uuid(); fresh uuid:=gen_random_uuid(); media uuid; frame_key text; first_job studio.studio_jobs; backfill jsonb;
   lease jsonb; snap jsonb; choice jsonb; second jsonb; checked jsonb; rev studio.studio_transcript_correction_revisions;
   prior uuid; before_asr jsonb; after_summary jsonb; retry jsonb;
@@ -166,6 +166,8 @@ BEGIN
   UPDATE studio.studio_video_transcriptions SET status='partial',visual_status='failed' WHERE (location_id,id)=(loc,capture);
   after_summary:=studio.studio_library_device_command(token,'substo','claim','{"workerId":"fake-mac","limit":1,"leaseSeconds":90,"summaryReady":true}')->0;
   ASSERT after_summary#>>'{payload,transcript}'='[00:00:00] Keep the original speech.',after_summary::text;
+  ASSERT NOT EXISTS (SELECT FROM studio.studio_knowledge_imports WHERE location_id=loc);
+  ASSERT NOT EXISTS (SELECT FROM studio.studio_jobs WHERE location_id=loc AND kind='studio.knowledge_agent');
 
 END $$;
 ROLLBACK;

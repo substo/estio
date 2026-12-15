@@ -22,20 +22,36 @@ BEGIN
     'sourceCheckpoint',checkpoint));
 END $$;
 
+CREATE FUNCTION pg_temp.library_destination(p_location text,p_actor text,p_video uuid,p_capture uuid,
+  p_subject uuid,p_topic uuid,p_request uuid) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE path text;
+BEGIN
+  IF to_regprocedure('studio.studio_confirm_video_destination(text,text,text,uuid,uuid,jsonb,text,uuid,text)') IS NULL THEN
+    RETURN studio.studio_request_import_knowledge(p_location,'substo',p_actor,p_video,p_capture,p_subject)->>'state';
+  END IF;
+  SELECT t.path INTO STRICT path FROM studio.studio_knowledge_destination_paths(p_location) t WHERE t.id=p_topic;
+  RETURN studio.studio_confirm_video_destination(p_location,'substo',p_actor,p_video,p_request,
+    jsonb_build_object('kind','existing','id',p_topic,'expectedPath',path),'auto',p_capture,NULL)->>'state';
+END $$;
+
 DO $$
 DECLARE loc text:='library-section-fixture'; actor text:='library-section-owner';
   token text:=encode(sha256(uuid_send(gen_random_uuid())),'hex'); setup jsonb; subject uuid; topic uuid; mac uuid;
-  video uuid; capture uuid; fixture integer; duration integer; speech_count integer; frames integer;
+  consent boolean:=to_regprocedure('studio.studio_confirm_video_destination(text,text,text,uuid,uuid,jsonb,text,uuid,text)') IS NOT NULL;
+  video uuid; capture uuid; request uuid; fixture integer; duration integer; speech_count integer; frames integer;
   j uuid; body_job uuid; slide_job uuid; part text; kind text; binding uuid; statement record; position jsonb;
   claim jsonb; command jsonb; page jsonb; status text; n integer; total integer; transcript text; quote text; result jsonb;
   stats jsonb; old_id text; unit_count integer; segment_count integer; frame_count integer; occurrence_count integer; seen_occurrences integer; previous numeric;
 BEGIN
   setup:=pg_temp.phase4_source_fixture(loc,actor,'KBRSECT4',token);
   subject:=(setup->>'subject')::uuid; topic:=(setup->>'topic')::uuid; mac:=(setup->>'device')::uuid;
+  IF consent THEN
+    topic:=(studio.studio_create_knowledge_topic(loc,'substo',actor,gen_random_uuid(),subject,topic,'Trays')->>'topicId')::uuid;
+  END IF;
   ASSERT current_setting('server_version_num')::integer/10000=17;
   ASSERT EXISTS (SELECT FROM pg_extension WHERE extname='vector');
   FOR fixture IN 1..2 LOOP
-    video:=gen_random_uuid(); capture:=gen_random_uuid();
+    video:=gen_random_uuid(); capture:=gen_random_uuid(); request:=gen_random_uuid();
     duration:=CASE fixture WHEN 1 THEN 1125 ELSE 2396 END;
     speech_count:=CASE fixture WHEN 1 THEN 299 ELSE 311 END;
     frames:=CASE fixture WHEN 1 THEN 70 ELSE 35 END;
@@ -83,14 +99,28 @@ BEGIN
       CROSS JOIN LATERAL studio.studio_knowledge_source_media(r,'body') m WHERE (r.location_id,r.id)=(loc,video);
     UPDATE studio.studio_records SET payload=jsonb_set(payload,'{transcript}',to_jsonb(transcript)),version=version+1
       WHERE (location_id,id)=(loc,video);
+    IF consent THEN
+      ASSERT studio.studio_request_import_knowledge(loc,'substo',actor,video,capture,NULL)->>'state'='library_only';
+      ASSERT studio.studio_request_import_knowledge(loc,'substo',actor,video,capture,subject)->>'state'='library_only';
+      PERFORM studio.studio_wait_import_transcription(loc,'substo',actor,video,'no_mac',subject);
+      PERFORM studio.studio_import_knowledge_nudge(loc);
+      ASSERT NOT EXISTS (SELECT FROM studio.studio_knowledge_imports WHERE (location_id,record_id)=(loc,video));
+      ASSERT NOT EXISTS (SELECT FROM studio.studio_knowledge_agent_intakes WHERE (location_id,source_id)=(loc,video));
+      ASSERT NOT EXISTS (SELECT FROM studio.studio_knowledge_subject_sources WHERE (location_id,library_record_id)=(loc,video));
+    END IF;
     IF fixture=1 THEN
       UPDATE studio.studio_video_transcriptions SET visual_status='ready' WHERE (location_id,id)=(loc,capture);
-      ASSERT studio.studio_request_import_knowledge(loc,'substo',actor,video,capture,subject)->>'state'='blocked',
+      ASSERT pg_temp.library_destination(loc,actor,video,capture,subject,topic,request)=CASE WHEN consent THEN 'waiting' ELSE 'blocked' END,
         'An old companion must wait for the new Library protocol';
       UPDATE studio.studio_devices SET report=report||'{"knowledgeLibrarySectionsVersion":1}' WHERE id=mac;
     END IF;
-    ASSERT studio.studio_request_import_knowledge(loc,'substo',actor,video,capture,subject)->>'state'='started';
+    ASSERT pg_temp.library_destination(loc,actor,video,capture,subject,topic,gen_random_uuid())='started';
     SELECT body_job_id INTO STRICT body_job FROM studio.studio_knowledge_imports WHERE (location_id,record_id)=(loc,video);
+    IF consent THEN
+      ASSERT (SELECT payload->>'topicId'=topic::text AND payload ? 'videoDestinationId' FROM studio.studio_jobs WHERE id=body_job);
+      ASSERT pg_temp.library_destination(loc,actor,video,capture,subject,topic,gen_random_uuid())='started';
+      ASSERT (SELECT count(*)=1 FROM studio.studio_knowledge_agent_intakes WHERE (location_id,source_id)=(loc,video));
+    END IF;
     SELECT id INTO STRICT binding FROM studio.studio_knowledge_subject_sources WHERE (location_id,library_record_id)=(loc,video);
 
     FOREACH part IN ARRAY ARRAY['body','slides'] LOOP
@@ -108,6 +138,13 @@ BEGIN
       LOOP
         claim:=pg_temp.phase4_claim(token,j);
         page:=pg_temp.phase4_tool(token,claim,'read_thread','{}');
+        IF consent AND n=0 AND part='body' THEN
+          ASSERT pg_temp.phase4_tool(token,claim,'list_outline','{}')->>'rootId'=topic::text;
+          BEGIN
+            PERFORM pg_temp.phase4_tool(token,claim,'list_outline',jsonb_build_object('rootId',subject));
+            RAISE EXCEPTION 'A video comparison widened its destination';
+          EXCEPTION WHEN SQLSTATE 'KA001' OR SQLSTATE 'KA004' THEN NULL; END;
+        END IF;
         ASSERT page->>'coverage'='complete' AND page->'nextCursor'='null'
           AND jsonb_array_length(page->'parts')=1 AND octet_length((page-'scanText')::text)<50000,page::text;
         ASSERT (page->>'section')::integer=n+1 AND (page#>>'{unit,start}')::numeric>=previous;
@@ -170,7 +207,7 @@ BEGIN
           claim:=pg_temp.phase4_claim(token,j);
           ASSERT studio.studio_priority_device_command(token,'substo','fail',claim||
             '{"failure":{"code":"fixture_disconnect","message":"Synthetic disconnect.","retryable":false}}')='"failed"';
-          ASSERT studio.studio_request_import_knowledge(loc,'substo',actor,video,capture,subject)->>'state'='started';
+          ASSERT pg_temp.library_destination(loc,actor,video,capture,subject,topic,gen_random_uuid())='started';
           ASSERT (SELECT body_job_id=j FROM studio.studio_knowledge_imports WHERE (location_id,record_id)=(loc,video));
         END IF;
       END LOOP;
@@ -198,6 +235,14 @@ BEGIN
         CASE part WHEN 'body' THEN segment_count ELSE frame_count END;
     END LOOP;
     result:=studio.studio_import_taught(loc,video);
+    IF consent THEN
+      ASSERT NOT EXISTS (SELECT FROM studio.studio_knowledge_changes c
+        WHERE c.location_id=loc AND c.receipt->>'sourceRecordId'=video::text
+          AND c.receipt#>>'{input,targetTopicId}' IS DISTINCT FROM topic::text);
+      ASSERT NOT EXISTS (SELECT FROM studio.studio_knowledge_agent_intakes i
+        WHERE (i.location_id,i.source_id)=(loc,video)
+          AND i.source_item->>'destinationTopicId' IS DISTINCT FROM topic::text);
+    END IF;
     ASSERT EXISTS (SELECT FROM studio.studio_knowledge_changes c
       CROSS JOIN LATERAL jsonb_array_elements(c.receipt->'evidence') e
       WHERE c.location_id=loc AND c.status='pending' AND c.receipt->>'sourceIntakeJobId'=slide_job::text

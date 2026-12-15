@@ -26,11 +26,16 @@ const importResultScope = (reader: ImportResultReader, recordId: string, scope?:
   ${scope?.jobIds ? Prisma.sql`HAVING count(*)=${scope.jobIds.length}` : Prisma.empty}`;
 
 export const importResultsQuery = (reader: ImportResultReader, recordId: string, scope?: ImportResultScope) => Prisma.sql`
-  SELECT grouped.subject_id AS "subjectId",t.payload->>'name' AS subject,grouped.binding_id AS "bindingId",
-    grouped.jobs AS "jobIds",grouped.active,grouped.completed,grouped.failed,grouped.progress,
+  SELECT grouped.subject_id AS "subjectId",coalesce(destination.destination_label,t.payload->>'name') AS subject,grouped.binding_id AS "bindingId",
+    destination.destination_id AS "destinationId",
+    grouped.jobs AS "jobIds",
+    (grouped.active AND (destination.id IS NULL OR studio.studio_video_destination_current(destination))) AS active,
+    grouped.completed,grouped.failed,grouped.progress,
     studio.studio_import_result_summary(${reader.locationId},${recordId}::uuid,grouped.subject_id,grouped.jobs) AS taught
   FROM (${importResultScope(reader, recordId, scope)}) grouped
   JOIN studio.studio_knowledge_topics t ON (t.location_id,t.id,t.subject_id)=(${reader.locationId},grouped.subject_id,grouped.subject_id)
+  LEFT JOIN studio.studio_knowledge_imports destination ON destination.id=grouped.binding_id
+    AND (destination.location_id,destination.record_id)=(${reader.locationId},${recordId}::uuid)
   ORDER BY (grouped.binding_id IS NOT NULL),lower(t.payload->>'name'),grouped.subject_id,grouped.binding_id`;
 
 export function listLibraryImportResults(reader: ImportResultReader, recordId: string) {

@@ -4,46 +4,18 @@ import { getStudioAccess } from "./access";
 import { requireOwnStudioCommandLocation } from "./paid-workspace";
 import { studioDb } from "./studio-db";
 import { isKnowledgeId } from "./knowledge-policy";
-import type { VideoQueueResult } from "./video-transcription";
 import { importRecordVisible } from "./import-results";
 import type { ImportKnowledge } from "./import-knowledge-policy";
 
-export type ImportKnowledgeRequest = { state: "started" | "waiting" | "blocked" | "no_subject"; subjectId?: string };
+export type ImportKnowledgeRequest = { state: "started" | "waiting" | "blocked" | "no_subject" | "library_only"; subjectId?: string };
 
-/** An import asks the Knowledge agent to learn from the saved item. The subject defaults to the one the last import used. */
+/** An import asks the Knowledge agent to learn from the saved item. */
 export async function requestImportedKnowledge(locationId: string, recordId: string, transcriptionId?: string, subjectId?: string): Promise<ImportKnowledgeRequest> {
   const access = await requireOwnStudioCommandLocation(locationId);
   if (subjectId !== undefined && !isKnowledgeId(subjectId)) throw new Error("Invalid subject.");
   return studioDb.call<ImportKnowledgeRequest>("studio_request_import_knowledge", {
     p_location: access.locationId, p_app: access.app, p_actor: access.userId, p_source: recordId, p_transcription: transcriptionId ?? null, p_subject: subjectId ?? null,
   });
-}
-
-export async function startLibraryImportKnowledge(
-  locationId: string, recordId: string, transcription?: VideoQueueResult, subjectId?: string,
-): Promise<ImportKnowledgeRequest["state"]> {
-  if (transcription?.status === "not_queued") {
-    const access = await requireOwnStudioCommandLocation(locationId);
-    await studioDb.call("studio_wait_import_transcription", {
-      p_location: access.locationId, p_app: access.app, p_actor: access.userId, p_source: recordId, p_reason: transcription.reason, p_subject: subjectId ?? null,
-    });
-    return "blocked";
-  }
-  return (await requestImportedKnowledge(locationId, recordId, transcription?.transcriptionId, subjectId)).state;
-}
-
-export async function resumeLibraryImportKnowledge(locationId: string, recordId: string, transcriptionId: string) {
-  const access = await requireOwnStudioCommandLocation(locationId);
-  const previous = await studioDb.one<{ subjectId: string | null }>(Prisma.sql`
-    SELECT (SELECT i.subject_id FROM studio.studio_knowledge_imports i
-      WHERE i.location_id=r.location_id AND i.record_id=r.id AND i.actor=${access.userId} AND i.app=${access.app}) AS "subjectId"
-    FROM studio.studio_records r WHERE r.location_id=${access.locationId} AND r.id=${recordId}::uuid
-    AND (EXISTS (SELECT 1 FROM studio.studio_knowledge_imports i
-      WHERE i.location_id=r.location_id AND i.record_id=r.id AND i.actor=${access.userId} AND i.app=${access.app})
-      OR EXISTS (SELECT 1 FROM studio.studio_knowledge_import_notices n
-        WHERE n.location_id=r.location_id AND n.record_id=r.id AND n.actor=${access.userId} AND n.app=${access.app}
-        AND n.kind='blocked' AND n.payload->>'step'='transcription'))`);
-  if (previous) await requestImportedKnowledge(locationId, recordId, transcriptionId, previous.subjectId ?? undefined);
 }
 
 type Row = ImportKnowledge;
@@ -73,7 +45,9 @@ export async function getImportKnowledge(locationId: string, recordId: string): 
       ${runSql(Prisma.sql`i.body_job_id`, access.locationId)} AS transcript, ${runSql(Prisma.sql`i.slides_job_id`, access.locationId)} AS slides
     FROM studio.studio_knowledge_imports i
     LEFT JOIN studio.studio_knowledge_topics t ON t.location_id=i.location_id AND t.id=i.subject_id
-    WHERE i.location_id=${access.locationId} AND i.record_id=${recordId}::uuid AND i.app=${access.app}
+    WHERE i.location_id=${access.locationId} AND i.record_id=${recordId}::uuid AND i.app=${access.app} AND i.destination_id IS NULL
+      AND NOT EXISTS (SELECT FROM studio.studio_records r WHERE (r.location_id,r.id)=(i.location_id,i.record_id)
+        AND studio.studio_knowledge_is_library_video(r))
       AND (${access.role === "ADMIN"} OR NOT EXISTS (
         SELECT FROM studio.studio_knowledge_subject_sources s
         WHERE (s.location_id,s.subject_id,s.library_record_id)=(i.location_id,i.subject_id,i.record_id)

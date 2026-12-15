@@ -25,7 +25,7 @@ async function readNoticeResult(tx: Prisma.TransactionClient, notice: Notice) {
   const reader = { locationId: notice.location_id, app: notice.app, userId: notice.actor };
   const recordId = notice.record_id;
   if (!subjectId || !isKnowledgeId(subjectId)) return null;
-  const scope = { subjectId, actor: notice.actor };
+  const scope = { subjectId, actor: notice.actor, bindingId: bindingId && isKnowledgeId(bindingId) ? bindingId : undefined };
   if (notice.ref.startsWith("scheduled:")) {
     const jobIds = importReviewJobIds(notice.ref.slice("scheduled:".length));
     if (!bindingId || !isKnowledgeId(bindingId) || jobIds?.length !== 1) return null;

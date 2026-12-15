@@ -34,7 +34,7 @@ const payload = z.object({
   projectTopic: projectTopicScope.optional(),
   projectRunCommit: projectOid.optional(),
   localOnly: z.boolean().optional(), requiredDeviceId: z.string().uuid().optional(),
-  sourceIntakeVersion: z.literal(1).optional(), sourceSectionsVersion: z.literal(knowledgeLibrarySectionsVersion).optional(), pasteSubmissionId: z.string().uuid().optional(), pasteProposalVersion: z.literal(1).optional(),
+  videoDestinationId: z.string().uuid().optional(), sourceIntakeVersion: z.literal(1).optional(), sourceSectionsVersion: z.literal(knowledgeLibrarySectionsVersion).optional(), pasteSubmissionId: z.string().uuid().optional(), pasteProposalVersion: z.literal(1).optional(),
   answerVersion: z.union([z.literal(1), z.literal(knowledgeAgentAnswerVersion)]).optional(), discussionId: z.string().uuid().nullish(), question: z.string().max(2000).nullish(),
   answerScope: knowledgeAnswerScope.nullish(),
   setupOutlineVersion: z.literal(knowledgeAgentSetupOutlineVersion).optional(),
@@ -506,6 +506,9 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
             startByte: pasteSection.startByte, endByte: pasteSection.endByte, sourceBytes: pasteSection.sourceBytes } } : {}),
           ...(subjectInstructions ? { subjectInstructions,
             placement: "Use the accepted goal and lenses to decide what to learn. Read the current outline before proposing structural changes. Prefer existing topics and preserve their identities." } : {}),
+          ...(input.data.videoDestinationId ? {
+            placement: "Compare within focusTopicId. Use that exact topic for new Statements. Keep supported existing Statements in their current topics.",
+          } : {}),
           ...(input.data.sourceIntakeVersion === 1 ? {
             sourceChanges: "Use insert, revise, merge, corroborate or flag_conflict. Cite exact text from the current source, within one slide when citing OCR. Read every part and record a reason for each uncovered part.",
           } : {}),

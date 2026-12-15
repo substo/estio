@@ -20,8 +20,8 @@ export function ImportResultLine({ recordId, result }: { recordId: string; resul
   const notes = importDecisionText({ ...taught, skips: [] });
   return <div className="min-w-0 space-y-1 break-words rounded-lg border bg-card px-3 py-2 text-sm">
     <p role="status"><span className="font-medium">Knowledge · </span>
-      <Link href={subjectHref(subjectId)} className={link}>{result.subject ?? "Subject"}</Link>
-      {bindingId && <> · <span className="text-muted-foreground">Channel watch</span></>}
+      <Link href={result.destinationId ? `${subjectHref(subjectId)}?topic=${result.destinationId}` : subjectHref(subjectId)} className={link}>{result.subject ?? "Subject"}</Link>
+      {bindingId && !result.destinationId && <> · <span className="text-muted-foreground">Channel watch</span></>}
       {accepted && <> · <Link href={subjectUpdatesHref(subjectId, { ...scope, applied: true })} className={link}>{accepted}</Link></>}
       {taught.review > 0 && <> · <Link href={subjectUpdatesHref(subjectId, scope)} className={link}>Review {taught.review}</Link></>}
       {result.completed && !result.active && !result.failed && !accepted && !taught.review && " · No accepted changes"}

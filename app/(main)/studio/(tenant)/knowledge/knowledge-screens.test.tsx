@@ -387,6 +387,7 @@ function mockClient() {
   mock.module("./subjects/topic-structure-actions", { namedExports: {
     loadSplitStatements() {}, previewSubjectTopicChange() {}, submitSubjectTopicChange() {},
   } });
+  mock.module("../library/transcript-correction-actions", { namedExports: { undoTranscriptCorrection() {} } });
   mock.module("./subjects/actions", { namedExports: { submitChangeCommand() {}, submitSubjectCommand() {}, submitReadingLevelCommand() {}, retryCascadeStep() {} } });
 }
 

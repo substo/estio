@@ -7,12 +7,14 @@ import { z } from 'zod';
 import { isAllowedRequestOrigin } from '../auth/request-origin-policy';
 import { libraryImportTarget, LibraryImportError } from './library-import-metadata';
 import { canonicalYoutubeVideo } from './video-transcription-policy';
+import { isLibraryVideo, videoDestinationConfirmation, type VideoDestinationConfirmation } from './video-destination-policy';
+import { StudioCommandError } from './command-error';
 function route(transcriptionBlocked = false) {
   let tenants = 0; const imports: string[] = []; const queued: Array<{recordId:string;origin:string;requestKey:string}> = [];
   const needsTranscription: string[] = [];
   const notified: string[] = [];
   const afterResponse: Array<() => Promise<void>> = [];
-  const extraction: Array<{recordId:string;transcriptionId?:string}> = [];
+  const extraction: Array<{recordId:string;transcriptionId?:string;confirmation:VideoDestinationConfirmation}> = [];
   const module = {exports:{} as any};
   const dependencies: Record<string,unknown> = {
     'next/server': { after: (callback: () => Promise<void>) => { afterResponse.push(callback); } },
@@ -23,14 +25,14 @@ function route(transcriptionBlocked = false) {
     '@/lib/studio/library-import-metadata':{LibraryImportError}, '@/lib/studio/db':{toStudioDbError:()=>({status:503})},
     '@/lib/studio/video-transcription':{videoRequestKey:(...parts:string[])=>parts.join('|'),enqueueVideoTranscription:async(location:string,command:{recordId:string;origin:string;requestKey:string})=>{assert.equal(location,'active-location');queued.push(command);return transcriptionBlocked ? {status:'not_queued',reason:'no_mac'} : {status:'queued',transcriptionId:'t1'};}},
     '@/lib/studio/video-transcription-policy':{canonicalYoutubeVideo},
-    '@/lib/studio/import-knowledge': { startLibraryImportKnowledge: async (location: string, recordId: string, transcription?: { transcriptionId?: string; status: string; reason?: string }) => {
+    '@/lib/studio/command-error': { StudioCommandError },
+    '@/lib/studio/video-destination-policy': { isLibraryVideo, videoDestinationConfirmation },
+    '@/lib/studio/video-destinations': { confirmVideoDestination: async (location: string, recordId: string,
+      confirmation: VideoDestinationConfirmation, transcription?: { transcriptionId?: string; status: string; reason?: string }) => {
       assert.equal(location, 'active-location');
-      if (transcription?.status === 'not_queued') {
-        needsTranscription.push(`${recordId}:${transcription.reason}`);
-        return 'blocked';
-      }
-      extraction.push({ recordId, transcriptionId: transcription?.transcriptionId });
-      return transcription?.transcriptionId ? 'waiting' : 'started';
+      if (transcription?.status === 'not_queued') needsTranscription.push(`${recordId}:${transcription.reason}`);
+      extraction.push({ recordId, transcriptionId: transcription?.transcriptionId, confirmation });
+      return { state: 'waiting' };
     }},
   };
   vm.runInNewContext(ts.transpileModule(fs.readFileSync('app/api/studio/library/import/route.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{module,exports:module.exports,Response,URL,Buffer,require:(name:string)=>{assert.ok(name in dependencies,name);return dependencies[name];}});
@@ -72,25 +74,80 @@ test('only an explicit paste of a YouTube video queues Mac transcription; enrich
   assert.equal(api.queued.length,1);
 });
 
-test('explicit source imports queue knowledge with the existing transcription while enrichment and channel actions leave it alone', async () => {
+const destination = {
+  requestId: "7d7ac19c-87ee-460e-8396-b9c13dbe22be",
+  choice: { kind: "existing", id: "585791ca-7eda-4e16-9c64-15f19593378c", expectedPath: "Library / Archives / Storage" },
+  mode: "ask",
+};
+
+test("old import clients keep video work in Library even if they send a subject", async () => {
   const api = route();
-  const ctx = {params: Promise.resolve({})};
-  const origin = 'https://substo.com';
-  await api.post(body(origin, urls[0], {transcribe:true, extractKnowledge:true}), ctx);
-  await api.post(body(origin, 'https://example.com/post', {extractKnowledge:true}), ctx);
-  await api.post(body(origin, urls[0], {}), ctx);
-  await api.post(body(origin, urls[0], {extractKnowledge:true, sourceId:'1b4e28ba-2fa1-4d2a-83f4-0b6f1f3d2b11', sourceVersion:1}), ctx);
-  assert.deepEqual(api.extraction, [{recordId:'saved',transcriptionId:'t1'}, {recordId:'saved',transcriptionId:undefined}]);
+  const ctx = { params: Promise.resolve({}) };
+  const origin = "https://substo.com";
+  for (const extra of [{transcribe:true, extractKnowledge:true}, {extractKnowledge:true, subjectId:destination.choice.id}, {}]) {
+    const response = await api.post(body(origin, urls[0], extra), ctx);
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).knowledgeDestination, undefined);
+  }
+  assert.deepEqual(api.extraction, []);
+  assert.deepEqual(api.afterResponse, []);
 });
 
-
-test("a missing transcription setting notifies the owner and does not send the video description to Knowledge", async () => {
-  const api = route(true);
-  const response = await api.post(body("https://substo.com", urls[0], { transcribe: true, extractKnowledge: true }), { params: Promise.resolve({}) });
+test("only explicit confirmation carries the selected path and current capture into Knowledge", async () => {
+  const api = route();
+  const response = await api.post(body("https://substo.com", urls[0], { transcribe: true, videoDestination: destination }), { params: Promise.resolve({}) });
   assert.equal(response.status, 200);
-  assert.equal((await response.json()).knowledgeSetup, "blocked");
+  assert.deepEqual((await response.json()).knowledgeDestination, { state: "waiting" });
+  assert.deepEqual(api.extraction, [{ recordId: "saved", transcriptionId: "t1", confirmation: destination }]);
+});
+
+test("a missing Mac does not add legacy video work and keeps the new confirmed path pending", async () => {
+  const api = route(true);
+  const ctx = { params: Promise.resolve({}) };
+  await api.post(body("https://substo.com", urls[0], { transcribe: true, extractKnowledge: true }), ctx);
   assert.deepEqual(api.extraction, []);
+  const response = await api.post(body("https://substo.com", urls[0], { transcribe: true, videoDestination: destination }), ctx);
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).knowledgeDestination, { state: "waiting" });
   assert.deepEqual(api.needsTranscription, ["saved:no_mac"]);
   await Promise.all(api.afterResponse.map(callback => callback()));
   assert.deepEqual(api.notified, ["saved"]);
+});
+
+test("saving a search or related YouTube result requests transcription and leaves Knowledge untouched", async () => {
+  const calls: string[] = [];
+  class YoutubeError extends Error {}
+  const dependencies: Record<string, unknown> = {
+    "@/lib/studio/route-context": { withStudioRoute: (handler: unknown) => handler,
+      studioRouteParams: async () => ({ locationId: "active-location" }) },
+    "@/lib/google/youtube-request": { readYoutubeRequestText: (request: Request) => request.text() },
+    "@/lib/platform/profile": { getPlatformProfile: async () => ({ origin: "https://substo.com" }) },
+    "@/lib/google/youtube-api": { YoutubeError },
+    "@/lib/studio/youtube": {
+      saveStudioRelatedYoutube: async () => { calls.push("related"); return "saved"; },
+      saveStudioYoutubeLink: async () => { calls.push("search"); return "saved"; },
+    },
+    "@/lib/studio/video-transcription": {
+      videoRequestKey: (...parts: string[]) => parts.join("|"),
+      enqueueVideoTranscription: async (_location: string, command: { requestKey: string }) => {
+        calls.push(command.requestKey);
+        return { status: "queued", transcriptionId: "capture" };
+      },
+    },
+  };
+  const module = { exports: {} as { POST: (request: Request, context: object) => Promise<Response> } };
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync("app/(main)/studio/(tenant)/youtube/api/route.ts", "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText, { module, exports: module.exports, Response, URL, require: (name: string) => {
+    assert.ok(name in dependencies, name);
+    return dependencies[name];
+  } });
+  for (const action of ["save", "saveRelated"]) {
+    const response = await module.exports.POST(new Request("https://substo.com/studio/youtube/api", {
+      method: "POST", headers: { origin: "https://substo.com" },
+      body: JSON.stringify({ action, ticket: "ticket", extractKnowledge: true, subjectId: destination.choice.id }),
+    }), { params: Promise.resolve({}) });
+    assert.deepEqual(await response.json(), { recordId: "saved", transcription: { status: "queued", transcriptionId: "capture" } });
+  }
+  assert.deepEqual(calls, ["search", "search|saved|ticket", "related", "search|saved|ticket"]);
 });

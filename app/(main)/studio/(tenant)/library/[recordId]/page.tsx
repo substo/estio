@@ -50,6 +50,12 @@ import { IdeaPanel } from "../../../_components/idea-panel";
 import { SourceTemplatePanel } from "../../../_components/source-template-panel";
 import { InfoTip } from "../../../_components/info-tip";
 import { importKnowledgeActive } from "@/lib/studio/import-knowledge-policy";
+import { AddVideoToKnowledge, VideoDestinationLinks } from "../../../_components/source-video-destinations";
+import { isLibraryVideo } from "@/lib/studio/video-destination-policy";
+import { listVideoDestinations } from "@/lib/studio/video-destinations";
+import { getKnowledgeExtractionInputs, getLatestKnowledgeOutline, getKnowledgeOutline } from "@/lib/studio/knowledge-extraction";
+import { buildKnowledgeOutline, evidenceTime } from "@/lib/studio/knowledge-outline";
+import { SourceKnowledgeActions } from "../../../_components/source-knowledge-actions";
 import { SourceSubjectIntake } from "../../../_components/source-subject-intake";
 import { AutoRefresh } from "../../../_components/auto-refresh";
 import { ImportKnowledgeLine, ImportResultLine } from "../../../_components/import-knowledge-line";
@@ -72,6 +78,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   const creator = validatedYoutubeCreator(record.payload.channelUrl);
   const value = (key: string) => typeof record.payload[key] === 'string' ? record.payload[key] as string : '';
   const youtube = canonicalYoutubeVideo(view.url);
+  const video = isLibraryVideo(view.url, record.payload);
   const isSource = record.kind === "reference";
   const active = isSource && !record.archived;
   const query = await searchParams;
@@ -104,7 +111,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   };
   const summary = summaryView(record.payload, Boolean(value('transcript').trim()), Boolean(value('description').trim()));
   const clerkSession = auth();
-  const [pendingUploads, importKnowledge, videoStatus, creation, fromAgent, fromKnowledge, highlights, summaryFailure, sourceDetails, subjects, session, sourceRuns, savedTranscript, importResults] = await Promise.all([
+  const [pendingUploads, importKnowledge, videoStatus, creation, fromAgent, fromKnowledge, highlights, summaryFailure, sourceDetails, subjects, session, sourceRuns, savedTranscript, importResults, videoDestinations, extraction, outline] = await Promise.all([
     listPendingStudioUploads(locationId, recordId),
     isSource ? getImportKnowledge(locationId, recordId).catch(() => null) : null,
     isSource && youtube ? getVideoStatus(locationId, recordId).catch(() => null) : null,
@@ -114,11 +121,15 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     active ? getSourceHighlights(locationId, recordId).catch(() => []) : [],
     summary.state === "failed" ? getSummaryFailure(locationId, recordId).catch(() => null) : null,
     active && youtube && record.source_url ? readSourceDetails(access, recordId, record.source_url).catch(() => null) : null,
-    active ? listSubjects(locationId) : [],
+    active && !video ? listSubjects(locationId) : [],
     clerkSession,
     clerkSession.then(session => isSource && !session.actor ? listSourceAssistRuns(access, recordId) : []),
     savedCitation,
     active ? listLibraryImportResults(access, recordId) : [],
+    active && video ? listVideoDestinations(access, recordId) : [],
+    active && video ? getKnowledgeExtractionInputs(locationId, recordId).catch(() => null) : null,
+    active && video ? getLatestKnowledgeOutline(locationId, recordId)
+      .then(latest => latest ? getKnowledgeOutline(locationId, latest.id) : null).catch(() => null) : null,
   ]);
   const sessionKey = agentSessionKey(creation?.record?.id, query.new);
   const hasTranscript = Boolean(value('transcript').trim());
@@ -183,10 +194,11 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     status={videoStatus} hasTranscript={hasTranscript} initialIssue={readVideoNotQueuedReason(query.transcriptionSetup)} /> : null;
   const subjectOptions = (subjects ?? []).map(({ id, name }) => ({ id, name }));
   const hasEvidence = hasTranscript || Boolean(value("description").trim());
-  const canAddToSubject = active && !session.actor && hasEvidence;
+  const canAddVideoToKnowledge = active && video && !session.actor && !["private", "restricted"].includes(value("visibility"));
+  const canAddToSubject = active && !video && !session.actor && hasEvidence;
   const visibleImportResults = importResults.filter(result => result.completed || result.active || result.failed);
   const importSummary = <>
-    <ImportKnowledgeLine knowledge={importKnowledge} hasResult={visibleImportResults.some(result => !result.bindingId)}
+    <ImportKnowledgeLine knowledge={video ? null : importKnowledge} hasResult={visibleImportResults.some(result => !result.bindingId)}
       retry={canAddToSubject && importKnowledge ? <SourceSubjectIntake locationId={locationId} recordId={recordId}
         subjects={subjectOptions} retrySubjectId={importKnowledge.subjectId} /> : null} />
     {visibleImportResults.map(result => <ImportResultLine key={result.bindingId ?? result.subjectId} recordId={recordId} result={result} />)}
@@ -230,7 +242,11 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     {contentLinks.length ? <ul className="space-y-1 text-sm">{contentLinks.map(linked => <li key={linked.id}><Link className="text-primary hover:underline" href={creation && !linked.archived && linked.stagedSourceId === recordId ? `?mode=create&draft=${linked.id}` : `/studio/content/${linked.id}`}>{linked.title}</Link></li>)}</ul> : <p className="text-sm text-muted-foreground">No ideas or scripts from this source yet.</p>}
     {youtube ? <SourceTemplatePanel locationId={locationId} sourceId={recordId} /> : null}
   </div>;
-  const knowledgePending = importKnowledgeActive(importKnowledge) || importResults.some(result => result.bindingId && result.active);
+  const sourceFindings = outline ? buildKnowledgeOutline(outline.batches).allTakeaways : [];
+  const outlinePending = outline?.batches.some(batch => ["queued", "running"].includes(batch.status)) ?? false;
+  const extractionStopped = outline?.batches.some(batch => ["failed", "cancelled", "dead"].includes(batch.status)) ?? false;
+  const knowledgePending = outlinePending || (!video && importKnowledgeActive(importKnowledge))
+    || importResults.some(result => result.bindingId && result.active);
   const addToSubject = canAddToSubject
     ? <SourceSubjectIntake locationId={locationId} recordId={recordId} subjects={subjectOptions} /> : null;
   const knowledgePanel = <div className="space-y-3">
@@ -239,9 +255,35 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
         <h2 className="text-lg font-semibold">Knowledge</h2>
         <p className="break-words text-sm text-muted-foreground">{record.title}{view.creator ? ` · ${view.creator}` : ""}</p>
       </div>
-      {addToSubject}
+      {canAddVideoToKnowledge ? <AddVideoToKnowledge locationId={locationId} recordId={recordId} /> : addToSubject}
     </header>
-    {importSummary}
+    {video ? <>
+      <VideoDestinationLinks locationId={locationId} recordId={recordId} links={videoDestinations}
+        results={visibleImportResults.filter(result => result.destinationId)} canMutate={!session.actor} />
+      <section className="space-y-3 rounded-lg border p-3">
+        <h3 className="font-medium">Findings from this video</h3>
+        {outline?.stale ? <p className="text-sm text-muted-foreground">These findings use an earlier version of the saved evidence.</p> : null}
+        {sourceFindings.length ? <ul className="space-y-2 break-words text-sm">{sourceFindings.map(finding =>
+          <li key={finding.key}><details>
+            <summary className="cursor-pointer font-medium">{finding.statement}{finding.unverified ? " · Unverified claim" : ""}</summary>
+            {finding.citations.length ? <ul className="mt-2 space-y-2 pl-4">{finding.citations.map((citation, index) =>
+              <li key={index}><blockquote className="border-l-2 pl-3">“{citation.quote}”</blockquote>
+                <span className="text-muted-foreground">{citation.type === "ocr" ? "Slide OCR" : citation.type === "speech" ? "Transcript" : "Source text"}
+                  {citation.start !== null ? ` · ${evidenceTime(citation.start, citation.end)}` : ""}</span></li>)}</ul>
+              : <p className="mt-1 text-muted-foreground">No supporting passage was saved.</p>}
+          </details></li>)}</ul> : <p className="text-sm text-muted-foreground">{outlinePending ? "Finding supporting evidence…"
+          : extractionStopped ? "Extraction stopped. Retry with the saved evidence."
+          : hasEvidence ? "No cited takeaways are saved for this video." : "Save a transcript or description to extract takeaways."}</p>}
+        {summary.text ? <details className="text-sm"><summary className="cursor-pointer font-medium">Saved summary</summary>
+          <p className="mt-2 whitespace-pre-wrap break-words">{summary.text}</p>
+          {summary.basis ? <p className="mt-1 text-muted-foreground">{summary.basis}</p> : null}
+        </details> : null}
+        {!session.actor ? <SourceKnowledgeActions evidence={extraction} auto={null} outlinePending={outlinePending}
+          allowExtract={Boolean(extraction?.inputs.length)} setupFailed={false} rerun={Boolean(outline)} sourceOnly /> : null}
+      </section>
+    </> : null}
+    {video ? visibleImportResults.filter(result => !result.destinationId)
+      .map(result => <ImportResultLine key={result.bindingId ?? result.subjectId} recordId={recordId} result={result} />) : importSummary}
     {findings.length ? <details open className="space-y-2"><summary className="cursor-pointer font-medium">Saved knowledge ({findings.length}{hasMoreFindings ? "+" : ""})</summary>
       <ul className="space-y-2 break-words text-sm">{findings.map(finding => <li key={finding.id}><Link href={`/studio/knowledge/${finding.id}`} className="text-primary hover:underline">{presentKnowledgeStatement(finding.statement)}</Link> <span className="text-muted-foreground">({finding.status})</span></li>)}</ul>
       {hasMoreFindings ? <Link href="/studio/knowledge?status=all" className="text-sm text-primary hover:underline">Browse more</Link> : null}

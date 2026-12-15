@@ -1,5 +1,8 @@
 BEGIN;
 \ir knowledge-phase4-source-fixture.sql
+\if :{?explicit_video_destinations}
+SELECT set_config('studio.test_external_video_suffix','-confirmed',true);
+\endif
 CREATE OR REPLACE FUNCTION studio.studio_knowledge_v2_reader_enabled() RETURNS boolean
 LANGUAGE sql STABLE SET search_path='' AS $$ SELECT true $$;
 
@@ -60,16 +63,17 @@ BEGIN
 END $$;
 
 DO $$
-DECLARE loc text:='phase4-external-fixture'; actor text:='external-owner'; channel text:='UCeeeeeeeeeeeeeeeeeeeeee';
+DECLARE suffix text:=coalesce(current_setting('studio.test_external_video_suffix',true),'');
+  loc text:='phase4-external-fixture'||suffix; actor text:='external-owner'||suffix; channel text:='UCeeeeeeeeeeeeeeeeeeeeee';
   a constant text:='channel000A'; b constant text:='channel000B'; c constant text:='channel000C';
   token text:=encode(sha256(uuid_send(gen_random_uuid())),'hex'); grant_version uuid:=gen_random_uuid();
   setup jsonb; subject uuid; topic uuid; watch uuid; input jsonb; found jsonb; claim jsonb; command jsonb;
   record_a uuid; record_b uuid; record_c uuid; capture_a uuid:=gen_random_uuid(); capture_b uuid:=gen_random_uuid();
   capture_c uuid:=gen_random_uuid(); shared uuid; job uuid; failed_job uuid; citation record; proof jsonb;
-  other_loc text:='phase4-external-other'; other_subject uuid; other_watch uuid; media_job uuid;
+  other_loc text:='phase4-external-other'||suffix; other_subject uuid; other_watch uuid; media_job uuid;
   result jsonb; scheduled_jobs uuid[];
 BEGIN
-  setup:=pg_temp.phase4_source_fixture(loc,actor,'EXTRNSRC',token);
+  setup:=pg_temp.phase4_source_fixture(loc,actor,CASE WHEN suffix='' THEN 'EXTRNSRC' ELSE 'EXTRNSR4' END,token);
   subject:=(setup->>'subject')::uuid; topic:=(setup->>'topic')::uuid;
   UPDATE studio.studio_devices SET
     desired_config=jsonb_set(desired_config,'{features,transcription}','true'),
@@ -202,9 +206,18 @@ BEGIN
   ASSERT NOT EXISTS (SELECT FROM studio.studio_knowledge_agent_intakes i JOIN studio.studio_jobs j ON j.id=i.job_id
     WHERE i.location_id=loc AND j.status IN ('queued','running'));
 
-  PERFORM studio.studio_request_import_knowledge(loc,'substo',actor,record_b,capture_b,other_subject);
-  ASSERT (SELECT count(*)=1 FROM studio.studio_import_result_runs(loc,'substo',actor,record_b)
-    WHERE subject_id=other_subject AND binding_id IS NULL);
+  IF to_regprocedure('studio.studio_confirm_video_destination(text,text,text,uuid,uuid,jsonb,text,uuid,text)') IS NOT NULL THEN
+    ASSERT studio.studio_request_import_knowledge(loc,'substo',actor,record_b,capture_b,other_subject)->>'state'='library_only';
+    ASSERT NOT EXISTS (SELECT FROM studio.studio_import_result_runs(loc,'substo',actor,record_b) WHERE subject_id=other_subject);
+    PERFORM studio.studio_confirm_video_destination(loc,'substo',actor,record_b,gen_random_uuid(),
+      jsonb_build_object('kind','existing','id',other_subject,'expectedPath','Other seed subject'),'auto',capture_b,NULL);
+    ASSERT (SELECT count(*)=1 FROM studio.studio_import_result_runs(loc,'substo',actor,record_b)
+      WHERE subject_id=other_subject AND binding_id IS NOT NULL);
+  ELSE
+    PERFORM studio.studio_request_import_knowledge(loc,'substo',actor,record_b,capture_b,other_subject);
+    ASSERT (SELECT count(*)=1 FROM studio.studio_import_result_runs(loc,'substo',actor,record_b)
+      WHERE subject_id=other_subject AND binding_id IS NULL);
+  END IF;
   ASSERT NOT EXISTS (SELECT FROM studio.studio_import_result_runs(loc,'substo',actor,record_b) WHERE subject_id=subject);
   PERFORM studio.studio_knowledge_watch_command(loc,'substo',actor,gen_random_uuid(),'enable',
     jsonb_build_object('id',watch,'subjectId',subject,'enabled',true));
@@ -213,10 +226,11 @@ BEGIN
 END $$;
 
 DO $$
-DECLARE loc text:='phase4-web-library'; actor text:='web-library-owner'; web_record uuid:=gen_random_uuid(); subject uuid;
+DECLARE suffix text:=coalesce(current_setting('studio.test_external_video_suffix',true),'');
+  loc text:='phase4-web-library'||suffix; actor text:='web-library-owner'||suffix; web_record uuid:=gen_random_uuid(); subject uuid;
   token text:=encode(sha256(uuid_send(gen_random_uuid())),'hex'); ch jsonb; page jsonb; job uuid;
 BEGIN
-  subject:=(pg_temp.phase4_source_fixture(loc,actor,'EXTRNWEB',token)->>'subject')::uuid;
+  subject:=(pg_temp.phase4_source_fixture(loc,actor,CASE WHEN suffix='' THEN 'EXTRNWEB' ELSE 'EXTRNWE4' END,token)->>'subject')::uuid;
   PERFORM studio.studio_save_record(loc,web_record,'reference','Packing notes',
     '{"url":"https://vendor.example/docs","platform":"other","description":"Publisher metadata.",
     "websiteText":"Dry seeds rest before packing."}',0,actor);
