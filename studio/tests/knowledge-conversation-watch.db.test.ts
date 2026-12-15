@@ -5,11 +5,11 @@ import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { PrismaClient } from "@prisma/client";
 import { createStudioDb, StudioDbError } from "../../lib/studio/db";
-import { readDeviceCommand, type DeviceOperation } from "../../lib/studio/devices-policy";
+import { PAIRING_CODE_ALPHABET, readDeviceCommand, type DeviceOperation } from "../../lib/studio/devices-policy";
 import { createKnowledgeWatchHandler } from "../../lib/studio/knowledge-watches-collector";
 import { createKnowledgeAgentHandler } from "../../lib/studio/companion/knowledge-agent";
 import { createKnowledgeConversationsHandler } from "../../lib/studio/companion/knowledge-conversations";
@@ -27,7 +27,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
   const client = new PrismaClient({ datasourceUrl: url });
   const db = createStudioDb(client);
   const queue = createDbStudioQueue(db);
-  const loc = "scheduled-conversation-84";
+  const loc = `scheduled-conversation-${randomUUID()}`;
   const actor = "scheduled-conversation-owner";
   const app = "substo";
   const home = await realpath(await mkdtemp(join(tmpdir(), "knowledge-scheduled-watch-")));
@@ -52,6 +52,8 @@ test("scheduled conversations compare and resume at whole exchanges under the re
   const heartbeat = (fields: Record<string, unknown>) => command("heartbeat", {
     release: fields.version, startedAt: new Date().toISOString(), report: fields,
   });
+  let legacyThreadPages = true;
+  let readHead: unknown;
   const fetcher: typeof fetch = async (url, init) => {
     const operation = String(url).split("/").at(-1) as DeviceOperation;
     const body = JSON.parse(String(init?.body));
@@ -63,6 +65,12 @@ test("scheduled conversations compare and resume at whole exchanges under the re
           p_body: readDeviceCommand(operation, body),
         })
         : await command(operation, body);
+    if (legacyThreadPages && operation === "knowledge_agent_tool" && body.tool === "read_thread"
+      && data && typeof data === "object" && "parts" in data) {
+      // a228ea1e sent the same read head on every page of the batch.
+      if (!body.input?.cursor) readHead = (data as Record<string, unknown>).readHead;
+      else Object.assign(data, { readHead });
+    }
     return Response.json({ ok: true, data });
   };
   const macQueue = createDeviceStudioQueue(credentials, {
@@ -111,7 +119,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       for (let cursor = first.nextCursor; cursor;) {
         const page = await rpc("read_thread", { cursor });
         assert.equal(page.error, undefined, page.message);
-        assert.equal(page.readHead, undefined);
+        assert.deepEqual(page.readHead, legacyThreadPages ? first.readHead : undefined);
         const { runBudgetRemaining, ...content } = page;
         assert.equal(remaining - runBudgetRemaining.contextBytes,
           Buffer.byteLength(JSON.stringify(content)) + Buffer.byteLength(JSON.stringify({ cursor })));
@@ -187,8 +195,9 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     await writeFile(file, source());
 
     await client.$executeRaw`SELECT studio.studio_create_substo_location(${loc},'Orchard fixture',${actor})`;
+    const pairCode = Array.from({ length: 8 }, () => PAIRING_CODE_ALPHABET[randomInt(PAIRING_CODE_ALPHABET.length)]).join("");
     const [{ device }] = await client.$queryRaw<{ device: string }[]>`
-      SELECT public.test_knowledge_agent_pair(${loc},${actor},'KBWRAXYZ',${tokenHash}) AS device`;
+      SELECT public.test_knowledge_agent_pair(${loc},${actor},${pairCode},${tokenHash}) AS device`;
     const { topicId: subject } = await db.call<{ topicId: string }>("studio_create_knowledge_subject", {
       p_location: loc, p_app: app, p_user: actor, p_request: randomUUID(), p_name: "Orchard fixture",
       p_template: "product", p_lenses: ["feature"],
@@ -302,13 +311,35 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     assert.equal((await watchState()).backoff, true);
     assert.deepEqual(await collectionRows(), []);
 
+    // Recreate the saved state after 84 returned 33 turns but failed to compare them.
+    await heartbeat(report);
+    const old = await start();
+    const prefix = await collect(old.collection);
+    const suffix = await collect({ ...old.collection, payload: { ...old.collection.payload, positions: prefix.positions } });
+    const oldResult = { ...suffix, turns: [...prefix.turns, ...suffix.turns] };
+    assert.deepEqual(oldResult.turns.map(turn => turn.text), texts.slice(0, 33));
+    assert.equal(await command("complete", { jobId: old.collection.id, leaseToken: old.collection.lease_token, result: oldResult }), true);
+    await assert.rejects(() => run(old.job), waiting);
+    const [oldAgent] = await claim();
+    assert.equal(oldAgent.payload.collectionId, old.collection.id);
+    assert.equal(await macQueue.fail(oldAgent.id, workerId, {
+      code: "knowledge_context_limit", message: "Synthetic Companion 84 context failure", retryable: false,
+    }, oldAgent.lease_token), "failed");
+    await assert.rejects(() => run(old.job), { code: "knowledge_context_limit" });
+    assert.equal(await queue.fail(old.job.id, hostId, {
+      code: "knowledge_watch_collection", message: "Synthetic Companion 84 watch failure", retryable: false,
+    }, old.job.lease_token), "failed");
+    assert.equal((await watchState()).state.frontier, undefined);
+    assert.deepEqual((await watchState()).state.items ?? {}, {});
+
     const updatedReport = { ...report, version: "studio-companion-85" };
     await heartbeat(updatedReport);
     const job = await scheduledCheck();
     await assert.rejects(() => run(job), waiting);
-    const [collection] = await collectionRows();
+    const collection = (await collectionRows()).at(-1)!;
     assert.equal(collection.payload.conversationAgent, true);
     assert.equal(collection.payload.repoPath, repoPath);
+    assert.deepEqual(collection.payload.positions, old.collection.payload.positions);
     await heartbeat({ ...report, knowledgeAgentConversationVersion: undefined });
     assert.deepEqual(await claim(), []);
     await heartbeat(updatedReport);
@@ -330,7 +361,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     await runMac(leased);
     await heartbeat({ ...updatedReport, codex: { ready: false, authenticated: true, loginMethod: "chatgpt" } });
     await assert.rejects(() => run(job), waiting);
-    assert.deepEqual(await agentRows(), []);
+    assert.deepEqual(await agentRows(), [{ id: oldAgent.id, status: "failed" }]);
     await heartbeat(updatedReport);
     const first = await compare(job, leased);
     assert.deepEqual(completedBatches[0]?.readHead, { [conversation]: { from: null, through: result.positions[conversation] } });
@@ -374,6 +405,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     assert.equal(comparedText, texts.join("").replaceAll(/\s/g, ""));
     assert.ok(completedBatches.every(batch => batch.outlineBytes > 3000));
     t.diagnostic(`Turns per batch: ${batchSizes.join(", ")}. Context bytes left after comparison: ${completedBatches.map(batch => batch.remaining).join(", ")}.`);
+    legacyThreadPages = false;
     const savedProposals = () => client.$queryRaw<{ status: string }[]>`
       SELECT status FROM studio.studio_knowledge_updates WHERE location_id=${loc} AND subject_id=${subject}::uuid`;
     assert.equal((await savedProposals()).length, 1);
@@ -390,7 +422,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     assert.deepEqual((await watchState()).state.frontier, completed.state.frontier);
     assert.equal((await watchState()).last_fingerprint, completed.last_fingerprint);
     assert.deepEqual(await claim(), []);
-    assert.deepEqual(new Set((await agentRows()).map(agent => agent.id)), new Set(compared));
+    assert.deepEqual(new Set((await agentRows()).map(agent => agent.id)), new Set([...compared, oldAgent.id]));
     assert.equal((await savedProposals()).length, 1);
 
     // Force a real broker refusal with a full related section that exceeds the remaining context.
@@ -428,11 +460,11 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     await assert.rejects(() => collect(oversized.collection), { code: "knowledge_exchange_too_large" });
     await runMac(oversized.collection);
     await assertStopped(oversized.job, "knowledge_exchange_too_large", /next whole exchange exceeds/);
-    assert.equal((await agentRows()).length, compared.length + 1);
+    assert.equal((await agentRows()).length, compared.length + 2);
     assert.equal((await savedProposals()).length, 1);
     assert.deepEqual(await client.$queryRaw`
       SELECT count(DISTINCT source_id)::int AS sources
-      FROM studio.studio_knowledge_agent_intakes WHERE location_id=${loc}`, [{ sources: compared.length }]);
+      FROM studio.studio_knowledge_agent_intakes WHERE location_id=${loc}`, [{ sources: compared.length + 1 }]);
     assert.deepEqual(await client.$queryRaw`SELECT count(*)::int AS paid FROM studio.studio_ai_usage WHERE location_id=${loc}`, [{ paid: 0 }]);
     assert.deepEqual(await client.$queryRaw`
       SELECT count(*)::int AS metered FROM studio.studio_knowledge_run_usage WHERE location_id=${loc}
@@ -457,7 +489,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       SELECT status,result FROM studio.studio_jobs WHERE id=${active.id}::uuid`, [{ status: "cancelled", result: null }]);
     assert.deepEqual(await run(revoked), { obsolete: true });
     assert.deepEqual((await watchState()).state.frontier?.[0], last.positions);
-    assert.equal((await agentRows()).length, compared.length + 1);
+    assert.equal((await agentRows()).length, compared.length + 2);
   } finally {
     await client.$disconnect();
     await rm(home, { recursive: true, force: true });
