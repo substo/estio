@@ -13,6 +13,7 @@ import { runNativeProcess, CompanionProcessError, type ProcessRequest, type Proc
 import type { LocalProvider, LocalTextAdapter } from "./providers";
 import { commentExtractorArgs, parseYoutubeSourceMeta, youtubeSourceMetadataTemplate, type SourceMeta } from "../youtube-source-meta";
 import { videoProcessEnvironment, type VideoTools } from "./video-tools";
+import { slideFormats } from "./slide-formats";
 import type { FrameDeclaration, VideoDeviceApi, VideoLease } from "./video-api";
 import {
   VIDEO_LIMITS, VIDEO_REQUIRED_TOOLS, buildRelevancePrompt, canonicalYoutubeVideo, chunkSegments, gateOutcome, normalizeSegments, relevanceBand, relevanceJsonSchema,
@@ -65,12 +66,9 @@ export interface VideoTranscribeDeps {
   youtubePacing?: ReturnType<typeof createYoutubePacing>;
 }
 const MB = 1024 * 1024;
-/** Prefer up to 4K on the short edge: enough for small slide text without prioritizing rare 8K or high-FPS renditions. */
-// Keep resolution first, then prefer formats accelerated by the M1/M2 media engine.
-const SLIDE_FORMAT_SORT = "res:2160,hdr:sdr,+vcodec:avc,fps:30";
 // No webpage URL: yt-dlp must not silently re-extract outside the paced fallback.
 // This file contains short-lived signed media URLs and stays in the private job directory.
-const PLAYBACK_TEMPLATE = "before_dl:%(.{id,extractor,extractor_key,title,duration,is_live,live_status,formats,http_headers})j";
+const PLAYBACK_TEMPLATE = "%(.{id,extractor,extractor_key,title,duration,is_live,live_status,formats,http_headers})j";
 
 function slideMediaDetail(stdout: string): string {
   const { streams } = JSON.parse(stdout) as { streams?: Array<{ width?: number; height?: number; codec_name?: string }> };
@@ -363,7 +361,7 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
       }
       return found;
     })();
-    const mediaLimits = ["--match-filter", `duration < ${VIDEO_LIMITS.maxSeconds}`, "--max-filesize", `${maxMediaMb}M`];
+    const mediaLimits = ["--match-filter", `duration <= ${Math.min(payload.limits.maxSeconds, VIDEO_LIMITS.maxSeconds)}`, "--max-filesize", `${maxMediaMb}M`];
     const boundedFile = async (prefix: string, extension: RegExp) => {
       for (const name of await readdir(work)) {
         if (!name.startsWith(`${prefix}.`) || !extension.test(name.slice(prefix.length + 1))) continue;
@@ -381,28 +379,79 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
       return boundedFile("audio", /^(m4a|webm|mp4|ogg|opus|aac|mp3)$/);
     };
     let reusablePlayback = false;
+    const savePlayback = visualToolsReady && !cachedMedia;
+    const preparePlayback = async () => {
+      if (!savePlayback) return;
+      // The file is append-only across player-client attempts. Keep the final record.
+      const size = (await stat(playbackFile).catch(() => null))?.size ?? 0;
+      if (size > 0 && size <= 4 * MB) {
+        try {
+          const text = await readFile(playbackFile, "utf8");
+          await writeFile(playbackFile, text.trim().split("\n").at(-1) ?? "");
+          reusablePlayback = true;
+        } catch { /* The slide pass can refresh the formats under the pacing rules. */ }
+      }
+    };
     let mediaMemo: Promise<{ path: string; detail: string }> | undefined;
     const media = () => mediaMemo ??= (async () => {
       let path = cachedMedia;
       if (!path) {
-        // Skip known oversized renditions before selecting one. The downloader and file check also enforce the budget.
-        const sizeFilter = `[filesize<=?${maxMediaMb}M][filesize_approx<=?${maxMediaMb}M]`;
-        const download = [...mediaLimits, "-f", `bv*${sizeFilter}`, "--format-sort-force", "-S", SLIDE_FORMAT_SORT];
         const started = performance.now();
+        const download = async (prefix: string) => {
+          const info = JSON.parse(await readFile(playbackFile, "utf8"));
+          const duration = Number(info.duration);
+          if (info.id !== video.videoId || info.is_live || !(duration > 0) || duration > payload.limits.maxSeconds) {
+            throw new Error("video_media_missing");
+          }
+          const candidates = slideFormats(info.formats, duration, maxMediaBytes);
+          if (!candidates.length) throw new Error("video_no_slide_format");
+          for (const [index, format] of candidates.entries()) {
+            const remaining = 40 * 60_000 - (performance.now() - started);
+            if (remaining <= 0) throw new CompanionProcessError("cli_timeout");
+            report("slides_scan", undefined, index ? `Trying another ${format.resolution}p video for slide OCR`
+              : `Downloading ${format.resolution}p video for slide OCR`);
+            const oversize = new AbortController();
+            const attemptSignal = AbortSignal.any([slidesSignal, oversize.signal]);
+            // Some streams have no Content-Length. Bound their temporary file as
+            // well as checking the final file and yt-dlp's own size check.
+            const monitor = setInterval(() => {
+              void readdir(work).then(names => Promise.all(names.filter(name => name.startsWith(`${prefix}.`))
+                .map(name => stat(join(work, name)).catch(() => null))))
+                .then(files => {
+                  if (files.some(file => file && file.size > maxMediaBytes)) oversize.abort();
+                }).catch(() => undefined);
+            }, 1000);
+            try {
+              await exec(tools.paths.ytDlp!, [...baseYtDlp(tools), ...mediaLimits, "-f", `bv*[format_id=${format.id}]`,
+                "--sleep-requests", "0", "--no-check-formats", "--abort-on-unavailable-fragments", "--load-info-json", playbackFile, "-o", join(work, `${prefix}.%(ext)s`)],
+              remaining, 256 * 1024, false, {}, attemptSignal);
+              return await boundedFile(prefix, /^(mp4|mkv|webm)$/);
+            } catch (error) {
+              if (slidesSignal.aborted) throw error;
+              if (error instanceof CompanionProcessError && classifyYtDlpFailure(error.stderr) === "rate_limited") throw block("rate_limited");
+              // yt-dlp can exit successfully without a file when --max-filesize
+              // skips a rendition. Both that case and an overrun get a fallback.
+              if (!oversize.signal.aborted && !(error instanceof Error && ["video_media_too_large", "video_media_missing"].includes(error.message))) throw error;
+              deps.log?.({ event: "video_slide_format_over_limit", jobId: job.id, resolution: format.resolution, format: format.id });
+            } finally { clearInterval(monitor); }
+            await Promise.all((await readdir(work)).filter(name => name.startsWith(`${prefix}.`))
+              .map(name => rm(join(work, name), { force: true })));
+          }
+          throw new Error("video_no_slide_format");
+        };
         if (reusablePlayback && coolingDown() <= 0) {
           try {
-            await exec(tools.paths.ytDlp!, [...baseYtDlp(tools), ...download, "--sleep-requests", "0", "--no-check-formats",
-              "--load-info-json", playbackFile, "-o", join(work, "reused-video.%(ext)s")],
-            40 * 60_000, 256 * 1024, false, {}, slidesSignal);
-            path = await boundedFile("reused-video", /^(mp4|mkv|webm)$/);
+            path = await download("reused-video");
           } catch (error) {
-            if (slidesSignal.aborted) throw error;
-            if (error instanceof CompanionProcessError && classifyYtDlpFailure(error.stderr) === "rate_limited") throw block("rate_limited");
+            if (slidesSignal.aborted || error instanceof StudioJobError
+              || error instanceof Error && ["video_no_slide_format", "cli_timeout"].includes(error.message)) throw error;
           } finally { logTiming("reuse_video_formats", started, { downloaded: Boolean(path) }); }
         }
         if (!path) {
-          await ytdlp([...download, "-o", join(work, "video.%(ext)s"), "--", video.url], 40 * 60_000, 256 * 1024, [], slidesSignal);
-          path = await boundedFile("video", /^(mp4|mkv|webm)$/);
+          const { stdout } = await ytdlp(["--skip-download", "--print", PLAYBACK_TEMPLATE, "--", video.url],
+            150_000, 4 * MB, [], slidesSignal);
+          await writeFile(playbackFile, stdout);
+          path = await download("video");
         }
         logTiming("slide_download", started);
       }
@@ -497,21 +546,13 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
       else if (!payload.gate) {
         try {
           const limits = ["--match-filter", `!is_live & duration > 0 & duration <= ${Math.min(payload.limits.maxSeconds, VIDEO_LIMITS.maxSeconds)}`, "--max-filesize", `${maxMediaMb}M`];
-          const savePlayback = visualToolsReady && !cachedMedia;
           const out = await ytdlp([...limits, ...audioFormat, "--sleep-requests", "0", "--no-check-formats", "--no-simulate", "--print", `before_dl:${youtubeSourceMetadataTemplate}`,
-            ...(savePlayback ? ["--print-to-file", PLAYBACK_TEMPLATE, playbackFile] : []), "--", video.url],
+            ...(savePlayback ? ["--print-to-file", `before_dl:${PLAYBACK_TEMPLATE}`, playbackFile] : []), "--", video.url],
             40 * 60_000, 4 * MB, [], signal, () => report("download", undefined, "Downloading audio for transcription"));
           setMetadata(JSON.parse(out.stdout), out.stderr);
           if (source && !source.comments.length) source.commentsError = "Use Fetch details to load YouTube comments.";
           downloadedAudio = await boundedFile("audio", /^(m4a|webm|mp4|ogg|opus|aac|mp3)$/);
-          if (savePlayback) {
-            // yt-dlp appends print-to-file output. A failed client may have left an extra line.
-            // Use only the successful client's last record and bound what the next process reads.
-            const size = (await stat(playbackFile).catch(() => null))?.size ?? 0;
-            if (size > 0 && size <= 4 * MB) {
-              await readFile(playbackFile, "utf8").then(text => writeFile(playbackFile, text.trim().split("\n").at(-1) ?? "")).then(() => { reusablePlayback = true; }).catch(() => undefined);
-            }
-          }
+          await preparePlayback();
           report("download", 100, "Audio downloaded");
         } catch (error) {
           if (signal.aborted || error instanceof StudioJobError) throw error;
@@ -519,7 +560,8 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
         }
       }
       if (!meta) try {
-        const args = ["--skip-download", "--print", youtubeSourceMetadataTemplate];
+        const args = ["--skip-download", "--print", youtubeSourceMetadataTemplate,
+          ...(savePlayback ? ["--print-to-file", PLAYBACK_TEMPLATE, playbackFile] : [])];
         const readMetadata = (withComments: boolean) => ytdlp(
           [...args, ...(withComments ? ["--write-comments"] : []), "--", video.url], 150_000, 4 * MB, withComments ? [commentExtractorArgs] : [],
         );
@@ -531,6 +573,7 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
           return readMetadata(false);
         });
         setMetadata(JSON.parse(out.stdout), out.stderr);
+        await preparePlayback();
         if (commentsTooLarge && source) source.commentsError = "Comments exceeded the safe size limit. Use Fetch details to load them separately.";
         if (classifyYtDlpFailure(out.stderr) === "rate_limited") {
           const error = block("rate_limited");
@@ -637,6 +680,7 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
         transcript: { chunks: chunks.length, segments: segments.length }, visual };
     } finally {
       finished = true;
+      await progressWrites;
       logPhase();
       slidesController.abort();
       await mediaMemo?.catch(() => undefined);
@@ -648,8 +692,9 @@ const stripBand = (r: RelevanceResult & { band?: RelevanceBand }): RelevanceResu
 function visualMessage(error: unknown) {
   if (error instanceof StudioJobError) return error.message.slice(0, 280);
   const code = error instanceof CompanionProcessError ? error.code : error instanceof Error ? error.message : "failed";
-  const known: Record<string, string> = { missing_visual_tools: "Slides were skipped: ffmpeg, ffprobe and tesseract are needed.", cli_timeout: "The slide scan timed out.", cli_output_limit: "The slide scan produced too much output.", video_media_missing: "YouTube didn’t provide a video within the Mac’s download limit.", video_media_too_large: "The video exceeded the Mac’s download limit.", video_upload_failed: "Frame upload failed.", video_upload_refused: "Frame upload was refused.", frames_unverified: "Frames could not be verified in private storage." };
-  return known[code] ?? `The slide and frame pass failed (${code.replace(/[^A-Za-z0-9_ .:-]/g, "").slice(0, 60) || "unknown"}).`;
+  const known: Record<string, string> = { missing_visual_tools: "Slides were skipped: ffmpeg, ffprobe and tesseract are needed.", cli_timeout: "The slide scan timed out.", cli_output_limit: "The slide scan produced too much output.", video_media_missing: "YouTube did not provide a playable video for the slide scan.", video_no_slide_format: "No available video quality fits the Mac’s download limit. The transcript is saved.", video_media_too_large: "The video exceeded the Mac’s download limit.", video_upload_failed: "Frame upload failed.", video_upload_refused: "Frame upload was refused.", frames_unverified: "Frames could not be verified in private storage." };
+  if (error instanceof CompanionProcessError && /no space left on device/i.test(error.stderr)) return "The Mac ran out of disk space during the slide scan.";
+  return known[code] ?? "The Mac could not finish reading the slides. The transcript is saved.";
 }
 /** Full detail for the companion log only: where it stopped and the tail of the tool's error output. */
 function describeError(error: unknown) {

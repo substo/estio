@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createHash, randomUUID } from "node:crypto";
+import { truncate } from "node:fs/promises";
 import { join } from "node:path";
 import { captionsFromJson3, classifyYtDlpFailure, createVideoTranscribeHandler, pickCaptionFile, YOUTUBE_CLIENT_ORDER, YOUTUBE_COOLDOWN_SECONDS, type VideoTranscribeDeps } from "./video-transcribe";
 import { createKnowledgeErasureCache } from "./knowledge-erasure-cache";
@@ -28,12 +29,17 @@ const gate = { thresholds: { auto: 70, review: 40 }, context: { approvedTitles: 
 const payload = (extra: Record<string, unknown> = {}) => ({ transcriptionId: id, recordId: id, videoId: "aaaaaaaaaaa", url, origin: "paste", gate: null, limits: { maxSeconds: 7200, maxMediaMb: 500, maxFrames: 120 }, ...extra });
 const job = (extra: Record<string, unknown> = {}) => ({ id, location_id: "tenant", kind: "studio.video_transcribe", payload: payload(extra), lease_token: id, attempts: 1, max_attempts: 3 });
 const isAudioDownload = (r: ProcessRequest) => r.args.some(arg => arg.endsWith("/audio.%(ext)s"));
-const isSlideDownload = (r: ProcessRequest) => r.args.some(arg => arg.endsWith("/video.%(ext)s"));
+const formatSelected = (args: string[]) => args[args.indexOf("-f") + 1];
+const isSlideDownload = (r: ProcessRequest) => r.args.includes("--load-info-json");
 const segments = [{ start: 0, end: 4, text: "Welcome to pricing." }, { start: 5, end: 9, text: "Tier one is free." }, { start: 70, end: 75, text: "Now the slide." }];
 const jpeg = Buffer.from("\xff\xd8fakejpeg-bytes\xff\xd9", "binary");
 const meta = { title: "Pricing tiers", description: "All about tiers", channel: "Acme", duration: 120, is_live: false };
 
-interface Options { reusePlayback?: boolean; reuseFails?: boolean; oversizedComments?: boolean; metaOverride?: Record<string, unknown>; parakeetFails?: boolean; captions?: boolean; videoFails?: boolean; extractFails?: boolean; uploadFails?: boolean; verifyMissing?: number; tools?: VideoTools; enabled?: boolean; controller?: AbortController; failAudio?: "timeout" | "other"; clientFailures?: Record<string, string>; failAll?: string; captionsWarning?: string; clock?: { t: number } }
+const rendition = (id: string, height: number, filesize?: number) =>
+  ({ format_id: id, width: Math.round(height * 16 / 9), height, ext: "mp4", vcodec: "avc1", ...(filesize === undefined ? {} : { filesize }) });
+const playback = (formats = [rendition("1080", 1080)]) => ({ ...meta, id: "aaaaaaaaaaa", formats });
+
+interface Options { formats?: ReturnType<typeof rendition>[]; oversizedIds?: string[]; skippedIds?: string[]; reusePlayback?: boolean; reuseFails?: boolean; oversizedComments?: boolean; metaOverride?: Record<string, unknown>; parakeetFails?: boolean; captions?: boolean; videoFails?: boolean; extractFails?: boolean; uploadFails?: boolean; verifyMissing?: number; tools?: VideoTools; enabled?: boolean; controller?: AbortController; failAudio?: "timeout" | "other"; clientFailures?: Record<string, string>; failAll?: string; captionsWarning?: string; clock?: { t: number } }
 function fixture(options: Options = {}) {
   const metas: unknown[] = []; const runs: ProcessRequest[] = []; const chunks: TranscriptSegment[][] = []; const reserved: FrameDeclaration[][] = []; const uploads: Uint8Array[] = []; let workdir = "";
   const api: VideoDeviceApi = {
@@ -55,8 +61,12 @@ function fixture(options: Options = {}) {
         const client = args.includes("--extractor-args") ? (/player_client=([^;]+)/.exec(args[args.indexOf("--extractor-args") + 1])?.[1] ?? "default") : "default";
         const failure = options.failAll ?? options.clientFailures?.[client];
         if (failure) throw new CompanionProcessError("cli_failed", failure);
+        if (args.includes("--print") && args[args.indexOf("--print") + 1].includes(",formats,")) {
+          return { stdout: JSON.stringify(playback(options.formats)), stderr: "" };
+        }
         if (args.includes("--print") && !isAudioDownload(request)) {
           if (options.oversizedComments && args.includes("--write-comments")) throw new CompanionProcessError("cli_output_limit");
+          if (args.includes("--print-to-file")) await writeFile(join(request.cwd, "playback.json"), JSON.stringify(playback(options.formats)));
           return { stdout: JSON.stringify({ ...meta, ...options.metaOverride }), stderr: "" };
         }
         if (args.includes("--write-subs")) {
@@ -70,7 +80,7 @@ function fixture(options: Options = {}) {
           const stdout = args.includes("--print") ? JSON.stringify({ ...meta, ...options.metaOverride }) : "";
           if (stdout) request.onStdout?.(Buffer.from(stdout));
           if (options.reusePlayback && args.includes("--print-to-file")) {
-            await writeFile(join(request.cwd, "playback.json"), '{"id":"previous-attempt"}\n{"id":"aaaaaaaaaaa"}\n');
+            await writeFile(join(request.cwd, "playback.json"), `{"id":"previous-attempt"}\n${JSON.stringify(playback(options.formats))}\n`);
           }
           if (options.metaOverride?.is_live !== true && Number(options.metaOverride?.duration ?? meta.duration) > 0 && Number(options.metaOverride?.duration ?? meta.duration) <= 7200) {
             await writeFile(join(request.cwd, "audio.m4a"), "audio");
@@ -78,13 +88,21 @@ function fixture(options: Options = {}) {
           return { stdout, stderr: "" };
         }
         if (args.includes("--load-info-json")) {
-          assert.equal(await readFile(join(request.cwd, "playback.json"), "utf8"), '{"id":"aaaaaaaaaaa"}');
-          if (options.reuseFails) throw new CompanionProcessError("cli_failed", "403");
-          await writeFile(join(request.cwd, "reused-video.mp4"), "video");
+          assert.deepEqual(JSON.parse(await readFile(join(request.cwd, "playback.json"), "utf8")), playback(options.formats));
+          const reused = args.some(arg => arg.endsWith("/reused-video.%(ext)s"));
+          if (options.videoFails || reused && options.reuseFails) throw new CompanionProcessError("cli_failed", "403");
+          const selected = formatSelected(args);
+          const path = join(request.cwd, reused ? "reused-video.mp4" : "video.mp4");
+          if (options.skippedIds?.some(id => selected === `bv*[format_id=${id}]`)) {
+            await writeFile(`${path}.part`, "partial");
+          } else {
+            assert.ok(!(await readdir(request.cwd)).includes(`${reused ? "reused-video" : "video"}.mp4.part`));
+            await writeFile(path, "video");
+            if (options.oversizedIds?.some(id => selected === `bv*[format_id=${id}]`)) await truncate(path, 500 * 1024 * 1024 + 1);
+          }
           return { stdout: "", stderr: "" };
         }
-        if (options.videoFails) throw new CompanionProcessError("cli_failed");
-        await writeFile(join(request.cwd, "video.mp4"), "video"); return { stdout: "", stderr: "" };
+        throw new Error("unexpected yt-dlp command");
       }
       if (command === "/tools/ffprobe") return { stdout: JSON.stringify({ streams: [{ width: 1920, height: 1080, codec_name: "av1" }] }), stderr: "" };
       if (command === "/venv/bin/python" && args[1].endsWith("transcribe-local.py")) {
@@ -130,7 +148,9 @@ test("every subprocess is an argv array with fixed tools, the URL after --, size
   for (const run of f.runs) {
     assert.ok(Array.isArray(run.args)); assert.ok(run.command.startsWith("/")); assert.ok(run.timeoutMs && run.timeoutMs <= 40 * 60_000); assert.ok(run.maxOutputBytes && run.maxOutputBytes <= 4 * 1024 * 1024);
     if (run.command === "/tools/yt-dlp") {
-      assert.ok(run.args.includes("--ignore-config")); assert.ok(run.args.includes("--no-playlist")); assert.equal(run.args.at(-2), "--"); assert.equal(run.args.at(-1), url);
+      assert.ok(run.args.includes("--ignore-config")); assert.ok(run.args.includes("--no-playlist"));
+      if (run.args.includes("--load-info-json")) assert.ok(!run.args.includes(url));
+      else { assert.equal(run.args.at(-2), "--"); assert.equal(run.args.at(-1), url); }
       if (isAudioDownload(run) || isSlideDownload(run)) { assert.ok(run.args.includes("--max-filesize")); assert.ok(run.args.some(arg => arg.includes("duration <") && arg.endsWith("7200"))); assert.equal(run.args[run.args.indexOf("--max-filesize") + 1], "500M"); }
     }
     if (run.command === "/venv/bin/python") { assert.equal(run.args[0], "-I"); assert.equal(run.env?.HF_HUB_OFFLINE, "1"); assert.match(String(run.env?.HF_HOME), /hf-cache$/); assert.equal(run.env?.STUDIO_TESSERACT, "/tools/tesseract"); }
@@ -333,9 +353,8 @@ test("the Mac transcript is primary: Parakeet runs and YouTube captions are neve
   assert.ok(audio.args.includes("ba[abr>=48]/ba"));
   assert.equal(audio.args[audio.args.indexOf("-N") + 1], "4");
   assert.ok(audio.args.includes("--no-simulate"));
-  assert.equal(f.runs.filter(r => r.args.includes("--print")).length, 1);
-  assert.ok(video.args.includes("bv*[filesize<=?500M][filesize_approx<=?500M]"));
-  assert.ok(video.args.includes("res:2160,hdr:sdr,+vcodec:avc,fps:30"));
+  assert.equal(f.runs.filter(r => r.args.includes("--print")).length, 2);
+  assert.equal(formatSelected(video.args), "bv*[format_id=1080]");
   const asr = f.runs.find(r => r.args[1]?.endsWith("transcribe-local.py"))!;
   assert.match(asr.args[2], /\/audio\.m4a$/);
   assert.ok(f.runs.indexOf(audio) < f.runs.indexOf(asr), "downloads audio before loading the model");
@@ -377,7 +396,7 @@ test("player clients are tried in order, and the one that works is reused", asyn
   const f = fixture({ captions: true, parakeetFails: true, clientFailures: { default: "ERROR: unexpected response", tv: "ERROR: nothing useful" } });
   const result = await createVideoTranscribeHandler(f.deps())(job(), context()) as { method: string };
   assert.equal(result.method, "youtube-captions-fallback");
-  const clients = ytRuns(f).map(clientOf);
+  const clients = ytRuns(f).filter(run => run.args.includes(url)).map(clientOf);
   assert.deepEqual(clients.slice(0, 3), ["default", "tv", "web_safari"]);
   assert.ok(clients.slice(3).every(c => c === "web_safari"), "later calls reuse the working client");
   assert.deepEqual(YOUTUBE_CLIENT_ORDER, [null, "tv", "web_safari", "mweb", "tv_simply"]);
@@ -427,10 +446,10 @@ test("YouTube requests are paced: jitter between them, and only a few jobs an ho
   await again();
 });
 
-test("captions and metadata fetched once are reused, so a re-run asks YouTube for nothing", async () => {
+test("caption and video caches avoid YouTube requests on a rerun", async () => {
   const cacheDir = await mkdtemp(join(tmpdir(), "yt-cache-"));
   const f = fixture({ captions: true, parakeetFails: true });
-  const handler = createVideoTranscribeHandler({ ...f.deps(), cacheDir });
+  const handler = createVideoTranscribeHandler({ ...f.deps(), cacheDir, mediaCacheDir: cacheDir });
   await handler(job(), context());
   const first = ytRuns(f).length;
   assert.ok(first > 0);
@@ -539,7 +558,7 @@ test("redo slides only: a missing cached video downloads once under the pacing r
   const handler = createVideoTranscribeHandler({ ...f.deps(), mediaCacheDir });
   await handler(slidesJob(), context());
   const downloads = ytRuns(f).filter(isSlideDownload);
-  assert.equal(downloads.length, 1); assert.ok(!ytRuns(f).some(r => r.args.includes("--print") || r.args.includes("--write-subs")));
+  assert.equal(downloads.length, 1); assert.ok(!ytRuns(f).some(r => r.args.includes("--write-subs") || isAudioDownload(r)));
   await handler(slidesJob(), context());
   assert.equal(ytRuns(f).filter(isSlideDownload).length, 1, "the second redo reuses the cached file");
   const limited = fixture({ clock, failAll: "HTTP Error 429: Too Many Requests" });
@@ -547,7 +566,7 @@ test("redo slides only: a missing cached video downloads once under the pacing r
   await assert.rejects(createVideoTranscribeHandler({ ...limited.deps(), mediaCacheDir: emptyCache })(slidesJob(), context()), (e: unknown) => e instanceof StudioJobError && e.code === "video_rate_limited");
   const broken = fixture({ extractFails: true });
   const result = await createVideoTranscribeHandler({ ...broken.deps(), mediaCacheDir })(slidesJob(), context()) as { visual: { status: string; error?: string } };
-  assert.equal(result.visual.status, "failed"); assert.match(result.visual.error ?? "", /slide and frame pass failed \(cli_failed\)/);
+  assert.equal(result.visual.status, "failed"); assert.match(result.visual.error ?? "", /could not finish reading the slides/);
   await assert.rejects(createVideoTranscribeHandler(fixture().deps())(job({ pass: "slides" }), context()), (e: unknown) => e instanceof StudioJobError && e.code === "invalid_job_payload");
 });
 
@@ -637,4 +656,53 @@ test("a real handler writes a scoped cache, which erasure removes without touchi
     assert.deepEqual(await readdir(cacheDir), [`${id}.erased`]);
     assert.equal(await readFile(old, "utf8"), "Independent older cache");
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("slide downloads skip known oversized renditions and retry actual overruns or skipped files", async () => {
+  for (const reusePlayback of [true, false]) {
+    const f = fixture({ reusePlayback, formats: [
+      rendition("2160", 2160, 550 * 1024 * 1024),
+      rendition("1440", 1440, 490 * 1024 * 1024),
+      rendition("1080", 1080, 300 * 1024 * 1024),
+      rendition("720", 720, 140 * 1024 * 1024),
+    ], oversizedIds: ["1440"], skippedIds: ["1080"] });
+    const result = await createVideoTranscribeHandler(f.deps())(job(), context());
+    assert.deepEqual(result.visual, { status: "ready", frames: 2 });
+    assert.deepEqual(ytRuns(f).filter(run => run.args.includes("--load-info-json")).map(run => formatSelected(run.args)),
+      ["bv*[format_id=1440]", "bv*[format_id=1080]", "bv*[format_id=720]"]);
+    assert.equal(ytRuns(f).filter(run => run.args.includes(url)).length, reusePlayback ? 1 : 2);
+    assert.ok(f.chunks.length > 0);
+  }
+});
+
+test("the slide download aborts an oversized partial file and cleans it before falling back", async () => {
+  const f = fixture({ reusePlayback: true, formats: [rendition("1440", 1440), rendition("1080", 1080)] });
+  const deps = f.deps();
+  const run = deps.run!;
+  deps.run = async request => {
+    if (formatSelected(request.args) !== "bv*[format_id=1440]") return run(request);
+    const path = join(request.cwd, "reused-video.mp4.part");
+    await writeFile(path, "partial");
+    await truncate(path, 500 * 1024 * 1024 + 1);
+    await new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error("download was not cancelled")), 5000);
+      request.signal!.addEventListener("abort", () => { clearTimeout(timeout); resolve(); }, { once: true });
+    });
+    throw new CompanionProcessError("cli_cancelled");
+  };
+  const result = await createVideoTranscribeHandler(deps)(job(), context());
+  assert.deepEqual(result.visual, { status: "ready", frames: 2 });
+  assert.equal(ytRuns(f).filter(run => run.args.includes("--load-info-json")).length, 1);
+});
+
+test("the transcript stays saved when no slide rendition fits the Mac's limit", async () => {
+  const f = fixture({ reusePlayback: true, formats: [rendition("2160", 2160, 501 * 1024 * 1024)] });
+  const deps = f.deps();
+  let saved = false;
+  deps.api.transcriptSaved = async () => { saved = true; };
+  const result = await createVideoTranscribeHandler(deps)(job(), context());
+  assert.equal(saved, true);
+  assert.deepEqual(result.transcript, { chunks: 1, segments: 3 });
+  assert.deepEqual(result.visual, { status: "failed", error: "No available video quality fits the Mac’s download limit. The transcript is saved." });
+  assert.ok(!ytRuns(f).some(run => run.args.includes("--load-info-json")));
 });

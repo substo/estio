@@ -32,7 +32,7 @@ export function ImportResultLine({ recordId, result }: { recordId: string; resul
 }
 
 /** The direct import status, including a failed or blocked part alongside any completed results. */
-export function ImportKnowledgeLine({ knowledge, hasResult }: { knowledge: ImportKnowledge | null; hasResult: boolean }) {
+export function ImportKnowledgeLine({ knowledge, hasResult, retry }: { knowledge: ImportKnowledge | null; hasResult: boolean; retry?: React.ReactNode }) {
   if (!knowledge) return null;
   const subject = knowledge.subject ?? "this subject";
   const failed = [knowledge.transcript, knowledge.slides].find(run => run?.status === "cancelled" || run?.status === "dead"
@@ -47,5 +47,8 @@ export function ImportKnowledgeLine({ knowledge, hasResult }: { knowledge: Impor
   }
   else if (hasResult || knowledge.finished) return null;
   else body = <><Loader2 aria-hidden="true" className="mr-1 inline h-3.5 w-3.5 motion-safe:animate-spin" />{knowledge.transcript ? `Learning into ${subject}…` : `Starts when the transcript is saved (${subject}).`}</>;
-  return <p role="status" className="rounded-lg border bg-card px-3 py-2 text-sm"><span className="font-medium">Knowledge </span>{body}</p>;
+  return <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-sm">
+    <p role="status"><span className="font-medium">Knowledge </span>{body}</p>
+    {failed ? retry : null}
+  </div>;
 }

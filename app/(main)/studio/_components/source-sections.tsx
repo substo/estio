@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { highlightId, highlightLabel, splitParagraphs, splitSentences, textKey, type HighlightKind, type SourceHighlight, type SummaryView } from "@/lib/studio/source-highlights";
 import { sourceDetailsCount, type SourceDetailsRow, type SourceDetailsState } from "@/lib/studio/source-details-policy";
 import type { SourceComment, SourceMeta } from "@/lib/studio/youtube-source-meta";
+import { useBackoffRefresh } from "./auto-refresh";
 import { OPEN_TAB_EVENT } from "./source-tabs";
 
 const OPEN_SECTION_EVENT = "studio:open-section";
@@ -89,7 +90,7 @@ export function SummarySection({ locationId, recordId, view, failure, evidence }
   }, [locationId, recordId, router]);
   // Once per change of evidence (a transcript arriving, a description): ask for the summary. A failed one is never re-asked by itself.
   useEffect(() => { const signature = `${view.request}:${evidence}`; if (!view.request || asked.current === signature) return; asked.current = signature; void request(view.request === "retry"); }, [view.request, evidence, request]);
-  useEffect(() => { if (view.state !== "generating") return; const t = setInterval(() => { if (document.visibilityState === "visible") router.refresh(); }, 5000); return () => clearInterval(t); }, [view.state, router]);
+  useBackoffRefresh(view.state === "generating", 5000);
   const busy = pending || view.state === "generating";
   const reason = error || (view.state === "failed" ? failure || "The summary could not be made on your Mac." : "");
   return <Section id="summary" title="Summary" defaultOpen={Boolean(view.text || evidence || busy || reason)} action={view.text && !busy ? <Button type="button" size="sm" variant="ghost" onClick={() => void request(true)}>Update</Button> : null}>

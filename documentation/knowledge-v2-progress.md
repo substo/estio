@@ -378,6 +378,8 @@ The clean canonical checkout matched the remote tip. Both standalone checks and 
 
 **[Companion 93 release checks](2026-12-15/knowledge-v2-companion-93-release.md).** Mac-only change `d2a664df` grouped full reads with searches and shortened scheduled Codex instructions. The scripted replay estimated 86,087 tokens. After correcting the outdated feature-card assertion in `53fb5d00`, all 114 release tests passed. The full build, both startup tests, strict TypeScript and the disposable database suite passed. Verify the next scheduled watch without forcing it.
 
+**[Video import download limit](2026-12-15/studio-slide-download-budget.md).** The transcript intake started before slide extraction stopped. It reached its token limit. The source now offers a retry for the same subject. The candidate leaves the existing intake budget and evidence rules in place.
+
 ## Decision log
 
 | Date | Decision | Source |
