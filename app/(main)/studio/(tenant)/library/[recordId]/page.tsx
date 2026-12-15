@@ -70,8 +70,17 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   citationTurn?: string; citationProposal?: string; citationItem?: string; citationEvidence?: string; citationStatement?: string; citationRevision?: string;
   proposalTurn?: string; proposalIndex?: string; transcriptionSetup?: string; knowledgeSetup?: string; chat?: string; t?: string; slide?: string }> }) {
   const { locationId, recordId } = await studioRouteParams(params);
+  const query = await searchParams;
+  const savedCitationIdentity = typeof query.citationStatement === "string" && typeof query.citationEvidence === "string"
+    && typeof query.citationRevision === "string" && /^[1-9][0-9]{0,15}$/.test(query.citationRevision)
+    ? { statementId: query.citationStatement, revision: Number(query.citationRevision), evidenceId: query.citationEvidence }
+    : null;
   const result = await getStudioLibraryRecord(locationId, recordId);
-  if (!result) notFound();
+  if (!result) {
+    const saved = savedCitationIdentity && await getSavedTranscriptCitation(locationId, recordId, null, savedCitationIdentity);
+    if (!saved) notFound();
+    return <SavedTranscriptProof citation={saved} />;
+  }
   const { access, record, links, files, uploads, correction, findings, hasMoreFindings } = result;
   const citedInKnowledge = await countKnowledgeCitations(locationId, recordId);
   const view = libraryPresentation(record);
@@ -81,16 +90,12 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   const video = isLibraryVideo(view.url, record.payload);
   const isSource = record.kind === "reference";
   const active = isSource && !record.archived;
-  const query = await searchParams;
   const focusedProposal = readProposalFocus(query.proposalTurn, query.proposalIndex);
   const citedProposal = readProposalFocus(query.citationTurn, query.citationProposal);
   const citationRequested = isSource && (query.citationTurn !== undefined || query.citationEvidence !== undefined);
   const savedCitationRequested = isSource && query.citationStatement !== undefined;
-  const savedCitation = active && typeof query.citationStatement === "string" && typeof query.citationEvidence === "string"
-    && typeof query.citationRevision === "string" && /^[1-9][0-9]{0,15}$/.test(query.citationRevision)
-    ? getSavedTranscriptCitation(locationId, recordId, record.version, {
-      statementId: query.citationStatement, revision: Number(query.citationRevision), evidenceId: query.citationEvidence,
-    }) : null;
+  const savedCitation = isSource && savedCitationIdentity
+    ? getSavedTranscriptCitation(locationId, recordId, active ? record.version : null, savedCitationIdentity) : null;
   const searchAt = /^\d{1,6}$/.test(query.t ?? "") ? Number(query.t) : null;
   const searchSlide = /^\d{1,3}$/.test(query.slide ?? "") ? Number(query.slide) : null;
   const citationItem = typeof query.citationItem === "string" && /^[a-zA-Z0-9:-]{1,80}$/.test(query.citationItem) ? query.citationItem : null;

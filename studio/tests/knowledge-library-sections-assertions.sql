@@ -39,7 +39,7 @@ DECLARE loc text:='library-section-fixture'; actor text:='library-section-owner'
   token text:=encode(sha256(uuid_send(gen_random_uuid())),'hex'); setup jsonb; subject uuid; topic uuid; mac uuid;
   consent boolean:=to_regprocedure('studio.studio_confirm_video_destination(text,text,text,uuid,uuid,jsonb,text,uuid,text)') IS NOT NULL;
   video uuid; capture uuid; request uuid; fixture integer; duration integer; speech_count integer; frames integer;
-  j uuid; body_job uuid; slide_job uuid; part text; kind text; binding uuid; statement record; position jsonb;
+  j uuid; body_job uuid; slide_job uuid; late_body_job uuid; part text; kind text; binding uuid; statement record; position jsonb;
   claim jsonb; command jsonb; page jsonb; status text; n integer; total integer; transcript text; quote text; result jsonb;
   stats jsonb; old_id text; unit_count integer; segment_count integer; frame_count integer; occurrence_count integer; seen_occurrences integer; previous numeric;
 BEGIN
@@ -128,6 +128,17 @@ BEGIN
       ELSE
         IF fixture=2 THEN
           UPDATE studio.studio_video_transcriptions SET visual_status='ready' WHERE (location_id,id)=(loc,capture);
+          IF to_regprocedure('studio.studio_knowledge_library_replay(studio.studio_records,text,text,jsonb,jsonb,text,jsonb)') IS NOT NULL THEN
+            SELECT body_job_id INTO STRICT late_body_job FROM studio.studio_knowledge_imports WHERE (location_id,record_id)=(loc,video);
+            ASSERT late_body_job IS DISTINCT FROM body_job;
+            WHILE (SELECT jobs.status FROM studio.studio_jobs jobs WHERE jobs.id=late_body_job)='queued' LOOP
+              claim:=pg_temp.phase4_claim(token,late_body_job);
+              page:=pg_temp.phase4_tool(token,claim,'read_thread','{}');
+              ASSERT jsonb_array_length(page->'related')>0,'An OCR replay must read directly affected speech';
+              ASSERT pg_temp.phase4_complete(token,pg_temp.library_checkpoint(token,claim,page,topic));
+            END LOOP;
+            ASSERT (SELECT jobs.status FROM studio.studio_jobs jobs WHERE jobs.id=late_body_job)='succeeded';
+          END IF;
         END IF;
         SELECT slides_job_id INTO STRICT slide_job FROM studio.studio_knowledge_imports WHERE (location_id,record_id)=(loc,video);
         j:=slide_job;

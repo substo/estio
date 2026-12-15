@@ -275,6 +275,19 @@ test("Saved video evidence keeps a timestamp range and links to the original sli
   assert.match(slide, new RegExp(`/studio/video-frames/${evidenceId}/1"[^>]*>Open saved slide`));
 });
 
+test("A removed video still links to its verified correction quote", async () => {
+  mockClient();
+  const { SavedEvidenceViewer } = await import("./evidence/saved-evidence-viewer");
+  const html = renderToStaticMarkup(<SavedEvidenceViewer evidence={savedEvidence({
+    positionStatus: "verified_native", fromSnapshot: true,
+    position: { type: "speech", recordId: sourceId, correctionRevisionId: id, transcriptionId: evidenceId,
+      chunkIndex: 0, segment: 2, segmentStart: 2, segmentEnd: 30, start_sec: 65 },
+  }, { removed: true, recordId: null, originalSaved: false })} />);
+  assert.match(html, /Corrected speech, characters 3–30 · Position verified in the source/);
+  assert.match(html, new RegExp(`/studio/library/${sourceId}\\?citationStatement=${statementId}&amp;citationRevision=2&amp;citationEvidence=${evidenceId}#transcript"[^>]*>Open saved transcript quote`));
+  assert.match(html, /Our \$97 membership launched\./);
+});
+
 test("A historical revision says so and still shows its own quote and statement text", async () => {
   mockClient();
   const { SavedEvidenceViewer } = await import("./evidence/saved-evidence-viewer");

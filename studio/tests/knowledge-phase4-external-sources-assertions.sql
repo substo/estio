@@ -71,7 +71,7 @@ DECLARE suffix text:=coalesce(current_setting('studio.test_external_video_suffix
   record_a uuid; record_b uuid; record_c uuid; capture_a uuid:=gen_random_uuid(); capture_b uuid:=gen_random_uuid();
   capture_c uuid:=gen_random_uuid(); shared uuid; job uuid; failed_job uuid; citation record; proof jsonb;
   other_loc text:='phase4-external-other'||suffix; other_subject uuid; other_watch uuid; media_job uuid;
-  result jsonb; scheduled_jobs uuid[];
+  result jsonb; scheduled_jobs uuid[]; prior_watch_job uuid; corrected_revision uuid;
 BEGIN
   setup:=pg_temp.phase4_source_fixture(loc,actor,CASE WHEN suffix='' THEN 'EXTRNSRC' ELSE 'EXTRNSR4' END,token);
   subject:=(setup->>'subject')::uuid; topic:=(setup->>'topic')::uuid;
@@ -223,6 +223,36 @@ BEGIN
     jsonb_build_object('id',watch,'subjectId',subject,'enabled',true));
   ASSERT (SELECT count(DISTINCT subject_id)=2 FROM studio.studio_import_result_runs(loc,'substo',actor,record_b));
   ASSERT NOT EXISTS (SELECT FROM studio.studio_import_result_changes(loc,record_b,other_subject,scheduled_jobs));
+  IF to_regprocedure('studio.studio_knowledge_video_claim_current(studio.studio_jobs)') IS NOT NULL THEN
+    UPDATE studio.studio_devices SET report=report||'{"knowledgeLibrarySectionsVersion":1}' WHERE id=(setup->>'device')::uuid;
+    SELECT job_id INTO STRICT prior_watch_job FROM studio.studio_knowledge_agent_intakes
+      WHERE (location_id,source_id,part)=(loc,record_a,'body');
+    UPDATE studio.studio_jobs SET run_after='infinity'
+      WHERE location_id=loc AND kind='studio.knowledge_agent' AND status='queued';
+    INSERT INTO studio.studio_transcript_correction_revisions(location_id,record_id,capture_id,source_capture_id,
+      original_hash,changes,transcript,actor_id)
+    SELECT loc,record_a,capture_a,capture_a,md5(r.payload->>'transcript'),
+      '[{"chunkIndex":0,"segment":1,"from":0,"through":3,"original":"Dry","replacement":"Clean"}]'::jsonb,
+      replace(r.payload->>'transcript','Dry','Clean'),actor
+    FROM studio.studio_records r WHERE (r.location_id,r.id)=(loc,record_a) RETURNING id INTO corrected_revision;
+    SELECT job_id INTO STRICT job FROM studio.studio_knowledge_agent_intakes
+      WHERE (location_id,source_id,part)=(loc,record_a,'body') AND job_id<>prior_watch_job AND source_item->>'watchId'=watch::text;
+    UPDATE studio.platform_google_youtube_connections SET version=gen_random_uuid() WHERE (app,clerk_user_id)=('substo',actor);
+    ASSERT NOT (SELECT studio.studio_knowledge_video_claim_current(j) FROM studio.studio_jobs j WHERE j.id=job);
+    UPDATE studio.platform_google_youtube_connections SET version=grant_version WHERE (app,clerk_user_id)=('substo',actor);
+    claim:=pg_temp.phase4_claim(token,job);
+    result:=pg_temp.phase4_tool(token,claim,'read_thread','{}');
+    ASSERT result#>>'{parts,0,text}' LIKE 'Clean seeds%' AND result#>>'{parts,0,positions,0,correctionRevisionId}'=corrected_revision::text;
+    ASSERT (SELECT current.continuation_key=previous.continuation_key
+      FROM studio.studio_knowledge_run_usage current CROSS JOIN studio.studio_knowledge_run_usage previous
+      WHERE current.job_id=job AND previous.job_id=prior_watch_job);
+    ASSERT pg_temp.phase4_complete(token,claim||jsonb_build_object('result',jsonb_build_object(
+      'capability',claim->'capability','provider','codex','model','native-default','knowledgeAgent',true,
+      'usage','{"input":100,"cached":0,"output":25}'::jsonb,'wallMs',5,
+      'sourceCheckpoint',jsonb_build_object('processedPartIds',jsonb_build_array(result#>'{parts,0,partId}'),
+        'proposalIds','[]'::jsonb,'skipReason','No further facts for this subject goal.'))));
+    ASSERT NOT EXISTS (SELECT FROM studio.studio_knowledge_imports WHERE (location_id,record_id)=(loc,record_a));
+  END IF;
 END $$;
 
 DO $$
