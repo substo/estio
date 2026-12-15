@@ -300,6 +300,8 @@ At 09:04 production still served `a228ea1e` on green. All 30 migration checksums
 
 **[Companion 86 comparison](2026-12-15/knowledge-v2-conversation-comparison-fanout.md).** Local `c03ece98` reads the whole conversation first. It sends compact pages of related Knowledge and reserves room for proposals and completion. The simulated CLI used six outline pages, twelve search pages and three section reads with real device commands and PostgreSQL. The 23-turn retry resumed from the saved position after a full passage refused to fit. The unchanged replay created no duplicate work. All 134 routing tests, SQL assertions, 73 focused tests and strict changed-module checks passed. The fixture reproduced context exhaustion with different call ordering and result sizes. Release build and live acceptance remain open.
 
+**[Companion 86 release gate](2026-12-15/knowledge-v2-companion-86-release.md).** The new replay at `f182a75a` staged a revision for an existing v2 Statement. Finalization tried to save its ID as a legacy Insight. PostgreSQL rejected the transaction with `23503`. No Review item appeared and the watch position stayed unchanged. The test currently asserts that failure. Replace it with a successful end-to-end revision and review check after fixing the server path. The earlier live context failures have a separate cause. The clean build and startup tests passed. No push, device upgrade or deployment ran. Production remains on `4c91a9f7` with Companion 85.
+
 ## Decision log
 
 | Date | Decision | Source |
