@@ -196,6 +196,7 @@ The post-build cleanup check deferred this active checkout and cleared zero byte
 | 4.5 | Owner acceptance test (§16 Phase 4) | doing | Tier 1 + owner | The scripted channel retained two sources for one Statement. The saved quote resolved at 25.25 to 29.75 seconds. No connected account or signed-in player was used. |
 | 4.6 | Long Library sources and durable section progress | doing | Sol + coordinator | The 19-minute retry reached knowledge_context_limit. Process timeline sections and overlapping OCR within the model budget. Save complete outcomes before advancing. Verify resume, duplicate prevention, coverage and actual results on the 19- and 40-minute sources. |
 | 4.7 | Evidence-backed transcript correction | doing | Sol + coordinator | Keep original speech recognition and citations immutable. Use timed OCR and metadata, constrained AI choices for ambiguity, versioned corrections, Undo, dual search and an idempotent backfill. Run before summary and learning. Revisit affected sections after late OCR. |
+| 4.8 | Keep video learning on the record until the user chooses a destination | doing | Sol + coordinator | [Owner decision, implementation and tests](2026-12-15/knowledge-v2-video-destinations.md). Search or create a subject or topic. Suggestions require confirmation. Enforce the choice through retries and late OCR. |
 
 ### Phase 4 integration on 14 December
 
@@ -403,6 +404,7 @@ The clean canonical checkout matched the remote tip. Both standalone checks and 
 
 | Date | Decision | Source |
 |---|---|---|
+| 2026-12-15 | Keep imported video findings on the video until the user selects or creates a Knowledge destination. Offer searchable suggestions. The owner delegated the 40-minute test destination. Use a separate Ask first subject and leave proposals pending. | Owner and coordinator |
 | 2026-12-15 | Implement, test and deploy 4.6 and 4.7. Correct the specified 19-minute video before learning. Verify the Knowledge outcome for both approved videos. | Owner via release coordinator |
 | 2026-12-15 | Deploy Knowledge commit `f2d475db` and verify in the signed-in browser. Cancel the removal preview. Do not delete anything. | Owner |
 | 2026-12-15 | Include all five [page improvements](2026-12-15/knowledge-v2-page-audit.md#combined-release-checks) with populated-subject removal and both reader fixes before the next release. Use disposable deletion tests. | Owner request and follow-up approval |
