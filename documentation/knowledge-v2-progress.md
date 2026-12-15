@@ -282,7 +282,7 @@ The green production worker passed the current handler and heartbeat checks with
 
 [Deployment and verification](2026-12-15/knowledge-v2-production-rollout.md). Blue serves `959ecc17`, build `dklDd79cRgUvEKzNe5Qvg`. The migrate-only retry exited 0. The worker passed all 11 checks. The public build matched on both editions. All 29 checksums and 431 citations matched. Substo Companion 84 applied Setup 14 and reported Codex and E5 ready. Claude admission remains pending. Signed-in and physical acceptance remain separate.
 
-**5.4 follow-up.** The scheduled conversation watch failed after cutover, before the Mac restarted. Eight earlier checks also failed. The live SQL selection still requires a retired device flag absent from Companion 84. Old test fixtures supply that flag. Check the real device contract on disposable data before another production change.
+**5.4 follow-up.** The scheduled conversation watch failed after cutover, before the Mac restarted. Eight earlier checks also failed. The generic error cannot establish the causes. [Disposable PostgreSQL verification](2026-12-15/knowledge-v2-scheduled-conversation-watch.md) reproduced a selection failure with the sanitized Companion 84 report. Local `a41c6235` replaces the retired flag check at dispatch and claim. It rechecks checkout approval on replay, lease extension and completion. The corrected test advanced the cursor once and queued no duplicate comparison. All 89 focused checks and targeted TypeScript passed. Full routing, migration rehearsal, build and live acceptance remain open. No Mac upgrade is required.
 
 ## Decision log
 
