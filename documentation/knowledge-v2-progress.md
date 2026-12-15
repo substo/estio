@@ -308,6 +308,8 @@ At 09:04 production still served `a228ea1e` on green. All 30 migration checksums
 
 **[Companion 86 release checks](2026-12-15/knowledge-v2-companion-86-statement-release.md).** The release branch and clean canonical checkout advanced to `685b7609`. Build `N3xSh89jgvwfT4Kyw34x5` passed. The rehearsal rolled back migration `20261219269000` and verified all 431 citations, the original ledger, data and grants. The watch resolved to Ask first. The canonical checkout passed both startup tests and five comparison tests. Removing only the verified idle compiler cache from the earlier preview recovered 3,773,030,400 allocated bytes. Free space reached 24,326,090,752 bytes. The live server still ran `4c91a9f7` on blue with Companion 85 at preflight. The 33-turn import and signed-in review remain open.
 
+**[Companion 86 live](2026-12-15/knowledge-v2-companion-86-live.md).** At 11:04 green served `685b7609` with build `JEwFKxtH6j_gSM8dRqYuH`. Both editions matched. The hosted worker passed all 11 checks. The new migration, 31 checksums and 431 citations passed verification. The paired Mac reported Codex and E5 ready. The scheduled import collected the first 23 of the original 33 turns in order. The independent Orchard evaluation covered all 20 synthetic cases. Signed-in and physical acceptance remain separate.
+
 ## Decision log
 
 | Date | Decision | Source |
