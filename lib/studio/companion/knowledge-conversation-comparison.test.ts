@@ -58,6 +58,25 @@ test("a repeated read checks the device and reports revoked access", async () =>
   assert.equal((await meter.invoke("read_section", input, async () => ({ error: "denied_scope" }))).error, "denied_scope");
 });
 
+test("early refusal charges the entire received batch including unserved cursors", async () => {
+  const meter = conversationComparison(48_000, () => 60_000, true);
+  const before = await meter.invoke("read_thread", {}, async () => source);
+  const batch = { reads: Array.from({ length: 4 }, (_, i) =>
+    ({ tool: "search_knowledge", input: { query: "fruit" + i, cursor: "q".repeat(2048) } })) };
+  let calls = 0;
+  const failed = await meter.invoke("read_comparison", batch, async () => {
+    calls++;
+    return { error: "denied_scope" };
+  });
+  assert.equal(calls, 1);
+  assert.equal(failed.error, "denied_scope");
+  const remaining = (result: Record<string, unknown>) => (result.runBudgetRemaining as { contextBytes: number }).contextBytes;
+  const charged = remaining(before) - remaining(failed);
+  assert.ok(charged >= Buffer.byteLength(JSON.stringify(batch)) + Buffer.byteLength(JSON.stringify(failed)));
+  const finish = await meter.invoke("complete_intake", receipt, async () => assert.fail("Unserved reads allowed completion"));
+  assert.equal(finish.error, "incomplete_coverage");
+});
+
 test("a batch preserves full evidence, refuses unserved reads and charges one model envelope", async () => {
   const reads = [{ tool: "search_knowledge", input: { query: "orchard", limit: 2 } },
     { tool: "read_section", input: { id: targetId, revision: 1 } },

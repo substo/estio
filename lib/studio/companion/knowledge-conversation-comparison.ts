@@ -106,7 +106,7 @@ export function conversationComparison(available: number, timeLeft: () => number
     // Once staged, the handler commits only after validating provider usage.
     if (completed) return { error: "intake_already_staged" };
     const writing = knowledgeAgentWriteTools.has(tool);
-    const requestBytes = batched ? bytes({ tool, input }) + 1 : bytes(input) + callOverhead;
+    const requestBytes = batched ? 0 : bytes(input) + callOverhead;
     remaining -= requestBytes;
     if (!threadComplete && tool !== "read_thread") {
       return respond({ error: "incomplete_coverage", message: "Call read_thread first. Follow its nextCursor through the last page, then retry this call." });
@@ -250,9 +250,9 @@ export function conversationComparison(available: number, timeLeft: () => number
       if (tool !== "read_comparison") return invoke(tool, input, dispatch);
       if (completed) return { error: "intake_already_staged" };
       const { reads } = knowledgeAgentTools.read_comparison.input.parse(input);
-      // Charge the shared framing once. Each read below charges its own input and
-      // result, including array separators. The final budget can only shrink.
-      remaining -= bytes({ reads: [] }) + bytes({ results: [], runBudgetRemaining: allowance() }) + 2 * callOverhead;
+      // The full request has already arrived even if the first read fails.
+      // Charge it before dispatch. Only delivered results incur per-read bytes.
+      remaining -= bytes({ reads }) + bytes({ results: [], runBudgetRemaining: allowance() }) + 2 * callOverhead;
       const results: Result[] = [];
       for (const [index, read] of reads.entries()) {
         const result = await invoke(read.tool, read.input, dispatch, true);
