@@ -6,10 +6,10 @@ export default function LoadingSource() {
       <Loader2 aria-hidden="true" className="h-4 w-4 motion-safe:animate-spin" /> Opening source…
     </p>
     <div aria-hidden="true" className="grid max-w-3xl gap-4 md:grid-cols-[minmax(0,320px)_1fr]">
-      <div className="aspect-video rounded-xl bg-muted motion-safe:animate-pulse" />
+      <div className="aspect-video rounded-form-block bg-form-soft motion-safe:animate-pulse" />
       <div className="space-y-3 pt-2">
-        <div className="h-5 w-3/4 rounded bg-muted motion-safe:animate-pulse" />
-        <div className="h-4 w-1/3 rounded bg-muted motion-safe:animate-pulse" />
+        <div className="h-5 w-3/4 rounded bg-form-soft motion-safe:animate-pulse" />
+        <div className="h-4 w-1/3 rounded bg-form-soft motion-safe:animate-pulse" />
       </div>
     </div>
   </main>;

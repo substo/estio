@@ -3,8 +3,8 @@
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowRight, Loader2, Plus } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { ArrowRight, Plus } from "lucide-react";
+import { FormButton } from "@/components/form/button";
 import { Input } from "@/components/ui/input";
 import { readVideoNotQueuedReason } from "@/lib/studio/video-state-text";
 import { recordLinkId } from "@/lib/studio/record-link-policy";
@@ -63,21 +63,19 @@ export function LibraryImportForm({ locationId, inputRef, deferRefresh }: {
     <label htmlFor={inputId} className="block text-sm font-medium">Source URL or @handle</label>
     <div className="flex min-w-0 flex-col gap-3">
       <Input ref={inputRef} id={inputId} value={input} onChange={event => { setInput(event.target.value); setError(""); }} required maxLength={20000} disabled={busy} placeholder="Paste a video, post, channel URL or @handle" className="min-w-0 flex-1" />
-      {ambiguous ? <select aria-label="Handle platform" required value={platform} disabled={busy} onChange={event => setPlatform(event.target.value)} className="h-10 w-full min-w-0 rounded-md border bg-background px-3 text-sm"><option value="">Choose platform</option>{LIBRARY_PLATFORMS.filter(item => item !== "other").map(item => <option key={item} value={item}>{platformLabels[item]}</option>)}</select> : null}
+      {ambiguous ? <select aria-label="Handle platform" required value={platform} disabled={busy} onChange={event => setPlatform(event.target.value)} className="fm-field"><option value="">Choose platform</option>{LIBRARY_PLATFORMS.filter(item => item !== "other").map(item => <option key={item} value={item}>{platformLabels[item]}</option>)}</select> : null}
       <div className="grid gap-2 sm:grid-cols-2">
-        <Button type="submit" value="open" className="min-h-11" disabled={busy || !input.trim()}>
-          {pending === "open" || opening ? <Loader2 aria-hidden="true" className="mr-2 h-4 w-4 motion-safe:animate-spin" /> : <ArrowRight aria-hidden="true" className="mr-2 h-4 w-4" />}
+        <FormButton type="submit" variant="primary" value="open" disabled={busy || !input.trim()} loading={pending === "open" || opening} icon={<ArrowRight aria-hidden="true" />}>
           {opening ? "Opening source…" : pending === "open" ? "Saving source…" : "Add and open"}
-        </Button>
-        <Button type="submit" value="continue" variant="outline" className="min-h-11" disabled={busy || !input.trim()}>
-          {pending === "continue" ? <Loader2 aria-hidden="true" className="mr-2 h-4 w-4 motion-safe:animate-spin" /> : <Plus aria-hidden="true" className="mr-2 h-4 w-4" />}
+        </FormButton>
+        <FormButton type="submit" value="continue" disabled={busy || !input.trim()} loading={pending === "continue"} icon={<Plus aria-hidden="true" />}>
           {pending === "continue" ? "Saving source…" : "Save and add another"}
-        </Button>
+        </FormButton>
       </div>
     </div>
-    {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-    {saved ? <p role="status" className="text-sm text-muted-foreground">
-      Source saved. {saved.notice} <Link href={saved.href} className="font-medium text-primary underline underline-offset-2">Open source</Link>
+    {error ? <p role="alert" className="fm-note">{error}</p> : null}
+    {saved ? <p role="status" className="fm-meta">
+      Source saved. {saved.notice} <Link href={saved.href} className="fm-link">Open source</Link>
     </p> : null}
   </form>;
 }

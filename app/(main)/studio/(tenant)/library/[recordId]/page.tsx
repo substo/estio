@@ -58,7 +58,7 @@ import { getImportKnowledge } from "@/lib/studio/import-knowledge";
 import { SourceAssistant } from "../../../_components/source-assistant";
 
 export const dynamic = "force-dynamic";
-const card = "scroll-mt-16 space-y-3 rounded-xl border bg-card p-4 md:p-5";
+const card = "scroll-mt-16 space-y-3 rounded-form-block bg-form-soft p-4 md:p-5";
 
 export default async function StudioLibraryRecordPage({ params, searchParams }: { params: Promise<{ recordId: string }>; searchParams: Promise<{ draft?: string; mode?: string; stage?: string; new?: string;
   citationTurn?: string; citationProposal?: string; citationItem?: string; citationEvidence?: string; citationStatement?: string; citationRevision?: string;
@@ -130,10 +130,10 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   const creatorLine = view.creator ? (creator ? <a href={creator.channelUrl} target="_blank" rel="noopener noreferrer" className="font-medium hover:underline">{view.creator}</a> : <span className="font-medium">{view.creator}</span>) : null;
 
   const header = <header className="space-y-2">
-    <div className="flex items-start justify-between gap-2"><h1 className="text-balance text-xl font-semibold leading-tight tracking-tight md:text-2xl">{record.title}</h1>
+    <div className="flex items-start justify-between gap-2"><h1 className="fm-title fm-title--compact text-balance">{record.title}</h1>
       <LibraryItemActions className="shrink-0" locationId={locationId} recordId={recordId} title={record.title} archived={record.archived} afterDelete="/studio/library" /></div>
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
-      <span className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium"><LibraryPlatformIcon platform={view.platform} />{platformLabels[view.platform]}</span>
+      <span className="fm-tag gap-1.5"><LibraryPlatformIcon platform={view.platform} />{platformLabels[view.platform]}</span>
       {creatorLine || (active && creator) ? <div className="flex min-w-0 items-center gap-0.5">
         {creatorLine}
         {isSource && creator && (active || watchedChannel) ? <LibrarySourceAction locationId={locationId}
@@ -143,7 +143,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
       {view.url ? <a href={view.url} target="_blank" rel="noopener noreferrer" className="ml-auto inline-flex min-h-9 items-center gap-1.5 font-medium text-foreground hover:underline">Open original<ExternalLink aria-hidden="true" className="h-4 w-4" /><span className="sr-only">(new tab)</span></a> : null}
     </div>
   </header>;
-  const breadcrumb = <nav aria-label="Breadcrumb" className="flex gap-2 text-sm text-muted-foreground"><Link href="/studio/library" className="hover:underline">Research library</Link><span aria-hidden="true">/</span><span className="truncate">{isSource ? "Source" : "Channel"}</span></nav>;
+  const breadcrumb = <nav aria-label="Breadcrumb" className="fm-crumbs"><Link href="/studio/library">Research library</Link><span aria-hidden="true">/</span><span className="truncate" aria-current="page">{isSource ? "Source" : "Channel"}</span></nav>;
   const footer = <>
     {record.payload.discovery ? <details className={card}><summary className="cursor-pointer font-medium">Recorded discovery provenance</summary><p className="mt-2 text-sm text-muted-foreground">Historical source information, preserved for review.</p><pre className="mt-2 overflow-auto whitespace-pre-wrap rounded-lg border p-4 text-xs">{JSON.stringify(record.payload.discovery, null, 2)}</pre></details> : null}
     {citedInKnowledge > 0 ? <p className="text-sm text-muted-foreground">Cited in Knowledge · {citedInKnowledge === 1 ? "1 takeaway" : `${citedInKnowledge} takeaways`}</p> : null}
@@ -170,7 +170,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   const returnToProposal = fromAgent ? `/studio/content/create?draft=${fromAgent.recordId}&${proposalFocusQuery(fromAgent.focus)}` : null;
   const citationPanel = savedCitationRequested ? <SavedTranscriptProof citation={savedTranscript} /> : citationRequested ? <section aria-label="Cited passage" className="space-y-2 rounded-lg border bg-card p-4 text-sm">
     <h3 className="font-medium">Cited passage</h3>
-    {passage ? <p className="whitespace-pre-wrap break-words leading-relaxed">{passage.before}<mark className="rounded bg-amber-200 text-amber-950 dark:bg-amber-400 dark:text-amber-950">{passage.quote}</mark>{passage.after}</p>
+    {passage ? <p className="whitespace-pre-wrap break-words leading-relaxed">{passage.before}<mark className="fm-mark">{passage.quote}</mark>{passage.after}</p>
       : quotation ? <>
         <blockquote className="whitespace-pre-wrap break-words border-l-2 pl-3">{quotation}</blockquote>
         <p className="text-muted-foreground">{onScreen ? "This quote was saved as on-screen text." : fromKnowledge?.versionedSpeech
@@ -260,7 +260,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   ];
 
   const chatRoute = await describeRecordChatRoute(locationId);
-  return <SourceWorkspaceProvider startInCreation={Boolean(creation) && query.mode === "create"} draftId={creation?.record?.id}><AgentDraftProvider sourceId={isSource ? recordId : null} recordId={creation?.record?.id ?? null} sessionKey={sessionKey} initialRecord={creation?.record ?? null} initialPlan={creation?.conversation.plan ?? []} initialTarget={creation?.conversation.target ?? null}><main className="mx-auto w-full min-w-0 max-w-7xl space-y-3 p-4 pb-24 md:p-6 md:pb-24 lg:pb-6">
+  return <SourceWorkspaceProvider startInCreation={Boolean(creation) && query.mode === "create"} draftId={creation?.record?.id}><AgentDraftProvider sourceId={isSource ? recordId : null} recordId={creation?.record?.id ?? null} sessionKey={sessionKey} initialRecord={creation?.record ?? null} initialPlan={creation?.conversation.plan ?? []} initialTarget={creation?.conversation.target ?? null}><main className="fm-frame mx-auto w-full min-w-0 max-w-7xl space-y-3 p-4 pb-24 md:p-6 md:pb-24 lg:pb-6">
     <KnowledgeChatPanel key={`${access.app}:${locationId}:${access.userId}:${recordId}`}
       contextKey={`${access.app}:${locationId}:${access.userId}:record:${recordId}`}
       description={record.title} initiallyOpen={query.mode === "create" || query.chat === "knowledge"}

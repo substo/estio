@@ -11,7 +11,7 @@ Out of scope for every group: Knowledge pages (`studio/(tenant)/knowledge/**`), 
 | # | Group | Pages (under `app/(main)`) | Status |
 | --- | --- | --- | --- |
 | 1 | App shell | Sidebars, top bar and navigation for both brands (`components/app-shell/`, `admin/_components/admin-navigation.tsx`), `select-location`, `dashboard`, `studio/select`, the `(main)` root (`page.tsx`) | done (b3d2828c) |
-| 2 | Studio Library | `studio/(tenant)/library`, `library/[recordId]`, `library/[recordId]/template` | todo |
+| 2 | Studio Library | `studio/(tenant)/library`, `library/[recordId]`, `library/[recordId]/template` | done (SHA2) |
 | 3 | Studio Content | `studio/(tenant)/content/**` (create, idea-reviews, script-briefs, templates, `[recordId]`, shoot) | todo |
 | 4 | Studio other | Studio home (`studio/(tenant)/page.tsx`), `youtube`, `schedules/**`, `jobs/**`, `bin`, `brand-profile`, `onboarding`, `related-history`, `records/**`, `studio/invite/[token]` | todo |
 | 5 | CRM Contacts and Companies | `admin/contacts/**` (list, view, edit, modal routes), `admin/companies/**` | todo |
@@ -36,6 +36,8 @@ Not in any group (skipped): `studio/(tenant)/knowledge/**` (Knowledge v2 thread)
 | 2026-12-15 | Removed the duplicate Theme row from the phone menu. | The header already shows the theme switch at every width. A control shows its state once. |
 | 2026-12-15 | `QuickAssistStartButton` uses `FormButton`. Class overrides on `fm-*` parts can lose to the later-loaded `form.css`; prefer new variants over `className` overrides. | Same button everywhere. `form.css` loads after Tailwind utilities. |
 | 2026-12-15 | The `/` landing page and the public marketing header (`components/wrapper/navbar.tsx`) are rewritten in Form with truthful copy. All GoHighLevel claims removed (rule 8). Dead links to `/admin/leads/inbox` removed. `/setup` is no longer linked from the landing page. | The `(main)` root is in Group 1. `/setup` is a GHL install page and belongs to Group 8, which must decide whether to keep or delete it. |
+| 2026-12-15 | Library: the page head uses `fm-title--compact` (28 px), not the 34–48 px `fm-title`. Cards are soft fills with no border; Archive and Delete stay visible. The add dialog and the delete dialog use `FormDialog` (new `wide` and `onCloseAutoFocus` props). Delete forever is the new `danger` button variant. Tabs (`SourceTabs`, section jump links) use `fm-tab`, which now also reads `aria-selected`. | Principles: content first, compact creation, destructive confirm names its consequence. Owner decisions kept: one-row search and filters with a phone sheet, Move to Bin or Delete forever with the cascade preview, adaptive auto-refresh (untouched). |
+| 2026-12-15 | `library/[recordId]/template` stays a redirect to `#script`. No UI to polish. | Script-template extraction runs from the source assistant. |
 | 2026-12-15 | `NotificationItem` renders a button when it has no `href`. | The bell opens items in place. A link without `href` is not keyboard reachable. |
 
 ## Follow-ups for later groups
@@ -44,8 +46,16 @@ Not in any group (skipped): `studio/(tenant)/knowledge/**` (Knowledge v2 thread)
 - Group 6, 7: pages that pass `className` to `QuickAssistStartButton` (`contact-viewing-manager.tsx`) may need a Form variant.
 - Every group: pages now sit inside the Form bridge. Replace one-off colours (`bg-blue-50`, `text-slate-*`, gradients) with `form-*` names as each page is polished.
 
+## Known test state
+
+- `app/(main)/studio/_components/library-cards.test.tsx` fails at HEAD before this work (`server-only` is imported through `knowledge-erasure-control`). Not caused by Form changes.
+
 ## Task log
 
 ### Task 1: App shell (2026-12-15)
 
 Commit: b3d2828c. Not deployed (deploy follows Task 2).
+
+### Task 2: Studio Library (2026-12-15)
+
+Commit: SHA2. Deploy: see the report in the thread. The detail page panels (transcript, slides, summary, comments, Knowledge line) mostly use shadcn semantic classes, which now resolve to Form through the shell's bridge. Raw colours (amber, emerald, red) were replaced with `form-*` names, section cards became soft fills, and tabs became Form pills.
