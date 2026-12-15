@@ -59,6 +59,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
   let completionError: StudioDbError | undefined;
   let revisionCompletion: Record<string, unknown> | undefined;
   let lastDeviceFailure: Record<string, unknown> | undefined;
+  let pressureDeviceReads = 0;
   let failOnDevice = (body: Record<string, unknown>) => command("fail", body);
   const completeCommand = async (operation: DeviceOperation, body: Record<string, unknown>) => {
     if (operation === "fail") {
@@ -76,6 +77,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     const operation = String(url).split("/").at(-1) as DeviceOperation;
     const body = JSON.parse(String(init?.body));
     if (operation === "knowledge_agent_tool" && body.tool === "complete_intake") finalizationCalls++;
+    if (pressureTrace && operation === "knowledge_agent_tool" && body.tool !== "complete_intake" && body.tool !== "propose_change") pressureDeviceReads++;
     const data = operation === "knowledge_agent_tool"
       ? await executeKnowledgeAgentTool(db, tokenHash, app, null, readDeviceCommand(operation, body))
       : operation === "claim_scheduled"
@@ -107,6 +109,23 @@ test("scheduled conversations compare and resume at whole exchanges under the re
   const denseFacts = ["west damper", "north valve", "south gauge", "east sensor"].map((item, index) =>
     `The ${item} inspection found calibration mark ${index + 71} in the orchard equipment log. `
     + "The recorded result applies to the ventilated growing bay after the spring equipment service, with the original instrument retained in place.");
+  const denseChange = (fact: string, index: number, targetTopicId: string, partId: string) => {
+    const split = fact.indexOf(". ") + 1;
+    return {
+      levels: {
+        headline: "Orchard calibration inspection result",
+        bullets: [
+          `**Inspection finding:** ${fact.slice(0, split)}`,
+          `**Equipment scope:** ${fact.slice(split + 1)}`,
+          "**Service timing:** The equipment result applies after the spring equipment service.",
+        ].map(text => ({ text, citations: [0] })),
+        sentenceSpans: [{ start: 0, end: split, citations: [0] }, { start: split + 1, end: fact.length, citations: [0] }],
+      },
+      requestKey: `dense-fact-${index}`, operation: "insert", targetTopicId,
+      text: fact, reason: "Record the dated results of the orchard equipment inspection and retain the specified conditions.",
+      evidenceRefs: [{ chunkId: partId, quote: fact }],
+    };
+  };
   const firstQuote = "Orchard growing conditions, observation 1.";
   const revisionText = "The grower checks the soil before opening the vents.";
   const insertText = "The sensor has a blue calibration tag.";
@@ -116,6 +135,9 @@ test("scheduled conversations compare and resume at whole exchanges under the re
   const completedBatches: { readHead: unknown; parts: string[]; outlineBytes: number; remaining: number; fanout: boolean }[] = [];
   let mcpFailure: unknown;
   let denseTrace: "original" | "retry" | undefined;
+  let pressureTrace: "legacy" | "grouped" | "over-limit" | undefined;
+  let pressureReceipts: string[] = [];
+  let pressureCalls: { name: string; error?: string; requestBytes: number; resultBytes: number }[] = [];
   let nativeTrace: "wide" | "reduced" | undefined;
   const nativeCalls: Array<Record<string, number>> = [];
   let denseExpected: { turns: string[]; readHead: unknown } | undefined;
@@ -144,8 +166,15 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     assert.match(prompt.goal, /smaller limit/);
     const setting = (key: string) => JSON.parse(args.find(arg => arg.startsWith(key + "="))!.slice(key.length + 1));
     const skill = setting("developer_instructions");
+    assert.equal(setting("mcp_servers.knowledge.enabled_tools").includes("read_comparison"), !scoped);
     assert.match(skill, /Read every part of the selected source/);
-    assert.match(skill, /Call read_thread first\. After its final page, read the outline/);
+    if (scoped) {
+      assert.match(skill, /Call read_thread first\. After its final page, read the outline/);
+      assert.doesNotMatch(skill, /read_comparison/);
+    } else {
+      assert.match(skill, /After its final page, group related durable claims before retrieval/);
+      assert.match(prompt.goal, /30 seconds left/);
+    }
     assert.doesNotMatch(skill, /review mode\. Read the outline/);
     assert.doesNotMatch(skill, /^## (Learn from a stored paste|Read a source update|Set up a subject)$/m);
     const socket = createConnection(setting("mcp_servers.knowledge.args").at(-1));
@@ -160,11 +189,13 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       const envelope = JSON.parse(value);
       events.push({ type: "item.completed", item: { type: "mcp_tool_call", server: "knowledge", tool: name } });
       const result = JSON.parse(envelope.result.content[0].text);
+      if (pressureTrace) pressureCalls.push({ name, error: result.error,
+        requestBytes: Buffer.byteLength(JSON.stringify(args)), resultBytes: Buffer.byteLength(JSON.stringify(result)) });
       if (!result.error) successfulCalls[name] = (successfulCalls[name] ?? 0) + 1;
       return result;
     };
     try {
-      if (!nativeTrace) {
+      if (!nativeTrace && !pressureTrace) {
         const earlyOutline = await rpc("list_outline");
         assert.equal(earlyOutline.error, "incomplete_coverage");
         assert.match(earlyOutline.message, /Call read_thread first/);
@@ -212,6 +243,93 @@ test("scheduled conversations compare and resume at whole exchanges under the re
         assert.equal(decision.completionPending, true, decision.message);
         return reply([...events, { type: "item.completed", item: { type: "agent_message", text: "Staged the scoped change." } },
           { type: "turn.completed" }].map(event => JSON.stringify(event)).join("\n"));
+      }
+      if (pressureTrace) {
+        assert.ok(denseExpected);
+        assert.deepEqual(first.readHead, denseExpected.readHead);
+        const normalize = (text: string) => text.replaceAll(/\[Codex[^\n]*\]\n/g, "").replaceAll(/\s/g, "");
+        assert.equal(normalize(parts.map(part => part.text).join("")), normalize(denseExpected.turns.join("")));
+        pressureReceipts = [];
+        if (pressureTrace === "legacy") {
+          const queries = ["orchard", "vents", "soil", "wind", "south", "bed", "orchard vents",
+            "orchard soil", "soil moisture", "wind shield", "growing conditions", "south bed", "soil stable",
+            "orchard wind", "vents bed", "wind conditions", "shield protects", "vents stable", "moisture stable",
+            "growing season", "orchard record", "orchard shield", "soil bed"];
+          let outlineCursor: string | undefined;
+          const topics: string[] = [];
+          let query = 0;
+          let section = 0;
+          let proposal = 0;
+          const order = "LSSSSSSLRRRSRSSPPPPSSSSSSSSRLRRRRSSSS";
+          for (const step of order) {
+            if (step === "P") {
+              const index = proposal++;
+              const fact = denseFacts[index];
+              const part = parts.find(candidate => candidate.text.includes(fact));
+              assert.ok(part);
+              const staged = await rpc("propose_change", denseChange(fact, index, topics[index], part.partId));
+              assert.equal(staged.error, undefined, staged.message);
+              pressureReceipts.push(staged.proposalId);
+              continue;
+            }
+            const result = step === "S" ? await rpc("search_knowledge", { query: queries[query++], limit: 4 })
+              : step === "L" ? await rpc("list_outline", { depth: 1, cursor: outlineCursor })
+              : await rpc("read_section", { id: topics[section++] });
+            if (result.error === "knowledge_context_limit") {
+              t.diagnostic(`Legacy pressure stopped at ${step} after ${pressureCalls.length} calls: ${result.message}`);
+              break;
+            }
+            assert.equal(result.error, undefined, result.message);
+            if (step === "L") {
+              topics.push(...result.items.filter((item: { id: string }) => item.id !== prompt.subjectId)
+                .map((item: { id: string }) => item.id));
+              outlineCursor = result.nextCursor;
+            }
+          }
+        } else {
+          const outline = await rpc("list_outline", { depth: 1 });
+          assert.equal(outline.error, undefined, outline.message);
+          const found = await rpc("read_comparison", {
+            reads: [1, 13, 25, 37].map(number => ({ tool: "search_knowledge", input: { query: `Orchard record ${number}`, limit: 2 } })),
+          });
+          assert.equal(found.error, undefined, found.message);
+          assert.equal(found.results.length, denseFacts.length);
+          const leads = new Map<string, { revision: number }>();
+          for (const page of found.results) {
+            assert.equal(page.items.length, 2);
+            for (const lead of page.items) leads.set(lead.id, lead);
+          }
+          assert.ok(leads.size >= denseFacts.length);
+          const reads = [...leads].map(([id, hit]) => ({ tool: "read_section", input: { id, revision: hit.revision } }));
+          for (let offset = 0; offset < reads.length; offset += 4) {
+            const batch = reads.slice(offset, offset + 4);
+            const passages = await rpc("read_comparison", { reads: batch });
+            assert.equal(passages.error, undefined, passages.message);
+            assert.deepEqual(passages.results.map((result: { id: string }) => result.id), batch.map(read => read.input.id));
+            for (const result of passages.results) {
+              assert.match(result.text, /^Orchard record /);
+              assert.ok(result.evidenceRefs.length);
+            }
+          }
+          for (const [index, fact] of denseFacts.entries()) {
+            const part = parts.find(candidate => candidate.text.includes(fact));
+            assert.ok(part);
+            const topic = outline.items.filter((item: { id: string }) => item.id !== prompt.subjectId)[index];
+            const proposal = await rpc("propose_change", denseChange(fact, index, topic.id, part.partId));
+            assert.equal(proposal.error, undefined, proposal.message);
+            pressureReceipts.push(proposal.proposalId);
+          }
+          const decision = await rpc("complete_intake", {
+            processedPartIds: parts.map(part => part.partId), proposalIds: pressureReceipts,
+            skipReason: "The rest of the batch repeats routine inspection notes.",
+          });
+          assert.equal(decision.completionPending, true, decision.message);
+          t.diagnostic(`Grouped pressure staged coverage with ${decision.runBudgetRemaining.contextBytes} context bytes remaining.`);
+        }
+        const inputTokens = pressureTrace === "over-limit" ? 95_501 : 95_500;
+        return reply([...events, { type: "item.completed", item: { type: "agent_message", text: "Comparison finished." } },
+          { type: "turn.completed", model: "fixture-native-codex", usage: { input_tokens: inputTokens, cached_input_tokens: 86_000, output_tokens: 500 } }]
+          .map(event => JSON.stringify(event)).join("\n"));
       }
       if (denseTrace || nativeTrace) {
         assert.ok(denseExpected);
@@ -277,21 +395,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
         for (const [index, fact] of denseFacts.entries()) {
           const part = parts.find(candidate => candidate.text.includes(fact));
           if (!part) continue;
-          const split = fact.indexOf(". ") + 1;
-          const change = {
-            levels: {
-              headline: "Orchard calibration inspection result",
-              bullets: [
-                `**Inspection finding:** ${fact.slice(0, split)}`,
-                `**Equipment scope:** ${fact.slice(split + 1)}`,
-                "**Service timing:** The equipment result applies after the spring equipment service.",
-              ].map(text => ({ text, citations: [0] })),
-              sentenceSpans: [{ start: 0, end: split, citations: [0] }, { start: split + 1, end: fact.length, citations: [0] }],
-            },
-            requestKey: `dense-fact-${index}`, operation: "insert", targetTopicId: topics[index],
-            text: fact, reason: "Record the dated results of the orchard equipment inspection and retain the specified conditions.",
-            evidenceRefs: [{ chunkId: part.partId, quote: fact }],
-          };
+          const change = denseChange(fact, index, topics[index], part.partId);
           if (!nativeTrace) {
             const invalid = await rpc("propose_change", {
               ...change, evidenceRefs: [{ chunkId: part.partId, quote: fact.replace("inspection", "survey") }],
@@ -907,13 +1011,14 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       return turnText(turn, size);
     });
     assert.equal(appended.reduce((total, turn) => total + Buffer.byteLength(turn), 0), 24_951);
-    const seedDenseWatch = async () => {
+    const pressureStartPosition = last.positions;
+    const seedDenseWatch = async (position = last.positions) => {
       const id = randomUUID();
       await client.$executeRaw`
         INSERT INTO studio.studio_knowledge_watches(location_id,id,subject_id,source_type,target,authority,cadence_hours,trust_auto_apply)
         SELECT location_id,${id}::uuid,subject_id,source_type,
           (target-'_watch')||jsonb_build_object('_watch',jsonb_build_object('app',${app}::text,'actor',${actor}::text,
-            'frontier',jsonb_build_array(${JSON.stringify(last.positions)}::jsonb))),
+            'frontier',jsonb_build_array(${JSON.stringify(position)}::jsonb))),
           authority,cadence_hours,false
         FROM studio.studio_knowledge_watches WHERE id=${watch}::uuid`;
       return id;
@@ -1489,6 +1594,107 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     assert.deepEqual(await db.call<string[]>("studio_read_knowledge_pending_quotes", { ...review, p_receipt: topicReceipt }), [firstQuote]);
     assert.deepEqual(await db.call<string[]>("studio_read_knowledge_pending_quotes", { ...review, p_receipt: threadReceipt }), ["Orchard growing conditions, observation 4."]);
     scoped = undefined;
+
+    // Reproduce reduced comparisons against a busy subject, including a dense
+    // exchange that collection can no longer split at a user boundary.
+    freshRecovery();
+    const priorTexts = texts.splice(denseStart);
+    const pressureSizes = [2548, ...Array(7).fill(1091), 1095];
+    texts.push(...pressureSizes.map((size, index) => {
+      const turn = turnText(denseStart + index, size);
+      const fact = denseFacts[index];
+      return fact ? fact + "\n" + turn.slice(fact.length + 1) : turn;
+    }));
+    const savedUserTurns = new Set(userTurns);
+    await client.$executeRaw`UPDATE studio.studio_knowledge_briefs
+      SET brief=repeat('{"station":"south bed","check":"wind shield and soil moisture","mode":"day"}' || chr(10), 43)
+      WHERE location_id=${loc}`;
+    const legacyPressure = new Map<number, { calls: number; resultBytes: number }>();
+    for (const [offsets, trace] of [
+      [[0, 1, 3, 6], "legacy"], [[0], "legacy"],
+      [[0, 1, 3, 6], "grouped"], [[0], "grouped"], [[0], "over-limit"],
+    ] as const) {
+      for (const index of userTurns) if (index >= denseStart) userTurns.delete(index);
+      for (const offset of offsets) userTurns.add(denseStart + offset);
+      await writeFile(file, source());
+      const pressureWatch = await seedDenseWatch(pressureStartPosition);
+      const scheduled = await start(false, pressureWatch);
+      const delta = await collect(scheduled.collection);
+      assert.equal(delta.turns.length, 9);
+      assert.equal(delta.turns.filter(turn => turn.role === "user").length, offsets.length);
+      assert.equal(delta.turns.reduce((sum, turn) => sum + Buffer.byteLength(turn.text), 0), 11_280);
+      assert.equal(Math.max(...delta.turns.map(turn => Buffer.byteLength(turn.text))), 2548);
+      await runMac(scheduled.collection);
+      denseExpected = expectSource(delta, pressureStartPosition[conversation]);
+      pressureCalls = [];
+      pressureDeviceReads = 0;
+      pressureTrace = trace;
+      const before = finalizationCalls;
+      const comparison = await compare(scheduled.job, scheduled.collection);
+      pressureTrace = undefined;
+      const changes = () => client.$queryRaw`
+        SELECT status,result->>'reason' AS reason FROM studio.studio_knowledge_changes
+        WHERE location_id=${loc} AND receipt->>'conversationWatchId'=${pressureWatch} ORDER BY idempotency_key`;
+      const outcome = await client.$queryRaw`
+        SELECT j.status,j.last_error_code,u.input_tokens,u.output_tokens,u.completion_hash IS NOT NULL AS committed
+        FROM studio.studio_jobs j JOIN studio.studio_knowledge_run_usage u ON u.job_id=j.id
+        WHERE j.id=${comparison.id}::uuid`;
+      assert.deepEqual(await densePosition(pressureWatch), pressureStartPosition);
+      const requestBytes = pressureCalls.reduce((sum, call) => sum + call.requestBytes, 0);
+      const resultBytes = pressureCalls.reduce((sum, call) => sum + call.resultBytes, 0);
+      const successful = pressureCalls.filter(call => !call.error).length;
+      if (trace === "grouped") {
+        const legacy = legacyPressure.get(offsets.length);
+        assert.ok(legacy);
+        assert.ok(pressureCalls.length < legacy.calls && resultBytes < legacy.resultBytes);
+        assert.ok(pressureCalls.some(call => call.name === "read_comparison"));
+        assert.equal(successful, pressureCalls.length);
+        assert.deepEqual(outcome, [{ status: "succeeded", last_error_code: null, input_tokens: 95_500, output_tokens: 500, committed: true }]);
+        assert.equal(finalizationCalls, before + 1);
+        assert.equal(pressureReceipts.length, denseFacts.length);
+        const expected = denseFacts.map(() => ({ status: "pending", reason: "ask_first" }));
+        assert.deepEqual(await changes(), expected);
+        for (const [index, receipt] of pressureReceipts.entries()) {
+          assert.deepEqual(await db.call<string[]>("studio_read_knowledge_pending_quotes", {
+            p_location: loc, p_app: app, p_user: actor, p_subject: subject, p_receipt: receipt,
+          }), [denseFacts[index]]);
+        }
+        await finish(scheduled.job, true);
+        assert.deepEqual(await densePosition(pressureWatch), delta.positions);
+        const unchanged = await offerDue(pressureWatch);
+        assert.deepEqual((await collect(unchanged.collection)).turns, []);
+        await runMac(unchanged.collection);
+        await finish(unchanged.job, false);
+        assert.deepEqual(await claim(), []);
+        assert.deepEqual(await changes(), expected);
+        assert.deepEqual(await densePosition(pressureWatch), delta.positions);
+        assert.equal(finalizationCalls, before + 1);
+      } else {
+        const code = trace === "legacy" ? "knowledge_context_limit" : "knowledge_token_limit";
+        if (trace === "legacy") {
+          assert.equal(pressureCalls.at(-1)?.error, code);
+          legacyPressure.set(offsets.length, { calls: pressureCalls.length, resultBytes });
+        }
+        assert.deepEqual(outcome, [{ status: "failed", last_error_code: code,
+          input_tokens: trace === "legacy" ? 95_500 : 95_501, output_tokens: 500, committed: false }]);
+        assert.equal(finalizationCalls, before);
+        assert.deepEqual(await changes(), []);
+        await assert.rejects(() => run(scheduled.job), { code: trace === "legacy" ? code : "knowledge_watch_collection" });
+        assert.equal(await queue.fail(scheduled.job.id, hostId,
+          { code, message: "Synthetic dense stop", retryable: false }, scheduled.job.lease_token), "failed");
+      }
+      t.diagnostic(`Pressure ${trace}, ${offsets.length} user turns: ${pressureCalls.length} model calls (${successful} successful), ${pressureDeviceReads} device reads, ${requestBytes} argument bytes, ${resultBytes} result bytes.`);
+    }
+    assert.deepEqual(await client.$queryRaw`SELECT count(*)::int AS paid FROM studio.studio_ai_usage WHERE location_id=${loc}`, [{ paid: 0 }]);
+    texts.splice(denseStart, pressureSizes.length, ...priorTexts);
+    userTurns.clear();
+    for (const index of savedUserTurns) userTurns.add(index);
+    await writeFile(file, source());
+    await client.$executeRaw`UPDATE studio.studio_knowledge_briefs SET brief='The south bed is checked before the vents open.'
+      WHERE location_id=${loc}`;
+
+    collectOnMac = ordinaryCollector;
+    compareOnMac = makeAgent();
 
     await client.$executeRaw`DELETE FROM studio.studio_knowledge_agent_locations WHERE location_id=${loc}`;
     const disabled = await scheduledCheck();

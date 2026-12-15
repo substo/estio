@@ -1,5 +1,5 @@
 import { ListToolsResultSchema } from "@modelcontextprotocol/sdk/types.js";
-import { mcpReply } from "./broker";
+import { mcpReply, withKnowledgeAgentMcp } from "./broker";
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
@@ -82,7 +82,32 @@ test("Device capabilities and transport preserve only registered pilot tools", (
   assert.deepEqual(readDeviceCommand("knowledge_agent_tool", request), request);
   assert.throws(() => readDeviceCommand("knowledge_agent_tool", { ...request, tool: "submit_answer", input: { outcome: "unknown", claims: [] } }));
   assert.throws(() => readDeviceCommand("knowledge_agent_tool", { ...request, tool: "read_code" }));
+  assert.throws(() => readDeviceCommand("knowledge_agent_tool", {
+    ...request, tool: "read_comparison", input: { reads: [{ tool: "read_section", input: { id } }] },
+  }));
   assert.throws(() => readDeviceCommand("knowledge_agent_tool", { ...request, input: { id, locationId: "other" } }));
+});
+
+test("comparison batches cannot extend the MCP operation allowance", async () => {
+  const reads = Array.from({ length: 4 }, () => ({ tool: "search_knowledge", input: { query: "orchard" } }));
+  const schema = knowledgeAgentTools.read_comparison.input;
+  assert.equal(schema.safeParse({ reads: [...reads, reads[0]] }).success, false);
+  assert.equal(schema.safeParse({ reads: [{ tool: "propose_change", input: {} }] }).success, false);
+  assert.ok(!knowledgeAgentToolsFor(true).includes("read_comparison"));
+  const batch = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call",
+    params: { name: "read_comparison", arguments: { reads } } });
+  let operations = 0;
+  await withKnowledgeAgentMcp(async () => {
+    operations += reads.length;
+    return {};
+  }, async (_connection, invoke) => {
+    for (let index = 0; index < 14; index++) assert.ok(await invoke(batch));
+    // Spend one transport slot, then try a batch that would cross the limit.
+    await invoke(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }));
+    const refusal = await invoke(batch);
+    assert.ok(refusal && "result" in refusal && "isError" in refusal.result && refusal.result.isError);
+    assert.equal(operations, 56);
+  }, ["read_comparison"], undefined, undefined, undefined, true);
 });
 
 test("propose_change accepts levels in the bullet format and rejects a malformed set", async () => {

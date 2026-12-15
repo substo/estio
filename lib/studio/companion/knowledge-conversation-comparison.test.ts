@@ -58,6 +58,46 @@ test("a repeated read checks the device and reports revoked access", async () =>
   assert.equal((await meter.invoke("read_section", input, async () => ({ error: "denied_scope" }))).error, "denied_scope");
 });
 
+test("a batch preserves full evidence, refuses unserved reads and charges one model envelope", async () => {
+  const reads = [{ tool: "search_knowledge", input: { query: "orchard", limit: 2 } },
+    { tool: "read_section", input: { id: targetId, revision: 1 } },
+    { tool: "search_knowledge", input: { query: "soil", limit: 2 } }] as const;
+  const passage = { id: targetId, revision: 1, text: source.parts[0].text, evidenceRefs: [{ evidenceId: partId }] };
+  const dispatch = async (tool: string) => tool === "read_section" ? passage : { items: [] };
+  const grouped = conversationComparison(15_000, () => 10_000);
+  const separate = conversationComparison(15_000, () => 10_000);
+  const early = await conversationComparison(15_000, () => 10_000)
+    .invoke("read_comparison", { reads }, async () => assert.fail("Search dispatched before source"));
+  assert.equal(early.error, "incomplete_coverage");
+  await grouped.invoke("read_thread", {}, async () => source);
+  await separate.invoke("read_thread", {}, async () => source);
+  const result = await grouped.invoke("read_comparison", { reads }, dispatch);
+  assert.deepEqual((result.results as object[])[1], passage);
+  const stale = await grouped.invoke("propose_change", {
+    requestKey: "restore-orchard", operation: "corroborate", targetTopicId: targetId,
+    targetIds: [targetId], baseVersions: { [targetId]: 2 },
+    evidenceRefs: [{ chunkId: partId, quote: 'Escaped text: "🌱"' }], reason: "Confirm the current conditions.",
+  }, async () => assert.fail("A stale proposal reached the device"));
+  assert.equal(stale.error, "stale_revision");
+  let individual;
+  for (const read of reads) individual = await separate.invoke(read.tool, read.input, dispatch);
+  assert.ok((result.runBudgetRemaining as { contextBytes: number }).contextBytes >
+    (individual?.runBudgetRemaining as { contextBytes: number }).contextBytes);
+
+  const failed = await grouped.invoke("read_comparison", { reads: reads.slice(1) }, async tool => {
+    assert.equal(tool, "read_section");
+    return { error: "denied_scope", message: "Access changed." };
+  });
+  assert.deepEqual(failed.results, [{ error: "denied_scope", message: "Access changed." }]);
+  const stage = async () => ({ completionPending: true });
+  assert.equal(grouped.blocker, undefined, "Revoked access is not a context limit");
+  assert.equal((await grouped.invoke("complete_intake", receipt, stage)).error, "incomplete_coverage");
+  await grouped.invoke("read_section", reads[1].input, dispatch);
+  assert.equal((await grouped.invoke("complete_intake", receipt, stage)).error, "incomplete_coverage");
+  await grouped.invoke("search_knowledge", reads[2].input, dispatch);
+  assert.equal((await grouped.invoke("complete_intake", receipt, stage)).completionPending, true);
+});
+
 test("insufficient allowance stops dispatch before a source page can be recorded", async () => {
   const meter = conversationComparison(6_750, () => 10_000);
   const page = await meter.invoke("read_thread", {}, async () => assert.fail("A page was requested without capacity"));

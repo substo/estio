@@ -1,6 +1,6 @@
 import { readKnowledgeFailureUsage } from "../knowledge-failure-usage";
 import type { ConversationRecovery } from "./knowledge-conversation-recovery";
-import { conversationComparison, conversationComparisonGuide } from "./knowledge-conversation-comparison";
+import { conversationComparison, conversationComparisonGuide, scheduledComparisonGuide } from "./knowledge-conversation-comparison";
 import { createKnowledgeMaintenanceHandler } from "./knowledge-maintenance";
 import { projectAccessGrant, projectOid, projectTopicScope, type projectTurnAnchor } from "../knowledge-agent/project-policy";
 import { knowledgeEmbedding } from "../../ai/knowledge-embedding";
@@ -110,6 +110,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     const legacyAnswer = answerOnly && !setup && !learn;
     const conversationOnly = Boolean(sourceKind && !update);
     const meteredConversation = conversationOnly && budget !== undefined;
+    const scheduledComparison = meteredConversation && sourceKind === "watch";
     if (structuredAnswer && (!legacyAnswer || !input.data.question || !input.data.answerScope)) {
       throw new StudioJobError("invalid_job_payload", "Invalid Knowledge answer job.", false);
     }
@@ -120,7 +121,8 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     const tools = discussionId ? ["read_section", "submit_answer"] as const
       : contextAnswer ? [...knowledgeAnswerTools, "submit_answer"] as const : structuredAnswer ? knowledgeAnswerTools : legacyAnswer
       ? [...knowledgeAnswerTools, "list_outline", "read_source_chunk", "complete_intake"] as const
-      : knowledgeAgentToolsFor(Boolean(sourceKind || update), Boolean(setup), Boolean(project), input.data.pasteProposalVersion === 1, Boolean(setupOutlineVersion), Boolean(projectTopic));
+      : [...knowledgeAgentToolsFor(Boolean(sourceKind || update), Boolean(setup), Boolean(project), input.data.pasteProposalVersion === 1,
+        Boolean(setupOutlineVersion), Boolean(projectTopic)), ...(scheduledComparison ? ["read_comparison" as const] : [])];
     const nativeSkill = async () => knowledgeAgentPrompt(structuredAnswer ? aiWorkflowInstructions(contextAnswer ? "knowledge_answer_context" : "knowledge_answer")
       : `${aiWorkflowInstructions("knowledge_agent")}\n\n${await readFile(new URL("../knowledge-agent/skill.md", import.meta.url), "utf8")}`, [...tools], conversationOnly, meteredConversation);
     const localTools = pasteSubmissionId ? tools.filter(tool => tool !== "read_source_chunk") : tools;
@@ -463,7 +465,8 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
           : discussUpdateId ? "Answer the owner's message about the pending update described in the source. Finish with a short plain answer."
           : update && part === "slides" ? "Read this source update: it is only the on-screen slide text of a talk whose speech an earlier run already read. Follow the Read a source update steps and the slide text rule, propose only what the slides add, then finish with a short plain answer."
           : update ? "Read this source update: follow the Read a source update steps, propose the smallest durable changes that its content supports, then finish with a short plain answer."
-          : comparison ? (sourceKind === "topic" ? "Learn durable information only about the focused topic." : "Learn durable changes from this conversation batch.") + " " + conversationComparisonGuide
+          : comparison ? (sourceKind === "topic" ? "Learn durable information only about the focused topic." : "Learn durable changes from this conversation batch.") + " "
+            + (scheduledComparison ? scheduledComparisonGuide : conversationComparisonGuide)
           : sourceKind === "topic" ? "Learn only durable information about the focused topic from its selected new conversation material."
           : sourceKind ? "Learn durable changes from this conversation batch. Follow each nextCursor once in order. Use the outline and focused searches to find related Knowledge. Read the full relevant results before proposing changes."
             : "Compare this pasted source with approved Knowledge and propose the smallest durable changes.",

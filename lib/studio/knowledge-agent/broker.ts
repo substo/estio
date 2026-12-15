@@ -26,6 +26,12 @@ export async function withKnowledgeAgentMcp<T>(dispatch: Dispatch, run: (connect
     return false;
   };
   const invoke = async (line: string) => mcpReply(line, names, async (name, args) => {
+    if (name === "read_comparison") {
+      // The outer MCP call already used one slot. Keep the existing limit on
+      // underlying operations even when the model batches them.
+      budget -= knowledgeAgentTools.read_comparison.input.parse(args).reads.length - 1;
+      if (budget < 0) return { error: "transport_limit", message: "The read batch exceeds the remaining tool calls." };
+    }
     const reading = !knowledgeAgentWriteTools.has(name);
     if (reading && responseBytes >= readBudget) return { error: "budget_exhausted", message: "The read budget is exhausted. Report remaining coverage." };
     const callLimit = checkBudget?.(JSON.stringify(args), name);

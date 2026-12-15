@@ -15,8 +15,23 @@ Use runBudgetRemaining.readBytes to plan further reads. Keep searches small. If 
 Use runBudgetRemaining.writeBytes to plan the full proposal requests, including reading levels and quotes. Stage each group after comparing its evidence so searches for other groups cannot spend its proposal space. Allow for these bytes before sending each proposal. Correct a validation error with the same requestKey. Keep all required evidence and reading levels.
 Stage only supported changes. Use exact source quotes and include all source part IDs and accepted proposal receipts in complete_intake. Use one skipReason when the same reason applies to all uncovered parts.`;
 
+export const scheduledComparisonGuide = `Call read_thread first. Follow every nextCursor in order through the final page. Keep all source part IDs.
+Before retrieval, group related durable claims across the whole batch by the approved Statement or topic they might affect. Start with one distinctive subject-wide search per group. Use read_comparison for up to four known searches or full Statement reads together. Each read still uses a tool slot. Results follow request order. The first error stops the batch. Retry that read and any unserved reads before finishing.
+Start with two leads per search. Reuse earlier hits and full reads for related claims. When leads are insufficient, try distinct terms or page with the same arguments. Read every relevant Statement in full, including linked evidence when it matters. Use its Statement ID, not its topic ID. Use list_outline when you need placement, coverage or an outline version. Read a relevant branch instead of paging unrelated branches.
+After read_thread, divide runBudgetRemaining.readBytes among unresolved groups and writeBytes among expected proposals. Check the remaining bytes and time after each retrieval batch. Leave time to stage exact quotes, cover every part and return a brief final status. Plan to start complete_intake with at least 30 seconds left. If a first search page exceeds its allowance, retry with a smaller limit. If any required read or write still will not fit, report the limit.
+Stage supported changes after comparison. Include required reading levels. Fix validation errors with the same requestKey. Call complete_intake with all source part IDs, accepted proposal receipts and reasons for uncovered parts. Use one skipReason when it applies to all uncovered parts.`;
+
 type Result = Record<string, unknown>;
 type Dispatch = (tool: KnowledgeAgentTool, input: unknown) => Promise<Result>;
+
+function comparisonReadKey(tool: "search_knowledge" | "read_section", input: unknown) {
+  if (tool === "search_knowledge") {
+    const { limit: _limit, ...scope } = knowledgeAgentTools.search_knowledge.input.parse(input);
+    return tool + JSON.stringify(scope);
+  }
+  const section = knowledgeAgentTools.read_section.input.parse(input);
+  return tool + JSON.stringify({ ...section, level: section.level ?? "full" });
+}
 
 function items(value: unknown): Result[] {
   return Array.isArray(value) ? value : [];
@@ -62,6 +77,7 @@ export function conversationComparison(available: number, timeLeft: () => number
   const proposals = new Map<string, string[]>();
   const shown = new Map<string, string>();
   const blocked = new Map<string, string>();
+  const pendingReads = new Set<string>();
 
   // Budget the exact part IDs received so far and leave room for receipts and final status.
   const reserve = () => receiptReserve + bytes([...sourceParts]) + bytes([...proposals.keys()]);
@@ -73,17 +89,155 @@ export function conversationComparison(available: number, timeLeft: () => number
 
   // One MCP content text is visible to the model. The JSON-RPC envelope only escapes
   // that text for transport. Charge the content, budget suffix and per-call framing.
-  const respond = (result: Result) => {
-    const budget = allowance();
-    remaining -= bytes({ ...result, runBudgetRemaining: budget }) + callOverhead;
-    return { ...result, runBudgetRemaining: allowance() };
-  };
+  async function invoke(tool: KnowledgeAgentTool, input: unknown, dispatch: Dispatch, batched = false): Promise<Result> {
+    const resultBytes = (result: Result) => batched ? bytes(result) + 1
+      : bytes({ ...result, runBudgetRemaining: allowance() }) + callOverhead;
+    const respond = (result: Result) => {
+      remaining -= resultBytes(result);
+      return batched ? result : { ...result, runBudgetRemaining: allowance() };
+    };
+    function budgetError(key: string, required: number, usable: number, smallerSearch: boolean) {
+      const recovery = smallerSearch ? " Retry the same search with a smaller limit." : "";
+      const message = `The complete ${tool} needs ${required} context bytes. This run can use ${Math.max(0, usable)} bytes for this call.${recovery}`;
+      blocked.set(key, message);
+      return respond({ error: "knowledge_context_limit", message });
+    }
 
-  function budgetError(key: string, tool: KnowledgeAgentTool, required: number, usable: number, smallerSearch: boolean) {
-    const recovery = smallerSearch ? " Retry the same search with a smaller limit." : "";
-    const message = `The complete ${tool} needs ${required} context bytes. This run can use ${Math.max(0, usable)} bytes for this call.${recovery}`;
-    blocked.set(key, message);
-    return respond({ error: "knowledge_context_limit", message });
+    // Once staged, the handler commits only after validating provider usage.
+    if (completed) return { error: "intake_already_staged" };
+    const writing = knowledgeAgentWriteTools.has(tool);
+    const requestBytes = batched ? bytes({ tool, input }) + 1 : bytes(input) + callOverhead;
+    remaining -= requestBytes;
+    if (!threadComplete && tool !== "read_thread") {
+      return respond({ error: "incomplete_coverage", message: "Call read_thread first. Follow its nextCursor through the last page, then retry this call." });
+    }
+    if (tool === "read_thread" && (threadComplete || knowledgeAgentTools.read_thread.input.parse(input).cursor !== threadCursor)) {
+      return respond({ error: "incomplete_coverage", message: "Use the next unread conversation cursor in order." });
+    }
+
+    if (tool === "complete_intake") {
+      const receipt = knowledgeAgentTools.complete_intake.input.parse(input);
+      const unread = [...blocked].find(([operation]) => operation !== tool);
+      if (unread) return respond({ error: "knowledge_context_limit", message: unread[1] });
+      if (pendingReads.size) return respond({
+        error: "incomplete_coverage", message: "Retry the failed and unserved reads from the comparison batch before completing intake.",
+      });
+      if (new Set(receipt.processedPartIds).size !== receipt.processedPartIds.length ||
+          receipt.processedPartIds.length !== sourceParts.size || receipt.processedPartIds.some(id => !sourceParts.has(id))) {
+        return respond({ error: "incomplete_coverage", message: "List each delivered source part exactly once." });
+      }
+      if (new Set(receipt.proposalIds).size !== receipt.proposalIds.length || receipt.proposalIds.some(id => !proposals.has(id))) {
+        return respond({ error: "incomplete_coverage", message: "Use only distinct proposal receipts returned in this run." });
+      }
+      const skipped = Object.keys(receipt.skipReasons ?? {});
+      const cited = new Set(receipt.proposalIds.flatMap(id => proposals.get(id) ?? []));
+      if (skipped.some(id => !sourceParts.has(id)) ||
+          (!receipt.skipReason && receipt.processedPartIds.some(id => !cited.has(id) && !skipped.includes(id)))) {
+        return respond({ error: "incomplete_coverage", message: "Give a skip reason for each uncited part. Use only delivered part IDs." });
+      }
+    }
+    const proposal = tool === "link" ? knowledgeAgentTools.link.input.parse(input)
+      : tool === "propose_change" ? knowledgeAgentTools.propose_change.input.parse(input) : undefined;
+    if (proposal) {
+      if (proposal.targetIds?.some(id => !fullSections.has(id) || fullSections.get(id) !== proposal.baseVersions?.[id])) {
+        return respond({ error: "stale_revision", message: "Read the full current Statement for every target and use the delivered revision." });
+      }
+    }
+
+    const search = tool === "search_knowledge" ? knowledgeAgentTools.search_knowledge.input.parse(input) : undefined;
+    const limit = search ? Math.min(search.limit ?? (batched ? 2 : searchDefault), searchMax) : undefined;
+    const outline = tool === "list_outline" ? knowledgeAgentTools.list_outline.input.parse(input) : undefined;
+    const section = tool === "read_section" ? knowledgeAgentTools.read_section.input.parse(input) : undefined;
+    const level = section?.level ?? "full";
+    const full = section && level === "full";
+    const deviceInput = search ? { ...search, limit } : outline ? { ...outline, depth: outline.depth ?? 1 } : input;
+    const key = tool === "complete_intake" ? tool
+      : tool === "search_knowledge" || tool === "read_section" ? comparisonReadKey(tool, input)
+      : tool + (proposal ? proposal.requestKey : JSON.stringify(deviceInput));
+    const smallerSearch = Boolean(search && !search.cursor && limit && limit > 1);
+    const usable = remaining - (tool === "complete_intake" ? 0 : reserve() + (writing ? 0 : writeReserve));
+    if (usable < minimumResultBytes) return budgetError(key, minimumResultBytes, usable, smallerSearch);
+
+    // Every read, including a repeat, reaches the device authorization and revision fences.
+    const result = await dispatch(tool, deviceInput).catch((error): Result => {
+      if (!batched) throw error;
+      return { error: "unavailable", message: "Studio could not process this call. Retry within this run." };
+    });
+    if (result.error) {
+      if (result.error === "knowledge_context_limit" || writing && result.error === "budget_exhausted") {
+        blocked.set(key, String(result.message ?? result.error));
+      }
+      return respond(result);
+    }
+    const observed = new Map<string, string>();
+    const show = (item: Result, kind: string, reference: Result) => {
+      const id = kind + JSON.stringify(reference);
+      const serialized = JSON.stringify(item);
+      if (shown.get(id) === serialized) return { ...reference, previouslyShown: true };
+      observed.set(id, serialized);
+      return item;
+    };
+
+    let content = result;
+    if (search) {
+      content = {
+        ...select(result, ["hasMore", "nextCursor", "coverage", "mode", "eligibleCount"]), pageSize: limit,
+        items: items(result.items).map(hit => {
+          const path = items(hit.path);
+          const excerpt = typeof hit.snippet === "string" ? Array.from(hit.snippet) : [];
+          const snippet = excerpt.length > 120 ? excerpt.slice(0, 120).join("") + "…" : hit.snippet;
+          const reference = select(hit, ["id", "revision", "asOf"]);
+          return show({ ...reference, ...select(hit, ["topicId", "validFrom"]),
+            topicName: path.at(-1)?.name, snippet }, tool, reference);
+        }),
+      };
+    } else if (outline) {
+      content = compactOutlineNames({
+        ...select(result, ["rootId", "path", "approvedCount", "topicCount", "categories", "hasMore", "nextCursor", "coverage"]),
+        items: items(result.items).map(topic => show({
+          ...select(topic, ["id", "name", "version", "directCount"]),
+          parentId: topic.parent_id === result.rootId ? undefined : topic.parent_id,
+        }, tool, select(topic, ["id", "version"]))),
+      });
+    } else if (section) {
+      content = show(result, tool, { id: section.id, revision: result.revision, asOf: section.asOf, level });
+    } else if (tool === "read_thread") {
+      // Part IDs anchor exact, unmodified text. The cursor already gives its order.
+      content = {
+        ...select(result, ["hasMore", "nextCursor", "coverage", ...(threadCursor ? [] : ["readHead", "earlierProposals"])]),
+        parts: items(result.parts).map(part => select(part, ["partId", "text"])),
+      };
+    } else if (proposal && typeof result.proposalId === "string") {
+      // Affected IDs repeat the request. The server receipt is all completion needs.
+      content = { proposalId: result.proposalId };
+    }
+
+    const deliveredParts = tool === "read_thread" ? items(content.parts).map(part => part.partId as string) : [];
+    const required = resultBytes(content);
+    const coverageBytes = deliveredParts.length ? bytes([...sourceParts, ...deliveredParts]) - bytes([...sourceParts]) : 0;
+    const proposalBytes = proposal && typeof result.proposalId === "string" && !proposals.has(result.proposalId)
+      ? bytes([result.proposalId]) - 1 : 0;
+    if (required + coverageBytes + proposalBytes > usable) {
+      return budgetError(key, required + coverageBytes + proposalBytes, usable, smallerSearch);
+    }
+
+    // A server-side read may already have returned successfully. Only delivered
+    // results can satisfy the companion's evidence and coverage checks.
+    for (const [id, value] of observed) shown.set(id, value);
+    blocked.delete(key);
+    pendingReads.delete(key);
+    if (tool === "read_thread") {
+      for (const id of deliveredParts) sourceParts.add(id);
+      threadCursor = typeof content.nextCursor === "string" ? content.nextCursor : undefined;
+      threadComplete = !threadCursor && (content.coverage === "complete" || content.hasMore === false);
+    }
+    if (full && !section.asOf && typeof result.text === "string" && typeof result.revision === "number") fullSections.set(section.id, result.revision);
+    if (proposal && typeof result.proposalId === "string") {
+      proposals.set(result.proposalId, proposal.evidenceRefs.flatMap(ref => "chunkId" in ref ? [ref.chunkId] : []));
+    }
+    if (tool === "complete_intake" && result.completionPending === true) completed = true;
+    if (writing && tool !== "complete_intake") writeReserve = Math.max(0, writeReserve - requestBytes - required);
+    return respond(content);
   }
 
   return {
@@ -93,134 +247,25 @@ export function conversationComparison(available: number, timeLeft: () => number
     },
     get blocker() { return blocked.values().next().value as string | undefined; },
     async invoke(tool: KnowledgeAgentTool, input: unknown, dispatch: Dispatch): Promise<Result> {
-      // Once staged, the handler commits only after validating provider usage.
+      if (tool !== "read_comparison") return invoke(tool, input, dispatch);
       if (completed) return { error: "intake_already_staged" };
-      const writing = knowledgeAgentWriteTools.has(tool);
-      const requestBytes = bytes(input) + callOverhead;
-      remaining -= requestBytes;
-      if (!threadComplete && tool !== "read_thread") {
-        return respond({ error: "incomplete_coverage", message: "Call read_thread first. Follow its nextCursor through the last page, then retry this call." });
-      }
-      if (tool === "read_thread" && (threadComplete || knowledgeAgentTools.read_thread.input.parse(input).cursor !== threadCursor)) {
-        return respond({ error: "incomplete_coverage", message: "Use the next unread conversation cursor in order." });
-      }
-
-      if (tool === "complete_intake") {
-        const receipt = knowledgeAgentTools.complete_intake.input.parse(input);
-        const unread = [...blocked].find(([operation]) => operation !== tool);
-        if (unread) return respond({ error: "knowledge_context_limit", message: unread[1] });
-        if (new Set(receipt.processedPartIds).size !== receipt.processedPartIds.length ||
-            receipt.processedPartIds.length !== sourceParts.size || receipt.processedPartIds.some(id => !sourceParts.has(id))) {
-          return respond({ error: "incomplete_coverage", message: "List each delivered source part exactly once." });
-        }
-        if (new Set(receipt.proposalIds).size !== receipt.proposalIds.length || receipt.proposalIds.some(id => !proposals.has(id))) {
-          return respond({ error: "incomplete_coverage", message: "Use only distinct proposal receipts returned in this run." });
-        }
-        const skipped = Object.keys(receipt.skipReasons ?? {});
-        const cited = new Set(receipt.proposalIds.flatMap(id => proposals.get(id) ?? []));
-        if (skipped.some(id => !sourceParts.has(id)) ||
-            (!receipt.skipReason && receipt.processedPartIds.some(id => !cited.has(id) && !skipped.includes(id)))) {
-          return respond({ error: "incomplete_coverage", message: "Give a skip reason for each uncited part. Use only delivered part IDs." });
+      const { reads } = knowledgeAgentTools.read_comparison.input.parse(input);
+      // Charge the shared framing once. Each read below charges its own input and
+      // result, including array separators. The final budget can only shrink.
+      remaining -= bytes({ reads: [] }) + bytes({ results: [], runBudgetRemaining: allowance() }) + 2 * callOverhead;
+      const results: Result[] = [];
+      for (const [index, read] of reads.entries()) {
+        const result = await invoke(read.tool, read.input, dispatch, true);
+        results.push(result);
+        if (typeof result.error === "string") {
+          if (threadComplete) for (const pending of reads.slice(index)) {
+            pendingReads.add(comparisonReadKey(pending.tool, pending.input));
+          }
+          remaining -= bytes({ error: result.error });
+          return { results, error: result.error, runBudgetRemaining: allowance() };
         }
       }
-      const proposal = tool === "link" ? knowledgeAgentTools.link.input.parse(input)
-        : tool === "propose_change" ? knowledgeAgentTools.propose_change.input.parse(input) : undefined;
-      if (proposal) {
-        if (proposal.targetIds?.some(id => !fullSections.has(id) || fullSections.get(id) !== proposal.baseVersions?.[id])) {
-          return respond({ error: "stale_revision", message: "Read the full current Statement for every target and use the delivered revision." });
-        }
-      }
-
-      const search = tool === "search_knowledge" ? knowledgeAgentTools.search_knowledge.input.parse(input) : undefined;
-      const limit = search ? Math.min(search.limit ?? searchDefault, searchMax) : undefined;
-      const outline = tool === "list_outline" ? knowledgeAgentTools.list_outline.input.parse(input) : undefined;
-      const section = tool === "read_section" ? knowledgeAgentTools.read_section.input.parse(input) : undefined;
-      const level = section?.level ?? "full";
-      const full = section && level === "full";
-      const deviceInput = search ? { ...search, limit } : outline ? { ...outline, depth: outline.depth ?? 1 } : input;
-      const { limit: _limit, ...searchScope } = search ?? {};
-      const key = tool === "complete_intake" ? tool
-        : tool + (proposal ? proposal.requestKey : JSON.stringify(search ? searchScope : section ? { ...section, level } : deviceInput));
-      const smallerSearch = Boolean(search && !search.cursor && limit && limit > 1);
-      const usable = remaining - (tool === "complete_intake" ? 0 : reserve() + (writing ? 0 : writeReserve));
-      if (usable < minimumResultBytes) return budgetError(key, tool, minimumResultBytes, usable, smallerSearch);
-
-      // Every read, including a repeat, reaches the device authorization and revision fences.
-      const result = await dispatch(tool, deviceInput);
-      if (result.error) {
-        if (result.error === "knowledge_context_limit" || writing && result.error === "budget_exhausted") {
-          blocked.set(key, String(result.message));
-        }
-        return respond(result);
-      }
-      const observed = new Map<string, string>();
-      const show = (item: Result, kind: string, reference: Result) => {
-        const id = kind + JSON.stringify(reference);
-        const serialized = JSON.stringify(item);
-        if (shown.get(id) === serialized) return { ...reference, previouslyShown: true };
-        observed.set(id, serialized);
-        return item;
-      };
-
-      let content = result;
-      if (search) {
-        content = {
-          ...select(result, ["hasMore", "nextCursor", "coverage", "mode", "eligibleCount"]), pageSize: limit,
-          items: items(result.items).map(hit => {
-            const path = items(hit.path);
-            const excerpt = typeof hit.snippet === "string" ? Array.from(hit.snippet) : [];
-            const snippet = excerpt.length > 120 ? excerpt.slice(0, 120).join("") + "…" : hit.snippet;
-            const reference = select(hit, ["id", "revision", "asOf"]);
-            return show({ ...reference, ...select(hit, ["topicId", "validFrom"]),
-              topicName: path.at(-1)?.name, snippet }, tool, reference);
-          }),
-        };
-      } else if (outline) {
-        content = compactOutlineNames({
-          ...select(result, ["rootId", "path", "approvedCount", "topicCount", "categories", "hasMore", "nextCursor", "coverage"]),
-          items: items(result.items).map(topic => show({
-            ...select(topic, ["id", "name", "version", "directCount"]),
-            parentId: topic.parent_id === result.rootId ? undefined : topic.parent_id,
-          }, tool, select(topic, ["id", "version"]))),
-        });
-      } else if (section) {
-        content = show(result, tool, { id: section.id, revision: result.revision, asOf: section.asOf, level });
-      } else if (tool === "read_thread") {
-        // Part IDs anchor exact, unmodified text. The cursor already gives its order.
-        content = {
-          ...select(result, ["hasMore", "nextCursor", "coverage", ...(threadCursor ? [] : ["readHead", "earlierProposals"])]),
-          parts: items(result.parts).map(part => select(part, ["partId", "text"])),
-        };
-      } else if (proposal && typeof result.proposalId === "string") {
-        // Affected IDs repeat the request. The server receipt is all completion needs.
-        content = { proposalId: result.proposalId };
-      }
-
-      const deliveredParts = tool === "read_thread" ? items(content.parts).map(part => part.partId as string) : [];
-      const required = bytes({ ...content, runBudgetRemaining: allowance() }) + callOverhead;
-      const coverageBytes = deliveredParts.length ? bytes([...sourceParts, ...deliveredParts]) - bytes([...sourceParts]) : 0;
-      const proposalBytes = proposal && typeof result.proposalId === "string" && !proposals.has(result.proposalId)
-        ? bytes([result.proposalId]) - 1 : 0;
-      if (required + coverageBytes + proposalBytes > usable) {
-        return budgetError(key, tool, required + coverageBytes + proposalBytes, usable, smallerSearch);
-      }
-
-      // A server-side read may already have returned successfully. Only delivered
-      // results can satisfy the companion's evidence and coverage checks.
-      for (const [id, value] of observed) shown.set(id, value);
-      blocked.delete(key);
-      if (tool === "read_thread") {
-        for (const id of deliveredParts) sourceParts.add(id);
-        threadCursor = typeof content.nextCursor === "string" ? content.nextCursor : undefined;
-        threadComplete = !threadCursor && (content.coverage === "complete" || content.hasMore === false);
-      }
-      if (full && !section.asOf && typeof result.text === "string" && typeof result.revision === "number") fullSections.set(section.id, result.revision);
-      if (proposal && typeof result.proposalId === "string") {
-        proposals.set(result.proposalId, proposal.evidenceRefs.flatMap(ref => "chunkId" in ref ? [ref.chunkId] : []));
-      }
-      if (tool === "complete_intake" && result.completionPending === true) completed = true;
-      if (writing && tool !== "complete_intake") writeReserve = Math.max(0, writeReserve - requestBytes - required);
-      return respond(content);
+      return { results, runBudgetRemaining: allowance() };
     },
   };
 }

@@ -19,7 +19,9 @@ const plan = z.object({
     id: z.string().uuid(), exchanges: z.number().int().positive(), fingerprint, through: fingerprint,
   }).optional(),
   stopped: fingerprint.optional(),
+  stoppedStrategy: z.number().int().positive().optional(),
 });
+const comparisonStrategy = 2;
 
 const positionHash = (positions: ConversationBatch["positions"]) => hash(Object.entries(positions).sort(([a], [b]) => a.localeCompare(b)));
 
@@ -61,7 +63,7 @@ export function createConversationRecovery(directory: string, deviceId: string) 
         async record(batch: ConversationBatch, exchanges: number) {
           if (!exchanges && !state.collection && !state.limit) return;
           const digest = hash(batch.turns);
-          if (exchanges === 1 && state.stopped === digest) {
+          if (exchanges === 1 && state.stopped === digest && state.stoppedStrategy === comparisonStrategy) {
             throw new StudioJobError("knowledge_context_limit",
               "The same whole exchange exceeded the comparison allowance. The saved position did not advance.", false);
           }
@@ -85,7 +87,9 @@ export function createConversationRecovery(directory: string, deviceId: string) 
       const { exchanges, fingerprint } = state.collection;
       await writePrivateJson(directory, file, {
         limit: Math.max(1, Math.floor(exchanges / 2)),
-        ...(exchanges === 1 ? { stopped: fingerprint } : {}),
+        // A new comparison strategy gets one attempt at a previously stopped
+        // exchange. It keeps the narrowed limit and the server's saved position.
+        ...(exchanges === 1 ? { stopped: fingerprint, stoppedStrategy: comparisonStrategy } : {}),
       }).catch(() => { throw unavailable(); });
     },
   };

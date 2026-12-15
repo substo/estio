@@ -70,16 +70,25 @@ const pasteChange = z.discriminatedUnion("operation", [
   }
 });
 
+const searchKnowledge = tool("Search approved takeaways, topic names and aliases. Use asOf only for a question about a specific past date. Defaults to current accepted facts in the subject. Try short distinct queries. If little or nothing relevant comes back, search again with your own rephrasings and synonyms (2-3 tries) before concluding Knowledge does not cover it.", {
+  query: text(120), rootId: id.optional(), includeDescendants: z.boolean().optional(), asOf: date.optional(),
+  relatedTo: id.optional(), limit: z.number().int().min(1).max(15).optional(), cursor,
+});
+const readSection = tool("Read a full approved passage before proposing a change. For historical Ask AI, pass the same asOf date and revision as the search hit.", {
+  id, level: z.enum(["full", "bullets", "headline"]).optional(), revision: revision.optional(), asOf: date.optional(), cursor,
+});
+
 export const knowledgeAgentTools = {
   list_outline: tool("Read the approved outline, paths and coverage. Defaults to the entire subject.", {
     rootId: id.optional(), depth: z.number().int().min(0).max(10).optional(), cursor,
   }),
-  search_knowledge: tool("Search approved takeaways, topic names and aliases. Use asOf only for a question about a specific past date. Defaults to current accepted facts in the subject. Try short distinct queries. If little or nothing relevant comes back, search again with your own rephrasings and synonyms (2-3 tries) before concluding Knowledge does not cover it.", {
-    query: text(120), rootId: id.optional(), includeDescendants: z.boolean().optional(), asOf: date.optional(),
-    relatedTo: id.optional(), limit: z.number().int().min(1).max(15).optional(), cursor,
-  }),
-  read_section: tool("Read a full approved passage before proposing a change. For historical Ask AI, pass the same asOf date and revision as the search hit.", {
-    id, level: z.enum(["full", "bullets", "headline"]).optional(), revision: revision.optional(), asOf: date.optional(), cursor,
+  search_knowledge: searchKnowledge,
+  read_section: readSection,
+  read_comparison: tool("Run up to four scheduled comparison reads together. Results match the input order. Stops at the first error. Use searches for leads and read_section with the full level to compare each relevant Statement.", {
+    reads: z.array(z.discriminatedUnion("tool", [
+      z.object({ tool: z.literal("search_knowledge"), input: searchKnowledge.input }).strict(),
+      z.object({ tool: z.literal("read_section"), input: readSection.input }).strict(),
+    ])).min(1).max(4),
   }),
   submit_answer: {
     description: "Stage the final Ask AI receipt in this run after reading the evidence. Studio verifies it after the provider finishes.",
@@ -176,17 +185,19 @@ export const knowledgeAgentTools = {
 
 export type KnowledgeAgentTool = keyof typeof knowledgeAgentTools;
 export const knowledgeAnswerTools: KnowledgeAgentTool[] = ["search_knowledge", "read_section"];
-export const knowledgeAgentToolNames = Object.keys(knowledgeAgentTools) as KnowledgeAgentTool[];
+const allKnowledgeAgentToolNames = Object.keys(knowledgeAgentTools) as KnowledgeAgentTool[];
+// read_comparison is a companion MCP operation. The device API accepts only its individual reads.
+export const knowledgeAgentToolNames: KnowledgeAgentTool[] = allKnowledgeAgentToolNames.filter(name => name !== "read_comparison");
 const setupOnly = new Set<KnowledgeAgentTool>(["propose_setup", "suggest_sources"]);
 export const knowledgeProjectTools = new Set<KnowledgeAgentTool>(["read_code", "read_project_map", "read_project_details", "save_project_progress", "read_project_exchange"]);
-export const knowledgeAgentToolsFor = (conversation: boolean, setup = false, learn = false, paste = false, setupOutline = false, projectTopic = false) => knowledgeAgentToolNames.filter(name =>
+export const knowledgeAgentToolsFor = (conversation: boolean, setup = false, learn = false, paste = false, setupOutline = false, projectTopic = false): KnowledgeAgentTool[] => knowledgeAgentToolNames.filter(name =>
   name !== "submit_answer" && (projectTopic || name !== "read_project_exchange") && (setup || !setupOnly.has(name)) && (learn || !knowledgeProjectTools.has(name))
   && (!setupOutline || (name !== "propose_change" && name !== "read_code"))
   && (paste ? name !== "propose_change" && name !== "read_thread" && name !== "read_code" : name !== "propose_paste_change"
     && (conversation ? name !== "read_source_chunk" : name !== "read_thread" && name !== "link")));
 /** Tools that write; every other tool only reads. */
 export const knowledgeAgentWriteTools = new Set<KnowledgeAgentTool>(["propose_change", "propose_paste_change", "complete_intake", "link", "propose_setup", "suggest_sources", "save_project_progress"]);
-export const knowledgeAgentMcpTools = knowledgeAgentToolNames.map(name => ({
+export const knowledgeAgentMcpTools = allKnowledgeAgentToolNames.map(name => ({
   name,
   description: knowledgeAgentTools[name].description,
   inputSchema: zodToJsonSchema(knowledgeAgentTools[name].input, { $refStrategy: "none", pipeStrategy: "input" }),
@@ -203,9 +214,14 @@ export function knowledgeAgentPrompt(skill: string, names = knowledgeAgentToolsF
       && (projectTopic || !section.startsWith("## Learn a project topic\n"))
       && (!(project || conversationOnly) || !/^## (Read a source update|Learn from a stored paste|Set up a subject)\n/.test(section))
       && (project || !section.startsWith("## Project learning rules\n"))).join("");
-  const runSkill = schemasOnMcpOnly
+  let runSkill = schemasOnMcpOnly
     ? scopedSkill.replace("Read the outline for placement and coverage.", "Call read_thread first. After its final page, read the outline for placement and coverage.")
     : scopedSkill;
+  if (names.includes("read_comparison")) {
+    runSkill = runSkill
+      .replace("After its final page, read the outline for placement and coverage.", "After its final page, group related durable claims before retrieval. Read the outline when placement or coverage needs it.")
+      .replace("Search the whole subject by names, aliases, identifiers and paraphrases.", "Search the whole subject using the names or identifiers that best distinguish each group.");
+  }
   return `${knowledgeAgentVersion}\n\n${runSkill.trim()}\n\n## Available tools\n\n${knowledgeAgentMcpTools.filter(tool => names.includes(tool.name))
     .map(({ name, description, inputSchema }) => schemasOnMcpOnly ? name : `${name}\n${description}\n${JSON.stringify(inputSchema)}`).join("\n\n")}`;
 }

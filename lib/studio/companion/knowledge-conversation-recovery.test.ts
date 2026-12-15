@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -43,6 +43,10 @@ test("scheduled conversation recovery halves whole units and stops an unchanged 
   assert.equal((await recovery().collection(advanced))!.limit, 8, "Only the saved cursor can widen the next batch");
 
   const one = collection();
+  const recordName = createHash("sha256").update(JSON.stringify([deviceId, one.location_id, watchId])).digest("hex") + ".json";
+  const stopped = createHash("sha256").update(JSON.stringify([turn])).digest("hex");
+  await writeFile(join(directory, recordName), JSON.stringify({ limit: 1, stopped }), { mode: 0o600 });
+  assert.equal((await recovery().collection(one))!.limit, 1, "A new strategy preserves the old recovery limit");
   await (await recovery().collection(one))!.record(batch([turn]), 1);
   await failed(one);
   const unchanged = (await recovery().collection(collection()))!;
