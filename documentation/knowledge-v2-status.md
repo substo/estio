@@ -13,14 +13,14 @@ All seven phases have code in production. Paste, Ask AI, correction, Undo and sa
 - **Reader.** All three reading levels exist. The switch updated the address but did not redraw the text. Switching topics left previous controls on screen. The [browser regression](2026-12-15/knowledge-v2-page-audit.md#independent-browser-regression) now shows one button pair after repeated navigation at four widths.
 - **Remove subject.** The subject list and the subject page now offer a preview in the candidate. A [populated disposable subject](2026-12-15/knowledge-subject-bin-verification.md) passed Bin, restore, 30-day expiry and Delete forever. The [attachment tests](2026-12-15/knowledge-subject-owned-files-verification.md) verified that shared files survive and deletion retries unfinished work. These tests used synthetic storage. Restore recovered saved evidence after a Library original was removed. It left the original removed and watches paused.
 - **Five improvements.** The candidate adds confirmed empty-topic removal, independent Library unlinking and search across subjects, topics and Statement text. All takeaways opens all permitted results. Learning dates identify the source and omit the misleading “Never learned” label.
-- **Release checks.** Check the Harbour Library impact preview without moving or deleting anything. Confirm that a search result opens the matching current revision when a future revision exists. The combined build, migration rehearsal and signed-in checks remain open.
+- **Release blocked by the Harbour Library preview.** The [combined checks](2026-12-15/knowledge-v2-subject-release-checks.md) passed current-revision search and keyboard navigation. The preview counted nine Statements and twelve citations but blocked removal because completed summaries and earlier actions still referenced the subject. No live data was removed. The three migrations rolled back. All 432 saved quotes matched.
 
 ## What I checked today
 
 - **Signed-in Substo.** I opened Knowledge and selected Harbour Library. The page showed Ask AI, 18 numbered links to six evidence addresses and one pending proposal. I opened Loans and followed a citation to revision 2. The saved quote confirmed sixteen days. I left Review unchanged.
 - **Production.** Estio health passed. The manifest, public HTML, version endpoint, Substo sign-in page and canonical build ID agreed on `QXpKZji99Tf08tWj_xzZz`. The green web process, Studio worker, scraper and viewing relay were online. All 33 rollout migration checksums matched. No migration was pending or unfinished.
 - **Release history.** I verified that web commit `a023f872` contains the seven phase releases listed below. The paired Substo Mac runs [Companion 93](2026-12-15/knowledge-v2-companion-93-release.md) from `ae735daa`. Its fresh heartbeat showed processing enabled, Setup 14 and local E5. Estio has no paired Mac. The last update changed Mac execution and required no web deployment.
-- **Evidence.** All **431 of 431** production citation snapshots matched their saved quotes. This checks exact text. Whether each quote supports its claim requires a separate evaluation.
+- **Evidence.** All **432 of 432** production citation snapshots matched their saved quotes. This checks exact text. Whether each quote supports its claim requires a separate evaluation.
 
 ## Results against the seven goals
 
