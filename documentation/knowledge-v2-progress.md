@@ -304,6 +304,8 @@ At 09:04 production still served `a228ea1e` on green. All 30 migration checksums
 
 **[Scheduled Statement receipts](2026-12-15/knowledge-v2-scheduled-conversation-statement-receipts.md).** Local `3743c9ba` replaced the failing legacy write for scheduled Statement changes. The device replay passed Keep, Undo, exact citations, mixed rollback, retry and unchanged replay. All 134 routing tests, SQL assertions, 66 focused tests and strict TypeScript passed. Independent review found an unconditional manual approval override, even for an automatic source. Section 8.1 requires the saved policy. Check conversation-only thread and topic targets, ambiguous quote attribution and the unsupported standalone v2 move before promotion. No production change ran.
 
+**[Conversation approval and evidence](2026-12-15/knowledge-v2-scheduled-conversation-statement-receipts.md).** Local `39c64d68` restores the saved policy. Mixed sources use the strictest setting. Protected facts need a decision maker. A read-only check at 10:21 found that the live watch uses Ask first. Named threads wait for the last batch. Thread and topic changes use v2 receipts. Ambiguous quotes require a longer passage. Cross-turn citations keep both endpoints. Standalone Statement moves remain unavailable in conversation runs. All 134 routing tests, SQL assertions, 65 focused tests and strict TypeScript passed. The rollback rehearsal, integrated build and live import remain open.
+
 ## Decision log
 
 | Date | Decision | Source |
