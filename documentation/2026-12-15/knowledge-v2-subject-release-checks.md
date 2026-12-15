@@ -19,3 +19,13 @@ With Read Committed for the migration batch, all three new migrations and the im
 There were 13 completed text jobs for subject topics and 13 associated summary reviews. They use `studio.text_run` with workflow `brand_profile` and review snapshot mode `knowledge_synthesis`. None of the 13 had a paid attempt. The earlier disposable test covered Knowledge jobs but omitted this route. Setup, edits, refresh and paste-removal commands also need an ownership check. An unrelated brand profile, active work or independent dependency must stay protected.
 
 Hold the release until the same preview clears and a disposable test demonstrates removal and recovery with this history. Keep real deletion out of acceptance.
+
+## Work history candidate
+
+The [work history change](knowledge-subject-work-history-verification.md) at `183145ae` adds a fourth migration. The expanded fixture exercises setup, summaries, revisions, command replay and permanent removal. It passed all 140 disposable PostgreSQL tests, the SQL assertions, 73 focused checks and strict TypeScript for 40 changed entries. A separate read-only query matched 13 out of 13 Harbour Library summary jobs to the expected paired reviews, snapshot and prompt version. It confirmed that none had a paid attempt.
+
+The full build passed with ID `zXVGonsmKbluhcfkASnC3` and 110 pages. Both isolated startup tests passed. Next skipped its own type validation. The existing browser-data, cache and protobuf warnings repeated. The build used public release settings and isolated placeholders. Free space started at 24,293,806,080 bytes, reached a low of 16,275,144,704 and ended at 16,665,378,816. The prior 3,775,229,952-byte compiler cache was packed into a 515,855,056-byte archive. File digests matched. The prior preview was preserved.
+
+The coordinator deferred rehearsal while the Mac processed a video. Once Studio was idle, both attempts reached the preview but exceeded the 10-second SQL limit. PostgreSQL reported `57014` inside the reference check while scanning media links. Both transactions aborted. Each fresh connection matched the original schema, grants, ledger, 98 Knowledge tables and all 432 exact citations. The four migrations remain unpublished. No action was confirmed.
+
+The candidate remains on hold. Test the reference check with a larger Location before repeating the timed preview. Keep the existing timeout and retain checks for shared ownership, mixed requests and unrelated records.
