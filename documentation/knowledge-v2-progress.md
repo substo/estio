@@ -358,6 +358,8 @@ The clean canonical checkout matched the remote tip. Both standalone checks and 
 
 **[2.7 member evidence check](2026-12-15/knowledge-v2-evidence-access-check.md).** A disposable member could read a restricted quote in Full text and Statement detail data. The viewer and numbered links withheld it. Release integration waits for consistent access checks and a repeat of the marker test. No production disclosure was tested or observed.
 
+**[2.4 category navigation](2026-12-15/knowledge-v2-subject-mobile-layout.md#category-controls).** The signed-in single-category case hid the filter. A separate two-category Chrome check passed at six widths in both themes. Selecting and clearing a filter preserved topic and reading level. A signed-in multi-category subject was unavailable.
+
 ## Decision log
 
 | Date | Decision | Source |
