@@ -6,6 +6,7 @@ export const youtubeSourceMetadataTemplate =
 export const SOURCE_COMMENT_LIMIT = 50;
 export interface SourceComment { author: string; text: string; likes: number | null; replies: number | null; at: number | null; pinned: boolean; byUploader: boolean }
 export interface SourceMeta {
+  description?: string;
   title: string; channel: string; uploadDate: string | null; duration: number | null; viewCount: number | null; likeCount: number | null; commentCount: number | null;
   tags: string[]; chapters: Array<{ start: number; title: string }>; thumbnail: string | null;
   comments: SourceComment[]; /** Why comments are missing; null when they were fetched (even if there are none). */ commentsError: string | null;
@@ -33,6 +34,7 @@ export function parseYoutubeSourceMeta(json: Record<string, unknown>, stderr = "
   const commentCount = count(json.comment_count);
   const chapters = (Array.isArray(json.chapters) ? json.chapters as Array<Record<string, unknown>> : []).flatMap(c => { const start = count(c.start_time); const title = text(c.title, 120); return start !== null && title ? [{ start, title }] : []; }).slice(0, 60);
   return {
+    ...(text(json.description, 20_000) ? { description: text(json.description, 20_000) } : {}),
     title: text(json.title, 300), channel: text(json.channel ?? json.uploader, 200), uploadDate: day(json.upload_date), duration: count(json.duration), viewCount: count(json.view_count), likeCount: count(json.like_count), commentCount,
     tags: (Array.isArray(json.tags) ? json.tags : []).filter((t): t is string => typeof t === "string").map(t => t.trim().slice(0, 60)).filter(Boolean).slice(0, 25), chapters,
     thumbnail: typeof json.thumbnail === "string" && /^https:\/\//.test(json.thumbnail) ? json.thumbnail.slice(0, 500) : null,
@@ -50,6 +52,7 @@ export function readSourceMeta(value: unknown): SourceMeta | null {
   }) : [];
   const chapters = Array.isArray(v.chapters) ? v.chapters.slice(0, 60).flatMap(c => { const o = c as Record<string, unknown>; const start = count(o?.start); const title = text(o?.title, 120); return start !== null && title ? [{ start, title }] : []; }) : [];
   return {
+    ...(text(v.description, 20_000) ? { description: text(v.description, 20_000) } : {}),
     title: text(v.title, 300), channel: text(v.channel, 200), uploadDate: typeof v.uploadDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v.uploadDate) ? v.uploadDate : null,
     duration: count(v.duration), viewCount: count(v.viewCount), likeCount: count(v.likeCount), commentCount: count(v.commentCount),
     tags: Array.isArray(v.tags) ? v.tags.filter((t): t is string => typeof t === "string").map(t => text(t, 60)).filter(Boolean).slice(0, 25) : [], chapters,

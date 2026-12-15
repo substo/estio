@@ -1,3 +1,4 @@
+import { correctionCheck } from "./transcript-correction-policy";
 import { readKnowledgeFailureUsage } from "./knowledge-failure-usage";
 import { knowledgeMaintenanceVersion } from "./knowledge-maintenance-policy";
 import { z } from "zod";
@@ -23,7 +24,7 @@ import { readDesiredModels, readReportedModels } from "./local-models";
 import { COMPANION_METRIC_FEATURES, COMPANION_METRIC_STAGES, COMPANION_METRIC_UNITS } from "./device-metrics";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const modelPattern = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/;
-export const deviceOperations = ["heartbeat", "claim", "claim_scheduled", "extend", "complete", "fail", "command", "video_transcript_chunk", "video_transcript_saved", "video_frames_reserve", "video_frames_verify", "video_progress", "video_meta", "source_details_batch", "storyboard_progress", "knowledge_agent_tool", "knowledge_embedding_claim", "knowledge_embedding_return", "video_export_reserve", "video_export_verify"] as const;
+export const deviceOperations = ["heartbeat", "claim", "claim_scheduled", "extend", "complete", "fail", "command", "video_transcript_chunk", "video_transcript_saved", "video_correction_plan", "video_correction_check", "video_frames_reserve", "video_frames_verify", "video_progress", "video_meta", "source_details_batch", "storyboard_progress", "knowledge_agent_tool", "knowledge_embedding_claim", "knowledge_embedding_return", "video_export_reserve", "video_export_verify"] as const;
 export type DeviceOperation = typeof deviceOperations[number];
 export const devicePairingOperations = ["start", "poll"] as const;
 export type DevicePairingOperation = typeof devicePairingOperations[number];
@@ -504,6 +505,10 @@ export function readDeviceCommand(operation: DeviceOperation, value: unknown): R
     return { ...out, capability: v.capability, tool,
       input: embedding?.success ? { ...input.data, _queryEmbedding: embedding.data } : input.data };
   }
+  if (operation === "complete" && v.result && typeof v.result === "object" && "transcriptCorrection" in v.result) {
+    valid(v.result.transcriptCorrection === true && Object.keys(v.result).length === 1);
+    return { ...out, result: { transcriptCorrection: true } };
+  }
   if (operation === "complete" && v.result && typeof v.result === "object" && "knowledgeAgent" in v.result) {
     const result = knowledgeAgentCompletion.safeParse(v.result);
     valid(result.success);
@@ -528,6 +533,12 @@ export function readDeviceCommand(operation: DeviceOperation, value: unknown): R
     valid(outcome !== null && (v.reason === undefined || typeof v.reason === "string" && v.reason.length <= 300)
       && Number.isSafeInteger(v.unresolved) && Number(v.unresolved) >= 0 && Number(v.unresolved) <= 250);
     return { ...out, outcome, reason: v.reason ?? null, unresolved: v.unresolved };
+  }
+  if (operation === "video_correction_plan") return out;
+  if (operation === "video_correction_check") {
+    const checked = correctionCheck.safeParse(v.check);
+    valid(checked.success);
+    return { ...out, ...checked.data };
   }
   if (operation === "video_transcript_chunk") return { ...out, ...readTranscriptChunk(v) };
   if (operation === "video_transcript_saved") { valid(Number.isInteger(v.chunkCount) && Number(v.chunkCount) >= 1 && Number(v.chunkCount) <= VIDEO_LIMITS.maxChunks); return { ...out, chunkCount: v.chunkCount }; }

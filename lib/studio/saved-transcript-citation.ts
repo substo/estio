@@ -13,12 +13,16 @@ export async function getSavedTranscriptCitation(
     || evidence.position.type !== "speech") return null;
   const { transcriptionId, sourceVersion } = evidence.position;
   const current = evidence.positionStatus === "verified_native" && typeof transcriptionId === "string" && typeof sourceVersion === "string"
-    ? await studioDb.one<{ transcript: string }>(Prisma.sql`
-      SELECT r.payload->>'transcript' AS transcript FROM studio.studio_records r
+    ? await studioDb.one<{ transcript: string; corrected: string | null }>(Prisma.sql`
+      SELECT r.payload->>'transcript' AS transcript, (studio.studio_current_transcript_correction(r)).transcript AS corrected
+      FROM studio.studio_records r
       CROSS JOIN LATERAL studio.studio_knowledge_source_version(r,'body') v
       WHERE (r.location_id,r.id,r.version)=(${locationId},${recordId}::uuid,${recordVersion}::bigint)
         AND NOT r.archived AND r.deleted_at IS NULL AND r.payload->>'transcriptionId'=${transcriptionId}
         AND v.fingerprint=${sourceVersion} AND v.body=r.payload->>'transcript'
         AND v.positions IS NOT NULL`) : null;
-  return { evidence, line: current ? savedTranscriptLine(current.transcript, evidence.quote, evidence.position) : null };
+  const line = current ? savedTranscriptLine(current.transcript, evidence.quote, evidence.position) : null;
+  const changed = current?.corrected && line !== null
+    && current.corrected.split("\n")[line] !== current.transcript.split("\n")[line];
+  return { evidence, line: changed ? null : line };
 }

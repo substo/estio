@@ -735,3 +735,43 @@ test("M1 slide redo replaces a cached high-resolution software rendition", async
     assert.ok(seen.some(detail => detail.includes("yt-dlp, 1080p H.264")));
   } finally { await rm(mediaCacheDir, { recursive: true, force: true }); }
 });
+
+test("the saved correction runs after verified OCR and keeps the original ASR chunks", async () => {
+  const f = fixture();
+  const deps = f.deps();
+  deps.api.correctionPlan = async () => {
+    assert.equal(f.chunks.length, 1);
+    assert.ok(f.uploads.length);
+    return { fingerprint: "a".repeat(32), route: { candidates: [] }, groups: [] };
+  };
+  const receipts: unknown[] = [];
+  deps.api.correctionCheck = async (_lease, check) => { receipts.push(check); return true; };
+  const result = await createVideoTranscribeHandler(deps)(job(), context());
+  assert.equal(result.outcome, "transcribed");
+  assert.deepEqual(receipts, [{ fingerprint: "a".repeat(32), ids: [] }]);
+  assert.deepEqual(f.chunks.flat(), segments);
+  assert.equal((f.metas[0] as SourceMeta).description, meta.description);
+});
+
+test("backfill checks saved evidence without downloading and rejects a fabricated model choice", async () => {
+  const f = fixture();
+  const choiceId = "b".repeat(32);
+  const receipts: unknown[] = [];
+  const deps = f.deps(async request => request.validate({ ids: [choiceId] }));
+  deps.api.correctionPlan = async () => ({
+    fingerprint: "a".repeat(32), route: { candidates: [{ kind: "device_codex", model: "test-model" }] },
+    groups: [{ line: 0, chunkIndex: 0, segment: 1, from: 0, through: 6, original: "Maubin", context: "Maubin",
+      choices: [{ id: choiceId, replacement: "Mobbin", confidence: 0.9, frames: 14, distanceSeconds: 13,
+        evidence: { key: "9", kind: "slide", version: "fixture", excerpt: "Mobbin reference", from: 0, through: 6, ranges: [] } }] }],
+  });
+  deps.api.correctionCheck = async (_lease, check) => { receipts.push(check); return true; };
+  const result = await createVideoTranscribeHandler(deps)(job({ correctionOnly: true }), context());
+  assert.deepEqual(result, { transcriptCorrection: true });
+  assert.equal(f.runs.length, 0);
+  assert.deepEqual(receipts, [{ fingerprint: "a".repeat(32), ids: [choiceId], provider: "codex", model: "test-model" }]);
+  const invalid = f.deps(async request => request.validate({ ids: ["c".repeat(32)] }));
+  invalid.api.correctionPlan = deps.api.correctionPlan;
+  invalid.api.correctionCheck = async () => assert.fail("Cannot save an invented choice");
+  await assert.rejects(createVideoTranscribeHandler(invalid)(job({ correctionOnly: true }), context()),
+    (error: unknown) => error instanceof StudioJobError && error.code === "video_correction_check_failed" && !error.retryable);
+});

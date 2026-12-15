@@ -32,7 +32,7 @@ export function LibraryImportForm({ locationId, inputRef, deferRefresh }: {
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     const open = !(submitter instanceof HTMLButtonElement && submitter.value === "continue");
     setPending(open ? "open" : "continue"); setError(""); setSaved(null);
-    const body = { input: input.trim(), ...(ambiguous ? { platform } : {}), transcribe: true, extractKnowledge: true };
+    const body = { input: input.trim(), ...(ambiguous ? { platform } : {}), transcribe: true };
     const fingerprint = JSON.stringify(body);
     try {
       if (request.current?.fingerprint !== fingerprint) request.current = { fingerprint, key: crypto.randomUUID() };

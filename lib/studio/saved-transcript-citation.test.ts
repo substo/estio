@@ -13,6 +13,7 @@ test("the Library route uses the authorized citation identity and the current ca
   const position = { type: "speech", transcriptionId, sourceVersion: "saved-version", startChar, endChar: startChar + quote.length };
   let evidence: unknown = { quote, source: { recordId, removed: false }, positionStatus: "verified_native", position };
   let current = true;
+  let corrected: string | null = null;
   let reads = 0;
   mock.module("server-only", {});
   mock.module("./knowledge-subject-sources", { namedExports: { getSavedEvidence: async (...args: unknown[]) => {
@@ -24,11 +25,15 @@ test("the Library route uses the authorized citation identity and the current ca
     assert.deepEqual(query.values, ["active-location", recordId, 7, transcriptionId, "saved-version"]);
     assert.match(query.strings.join(" "), /NOT r.archived AND r.deleted_at IS NULL/);
     assert.match(query.strings.join(" "), /studio_knowledge_source_version/);
-    return current ? { transcript } : null;
+    return current ? { transcript, corrected } : null;
   } } } });
   const { getSavedTranscriptCitation } = await import("./saved-transcript-citation");
   const read = () => getSavedTranscriptCitation("active-location", recordId, 7, { statementId, revision: 2, evidenceId });
   assert.equal((await read())?.line, 1);
+  corrected = transcript.replace("first passage", "different opening passage");
+  assert.equal((await read())?.line, 1, "An unchanged line stays addressable when a prior line grows.");
+  corrected = transcript.replace("saved passage", "corrected passage");
+  assert.equal((await read())?.line, null, "A changed line keeps its historical evidence card.");
   current = false;
   const historical = await read();
   assert.equal(historical?.line, null);
@@ -38,5 +43,5 @@ test("the Library route uses the authorized citation identity and the current ca
     evidence = unauthorized;
     assert.equal(await read(), null);
   }
-  assert.equal(reads, 2);
+  assert.equal(reads, 4);
 });
