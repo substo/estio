@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 
 export default async function StudioKnowledgePage({ params, searchParams }: {
   params: Promise<{  }>;
-  searchParams: Promise<{ setup?: string; view?: string | string[]; status?: string | string[]; topic?: string | string[]; page?: string | string[] }>;
+  searchParams: Promise<{ setup?: string; view?: string | string[]; status?: string | string[]; topic?: string | string[]; page?: string | string[]; removed?: string }>;
 }) {
   const { locationId } = await studioRouteParams(params);
   const query = await searchParams;
@@ -26,6 +26,11 @@ export default async function StudioKnowledgePage({ params, searchParams }: {
   if (!takeaways) {
     const [subjects, session, access] = await Promise.all([listSubjects(locationId), auth(), getStudioAccess(locationId)]);
     if (!subjects) notFound();
+    const removalLocationId = access?.role === "ADMIN" && !session.actor ? locationId : undefined;
+    const bin = removalLocationId && <Link href="/studio/bin" className="studio-action">Bin</Link>;
+    const notice = query.removed === "bin" || query.removed === "forever" ? <p className="text-sm" role="status">
+      {query.removed === "bin" ? "Subject moved to the Bin." : "Subject permanently deleted."}
+    </p> : null;
     const create = session.actor ? null : <NewSubject locationId={locationId} canSetUp={Boolean(access && canManageStudioAi(access))}
       businessName={query.setup === "business" && access && canManageStudioAi(access) && !subjects.some(s => s.subject.is_our_business) ? access.locationName : undefined} />;
     const latest = subjects.length ? await listLatestChanges(locationId, 5) : [];
@@ -35,15 +40,16 @@ export default async function StudioKnowledgePage({ params, searchParams }: {
       topicName: change.topicName, when: relativeTime(change.at, now), waiting: change.state === "pending",
     }));
     if (!subjects.length) return <main className="knowledge-form kf-home studio-visual">
-      <header className="kf-home-head"><h1>Knowledge</h1></header>
+      <header className="kf-home-head"><h1 id="knowledge-home-title" tabIndex={-1}>Knowledge</h1>{bin}</header>
+      {notice}
       <section className="kf-empty" aria-label="No subjects yet">
         <h2>No subjects yet</h2>
         <p>Create a subject to organize cited takeaways about a product, platform, or market.</p>
         <div className="kf-home-actions">{create}</div>
       </section>
     </main>;
-    return <KnowledgeHome subjects={subjects} changes={changes} create={create}
-      extra={<Link href="/studio/knowledge?view=takeaways" className="studio-action">All takeaways</Link>} />;
+    return <KnowledgeHome subjects={subjects} changes={changes} create={create} removalLocationId={removalLocationId} notice={notice}
+      extra={<><Link href="/studio/knowledge?view=takeaways" className="studio-action">All takeaways</Link>{bin}</>} />;
   }
   const status = knowledgeStatus(query.status);
   const topicId = knowledgeTopic(query.topic);

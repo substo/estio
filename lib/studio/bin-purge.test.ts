@@ -29,6 +29,7 @@ test("purge keys cover media, frames, storyboard pictures and transcripts, and n
 function harness(plan: PurgePlanItem[], failKey?: string) {
   const calls: string[] = [], deleted: string[] = [];
   const db = { async call<T>(fn: string, args?: Record<string, unknown>) {
+    if (fn === "studio_expire_knowledge_subject_bin") return 0 as T;
     if (fn === "studio_bin_purge_candidates") { calls.push(`plan ${args?.p_cutoff}`); return plan as T; }
     if (fn === "studio_bin_claim_purge") return (plan.find(i => i.id === args?.p_id) ?? null) as T;
     calls.push(`finish ${args?.p_kind} ${args?.p_id}`); return true as T;
@@ -76,6 +77,7 @@ test("resuming a Library purge skips acknowledged objects and finishes the claim
   let interrupted = true;
   let finished = false;
   const db = { async call<T>(fn: string, args?: Record<string, unknown>) {
+    if (fn === "studio_expire_knowledge_subject_bin") return 0 as T;
     if (fn === "studio_bin_purge_candidates") return [item] as T;
     if (fn === "studio_bin_claim_purge") return { ...item, removedObjectDigests: [...receipts] } as T;
     if (fn === "studio_ack_library_bin_object") receipts.push(String(args?.p_digest));
@@ -99,12 +101,16 @@ test("an expired paste uses the database-only original purge", async () => {
   const calls: string[] = [];
   const db = { async call<T>(fn: string, args?: Record<string, unknown>) {
     calls.push(fn);
+    if (fn === "studio_expire_knowledge_subject_bin") {
+      assert.deepEqual(args, { p_limit: 50, p_cutoff: "2026-12-01T00:00:00.000Z" });
+      return 2 as T;
+    }
     if (fn === "studio_bin_paste_purge_candidates") return [{ kind: "knowledge_paste", locationId: LOC, id: piece.id }] as T;
     assert.equal(fn, "studio_expire_knowledge_paste");
     assert.deepEqual(args, { p_location: LOC, p_id: piece.id, p_cutoff: "2026-12-01T00:00:00.000Z" });
     return true as T;
   } };
   const result = await runStudioBinPurge({ db, store: null, now: new Date("2026-12-31T00:00:00Z") });
-  assert.deepEqual(result, { purged: 1, failed: 0, objectsDeleted: 0 });
-  assert.equal(calls.length, 2);
+  assert.deepEqual(result, { purged: 3, failed: 0, objectsDeleted: 0 });
+  assert.equal(calls.length, 3);
 });

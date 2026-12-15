@@ -26,6 +26,20 @@ export async function moveToBin(locationId: string, kind: BinKind, id: string): 
 export async function restoreFromBin(locationId: string, kind: BinKind, id: string): Promise<boolean> {
   const access = await requireMember(locationId);
   if (!uuid.test(id)) throw new StudioCommandError("Invalid item.");
+  if (kind === "knowledge_subject") {
+    try {
+      return await studioDb.call<boolean>("studio_restore_knowledge_subject_bin", {
+        p_location: access.locationId, p_app: access.app, p_user: access.userId, p_subject: id,
+      });
+    } catch (error) {
+      if (error instanceof StudioDbError) {
+        if (error.code === "42501") throw new StudioCommandError("Use your own Location admin account to restore a subject.");
+        if (error.code === "23505") throw new StudioCommandError("An existing subject conflicts with this one. Check its name and Our business setting.");
+        if (error.code === "23503") throw new StudioCommandError("A linked record is unavailable. Studio kept the subject in the Bin.");
+      }
+      throw error;
+    }
+  }
   try { return await studioDb.call<boolean>("studio_restore_bin_item", { ...identity(access), p_kind: kind, p_id: id }); }
   catch (error) {
     if (error instanceof StudioDbError && error.code === "BN002") throw new StudioCommandError("Restore the piece this video belongs to first.");
@@ -37,8 +51,15 @@ export async function restoreFromBin(locationId: string, kind: BinKind, id: stri
 export async function listBin(locationId: string): Promise<BinListItem[] | null> {
   const access = await getStudioAccess(locationId);
   if (!access) return null;
-  const rows = await studioDb.call<Array<Omit<BinListItem, "purgesAt">>>("studio_list_bin", identity(access));
-  return rows.map(r => ({ ...r, purgesAt: binPurgesAt(r.deletedAt) }));
+  type BinRow = Omit<BinListItem, "purgesAt">;
+  const [rows, subjects] = await Promise.all([
+    studioDb.call<BinRow[]>("studio_list_bin", identity(access)),
+    access.role === "ADMIN" && !(await auth()).actor ? studioDb.call<BinRow[]>("studio_list_knowledge_subject_bin", {
+      p_location: access.locationId, p_app: access.app, p_user: access.userId,
+    }) : [],
+  ]);
+  return [...rows, ...subjects].sort((a, b) => Date.parse(b.deletedAt) - Date.parse(a.deletedAt))
+    .map(r => ({ ...r, purgesAt: binPurgesAt(r.deletedAt) }));
 }
 
 export function requireBinPurgeStore() {

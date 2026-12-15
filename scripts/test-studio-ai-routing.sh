@@ -234,6 +234,9 @@ done
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction --file=prisma/migrations/20261219269000_knowledge_v2_scheduled_conversation_receipts/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction --file=prisma/migrations/20261219270000_knowledge_v2_failed_usage/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction --file=prisma/migrations/20261219271000_knowledge_v2_maintenance_subscription/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction --file=prisma/migrations/20261219272000_knowledge_subject_bin/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-subject-bin-assertions.sql \
+  2>&1 | sed -E 's#postgres(ql)?://[^ ]+#[redacted]#g'
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_erasure_storage?host=$routing_test_dir/socket" \
   npx tsx --test studio/tests/knowledge-conversation-watch.db.test.ts
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-phase6-conflict-assertions.sql \

@@ -7,6 +7,7 @@ import { BinPurgeButton } from "../../_components/bin-purge-button";
 import { BinRestoreButton } from "../../_components/bin-restore-button";
 
 import { SourceLifecycleButton } from "../knowledge/subjects/[subjectId]/settings/source-lifecycle";
+import { SubjectRemoval } from "../knowledge/subjects/subject-removal";
 
 import { KnowledgeErasureControl } from "../../_components/knowledge-erasure-control";
 import { PrivacyErasures } from "./privacy-erasures";
@@ -22,30 +23,32 @@ export default async function StudioBinPage({ params, searchParams }: { params: 
   return (
     <main className="mx-auto max-w-3xl space-y-6 p-6 md:p-10">
       <header className="space-y-2">
-        <nav className="flex gap-4 text-sm"><Link href="/studio/library" className="text-muted-foreground hover:underline">Research library</Link><Link href="/studio/content" className="text-muted-foreground hover:underline">Content pipeline</Link></nav>
+        <nav className="flex flex-wrap gap-4 text-sm"><Link href="/studio/library" className="text-muted-foreground hover:underline">Research library</Link><Link href="/studio/content" className="text-muted-foreground hover:underline">Content pipeline</Link><Link href="/studio/knowledge" className="text-muted-foreground hover:underline">Knowledge</Link></nav>
         <h1 id="studio-bin-title" tabIndex={-1} className="text-3xl font-semibold tracking-tight">Bin</h1>
-        <p className="text-muted-foreground">Deleted pieces, footage and sources stay here for {BIN_RETENTION_DAYS} days. Restore anything you still need; the rest is deleted for good.</p>
+        <p className="text-muted-foreground">Restore deleted items within {BIN_RETENTION_DAYS} days. Studio removes expired items automatically.</p>
       </header>
       {items.length ? <ul className="space-y-2">{items.map(item => (
         <li key={`${item.kind}:${item.id}`} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-3">
           <div className="min-w-0">
             <p className="break-words font-medium">{item.name}</p>
-            <p className="text-xs text-muted-foreground">{item.kind === "content" ? `Piece${Number(item.detail) ? ` · ${item.detail} ${Number(item.detail) === 1 ? "upload" : "uploads"}` : ""}` : item.kind === "library" ? String(item.detail ?? "Library source") : item.kind === "knowledge_source" ? "Knowledge source" : item.kind === "knowledge_paste" ? "Pasted original" : `Footage from “${item.detail}”`} · deleted {day(item.deletedAt)} · {item.purgeStarted ? "Permanent deletion started" : `${daysLeft(item.purgesAt)} ${daysLeft(item.purgesAt) === 1 ? "day" : "days"} left`}</p>
+            <p className="text-xs text-muted-foreground">{item.kind === "content" ? `Piece${Number(item.detail) ? ` · ${item.detail} ${Number(item.detail) === 1 ? "upload" : "uploads"}` : ""}` : item.kind === "library" ? String(item.detail ?? "Library source") : item.kind === "knowledge_source" ? "Knowledge source" : item.kind === "knowledge_paste" ? "Pasted original" : item.kind === "knowledge_subject" ? "Knowledge subject" : `Footage from “${item.detail}”`} · deleted {day(item.deletedAt)} · {item.kind === "knowledge_subject" ? <>expires <time dateTime={item.purgesAt}>{day(item.purgesAt)}</time></> : item.purgeStarted ? "Permanent deletion started" : `${daysLeft(item.purgesAt)} ${daysLeft(item.purgesAt) === 1 ? "day" : "days"} left`}</p>
           </div>
           <div className="flex flex-wrap gap-2">
             {item.kind === "knowledge_source" && item.watchId && <KnowledgeErasureControl
               locationId={locationId} kind="watch" originalId={item.watchId} name={item.name} />}
             {(item.kind === "knowledge_paste" || item.kind === "library") && <KnowledgeErasureControl
               locationId={locationId} kind={item.kind === "library" ? "library" : "paste"} originalId={item.id} name={item.name} />}
-            {item.purgeStarted ? null : <BinRestoreButton locationId={locationId} kind={item.kind} id={item.id} name={item.name} />}
-            {item.kind === "knowledge_source" || item.kind === "knowledge_paste"
+            {!item.purgeStarted && (item.kind !== "knowledge_subject" || daysLeft(item.purgesAt) > 0) &&
+              <BinRestoreButton locationId={locationId} kind={item.kind} id={item.id} name={item.name} />}
+            {item.kind === "knowledge_subject" ? <SubjectRemoval locationId={locationId} subjectId={item.id} name={item.name} inBin />
+              : item.kind === "knowledge_source" || item.kind === "knowledge_paste"
               ? item.subjectId && (item.watchId || item.kind === "knowledge_paste") && <SourceLifecycleButton locationId={locationId}
                 subjectId={item.subjectId} sourceId={item.watchId ?? item.id} name={item.name}
                 target={item.kind === "knowledge_paste" ? "paste" : "watch"} action="forever" focusAfter="studio-bin-title" />
               : <BinPurgeButton locationId={locationId} {...item} />}
           </div>
         </li>))}</ul>
-        : <p className="rounded-lg border p-6 text-sm text-muted-foreground">The Bin is empty. Deleted pieces, footage and sources will appear here.</p>}
+        : <p className="rounded-lg border p-6 text-sm text-muted-foreground">The Bin is empty.</p>}
       <PrivacyErasures locationId={locationId} category={query?.privacy} cursor={query?.after} requestId={query?.erasure} />
     </main>
   );

@@ -431,6 +431,7 @@
   position: absolute; right: 1rem; top: 1rem; display: grid; place-items: center; width: 2.125rem; height: 2.125rem; border-radius: 50%;
   background: var(--form-surface); color: var(--form-ink);
 }
+.kf-card-remove { position: absolute; top: 0.6rem; right: 0.6rem; z-index: 2; }
 .kf-card-meta { color: var(--form-muted); font-size: var(--form-text-small); }
 .kf-card-flags { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.6rem; position: relative; z-index: 1; }
 .kf-card-flag { display: inline-block; padding: 0.1rem 0.55rem; border-radius: var(--form-radius-pill); background: var(--form-surface); color: var(--form-ink); font-size: var(--form-text-small); font-weight: var(--form-weight-control); }

@@ -68,7 +68,7 @@ export async function listStudioJobs(locationId: string, page = 0, focus?: strin
   const [jobs, workers] = await Promise.all([
     studioDb.rows<StudioJobRow>(Prisma.sql`
       with page as (
-        select * from studio.studio_jobs where location_id=${access.locationId}
+        select * from studio.studio_jobs where location_id=${access.locationId} and not knowledge_subject_binned
         order by (id IS NOT DISTINCT FROM ${focusId}::uuid) desc,created_at desc,id asc limit 26 offset ${page * 25}
       )
       select t.id,t.kind,t.status,t.attempts,t.max_attempts,t.run_after,t.last_error_code,t.last_error_message,
@@ -146,7 +146,7 @@ export async function studioJobAction(locationId: string, jobId: string, action:
           THEN studio.studio_synthesis_needs_review(t.location_id,NULL,t.id) ELSE false END AS "paidSynthesisAttempt",
         (select jsonb_build_object('revoked_at', d.revoked_at) from studio.studio_devices d
           where d.id=t.device_id and d.location_id=t.location_id) as device
-      from studio.studio_jobs t where location_id=${access.locationId} and id=${jobId}::uuid`);
+      from studio.studio_jobs t where location_id=${access.locationId} and id=${jobId}::uuid and not knowledge_subject_binned`);
     const job = jobs[0];
     if (!job) throw new Error("Job not found.");
     if (!canRetryStudioJob(access, job)) {

@@ -15,6 +15,7 @@ import { SubjectCards } from "./subjects/subject-cards";
 import { SubjectArtwork } from "./subjects/subject-artwork";
 import { SourceImpactCounts } from "../../_components/source-impact-counts";
 import { UpdateCard } from "./_review/update-card";
+import { withReadingLevel } from "@/lib/studio/knowledge-screens-presenter";
 
 Object.assign(globalThis, { React });
 
@@ -72,7 +73,7 @@ const home = async (props: Partial<React.ComponentProps<typeof import("./knowled
 test("the Knowledge home in Form: title with Add subject, search first, subject cards, then the latest changes", async () => {
   const html = await home();
   assert.match(html, /<main class="knowledge-form kf-home studio-visual"/);
-  assert.ok(html.indexOf("<h1>Knowledge</h1>") < html.indexOf("Add subject") && html.indexOf("Add subject") < html.indexOf('role="search"')
+  assert.ok(html.indexOf(">Knowledge</h1>") < html.indexOf("Add subject") && html.indexOf("Add subject") < html.indexOf('role="search"')
     && html.indexOf('role="search"') < html.indexOf("kf-cards") && html.indexOf("kf-cards") < html.indexOf("Latest changes"));
   assert.match(html, /<input[^>]*type="search"[^>]*aria-label="Search Knowledge"[^>]*aria-keyshortcuts="\/"/);
   assert.match(html, /<kbd aria-hidden="true">\/<\/kbd>/);
@@ -86,6 +87,13 @@ test("the Knowledge home in Form: title with Add subject, search first, subject 
   assert.match(html, /All takeaways/);
   // Only controls that work are shown: no view or filter icon, no See all.
   assert.doesNotMatch(html, /See all|aria-label="(View|Filter)/);
+});
+
+test("the reading level link keeps topic filters and the citation fragment", () => {
+  assert.equal(withReadingLevel("/studio/knowledge/subjects/example?topic=room&page=2&level=1#citations", 3),
+    "/studio/knowledge/subjects/example?topic=room&page=2&level=3#citations");
+  assert.equal(withReadingLevel("/studio/knowledge/subjects/example#citations", 2),
+    "/studio/knowledge/subjects/example?level=2#citations");
 });
 
 test("the home shows no latest-changes list when nothing changed, and its cards still come first", async () => {

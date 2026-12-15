@@ -33,6 +33,12 @@ export async function runStudioBinPurge(deps: Omit<PurgeDependencies, "store"> &
   const fn = store ? "studio_bin_purge_candidates" : "studio_bin_paste_purge_candidates";
   const plan = await db.call<Pick<PurgePlanItem, "kind" | "locationId" | "id">[]>(fn, { p_cutoff: cutoff, p_limit: BIN_PURGE_BATCH });
   const result: PurgeResult = { purged: 0, failed: 0, objectsDeleted: 0 };
+  try {
+    result.purged += await db.call<number>("studio_expire_knowledge_subject_bin", { p_cutoff: cutoff, p_limit: BIN_PURGE_BATCH });
+  } catch {
+    result.failed += 1;
+    deps.log?.("Knowledge subject expiry could not run.");
+  }
   for (const candidate of plan) {
     try {
       if (candidate.kind === "knowledge_source" || candidate.kind === "knowledge_paste") {

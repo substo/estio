@@ -26,10 +26,13 @@ export function effectiveReadingLevel(chosen: ReadingLevel | undefined, all: boo
 /** Carry the chosen reading level into a link inside the subject page. */
 export function withReadingLevel(href: string, level?: ReadingLevel) {
   if (!level) return href;
-  const at = href.indexOf("?");
-  const params = new URLSearchParams(at < 0 ? "" : href.slice(at + 1));
+  const hashAt = href.indexOf("#");
+  const address = hashAt < 0 ? href : href.slice(0, hashAt);
+  const hash = hashAt < 0 ? "" : href.slice(hashAt);
+  const at = address.indexOf("?");
+  const params = new URLSearchParams(at < 0 ? "" : address.slice(at + 1));
   params.set("level", String(level));
-  return `${at < 0 ? href : href.slice(0, at)}?${params}`;
+  return `${at < 0 ? address : address.slice(0, at)}?${params}${hash}`;
 }
 
 export function subjectHref(subjectId: string, topicId?: string, lens?: KnowledgeLens, page = 0, category?: string) {

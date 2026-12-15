@@ -24,6 +24,7 @@ import { EditorialMemorySettings } from "./editorial-memory";
 import { SubjectQuality } from "./subject-quality";
 import { loadSubjectQuality } from "./subject-quality-action";
 import { SourcesView } from "./sources-view";
+import { SubjectRemoval } from "../../subject-removal";
 
 export const dynamic = "force-dynamic";
 
@@ -83,5 +84,6 @@ export default async function KnowledgeSubjectSettingsPage({ params, searchParam
       { id: subjectId, label: subject.name, prefs: preferences.subject },
       { id: null, label: "Whole Location", prefs: preferences.location },
     ]} />}
+    {canEdit && <SubjectRemoval locationId={locationId} subjectId={subjectId} name={subject.name} />}
   </SourcesView>;
 }

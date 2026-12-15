@@ -23,8 +23,9 @@ export const matchesQuery = (query: string, ...parts: Array<string | null | unde
 };
 
 /** The Knowledge home in Form: title and Add subject, search, subject cards, then the latest changes. Existing content comes first. */
-export function KnowledgeHome({ subjects, changes, create, extra }: {
+export function KnowledgeHome({ subjects, changes, create, extra, removalLocationId, notice }: {
   subjects: readonly KnowledgeSubjectSummary[]; changes: readonly HomeChange[]; create: ReactNode; extra?: ReactNode;
+  removalLocationId?: string; notice?: ReactNode;
 }) {
   const [query, setQuery] = useState("");
   const input = useRef<HTMLInputElement>(null);
@@ -42,16 +43,17 @@ export function KnowledgeHome({ subjects, changes, create, extra }: {
   const searching = query.trim().length > 0;
   return <main className="knowledge-form kf-home studio-visual">
     <header className="kf-home-head">
-      <h1>Knowledge</h1>
+      <h1 id="knowledge-home-title" tabIndex={-1}>Knowledge</h1>
       <div className="kf-home-actions">{extra}{create}</div>
     </header>
+    {notice}
     <div className="kf-search" role="search">
       <Search className="size-4" aria-hidden="true" />
       <input ref={input} type="search" value={query} onChange={event => setQuery(event.target.value)} aria-label="Search Knowledge"
         aria-keyshortcuts="/" placeholder="Search Knowledge" autoComplete="off" />
       <kbd aria-hidden="true">/</kbd>
     </div>
-    {shownSubjects.length ? <SubjectCards subjects={shownSubjects} /> : null}
+    {shownSubjects.length ? <SubjectCards subjects={shownSubjects} removalLocationId={removalLocationId} /> : null}
     {shownChanges.length ? <>
       <div className="kf-section-row"><h2>Latest changes</h2></div>
       <ul className="kf-latest" aria-label="Latest changes">

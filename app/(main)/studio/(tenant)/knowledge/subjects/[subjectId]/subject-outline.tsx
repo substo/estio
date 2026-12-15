@@ -258,8 +258,8 @@ export function SubjectOutline({ topicPaths, topicHrefs, locationId, canDecide, 
       </>}
       <div className="kf-links">
         {section.href && <Link className="kf-link" href={section.href.replace("#citations", "#review-history")}>History</Link>}
-        <button type="button" className="kf-link" aria-pressed={current === 3}
-          onClick={() => setOverrides(previous => ({ ...previous, [section.id]: current === 3 ? level : 3 }))}>Full text</button>
+        {level !== 3 && <button type="button" className="kf-link" aria-pressed={current === 3}
+          onClick={() => setOverrides(previous => ({ ...previous, [section.id]: current === 3 ? level : 3 }))}>Full text</button>}
         {section.href && current === 3 && <Link className="kf-link" href={section.href}>Open takeaway</Link>}
         {section.pendingUpdateId && section.pendingUpdateId !== reviewDetail?.update.id && <Link
           className="kf-link" href={subjectUpdatesHref(subjectId, { updateId: section.pendingUpdateId })} scroll={false}>Review update</Link>}
