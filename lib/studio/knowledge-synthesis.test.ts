@@ -59,10 +59,13 @@ test("background skips personal devices and applies the Location summaries model
     { kind: "device_codex" }, { kind: "chatgpt_subscription", model: "chain-model" }, { kind: "openai_key" },
   ], taskDefaults: { summaries: { chatgpt_subscription: "summary-model" } } });
   const result = resolveAiRoute({
-    operation: "knowledge_synthesis", settings, requester: null, budget: null,
-    connections: [{ id: "hosted", kind: "chatgpt_subscription", scope: "location", label: "ChatGPT", status: "ready",
+    operation: "knowledge_synthesis", settings, requester: null, background: true, budget: null,
+    connections: [{ id: "device_codex:mac", kind: "device_codex", scope: "device", label: "Codex", status: "ready",
+      deviceId: "mac", ownerUserId: "other-member", paid: false, models: [], modelsSource: "reported", defaultModel: null },
+    { id: "hosted", kind: "chatgpt_subscription", scope: "location", label: "ChatGPT", status: "ready",
       paid: false, models: [], modelsSource: "curated", defaultModel: null }],
   });
   assert.deepEqual(result.candidates.map(c => [c.kind, c.model]), [["chatgpt_subscription", "summary-model"]]);
-  assert.match(result.skipped.find(s => s.kind === "device_codex")?.reason ?? "", /background work/);
+  assert.match(result.skipped.find(s => s.kind === "device_codex")?.reason ?? "", /no authorised subscription owner/);
+  assert.match(result.skipped.find(s => s.kind === "openai_key")?.reason ?? "", /explicit approval to spend/);
 });
