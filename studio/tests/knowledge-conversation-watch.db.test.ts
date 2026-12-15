@@ -138,6 +138,9 @@ test("scheduled conversations compare and resume at whole exchanges under the re
   let pressureTrace: "legacy" | "grouped" | "over-limit" | undefined;
   let pressureReceipts: string[] = [];
   let pressureCalls: { name: string; error?: string; requestBytes: number; resultBytes: number }[] = [];
+  let cumulativeTrace: "baseline" | "grouped" | "overage" | "remainder" | undefined;
+  let cumulativeUsage: { input: number; cached: number; output: number; requests: number } | undefined;
+  let cumulativeReceipts: string[] = [];
   let nativeTrace: "wide" | "reduced" | undefined;
   const nativeCalls: Array<Record<string, number>> = [];
   let denseExpected: { turns: string[]; readHead: unknown } | undefined;
@@ -163,12 +166,17 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     assert.equal(prompt.sourceKind, scoped?.kind ?? "watch");
     assert.equal(prompt.budget.unitTokens, 96_000);
     assert.equal(prompt.budget.paidMicros, 0);
-    assert.match(prompt.goal, /smaller limit/);
+    const grouped = Boolean(cumulativeTrace && cumulativeTrace !== "baseline");
+    if (!grouped) assert.match(prompt.goal, /smaller limit/);
     const setting = (key: string) => JSON.parse(args.find(arg => arg.startsWith(key + "="))!.slice(key.length + 1));
     const skill = setting("developer_instructions");
-    assert.equal(setting("mcp_servers.knowledge.enabled_tools").includes("read_comparison"), !scoped);
+    const enabledTools = setting("mcp_servers.knowledge.enabled_tools");
+    assert.equal(enabledTools.includes("read_comparison"), !scoped && !grouped);
     assert.match(skill, /Read every part of the selected source/);
-    if (scoped) {
+    if (grouped) {
+      assert.deepEqual(enabledTools, ["open_comparison", "read_comparison_context", "stage_comparison"]);
+      assert.match(skill, /assistant-only blocks/);
+    } else if (scoped) {
       assert.match(skill, /Call read_thread first\. After its final page, read the outline/);
       assert.doesNotMatch(skill, /read_comparison/);
     } else {
@@ -182,19 +190,160 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     const results = lines[Symbol.asyncIterator]();
     const events: object[] = [{ type: "thread.started", thread_id: randomUUID() }, { type: "turn.started" }];
     const successfulCalls: Record<string, number> = {};
+    // Estimate a fresh input for every model request. The carried prefix counts
+    // again, including cached input. The transport injects no terminal totals.
+    const estimate = (text: string) => Math.ceil(Buffer.byteLength(text) / 4);
+    let prefix = "";
+    let nativeInput = 0;
+    let nativeCached = 0;
+    let nativeOutput = 0;
+    let nativeRequests = 0;
+    const modelRequest = (response: string) => {
+      const current = estimate(prefix);
+      if (nativeRequests++) nativeCached += Math.min(current, previousPrefix);
+      previousPrefix = current;
+      nativeInput += current;
+      nativeOutput += estimate(response);
+      prefix += response;
+    };
+    let previousPrefix = 0;
     const rpc = async (name: string, args: object = {}) => {
+      const call = JSON.stringify({ name, arguments: args });
+      if (cumulativeTrace) modelRequest(call);
       socket.write(JSON.stringify({ jsonrpc: "2.0", id: events.length, method: "tools/call", params: { name, arguments: args } }) + "\n");
       const { value } = await results.next();
       assert.ok(typeof value === "string", "The broker returned a JSON-RPC response");
       const envelope = JSON.parse(value);
       events.push({ type: "item.completed", item: { type: "mcp_tool_call", server: "knowledge", tool: name } });
-      const result = JSON.parse(envelope.result.content[0].text);
+      const content = envelope.result.content[0].text;
+      if (cumulativeTrace) prefix += content;
+      const result = JSON.parse(content);
       if (pressureTrace) pressureCalls.push({ name, error: result.error,
         requestBytes: Buffer.byteLength(JSON.stringify(args)), resultBytes: Buffer.byteLength(JSON.stringify(result)) });
       if (!result.error) successfulCalls[name] = (successfulCalls[name] ?? 0) + 1;
       return result;
     };
     try {
+      if (cumulativeTrace) {
+        socket.write(JSON.stringify({ jsonrpc: "2.0", id: 0, method: "tools/list" }) + "\n");
+        const inventory = JSON.parse((await results.next()).value!).result.tools;
+        assert.deepEqual(inventory.map((tool: { name: string }) => tool.name).sort(), [...enabledTools].sort());
+        prefix = skill + input + JSON.stringify(inventory);
+        assert.ok(denseExpected);
+        const done = () => {
+          const message = "Comparison finished.";
+          modelRequest(message);
+          cumulativeUsage = { input: nativeInput, cached: nativeCached, output: nativeOutput, requests: nativeRequests };
+          return reply([...events, { type: "item.completed", item: { type: "agent_message", text: message } },
+            { type: "turn.completed", model: "fixture-native-codex", usage: {
+              input_tokens: nativeInput, cached_input_tokens: nativeCached, output_tokens: nativeOutput,
+            } }].map(event => JSON.stringify(event)).join("\n"));
+        };
+        const pages = [];
+        let outline;
+        if (grouped) {
+          const opened = await rpc("open_comparison");
+          assert.equal(opened.error, undefined, opened.message);
+          assert.equal(opened.sourceComplete, true);
+          ({ outline } = opened);
+          pages.push(...opened.pages);
+        } else {
+          let cursor: string | undefined;
+          do {
+            const page = await rpc("read_thread", { cursor });
+            assert.equal(page.error, undefined, page.message);
+            pages.push(page);
+            cursor = page.nextCursor;
+          } while (cursor);
+          outline = await rpc("list_outline", { depth: 1 });
+        }
+        assert.equal(outline.error, undefined, outline.message);
+        assert.ok(outline.nextCursor);
+        assert.deepEqual(pages[0].readHead, denseExpected.readHead);
+        const parts = pages.flatMap(page => page.parts) as Array<{ partId: string; text: string }>;
+        const delivered = parts.map(part => part.text).join("\n");
+        const normalizedSource = (text: string) => text.replaceAll(/\[Codex[^\n]*\]\n/g, "").replaceAll(/\s/g, "");
+        assert.equal(createHash("sha256").update(normalizedSource(delivered)).digest("hex"),
+          createHash("sha256").update(normalizedSource(denseExpected.turns.join(""))).digest("hex"),
+          "The complete turns reached the native session in source order");
+        if (cumulativeTrace === "remainder") {
+          for (const fact of denseFacts) assert.ok(!delivered.includes(fact));
+          const staged = await rpc("stage_comparison", { changes: [], coverage: {
+            processedPartIds: parts.map(part => part.partId), skipReason: "The remaining notes repeat the routine soil checks.",
+          } });
+          assert.equal(staged.completionPending, true, JSON.stringify(staged));
+          return done();
+        }
+        assert.equal((delivered.match(/\[Codex[^\n]* · Assistant final\]/g) ?? []).length, 2);
+        assert.doesNotMatch(delivered, /\[Codex[^\n]* · User\]/);
+
+        type Read = { tool: string; input: object };
+        const retrieval = async (reads: Read[], size: number) => {
+          const results = [];
+          for (let offset = 0; offset < reads.length; offset += size) {
+            const batch = reads.slice(offset, offset + size);
+            if (grouped) {
+              const result = await rpc("read_comparison_context", { reads: batch });
+              assert.equal(result.error, undefined, JSON.stringify(result.results?.at(-1)));
+              results.push(...result.results);
+            } else {
+              assert.equal(batch.length, 1);
+              const result = await rpc(batch[0].tool, batch[0].input);
+              assert.equal(result.error, undefined, result.message);
+              results.push(result);
+            }
+          }
+          return results;
+        };
+        const searches = Array.from({ length: 24 }, (_, index) =>
+          ({ tool: "search_knowledge", input: { query: `Orchard record ${index + 1}`, limit: cumulativeTrace === "overage" ? 4 : 3 } }));
+        const [secondOutline, ...hits] = await retrieval([
+          { tool: "list_outline", input: { depth: 1, cursor: outline.nextCursor } }, ...searches,
+        ], !grouped ? 1 : cumulativeTrace === "overage" ? 9 : 16);
+        assert.ok(secondOutline.items.length);
+        const distinct = new Map<string, number>();
+        for (const page of hits) for (const hit of page.items) distinct.set(hit.id, hit.revision);
+        const reads = [...distinct].slice(0, 14).map(([id, revision]) =>
+          ({ tool: "read_section", input: { id, revision, level: "full" } }));
+        assert.equal(reads.length, 14);
+        const targets = await retrieval(reads, !grouped ? 1 : cumulativeTrace === "overage" ? 2 : 16);
+        targets.forEach((result, index) => {
+          assert.deepEqual({ id: result.id, revision: result.revision, level: "full" }, reads[index].input);
+          assert.match(result.text, /^Orchard record /);
+          assert.ok(result.evidenceRefs.length);
+        });
+        const changes = denseFacts.map((fact, index) => {
+          const target = targets[index];
+          const part = parts.find(candidate => candidate.text.includes(fact));
+          assert.ok(part);
+          const change = denseChange(fact, index, target.topicId, part.partId);
+          return { tool: "propose_change", input: index < 2 ? {
+            ...change, operation: "revise", targetIds: [target.id], baseVersions: { [target.id]: target.revision },
+          } : change };
+        });
+        const coverage = { processedPartIds: parts.map(part => part.partId),
+          skipReason: "The rest of the leading assistant block repeats routine observations." };
+        let staged;
+        if (grouped) {
+          staged = await rpc("stage_comparison", { changes, coverage });
+          cumulativeReceipts = staged.results.map((result: { proposalId: string }) => result.proposalId);
+        } else {
+          cumulativeReceipts = [];
+          for (const change of changes) {
+            const receipt = await rpc(change.tool, change.input);
+            assert.equal(receipt.error, undefined, receipt.message);
+            cumulativeReceipts.push(receipt.proposalId);
+          }
+          // The recorded trace made a fifth proposal call. Repeat an identical
+          // request key to exercise idempotency without creating a fifth change.
+          const repeat = await rpc(changes[0].tool, changes[0].input);
+          assert.equal(repeat.proposalId, cumulativeReceipts[0]);
+          staged = await rpc("complete_intake", { ...coverage, proposalIds: cumulativeReceipts });
+        }
+        assert.equal(staged.completionPending, true, JSON.stringify(staged));
+        assert.equal(new Set(cumulativeReceipts).size, denseFacts.length);
+        return done();
+      }
       if (!nativeTrace && !pressureTrace) {
         const earlyOutline = await rpc("list_outline");
         assert.equal(earlyOutline.error, "incomplete_coverage");
@@ -820,7 +969,8 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       SELECT target->'_watch' AS state,last_error,last_fingerprint,next_run_at>clock_timestamp() AS backoff
       FROM studio.studio_knowledge_watches WHERE id=${watch}::uuid`)[0];
 
-    const makeAgent = (conversationRecovery?: ReturnType<typeof createConversationRecovery>) => createKnowledgeAgentHandler({
+    const makeAgent = (conversationRecovery?: ReturnType<typeof createConversationRecovery>, legacy = true) => createKnowledgeAgentHandler({
+      legacyScheduledComparison: legacy ? true : undefined,
       deviceId: device, enabled: () => true, credentials, usage: async () => ({}), fetcher, conversationRecovery,
       adapter: provider => { assert.equal(provider, "codex"); return adapter; },
     });
@@ -1692,6 +1842,151 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     await writeFile(file, source());
     await client.$executeRaw`UPDATE studio.studio_knowledge_briefs SET brief='The south bed is checked before the vents open.'
       WHERE location_id=${loc}`;
+
+    // Companion 91 observed the same leading assistant block on each
+    // collection. Keep the 33-turn suffix and start from the saved position.
+    const originalTail = texts.splice(denseStart);
+    const leading = [1528, 2548].map((size, index) => {
+      const facts = denseFacts.slice(index * 2, index * 2 + 2).join("\n") + "\n";
+      return facts + turnText(denseStart + index, size).slice(facts.length);
+    });
+    const tail = Array.from({ length: 31 }, (_, index) => turnText(denseStart + index + 2, 750));
+    texts.push(...leading, ...tail);
+    for (const index of userTurns) if (index >= denseStart) userTurns.delete(index);
+    for (let index = 2; index < 32; index += 2) userTurns.add(denseStart + index);
+    await writeFile(file, source());
+
+    const meteredRecovery = () => createConversationRecovery(recoveryDirectory, device);
+    collectOnMac = createKnowledgeConversationsHandler({ ...collectorOptions, recovery: meteredRecovery() });
+    const saveNarrowed = async (id: string, stopped?: string) => {
+      const key = createHash("sha256").update(JSON.stringify([device, loc, id])).digest("hex");
+      await writeFile(join(recoveryDirectory, key + ".json"),
+        JSON.stringify({ limit: 1, ...(stopped ? { stopped, stoppedStrategy: 2 } : {}) }), { mode: 0o600 });
+    };
+    const leadingWatch = await seedDenseWatch(pressureStartPosition);
+    const overageWatch = await seedDenseWatch(pressureStartPosition);
+    await saveNarrowed(leadingWatch);
+    await saveNarrowed(overageWatch);
+    type MeteredUsage = { input: number; cached: number; output: number; requests: number };
+    let baselineUsage: MeteredUsage | undefined;
+    let leadingDigest: string | undefined;
+    for (const trace of ["baseline", "grouped", "overage"] as const) {
+      const id = trace === "overage" ? overageWatch : leadingWatch;
+      const pass = trace === "grouped" ? await offerDue(id) : await start(false, id);
+      assert.deepEqual(pass.collection.payload.positions, pressureStartPosition);
+      assert.equal((await meteredRecovery().collection(pass.collection))?.limit, 1);
+      const delta = await collect(pass.collection);
+      assert.deepEqual(delta.turns.map(turn => [turn.role, Buffer.byteLength(turn.text)]),
+        [["assistant", 1528], ["assistant", 2548]]);
+      assert.deepEqual(delta.turns.map(turn => turn.text), leading);
+      assert.equal(delta.positions[conversation], Buffer.byteLength(source(denseStart + 2)));
+      assert.equal(delta.more, true);
+      const digest = createHash("sha256").update(JSON.stringify(delta.turns)).digest("hex");
+      if (leadingDigest) assert.equal(digest, leadingDigest);
+      leadingDigest = digest;
+      await runMac(pass.collection);
+      compareOnMac = makeAgent(trace === "baseline" ? undefined : meteredRecovery(), trace === "baseline");
+      cumulativeUsage = undefined;
+      denseExpected = expectSource(delta, pressureStartPosition[conversation]);
+      cumulativeTrace = trace;
+      const before = finalizationCalls;
+      const agent = await compare(pass.job, pass.collection);
+      cumulativeTrace = undefined;
+      const usage = cumulativeUsage as MeteredUsage | undefined;
+      assert.ok(usage);
+      const total = usage.input + usage.output;
+      t.diagnostic(`Cumulative ${trace}: ${usage.requests} requests, ${usage.input} input, ${usage.cached} cached subset, ${usage.output} output, ${total} total.`);
+      const changes = () => client.$queryRaw`
+        SELECT idempotency_key AS receipt,status,kind,result->>'reason' AS reason FROM studio.studio_knowledge_changes
+        WHERE location_id=${loc} AND receipt->>'conversationWatchId'=${id} ORDER BY idempotency_key`;
+      const accepted = trace === "grouped";
+      assert.deepEqual(await densePosition(id), pressureStartPosition);
+      assert.deepEqual(await client.$queryRaw`
+        SELECT j.status,j.last_error_code,i.final_request IS NOT NULL AS finalized,
+          u.input_tokens,u.cached_tokens,u.output_tokens,u.completion_hash IS NOT NULL AS committed
+        FROM studio.studio_jobs j JOIN studio.studio_knowledge_run_usage u ON u.job_id=j.id
+        JOIN studio.studio_knowledge_agent_intakes i ON i.job_id=j.id WHERE j.id=${agent.id}::uuid`, [{
+        status: accepted ? "succeeded" : "failed", last_error_code: accepted ? null : "knowledge_token_limit",
+        finalized: accepted, committed: accepted, input_tokens: usage.input, cached_tokens: usage.cached, output_tokens: usage.output,
+      }]);
+      assert.equal(finalizationCalls, before + Number(accepted));
+      if (accepted) {
+        assert.ok(baselineUsage);
+        assert.ok(total < 96_000 && total * 3 < baselineUsage.input + baselineUsage.output);
+        assert.ok(usage.requests <= 6 && usage.requests * 6 < baselineUsage.requests);
+        const pending = cumulativeReceipts.map((receipt, index) => ({
+          receipt, status: "pending", kind: index < 2 ? "revise" : "add", reason: "ask_first",
+        }));
+        assert.deepEqual(await changes(), [...pending].sort((a, b) => a.receipt.localeCompare(b.receipt)));
+        for (const [index, receipt] of cumulativeReceipts.entries()) {
+          const quotes = await db.call<string[]>("studio_read_knowledge_pending_quotes", {
+            p_location: loc, p_app: app, p_user: actor, p_subject: subject, p_receipt: receipt,
+          });
+          assert.deepEqual(quotes, [denseFacts[index]]);
+        }
+        await finish(pass.job, true, true);
+        assert.deepEqual(await densePosition(id), delta.positions);
+        // A restarted collector must continue from the committed cursor
+        // through the still-present suffix without re-reading the opening pair.
+        collectOnMac = createKnowledgeConversationsHandler({ ...collectorOptions, recovery: meteredRecovery() });
+        let position = delta.positions;
+        let remaining = true;
+        const coveredTail: string[] = [];
+        for (let limit = 2; remaining; limit *= 2) {
+          const continuation = await start(true, id);
+          assert.deepEqual(continuation.collection.payload.positions, position);
+          assert.equal((await meteredRecovery().collection(continuation.collection))?.limit, limit);
+          const next = await collect(continuation.collection);
+          assert.ok(next.turns.length);
+          coveredTail.push(...next.turns.map(turn => turn.text));
+          await runMac(continuation.collection);
+          denseExpected = expectSource(next, position[conversation]);
+          cumulativeTrace = "remainder";
+          await compare(continuation.job, continuation.collection);
+          cumulativeTrace = undefined;
+          remaining = next.more === true;
+          await finish(continuation.job, true, remaining);
+          position = next.positions;
+          assert.deepEqual(await densePosition(id), position);
+        }
+        assert.deepEqual(coveredTail, tail);
+        const unchanged = await offerDue(id);
+        assert.deepEqual((await collect(unchanged.collection)).turns, []);
+        await runMac(unchanged.collection);
+        await finish(unchanged.job, false);
+        assert.deepEqual(await claim(), []);
+        assert.deepEqual(await densePosition(id), position);
+        assert.deepEqual(await changes(), [...pending].sort((a, b) => a.receipt.localeCompare(b.receipt)));
+      } else {
+        assert.ok(total > 96_000 && total - usage.cached < 96_000, "Cached input is part of the refusal");
+        assert.deepEqual(await changes(), []);
+        await assert.rejects(() => run(pass.job), { code: "knowledge_watch_collection" });
+        assert.equal(await queue.fail(pass.job.id, hostId,
+          { code: "knowledge_watch_collection", message: "Synthetic native overage", retryable: false }, pass.job.lease_token), "failed");
+        if (trace === "baseline") {
+          baselineUsage = usage;
+          // Recreate the prior version's stopped receipt on this disposable Mac.
+          await saveNarrowed(id, digest);
+        } else {
+          collectOnMac = createKnowledgeConversationsHandler({ ...collectorOptions, recovery: meteredRecovery() });
+          const blocked = await offerDue(id);
+          await assert.rejects(() => collect(blocked.collection), {
+            code: "knowledge_context_limit", message: /same whole exchange/,
+          });
+          await runMac(blocked.collection);
+          await assert.rejects(() => run(blocked.job), { code: "knowledge_context_limit" });
+          assert.equal(await queue.fail(blocked.job.id, hostId,
+            { code: "knowledge_context_limit", message: "Synthetic unchanged native overage", retryable: false },
+            blocked.job.lease_token), "failed");
+          assert.deepEqual(await densePosition(id), pressureStartPosition);
+          assert.deepEqual(await changes(), []);
+        }
+      }
+    }
+    texts.splice(denseStart, 33, ...originalTail);
+    userTurns.clear();
+    for (const index of savedUserTurns) userTurns.add(index);
+    await writeFile(file, source());
 
     collectOnMac = ordinaryCollector;
     compareOnMac = makeAgent();

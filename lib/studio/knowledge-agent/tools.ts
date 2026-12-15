@@ -78,7 +78,7 @@ const readSection = tool("Read a full approved passage before proposing a change
   id, level: z.enum(["full", "bullets", "headline"]).optional(), revision: revision.optional(), asOf: date.optional(), cursor,
 });
 
-export const knowledgeAgentTools = {
+const deviceTools = {
   list_outline: tool("Read the approved outline, paths and coverage. Defaults to the entire subject.", {
     rootId: id.optional(), depth: z.number().int().min(0).max(10).optional(), cursor,
   }),
@@ -183,11 +183,35 @@ export const knowledgeAgentTools = {
   }),
 } as const;
 
+const comparisonRead = z.discriminatedUnion("tool", [
+  z.object({ tool: z.literal("search_knowledge"), input: searchKnowledge.input }).strict(),
+  z.object({ tool: z.literal("read_section"), input: readSection.input }).strict(),
+  z.object({ tool: z.literal("list_outline"), input: deviceTools.list_outline.input }).strict(),
+]);
+const comparisonWrite = z.discriminatedUnion("tool", [
+  z.object({ tool: z.literal("propose_change"), input: deviceTools.propose_change.input }).strict(),
+  z.object({ tool: z.literal("link"), input: deviceTools.link.input }).strict(),
+]);
+
+export const scheduledComparisonTools = ["open_comparison", "read_comparison_context", "stage_comparison"] as const;
+export const knowledgeAgentTools = {
+  ...deviceTools,
+  open_comparison: tool("Read the authorized conversation in order, together with the initial approved outline on the last page. Repeat with nextCursor until sourceComplete. Each part ID anchors exact quotes.", { cursor }),
+  read_comparison_context: tool("Run up to 16 known searches, full Statement reads or outline reads in one call. Results follow request order. The first error stops the batch. Retry it and any unserved reads.", {
+    reads: z.array(comparisonRead).min(1).max(16),
+  }),
+  stage_comparison: tool("Stage cited changes or links and finish coverage in one call. The first error stops the batch. Retry with the same request keys and include earlier successful receipts in coverage.proposalIds. Omit coverage only to send an oversized proposal set in multiple calls. Studio checks native usage before saving.", {
+    changes: z.array(comparisonWrite).max(20),
+    coverage: deviceTools.complete_intake.input.extend({ proposalIds: z.array(id).max(20).optional() }).optional(),
+  }),
+} as const;
+
 export type KnowledgeAgentTool = keyof typeof knowledgeAgentTools;
 export const knowledgeAnswerTools: KnowledgeAgentTool[] = ["search_knowledge", "read_section"];
 const allKnowledgeAgentToolNames = Object.keys(knowledgeAgentTools) as KnowledgeAgentTool[];
-// read_comparison is a companion MCP operation. The device API accepts only its individual reads.
-export const knowledgeAgentToolNames: KnowledgeAgentTool[] = allKnowledgeAgentToolNames.filter(name => name !== "read_comparison");
+// Grouped operations are local to the Companion. The device accepts only their individual operations.
+export const knowledgeAgentToolNames: KnowledgeAgentTool[] = (Object.keys(deviceTools) as Array<keyof typeof deviceTools>)
+  .filter(name => name !== "read_comparison");
 const setupOnly = new Set<KnowledgeAgentTool>(["propose_setup", "suggest_sources"]);
 export const knowledgeProjectTools = new Set<KnowledgeAgentTool>(["read_code", "read_project_map", "read_project_details", "save_project_progress", "read_project_exchange"]);
 export const knowledgeAgentToolsFor = (conversation: boolean, setup = false, learn = false, paste = false, setupOutline = false, projectTopic = false): KnowledgeAgentTool[] => knowledgeAgentToolNames.filter(name =>
@@ -196,7 +220,7 @@ export const knowledgeAgentToolsFor = (conversation: boolean, setup = false, lea
   && (paste ? name !== "propose_change" && name !== "read_thread" && name !== "read_code" : name !== "propose_paste_change"
     && (conversation ? name !== "read_source_chunk" : name !== "read_thread" && name !== "link")));
 /** Tools that write; every other tool only reads. */
-export const knowledgeAgentWriteTools = new Set<KnowledgeAgentTool>(["propose_change", "propose_paste_change", "complete_intake", "link", "propose_setup", "suggest_sources", "save_project_progress"]);
+export const knowledgeAgentWriteTools = new Set<KnowledgeAgentTool>(["propose_change", "propose_paste_change", "complete_intake", "link", "propose_setup", "suggest_sources", "save_project_progress", "stage_comparison"]);
 export const knowledgeAgentMcpTools = allKnowledgeAgentToolNames.map(name => ({
   name,
   description: knowledgeAgentTools[name].description,

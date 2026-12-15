@@ -1,6 +1,6 @@
 import { readKnowledgeFailureUsage } from "../knowledge-failure-usage";
 import type { ConversationRecovery } from "./knowledge-conversation-recovery";
-import { conversationComparison, conversationComparisonGuide, scheduledComparisonGuide } from "./knowledge-conversation-comparison";
+import { conversationComparison, conversationComparisonGuide, scheduledComparisonGuide, scheduledComparisonInstructions } from "./knowledge-conversation-comparison";
 import { createKnowledgeMaintenanceHandler } from "./knowledge-maintenance";
 import { projectAccessGrant, projectOid, projectTopicScope, type projectTurnAnchor } from "../knowledge-agent/project-policy";
 import { knowledgeEmbedding } from "../../ai/knowledge-embedding";
@@ -11,7 +11,7 @@ import { KnowledgeAgentToolInventoryError, withKnowledgeAgentMcp } from "../know
 import { knowledgeAgentAnswerVersion, knowledgeAnswerResult, knowledgeAnswerScope, knowledgeAnswerSubmission, prepareKnowledgeAnswer, type KnowledgeAnswerResult } from "../knowledge-agent/answer";
 import { aiWorkflowInstructions, knowledgeEditorialPreferenceGuide } from "../../ai/workflow-capabilities";
 import { redactEvidenceSecrets } from "./knowledge-conversation-redaction";
-import { knowledgeAnswerTools, knowledgeAgentPrompt, knowledgeAgentTools, knowledgeAgentSetupOutlineVersion, knowledgeAgentToolsFor, knowledgeAgentVersion, knowledgeProjectOllamaVersion, type KnowledgeAgentTool } from "../knowledge-agent/tools";
+import { knowledgeAnswerTools, knowledgeAgentPrompt, knowledgeAgentTools, knowledgeAgentSetupOutlineVersion, knowledgeAgentToolsFor, knowledgeAgentVersion, knowledgeProjectOllamaVersion, scheduledComparisonTools, type KnowledgeAgentTool } from "../knowledge-agent/tools";
 import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
 import { InvalidProviderResult, type CliEventTrace } from "./cli-events";
 import type { DeviceCredentials } from "./config";
@@ -64,6 +64,8 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
   fetcher?: typeof fetch;
   conversationHome?: string;
   conversationRecovery?: ConversationRecovery;
+  /** Reproduce the previous model contract in the disposable scheduler fixture. */
+  legacyScheduledComparison?: true;
   ollama?: KnowledgeOllama;
   encodeQuery?: (query: string, signal: AbortSignal) => Promise<number[]>;
   /** Content-free call summary (tool, operation, error code) so a run can be diagnosed without storing source text. */
@@ -111,6 +113,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     const conversationOnly = Boolean(sourceKind && !update);
     const meteredConversation = conversationOnly && budget !== undefined;
     const scheduledComparison = meteredConversation && sourceKind === "watch";
+    const groupedComparison = scheduledComparison && !deps.legacyScheduledComparison;
     if (structuredAnswer && (!legacyAnswer || !input.data.question || !input.data.answerScope)) {
       throw new StudioJobError("invalid_job_payload", "Invalid Knowledge answer job.", false);
     }
@@ -118,12 +121,14 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     const question = structuredAnswer ? redactEvidenceSecrets(input.data.question!) : "";
     let reply = "";
     let answer: KnowledgeAnswerResult | undefined;
-    const tools = discussionId ? ["read_section", "submit_answer"] as const
+    const tools = groupedComparison ? scheduledComparisonTools : discussionId ? ["read_section", "submit_answer"] as const
       : contextAnswer ? [...knowledgeAnswerTools, "submit_answer"] as const : structuredAnswer ? knowledgeAnswerTools : legacyAnswer
       ? [...knowledgeAnswerTools, "list_outline", "read_source_chunk", "complete_intake"] as const
       : [...knowledgeAgentToolsFor(Boolean(sourceKind || update), Boolean(setup), Boolean(project), input.data.pasteProposalVersion === 1,
         Boolean(setupOutlineVersion), Boolean(projectTopic)), ...(scheduledComparison ? ["read_comparison" as const] : [])];
-    const nativeSkill = async () => knowledgeAgentPrompt(structuredAnswer ? aiWorkflowInstructions(contextAnswer ? "knowledge_answer_context" : "knowledge_answer")
+    const nativeSkill = async () => groupedComparison
+      ? `${knowledgeAgentVersion}\n\n${aiWorkflowInstructions("knowledge_agent")}\n\n${scheduledComparisonInstructions}`
+      : knowledgeAgentPrompt(structuredAnswer ? aiWorkflowInstructions(contextAnswer ? "knowledge_answer_context" : "knowledge_answer")
       : `${aiWorkflowInstructions("knowledge_agent")}\n\n${await readFile(new URL("../knowledge-agent/skill.md", import.meta.url), "utf8")}`, [...tools], conversationOnly, meteredConversation);
     const localTools = pasteSubmissionId ? tools.filter(tool => tool !== "read_source_chunk") : tools;
     const localSkill = () => ollamaKnowledgeSkill(pasteSubmissionId ? "paste" : projectTopic ? "topic" : "overview", localTools);
@@ -466,7 +471,8 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
           : update && part === "slides" ? "Read this source update: it is only the on-screen slide text of a talk whose speech an earlier run already read. Follow the Read a source update steps and the slide text rule, propose only what the slides add, then finish with a short plain answer."
           : update ? "Read this source update: follow the Read a source update steps, propose the smallest durable changes that its content supports, then finish with a short plain answer."
           : comparison ? (sourceKind === "topic" ? "Learn durable information only about the focused topic." : "Learn durable changes from this conversation batch.") + " "
-            + (scheduledComparison ? scheduledComparisonGuide : conversationComparisonGuide)
+            + (groupedComparison ? "Use the bounded scheduled comparison tools to read, compare and stage coverage."
+              : scheduledComparison ? scheduledComparisonGuide : conversationComparisonGuide)
           : sourceKind === "topic" ? "Learn only durable information about the focused topic from its selected new conversation material."
           : sourceKind ? "Learn durable changes from this conversation batch. Follow each nextCursor once in order. Use the outline and focused searches to find related Knowledge. Read the full relevant results before proposing changes."
             : "Compare this pasted source with approved Knowledge and propose the smallest durable changes.",

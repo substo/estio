@@ -21,7 +21,7 @@ const plan = z.object({
   stopped: fingerprint.optional(),
   stoppedStrategy: z.number().int().positive().optional(),
 });
-const comparisonStrategy = 2;
+const comparisonStrategy = 3;
 
 const positionHash = (positions: ConversationBatch["positions"]) => hash(Object.entries(positions).sort(([a], [b]) => a.localeCompare(b)));
 
