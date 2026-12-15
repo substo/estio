@@ -35,6 +35,10 @@ Read [Studio product concept](documentation/studio-product-concept.md) before ch
 
 Follow [UI design principles](documentation/ui-design-principles.md). The first viewport serves the page's primary task: collection screens put existing content and browsing controls first, with secondary creation disclosed through compact actions. This does not require every form to be a modal. Use the app’s Dialog or AlertDialog for prompts. Verify populated/empty/mobile and keyboard disclosure states; do not surface idle automation telemetry.
 
+## Taste skills
+
+`extract-taste` turns a visual source (a site, image, video, app or code) into a taste canvas in `design/taste/<slug>/`: named CSS values, numbered rules and live example pieces. `refine-taste` makes the next version of a canvas from comments. Use them to capture or change a visual direction, not for routine UI work. Workflow: extract → build one page → comment → refine the system → roll out. The design system a project uses is recorded in Build and given to you with the task; if none is given, ask. Details: [.agents/skills/TASTE-SKILLS.md](.agents/skills/TASTE-SKILLS.md).
+
 ## Release integration
 
 Follow [one canonical release](documentation/release-workflow.md). Task worktrees merge into `release/studio-go-live`; deploy only its clean, committed, freshly fetched tip through the owned migrate-only script. Never deploy a sibling feature or dirty root. Preserve both parent changes and migrations. The server lease, deployed revision ancestry, immutable-input checks and release manifest are mandatory; do not bypass or delete locks. The shared root is a working branch; the dedicated canonical checkout owns deployments.

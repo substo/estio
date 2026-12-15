@@ -8,6 +8,8 @@ import { NotificationServiceWorker } from "@/components/notifications/notificati
 import { GeistSans } from 'geist/font/sans'
 import type { Metadata } from 'next'
 import '@/app/globals.css'
+import '@/components/form/tokens.css'
+import '@/components/form/form.css'
 import { APP_URL } from '@/lib/app-config';
 import { getRuntimeBuildId } from "@/lib/runtime/build-id";
 import { headers } from "next/headers";

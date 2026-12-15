@@ -1,0 +1,4 @@
+interface:
+  display_name: "Refine taste"
+  short_description: "Make the next version of a taste canvas"
+  default_prompt: "Use $refine-taste to make the next version of the canvas in design/taste/."

@@ -1,0 +1,237 @@
+/*
+ * Form design tokens: the one source of Form values for the whole app (owner decision 2026-12-12; promoted from the
+ * Knowledge-only scope on 2026-12-15). Read documentation/design-system.md before changing a value.
+ *
+ * - Colour tokens are declared per theme: light on `:root` and `.form-light`, dark on `.dark` (next-themes) and
+ *   `.form-dark`. A page can pin a theme for a subtree with `.form-light` / `.form-dark`.
+ * - Derived colours (mixes) are declared again on every theme selector, because a `var()` inside a custom property is
+ *   resolved where it is declared, not where it is used.
+ * - `*-hsl` triplets feed the shadcn bridge (`.form-scope`, below). components/form/tokens.test.ts checks that each
+ *   triplet matches its hex value.
+ * - Motion tokens collapse to zero under `prefers-reduced-motion: reduce` and inside `.form-reduce-motion`.
+ * - Tailwind exposes the same names as `form-*` (tailwind.config.ts). System fonts only: no @font-face, no web fonts.
+ * Declaring the tokens changes no page by itself: only Form components, `.form-scope` and `.knowledge-form` use them.
+ */
+:root,
+.form-light {
+  /* Surfaces */
+  --form-canvas: #fff;
+  --form-surface: #fff;
+  --form-soft: #f4f5f7;
+  --form-line: #e7e8eb;
+  /* Ink levels */
+  --form-ink: #101114;
+  --form-body: #2b2d33;
+  --form-muted: #63666e;
+  /* Accent: links, citations, focus */
+  --form-accent: #075fe8;
+  --form-on-accent: #fff;
+  /* Status */
+  --form-removed: #cf5959;
+  --form-added: #30986b;
+  --form-removed-text: #9b1c1c;
+  --form-added-text: #176b3a;
+  --form-notice: #8a5a00;
+  --form-notice-bg: #fff3d6;
+  --form-danger: #b92e31;
+  /* Subject tiles (artwork backgrounds) */
+  --form-tile-blue: #f1f5fb;
+  --form-tile-blue-hover: #e8f0fc;
+  --form-tile-warm: #fcf5ee;
+  --form-tile-warm-hover: #fceede;
+  /* Elevation */
+  --form-shadow-raised: 0 1px 5px rgb(0 0 0 / 6%);
+  --form-shadow-floating: 0 10px 32px rgb(0 0 0 / 6%), 0 1px 6px rgb(0 0 0 / 5%);
+  --form-shadow-dialog: 0 25px 100px rgb(0 0 0 / 13%);
+  --form-shadow-toast: 0 8px 40px rgb(0 0 0 / 13%);
+  --form-shadow-art: drop-shadow(0 14px 10px rgb(18 57 144 / 14%));
+  --form-scrim: rgb(16 22 34 / 26%);
+  /* HSL triplets for the shadcn bridge */
+  --form-canvas-hsl: 0 0% 100%;
+  --form-surface-hsl: 0 0% 100%;
+  --form-ink-hsl: 225 11.1% 7.1%;
+  --form-muted-hsl: 224 5.3% 41%;
+  --form-line-hsl: 225 9.1% 91.4%;
+  --form-soft-hsl: 220 15.8% 96.3%;
+  --form-accent-hsl: 217 94.1% 46.9%;
+  --form-on-accent-hsl: 0 0% 100%;
+  --form-danger-hsl: 359 60.2% 45.3%;
+}
+
+.dark,
+.form-dark {
+  --form-canvas: #08090b;
+  --form-surface: #18191c;
+  --form-soft: #1b1c21;
+  --form-line: #282a30;
+  --form-ink: #f7f8fb;
+  --form-body: #dcdde2;
+  --form-muted: #a8aab1;
+  --form-accent: #85b4ff;
+  --form-on-accent: #061021;
+  --form-removed: #d96b6b;
+  --form-added: #4bb98a;
+  --form-removed-text: #ffb4b4;
+  --form-added-text: #8fe0b8;
+  --form-notice: #f5c46b;
+  --form-notice-bg: #3a2c0c;
+  --form-danger: #ffa197;
+  --form-tile-blue: #131d2b;
+  --form-tile-blue-hover: #1b2638;
+  --form-tile-warm: #261d18;
+  --form-tile-warm-hover: #33251f;
+  --form-shadow-raised: 0 1px 5px rgb(0 0 0 / 40%);
+  --form-shadow-floating: 0 10px 32px rgb(0 0 0 / 45%), 0 1px 6px rgb(0 0 0 / 30%);
+  --form-shadow-dialog: 0 25px 100px rgb(0 0 0 / 55%);
+  --form-shadow-toast: 0 8px 40px rgb(0 0 0 / 45%);
+  --form-shadow-art: drop-shadow(0 14px 12px rgb(0 0 0 / 45%));
+  --form-scrim: rgb(0 0 0 / 55%);
+  --form-canvas-hsl: 220 15.8% 3.7%;
+  --form-surface-hsl: 225 7.7% 10.2%;
+  --form-ink-hsl: 225 33.3% 97.6%;
+  --form-muted-hsl: 227 5.5% 67.6%;
+  --form-line-hsl: 225 9.1% 17.3%;
+  --form-soft-hsl: 230 10% 11.8%;
+  --form-accent-hsl: 217 100% 76.1%;
+  --form-on-accent-hsl: 218 69.2% 7.6%;
+  --form-danger-hsl: 6 100% 79.6%;
+}
+
+/* A pinned theme also sets the native control scheme. The app-wide scheme stays with next-themes. */
+.form-light { color-scheme: light; }
+.form-dark { color-scheme: dark; }
+
+/* Derived colours, recomputed on every theme selector. */
+:root,
+.dark,
+.form-light,
+.form-dark {
+  --form-soft-hover: color-mix(in srgb, var(--form-ink) 9%, var(--form-canvas));
+  --form-primary-hover: color-mix(in srgb, var(--form-ink) 84%, var(--form-canvas));
+  --form-removed-bg: color-mix(in srgb, #d63e43 8%, var(--form-surface));
+  --form-added-bg: color-mix(in srgb, #299967 10%, var(--form-surface));
+  --form-focus: var(--form-accent);
+}
+
+:root {
+  /* Type: system fonts */
+  --form-font: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, system-ui, sans-serif;
+  --form-text-caption: 0.75rem; /* 12: citation numbers, kbd */
+  --form-text-small: 0.8125rem; /* 13: metadata */
+  --form-text-control: 0.875rem; /* 14: buttons, chips, links */
+  --form-text-body: 0.9375rem; /* 15: body */
+  --form-text-row: 1rem; /* 16: list row titles */
+  --form-text-lead: 1.0625rem; /* 17: lead and overview */
+  --form-text-h3: 1.1875rem; /* 19: statement headlines */
+  --form-text-h2: 1.4375rem; /* 23: section titles */
+  --form-text-tile: 1.875rem; /* 30: subject tile titles */
+  --form-text-h1: clamp(2.125rem, 4vw, 3rem); /* 34–48: page titles */
+  --form-leading-title: 1.08;
+  --form-leading-h2: 1.18;
+  --form-leading-h3: 1.32;
+  --form-leading-body: 1.5;
+  --form-leading-lead: 1.58;
+  --form-weight-text: 400;
+  --form-weight-meta: 450;
+  --form-weight-control: 550;
+  --form-weight-heading: 620;
+  --form-weight-h2: 640;
+  --form-weight-title: 670;
+  --form-track-title: -0.055em;
+  --form-track-tile: -0.05em;
+  --form-track-h2: -0.038em;
+  --form-track-heading: -0.028em;
+  --form-track-body: -0.012em;
+  /* Spacing (4 px base, Form's measured steps) */
+  --form-space-0: 0.125rem; /* 2 */
+  --form-space-1: 0.375rem; /* 6 */
+  --form-space-2: 0.625rem; /* 10 */
+  --form-space-3: 1rem; /* 16 */
+  --form-space-4: 1.5rem; /* 24 */
+  --form-space-5: 2.25rem; /* 36 */
+  --form-space-6: 3rem; /* 48 */
+  --form-width-home: 60rem; /* 960 */
+  --form-width-page: 68rem; /* 1090 */
+  --form-width-rail: 12.625rem; /* 202 */
+  /* Radii */
+  --form-radius-pill: 100px;
+  --form-radius-tile: 28px;
+  --form-radius-dialog: 28px;
+  --form-radius-block: 19px;
+  --form-radius-field: 14px;
+  --form-radius-chip: 9px;
+  --form-radius-cite: 7px;
+  --form-radius-kbd: 6px;
+  /* Motion */
+  --form-ease: cubic-bezier(0.22, 0.75, 0.19, 1);
+  --form-ease-out: ease;
+  --form-duration-instant: 0.1s; /* press */
+  --form-duration-fast: 0.15s;
+  --form-duration: 0.22s; /* colour */
+  --form-duration-slow: 0.33s; /* transform */
+  --form-duration-art: 0.75s; /* artwork drift */
+  --form-press-scale: 0.965;
+  --form-lift: -3px;
+  --form-travel: 0.75rem; /* enter and slide distance */
+  --form-stagger: 45ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --form-duration-instant: 0s;
+    --form-duration-fast: 0s;
+    --form-duration: 0s;
+    --form-duration-slow: 0s;
+    --form-duration-art: 0s;
+    --form-press-scale: 1;
+    --form-lift: 0px;
+    --form-travel: 0px;
+    --form-stagger: 0ms;
+  }
+}
+.form-reduce-motion {
+  --form-duration-instant: 0s;
+  --form-duration-fast: 0s;
+  --form-duration: 0s;
+  --form-duration-slow: 0s;
+  --form-duration-art: 0s;
+  --form-press-scale: 1;
+  --form-lift: 0px;
+  --form-travel: 0px;
+  --form-stagger: 0ms;
+}
+
+/*
+ * The shadcn bridge. Inside `.form-scope`, the shadcn/Tailwind theme (`bg-background`, `text-primary`, Dialog, Button…)
+ * takes Form values, so existing ui/ components follow Form without a fork. Outside it nothing changes.
+ */
+.form-scope {
+  --background: var(--form-canvas-hsl);
+  --foreground: var(--form-ink-hsl);
+  --card: var(--form-surface-hsl);
+  --card-foreground: var(--form-ink-hsl);
+  --popover: var(--form-surface-hsl);
+  --popover-foreground: var(--form-ink-hsl);
+  --primary: var(--form-ink-hsl);
+  --primary-foreground: var(--form-canvas-hsl);
+  --secondary: var(--form-soft-hsl);
+  --secondary-foreground: var(--form-ink-hsl);
+  --muted: var(--form-soft-hsl);
+  --muted-foreground: var(--form-muted-hsl);
+  --accent: var(--form-soft-hsl);
+  --accent-foreground: var(--form-ink-hsl);
+  --destructive: var(--form-danger-hsl);
+  --destructive-foreground: var(--form-canvas-hsl);
+  --border: var(--form-line-hsl);
+  --input: var(--form-line-hsl);
+  --ring: var(--form-accent-hsl);
+  --radius: var(--form-radius-block);
+  background: var(--form-canvas);
+  color: var(--form-ink);
+  font-family: var(--form-font);
+  font-size: var(--form-text-body);
+  line-height: var(--form-leading-body);
+  letter-spacing: var(--form-track-body);
+  -webkit-font-smoothing: antialiased;
+}
+.form-scope :focus-visible { outline: 3px solid var(--form-focus); outline-offset: 3px; }

@@ -14,6 +14,8 @@ import { releaseFrom } from "./release";
 import { readFile } from "node:fs/promises";
 import { decisionsOf, playbookNames, playbookText, type PlaybookEdits } from "./playbook";
 import { memoryHeading, memoryText, remember, type MemoryEntry, type MemoryKind } from "./memory";
+import { designSystemCommand } from "./design-system";
+import { recordDesignSystem } from "./design-system-store";
 import { remainingByBucket, unattendedAllowanceReason, usageFloor, usageSpec } from "./contract";
 import { difficulty } from "./contract";
 import { assessDifficulty, autoApprovable, autoApprovePolicy, catalogSpec, proposalDraft, edgeSpec, id, jobSpec, nodeSpec, profilesSpec, selectProfile, validLease, canRevoke } from "./contract";
@@ -93,6 +95,7 @@ export const operatorCommand = z.discriminatedUnion("action", [
   z.object({ action: z.literal("memory-update"), memoryId: z.string().max(40), pinned: z.boolean().optional(), remove: z.literal(true).optional() }).strict(),
   z.object({ action: z.literal("playbook"), name: z.enum(playbookNames), text: z.string().trim().min(20).max(8000).optional(), reset: z.literal(true).optional() }).strict(),
   z.object({ action: z.literal("pause"), paused: z.boolean() }).strict(),
+  designSystemCommand,
   z.object({ action: z.literal("story"), id, story: storyInput }).strict(),
   z.object({ action: z.literal("daily"), enabled: z.boolean(), profileId: id }).strict(),
   z.object({ action: z.literal("recheck"), bucket: id, evidence: z.string().min(10).max(2000) }).strict(),
@@ -160,6 +163,8 @@ export async function operator(input: z.infer<typeof operatorCommand>, actor: st
         return tx.buildJob.update({ where: { id: job.id }, data: { revision: { increment: 1 }, checkpoint: json({ ...(job.checkpoint as object), workflow }) } });
       }
       case "memory-add": return addMemory(tx, [{ kind: "note", text: input.text, pinned: input.pinned ?? true }]);
+      // The project's design system: stored on control and given to agents as one pinned memory note.
+      case "design-system": return recordDesignSystem(tx, input, actor);
       case "memory-update": {
         const meta = control.worker as { memory?: MemoryEntry[] };
         const memory = (meta.memory ?? []).flatMap(m => m.id !== input.memoryId ? [m] : input.remove ? [] : [{ ...m, pinned: input.pinned ?? m.pinned }]);
