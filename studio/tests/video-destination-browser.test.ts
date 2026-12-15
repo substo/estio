@@ -9,6 +9,7 @@ import tailwindcss from "tailwindcss";
 const origin = "https://video-destination.fixture.invalid";
 const path = "Seed library / Warehouse / Cabinets";
 const otherPath = "Seed library / Shop / Cabinets";
+const longPath = "Seed library / " + "LongPath".repeat(20);
 
 test("the Library picker and allowance renewal require confirmation at desktop and phone widths", async () => {
   const bundle = await build({
@@ -38,12 +39,13 @@ test("the Library picker and allowance renewal require confirmation at desktop a
             const id = "aaffe3ca-f0b3-4f90-b2d0-999a9a9a9aaa";
             const nested = { id, subjectId: id, path: ${JSON.stringify(path)}, name: "Cabinets", mode: "ask" };
             const other = { ...nested, id: "baffe3ca-f0b3-4f90-b2d0-999a9a9a9aab", path: ${JSON.stringify(otherPath)} };
+            const long = { ...nested, id: "caffe3ca-f0b3-4f90-b2d0-999a9a9a9aac", path: ${JSON.stringify(longPath)} };
             globalThis.confirmations = [];
             export async function findVideoDestinations(location, query, record, duplicate) {
               if (query === "unavailable") return { ok:false, error: "Unavailable" };
               if (duplicate) return { ok: true, data: duplicate.name.toLowerCase() === "cabinets" ? [nested] : [] };
               return { ok:true, data: !query && record ? [{ ...other, suggested: true }] :
-                [nested, other].filter(item => item.path.toLowerCase().includes(query.toLowerCase())) };
+                [nested, other, long].filter(item => item.path.toLowerCase().includes(query.toLowerCase())) };
             }
             export async function saveVideoDestination(location, record, confirmation) {
               confirmations.push({ location, record, confirmation });
@@ -64,6 +66,7 @@ test("the Library picker and allowance renewal require confirmation at desktop a
     }],
   });
   const css = await postcss([tailwindcss]).process(await readFile("app/globals.css", "utf8"), { from: "app/globals.css" });
+  const formCss = await readFile("components/form/form.css", "utf8");
   const browser = await chromium.launch({ channel: "chrome" });
   try {
     for (const viewport of [{ width: 1280, height: 800 }, { width: 375, height: 667 }]) {
@@ -73,7 +76,7 @@ test("the Library picker and allowance renewal require confirmation at desktop a
       page.on("pageerror", error => errors.push(error.message));
       await page.route("**/*", async route => {
         if (route.request().url().endsWith("/fixture.js")) return route.fulfill({ contentType: "text/javascript", body: bundle.outputFiles[0].text });
-        if (route.request().url().endsWith("/style.css")) return route.fulfill({ contentType: "text/css", body: css.css });
+        if (route.request().url().endsWith("/style.css")) return route.fulfill({ contentType: "text/css", body: css.css + formCss });
         if (route.request().url().endsWith("/api/studio/library/import")) {
           imports.push(route.request().postDataJSON());
           return route.fulfill({ json: { recordId: "aaffe3ca-f0b3-4f90-b2d0-999a9a9a9aaa" } });
@@ -128,6 +131,16 @@ test("the Library picker and allowance renewal require confirmation at desktop a
       assert.equal("videoDestination" in (imports[0] as object), false);
       await dialog.getByLabel("Source URL or @handle").fill("https://youtu.be/fixture0001");
       await dialog.getByRole("button", { name: "Choose Knowledge destination" }).click();
+      await dialog.getByRole("searchbox").fill("longpath");
+      await dialog.getByRole("button", { name: longPath, exact: true }).click();
+      await dialog.getByRole("button", { name: `Choose ${longPath}`, exact: true }).click();
+      const longSubmit = dialog.getByRole("button", { name: `Save and compare in ${longPath}` });
+      assert.equal(await longSubmit.evaluate(el => el.classList.contains("fm-btn") && el.scrollWidth <= el.clientWidth + 1), true);
+      assert.equal(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
+      await dialog.getByLabel("Source URL or @handle").fill("https://youtu.be/fixture0002");
+      assert.equal(await longSubmit.count(), 0);
+      await dialog.getByRole("button", { name: "Save and add another" }).waitFor();
+      await dialog.getByRole("button", { name: "Choose Knowledge destination" }).click();
       await dialog.getByRole("button", { name: "New subject" }).click();
       await dialog.getByRole("textbox", { name: "Subject name" }).fill("Cabinets");
       await dialog.getByRole("button", { name: `Use ${path}` }).waitFor();
@@ -136,8 +149,14 @@ test("the Library picker and allowance renewal require confirmation at desktop a
       assert.equal(imports.length, 1);
       await Promise.all([
         page.waitForResponse(response => response.url().endsWith("/api/studio/library/import")),
-        dialog.getByRole("button", { name: "Save and compare in Seed inventory" }).click(),
+        dialog.getByRole("button", { name: "Save and compare in Seed inventory" }).evaluate(button => {
+          const submitter = button as HTMLButtonElement;
+          for (let attempt = 0; attempt < 2; attempt++) {
+            submitter.form?.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter }));
+          }
+        }),
       ]);
+      assert.equal(imports.length, 2);
       assert.deepEqual((imports[1] as { videoDestination: { choice: object } }).videoDestination.choice,
         { kind: "subject", name: "Seed inventory", template: "platform" });
       await page.keyboard.press("Escape");
@@ -173,6 +192,7 @@ test("the Library picker and allowance renewal require confirmation at desktop a
       const [first, retry] = await page.evaluate(() => (globalThis as any).renewals);
       assert.deepEqual(first, retry);
       assert.deepEqual(first.slice(0, 4), ["fixture", "fixture-video", "fixture-binding", "a".repeat(64)]);
+      assert.equal(imports.length, 2);
       assert.deepEqual(errors, []);
       await page.close();
     }

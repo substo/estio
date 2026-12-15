@@ -242,14 +242,19 @@ def pushed_release(repo):
     return head
 
 
+def path_aliases(path):
+    aliases = {path}
+    if str(path).startswith("/private/"):
+        aliases.add(Path(str(path).removeprefix("/private")))
+    if str(path).startswith(("/private/", "/Users/")):
+        aliases.add(Path("/System/Volumes/Data" + str(path)))
+    return aliases
+
+
 def assert_idle(path):
     result = run("/usr/sbin/lsof", "-nP", "-F0pn")
     require(result.returncode == 0 and not result.stderr, "open-file/process check unavailable")
-    aliases = {os.fsencode(path)}
-    if str(path).startswith("/private/"):
-        aliases.add(os.fsencode(str(path).removeprefix("/private")))
-    if str(path).startswith(("/private/", "/Users/")):
-        aliases.add(os.fsencode("/System/Volumes/Data" + str(path)))
+    aliases = {os.fsencode(alias) for alias in path_aliases(path)}
     for field in result.stdout.split(b"\0"):
         field = field.removeprefix(b"\n")
         require(not any(field == b"n" + name or field.startswith(b"n" + name + b"/") for name in aliases),
@@ -310,18 +315,68 @@ def cache_owner(record, path):
             and thread["pendingRequestCount"] == 0, "T3 session is not in a verified completed state")
 
 
+def unrelated_next_server(pid, path):
+    # Use lsof's kernel cwd, since a Next server replaces its command arguments.
+    result = run("/usr/sbin/lsof", "-nP", "-a", "-p", pid, "-F0pfn")
+    if result.returncode or result.stderr:
+        return False
+    fields = [field.lstrip(b"\n") for field in result.stdout.split(b"\0")]
+    if [field for field in fields if field.startswith(b"p")] != [b"p" + pid.encode()]:
+        return False
+    cwd = [Path(os.fsdecode(name[1:])) for field, name in zip(fields, fields[1:])
+           if field == b"fcwd" and name.startswith(b"n/")]
+    if len(cwd) != 1 or not cwd[0].is_dir():
+        return False
+
+    roots = {Path(tree["worktree"]).resolve() for tree in worktrees(path)}
+    roots.add(CANONICAL.resolve())
+    companion = companion_checkout()
+    if companion is not None:
+        roots.add(companion)
+    if not roots or any(under(cwd[0].resolve(), root) for root in roots):
+        return False
+    project = git(cwd[0], "rev-parse", "--show-toplevel")
+    if project.returncode or project.stderr or not project.stdout.strip().startswith(b"/"):
+        return False
+    project_root = Path(os.fsdecode(project.stdout.rstrip(b"\n"))).resolve()
+    if any(under(project_root, root) or under(root, project_root) for root in roots):
+        return False
+    common_dir_args = ("rev-parse", "--path-format=absolute", "--git-common-dir")
+    current = git(path, *common_dir_args)
+    other = git(cwd[0], *common_dir_args)
+    if any(entry.returncode or entry.stderr or not entry.stdout.startswith(b"/") for entry in (current, other)):
+        return False
+    if Path(os.fsdecode(current.stdout.rstrip(b"\n"))).resolve() == Path(os.fsdecode(other.stdout.rstrip(b"\n"))).resolve():
+        return False
+    remotes = git(project_root, "config", "--get-regexp", r"^remote\..*\.url$")
+    if remotes.returncode not in (0, 1) or remotes.stderr or b"estio" in remotes.stdout.lower():
+        return False
+    aliases = set().union(*(path_aliases(root) for root in roots))
+    for field in fields:
+        if field.startswith(b"n/"):
+            opened = Path(os.fsdecode(field[1:]))
+            resolved = opened.resolve()
+            if any(under(opened, root) or under(resolved, root) for root in aliases):
+                return False
+    return True
+
+
 def assert_no_build_or_companion(path):
-    result = run("/bin/ps", "-axww", "-o", "comm=,args=")
+    result = run("/bin/ps", "-axww", "-o", "pid=,ucomm=,args=")
     require(result.returncode == 0 and result.stdout and not result.stderr, "process command inventory unavailable")
     output = result.stdout
     for line in os.fsdecode(output).splitlines():
-        fields = line.split(maxsplit=1)
+        fields = line.split(maxsplit=2)
         if not fields:
             continue
-        executable, *arguments = fields
+        require(len(fields) >= 2 and fields[0].isdigit(), "process command inventory unavailable")
+        pid, executable, *arguments = fields
         args = arguments[0] if arguments else ""
         name = Path(executable).name
-        require(name != "next-server", "Next build or server process is present")
+        if name == "next-server" or re.match(r"^next-server\b", args):
+            require(re.fullmatch(r"next-server \(v[\w.+-]+\)\s*", args)
+                    and unrelated_next_server(pid, path), "Next build or server process is present")
+            continue
         if name in {"node", "next", "npm", "pnpm", "yarn", "bun"}:
             require(not re.search(r"\bnext(?:/dist/bin/next)?\s+(?:build|dev|start)\b|"
                                   r"\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:build|dev)\b|\bnext-server\b", args),

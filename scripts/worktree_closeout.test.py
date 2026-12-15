@@ -195,8 +195,8 @@ class WorktreeCloseoutTest(unittest.TestCase):
 
     def test_cache_process_probe_handles_build_companion_and_failed_listing(self):
         for line, reason in (
-            (b"/opt/bin/node   node /project/node_modules/next/dist/bin/next build\n", "Next build"),
-            (os.fsencode(f"/opt/bin/node   node --import tsx {self.task}/scripts/studio-companion.ts start\n"),
+            (b"101 node   node /project/node_modules/next/dist/bin/next build\n", "Next build"),
+            (os.fsencode(f"101 node   node --import tsx {self.task}/scripts/studio-companion.ts start\n"),
              "companion process"),
             (b"", "process command inventory unavailable"),
         ):
@@ -204,6 +204,34 @@ class WorktreeCloseoutTest(unittest.TestCase):
                 with patch.object(closeout, "run", return_value=subprocess.CompletedProcess([], 0, line, b"")):
                     with self.assertRaisesRegex(closeout.Deferred, reason):
                         closeout.assert_no_build_or_companion(self.task)
+
+    def test_only_a_proven_unrelated_next_server_is_ignored(self):
+        project = self.repo.parent / "other-project"
+        project.mkdir()
+        self.git(project, "init", "-q")
+        real_run = closeout.run
+
+        def verify(cwd, extra=b"", *, allow=False):
+            def inventory(*args):
+                if args[0] == "/bin/ps":
+                    return subprocess.CompletedProcess(args, 0, b"101 node next-server (v16.3.2)\n", b"")
+                if args[0] == "/usr/sbin/lsof":
+                    return subprocess.CompletedProcess(args, 0, b"p101\0\nfcwd\0n" + os.fsencode(cwd) + b"\0" + extra, b"")
+                return real_run(*args)
+
+            with patch.object(closeout, "run", side_effect=inventory):
+                if allow:
+                    closeout.assert_no_build_or_companion(self.task)
+                else:
+                    with self.assertRaisesRegex(closeout.Deferred, "Next build"):
+                        closeout.assert_no_build_or_companion(self.task)
+
+        verify(project, allow=True)
+        verify(self.task)
+        verify(self.home)
+        verify(project, b"\nf1\0n" + os.fsencode(self.repo / ".git/index") + b"\0")
+        self.git(project, "remote", "add", "origin", "git@example.invalid:org/estio.git")
+        verify(project)
 
     def test_default_retirement_preserves_commits_and_is_idempotent(self):
         self.register()
