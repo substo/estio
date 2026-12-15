@@ -278,10 +278,17 @@ I repeated both entrypoint tests. I also started the configured worker against a
 
 The green production worker passed the current handler and heartbeat checks with no due jobs, expired leases or uncertain attempts. The deployed database still has all 29 matching checksums, no unfinished migrations and 431 exact citations. The paired Mac remains stopped pending successful deployment. Removing only the verified idle prior preview cache reclaimed 3,773,014,016 allocated bytes. Free space reached 26,118,082,560 bytes. A separate production retry awaits approval.
 
+### 15 December 2026 — Phases 3–7 live
+
+[Deployment and verification](2026-12-15/knowledge-v2-production-rollout.md). Blue serves `959ecc17`, build `dklDd79cRgUvEKzNe5Qvg`. The migrate-only retry exited 0. The worker passed all 11 checks. The public build matched on both editions. All 29 checksums and 431 citations matched. Substo Companion 84 applied Setup 14 and reported Codex and E5 ready. Claude admission remains pending. Signed-in and physical acceptance remain separate.
+
+**5.4 follow-up.** The scheduled conversation watch failed after cutover, before the Mac restarted. Eight earlier checks also failed. The live SQL selection still requires a retired device flag absent from Companion 84. Old test fixtures supply that flag. Check the real device contract on disposable data before another production change.
+
 ## Decision log
 
 | Date | Decision | Source |
 |---|---|---|
+| 2026-12-15 | Retry release 959ecc17 and start Companion 84 after verification. | Owner |
 | 2026-12-15 | Deploy 00a07523 now. Upgrade the idle paired Mac to Companion 84. Permit Claude only for startup checks. | Owner |
 | 2026-12-14 | Continue through Phases 3–7. Reduce repeated setup, elapsed time and cost while retaining the full implementation and tests. Carry open Phase 2 live checks forward. | Owner direction and orchestrator follow-up |
 | 2026-12-14 | Keep one Sol implementation task active at a time. Combine related changes locally. Run focused tests during each phase and a full build and migration rehearsal at integration before pushing. Limit live retests to changed paths and affected safeguards. | Orchestrator after Phase 2 review |
