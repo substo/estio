@@ -1,6 +1,7 @@
 "use client";
 import { InternetResearchToggle, useInternetResearch } from "../internet-research-toggle";
 import Link from "next/link";
+import { FormButton } from "@/components/form/button";
 import { useActionState, useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { makeVideoAction } from "../../(tenant)/content/actions";
@@ -36,7 +37,7 @@ export function MakeVideoDialog({ locationId, recordId, voices, availability, so
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <button type="button" disabled={blocked} title={disabledReason ?? undefined} className={`inline-flex min-h-11 items-center rounded-md px-4 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60 ${trigger === "inline" ? "border hover:bg-accent" : "bg-primary text-primary-foreground hover:opacity-90"}`}>{busy ? "Making video…" : "Make video"}</button>
+        <FormButton disabled={blocked} title={disabledReason ?? undefined} variant={trigger === "inline" ? "surface" : "primary"}>{busy ? "Making video…" : "Make video"}</FormButton>
       </DialogTrigger>
       <DialogContent className="max-w-md">
         <DialogHeader><DialogTitle>Make video from this script</DialogTitle>

@@ -1,11 +1,12 @@
 "use client";
 
 import { useActionState, useRef, useState } from "react";
+import { FormButton } from "@/components/form/button";
+import { Field } from "@/components/form/content";
 import { MAX_SCRIPT_TEMPLATE_BEATS, type ScriptTemplateDraft } from "@/lib/studio/script-template-policy";
 
 type TemplateAction = (state: { error?: string }, form: FormData) => Promise<{ error?: string }>;
-const inputClass = "w-full rounded-md border bg-background px-3 py-2 text-sm";
-const buttonClass = "rounded-md border px-3 py-2 text-sm disabled:opacity-50";
+const inputClass = "fm-field";
 
 export function ScriptTemplateForm({ initial, action }: { initial?: ScriptTemplateDraft; action: TemplateAction }) {
   const [name, setName] = useState(initial?.name ?? "");
@@ -24,50 +25,46 @@ export function ScriptTemplateForm({ initial, action }: { initial?: ScriptTempla
     });
   }
 
-  return <form action={submit} className="space-y-5">
-    <label className="block space-y-1 text-sm font-medium">
-      <span>Name</span>
-      <input name="name" className={inputClass} maxLength={120} required value={name} onChange={event => setName(event.target.value)} />
-    </label>
-    <label className="block space-y-1 text-sm font-medium">
-      <span>Purpose</span>
-      <textarea name="purpose" className={inputClass} maxLength={500} rows={2} required value={purpose} onChange={event => setPurpose(event.target.value)} />
-    </label>
-    <div className="space-y-3">
-      <h2 className="font-medium">Beats in script order</h2>
-      {beats.map((beat, index) => <fieldset key={beat.key} className="min-w-0 space-y-3 rounded-md border p-3">
-        <legend className="px-1 text-sm font-medium">Beat {index + 1}</legend>
-        <label className="block space-y-1 text-sm"><span>Beat name</span>
+  return <form action={submit} style={{ display: "grid", gap: "1.25rem" }}>
+    <Field label="Name"><input name="name" className={inputClass} maxLength={120} required value={name} onChange={event => setName(event.target.value)} /></Field>
+    <Field label="Purpose" hint="What kind of video this structure is for."><textarea name="purpose" className={inputClass} maxLength={500} rows={2} required value={purpose} onChange={event => setPurpose(event.target.value)} /></Field>
+    <div style={{ display: "grid", gap: "0.75rem" }}>
+      <h2 className="fm-h3">Beats in script order</h2>
+      {beats.map((beat, index) => <fieldset key={beat.key} className="fm-panel" style={{ minWidth: 0, border: 0, gap: "0.75rem", padding: "1rem 1.25rem", margin: 0 }}>
+        <legend className="fm-h4" style={{ padding: 0, marginBottom: "0.5rem" }}>Beat {index + 1}</legend>
+        <Field label="Beat name">
           <input name="beatName" className={inputClass} maxLength={80} required value={beat.name}
             onChange={event => setBeats(current => current.map(item => item.key === beat.key ? { ...item, name: event.target.value } : item))} />
-        </label>
-        <label className="block space-y-1 text-sm"><span>Guidance</span>
+        </Field>
+        <Field label="Guidance">
           <textarea name="beatGuidance" className={inputClass} maxLength={500} rows={2} required value={beat.guidance}
             onChange={event => setBeats(current => current.map(item => item.key === beat.key ? { ...item, guidance: event.target.value } : item))} />
-        </label>
-        {beats.length > 1 ? <div className="flex flex-wrap gap-2">
-          <button type="button" aria-label={`Move beat ${index + 1} up`} disabled={index === 0} className={buttonClass} onClick={() => moveBeat(index, index - 1)}>Move up</button>
-          <button type="button" aria-label={`Move beat ${index + 1} down`} disabled={index === beats.length - 1} className={buttonClass} onClick={() => moveBeat(index, index + 1)}>Move down</button>
-          <button type="button" aria-label={`Remove beat ${index + 1}`} className={buttonClass} onClick={() => setBeats(current => current.filter(item => item.key !== beat.key))}>Remove</button>
+        </Field>
+        {beats.length > 1 ? <div className="fm-decision">
+          <FormButton size="sm" variant="surface" aria-label={`Move beat ${index + 1} up`} disabled={index === 0} onClick={() => moveBeat(index, index - 1)}>Move up</FormButton>
+          <FormButton size="sm" variant="surface" aria-label={`Move beat ${index + 1} down`} disabled={index === beats.length - 1} onClick={() => moveBeat(index, index + 1)}>Move down</FormButton>
+          <FormButton size="sm" variant="ghost" aria-label={`Remove beat ${index + 1}`} onClick={() => setBeats(current => current.filter(item => item.key !== beat.key))}>Remove</FormButton>
         </div> : null}
       </fieldset>)}
-      <button type="button" disabled={beats.length >= MAX_SCRIPT_TEMPLATE_BEATS} className={buttonClass}
-        onClick={() => {
-          const key = nextKey.current++;
-          setBeats(current => [...current, { key, name: "", guidance: "" }]);
-        }}>Add beat</button>
+      <div className="fm-split">
+        <FormButton size="sm" variant="surface" disabled={beats.length >= MAX_SCRIPT_TEMPLATE_BEATS}
+          onClick={() => {
+            const key = nextKey.current++;
+            setBeats(current => [...current, { key, name: "", guidance: "" }]);
+          }}>Add beat</FormButton>
+        {beats.length >= MAX_SCRIPT_TEMPLATE_BEATS ? <span className="fm-meta">A template can have up to {MAX_SCRIPT_TEMPLATE_BEATS} beats.</span> : null}
+      </div>
     </div>
-    {state.error ? <p role="alert" className="text-sm text-destructive">{state.error}</p> : null}
-    <button type="submit" disabled={pending} className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">
-      {pending ? "Saving…" : "Save draft"}
-    </button>
+    {state.error ? <p role="alert" className="fm-note">{state.error}</p> : null}
+    <div className="fm-decision"><FormButton type="submit" variant="primary" loading={pending}>{pending ? "Saving…" : "Save draft"}</FormButton></div>
   </form>;
 }
 
 export function ApproveScriptTemplateForm({ action, version }: { action: () => Promise<{ error?: string }>; version: number }) {
   const [state, submit, pending] = useActionState(action, {});
-  return <form action={submit} className="space-y-2">
-    {state.error ? <p role="alert" className="text-sm text-destructive">{state.error}</p> : null}
-    <button type="submit" disabled={pending} className={buttonClass}>{pending ? "Approving…" : `Approve version ${version}`}</button>
+  return <form action={submit} className="fm-panel" style={{ padding: "1rem 1.25rem" }}>
+    <p className="fm-body">This draft is not available in the script editor until a Location admin approves it.</p>
+    {state.error ? <p role="alert" className="fm-note">{state.error}</p> : null}
+    <div><FormButton type="submit" variant="primary" size="sm" loading={pending}>{pending ? "Approving…" : `Approve version ${version}`}</FormButton></div>
   </form>;
 }

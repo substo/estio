@@ -1,5 +1,7 @@
 "use client";
 import Link from "next/link";
+import { FormButton, formButtonClass } from "@/components/form/button";
+import { Crumbs, EmptyState, FormPage } from "@/components/form/content";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Circle, Loader2, Video } from "lucide-react";
@@ -56,61 +58,61 @@ export function ShootBoard({ locationId, recordId, title, beats, files, soundSta
     void send(shot, file, ext);
   };
   const blocked = archived ? "This piece is archived." : filmed === 0 ? "Film or upload at least one shot first." : null;
-  const btn = "inline-flex min-h-11 items-center justify-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2";
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4 p-4 md:p-6">
+    <FormPage width="narrow">
       <AutoRefresh active={busy || Object.values(soundStates).some(s => s.checking)} />
-      <header className="space-y-2">
-        <nav className="text-xs"><Link href={`/studio/content/${recordId}`} className="text-muted-foreground hover:underline">← Back to {title}</Link></nav>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-xl font-semibold">Shoot</h1>
+      <header style={{ display: "grid", gap: "0.75rem" }}>
+        <Crumbs items={[{ label: "Content pipeline", href: "/studio/content" }, { label: title, href: `/studio/content/${recordId}` }, { label: "Shoot" }]} />
+        <div className="fm-page-head">
+          <h1 className="fm-title fm-title--compact">Shoot</h1>
           <MakeVideoDialog locationId={locationId} recordId={recordId} {...makeProps} busy={busy} disabledReason={blocked} />
         </div>
-        <div className="space-y-1" aria-live="polite">
-          <p className="text-sm font-medium" data-testid="shoot-progress">{filmed} of {beats.length} shots filmed</p>
-          <div role="progressbar" aria-label="Shots filmed" aria-valuemin={0} aria-valuemax={beats.length} aria-valuenow={filmed} className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full bg-primary transition-[width]" style={{ width: `${beats.length ? (filmed / beats.length) * 100 : 0}%` }} /></div>
-          {filmed < beats.length && filmed > 0 ? <p className="text-xs text-muted-foreground">Shots you have not filmed show a labelled placeholder in the video.</p> : null}
+        <div style={{ display: "grid", gap: "0.4rem" }} aria-live="polite">
+          <p className="fm-h4" data-testid="shoot-progress">{filmed} of {beats.length} shots filmed</p>
+          <div role="progressbar" aria-label="Shots filmed" aria-valuemin={0} aria-valuemax={beats.length} aria-valuenow={filmed} className="fm-progress"><div style={{ width: `${beats.length ? (filmed / beats.length) * 100 : 0}%` }} /></div>
+          {filmed < beats.length && filmed > 0 ? <p className="fm-meta">Shots you have not filmed show a labelled placeholder in the video.</p> : null}
         </div>
-        {statusLine ? <p role="status" className="text-sm text-muted-foreground">{statusLine} <Link className="text-primary underline" href={`/studio/content/${recordId}?mode=edit`}>{hasVideo ? "Open the video" : "See progress"}</Link></p> : null}
+        {blocked && !archived && beats.length > 0 ? <p className="fm-meta">Make video unlocks after you film or upload one shot.</p> : null}
+        {statusLine ? <p role="status" className="fm-meta">{statusLine} <Link className="fm-link" href={`/studio/content/${recordId}?mode=edit`}>{hasVideo ? "Open the video" : "See progress"}</Link></p> : null}
       </header>
-      {beats.length === 0 ? <p className="rounded-xl border p-5 text-sm">This piece has no script yet. <Link className="text-primary underline" href={`/studio/content/${recordId}?mode=script`}>Write the script</Link>, then come back to film it.</p> : null}
-      <ol className="space-y-3">
+      {beats.length === 0 ? <EmptyState title="No script to film yet" action={<Link className={formButtonClass({ variant: "primary" })} href={`/studio/content/${recordId}?mode=script`}>Write the script</Link>}>Each line of the script becomes a shot. Write the script, then come back to film it.</EmptyState> : null}
+      <ol style={{ display: "grid", gap: "0.75rem", listStyle: "none", padding: 0, margin: 0 }}>
         {beats.map(beat => {
           const file = current.get(beat.index);
           const here = uploading?.shot === beat.index;
           return (
-            <li key={beat.index} data-shot={beat.index} className="space-y-3 rounded-xl border bg-card p-4">
+            <li key={beat.index} data-shot={beat.index} className="fm-panel" style={{ gap: "0.75rem", padding: "1.125rem 1.25rem" }}>
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold">Shot {beat.index}</h2>
-                <span className="flex items-center gap-1 text-xs" data-testid={`shot-status-${beat.index}`}>{here ? <><Loader2 aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />Uploading {uploading!.percent}%</>
-                  : file ? <><Check aria-hidden className="size-4 text-emerald-600" />Filmed · {formatBytes(file.byteSize)}</> : <><Circle aria-hidden className="size-4 text-muted-foreground" />Not filmed</>}</span>
+                <h2 className="fm-h4">Shot {beat.index}</h2>
+                <span className="fm-meta flex items-center gap-1" data-testid={`shot-status-${beat.index}`}>{here ? <><Loader2 aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />Uploading {uploading!.percent}%</>
+                  : file ? <><Check aria-hidden className="size-4 text-[var(--form-added-text)]" />Filmed · {formatBytes(file.byteSize)}</> : <><Circle aria-hidden className="size-4" />Not filmed</>}</span>
               </div>
-              {beat.direction ? <p className="text-sm"><span className="font-medium">Scene: </span><span className="text-muted-foreground">{beat.direction}</span></p> : <p className="text-xs text-muted-foreground">No scene note. Film it however suits the line.</p>}
-              <p className="text-sm"><span className="font-medium">Say: </span>“{beat.narration}”</p>
-              {file ? <video key={file.id} controls preload="metadata" playsInline src={`/studio/uploads/${file.id}?inline=1`} className="aspect-video w-full max-w-sm rounded-lg bg-black" aria-label={`Shot ${beat.index} preview`} /> : null}
+              {beat.direction ? <p className="fm-body"><b>Scene: </b><span className="fm-meta">{beat.direction}</span></p> : <p className="fm-meta">No scene note. Film it however suits the line.</p>}
+              <p className="fm-body"><b>Say: </b>“{beat.narration}”</p>
+              {file ? <video key={file.id} controls preload="metadata" playsInline src={`/studio/uploads/${file.id}?inline=1`} className="aspect-video w-full max-w-sm rounded-[var(--form-radius-field)] bg-black" aria-label={`Shot ${beat.index} preview`} /> : null}
               {file && !here ? (() => {
                 const st = soundStates[file.id];
-                return <div className="space-y-1 text-xs" data-testid={`shot-sound-${beat.index}`} aria-live="polite">
-                  {st?.plan ? <p><span className="font-medium">Sound: </span>{SHOT_SOUND_LABEL[st.plan]}</p>
+                return <div className="fm-meta space-y-1" data-testid={`shot-sound-${beat.index}`} aria-live="polite">
+                  {st?.plan ? <p><b>Sound: </b>{SHOT_SOUND_LABEL[st.plan]}</p>
                     : st?.checking ? <p className="flex items-center gap-1"><Loader2 aria-hidden className="size-3 animate-spin motion-reduce:animate-none" />Checking this clip's sound on your Mac…</p>
-                    : <p><span className="font-medium">Sound: </span>not checked yet. If this clip has no speech matching the line, the voiceover plays over it.{st?.failed ? " The last check failed." : ""}{!archived ? <> <button type="button" onClick={() => void checkSound(file.id)} className="min-h-11 text-primary underline focus-visible:outline focus-visible:outline-2">Check its sound on my Mac</button></> : null}</p>}
-                  {checkNotice[file.id] ? <p className="text-muted-foreground">{checkNotice[file.id]}</p> : null}
+                    : <p><b>Sound: </b>not checked yet. If this clip has no speech matching the line, the voiceover plays over it.{st?.failed ? " The last check failed." : ""}{!archived ? <> <FormButton variant="link" size="sm" onClick={() => void checkSound(file.id)}>Check its sound on my Mac</FormButton></> : null}</p>}
+                  {checkNotice[file.id] ? <p>{checkNotice[file.id]}</p> : null}
                 </div>;
               })() : null}
-              {here ? <div role="progressbar" aria-label={`Uploading shot ${beat.index}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={uploading!.percent} className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full bg-primary" style={{ width: `${uploading!.percent}%` }} /></div> : null}
+              {here ? <div role="progressbar" aria-label={`Uploading shot ${beat.index}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={uploading!.percent} className="fm-progress"><div style={{ width: `${uploading!.percent}%` }} /></div> : null}
               {!archived ? <div className="flex flex-wrap gap-2">
-                {canRecord ? <button type="button" disabled={Boolean(uploading)} onClick={() => setRecording(beat.index)} className={btn}><Video aria-hidden className="size-4" />{file ? "Record again" : "Record"}</button> : null}
-                <label className={`${btn} cursor-pointer focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 ${uploading ? "pointer-events-none opacity-60" : ""}`}>{file ? "Replace with a video" : "Upload a video"}
+                {canRecord ? <FormButton variant="surface" disabled={Boolean(uploading)} onClick={() => setRecording(beat.index)} icon={<Video aria-hidden="true" />}>{file ? "Record again" : "Record"}</FormButton> : null}
+                <label className={`${formButtonClass({ variant: "surface" })} cursor-pointer focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 ${uploading ? "pointer-events-none opacity-60" : ""}`}>{file ? "Replace with a video" : "Upload a video"}
                   <input type="file" accept="video/*" className="sr-only" disabled={Boolean(uploading)} aria-label={`${file ? "Replace" : "Upload"} video for shot ${beat.index}`} onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; chosen(beat.index, f); }} /></label>
               </div> : null}
-              {errors[beat.index] ? <p role="alert" className="text-sm text-destructive">{errors[beat.index]}</p> : null}
+              {errors[beat.index] ? <p role="alert" className="fm-note">{errors[beat.index]}</p> : null}
             </li>
           );
         })}
       </ol>
       {recording ? <ShotRecorder open onOpenChange={o => { if (!o) setRecording(null); }} shot={recording} line={beats.find(b => b.index === recording)?.narration ?? ""} note={beats.find(b => b.index === recording)?.direction}
         onTake={(blob, extension) => void send(recording, blob, extension)} /> : null}
-    </div>
+    </FormPage>
   );
 }

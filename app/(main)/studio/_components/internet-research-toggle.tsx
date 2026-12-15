@@ -26,11 +26,11 @@ export function InternetResearchToggle({ ready, paid, disabled, checked, onChang
 }) {
   const id = useId();
   const reason = paid ? "Choose a paired Mac route to use internet research." : ready ? null : WEB_RESEARCH_UNAVAILABLE;
-  return <div className="text-xs">
-    <label className="inline-flex min-h-8 items-center gap-2">
+  return <div className="grid gap-1">
+    <label className="fm-check" style={{ alignItems: "center" }}>
       <input type="checkbox" name={name} checked={checked} onChange={onChange ? e => onChange(e.target.checked) : undefined}
         disabled={disabled || Boolean(reason)} aria-describedby={reason ? id : undefined} /> Use internet research
     </label>
-    {reason && <p id={id} className="text-muted-foreground">{reason}</p>}
+    {reason && <p id={id} className="fm-meta">{reason}</p>}
   </div>;
 }

@@ -1,5 +1,6 @@
 import Image from "next/image";
-import type { AnchorHTMLAttributes, ButtonHTMLAttributes, ReactNode } from "react";
+import Link from "next/link";
+import type { AnchorHTMLAttributes, ButtonHTMLAttributes, HTMLAttributes, ReactNode } from "react";
 import { ArrowUpRight, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { ForcedState } from "./button";
@@ -121,4 +122,29 @@ export function EmptyState({ title, children, action, artwork }: { title: string
     {children && <p className="fm-body">{children}</p>}
     {action}
   </section>;
+}
+
+/**
+ * The page shell for a Form page inside the app shell: a centred column, wrapped in a container-query frame.
+ * `frame={false}` skips the frame. A frame is a containing block for `position: fixed`, so a page with fixed sheets or buttons must not use one.
+ */
+export function FormPage({ width = "home", frame = true, className, children, ...props }: { width?: "home" | "page" | "form" | "narrow"; frame?: boolean } & HTMLAttributes<HTMLElement>) {
+  const main = <main {...props} className={cn("fm-page", width === "form" && "fm-width-form", width === "narrow" && "fm-width-narrow", className)}
+    style={width === "page" ? { width: "min(94%, 72rem)", ...props.style } : props.style}>{children}</main>;
+  return frame ? <div className="fm-frame">{main}</div> : main;
+}
+
+/** A breadcrumb trail. The last item is the current page and is not a link. */
+export function Crumbs({ items }: { items: readonly { label: ReactNode; href?: string }[] }) {
+  return <nav aria-label="Breadcrumb" className="fm-crumbs">
+    {items.map((item, i) => <span key={i} className="contents">
+      {i > 0 && <span aria-hidden="true">/</span>}
+      {item.href ? <Link href={item.href}>{item.label}</Link> : <span className="truncate" aria-current="page">{item.label}</span>}
+    </span>)}
+  </nav>;
+}
+
+/** A labelled form control: the label reads above the control. Put the control (an `fm-field` input, select or textarea) in `children`. */
+export function Field({ label, hint, children, className }: { label: ReactNode; hint?: ReactNode; children: ReactNode; className?: string }) {
+  return <label className={cn("fm-label", className)}><span>{label}</span>{children}{hint && <span className="fm-meta">{hint}</span>}</label>;
 }

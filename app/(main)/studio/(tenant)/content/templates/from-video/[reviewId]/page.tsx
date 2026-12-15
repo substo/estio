@@ -5,6 +5,9 @@ import { notFound } from "next/navigation";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import { getVideoTemplateReview } from "@/lib/studio/video-template";
 import { reusableVideoTemplate } from "@/lib/studio/video-template-policy";
+import { Crumbs, FormPage } from "@/components/form/content";
+import { formButtonClass } from "@/components/form/button";
+import { AutoRefresh } from "../../../../../_components/auto-refresh";
 import { saveExtractedScriptTemplateAction } from "../../actions";
 import { ScriptTemplateForm } from "../../template-form";
 import { VideoTemplateEvidence } from "../video-template-evidence";
@@ -18,30 +21,30 @@ export default async function VideoTemplateReviewPage({ params }: { params: Prom
   const source = review.snapshot.source;
   const working = ["queued", "running"].includes(review.status);
   const path = "/studio/content/templates";
-  return <main className="mx-auto max-w-3xl space-y-6 p-6 md:p-10">
-    <header className="space-y-3">
-      <nav className="flex flex-wrap gap-3 text-sm text-primary">
-        <Link href={path} className="underline">Script templates</Link>
-        <Link href={`/studio/library/${source.id}`} className="underline">Saved video source</Link>
-      </nav>
-      <h1 className="text-3xl font-semibold">Video template review</h1>
-      <p className="break-words text-muted-foreground">{source.title}</p>
+  return <FormPage width="narrow">
+    <AutoRefresh active={working} />
+    <header style={{ display: "grid", gap: "0.6rem" }}>
+      <Crumbs items={[{ label: "Script templates", href: path }, { label: "Video template review" }]} />
+      <h1 className="fm-title fm-title--compact">Video template review</h1>
+      <p className="fm-lead" style={{ overflowWrap: "anywhere" }}>{source.title}</p>
+      <div className="fm-decision">
+        <Link href={`/studio/library/${source.id}`} className={formButtonClass({ variant: "surface", size: "sm" })}>Saved video source</Link>
+        {review.template_id ? <Link href={`${path}/${review.template_id}`} className={formButtonClass({ variant: "primary", size: "sm" })}>Open saved template</Link> : null}
+      </div>
     </header>
-    {review.template_id ? <Link className="block text-sm text-primary underline" href={`${path}/${review.template_id}`}>Open saved template</Link> : null}
-    {review.stale ? <p role="status" className="text-sm">The video source changed after this extraction. Review the historical evidence below or <Link className="underline" href={`/studio/library/${source.id}/template`}>start a new extraction</Link>.</p> : null}
+    {review.stale ? <p role="status" className="fm-panel fm-body">The video source changed after this extraction. Review the historical evidence below, or <Link className="fm-link" href={`/studio/library/${source.id}#script`}>start a new extraction</Link>.</p> : null}
     {review.result ? <>
       <VideoTemplateEvidence result={review.result} snapshot={review.snapshot} />
-      {!review.template_id && !review.stale && !state.actor && review.result.beats.length ? <section className="space-y-3">
-        <h2 className="text-xl font-semibold">Edit the template draft</h2>
-        <p className="text-sm text-muted-foreground">Save the reusable guidance for Location Admin review. Citations stay in this review.</p>
+      {!review.template_id && !review.stale && !state.actor && review.result.beats.length ? <section style={{ display: "grid", gap: "0.75rem" }} aria-labelledby="edit-draft">
+        <h2 id="edit-draft" className="fm-h3">Edit the template draft</h2>
+        <p className="fm-meta">Save the reusable guidance for Location Admin review. Citations stay in this review.</p>
         <ScriptTemplateForm initial={reusableVideoTemplate(review.result)}
           action={saveExtractedScriptTemplateAction.bind(null, locationId, reviewId, randomUUID(), randomUUID())} />
       </section> : null}
-    </> : <section className="space-y-3 text-sm" aria-label="Extraction status">
-      {working ? <p role="status">{review.status === "queued" ? "Template extraction is queued." : "Template extraction is running."}</p> :
-        <p>{review.last_error_message ?? "The extraction ended without a proposal."}</p>}
-      {working ? <a className="inline-block text-primary underline" href={`${path}/from-video/${reviewId}`}>Refresh status</a> :
-        <Link className="text-primary underline" href={`/studio/library/${source.id}/template`}>Back to extraction options</Link>}
+    </> : <section className="fm-panel fm-body" style={{ padding: "1.25rem" }} aria-label="Extraction status">
+      {working ? <p role="status">{review.status === "queued" ? "Template extraction is queued." : "Template extraction is running. This page refreshes by itself."}</p> :
+        <p role="alert" className={review.last_error_message ? "fm-note" : undefined}>{review.last_error_message ?? "The extraction ended without a proposal."}</p>}
+      {!working ? <div><Link className={formButtonClass({ variant: "secondary", size: "sm" })} href={`/studio/library/${source.id}#script`}>Back to extraction options</Link></div> : null}
     </section>}
-  </main>;
+  </FormPage>;
 }

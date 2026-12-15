@@ -9,6 +9,7 @@ import Link from "next/link";
 import { reconcileBlocks } from "@/lib/studio/script-blocks";
 import type { VoiceRow } from "@/lib/studio/voices/policy";
 import { ScriptBlockEditor } from "./script-block-editor";
+import { FormButton } from "@/components/form/button";
 
 export function ContentRecordForm({ locationId, recordId, version, title = "", payload = {}, templateOptions = [],
   pinnedTemplateId, templateSelectionSaved, canSelectTemplate = false, visible = "all", voices = [], locked = false, scriptLock, scriptRevision, onScriptSaved, onScriptSaveState, onAskAboutBlock, quoteMedia, clipReference }:  {
@@ -58,21 +59,21 @@ export function ContentRecordForm({ locationId, recordId, version, title = "", p
   const [voiceId, setVoiceId] = useState(initialVoiceId);
   const onBlocksChange = useCallback((json: string, voice: string) => { setBlocksJson(json); setVoiceId(voice); }, []);
   const [state, action, pending] = useActionState(saveContentAction.bind(null, locationId, recordId, liveVersion), {});
-  const inputClass = "mt-1 w-full rounded-md border bg-background p-3 text-sm";
+  const inputClass = "fm-field";
   return (
-    <form action={action} hidden={visible === "none"} className="space-y-5 rounded-xl border bg-card p-6">
+    <form action={action} hidden={visible === "none"} className="fm-panel" style={{ gap: "1.25rem", padding: "1.5rem" }}>
       <div hidden={visible === "script"} className="space-y-5">
-      <label className="block text-sm font-medium">Title<input name="title" value={values.title} required maxLength={180} onChange={(event) => setValues({ ...values, title: event.target.value })} className={inputClass} /></label>
+      <label className="fm-label">Title<input name="title" value={values.title} required maxLength={180} onChange={(event) => setValues({ ...values, title: event.target.value })} className={inputClass} /></label>
       <div className="grid gap-4 sm:grid-cols-3">
-        <label className="text-sm font-medium">Content stage<select name="stage" value={stage} onChange={(event) => setStage(event.target.value)} className={inputClass}>
+        <label className="fm-label">Content stage<select name="stage" value={stage} onChange={(event) => setStage(event.target.value)} className={inputClass}>
           {!CONTENT_STAGES.includes(stage as typeof CONTENT_STAGES[number]) ? <option value={stage}>Unrecognized: {stage}</option> : null}
           {CONTENT_STAGES.map((value) => <option key={value} value={value}>{value[0].toUpperCase() + value.slice(1)}</option>)}
         </select></label>
-        <label className="text-sm font-medium">Audience stage<select name="level" value={level} onChange={(event) => setLevel(event.target.value)} className={inputClass}>
+        <label className="fm-label">Audience stage<select name="level" value={level} onChange={(event) => setLevel(event.target.value)} className={inputClass}>
           {!CONTENT_LEVELS.includes(level as typeof CONTENT_LEVELS[number]) ? <option value={level}>Unrecognized: {level}</option> : null}
           {CONTENT_LEVELS.map((value) => <option key={value} value={value}>{value[0].toUpperCase() + value.slice(1)}</option>)}
         </select></label>
-        <label className="text-sm font-medium">Content pillar<select name="pillar" value={pillar} onChange={(event) => setPillar(event.target.value)} className={inputClass}>
+        <label className="fm-label">Content pillar<select name="pillar" value={pillar} onChange={(event) => setPillar(event.target.value)} className={inputClass}>
           <option value="">Not set</option>{!["", "1", "2", "3", "4"].includes(pillar) ? <option value={pillar}>Unrecognized: {pillar}</option> : null}
           {[1, 2, 3, 4].map((value) => <option key={value} value={value}>Pillar {value}</option>)}
         </select></label>
@@ -80,17 +81,17 @@ export function ContentRecordForm({ locationId, recordId, version, title = "", p
       </div>
       <div hidden={visible === "details"} className="space-y-4">
           {selectedTemplate || canSelectTemplate ? <div className="space-y-2">
-            {canSelectTemplate && templateOptions.length ? <label className="block text-sm font-medium">
+            {canSelectTemplate && templateOptions.length ? <label className="fm-label">
               Script template
               <select name="scriptTemplateVersion" value={templateId} onChange={event => setTemplateId(event.target.value)} className={inputClass}>
                 {templateId === "unchanged" ? <option value="unchanged">Choose a template (optional)</option> : null}
                 <option value="">No template</option>
                 {templateOptions.map(template => <option key={template.id} value={template.id}>{template.name} · v{template.version}</option>)}
               </select>
-            </label> : canSelectTemplate ? <p className="text-sm text-muted-foreground">No approved templates yet. <Link className="text-primary hover:underline" href="/studio/content/templates">Browse script templates</Link></p> : null}
+            </label> : canSelectTemplate ? <p className="fm-meta">No approved templates yet. <Link className="fm-link" href="/studio/content/templates">Browse script templates</Link></p> : null}
             {selectedTemplate ? <details className="space-y-2">
-              <summary className="cursor-pointer text-sm font-medium">{canSelectTemplate ? "View template beats" : `${selectedTemplate.name} · v${selectedTemplate.version}`}</summary>
-              <p className="break-words text-sm text-muted-foreground">{selectedTemplate.purpose}</p>
+              <summary style={{ cursor: "pointer", fontWeight: 560 }}>{canSelectTemplate ? "View template beats" : `${selectedTemplate.name} · v${selectedTemplate.version}`}</summary>
+              <p className="fm-meta" style={{ overflowWrap: "anywhere" }}>{selectedTemplate.purpose}</p>
               <ScriptTemplateBeats beats={selectedTemplate.beats} />
             </details> : null}
           </div> : null}
@@ -102,17 +103,17 @@ export function ContentRecordForm({ locationId, recordId, version, title = "", p
       </div>
       {[{ name: "summary", label: "Idea summary", rows: 3 }, { name: "notes", label: "Production notes", rows: 6 }].map(({ name, label, rows }) => (
         <div key={name} hidden={visible === "script"} className="space-y-3">
-          <label className="block text-sm font-medium">{label}<textarea name={name} rows={rows} value={values[name]} maxLength={name === "script" ? 100_000 : 20_000} onChange={(event) => setValues({ ...values, [name]: event.target.value })} className={inputClass} /></label>
+          <label className="fm-label">{label}<textarea name={name} rows={rows} value={values[name]} maxLength={name === "script" ? 100_000 : 20_000} onChange={(event) => setValues({ ...values, [name]: event.target.value })} className={inputClass} /></label>
         </div>
       ))}
       <input type="hidden" name="approvedPresent" value="1" /><input type="hidden" name="archivedPresent" value="1" />
-      <div hidden={visible === "script"} className="flex flex-wrap gap-5 text-sm">
-        <label className="flex items-center gap-2"><input name="approved" type="checkbox" checked={approved} onChange={(event) => setApproved(event.target.checked)} />Reviewed and approved</label>
-        <label className="flex items-center gap-2"><input name="archived" type="checkbox" checked={archived} onChange={(event) => setArchived(event.target.checked)} />Archived</label>
+      <div hidden={visible === "script"} className="flex flex-wrap gap-5">
+        <label className="fm-check" style={{ alignItems: "center" }}><input name="approved" type="checkbox" checked={approved} onChange={(event) => setApproved(event.target.checked)} />Reviewed and approved</label>
+        <label className="fm-check" style={{ alignItems: "center" }}><input name="archived" type="checkbox" checked={archived} onChange={(event) => setArchived(event.target.checked)} />Archived</label>
       </div>
-      <p className="text-xs text-muted-foreground">Saved source links and attachments stay linked when you edit this piece. Ready marks work for review.</p>
-      {state.error ? <p role="alert" className="text-sm text-destructive">{state.error}</p> : null}
-      <button disabled={pending || scriptLock} type="submit" className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">{pending ? "Saving…" : "Save content piece"}</button>
+      <p className="fm-meta">Saved source links and attachments stay linked when you edit this piece. Approving marks the work as reviewed.</p>
+      {state.error ? <p role="alert" className="fm-note">{state.error}</p> : null}
+      <div className="fm-decision"><FormButton type="submit" variant="primary" loading={pending} disabled={scriptLock}>{pending ? "Saving…" : "Save content piece"}</FormButton></div>
     </form>
   );
 }

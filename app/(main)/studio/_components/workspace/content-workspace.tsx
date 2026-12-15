@@ -2,6 +2,8 @@
 import { ASK_AI } from "@/lib/branding/ask-ai";
 import { WebResearchSources } from "../web-research-sources";
 import Link from "next/link";
+import { FormButton, formButtonClass } from "@/components/form/button";
+import { Crumbs, FormPage } from "@/components/form/content";
 import { startTransition, useActionState, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MessageSquare, Video } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -132,34 +134,34 @@ export function ContentWorkspace(props: {
   const makeBlock = props.archived ? "This piece is archived." : !props.hasScript ? "Save a script first (Script mode)." : null;
 
   return (
-    <div className="mx-auto max-w-[1500px] space-y-4 p-4 md:p-6">
+    <FormPage width="page" frame={false} style={{ width: "min(96%, 94rem)" }}>
       <AutoRefresh active={busy || editorPending || props.narration?.status === "running" || props.storyboard?.status === "queued" || props.storyboard?.status === "running"} />
-      <header className="space-y-3">
-        <nav className="flex gap-4 text-xs"><Link href="/studio/content" className="text-muted-foreground hover:underline">Content pipeline</Link><Link href="/studio/library" className="text-muted-foreground hover:underline">Research library</Link></nav>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="min-w-0 break-words text-xl font-semibold">{props.title}</h1>
+      <header style={{ display: "grid", gap: "0.75rem" }}>
+        <Crumbs items={[{ label: "Content pipeline", href: "/studio/content" }, { label: props.title }]} />
+        <div className="fm-page-head">
+          <h1 className="fm-title fm-title--compact min-w-0 break-words">{props.title}</h1>
           <div className="flex flex-wrap items-center gap-2">
             <MacChip status={mac} />
-            {props.hasScript && !props.archived ? <Link href={`/studio/content/${recordId}/shoot`} className="inline-flex min-h-11 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"><Video aria-hidden className="size-4" />Shoot</Link> : null}
-            {loop?.projectKept ? <form action={open}><button type="submit" disabled={opening || editorPending} className="inline-flex min-h-11 items-center rounded-md border px-3 text-sm font-medium hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60">{editorPending ? "Opening…" : "Open in editor"}</button></form> : null}
+            {props.hasScript && !props.archived ? <Link href={`/studio/content/${recordId}/shoot`} className={formButtonClass({ variant: "surface" })}><Video aria-hidden="true" />Shoot</Link> : null}
+            {loop?.projectKept ? <form action={open}><FormButton type="submit" variant="surface" loading={opening || editorPending}>{editorPending ? "Opening…" : "Open in editor"}</FormButton></form> : null}
             <BinDeleteButton locationId={locationId} kind="content" id={recordId} name={props.title} afterDelete="/studio/content" />
             <MakeVideoDialog locationId={locationId} recordId={recordId} voices={props.voices} availability={props.availability} soundSources={props.soundSources} motion={props.motion} modelPrefs={props.modelPrefs} disabledReason={makeBlock} busy={busy} />
           </div>
         </div>
         <WebResearchSources sources={props.assembly?.webSources} />
-        <div role="tablist" aria-label="Workspace mode" className="inline-flex rounded-lg border p-1">
+        <div role="tablist" aria-label="Workspace mode" className="fm-tabs">
           {workspaceModes.map(m => <button key={m} role="tab" type="button" aria-selected={mode === m} onClick={() => choose(m)}
             onKeyDown={e => { const i = workspaceModes.indexOf(mode); if (e.key === "ArrowRight") choose(workspaceModes[(i + 1) % workspaceModes.length]); if (e.key === "ArrowLeft") choose(workspaceModes[(i + workspaceModes.length - 1) % workspaceModes.length]); }}
-            className="min-h-11 rounded-md px-4 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 aria-selected:bg-primary aria-selected:text-primary-foreground">{modeLabels[m]}</button>)}
+            className="fm-tab">{modeLabels[m]}</button>)}
         </div>
-        {(mode === "script" || mode === "storyboard") && writingAgent ? <button id={`studio-script-agent-trigger-${recordId}`} type="button" aria-haspopup="dialog" onClick={event => showWritingAgent(event.currentTarget)}
-          className="inline-flex min-h-11 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 lg:hidden"><MessageSquare aria-hidden className="size-4" />{ASK_AI}</button> : null}
-        {openEditorLine(loop?.openEditor ?? null) ? <p role="status" className="text-sm text-muted-foreground">{openEditorLine(loop?.openEditor ?? null)}</p> : null}
-        {openState.error ? <p role="alert" className="text-sm text-destructive">{openState.error}</p> : null}
+        {(mode === "script" || mode === "storyboard") && writingAgent ? <FormButton id={`studio-script-agent-trigger-${recordId}`} variant="surface" aria-haspopup="dialog" onClick={event => showWritingAgent(event.currentTarget)}
+          className="lg:hidden" icon={<MessageSquare aria-hidden="true" />}>{ASK_AI}</FormButton> : null}
+        {openEditorLine(loop?.openEditor ?? null) ? <p role="status" className="fm-meta">{openEditorLine(loop?.openEditor ?? null)}</p> : null}
+        {openState.error ? <p role="alert" className="fm-note">{openState.error}</p> : null}
       </header>
 
       {/* One form instance, never unmounted: Script and Details show their own parts of it. */}
-      <div className={mode === "details" ? "mx-auto max-w-3xl space-y-6" : mode === "script" || mode === "storyboard" ? "grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]" : "hidden"}>
+      <div className={mode === "details" ? "mx-auto w-full max-w-3xl space-y-6" : mode === "script" || mode === "storyboard" ? "grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]" : "hidden"}>
         <div className="space-y-6"><ContentRecordForm {...props.form} scriptLock={scriptLock} scriptRevision={scriptRevision} onScriptSaved={writingAgent ? refreshSavedScript : undefined} onScriptSaveState={trackScriptSave}
           onAskAboutBlock={writingAgent ? (selection, label, origin) => showWritingAgent(origin, { selection, label }) : undefined} visible={mode === "script" ? "script" : mode === "details" ? "details" : "none"} />{mode === "details" ? props.detailsExtra : null}
           {mode === "storyboard" ? <StoryboardPanel locationId={locationId} recordId={recordId} view={props.storyboard ?? null} hasScript={props.hasScript} archived={props.archived} canPlan={Boolean(writingAgent)} clips={props.clips ?? { suggestions: [], videos: [] }}
@@ -169,7 +171,7 @@ export function ContentWorkspace(props: {
         <div hidden={mode !== "script" && mode !== "storyboard"} className="min-w-0 space-y-4">
           {writingAgent ? <ScriptWritingAgent locationId={locationId} data={writingAgent} active={mode === "script" || mode === "storyboard"} open={writingOpen} onOpenChange={setWritingOpen}
             focus={writingFocus} returnFocus={writingOrigin} startApply={startApply} endApply={endApply} onApplied={syncProposal} onSent={refreshSavedScript} prompt={prompt} clearFocus={() => setWritingFocus(null)} /> : null}
-          {mode === "script" ? <>{props.nextSteps}<p className="text-xs text-muted-foreground">When the script is ready, switch to Edit and press Make video. Narration that already has up-to-date audio is reused, so only changed blocks are voiced again.</p></> : null}
+          {mode === "script" ? <>{props.nextSteps}<p className="fm-meta">When the script is ready, switch to Edit and press Make video. Narration that already has up-to-date audio is reused, so only changed blocks are voiced again.</p></> : null}
         </div>
       </div>
 
@@ -178,20 +180,20 @@ export function ContentWorkspace(props: {
           <div className="order-2 lg:order-1"><AssetsRail locationId={locationId} groups={groups} uploadSlot={props.uploadSlot} /></div>
           <div className="order-1 min-w-0 space-y-4 lg:order-2">
             <PlayerStage versions={versions} versionId={versionId} onVersion={setVersionId} steps={steps} onStop={busy ? onStop : undefined} stopping={stopping} onRetry={retryJobId ? onRetry : undefined} retrying={retrying} retryError={retryState.error} videoRef={videoRef}
-              empty={<><p className="font-medium">No video yet</p><p className="text-muted-foreground">Add your footage on the left, then press Make video. Your Mac does the editing.</p>
+              empty={<><p className="fm-h4">No video yet</p><p className="fm-meta">Add your footage on the left, then press Make video. Your Mac does the editing.</p>
                 <MakeVideoDialog locationId={locationId} recordId={recordId} voices={props.voices} availability={props.availability} soundSources={props.soundSources} motion={props.motion} modelPrefs={props.modelPrefs} disabledReason={makeBlock} busy={busy} trigger="inline" /></>} />
             {hasVideo ? <TimelineView snapshot={current?.timeline ?? null} selected={selected} onSelect={setSelected} onAction={onClipAction} canEdit={Boolean(loop?.projectKept)} busy={busy || asking} /> : null}
             {transcript ? <TranscriptPanel lines={transcript} videoRef={videoRef} onEditLine={editLine} onComment={commentOn} /> : null}
           </div>
-          <aside aria-label={ASK_AI} className={`order-3 ${agentOpen ? "fixed inset-x-0 bottom-0 z-40 flex max-h-[75vh] rounded-t-2xl border bg-background p-4 shadow-lg" : "hidden"} lg:static lg:flex lg:max-h-none lg:rounded-xl lg:border lg:bg-card lg:p-4 lg:shadow-none`}>
+          <aside aria-label={ASK_AI} className={`order-3 ${agentOpen ? "fixed inset-x-0 bottom-0 z-40 flex max-h-[75vh] rounded-t-[22px] bg-[var(--form-surface)] p-4 shadow-[var(--form-shadow-floating)]" : "hidden"} lg:static lg:flex lg:max-h-none lg:rounded-[var(--form-radius-block)] lg:bg-[var(--form-soft)] lg:p-4 lg:shadow-none`}>
             <div className="flex w-full min-h-0 flex-col">
-              <button type="button" onClick={() => setAgentOpen(false)} className="mb-2 self-end text-xs text-muted-foreground underline lg:hidden">Close</button>
+              <FormButton variant="ghost" size="sm" onClick={() => setAgentOpen(false)} className="mb-2 self-end lg:hidden">Close</FormButton>
               <AgentDock thread={loop?.thread ?? []} projectKept={Boolean(loop?.projectKept)} busy={busy} selected={selected} onClearSelection={() => setSelected(null)} onSend={send} pending={asking} error={askState.error ?? stopState.error} notice={stopState.notice ?? askState.notice} draft={draft} onDraft={setDraft} onStop={onStop} stopping={stopping} />
             </div>
           </aside>
-          <button type="button" onClick={() => setAgentOpen(true)} className="fixed bottom-4 right-4 z-30 inline-flex min-h-11 items-center gap-2 rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground shadow-lg lg:hidden"><MessageSquare aria-hidden className="h-4 w-4" />{ASK_AI}</button>
+          <FormButton variant="primary" onClick={() => setAgentOpen(true)} className="fixed bottom-4 right-4 z-30 shadow-[var(--form-shadow-floating)] lg:hidden" icon={<MessageSquare aria-hidden="true" />}>{ASK_AI}</FormButton>
         </div>
       ) : null}
-    </div>
+    </FormPage>
   );
 }

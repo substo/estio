@@ -5,6 +5,8 @@ import { expose } from "@/lib/studio/creation";
 import { scriptNextAction } from "@/lib/studio/reference-workflow";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import Link from "next/link";
+import { formButtonClass } from "@/components/form/button";
+import { ListRow } from "@/components/form/content";
 import { listPendingStudioUploads } from "@/lib/studio/uploads";
 import { notFound } from "next/navigation";
 import { StudioAttachments } from "../../../_components/studio-attachments";
@@ -75,27 +77,30 @@ export default async function StudioContentRecordPage({ params, searchParams }: 
     note: u.transcript ? `Transcribed · ${Math.round(u.transcript.duration_seconds / 60)} min` : null }));
   const pending = pendingUploads.map(u => ({ id: u.id, name: u.original_filename, byteSize: Number(u.byte_size) }));
   const nextSteps = (
-    <section aria-label="Script next steps" className="space-y-3 rounded-xl border p-5 text-sm">
-      <h2 className="font-medium">Next steps for this piece</h2>
-      <p>{next.message}</p>
-      {!record.archived && record.payload.creation ? <Link href={`/studio/content/create?draft=${recordId}`} className="inline-flex min-h-11 items-center rounded-md border px-3 font-medium hover:bg-accent">Continue the guided draft</Link> : null}
-      {inspirationId ? <Link href={`/studio/knowledge/extractions/${inspirationId}`} className="inline-block text-primary underline">Open cited inspiration</Link> : null}
-      <p className="text-muted-foreground">{links.length} outgoing linked records · {links.filter(link => link.hasScriptEvidence).length} with text available to the script service. Evidence availability is not factual verification or approval.</p>
-      {!record.archived ? <div className="flex flex-wrap gap-4">
-        {next.kind === "generate" && !record.payload.creation ? <Link href={`/studio/content/${recordId}/script-briefs`} className="text-primary hover:underline">Generate a source-backed script brief</Link> : null}
-        <Link href={`/studio/records/${recordId}/links?kind=reference`} className="text-primary hover:underline">Choose research / optional reference videos</Link>
-        <Link href="/studio/library" className="text-primary hover:underline">Browse or save another source</Link>
+    <section aria-label="Script next steps" className="fm-panel" style={{ gap: "0.75rem", padding: "1.25rem" }}>
+      <h2 className="fm-h3">Next steps for this piece</h2>
+      <p className="fm-body">{next.message}</p>
+      {!record.archived && record.payload.creation ? <div><Link href={`/studio/content/create?draft=${recordId}`} className={formButtonClass({ variant: "primary", size: "sm" })}>Continue the guided draft</Link></div> : null}
+      {inspirationId ? <p className="fm-body"><Link href={`/studio/knowledge/extractions/${inspirationId}`} className="fm-link">Open cited inspiration</Link></p> : null}
+      <p className="fm-meta">{links.length} linked {links.length === 1 ? "record" : "records"} · {links.filter(link => link.hasScriptEvidence).length} with text the script service can use. Having text is not the same as verified or approved.</p>
+      {!record.archived ? <div className="fm-decision">
+        {next.kind === "generate" && !record.payload.creation ? <Link href={`/studio/content/${recordId}/script-briefs`} className={formButtonClass({ variant: "surface", size: "sm" })}>Generate a source-backed script brief</Link> : null}
+        <Link href={`/studio/records/${recordId}/links?kind=reference`} className={formButtonClass({ variant: "surface", size: "sm" })}>Choose research or reference videos</Link>
+        <Link href="/studio/library" className={formButtonClass({ variant: "surface", size: "sm" })}>Browse or save another source</Link>
       </div> : null}
-      <p className="text-muted-foreground">For filming, include the final script, shot instructions, on-screen examples and any claims still needing verification.</p>
+      <p className="fm-meta">For filming, include the final script, shot instructions, on-screen examples and any claims that still need checking.</p>
     </section>
   );
   const detailsExtra = (
     <div className="space-y-6">
       {nextSteps}
       {!record.archived && record.payload.stage === "idea" ? <RelatedYoutubeVideos key={`${locationId}:${recordId}`} anchorId={recordId} /> : null}
-      {!record.archived ? <Link href={`/studio/records/${recordId}/extract`} className="mr-4 inline-block text-sm text-primary hover:underline">Extract knowledge from saved text</Link> : null}
-      <Link href={`/studio/records/${recordId}/links`} className="inline-block text-sm text-primary hover:underline">Manage linked records</Link>
-      {links.length ? <section className="space-y-2"><h2 className="font-medium">Linked research and content</h2><ul className="space-y-2 text-sm">{links.map(linked => <li key={linked.id}><Link className="text-primary hover:underline" href={`/studio/${linked.kind === "content" ? "content" : "library"}/${linked.id}`}>{linked.title}</Link><span className="ml-2 text-muted-foreground">{linked.kind}</span></li>)}</ul></section> : null}
+      <div className="fm-decision">
+        {!record.archived ? <Link href={`/studio/records/${recordId}/extract`} className={formButtonClass({ variant: "ghost", size: "sm" })}>Extract knowledge from saved text</Link> : null}
+        <Link href={`/studio/records/${recordId}/links`} className={formButtonClass({ variant: "ghost", size: "sm" })}>Manage linked records</Link>
+      </div>
+      {links.length ? <section aria-labelledby="linked-records" style={{ display: "grid", gap: "0.5rem" }}><h2 id="linked-records" className="fm-h3">Linked research and content</h2>
+        <div className="fm-list">{links.map(linked => <ListRow key={linked.id} href={`/studio/${linked.kind === "content" ? "content" : "library"}/${linked.id}`} title={linked.title} sub={linked.kind === "content" ? "Content piece" : "Research source"} />)}</div></section> : null}
       <StudioAttachments locationId={locationId} files={files} />
     </div>
   );
@@ -107,6 +112,6 @@ export default async function StudioContentRecordPage({ params, searchParams }: 
       uploads={assets} pending={pending} loop={loop} assembly={assembly.view} narration={assembly.narration} mac={mac} voices={allVoices} availability={availability} soundSources={soundSources} motion={motion} modelPrefs={modelPrefs} beats={parseScript(script).map(b => b.narration)}
       uploadSlot={<StudioUploadForm key={recordId} compact locationId={locationId} recordId={recordId} pendingUploads={pendingUploads}
         attention={assets.filter(a => a.status !== "uploaded").map(a => ({ id: a.id, name: a.name, why: "Upload did not finish" }))} />}
-      nextSteps={mode === "script" && clipTurn && !clipReference ? <><p role="status" className="text-sm text-muted-foreground">This clip reference is unavailable. You can still add an uploaded excerpt in Script.</p>{nextSteps}</> : nextSteps} detailsExtra={detailsExtra} writingAgent={await writingAgent} storyboard={storyboard} clips={clips} />
+      nextSteps={mode === "script" && clipTurn && !clipReference ? <><p role="status" className="fm-meta">This clip reference is unavailable. You can still add an uploaded excerpt in Script.</p>{nextSteps}</> : nextSteps} detailsExtra={detailsExtra} writingAgent={await writingAgent} storyboard={storyboard} clips={clips} />
   );
 }

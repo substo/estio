@@ -12,7 +12,7 @@ Out of scope for every group: Knowledge pages (`studio/(tenant)/knowledge/**`), 
 | --- | --- | --- | --- |
 | 1 | App shell | Sidebars, top bar and navigation for both brands (`components/app-shell/`, `admin/_components/admin-navigation.tsx`), `select-location`, `dashboard`, `studio/select`, the `(main)` root (`page.tsx`) | done (b3d2828c) |
 | 2 | Studio Library | `studio/(tenant)/library`, `library/[recordId]`, `library/[recordId]/template` | done (9b841824) |
-| 3 | Studio Content | `studio/(tenant)/content/**` (create, idea-reviews, script-briefs, templates, `[recordId]`, shoot) | todo |
+| 3 | Studio Content | `studio/(tenant)/content/**` (create, idea-reviews, script-briefs, templates, `[recordId]`, shoot) | done (see Task 3 log) |
 | 4 | Studio other | Studio home (`studio/(tenant)/page.tsx`), `youtube`, `schedules/**`, `jobs/**`, `bin`, `brand-profile`, `onboarding`, `related-history`, `records/**`, `studio/invite/[token]` | todo |
 | 5 | CRM Contacts and Companies | `admin/contacts/**` (list, view, edit, modal routes), `admin/companies/**` | todo |
 | 6 | Conversations, Live Assist, Viewings | `admin/conversations` (+ `import`), `admin/live-assist` (+ `sessions/[id]`), `admin/viewings/sessions` (+ `[id]`) | todo |
@@ -40,6 +40,10 @@ Not in any group (skipped): `studio/(tenant)/knowledge/**` (Knowledge v2 thread)
 | 2026-12-15 | `library/[recordId]/template` stays a redirect to `#script`. No UI to polish. | Script-template extraction runs from the source assistant. |
 | 2026-12-15 | `NotificationItem` renders a button when it has no `href`. | The bell opens items in place. A link without `href` is not keyboard reachable. |
 
+| 2026-12-15 | Added shared parts: `FormPage` (page column; `frame={false}` for pages with `position: fixed` parts, because `fm-frame` is a containing block), `Crumbs`, `Field`. New CSS: `fm-label`, `fm-check`, `fm-board`/`fm-column`/`fm-item`, `fm-prose`, `fm-quote`, `fm-progress`, `fm-details`, `textarea.fm-field`. | These patterns repeat on every form and review page. |
+| 2026-12-15 | Review and brief pages show plain status ("Waiting to start", "Working on it", "Failed"), never the raw job status. They refresh by themselves while a run is queued or running. | Raw statuses were unclear, and the user had to press Refresh. |
+| 2026-12-15 | `BinDeleteButton` default trigger is a Form ghost button; the content board says "Move to Bin" (what it does). The confirm button is the `danger` variant. | The old red link said "Delete" but only moved the piece to the Bin. |
+
 ## Follow-ups for later groups
 
 - Group 8: `/setup` (GoHighLevel install copy) and `/marketing` still carry old marketing copy and styles. `components/wrapper/footer.tsx` still uses shadcn parts.
@@ -59,3 +63,13 @@ Commit: b3d2828c. Not deployed (deploy follows Task 2).
 ### Task 2: Studio Library (2026-12-15)
 
 Commit: 9b841824. Deploy: see the report in the thread. The detail page panels (transcript, slides, summary, comments, Knowledge line) mostly use shadcn semantic classes, which now resolve to Form through the shell's bridge. Raw colours (amber, emerald, red) were replaced with `form-*` names, section cards became soft fills, and tabs became Form pills.
+
+### Task 3: Studio Content (2026-12-15)
+
+Commit: see `git log` (subject "Polish Studio Content to Form"). Not deployed (deploy follows Task 4).
+
+Pages: content home (board with search, stage and archived filters; distinct empty and filtered-empty states), create, `[recordId]` (workspace header, tabs, record form, next steps, linked records), shoot, `[recordId]/script-briefs`, idea reviews (list and result), script briefs (list and result, apply form), templates (list, new and detail, from-video review). Shared parts restyled: `ContentRecordForm`, `StudioTextProviderChoice`, `InternetResearchToggle`, `ScriptTemplateBeats`, `WebResearchSources`, `TextRunProvenance`, `StudioAttachments`, `MacChip`, `AssetsRail`, Make video trigger, Create with Studio panel and draft panel.
+
+Fixed: shoot page kept a disabled Make video with no reason; review pages needed manual refresh; template extraction page used a raw `<a>` refresh and a redirecting link; duplicate "Recent script briefs" and "Script briefs" labels; the content home had six unstyled text links; empty states for ideas, reviews, briefs and templates; template-beat limit now says why Add beat is disabled; copy no longer assumes real estate ("Location" kept where it names the product concept).
+
+Not changed: inner editors and panels (script block editor, storyboard, timeline, player, agent chat, shot recorder, make-video dialog body, voice picker). They are shared with the Library assistant and only follow the Form bridge. The review pages still format times in `Asia/Nicosia`.
