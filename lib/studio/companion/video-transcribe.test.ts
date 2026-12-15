@@ -93,12 +93,12 @@ function fixture(options: Options = {}) {
           if (options.videoFails || reused && options.reuseFails) throw new CompanionProcessError("cli_failed", "403");
           const selected = formatSelected(args);
           const path = join(request.cwd, reused ? "reused-video.mp4" : "video.mp4");
-          if (options.skippedIds?.some(id => selected === `bv*[format_id=${id}]`)) {
+          if (options.skippedIds?.some(id => selected === `bv*[format_id="${id}"]`)) {
             await writeFile(`${path}.part`, "partial");
           } else {
             assert.ok(!(await readdir(request.cwd)).includes(`${reused ? "reused-video" : "video"}.mp4.part`));
             await writeFile(path, "video");
-            if (options.oversizedIds?.some(id => selected === `bv*[format_id=${id}]`)) await truncate(path, 500 * 1024 * 1024 + 1);
+            if (options.oversizedIds?.some(id => selected === `bv*[format_id="${id}"]`)) await truncate(path, 500 * 1024 * 1024 + 1);
           }
           return { stdout: "", stderr: "" };
         }
@@ -354,7 +354,7 @@ test("the Mac transcript is primary: Parakeet runs and YouTube captions are neve
   assert.equal(audio.args[audio.args.indexOf("-N") + 1], "4");
   assert.ok(audio.args.includes("--no-simulate"));
   assert.equal(f.runs.filter(r => r.args.includes("--print")).length, 2);
-  assert.equal(formatSelected(video.args), "bv*[format_id=1080]");
+  assert.equal(formatSelected(video.args), 'bv*[format_id="1080"]');
   const asr = f.runs.find(r => r.args[1]?.endsWith("transcribe-local.py"))!;
   assert.match(asr.args[2], /\/audio\.m4a$/);
   assert.ok(f.runs.indexOf(audio) < f.runs.indexOf(asr), "downloads audio before loading the model");
@@ -669,7 +669,7 @@ test("slide downloads skip known oversized renditions and retry actual overruns 
     const result = await createVideoTranscribeHandler(f.deps())(job(), context());
     assert.deepEqual(result.visual, { status: "ready", frames: 2 });
     assert.deepEqual(ytRuns(f).filter(run => run.args.includes("--load-info-json")).map(run => formatSelected(run.args)),
-      ["bv*[format_id=1440]", "bv*[format_id=1080]", "bv*[format_id=720]"]);
+      ['bv*[format_id="1440"]', 'bv*[format_id="1080"]', 'bv*[format_id="720"]']);
     assert.equal(ytRuns(f).filter(run => run.args.includes(url)).length, reusePlayback ? 1 : 2);
     assert.ok(f.chunks.length > 0);
   }
@@ -680,7 +680,7 @@ test("the slide download aborts an oversized partial file and cleans it before f
   const deps = f.deps();
   const run = deps.run!;
   deps.run = async request => {
-    if (formatSelected(request.args) !== "bv*[format_id=1440]") return run(request);
+    if (formatSelected(request.args) !== 'bv*[format_id="1440"]') return run(request);
     const path = join(request.cwd, "reused-video.mp4.part");
     await writeFile(path, "partial");
     await truncate(path, 500 * 1024 * 1024 + 1);

@@ -20,6 +20,10 @@ Knowledge intake started from the saved transcript during the slide scan. It sto
 - The Knowledge failure card offers a retry with the existing subject selected. The normal Knowledge intake and review rules apply.
 - Summary updates share the source page's adaptive refresh.
 
+## First production redo
+
+Companion 94 claimed the job. yt-dlp rejected an unquoted, numeric format ID because the filter compared a number with a string. Companion 95 quotes the ID. The installed yt-dlp selected format 401 at 2160p after this change.
+
 ## Verification
 
 The TypeScript tests cover format sizing, the fallback chain, cancellation of an oversized partial file, and the saved transcript during slide work. The frame extractor's Python tests cover OCR and extraction. The scheduled-claim SQL test checks that a partial transcription with failed slides can produce a summary from its saved transcript.

@@ -422,7 +422,8 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
                 }).catch(() => undefined);
             }, 1000);
             try {
-              await exec(tools.paths.ytDlp!, [...baseYtDlp(tools), ...mediaLimits, "-f", `bv*[format_id=${format.id}]`,
+              // yt-dlp interprets unquoted numeric IDs as numbers. Format IDs are strings.
+              await exec(tools.paths.ytDlp!, [...baseYtDlp(tools), ...mediaLimits, "-f", `bv*[format_id="${format.id}"]`,
                 "--sleep-requests", "0", "--no-check-formats", "--abort-on-unavailable-fragments", "--load-info-json", playbackFile, "-o", join(work, `${prefix}.%(ext)s`)],
               remaining, 256 * 1024, false, {}, attemptSignal);
               return await boundedFile(prefix, /^(mp4|mkv|webm)$/);
