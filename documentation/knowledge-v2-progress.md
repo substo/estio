@@ -270,6 +270,14 @@ The standalone worker failed locally under production Node settings with a dummy
 
 The build volume had 27,147,657,216 bytes free after cache review. The lowest sample was 22,678,159,360 bytes. The post-run inventory found 26,315,448,320 bytes. The server install reported 66 npm audit findings including three critical and 37 high. The lockfile did not change. The script's backup check reported a clean checkout and skipped a working-tree backup.
 
+### 15 December 2026 — corrected worker candidate
+
+The release advanced from 00a07523 to [959ecc17](2026-12-15/knowledge-v2-standalone-worker.md). This includes the Library recovery regression 6388b81b. The only application change since the first deployment attempt is the shared router's database import. It uses the same Prisma adapter as the standalone worker. The Next.js wrapper retains its server-only marker. The full build generated `OoR3KE7Y6b--gTr8QcOHY`. All 38 focused tests and the Library suite passed. No migrations changed.
+
+I repeated both entrypoint tests. I also started the configured worker against a fresh PostgreSQL 17 database with the final schema and no jobs. The fixture used a temporary merge receipt tied to the copied schema and migration, a local HTTPS bucket stand-in, disposable encryption material and real ffmpeg and ffprobe. The worker reported a healthy heartbeat. The release readiness command with the expected instance and start time passed all 11 checks. The worker exited 0 after SIGTERM. This test did not access a provider or the production bucket.
+
+The green production worker passed the current handler and heartbeat checks with no due jobs, expired leases or uncertain attempts. The deployed database still has all 29 matching checksums, no unfinished migrations and 431 exact citations. The paired Mac remains stopped pending successful deployment. Removing only the verified idle prior preview cache reclaimed 3,773,014,016 allocated bytes. Free space reached 26,118,082,560 bytes. A separate production retry awaits approval.
+
 ## Decision log
 
 | Date | Decision | Source |
