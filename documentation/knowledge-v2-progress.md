@@ -336,6 +336,8 @@ The clean canonical checkout matched the remote tip. Both standalone checks and 
 
 **[3.4 failed-attempt usage](2026-12-15/knowledge-v2-failed-attempt-usage.md).** Local `a863b472` keeps reported tokens and the amount charged to the run limit separate. The disposable test preserved the 96,001-token report and refused publication. The remaining allowance stayed exhausted even with a zero report. The 135 database suite tests, 133 focused checks and strict TypeScript passed. An independent run passed both standalone starts and 77 overlapping tests. All 269 applied migration files matched the production ledger. The new migration and web release must precede Companion 89. Rehearse the combined candidate with the maintenance consent change. The historical count remains unknown.
 
+**[3.7 and 6.4 consent implementation](2026-12-15/knowledge-v2-maintenance-consent-verification.md).** Local `5270c35c` separates scheduled outline permission from team paste sharing. Both editions start with no outline grants. Tests covered all permission combinations, stale candidates, revocation, rejoining and identity changes. The [combined release](2026-12-15/knowledge-v2-companion-89-release.md) includes `a863b472`. The first rehearsal rejected full-row hashes after a nullable column was added. The second verified every original field and both empty new columns. Both rolled back. All 135 database tests, SQL checks, 132 focused tests, both standalone starts and build `G5J0qrCZ5bVEPaYGlfSWP` passed. Deploy the server before updating the idle Mac to 89.
+
 ## Decision log
 
 | Date | Decision | Source |
