@@ -2,9 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
-import { Languages, Loader2, Mic, Radio } from "lucide-react";
+import { Languages, Mic, Radio } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { FormButton, type FormButtonVariant } from "@/components/form/button";
 import {
     VIEWING_SESSION_KINDS,
     VIEWING_SESSION_MODES,
@@ -27,6 +27,8 @@ type Props = {
     className?: string;
     icon?: "mic" | "radio" | "languages";
 };
+
+const FORM_VARIANT: Record<NonNullable<Props["variant"]>, FormButtonVariant> = { default: "primary", outline: "surface", secondary: "secondary", ghost: "ghost" };
 
 function getDefaultSpeechMode(sessionKind: string) {
     if (sessionKind === VIEWING_SESSION_KINDS.listenOnly) {
@@ -94,18 +96,17 @@ export function QuickAssistStartButton({
         });
     };
 
+    const Icon = icon === "languages" ? Languages : icon === "radio" ? Radio : Mic;
     return (
-        <Button type="button" variant={variant} size={size} className={className} onClick={handleClick} disabled={pending}>
-            {pending ? (
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : icon === "languages" ? (
-                <Languages className="mr-2 h-4 w-4" />
-            ) : icon === "radio" ? (
-                <Radio className="mr-2 h-4 w-4" />
-            ) : (
-                <Mic className="mr-2 h-4 w-4" />
-            )}
+        <FormButton
+            variant={FORM_VARIANT[variant]}
+            size={size === "sm" ? "sm" : "md"}
+            className={className}
+            onClick={handleClick}
+            loading={pending}
+            icon={<Icon aria-hidden="true" />}
+        >
             {label}
-        </Button>
+        </FormButton>
     );
 }

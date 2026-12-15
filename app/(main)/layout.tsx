@@ -24,16 +24,16 @@ const estioMetadata: Metadata = {
     default: 'Estio',
     template: `%s | Estio`
   },
-  description: 'Estio - The AI Engine for Real Estate Automation. Auto-import listings, generate sites, and sync with GoHighLevel.',
+  description: 'Estio is a CRM for real estate teams: contacts, conversations, properties, viewings and your website in one place.',
   openGraph: {
-    description: 'Estio - The AI Engine for Real Estate Automation. Auto-import listings, generate sites, and sync with GoHighLevel.',
+    description: 'Estio is a CRM for real estate teams: contacts, conversations, properties, viewings and your website in one place.',
     images: ['https://utfs.io/f/8a428f85-ae83-4ca7-9237-6f8b65411293-eun6ii.png'],
     url: APP_URL
   },
   twitter: {
     card: 'summary_large_image',
     title: 'Estio',
-    description: 'Estio - The AI Engine for Real Estate Automation. Auto-import listings, generate sites, and sync with GoHighLevel.',
+    description: 'Estio is a CRM for real estate teams: contacts, conversations, properties, viewings and your website in one place.',
     siteId: "",
     creator: "@estio_ai",
     creatorId: "",

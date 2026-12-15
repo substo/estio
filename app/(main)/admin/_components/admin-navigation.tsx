@@ -24,7 +24,6 @@ import {
   UsersRound,
 } from "lucide-react"
 import clsx from "clsx"
-import { Button } from "@/components/ui/button"
 import { SheetClose } from "@/components/ui/sheet"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 
@@ -159,61 +158,28 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
   },
 ]
 
-function AdminNavIcon({
-  icon: Icon,
-  active,
-  variant,
-  collapsed = false,
-}: {
-  icon: LucideIcon
-  active: boolean
-  variant: "desktop" | "mobile"
-  collapsed?: boolean
-}) {
-  if (variant === "mobile") {
-    return <Icon className="mr-3 h-4 w-4 text-muted-foreground" />
-  }
-
-  if (collapsed) {
-    return (
-      <Icon
-        className={clsx(
-          "h-5 w-5 shrink-0",
-          active ? "text-gray-900 dark:text-gray-50" : "text-gray-500 dark:text-gray-400"
-        )}
-      />
-    )
-  }
-
-  return (
-    <span
-      className={clsx(
-        "flex h-5 w-5 shrink-0 items-center justify-center rounded-md border bg-white dark:bg-black",
-        active ? "border-gray-300 dark:border-gray-700" : "border-gray-300 dark:border-gray-800"
-      )}
-    >
-      <Icon className="h-3 w-3" />
-    </span>
-  )
+/** One navigation row in Form's rail style. `collapsed` shows the icon alone, with its label for assistive technology. */
+function railClass(collapsed: boolean, variant: "desktop" | "mobile") {
+  return clsx("fm-rail-item", collapsed && "fm-rail-item--icon", variant === "mobile" && "fm-rail-item--tall")
 }
 
 function AdminNavLink({ item, variant, collapsed = false }: { item: AdminNavItem; variant: "desktop" | "mobile"; collapsed?: boolean }) {
   const pathname = usePathname()
   const active = item.activePath(pathname)
   const Icon = item.icon
+  const label = <span className={collapsed ? "fm-sr" : "fm-rail-label"}>{item.label}</span>
 
   if (item.setupPending) {
     return (
       <div
         role="link"
         aria-disabled="true"
-        aria-label={`${item.label} — setup pending`}
+        aria-label={`${item.label}: setup pending`}
         title={`${item.label}: setup pending on Substo`}
-        className={clsx("flex min-h-10 items-center rounded-lg text-sm text-muted-foreground opacity-60", collapsed ? "h-10 w-10 justify-center" : "gap-2 px-2.5 py-2")}
+        className={railClass(collapsed, variant)}
       >
-        <AdminNavIcon icon={Icon} active={false} variant={variant} collapsed={collapsed} />
-        <span className={clsx(collapsed ? "sr-only" : "truncate")}>{item.label}</span>
-        {!collapsed && <span className="ml-auto shrink-0 text-[10px]">Setup pending</span>}
+        <Icon aria-hidden="true" />
+        {collapsed ? label : <span className="fm-rail-stack"><span className="fm-rail-label">{item.label}</span><span className="fm-rail-aside">Setup pending</span></span>}
       </div>
     )
   }
@@ -221,50 +187,31 @@ function AdminNavLink({ item, variant, collapsed = false }: { item: AdminNavItem
   if (item.formTarget) {
     return <form action={item.formTarget.action} method="post">
       {Object.entries(item.formTarget.fields).map(([name, value]) => <input key={name} type="hidden" name={name} value={value} />)}
-      <button type="submit" aria-label={item.label} title={item.label} className={clsx("flex min-h-10 w-full items-center rounded-lg text-sm font-medium text-muted-foreground hover:bg-accent hover:text-foreground", collapsed ? "justify-center" : "gap-2 px-2.5 py-2")}>
-        <AdminNavIcon icon={Icon} active={active} variant={variant} collapsed={collapsed} />
-        <span className={collapsed ? "sr-only" : "truncate"}>{item.label}</span>
+      <button type="submit" title={collapsed ? item.label : undefined} className={railClass(collapsed, variant)}>
+        <Icon aria-hidden="true" />
+        {label}
       </button>
     </form>
   }
 
-  if (variant === "mobile") {
-    return (
-      <SheetClose asChild>
-        <Button asChild variant={active ? "secondary" : "ghost"} className="min-h-11 w-full justify-start font-normal">
-          <Link href={item.href} prefetch aria-current={active ? "page" : undefined}>
-            <AdminNavIcon icon={Icon} active={active} variant="mobile" />
-            {item.label}
-          </Link>
-        </Button>
-      </SheetClose>
-    )
-  }
-
-  const desktopLink = (
+  const link = (
     <Link
       href={item.href}
       prefetch
-      aria-label={collapsed ? item.label : undefined}
       aria-current={active ? "page" : undefined}
-      className={clsx(
-        "flex min-h-10 min-w-0 items-center rounded-lg text-sm font-medium text-gray-500 transition-all hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-50",
-        collapsed ? "h-10 w-10 justify-center p-0" : "gap-2 px-2.5 py-2",
-        active && "bg-gray-100 text-gray-900 hover:text-gray-900 dark:bg-gray-800 dark:text-gray-50 dark:hover:text-gray-50"
-      )}
+      className={railClass(collapsed, variant)}
     >
-      <AdminNavIcon icon={Icon} active={active} variant="desktop" collapsed={collapsed} />
-      <span className={clsx(collapsed ? "sr-only" : "truncate")}>{item.label}</span>
+      <Icon aria-hidden="true" />
+      {label}
     </Link>
   )
 
-  if (!collapsed) {
-    return desktopLink
-  }
+  if (variant === "mobile") return <SheetClose asChild>{link}</SheetClose>
+  if (!collapsed) return link
 
   return (
     <Tooltip>
-      <TooltipTrigger asChild>{desktopLink}</TooltipTrigger>
+      <TooltipTrigger asChild>{link}</TooltipTrigger>
       <TooltipContent side="right">{item.label}</TooltipContent>
     </Tooltip>
   )
@@ -284,6 +231,7 @@ function NavDisclosure({ group, variant, compact }: {
   const id = useId()
   const open = hovering || childFocused || (manual ?? active)
   const bottom = group.disclosure.bottom && variant === "desktop"
+  const Icon = group.disclosure.icon
 
   return (
     <div
@@ -307,24 +255,21 @@ function NavDisclosure({ group, variant, compact }: {
         aria-expanded={open}
         aria-controls={id}
         title={compact ? group.label : undefined}
-        className={clsx(
-          "flex shrink-0 items-center rounded-lg text-sm font-medium text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-          compact ? "h-10 w-10 justify-center" : "min-h-11 w-full gap-2 px-2.5 text-left",
-          active && "bg-accent text-foreground"
-        )}
+        className={railClass(compact, variant)}
+        aria-current={active && !open ? "location" : undefined}
         onClick={() => {
           setHovering(false)
           setManual(!(manual ?? active))
         }}
       >
-        <AdminNavIcon icon={group.disclosure.icon} active={active} variant={variant} collapsed={compact} />
-        <span className={compact ? "sr-only" : "truncate"}>{group.label}</span>
-        {!compact && <ChevronDown aria-hidden="true" className={clsx("ml-auto size-4 shrink-0", open && "rotate-180")} />}
+        <Icon aria-hidden="true" />
+        <span className={compact ? "fm-sr" : "fm-rail-label"}>{group.label}</span>
+        {!compact && <ChevronDown aria-hidden="true" className="fm-rail-chevron" data-open={open} />}
       </button>
       <div
         id={id}
         hidden={!open}
-        className={clsx("space-y-1 py-1", !compact && "ml-3 border-l pl-2", group.disclosure.bottom && "max-h-[45dvh] overflow-y-auto")}
+        className={clsx("fm-rail-children", compact && "justify-items-center pl-0", group.disclosure.bottom && "max-h-[45dvh] overflow-y-auto")}
         onFocus={() => setChildFocused(true)}
         onBlur={event => {
           if (!event.currentTarget.contains(event.relatedTarget)) setChildFocused(false)
@@ -343,7 +288,10 @@ export function AdminNavigationGroups({
   collapsed = false,
   groups = ADMIN_NAV_GROUPS,
   locationAdmin = true,
+  label,
 }: {
+  /** Names this navigation landmark when a page has more than one. */
+  label?: string
   variant?: "desktop" | "mobile"
   collapsed?: boolean
   /** Defaults to the CRM menu; Studio passes its own groups with the same look. */
@@ -363,21 +311,12 @@ export function AdminNavigationGroups({
 
   return (
     <TooltipProvider delayDuration={150}>
-      <nav className={clsx(variant === "mobile" ? "space-y-6" : compact ? "space-y-3 px-3.5 text-sm" : "space-y-4 px-3 text-sm")}>
+      <nav aria-label={label ?? (variant === "mobile" ? "Menu" : "Main")} className={clsx("fm-rail", compact ? "justify-items-center px-3.5" : "px-3")}>
         {visibleGroups.map((group, index) => group.disclosure ? (
           <NavDisclosure key={group.label} group={{ ...group, disclosure: group.disclosure }} variant={variant} compact={compact} />
         ) : (
-          <div key={group.label || `primary-${index}`} className={clsx(compact ? "space-y-1.5" : "space-y-1")}>
-            {group.label && (
-              <h4
-                className={clsx(
-                  "px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground",
-                  variant === "mobile" ? "mb-2 px-4" : compact ? "sr-only" : "mb-1"
-                )}
-              >
-                {group.label}
-              </h4>
-            )}
+          <div key={group.label || `primary-${index}`} className={clsx("fm-rail", compact && "justify-items-center")}>
+            {group.label && <p className={clsx("fm-rail-group", compact && "fm-sr")}>{group.label}</p>}
             {group.items.map((item) => (
               <AdminNavLink key={`${item.label}:${item.href}`} item={item} variant={variant} collapsed={compact} />
             ))}

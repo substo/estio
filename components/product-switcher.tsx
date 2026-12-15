@@ -40,26 +40,16 @@ export function ProductSwitcher({
     <div
       role="group"
       aria-label="Switch product"
-      className={cn(
-        "rounded-lg border bg-background p-0.5",
-        compact ? "flex flex-col gap-0.5" : "grid grid-cols-2 gap-0.5",
-        className
-      )}
+      className={cn("fm-segmented fm-segmented--fill", compact && "fm-segmented--stack", className)}
     >
       {products.map(({ key, label, icon: Icon }) => {
         const target = targets[key]!
         const isActive = key === active
-        const classes = cn(
-          "flex w-full items-center justify-center gap-1.5 rounded-md text-xs font-medium transition-colors",
-          compact ? "h-8" : "h-7 px-2",
-          isActive
-            ? "bg-primary text-primary-foreground shadow-sm"
-            : "text-muted-foreground hover:bg-accent hover:text-foreground"
-        )
+        const classes = "fm-segment"
         const content = (
           <>
-            <Icon className="h-3.5 w-3.5 shrink-0" />
-            <span className={compact ? "sr-only" : undefined}>{label}</span>
+            <Icon aria-hidden="true" />
+            <span className={compact ? "fm-sr" : undefined}>{label}</span>
           </>
         )
         if (isActive) {

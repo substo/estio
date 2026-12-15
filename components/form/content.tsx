@@ -93,17 +93,24 @@ export function OutlineRail({ label, groups }: { label: string; groups: readonly
   </nav>;
 }
 
-/** A notification in the bell list. Unread shows a blue dot and bold title; the whole item opens its target. */
+/**
+ * A notification in the bell list. Unread shows a blue dot and bold title; the whole item opens its target.
+ * With `href` it is a link; without, a button for items that open in place.
+ */
 export function NotificationItem({ title, context, time, read, href, forceState, className, ...props }:
   { title: ReactNode; context: ReactNode; time: ReactNode; read?: boolean; forceState?: ForcedState } & Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "title">) {
-  return <a {...props} href={href} data-read={read ? "true" : undefined} data-force={forceState} className={cn("fm-notice", className)}>
+  const body = <>
     <span className="fm-notice-dot" aria-hidden="true" />
     <span className="fm-row-main">
       <span className="fm-notice-title">{read ? null : <span className="fm-sr">Unread: </span>}{title}</span>
       <span className="fm-row-sub">{context}</span>
     </span>
     <span className="fm-row-time">{time}</span>
-  </a>;
+  </>;
+  const shared = { "data-read": read ? "true" : undefined, "data-force": forceState, className: cn("fm-notice", className) };
+  return href !== undefined
+    ? <a {...props} href={href} {...shared}>{body}</a>
+    : <button type="button" {...(props as unknown as ButtonHTMLAttributes<HTMLButtonElement>)} {...shared}>{body}</button>;
 }
 
 /** A genuinely empty collection: what is missing, why it matters, and one action. */

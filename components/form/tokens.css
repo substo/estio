@@ -205,7 +205,8 @@
  * The shadcn bridge. Inside `.form-scope`, the shadcn/Tailwind theme (`bg-background`, `text-primary`, Dialog, Button…)
  * takes Form values, so existing ui/ components follow Form without a fork. Outside it nothing changes.
  */
-.form-scope {
+.form-scope,
+.form-bridge {
   --background: var(--form-canvas-hsl);
   --foreground: var(--form-ink-hsl);
   --card: var(--form-surface-hsl);
@@ -226,6 +227,10 @@
   --input: var(--form-line-hsl);
   --ring: var(--form-accent-hsl);
   --radius: var(--form-radius-block);
+}
+/* `.form-bridge` is the variables only. Portaled shadcn parts (menus, popovers, sheets, tooltips) carry it, so they match
+   the scope they opened from without taking its canvas background or font. */
+.form-scope {
   background: var(--form-canvas);
   color: var(--form-ink);
   font-family: var(--form-font);

@@ -34,7 +34,7 @@ export function StarButton({ kind, id, excerpt, at = null, label }: { kind: High
   const api = useHighlights(); if (!api) return null;
   const on = api.has(kind, id);
   return <button type="button" aria-pressed={on} aria-label={`${on ? "Remove highlight from" : "Highlight"} ${label}`} title={on ? "Highlighted for the assistant" : "Highlight for the assistant"}
-    onClick={() => api.toggle({ kind, key: id, excerpt, at })} className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md align-middle transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${on ? "text-amber-500" : "text-muted-foreground/60 hover:text-foreground"}`}>
+    onClick={() => api.toggle({ kind, key: id, excerpt, at })} className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md align-middle transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${on ? "text-form-notice" : "text-muted-foreground/60 hover:text-foreground"}`}>
     <Star aria-hidden="true" className={`h-4 w-4 ${on ? "fill-current" : ""}`} /></button>;
 }
 const ref = (kind: HighlightKind, key: string) => highlightId(kind, key);
@@ -44,7 +44,7 @@ export function Section({ id, title, count, defaultOpen = true, action, children
   const [choice, setOpen] = useState<boolean | null>(null);
   const open = choice ?? defaultOpen;
   useEffect(() => { const on = (e: Event) => { if ((e as CustomEvent<string>).detail === id) setOpen(true); }; window.addEventListener(OPEN_SECTION_EVENT, on); return () => window.removeEventListener(OPEN_SECTION_EVENT, on); }, [id]);
-  return <section id={`sec-${id}`} aria-label={title} tabIndex={-1} className="scroll-mt-24 space-y-3 rounded-xl border bg-card p-3 md:p-4">
+  return <section id={`sec-${id}`} aria-label={title} tabIndex={-1} className="scroll-mt-24 space-y-3 rounded-form-block bg-form-soft p-4">
     <div className="flex items-center gap-2">
       <button type="button" aria-expanded={open} aria-controls={`sec-${id}-body`} onClick={() => setOpen(!open)} className="flex min-h-9 flex-1 items-center gap-2 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
         <ChevronDown aria-hidden="true" className={`h-4 w-4 shrink-0 transition-transform duration-150 motion-reduce:transition-none ${open ? "" : "-rotate-90"}`} />
@@ -66,13 +66,13 @@ export function jumpTo(id: string, tab?: string, focusId?: string) {
   }));
 }
 export function JumpBar({ items }: { items: Array<{ id: string; label: string; tab?: string }> }) {
-  return <nav aria-label="Jump to a section" className="sticky top-11 z-20 min-w-0 border-b bg-background">
+  return <nav aria-label="Jump to a section" className="sticky top-11 z-20 min-w-0 bg-form-canvas">
     <div className="flex gap-0.5 overflow-x-auto py-0.5 md:gap-1">{items.map(item => <a key={item.id} href={`#sec-${item.id}`} onClick={event => {
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
       jumpTo(item.id, item.tab);
       history.replaceState(null, "", `#sec-${item.id}`);
-    }} className="inline-flex min-h-11 shrink-0 items-center rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary md:px-3">{item.label}</a>)}</div>
+    }} className="fm-tab shrink-0 !min-h-9 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary md:px-3">{item.label}</a>)}</div>
   </nav>;
 }
 

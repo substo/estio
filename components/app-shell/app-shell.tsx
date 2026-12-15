@@ -4,6 +4,7 @@ import type { ReactNode } from "react"
 import { AppLogo } from "@/components/app-logo"
 import { ProductSwitcher, type ProductKey } from "@/components/product-switcher"
 import { cn } from "@/lib/utils"
+import { FormScope } from "@/components/form"
 import { CrmRealmProvider } from "@/app/(main)/admin/_components/crm-realm"
 import { AdminNavigationGroups } from "@/app/(main)/admin/_components/admin-navigation"
 import { AdminLayoutPolicyProvider, useResolvedAdminLayoutPolicy } from "@/app/(main)/admin/_components/admin-layout-policy"
@@ -39,12 +40,13 @@ export function AppShell({ product, children, settingsSections, ...shell }: AppS
 
   return (
     <CrmRealmProvider value={app}>
+      <FormScope className="min-h-dvh">
       <SidebarPreferenceScript />
       {shell.impersonation ? <ImpersonationBanner context={shell.impersonation} /> : null}
       <div
         data-app-shell={appSurface ? "app-surface" : "default"}
         className={cn(
-          "grid w-full lg:[grid-template-columns:var(--admin-sidebar-width,160px)_minmax(0,1fr)]",
+          "grid w-full lg:[grid-template-columns:var(--admin-sidebar-width,208px)_minmax(0,1fr)]",
           appSurface ? "h-dvh overflow-hidden" : "min-h-screen"
         )}
       >
@@ -67,7 +69,7 @@ export function AppShell({ product, children, settingsSections, ...shell }: AppS
             }
             switcher={<ProductSwitcher active={product} compact={collapsed} className={collapsed ? "mx-3.5" : "mx-3"} targets={productConfig.targets} />}
             navigation={<AdminNavigationGroups collapsed={collapsed} groups={groups} locationAdmin={shell.locationAdmin} />}
-            footer={<AdminNavigationGroups collapsed={collapsed} groups={footerGroups} />}
+            footer={<AdminNavigationGroups label="Settings" collapsed={collapsed} groups={footerGroups} />}
           />
           <div className={cn("flex min-w-0 flex-col", appSurface && "h-full min-h-0 overflow-hidden")}>
             <AppHeader
@@ -91,6 +93,7 @@ export function AppShell({ product, children, settingsSections, ...shell }: AppS
           </div>
         </AdminLayoutPolicyProvider>
       </div>
+      </FormScope>
     </CrmRealmProvider>
   )
 }

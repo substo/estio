@@ -3,12 +3,13 @@
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Archive, ArchiveRestore, Trash2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { FormButton } from "@/components/form/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { archiveLibraryItemAction } from "../(tenant)/library/item-actions";
 import { KnowledgeErasureControl } from "./knowledge-erasure-control";
 import { LibraryDeleteDialog } from "./library-delete-dialog";
 
+/** Archive and Delete stay visible on every card and detail page (owner decision). */
 export function LibraryItemActions({ locationId, recordId, title, archived, afterDelete, className = "" }: {
   locationId: string; recordId: string; title: string; archived: boolean; afterDelete?: string; className?: string;
 }) {
@@ -23,27 +24,24 @@ export function LibraryItemActions({ locationId, recordId, title, archived, afte
     if (!result.ok) { setError(result.error); return; }
     router.refresh();
   });
-  return <span className={`relative inline-flex ${className}`}>
+  return <span className={`relative inline-flex items-center ${className}`}>
     <TooltipProvider>
       <Tooltip>
         <TooltipTrigger asChild>
-          <Button type="button" size="icon" variant="ghost" disabled={pending} aria-label={`${archived ? "Unarchive" : "Archive"} ${title}`} onClick={toggleArchive} className="size-11 text-muted-foreground sm:size-9">
-            {archived ? <ArchiveRestore aria-hidden="true" className="size-4" /> : <Archive aria-hidden="true" className="size-4" />}
-          </Button>
+          <FormButton variant="ghost" size="icon-sm" disabled={pending} aria-label={`${archived ? "Unarchive" : "Archive"} ${title}`} onClick={toggleArchive}
+            icon={archived ? <ArchiveRestore aria-hidden="true" /> : <Archive aria-hidden="true" />} />
         </TooltipTrigger>
         <TooltipContent>{archived ? "Unarchive" : "Archive"}</TooltipContent>
       </Tooltip>
       <Tooltip>
         <TooltipTrigger asChild>
-          <Button ref={trigger} type="button" size="icon" variant="ghost" disabled={pending} aria-label={`Delete ${title}`} onClick={() => setDeleting(true)} className="size-11 text-muted-foreground hover:text-destructive sm:size-9">
-            <Trash2 aria-hidden="true" className="size-4" />
-          </Button>
+          <FormButton ref={trigger} variant="ghost" size="icon-sm" disabled={pending} aria-label={`Delete ${title}`} onClick={() => setDeleting(true)} icon={<Trash2 aria-hidden="true" />} />
         </TooltipTrigger>
         <TooltipContent>Delete</TooltipContent>
       </Tooltip>
     </TooltipProvider>
     <KnowledgeErasureControl locationId={locationId} kind="library" originalId={recordId} name={title} compact />
-    {error ? <span role="alert" className="absolute right-0 top-10 z-10 w-56 rounded-md border bg-background p-2 text-xs text-destructive shadow">{error}</span> : null}
+    {error ? <span role="alert" className="fm-note absolute right-0 top-full z-10 mt-1 w-56 rounded-form-field bg-form-surface p-2 shadow-[var(--form-shadow-floating)]">{error}</span> : null}
     <LibraryDeleteDialog locationId={locationId} recordId={recordId} title={title} open={deleting} onOpenChange={setDeleting} afterDelete={afterDelete} returnFocus={() => trigger.current?.focus()} />
   </span>;
 }

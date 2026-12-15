@@ -1,7 +1,7 @@
 import { forwardRef, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-export type FormButtonVariant = "primary" | "secondary" | "surface" | "ghost" | "link";
+export type FormButtonVariant = "primary" | "secondary" | "surface" | "ghost" | "link" | "danger";
 export type FormButtonSize = "md" | "sm" | "icon" | "icon-sm";
 /** Shows a state without the pointer, for specimens. Never use it in product screens. */
 export type ForcedState = "hover" | "active" | "focus";

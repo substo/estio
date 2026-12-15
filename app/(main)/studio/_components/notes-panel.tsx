@@ -9,7 +9,7 @@ import { replaceSourceNotesAction } from "../(tenant)/library/note-actions";
 import { InfoTip } from "./info-tip";
 import { useSourceWorkspace } from "./source-workspace";
 
-const tone = { same: "", add: "bg-emerald-50 text-emerald-900", remove: "bg-red-50 text-red-900 line-through" } as const;
+const tone = { same: "", add: "bg-form-added-bg text-form-added-text", remove: "bg-form-removed-bg text-form-removed-text line-through" } as const;
 const mark = { same: " ", add: "+", remove: "−" } as const;
 
 /** My notes on the left. The assistant's proposal appears here as a change to review; nothing is written until Apply. */
@@ -41,12 +41,12 @@ export function NotesPanel({ locationId, sourceId, version, notes, archived }: {
       {!editing && !archived ? <Button type="button" size="sm" variant="outline" className="ml-auto" onClick={() => { setDraft(notes); setSaved(false); }}><Pencil aria-hidden="true" className="mr-1.5 h-3.5 w-3.5" />Edit</Button> : null}</div>
     {noteProposal && proposed && !proposed.ok ? <p role="alert" className="text-sm text-destructive">{proposed.error}</p> : null}
     {editing ? <div className="space-y-3">
-      {reviewing && draft !== null ? <div aria-label="Proposed change" className="overflow-hidden rounded-lg border font-mono text-xs">{diffLines(notes, draft).map((part, i) => <p key={i} className={`flex gap-2 whitespace-pre-wrap break-words px-3 py-0.5 ${tone[part.kind]}`}><span aria-hidden="true" className="select-none">{mark[part.kind]}</span><span className="sr-only">{part.kind === "add" ? "Added: " : part.kind === "remove" ? "Removed: " : ""}</span>{part.text || " "}</p>)}</div> : null}
+      {reviewing && draft !== null ? <div aria-label="Proposed change" className="overflow-hidden rounded-form-field font-mono text-xs">{diffLines(notes, draft).map((part, i) => <p key={i} className={`flex gap-2 whitespace-pre-wrap break-words px-3 py-0.5 ${tone[part.kind]}`}><span aria-hidden="true" className="select-none">{mark[part.kind]}</span><span className="sr-only">{part.kind === "add" ? "Added: " : part.kind === "remove" ? "Removed: " : ""}</span>{part.text || " "}</p>)}</div> : null}
       <label htmlFor={field} className="text-xs font-medium">{reviewing ? "Edit the result before applying" : "Notes"}</label>
-      <textarea id={field} value={draft ?? ""} maxLength={SOURCE_NOTES_LIMIT} rows={10} onChange={event => setDraft(event.target.value)} className="block w-full rounded-md border bg-background p-3 text-sm leading-relaxed" />
+      <textarea id={field} value={draft ?? ""} maxLength={SOURCE_NOTES_LIMIT} rows={10} onChange={event => setDraft(event.target.value)} className="fm-field block !min-h-0 p-3 leading-relaxed" />
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <div className="flex gap-2"><Button type="button" disabled={saving || draft === notes} onClick={() => void apply()}>{saving ? "Saving…" : reviewing ? "Apply change" : "Save notes"}</Button><Button type="button" variant="ghost" onClick={cancel}>{reviewing ? "Discard" : "Cancel"}</Button></div>
     </div> : notes ? <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{notes}</p> : <p className="text-sm text-muted-foreground">Nothing yet. Tell the assistant your reaction, or press Edit.</p>}
-    {saved ? <p role="status" className="text-xs font-medium text-emerald-700">Notes updated.</p> : null}
+    {saved ? <p role="status" className="text-xs font-medium text-form-added-text">Notes updated.</p> : null}
   </div>;
 }

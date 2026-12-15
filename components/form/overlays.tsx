@@ -12,16 +12,20 @@ import { useFormScopeClass } from "./scope";
  * Form dialog on the app's Radix Dialog: visible title, description, close control, focus trap, Escape, focus return.
  * It portals to <body>, so it re-applies the surrounding FormScope's theme and motion classes. A bottom sheet on phones.
  */
-export function FormDialog({ open, onOpenChange, title, description, children, actions, initialFocus }: {
+export function FormDialog({ open, onOpenChange, title, description, children, actions, initialFocus, onCloseAutoFocus, wide }: {
   open: boolean; onOpenChange: (open: boolean) => void; title: string; description?: ReactNode; children?: ReactNode; actions?: ReactNode;
   initialFocus?: RefObject<HTMLElement | null>;
+  /** Where focus goes on close, when the opener is not a Radix trigger. Call `event.preventDefault()` first. */
+  onCloseAutoFocus?: (event: Event) => void;
+  /** A wider dialog (42rem) for dialogs with several sections. */
+  wide?: boolean;
 }) {
   const scope = useFormScopeClass();
   return <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogPortal>
       <div className={scope} style={{ background: "transparent" }}>
         <DialogOverlay className="fm-dialog-overlay bg-[var(--form-scrim)]" />
-        <DialogPrimitive.Content className="fm-dialog"
+        <DialogPrimitive.Content className={cn("fm-dialog", wide && "fm-dialog--wide")} onCloseAutoFocus={onCloseAutoFocus}
           onOpenAutoFocus={initialFocus ? (e => { e.preventDefault(); initialFocus.current?.focus(); }) : undefined}>
           <div className="fm-dialog-head">
             <div style={{ display: "grid", gap: "0.35rem" }}>
