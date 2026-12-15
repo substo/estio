@@ -296,10 +296,13 @@ At 08:21 blue still served `959ecc17`. The old green process had drained. The wo
 
 At 09:04 production still served `a228ea1e` on green. All 30 migration checksums and 431 citations matched. The watch lease had cleared and its position was unchanged. Companion 84 was idle. Clearing only the verified prior preview cache released 3,773,018,112 allocated bytes and left 25,734,721,536 bytes free. The first schedule sweep can wake this watch. Verify a ready 85 heartbeat before the new server release.
 
+**[Companion 85 live](2026-12-15/knowledge-v2-companion-85-live.md).** The idle Mac restarted before the release. Both sites served `4c91a9f7` on blue with build `e3Y6DU-mdpbIq_dXf59dq`. No migrations ran. All 431 citations matched. The scheduled job resumed at the correct position. Collection matched the first 23 original turns. Comparison failed on a 6,849-byte search result with 6,683 bytes left. The Mac recorded five outline reads, three thread reads, eleven searches and three section reads. The saved position did not advance. The lease cleared and paid usage was zero. Extend the comparison test to exercise the observed call pattern.
+
 ## Decision log
 
 | Date | Decision | Source |
 |---|---|---|
+| 2026-12-15 | Start Companion 85, deploy 4c91a9f7 and verify the scheduled import. Claude is limited to startup checks. | Owner |
 | 2026-12-15 | Deploy a228ea1e and verify the scheduled import. Keep Companion 84 online. | Owner |
 | 2026-12-15 | Retry release 959ecc17 and start Companion 84 after verification. | Owner |
 | 2026-12-15 | Deploy 00a07523 now. Upgrade the idle paired Mac to Companion 84. Permit Claude only for startup checks. | Owner |
