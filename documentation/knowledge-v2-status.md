@@ -6,6 +6,10 @@ All seven phases have code in production. Paste, Ask AI, correction, Undo and sa
 
 [Open Studio → Knowledge](https://substo.com/studio/knowledge) · [Open the Harbour Library test](https://substo.com/studio/knowledge/subjects/e52c2ec4-b38f-4005-a127-cec81404955a) · [Detailed tracker](knowledge-v2-progress.md) · [Original acceptance tests](knowledge-v2-architecture.md#phase-1--prove-the-learning-loop)
 
+## Reader and cleanup update
+
+The [page audit](2026-12-15/knowledge-v2-page-audit.md) found two production issues. Reading-level controls can change the address without changing the displayed text. Topic navigation can leave old summary controls on screen. Both corrections passed a local Next.js browser test. The serving release still lacks whole-subject deletion. Source removal and deleting a complete subject are different operations.
+
 ## What I checked today
 
 - **Signed-in Substo.** I opened Knowledge and selected Harbour Library. The page showed Ask AI, 18 numbered links to six evidence addresses and one pending proposal. I opened Loans and followed a citation to revision 2. The saved quote confirmed sixteen days. I left Review unchanged.

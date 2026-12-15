@@ -1,0 +1,46 @@
+# Knowledge page audit and reader checks
+
+15 December 2026. Production web release `a023f872`. Signed-in Substo checks used the existing fictional Harbour Library subject. No live record was changed. No summary, learning, publication or deletion action ran.
+
+## Two reader failures
+
+**Reading levels.** A direct visit with `?level=3` showed Full text. Clicking Headlines changed the address to `?level=1`. The selection and body stayed on Full text. Direct visits to levels 1 and 2 rendered Headlines and Bullets correctly. From Bullets, clicking Full text or using shortcut 1 also changed only the address. The same issue occurred at 360 px. All three views were available.
+
+The [reader](../../app/%28main%29/studio/%28tenant%29/knowledge/subjects/%5BsubjectId%5D/reading-level.tsx) passed the router's own history state to replaceState. Next 15.5.10 treats that marker as an internal update and skips notifying useSearchParams. The candidate uses the external history path. A level change replaces the current entry and keeps the filters and fragment.
+
+**Repeated actions.** At 390 px a direct visit to Services showed one Refresh summary and one Edit knowledge card. Switching reading levels alone left one pair. Reading room opened its parent Buildings and showed two pairs. Returning to Services showed three. A fresh run using only topic links reproduced exactly the same sequence. Reloading cleared the extra pairs. This shows a rendering fault. It gives no evidence that the underlying cards were duplicated.
+
+The [subject page](../../app/%28main%29/studio/%28tenant%29/knowledge/subjects/%5BsubjectId%5D/page.tsx) assigned the same active-topic key to the summary controls and reading-level editor. They are siblings in the [outline](../../app/%28main%29/studio/%28tenant%29/knowledge/subjects/%5BsubjectId%5D/subject-outline.tsx). Distinct keys preserve the reset when the topic changes and remove the old controls.
+
+## Independent browser regression
+
+I used the installed Next.js App Router with Chrome on loopback. The fixture used the actual provider, reading-level helpers, subject outline and server-rendered control fragment. It used synthetic topics, inert action buttons carrying the target ID, and stand-ins for unrelated components. It contained no account, database, model or production settings. This checks navigation and control identity. It does not submit real edits.
+
+| Check | Release code | Local candidate |
+|---|---|---|
+| Open Full text and choose Headlines | URL 1, selection 3 | URL 1, selection 1, headlines only |
+| Services → Reading room → Services | 1, 2, 3 action pairs | 1, 1, 1 |
+| Five topic changes | Failed by second change | One pair at every step, correct targets |
+| Duplicate-key warnings | Present | Zero |
+
+Chrome passed at 360, 390, 430 and 1280 px on the candidate. Tests used touch at phone widths, clicks on desktop, and keyboard shortcuts 1–3. Each view rendered the expected text. Switching views made zero page or server component requests and added no history entry. Filters, page and fragment survived. Back, Forward and reload restored the expected levels. A section could expand separately and a global change cleared its override. The 360 and 430 checks also verified that global Full text hides the redundant section toggle.
+
+## Inventory and other usability gaps
+
+| Surface | Inspection | Finding on the serving release |
+|---|---|---|
+| Knowledge home | Signed in and code | Six cards, no action buttons and no direct Bin link in the page content. Search checks subject names and only five recent changes. “Nothing in Knowledge matches” overstates its coverage. |
+| Subject, topic rail, Review and Ask AI | Signed in, code and [earlier Review checks](knowledge-v2-signed-in-substo.md) | The root menu offers Rename. The topic menu offers organization actions but cannot remove an empty topic. More lacks subject deletion. Review is in place. |
+| Topic learning | Screenshot and code | “Never learned” refers to the project or conversation learning timestamp. It can appear above populated Statements. Name the source in the label or omit the idle status. |
+| All takeaways | Signed in and code | The initial filter is Needs review even though the entry link says All takeaways. No text search appears here. Open all results or name the filter explicitly. |
+| Statement detail, History and saved evidence | Signed in and code | The saved routes opened at 390 px. Retain the exact version and access checks. Explain where to manage the source without offering destructive controls on every citation. |
+| Settings and paste viewer | Signed in and code | Settings has removal, Bin and permanent controls for individual pastes and watches. The original paste links to Settings without focusing its matching row. Direct Library references have no separate unlink action in the list. |
+| Hosted extractions | List signed in, detail by code | List and detail provide history and provenance. No disposable extraction detail was opened live. Removing an extraction and deleting a Library original need distinct consequences. |
+| Website publication | Signed in and code | Preview, approval and withdrawal are separate. A subject deletion preview must identify an approved public page before changes are allowed. |
+| Studio Bin | Signed in and code | The existing retention is 30 days. The serving version lists sources and pasted originals but cannot restore a whole subject. |
+
+The most useful follow-ups after the reader and deletion work are accurate search scope, a clear learning label, and an All takeaways view that opens all results. Empty-topic removal and unlinking shared Library references need different safeguards from whole-subject deletion.
+
+## Subject removal acceptance
+
+Verify a named impact preview in the subject list and inside the subject. Check access again at confirmation. Verify cancellation, changes after preview, restoration, expiry, permanent removal, late jobs, shared assets and published content using disposable data. Verify that search, direct links and saved reader access cannot expose a binned subject. Distinguish owned attachments from independent originals and shared records. Keep privacy erasure disabled. This audit does not establish that subject deletion has shipped.
