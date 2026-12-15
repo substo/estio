@@ -117,9 +117,10 @@ export function buildCorrectionGroups(input: {
           evidence: { kind: source.kind, version: source.version, key: source.key, from, through, ranges: source.ranges,
             excerpt: Array.from(source.text).slice(Math.max(0, from - 45), through + 45).join("") } });
       }
+      const contextFrom = Math.max(0, phrase.from - 90);
       if (choices.length) groups.push({
         line, chunkIndex: speech.chunkIndex, segment: speech.segment, from: phrase.from, through: phrase.through,
-        original: phrase.value, context: Array.from(speech.text).slice(Math.max(0, phrase.from - 90), phrase.through + 90).join(""),
+        original: phrase.value, contextFrom, context: Array.from(speech.text).slice(contextFrom, phrase.through + 90).join(""),
         choices: choices.sort((a, b) => b.confidence - a.confidence || a.id.localeCompare(b.id)).slice(0, 3),
       });
     }

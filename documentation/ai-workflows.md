@@ -424,6 +424,8 @@ Library intake preserves the original owner, source and subject when it waits fo
 
 Long, timed Library sources use Companion 97 and `knowledgeLibrarySectionsVersion: 1`. The current lease reads one timeline section with overlapping speech or slide OCR. It submits a section receipt after a successful native turn. Studio settles usage, saves the proposal outcomes and advances the cursor in one transaction. A context or per-lease limit can split the unfinished section. The following lease opens a fresh session on an admitted subscription. Library shows saved sections, accepted changes and pending Review.
 
+Companion 99 checks saved speech spelling after verified OCR and before the initial Library summary or authorized Knowledge intake. On the requesting Account’s paired Mac, each bounded batch uses the current Research subscription order. Studio saves completed batches and publishes one transcript revision after the final batch. A retry resumes from the first outstanding batch. If OCR or correction cannot finish, the original speech remains available.
+
 The single ephemeral session gets the versioned Knowledge skill and six tools from the shared registry. The Mac broker holds the device credential and the short-lived capability issued at claim. Studio fences tool calls by the device, lease, authorizing Account, Location, subject and pinned Library revision. It stages receipts during the run, then publishes them to Updates in the transaction that completes the leased job. Keep and Edit use the existing review controls and reading-level cascade. Skipped or duplicate evidence records its intake outcome. [Pilot results and CLI flags](2026-12-04-knowledge-agent-pilot.md)
 
 ## Subject maintenance

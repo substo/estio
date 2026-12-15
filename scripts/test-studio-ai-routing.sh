@@ -259,6 +259,15 @@ done
   --file=studio/tests/knowledge-library-sections-assertions.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --set=explicit_video_destinations=1 \
   --file=studio/tests/knowledge-phase4-external-sources-assertions.sql
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction \
+  --file=prisma/migrations/20261219280000_studio_transcript_correction_batches/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --set=explicit_video_destinations=1 \
+  --file=studio/tests/knowledge-video-destinations-assertions.sql \
+  --file=studio/tests/knowledge-phase4-external-sources-assertions.sql \
+  --file=studio/tests/knowledge-library-sections-assertions.sql
+"${routing_psql[@]}" --command='CREATE DATABASE knowledge_correction_batches TEMPLATE knowledge_erasure_storage'
+STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_correction_batches?host=$routing_test_dir/socket" \
+  npx tsx --test studio/tests/transcript-correction-batches.db.test.ts
 bash studio/tests/knowledge-video-destination-race.sh "$routing_test_dir/socket" "$routing_test_dir"
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_erasure_storage?host=$routing_test_dir/socket" \
   npx tsx --experimental-test-module-mocks --test studio/tests/knowledge-phase4-server-results.test.ts studio/tests/knowledge-video-destination-search.db.test.ts

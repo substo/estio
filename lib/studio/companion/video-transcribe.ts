@@ -546,15 +546,6 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
     const startAsr = (file: string) =>
       withProgress(progressFile => exec(tools.paths.python!, ["-I", resolve(deps.scriptsDir, "transcribe-local.py"), file, resultFile],
         40 * 60_000, 4 * MB, true, { STUDIO_PROGRESS_FILE: progressFile }, signal, onAsrOutput));
-    const checkTranscript = async () => {
-      if (!deps.api.correctionPlan) return;
-      try {
-        await checkSavedTranscript(deps, lease, signal);
-      } catch {
-        signal.throwIfAborted();
-        deps.log?.({ event: "video_correction_deferred", jobId: job.id });
-      }
-    };
     try {
       if (slidesOnly) {
         // Only the slide/frame stage runs: the transcript is already saved on the server, and the video comes from this Mac's cache when it is there.
@@ -566,7 +557,6 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
             deps.log?.({ event: "video_slides_failed", jobId: job.id, ...describeError(error) });
             return { status: "failed" as const, error: visualMessage(error) };
           });
-        if (visual.status === "ready") await checkTranscript();
         return { outcome: "transcribed", method: saved.method, ...(saved.language ? { language: saved.language } : {}), durationSeconds: saved.durationSeconds,
           transcript: { chunks: saved.chunks, segments: saved.segments }, visual };
       }
@@ -713,7 +703,6 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
           deps.log?.({ event: "video_slides_failed", jobId: job.id, ...describeError(error) });
           return { status: "failed" as const, error: visualMessage(error) };
         });
-      if (visual.status === "ready") await checkTranscript();
       return { outcome: "transcribed", ...(routeActual ? { routeActual } : {}), ...(relevance ? { relevance: stripBand(relevance) } : {}), method, ...(language ? { language } : {}), durationSeconds: Math.round(meta.duration * 100) / 100,
         transcript: { chunks: chunks.length, segments: segments.length }, visual };
     } finally {
