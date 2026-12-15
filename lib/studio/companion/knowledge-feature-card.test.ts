@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AI_ROUTED_OPERATIONS } from "../../ai/workflow-capabilities";
+import { AI_ROUTED_OPERATIONS, AI_WORKFLOW_CAPABILITIES } from "../../ai/workflow-capabilities";
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -103,7 +103,10 @@ test("paired-Mac card handler runs Codex in the allowlisted checkout with a read
   assert.ok(request?.args.includes('web_search="disabled"')); assert.ok(!request?.args.includes("features.shell_tool=false"));
 });
 
-test("feature cards are Research-family and subscription-only", () => {
+test("legacy working-tree feature cards remain in Research with execution disabled", () => {
   assert.equal(AI_ROUTED_OPERATIONS.knowledge_feature_card.family, "research");
-  assert.deepEqual(AI_ROUTED_OPERATIONS.knowledge_feature_card.kinds, ["device_codex", "device_claude"]);
+  assert.deepEqual(AI_ROUTED_OPERATIONS.knowledge_feature_card.kinds, []);
+  assert.deepEqual(AI_WORKFLOW_CAPABILITIES.knowledge_feature_card.routes, []);
+  assert.equal(AI_WORKFLOW_CAPABILITIES.knowledge_feature_card.tools, false);
+  assert.equal(AI_WORKFLOW_CAPABILITIES.knowledge_feature_card.paidApi, false);
 });
