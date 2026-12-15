@@ -260,10 +260,21 @@ The previous Phase 7 preview remains available. Removing only its verified idle 
 
 **Workflow finding.** The handler test injected a domain that the framework omitted. Test tenant routing over loopback on the built release before pushing. Use a matching hostname and port for internal rewrites. One build can cover HTTP and the phase release checks. Keep the saved database baseline for fast local comparisons and repeat the production rollback rehearsal when migration inputs change.
 
+### 15 December 2026 — production update stopped before cutover
+
+The approved migrate-only script ran on clean canonical release 00a07523. Companion 77 was idle and stopped before the fast-forward. Build `CEmpvLzOSfCWiis8ds9WU` passed. All 29 migrations applied. A new read-only connection verified all 29 SHA-256 checksums, zero pending or unfinished migrations and 431 exact citations with zero mismatches. Studio reported schema 29. No public Knowledge versions or erasure installations existed. The seven unpublished pages remained unpublished by count.
+
+**Worker startup blocked the switch.** The blue web process passed its health check. The new hosted Studio worker failed all six readiness checks. The script exited 1 before switching traffic. The manifest, public HTML and version endpoint still identify green da9a59c1, build `ZCchNivUe53KUEhCnEzDr`. The previous worker restarted and reported a healthy, non-draining heartbeat with 15 handlers. PM2 reported both web slots online. The applied schema remains. Companion 84 is pending the matching server. Both editions showed zero holds and zero settlements in the preceding hour.
+
+The standalone worker failed locally under production Node settings with a dummy database and no external network. The import path runs from scripts/studio-worker.ts through knowledge-curator.ts and location-ai-route.ts to studio-db.ts. The Next.js server-only marker threw before the first heartbeat. Correct the shared route dependency and test the real worker entry point before retrying. The deployment skill requires separate approval for a retry.
+
+The build volume had 27,147,657,216 bytes free after cache review. The lowest sample was 22,678,159,360 bytes. The post-run inventory found 26,315,448,320 bytes. The server install reported 66 npm audit findings including three critical and 37 high. The lockfile did not change. The script's backup check reported a clean checkout and skipped a working-tree backup.
+
 ## Decision log
 
 | Date | Decision | Source |
 |---|---|---|
+| 2026-12-15 | Deploy 00a07523 now. Upgrade the idle paired Mac to Companion 84. Permit Claude only for startup checks. | Owner |
 | 2026-12-14 | Continue through Phases 3–7. Reduce repeated setup, elapsed time and cost while retaining the full implementation and tests. Carry open Phase 2 live checks forward. | Owner direction and orchestrator follow-up |
 | 2026-12-14 | Keep one Sol implementation task active at a time. Combine related changes locally. Run focused tests during each phase and a full build and migration rehearsal at integration before pushing. Limit live retests to changed paths and affected safeguards. | Orchestrator after Phase 2 review |
 | 2026-12-14 | Deploy da9a59c1, update the idle Mac to companion 77 and run the focused test. Temporarily exclude Claude and restore the original order afterward if unchanged. No deletion or privacy erasure. | Owner |
