@@ -1,3 +1,4 @@
+import { readKnowledgeFailureUsage } from "../knowledge-failure-usage";
 import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
 import { aiWorkflowInstructions } from "../../ai/workflow-capabilities";
@@ -48,7 +49,12 @@ export function createKnowledgeMaintenanceHandler(deps: LocalRouteDeps & {
     const timeLeft = () => Math.min(runBudget.unitMs - (Date.now() - started), Date.parse(runBudget.deadline) - Date.now());
     if (timeLeft() <= 0) throw new StudioJobError("knowledge_time_limit", "The maintenance allowance has expired.", false);
     const signal = AbortSignal.any([context.signal, AbortSignal.timeout(timeLeft())]);
+    type Attempt = { provider: string; actualModel?: string; usage: NativeUsage | null };
+    let attempt: Attempt | undefined;
+    const tokenLimit = () => new StudioJobError("knowledge_token_limit", "The comparison exceeded its token allowance.", false);
+    const overBudget = () => attempt?.usage && attempt.usage.input + attempt.usage.output > runBudget.unitTokens;
     const result = await runLocalRoute(route.steps, deps, signal, async (adapter, step) => {
+      attempt = undefined;
       const response = await deviceCall(deps.credentials.origin, deps.credentials.token, "knowledge_agent_tool", {
         jobId: job.id, workerId: context.workerId, leaseToken: job.lease_token, capability, tool: "read_maintenance_context", input: {},
       }, z.record(z.unknown()), { fetcher: deps.fetcher, timeoutMs: Math.max(1, timeLeft()) });
@@ -61,28 +67,28 @@ export function createKnowledgeMaintenanceHandler(deps: LocalRouteDeps & {
       if (availableBytes !== undefined && Buffer.byteLength(prompt) > availableBytes) {
         throw new StudioJobError("knowledge_context_limit", "The comparison does not fit the admitted model.", false);
       }
-      let usage: NativeUsage | null = null;
-      let actualModel: string | undefined;
+      const native: Attempt = { provider: step.provider, usage: null };
+      attempt = native;
       const maintenance = await adapter.generate({
         model: step.model, prompt, signal, timeoutMs: Math.max(1, timeLeft()), maxResultBytes: 5000,
         jsonSchema: outputSchema, validate: value => knowledgeMaintenanceComparison.parse(value),
-        onUsage: value => { usage = value; }, onActualModel: value => { actualModel = value; },
+        onUsage: value => { native.usage = value; }, onActualModel: value => { native.actualModel = value; },
       });
       signal.throwIfAborted();
       const change = maintenance.proposal?.change;
       if (change && [change.reason, "name" in change ? change.name : ""].some(text => redactEvidenceSecrets(text) !== text)) {
         throw new StudioJobError("knowledge_maintenance_failed", "The proposed change contains sensitive text.", false);
       }
-      const reported = usage as NativeUsage | null;
-      if (reported && reported.input + reported.output > runBudget.unitTokens) {
-        throw new StudioJobError("knowledge_token_limit", "The comparison exceeded its token allowance.", false);
-      }
-      return { maintenance, usage: reported, actualModel };
+      if (overBudget()) throw tokenLimit();
+      return { maintenance, usage: native.usage, actualModel: native.actualModel };
     }, error => {
       context.signal.throwIfAborted();
-      if (timeLeft() <= 0) throw new StudioJobError("knowledge_time_limit", "The comparison exceeded its time allowance.", false);
-      if (error instanceof StudioJobError) throw error;
-      throw new StudioJobError("knowledge_maintenance_failed", "The Mac could not finish the subject comparison.", false);
+      const failure = overBudget() ? tokenLimit()
+        : timeLeft() <= 0 ? new StudioJobError("knowledge_time_limit", "The comparison exceeded its time allowance.", false)
+        : error instanceof StudioJobError ? error
+        : new StudioJobError("knowledge_maintenance_failed", "The Mac could not finish the subject comparison.", false);
+      failure.knowledgeUsage = readKnowledgeFailureUsage(attempt);
+      throw failure;
     });
     if (!result) throw new StudioJobError("subscription_capacity", "No admitted subscription was ready for subject maintenance.", false);
     return { knowledgeAgent: true, capability, provider: result.provider, model: result.model ?? "native-default",

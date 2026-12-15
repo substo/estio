@@ -49,13 +49,17 @@ export default async function StudioJobsPage({ params, searchParams }: { params:
             Latest usage · {job.executionUsage.provider ?? "Provider unconfirmed"} · {job.executionUsage.model ?? "Model unreported"}
             {" · "}{job.executionUsage.elapsedMs == null ? "Time unreported" : `${(job.executionUsage.elapsedMs / 1000).toFixed(1)} s`}
             {" · "}{job.executionUsage.tokens == null ? "Tokens unreported" : `${job.executionUsage.tokens.toLocaleString("en-GB")} tokens`}
-            {" · "}{job.executionUsage.funding === "local" ? "On-device model" : job.executionUsage.funding === "subscription" ? "Subscription" :
+            {job.executionUsage.inputTokens != null && job.executionUsage.outputTokens != null
+              ? ` (${job.executionUsage.inputTokens.toLocaleString("en-GB")} input, ${job.executionUsage.cachedTokens?.toLocaleString("en-GB") ?? "unreported"} cached, ${job.executionUsage.outputTokens.toLocaleString("en-GB")} output)` : ""}
+            {" · "}{job.executionUsage.funding === null ? "Funding unconfirmed" : job.executionUsage.funding === "local" ? "On-device model" : job.executionUsage.funding === "subscription" ? "Subscription" :
               job.executionUsage.costMicros == null ? "API charge unconfirmed" : `$${(job.executionUsage.costMicros / 1_000_000).toFixed(6)} API cost`}
           </p> : null}
           {job.knowledgeRunUsage ? <p className="text-muted-foreground">
             Run total · {(job.knowledgeRunUsage.elapsedMs / 1000).toFixed(1)} s
-            {" · "}{job.knowledgeRunUsage.accountedTokens.toLocaleString("en-GB")} tokens counted
-            {job.knowledgeRunUsage.unreportedAttempts > 0 ? " · Includes reserved tokens for unreported usage" : ""}
+            {" · "}{job.knowledgeRunUsage.observedTokens == null ? "Observed tokens unreported"
+              : `${job.knowledgeRunUsage.observedTokens.toLocaleString("en-GB")} observed tokens`}
+            {" · "}{job.knowledgeRunUsage.debitedTokens.toLocaleString("en-GB")} tokens charged against allowance
+            {job.knowledgeRunUsage.unreportedAttempts > 0 ? ` · ${job.knowledgeRunUsage.unreportedAttempts} without totals` : ""}
           </p> : null}
           {job.last_error_message && job.status !== "succeeded" ? <p className={job.status === "failed" ? "text-destructive" : "text-muted-foreground"}>{job.last_error_message}</p> : null}
           {diagnosticResult ? <details className="pt-2"><summary className="cursor-pointer font-medium">Check result</summary><pre className="mt-2 whitespace-pre-wrap break-all rounded-md bg-muted p-3 text-xs">{diagnosticResult}</pre></details> : null}

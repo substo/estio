@@ -1,3 +1,4 @@
+import { readKnowledgeFailureUsage } from "../knowledge-failure-usage";
 import type { ConversationRecovery } from "./knowledge-conversation-recovery";
 import { conversationComparison, conversationComparisonGuide } from "./knowledge-conversation-comparison";
 import { createKnowledgeMaintenanceHandler } from "./knowledge-maintenance";
@@ -221,7 +222,11 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     let completed = false;
     let contextLimit: string | undefined;
     let readComparison: ReturnType<typeof conversationComparison> | undefined;
-    let actualModel: string | null = null;
+    type Attempt = { provider: string; actualModel: string | null; usage: NativeUsage | null };
+    let attempt: Attempt | undefined;
+    const tokenLimit = () => new StudioJobError("knowledge_token_limit",
+      "The provider exceeded the Knowledge token allowance. Earlier complete units are saved.", false);
+    const overBudget = () => budget && attempt?.usage && attempt.usage.input + attempt.usage.output > budget.unitTokens;
     let stagedIntake: unknown;
     let setupProposed = false;
     let pasteCheckpoint: unknown;
@@ -232,6 +237,8 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     const topicContext = new Map<string, number>();
     const runAttempt = async (choice: { adapter: LocalTextAdapter; step: LocalStep } | { model: OllamaKnowledgeModel; ollama: KnowledgeOllama }) => {
       const local = "ollama" in choice;
+      attempt = undefined;
+      const observed: Attempt = { provider: local ? "ollama" : choice.step.provider, actualModel: null, usage: null };
       const skill = projectSkill ?? (local ? localSkill() : await nativeSkill());
       const sessionTools = local ? localTools : tools;
       // The broker uses one serialized byte per allowance unit as a conservative
@@ -252,7 +259,6 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
         throw new StudioJobError("knowledge_context_limit", blocker?.message ?? "The remaining tokens cannot hold the full Knowledge prompt.", false);
       }
       await snapshot?.check();
-      let usage: NativeUsage | null = null;
       const availableMs = Math.floor(timeLeft());
       if (availableMs <= 0) throw timeLimit();
       const sessionTimer = budget ? AbortSignal.timeout(availableMs) : undefined;
@@ -481,13 +487,15 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
           if (!budget || !pasteSection && !snapshot) throw new StudioJobError("invalid_job_payload", "Invalid local Knowledge job.", false);
           const outcome = await runOllamaKnowledge({ ...choice, tools: localTools, skill, prompt, section: pasteSection, invoke, signal,
             unitTokens: budget.unitTokens, timeLeft, authorize: snapshot?.check });
-          usage = outcome.usage;
-          actualModel = choice.model.name;
+          observed.actualModel = choice.model.name;
+          observed.usage = outcome.usage;
+          attempt = observed;
           if (pasteSection && (!pasteCheckpoint || pasteToolError) || snapshot && !stagedIntake) {
             throw new StudioJobError("knowledge_comparison_incomplete", "The local model did not complete source coverage.", true);
           }
           return pasteSection ? "section_ready" : outcome.summary ?? "Project comparison complete.";
         }
+        attempt = observed;
         return choice.adapter.generate({
           model: choice.step.model, signal, timeoutMs: availableMs, maxResultBytes: contextAnswer ? 24_000 : structuredAnswer ? 12_000 : 4000,
           prompt,
@@ -527,8 +535,8 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
             return text;
           },
           onCliEvents: trace => { cli = trace; },
-          onUsage: value => { usage = value; },
-          onActualModel: value => { actualModel = value; },
+          onUsage: value => { observed.usage = value; },
+          onActualModel: value => { observed.actualModel = value; },
         });
       }, [...sessionTools], error => {
         if (pasteSection && pasteToolErrors.has(error)) pasteToolError ??= error;
@@ -543,10 +551,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       if (sessionTimer?.aborted || timeLeft() <= 0) throw timeLimit();
       contextLimit ??= comparison?.blocker;
       if (contextLimit) throw new StudioJobError("knowledge_context_limit", contextLimit, false);
-      const reported = usage as NativeUsage | null;
-      if (budget && reported && reported.input + reported.output > budget.unitTokens) {
-        throw new StudioJobError("knowledge_token_limit", "The provider exceeded the Knowledge token allowance. Earlier complete units are saved.", false);
-      }
+      if (overBudget()) throw tokenLimit();
       if (projectToolError) throw new StudioJobError("knowledge_project_incomplete", "A required project read failed before the overview finished.", true);
       if (stagedIntake) {
         if (overview) {
@@ -563,10 +568,11 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
         completed = response.completeRequested === true;
         if (!completed) throw new StudioJobError("knowledge_checkpoint_failed", "Studio could not save the Knowledge section checkpoint.", true);
       }
-      return usage;
+      return observed.usage;
     };
     const onStarted = (error: unknown): never => {
       context.signal.throwIfAborted();
+      if (overBudget()) throw tokenLimit();
       if (budget && (timeLeft() <= 0 || error instanceof InvalidProviderResult && error.reason === "cli_timeout")) throw timeLimit();
       contextLimit ??= readComparison?.blocker;
       if (contextLimit) throw new StudioJobError("knowledge_context_limit", contextLimit, false);
@@ -629,7 +635,10 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
           `The whole exchange requires ${exchanges.bytes.toLocaleString("en-US")} context bytes. No eligible model can read it. Its position has not advanced.`, false);
         result = await runLocalRoute(eligible, deps, context.signal, (adapter, step) => runAttempt({ adapter, step }), onStarted);
       }
+      // SQL checks the same grant and lease again when completing the job.
+      if (result) await snapshot?.check();
     } catch (error) {
+      if (error instanceof StudioJobError) error.knowledgeUsage = readKnowledgeFailureUsage(attempt);
       if (sourceKind === "watch" && meteredConversation && !context.signal.aborted && error instanceof StudioJobError
         && ["knowledge_context_limit", "knowledge_token_limit", "knowledge_time_limit"].includes(error.code)) {
         failure = error.code;
@@ -644,13 +653,9 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     if (!result && localOnly) throw localUnavailable ?? new StudioJobError("local_model_unavailable",
       "Select an installed Research model on the authorized Mac and disable Ollama cloud features.", false);
     if (!result) throw localUnavailable ?? new StudioJobError("subscription_capacity", "No admitted subscription was ready for Knowledge comparison.", false);
-    if (snapshot) {
-      // SQL checks the same grant and lease again when completing the job.
-      await snapshot.check();
-      reply = redactEvidenceSecrets(reply);
-    }
+    if (snapshot) reply = redactEvidenceSecrets(reply);
     return { knowledgeAgent: true, capability, ...(snapshot && { projectPass: true }), provider: result.provider, model: result.model ?? "native-default",
-      ...(budget ? { actualModel, ...(pasteCheckpoint ? { pasteCheckpoint } : {}) } : {}),
+      ...(budget ? { actualModel: attempt?.actualModel ?? null, ...(pasteCheckpoint ? { pasteCheckpoint } : {}) } : {}),
       usage: result.value, wallMs: Date.now() - started,
       ...(answer ? { answer } : (discussUpdateId || answerOnly) && reply.trim() ? { reply: reply.trim().slice(0, 3000) } : {}) };
   };

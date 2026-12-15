@@ -185,7 +185,7 @@ export class KnowledgeOllama {
     }));
     if (raw.model !== model.name || raw.remote_host || raw.remote_model) throw unavailable();
     const cached = Math.min(raw.prompt_eval_cached_count ?? 0, raw.prompt_eval_count);
-    const usage: NativeUsage = { input: raw.prompt_eval_count, cached, output: raw.eval_count };
+    const usage = { input: raw.prompt_eval_count, cached, output: raw.eval_count } satisfies NativeUsage;
     if (usage.input + usage.output > remainingTokens) throw new StudioJobError("knowledge_token_limit",
       "The local model used the available tokens. Earlier complete sections are saved.", false);
     return { value: JSON.parse(raw.message.content) as unknown, usage };

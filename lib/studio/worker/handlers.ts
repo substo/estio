@@ -1,3 +1,4 @@
+import type { KnowledgeFailureUsage } from "../knowledge-failure-usage";
 import type { ResultValidationIssue } from "../result-validation";
 import type { StudioJob } from "./queue";
 
@@ -7,6 +8,7 @@ import type { StudioJob } from "./queue";
  * Messages are shown to workspace members, so never include secrets.
  */
 export class StudioJobError extends Error {
+  knowledgeUsage?: KnowledgeFailureUsage;
   constructor(public readonly code: string, message: string, public readonly retryable: boolean, public readonly retryAfterSeconds?: number, public readonly stage?: string, public readonly issueCodes?: readonly ResultValidationIssue[], public readonly issuePaths?: readonly string[]) {
     super(message); this.name = "StudioJobError";
   }

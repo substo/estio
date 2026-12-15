@@ -79,7 +79,7 @@ export async function runOllamaKnowledge(input: {
     taskMessage,
     ...(section ? [{ role: "user" as const, content: JSON.stringify({ tool: "read_source_chunk", result: section }) }] : []),
   ];
-  const usage: NativeUsage = { input: 0, cached: 0, output: 0 };
+  const usage = { input: 0, cached: 0, output: 0 };
   for (let id = 1; id <= 60; id++) {
     const remaining = unitTokens - usage.input - usage.output;
     taskMessage.content = prompt + "\n" + JSON.stringify({ modelContext: model.context, remainingTokens: remaining,

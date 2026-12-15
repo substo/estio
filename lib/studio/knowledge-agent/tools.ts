@@ -216,7 +216,7 @@ export const knowledgeAgentCompletion = z.union([z.object({
   provider: z.enum(["codex", "claude", "ollama"]),
   model: text(120),
   actualModel: z.string().regex(/^[A-Za-z0-9._:/-]{1,120}$/).nullable().optional(),
-  usage: z.object({ input: z.number().int().min(0).max(10_000_000), cached: z.number().int().min(0).max(10_000_000), output: z.number().int().min(0).max(10_000_000) }).nullable(),
+  usage: z.object({ input: z.number().int().min(0).max(10_000_000), cached: z.number().int().min(0).max(10_000_000).nullable(), output: z.number().int().min(0).max(10_000_000) }).nullable(),
   projectPass: z.literal(true).optional(),
   pasteCheckpoint: knowledgeAgentTools.complete_intake.input.optional(),
   maintenance: knowledgeMaintenanceComparison.optional(),

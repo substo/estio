@@ -1,3 +1,4 @@
+import type { KnowledgeFailureUsage } from "../knowledge-failure-usage";
 import type { StudioDb } from "../db";
 
 export interface StudioJob {
@@ -16,7 +17,7 @@ export interface StudioQueue {
   canRunMaintenance?: () => boolean;
   extend(jobId: string, workerId: string, leaseSeconds: number, leaseToken: string): Promise<boolean>;
   complete(jobId: string, workerId: string, result: Record<string, unknown>, leaseToken: string): Promise<boolean>;
-  fail(jobId: string, workerId: string, failure: { code: string; message: string; retryable: boolean; retryAfterSeconds?: number; stage?: string }, leaseToken: string): Promise<string>;
+  fail(jobId: string, workerId: string, failure: { code: string; message: string; retryable: boolean; retryAfterSeconds?: number; stage?: string; knowledgeUsage?: KnowledgeFailureUsage }, leaseToken: string): Promise<string>;
   heartbeat(workerId: string, release: string | null, startedAt: Date, report?: StudioWorkerReport): Promise<void>;
 }
 

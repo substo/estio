@@ -257,3 +257,23 @@ test("a conversation result carries whole exchanges up to the batch limit and no
   assert.equal((readDeviceCommand("complete", body([whole, whole])) as { result: { turns: unknown[] } }).result.turns.length, 2, "a 200 KB message is never cut");
   assert.throws(() => readDeviceCommand("complete", body(Array.from({ length: 4 }, () => whole))), /Invalid|too/i);
 });
+
+test("Knowledge failure usage keeps only bounded observations and accepts old clients", () => {
+  const id = "e9c87c1d-c589-4f4a-9aa4-91bd27bbbe1c";
+  const failure = { code: "knowledge_token_limit", message: "Synthetic refusal", retryable: false };
+  const read = (knowledgeUsage?: unknown) => (readDeviceCommand("fail", {
+    workerId: "fixture-worker", jobId: id, leaseToken: id, failure: { ...failure, knowledgeUsage },
+  }).failure as { knowledgeUsage?: unknown }).knowledgeUsage;
+  assert.equal(read(), undefined);
+  assert.equal(read({ provider: "unadmitted" }), undefined);
+  const provider = "codex";
+  for (const input of ["7", -1, 0.1, 2_147_483_648, undefined]) {
+    assert.deepEqual(read({ provider, actualModel: "fixture-model", usage: { input, output: 4, cached: 0 } }),
+      { provider, actualModel: "fixture-model", usage: undefined });
+  }
+  assert.deepEqual(read({ provider, actualModel: "token:synthetic-fixture", content: "fixture content",
+    usage: { input: 0, cached: 0, output: 0, content: "fixture content" } }),
+    { provider, actualModel: undefined, usage: { input: 0, cached: 0, output: 0 } });
+  assert.deepEqual(read({ provider, actualModel: "a".repeat(101), usage: { input: 12, cached: 15, output: 3 } }),
+    { provider, actualModel: undefined, usage: { input: 12, cached: null, output: 3 } });
+});

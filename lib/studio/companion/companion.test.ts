@@ -494,7 +494,7 @@ test("Claude 2.1.346 accepts a successful result after startup warnings and a re
     ...claudeTurn, { type: "system", subtype: "api_retry", error: "overloaded" }, claudeCompletion,
   ]);
   assert.equal(await generate(), "section_ready");
-  assert.deepEqual(usage, [{ input: 100, cached: 0, output: 20 }]);
+  assert.deepEqual(usage, [{ input: 100, cached: null, output: 20 }]);
 });
 
 for (const [provider, reason, events, nonzero] of [
@@ -508,10 +508,11 @@ for (const [provider, reason, events, nonzero] of [
   ["claude", "missing_completion", [claudeInit, ...claudeTurn], false],
   ["claude", "missing_final_result", [claudeInit, ...claudeTurn, { ...claudeCompletion, result: "" }], false],
 ] as const) {
-  test(`${provider} rejects ${reason} without reporting successful token usage`, async () => {
+  test(`${provider} rejects ${reason} and preserves reported usage`, async () => {
     const { generate, traces, usage } = knowledgeStream(provider, [...events], nonzero);
     await assert.rejects(generate(), error => error instanceof InvalidProviderResult && error.reason === reason);
-    assert.deepEqual(usage, []);
+    const reported = events.some(event => event.type === "turn.completed" || event.type === "result");
+    assert.deepEqual(usage, reported ? [{ input: 100, cached: provider === "codex" ? 0 : null, output: 20 }] : []);
     assert.deepEqual(traces.at(-1)?.count, events.length);
     assert.doesNotMatch(JSON.stringify(traces), /private|section_ready/);
   });

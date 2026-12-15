@@ -58,7 +58,13 @@ test("scheduled conversations compare and resume at whole exchanges under the re
   let finalizationCalls = 0;
   let completionError: StudioDbError | undefined;
   let revisionCompletion: Record<string, unknown> | undefined;
+  let lastDeviceFailure: Record<string, unknown> | undefined;
+  let failOnDevice = (body: Record<string, unknown>) => command("fail", body);
   const completeCommand = async (operation: DeviceOperation, body: Record<string, unknown>) => {
+    if (operation === "fail") {
+      lastDeviceFailure = body;
+      return failOnDevice(body);
+    }
     if (operation === "complete" && tryV2Revision) revisionCompletion = body;
     try { return await command(operation, body); }
     catch (error) {
@@ -109,13 +115,13 @@ test("scheduled conversations compare and resume at whole exchanges under the re
   const revisionQuote = "Orchard growing conditions, observation 36.\n" + revisionText;
   const completedBatches: { readHead: unknown; parts: string[]; outlineBytes: number; remaining: number; fanout: boolean }[] = [];
   let mcpFailure: unknown;
-  let overLimit = false;
   let denseTrace: "original" | "retry" | undefined;
   let nativeTrace: "wide" | "reduced" | undefined;
   const nativeCalls: Array<Record<string, number>> = [];
   let denseExpected: { turns: string[]; readHead: unknown } | undefined;
   let denseReceipts: string[] = [];
   let tryV2Revision = false;
+  let overLimit = false;
   let staleAtFinalization = false;
   let revisionTarget: { id: string; topicId: string; revision: number; text: string } | undefined;
   let revisionReceipt: string | undefined;
@@ -222,7 +228,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
           const input = nativeTrace === "wide" ? 95_501 : nativeTrace === "reduced" ? 95_500 : 18_000;
           if (nativeTrace) nativeCalls.push(successfulCalls);
           return reply([...events, { type: "item.completed", item: { type: "agent_message", text: "Inspection comparison finished." } },
-            { type: "turn.completed", usage: { input_tokens: input, cached_input_tokens: nativeTrace ? 86_000 : 0,
+            { type: "turn.completed", model: "fixture-native-codex", usage: { input_tokens: input, cached_input_tokens: nativeTrace ? 86_000 : 0,
               output_tokens: 500, cache_write_input_tokens: 0, reasoning_output_tokens: 300 } }].map(event => JSON.stringify(event)).join("\n"));
         };
         const queries = ["orchard", "vents", "soil", "wind", "south", "bed", "orchard vents",
@@ -733,7 +739,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       assert.deepEqual(await run(job), { accepted: true, changed, ...(more ? { chained: true } : {}) });
       assert.equal(await queue.complete(job.id, hostId, {}, job.lease_token), true);
     };
-    const compare = async (job: StudioJob, collection: StudioJob) => {
+    const compare = async (job: StudioJob, collection: StudioJob, beforeRun?: (agent: StudioJob) => Promise<void>) => {
       await assert.rejects(() => run(job), waiting);
       const [agent] = await claim();
       assert.ok(agent);
@@ -746,6 +752,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       assert.equal(budget.unitTokens, 96_000);
       assert.equal(budget.unitMs, 300_000);
       assert.equal(budget.paidMicros, 0);
+      await beforeRun?.(agent);
       if (revokeDuringComparison) await assert.rejects(() => compareOnMac(agent, { workerId, signal: new AbortController().signal }),
         { code: "knowledge_comparison_incomplete" });
       else await runMac(agent);
@@ -1051,16 +1058,50 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     denseExpected = expectSource(nativeDelta, last.positions[conversation]);
     nativeTrace = "wide";
     const beforeNativeFinalization = finalizationCalls;
-    const wideAgent = await compare(nativeWide.job, nativeWide.collection);
+    const attemptUsage = { provider: "codex", actualModel: "fixture-native-codex",
+      usage: { input: 95_501, cached: 86_000, output: 500 } };
+    const refusal = { code: "knowledge_token_limit", message: "Synthetic refusal", retryable: false, knowledgeUsage: attemptUsage };
+    const wideAgent = await compare(nativeWide.job, nativeWide.collection, async agent => {
+      const lease = { jobId: agent.id, leaseToken: agent.lease_token, failure: refusal };
+      assert.equal(await command("fail", { ...lease, leaseToken: randomUUID() }), "lease_lost");
+      assert.equal(await command("fail", { ...lease, workerId: "wrong-fixture-worker" }), "lease_lost");
+      const [{ lease_expires_at: expiry }] = await client.$queryRaw<{ lease_expires_at: Date }[]>`
+        SELECT lease_expires_at FROM studio.studio_jobs WHERE id=${agent.id}::uuid`;
+      await client.$executeRaw`UPDATE studio.studio_jobs SET lease_expires_at='2000-01-01' WHERE id=${agent.id}::uuid`;
+      assert.equal(await command("fail", lease), "lease_lost");
+      await client.$executeRaw`UPDATE studio.studio_jobs SET lease_expires_at=${expiry} WHERE id=${agent.id}::uuid`;
+      assert.deepEqual(await client.$queryRaw`
+        SELECT elapsed_ms,input_tokens,failed_token_debit FROM studio.studio_knowledge_run_usage WHERE job_id=${agent.id}::uuid`,
+        [{ elapsed_ms: null, input_tokens: null, failed_token_debit: null }]);
+    });
     nativeTrace = undefined;
     assert.deepEqual(nativeCalls, [{ read_thread: 3, search_knowledge: 17, list_outline: 4, read_section: 5,
       propose_change: 6, complete_intake: 1 }]);
     assert.equal(finalizationCalls, beforeNativeFinalization);
-    assert.deepEqual(await client.$queryRaw`
-      SELECT j.status,j.last_error_code,i.final_request,u.completion_hash
+    assert.deepEqual((lastDeviceFailure?.failure as typeof refusal).knowledgeUsage, attemptUsage);
+    const failedReceipt = () => client.$queryRaw`
+      SELECT j.status,j.last_error_code,i.final_request,u.completion_hash,u.provider,u.model,
+        u.input_tokens,u.cached_tokens,u.output_tokens,u.failed_token_debit,u.token_allowance,
+        j.knowledge_tokens_left,budget.tokens_left AS continuation_tokens_left
       FROM studio.studio_jobs j JOIN studio.studio_knowledge_agent_intakes i ON i.job_id=j.id
-      JOIN studio.studio_knowledge_run_usage u ON u.job_id=j.id WHERE j.id=${wideAgent.id}::uuid`,
-      [{ status: "failed", last_error_code: "knowledge_token_limit", final_request: null, completion_hash: null }]);
+      JOIN studio.studio_knowledge_run_usage u ON u.job_id=j.id
+      CROSS JOIN LATERAL studio.studio_knowledge_run_remaining(
+        jsonb_populate_record(j,'{"knowledge_tokens_left":null}'),u.continuation_key,NULL) budget
+      WHERE j.id=${wideAgent.id}::uuid AND u.continuation_key IS NOT NULL`;
+    const [receipt] = await failedReceipt() as Record<string, unknown>[];
+    assert.equal(receipt.status, "failed");
+    assert.equal(receipt.last_error_code, "knowledge_token_limit");
+    assert.equal(receipt.final_request, null);
+    assert.equal(receipt.completion_hash, null);
+    assert.equal(receipt.provider, "codex");
+    assert.equal(receipt.model, "fixture-native-codex");
+    assert.deepEqual([receipt.input_tokens, receipt.cached_tokens, receipt.output_tokens], [95_501, 86_000, 500]);
+    assert.equal(receipt.failed_token_debit, receipt.token_allowance);
+    assert.ok(Number(receipt.failed_token_debit) >= 96_000);
+    assert.equal(receipt.knowledge_tokens_left, 0);
+    assert.equal(receipt.continuation_tokens_left, 0);
+    assert.equal(await command("fail", lastDeviceFailure!), "lease_lost");
+    assert.deepEqual(await failedReceipt(), [receipt]);
     assert.deepEqual(await nativeChanges(), []);
     assert.deepEqual(await densePosition(nativeWatch), last.positions);
     await assert.rejects(() => run(nativeWide.job), { code: "knowledge_watch_collection", message: /stopped before finishing/ });
@@ -1138,9 +1179,20 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       WHERE location_id=${loc} AND topic_id=${related}::uuid`;
     const contextStop = await start();
     await runMac(contextStop.collection);
+    failOnDevice = async body => {
+      // A failure can still free the lease after Knowledge agent access is disabled.
+      await client.$executeRaw`DELETE FROM studio.studio_knowledge_agent_locations WHERE location_id=${loc}`;
+      const outcome = await command("fail", { ...body, failure: { ...refusal, code: "knowledge_context_limit" } });
+      await client.$executeRaw`INSERT INTO studio.studio_knowledge_agent_locations VALUES (${loc})`;
+      return outcome;
+    };
     const stoppedAgent = await compare(contextStop.job, contextStop.collection);
+    failOnDevice = body => command("fail", body);
     assert.deepEqual(await client.$queryRaw`SELECT status,last_error_code FROM studio.studio_jobs WHERE id=${stoppedAgent.id}::uuid`,
       [{ status: "failed", last_error_code: "knowledge_context_limit" }]);
+    assert.deepEqual(await client.$queryRaw`
+      SELECT provider,input_tokens,failed_token_debit FROM studio.studio_knowledge_run_usage WHERE job_id=${stoppedAgent.id}::uuid`,
+      [{ provider: null, input_tokens: null, failed_token_debit: null }]);
     const assertStopped = async (job: StudioJob, code: string, message: RegExp) => {
       await assert.rejects(() => run(job), { code, message });
       assert.match((await watchState()).last_error ?? "", message);
@@ -1155,13 +1207,28 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     await runMac(tokenStop.collection);
     const callsBeforeLimit = finalizationCalls;
     overLimit = true;
+    // Even a reported zero cannot restore a token-limited continuation's allowance.
+    failOnDevice = body => command("fail", { ...body, failure: {
+      ...(body.failure as typeof refusal), knowledgeUsage: { ...attemptUsage, actualModel: "token:synthetic-fixture",
+        usage: { input: 0, cached: 0, output: 0 }, privateText: "fixture content" },
+    } });
     const overLimitAgent = await compare(tokenStop.job, tokenStop.collection);
     overLimit = false;
+    failOnDevice = body => command("fail", body);
     assert.equal(finalizationCalls, callsBeforeLimit);
     assert.deepEqual(await client.$queryRaw`
       SELECT j.status,j.last_error_code,i.final_request FROM studio.studio_jobs j
       JOIN studio.studio_knowledge_agent_intakes i ON i.job_id=j.id WHERE j.id=${overLimitAgent.id}::uuid`,
       [{ status: "failed", last_error_code: "knowledge_token_limit", final_request: null }]);
+    assert.deepEqual(await client.$queryRaw`
+      SELECT u.provider,u.model,u.input_tokens,u.cached_tokens,u.output_tokens,j.knowledge_tokens_left,
+        budget.tokens_left AS continuation_tokens_left
+      FROM studio.studio_jobs j JOIN studio.studio_knowledge_run_usage u ON u.job_id=j.id
+      CROSS JOIN LATERAL studio.studio_knowledge_run_remaining(
+        jsonb_populate_record(j,'{"knowledge_tokens_left":null}'),u.continuation_key,NULL) budget
+      WHERE j.id=${overLimitAgent.id}::uuid AND u.continuation_key IS NOT NULL`,
+      [{ provider: "codex", model: null, input_tokens: 0, cached_tokens: 0, output_tokens: 0,
+        knowledge_tokens_left: 0, continuation_tokens_left: 0 }]);
     await assertStopped(tokenStop.job, "knowledge_watch_collection", /stopped before finishing/);
     const approval = (trustAutoApply: boolean) => db.call("studio_knowledge_watch_command", {
       p_location: loc, p_app: app, p_user: actor, p_request: randomUUID(), p_action: "approval",
@@ -1202,7 +1269,9 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       WHERE x.location_id=${loc} AND s.watch_id=${watch}::uuid
         AND x.meta->>'origin'='knowledge_agent_conversation'`, [{ quotes: 1 }]);
     assert.deepEqual(await client.$queryRaw`
-      SELECT completion_hash FROM studio.studio_knowledge_run_usage WHERE job_id=${rejectedRevision.id}::uuid`, [{ completion_hash: null }]);
+      SELECT completion_hash,provider,model,input_tokens,cached_tokens,output_tokens
+      FROM studio.studio_knowledge_run_usage WHERE job_id=${rejectedRevision.id}::uuid`,
+      [{ completion_hash: null, provider: "codex", model: null, input_tokens: 18_000, cached_tokens: null, output_tokens: 500 }]);
     await assertStopped(revisionStop.job, "knowledge_watch_collection", /stopped before finishing/);
     const retry = await start();
     assert.deepEqual(retry.collection.payload.positions, last.positions);
@@ -1377,7 +1446,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     assert.deepEqual(await client.$queryRaw`SELECT count(*)::int AS paid FROM studio.studio_ai_usage WHERE location_id=${loc}`, [{ paid: 0 }]);
     assert.deepEqual(await client.$queryRaw`
       SELECT count(*)::int AS metered FROM studio.studio_knowledge_run_usage WHERE location_id=${loc}
-        AND token_allowance=96000 AND input_tokens=18000 AND output_tokens=500`, [{ metered: compared.length + denseCompleted }]);
+        AND completion_hash IS NOT NULL AND token_allowance=96000 AND input_tokens=18000 AND output_tokens=500`, [{ metered: compared.length + denseCompleted }]);
 
     const thread = randomUUID();
     // The existing Ask AI fixture covers authorization of a named-thread

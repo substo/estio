@@ -11,7 +11,7 @@ export type SubjectQualityReport = {
   jobs: { total: number; attempted: number; failedAttempted: number; succeeded: number; failed: number; cancelled: number;
     retried: number; recovered: number; expired: number; expiredRecovered: number; missingReceipts: number };
   usage: { leases: number; measured: number; input: number | null; cached: number | null;
-    cachedMeasured: number; output: number | null; tokens: number | null };
+    cachedMeasured: number; output: number | null; tokens: number | null; debitedTokens: number | null };
   videos: { total: number; durationKnown: number; seconds: number | null; matched: number;
     matchedSeconds: number | null; matchedTokens: number | null };
   coverage: { units: number | null; checked: number | null; unknownSourceRuns: number };

@@ -17,11 +17,11 @@ BEGIN
     'capability',claim#>'{payload,capability}');
 END $$;
 
-CREATE FUNCTION pg_temp.assert_source_quality(loc text, actor text, code text, token text, recover boolean)
+CREATE FUNCTION pg_temp.assert_source_quality(loc text, actor text, code text, token text, recover boolean, reject boolean DEFAULT false)
 RETURNS void LANGUAGE plpgsql AS $$
 DECLARE device uuid; request jsonb;
   setup jsonb; subject uuid; topic uuid; video uuid:=gen_random_uuid(); capture uuid:=gen_random_uuid();
-  body_job uuid; slide_job uuid; command jsonb; quality jsonb;
+  body_job uuid; slide_job uuid; command jsonb; quality jsonb; debit integer;
 BEGIN
   setup:=pg_temp.phase4_source_fixture(loc,actor,code,token);
   subject:=(setup->>'subject')::uuid;
@@ -68,6 +68,19 @@ BEGIN
     ASSERT request->>'state'='started',request::text;
   END IF;
   SELECT body_job_id INTO STRICT body_job FROM studio.studio_knowledge_imports WHERE (location_id,record_id)=(loc,video);
+  IF reject THEN
+    command:=pg_temp.quality_claim(token,body_job);
+    ASSERT studio.studio_priority_device_command(token,'substo','fail',command||
+      '{"failure":{"code":"knowledge_token_limit","message":"Synthetic refusal","retryable":false,
+       "knowledgeUsage":{"provider":"codex","actualModel":"fixture-model",
+       "usage":{"input":95501,"cached":86000,"output":500}}}}')='"failed"'::jsonb;
+    SELECT failed_token_debit INTO STRICT debit FROM studio.studio_knowledge_run_usage WHERE job_id=body_job;
+    quality:=studio.studio_knowledge_subject_quality(loc,'substo',actor,subject);
+    ASSERT quality @> '{"jobs":{"total":1,"failed":1},"usage":{"leases":1,"measured":1,"tokens":96001,
+      "input":95501,"cached":86000,"output":500},"videos":{"matched":0}}',quality::text;
+    ASSERT (quality#>>'{usage,debitedTokens}')::integer=debit AND debit>=96000,quality::text;
+    RETURN;
+  END IF;
   command:=pg_temp.phase4_stage(token,pg_temp.quality_claim(token,body_job),topic,
     'Dry seeds rest before packing.','Dry seeds rest before packing.');
   ASSERT pg_temp.phase4_complete(token,command);
@@ -104,7 +117,7 @@ BEGIN
   END IF;
 
   quality:=studio.studio_knowledge_subject_quality(loc,'substo',actor,subject);
-  ASSERT quality @> '{"jobs":{"total":2,"succeeded":2},"usage":{"leases":2,"measured":2,"tokens":250},
+  ASSERT quality @> '{"jobs":{"total":2,"succeeded":2},"usage":{"leases":2,"measured":2,"tokens":250,"debitedTokens":250},
     "videos":{"total":1,"durationKnown":1,"matched":1,"matchedTokens":250,"matchedSeconds":60},
     "coverage":{"units":2,"checked":2,"unknownSourceRuns":0},"citations":{"total":2,"verified":2}}',quality::text;
   ASSERT quality#>>'{videos,seconds}'=quality#>>'{videos,matchedSeconds}',quality::text;
@@ -112,11 +125,12 @@ BEGIN
   UPDATE studio.studio_knowledge_subject_sources SET visibility='restricted'
     WHERE (location_id,subject_id,library_record_id)=(loc,subject,video);
   quality:=studio.studio_knowledge_subject_quality(loc,'substo',actor,subject);
-  ASSERT quality @> '{"jobs":{"total":0},"usage":{"input":null,"tokens":null},
+  ASSERT quality @> '{"jobs":{"total":0},"usage":{"input":null,"tokens":null,"debitedTokens":null},
     "coverage":{"units":0},"videos":{"total":0},"citations":{"total":0},
     "maintenance":null,"structure":null,"spending":null}',quality::text;
 END $$;
 
 SELECT pg_temp.assert_source_quality('phase6-quality-source','quality-source-owner','KBQVRXTY',repeat('53',32),false);
 SELECT pg_temp.assert_source_quality('library-import-recovery','library-import-recovery-owner','KBRCVRTX',repeat('5e',32),true);
+SELECT pg_temp.assert_source_quality('phase6-quality-failure','quality-failure-owner','KBQVRXTZ',repeat('54',32),false,true);
 ROLLBACK;

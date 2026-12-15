@@ -232,6 +232,7 @@ done
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-phase7-website-assertions.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction --file=prisma/migrations/20261219268000_knowledge_v2_scheduled_conversation_collection/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction --file=prisma/migrations/20261219269000_knowledge_v2_scheduled_conversation_receipts/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction --file=prisma/migrations/20261219270000_knowledge_v2_failed_usage/migration.sql
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_erasure_storage?host=$routing_test_dir/socket" \
   npx tsx --test studio/tests/knowledge-conversation-watch.db.test.ts
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-phase6-conflict-assertions.sql \

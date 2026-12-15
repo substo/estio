@@ -25,7 +25,7 @@ export function claudeLoginMethod(status: Record<string, unknown>): LoginMethod 
   const method = String(status.authMethod);
   return method === "claude.ai" ? "claudeai" : method === "console" ? "console" : /api.?key/i.test(method) ? "api_key" : "unknown";
 }
-export type NativeUsage = { input: number; cached: number; output: number };
+export type NativeUsage = { input: number; cached: number | null; output: number };
 
 export interface TextRequest<T> {
   workflowContext?: "subject_creation" | "knowledge_discovery" | "knowledge_web_research" | "knowledge_code" | "knowledge_reading_levels" | "knowledge_synthesis" | "knowledge_curate" | "knowledge_triage" | "knowledge_feature_card" | "knowledge_extract" | "idea_review" | "script_brief" | "library_summary" | "onboarding_research" | "video_relevance" | "video_template" | "source_assist" | "studio_agent" | "related_video_search";
@@ -174,11 +174,36 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
         const startedAt = performance.now();
         let firstOutputAt: number | undefined;
         let providerMs: number | null = null;
-        const parse = (stdout: string) => {
-          const events = readCliEvents(stdout);
+        const reportUsage = (events: Record<string, unknown>[]) => {
+          if (!request.onUsage && !request.onActualModel) return;
+          const completions = events.filter(event => event.type === (provider === "codex" ? "turn.completed" : "result"));
+          const model = completions.find(event => typeof event.model === "string")?.model
+            ?? events.find(event => event.type === "system" && event.subtype === "init" && typeof event.model === "string")?.model;
+          if (typeof model === "string" && modelPattern.test(model)) request.onActualModel?.(model);
+          if (!request.onUsage || !completions.length) return;
+          const total: NativeUsage = { input: 0, cached: 0, output: 0 };
+          for (const event of completions) {
+            const usage = object.safeParse(event.usage).data ?? {};
+            const count = (key: string) => {
+              const value = usage[key];
+              return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+            };
+            const input = count("input_tokens");
+            const output = count("output_tokens");
+            if (input === undefined || output === undefined) return;
+            const cached = provider === "codex" ? count("cached_input_tokens") : count("cache_read_input_tokens");
+            total.cached = total.cached === null || cached === undefined || provider === "codex" && cached > input
+              ? null : total.cached + cached;
+            total.input += input + (provider === "claude" ? (cached ?? 0) + (count("cache_creation_input_tokens") ?? 0) : 0);
+            total.output += output;
+          }
+          if (Number.isSafeInteger(total.input + total.output)) request.onUsage(total);
+        };
+        const parse = (stdout: string, events = readCliEvents(stdout)) => {
           if (pilot && request.onCliEvents) request.onCliEvents(summarizeCliEvents(events));
-          if (events.some(event => !event || typeof event.type !== "string")) throw new InvalidProviderResult("malformed_event");
           const validEvents = events.filter(event => event !== null);
+          reportUsage(validEvents);
+          if (events.some(event => !event || typeof event.type !== "string")) throw new InvalidProviderResult("malformed_event");
           let value: unknown;
           if (provider === "codex") {
             if (pilot) value = codexKnowledgeResult(validEvents, pilot.tools);
@@ -210,15 +235,17 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
           signal: request.signal, timeoutMs, maxOutputBytes: pilot || webSearch ? 4 * 1024 * 1024 : 256 * 1024,
           subscriptionGeneration: provider,
           onStdout: request.onTiming ? () => { firstOutputAt ??= performance.now(); } : undefined,
-          onFailureStdout: pilot ? output => { failedStdout = output; } : undefined,
+          onFailureStdout: pilot || request.onUsage || request.onActualModel ? output => { failedStdout = output; } : undefined,
         }).catch(error => {
           if (error instanceof StudioProviderRejectedError && error.code === "rate_limited" && error.stage === "before_generation")
             quotaRetryAt = Date.now() + NATIVE_REJECTION_BACKOFF_MS;
-          if (pilot && error instanceof CompanionProcessError) {
+          if (error instanceof CompanionProcessError) {
             const { code } = error;
-            if (code === "cli_failed" && failedStdout?.trim()) parse(failedStdout);
-            if (code === "cli_failed" || code === "cli_timeout" || code === "cli_output_limit") {
-              if (request.onCliEvents) request.onCliEvents(summarizeCliEvents(readCliEvents(failedStdout ?? "")));
+            const events = readCliEvents(failedStdout ?? "");
+            if (pilot && code === "cli_failed" && failedStdout?.trim()) parse(failedStdout, events);
+            else reportUsage(events.filter(event => event !== null));
+            if (pilot && (code === "cli_failed" || code === "cli_timeout" || code === "cli_output_limit")) {
+              request.onCliEvents?.(summarizeCliEvents(events));
               throw new InvalidProviderResult(code);
             }
           }
@@ -227,29 +254,6 @@ export function createLocalTextAdapter(provider: LocalProvider, run: ProcessRunn
         const exitedAt = performance.now();
         try {
           const { events, value } = parse(stdout);
-          const completions = events.filter(event => event.type === (provider === "codex" ? "turn.completed" : "result"));
-          if (request.onUsage && completions.length) {
-            const total = { input: 0, cached: 0, output: 0 };
-            let reported = true;
-            for (const event of completions) {
-              const usage = object.safeParse(event.usage).data ?? {};
-              const count = (key: string) => {
-                const value = usage[key];
-                return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
-              };
-              const input = count("input_tokens");
-              const output = count("output_tokens");
-              reported &&= input !== undefined && output !== undefined;
-              const cached = provider === "codex" ? count("cached_input_tokens") ?? 0 : count("cache_read_input_tokens") ?? 0;
-              total.cached += cached;
-              total.input += (input ?? 0) + (provider === "claude" ? cached + (count("cache_creation_input_tokens") ?? 0) : 0);
-              total.output += output ?? 0;
-            }
-            if (reported) request.onUsage(total);
-          }
-          const model = completions.find(event => typeof event.model === "string")?.model
-            ?? events.find(event => event.type === "system" && event.subtype === "init" && typeof event.model === "string")?.model;
-          if (typeof model === "string" && /^[A-Za-z0-9._:/-]{1,100}$/.test(model)) request.onActualModel?.(model);
           let validated: T;
           try { validated = request.validate(value); } catch (error) {
             if ((pilot && (error instanceof StudioJobError || error instanceof InvalidProviderResult))

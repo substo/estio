@@ -1,3 +1,4 @@
+import { readKnowledgeFailureUsage } from "../knowledge-failure-usage";
 import { knowledgeMaintenanceVersion } from "../knowledge-maintenance-policy";
 import { knowledgeProjectAccessVersion, knowledgeProjectOverviewVersion, knowledgeProjectTopicVersion, knowledgeProjectContinuationVersion, knowledgeProjectOllamaVersion } from "../knowledge-agent/tools";
 import { z } from "zod";
@@ -133,7 +134,9 @@ export function createDeviceStudioQueue(credentials: DeviceCredentials, options:
             : null;
         if (!rejection) throw new StudioCompletionPending();
         if (!recovering) throw rejection;
-        await fail(body.jobId, body.workerId, { code: rejection.code, message: rejection.message, retryable: false }, body.leaseToken);
+        const knowledgeUsage = readKnowledgeFailureUsage(body.result);
+        await fail(body.jobId, body.workerId, { code: rejection.code, message: rejection.message, retryable: false,
+          ...(knowledgeUsage && { knowledgeUsage }) }, body.leaseToken);
         recorded = false;
       }
     }

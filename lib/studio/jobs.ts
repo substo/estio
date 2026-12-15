@@ -10,9 +10,12 @@ import { isKnowledgeId } from "./knowledge-policy";
 export interface StudioExecutionUsage {
   provider: string | null;
   model: string | null;
-  funding: "local" | "subscription" | "api";
+  funding: "local" | "subscription" | "api" | null;
   elapsedMs: number | null;
   tokens: number | null;
+  inputTokens?: number | null;
+  cachedTokens?: number | null;
+  outputTokens?: number | null;
   costMicros: number | null;
 }
 export interface StudioJobRow {
@@ -22,7 +25,7 @@ export interface StudioJobRow {
   execution_target: "hosted" | "device"; device_id: string | null; result: unknown;
   device: { revoked_at: string | null } | null;
   executionUsage?: StudioExecutionUsage | null;
-  knowledgeRunUsage?: { accountedTokens: number; elapsedMs: number; unreportedAttempts: number } | null;
+  knowledgeRunUsage?: { debitedTokens: number; observedTokens: number | null; elapsedMs: number; unreportedAttempts: number } | null;
   isPaste: boolean;
   projectRequester: boolean;
   pasteRequester: boolean;
@@ -85,8 +88,11 @@ export async function listStudioJobs(locationId: string, page = 0, focus?: strin
           WHERE (r.location_id,r.job_id)=(t.location_id,t.id)) AS "pasteProgress",
         CASE WHEN t.kind IN ('studio.knowledge_agent','studio.knowledge_synthesize') THEN (
           SELECT jsonb_build_object('elapsedMs',sum(u.elapsed_ms),
-            'accountedTokens',sum(coalesce(u.input_tokens+u.output_tokens,u.token_allowance)),
-            'unreportedAttempts',count(*) FILTER (WHERE u.input_tokens IS NULL AND u.token_allowance>0))
+            'debitedTokens',sum(coalesce(u.failed_token_debit,u.input_tokens::bigint+u.output_tokens,u.token_allowance)),
+            'observedTokens',sum(CASE WHEN u.token_allowance=0 AND u.completion_hash IS NOT NULL THEN 0
+              ELSE u.input_tokens::bigint+u.output_tokens END),
+            'unreportedAttempts',count(*) FILTER (WHERE (u.input_tokens IS NULL OR u.output_tokens IS NULL)
+              AND NOT (u.token_allowance=0 AND u.completion_hash IS NOT NULL)))
           FROM studio.studio_knowledge_run_usage u WHERE (u.location_id,u.job_id)=(t.location_id,t.id) AND u.elapsed_ms IS NOT NULL
           HAVING count(*)>0
         ) END AS "knowledgeRunUsage",
@@ -97,8 +103,9 @@ export async function listStudioJobs(locationId: string, page = 0, focus?: strin
             (t.result->'executionUsage')||'{"funding":"subscription","costMicros":null}'::jsonb end) as "executionUsage"
       from page t
       left join lateral (
-        select jsonb_build_object('provider',u.provider,'model',u.model,'funding',CASE WHEN u.provider='ollama' THEN 'local' ELSE 'subscription' END,
-          'elapsedMs',u.elapsed_ms,'tokens',u.input_tokens+u.output_tokens,'costMicros',null) as usage
+        select jsonb_build_object('provider',u.provider,'model',u.model,'funding',CASE WHEN u.provider='ollama' THEN 'local' WHEN u.provider IN ('codex','claude') THEN 'subscription' END,
+          'elapsedMs',u.elapsed_ms,'tokens',u.input_tokens::bigint+u.output_tokens,
+          'inputTokens',u.input_tokens,'cachedTokens',u.cached_tokens,'outputTokens',u.output_tokens,'costMicros',null) as usage
         from studio.studio_knowledge_run_usage u where u.location_id=t.location_id and u.job_id=t.id and u.elapsed_ms is not null
         order by u.started_at desc limit 1
       ) native on t.kind='studio.knowledge_agent'

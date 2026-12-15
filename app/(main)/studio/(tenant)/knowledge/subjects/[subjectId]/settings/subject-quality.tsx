@@ -89,6 +89,7 @@ export function QualityReportBody({ report }: { report: SubjectQualityReport }) 
         <Measure label="Recorded input and output tokens">{value(usage.input)} input, {value(usage.output)} output</Measure>
         <Measure label="Recorded cached input">{value(usage.cached)} tokens ({fraction(usage.cachedMeasured, usage.leases)} receipts)</Measure>
         <Measure label="Combined tokens on measured receipts">{value(usage.tokens)}</Measure>
+        <Measure label="Tokens charged against allowance">{value(usage.debitedTokens)}</Measure>
         <Measure label="Imported video duration">{videos.seconds === null ? "Unavailable" : `${value(videos.seconds / 3600)} hours`} ({videos.durationKnown} of {videos.total} imports)</Measure>
         <Measure label="Learning tokens per imported video hour">{videoRate}{videos.matched > 0 && ` across ${videos.matched} matched imports`}</Measure>
         <Measure label="Recorded paid synthesis charges">

@@ -1,3 +1,4 @@
+import { readKnowledgeFailureUsage } from "./knowledge-failure-usage";
 import { knowledgeMaintenanceVersion } from "./knowledge-maintenance-policy";
 import { z } from "zod";
 import { projectAccessRequest, projectOid, projectOverviewCheckpoint, projectTopicCheckpoint, projectTurnAnchor } from "./knowledge-agent/project-policy";
@@ -581,7 +582,9 @@ export function readDeviceCommand(operation: DeviceOperation, value: unknown): R
     const f = object(v.failure); valid(typeof f.code === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(f.code));
     valid(typeof f.message === "string" && f.message.length <= 500 && typeof f.retryable === "boolean");
     valid(f.retryAfterSeconds === undefined || Number.isInteger(f.retryAfterSeconds) && Number(f.retryAfterSeconds) >= 1 && Number(f.retryAfterSeconds) <= 2678400);
-    out.failure = { code: f.code, message: f.message, retryable: f.retryable, retryAfterSeconds: f.retryAfterSeconds };
+    const knowledgeUsage = readKnowledgeFailureUsage(f.knowledgeUsage);
+    out.failure = { code: f.code, message: f.message, retryable: f.retryable, retryAfterSeconds: f.retryAfterSeconds,
+      ...(knowledgeUsage && { knowledgeUsage }) };
   }
   return out;
 }

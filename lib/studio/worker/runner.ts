@@ -1,3 +1,4 @@
+import { readKnowledgeFailureUsage } from "../knowledge-failure-usage";
 import { StudioJobError, type StudioJobHandler } from "./handlers";
 import { isLightStudioJob, StudioCompletionPending, type ResourceClaimMode, type StudioJob, type StudioQueue } from "./queue";
 import { pollDelay } from "../poll-backoff";
@@ -77,11 +78,12 @@ export async function runStudioJob(job: StudioJob, options: Pick<StudioWorkerOpt
     }
   };
   renewal = setTimeout(renew, renewEveryMs);
+  let result: Record<string, unknown> | undefined;
   try {
     if (controller.signal.aborted || !job.lease_token) { lost(); return; }
     const handler = options.handlers[job.kind];
     if (!handler) throw new StudioJobError("unknown_job_kind", "This job type is not supported by the worker.", false);
-    const result = await handler(job, { signal: controller.signal, workerId });
+    result = await handler(job, { signal: controller.signal, workerId });
     if (controller.signal.aborted) { lost(); return; }
     const completingAt = performance.now();
     const recorded = await queue.complete(job.id, workerId, result, job.lease_token);
@@ -95,13 +97,17 @@ export async function runStudioJob(job: StudioJob, options: Pick<StudioWorkerOpt
     const sqlCode = (error as { code?: unknown } | null)?.code;
     const budgetStop = job.kind === "studio.knowledge_synthesize" && typeof sqlCode === "string"
       ? synthesisBudgetStops[sqlCode] : undefined;
+    const knowledgeUsage = job.kind === "studio.knowledge_agent"
+      ? (error instanceof StudioJobError ? error.knowledgeUsage : undefined)
+        ?? (result?.knowledgeAgent === true ? readKnowledgeFailureUsage(result) : undefined)
+      : undefined;
     const failure = budgetStop ?? (error instanceof StudioJobError
       ? { code: error.code, message: error.message, retryable: error.retryable, retryAfterSeconds: error.retryAfterSeconds, ...(error.stage ? { stage: error.stage } : {}) }
       : { code: "unexpected_error", message: "The worker hit an unexpected error. It will retry.", retryable: true });
     let outcome = "report_failed";
     const reportSleep = options.reportSleep ?? defaultSleep;
     for (let attempt = 0; !controller.signal.aborted; attempt += 1) {
-      try { outcome = await queue.fail(job.id, workerId, failure, job.lease_token); break; }
+      try { outcome = await queue.fail(job.id, workerId, { ...failure, ...(knowledgeUsage && { knowledgeUsage }) }, job.lease_token); break; }
       catch {
         const delay = Math.min(10_000, 1000 * 2 ** attempt);
         log({ event: "job_report_retry", jobId: job.id, kind: job.kind, attempt: attempt + 1, delayMs: delay });
