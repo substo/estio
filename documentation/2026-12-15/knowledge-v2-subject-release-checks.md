@@ -41,3 +41,13 @@ Session-local diagnostic copies of the read queries separated archive assembly f
 - The archive was 439 KiB. One complete diagnostic pass took 1,991 ms to assemble the archive and 4,980 ms to check references. This pass found no blocker. Timing varied across executions.
 - Separate runs measured about 1,024 ms for foreign keys alone and 4,496 ms for structured references alone. These observations overlap work and are not additive. The largest costs included job records, summary reviews and job events.
 - Command receipt matching took 653 to 1,054 ms in measured archive runs. JIT was off. The remaining work is to reduce repeated reading of the archive and unrelated records. A successful timed application preview is still required.
+
+## Successful Harbour Library preview
+
+On 15 December, the [second optimization](knowledge-subject-bin-latency-follow-up.md) at `4731043a` passed the production rollback rehearsal. The actual Harbour Library impact preview took **2.11 seconds** with the original 10-second limit. It counted nine Statements and twelve citations with **zero blockers**. This was the preview only. Nobody confirmed removal, moved the subject or deleted a live file.
+
+All four migration files ran together at Read Committed. Role checks passed. The transaction rolled back explicitly. A fresh connection verified matching schema, permissions, 98 existing Knowledge tables, the migration ledger and all **432** exact citation snapshots. The 271 previously applied migration files matched their recorded checksums. No paid calls, forced jobs, new live sources or privacy erasure ran in this test.
+
+The [disposable benchmark](knowledge-subject-bin-latency-follow-up.md) includes the before and after results. All 140 routing tests and SQL assertions passed. Two sessions exercised concurrent writes and foreign references. The 73 focused checks, 40-entry type check and both startup tests passed during integration. The full build at `183145ae` generated 110 pages. Git confirmed that all application and build inputs stayed identical through `4731043a`. Only the unpublished migration, tests and documentation changed. The new SQL was verified separately against its exact file hashes.
+
+**Next live check.** After the approved rollout, open the fictional subject and preview removal. Cancel it. Verify the three reading levels, one pair of summary actions, search navigation, and the five page changes. Leave pending proposals, files and all live records intact. Destructive acceptance uses disposable data only.
