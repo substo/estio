@@ -232,6 +232,65 @@ test("the scheduled contract retries incomplete reads and stages only validated 
   assert.equal(staged.completionPending, true);
 });
 
+test("expanded searches deliver exact full revisions and block coverage until unserved reads are recovered", async () => {
+  const meter = conversationComparison(40_000, () => 60_000, true);
+  const secondId = "00000000-0000-4000-8000-000000000022";
+  const thirdId = "00000000-0000-4000-8000-000000000023";
+  const full = { id: targetId, revision: 1, text: "The complete accepted text.\nIt has a second line.", evidenceRefs: [partId] };
+  await meter.invoke("open_comparison", {}, async tool => tool === "read_thread" ? source : { items: [] });
+  const searches = [{ tool: "search_knowledge", input: { query: "orchard", limit: 3 }, includeFull: true },
+    { tool: "list_outline", input: { depth: 2 } }];
+  const attempted: unknown[] = [];
+  const partial = await meter.invoke("read_comparison_context", { reads: searches }, async (tool, args) => {
+    attempted.push([tool, args]);
+    if (tool === "search_knowledge") {
+      return { nextCursor: "next", items: [targetId, secondId, thirdId].map(id => ({ id, revision: 1 })) };
+    }
+    return (args as { id: string }).id === targetId ? full : { error: "stale_revision" };
+  });
+  assert.deepEqual(attempted, [
+    ["search_knowledge", { query: "orchard", limit: 3 }],
+    ["read_section", { id: targetId, revision: 1, asOf: undefined }],
+    ["read_section", { id: secondId, revision: 1, asOf: undefined }],
+  ]);
+  assert.equal(partial.failedSectionId, secondId);
+  const [delivered] = partial.results as { sections: unknown[]; nextCursor: string; items: { id: string }[] }[];
+  assert.equal(delivered.nextCursor, "next");
+  assert.deepEqual(delivered.sections, [full]);
+  assert.deepEqual(delivered.items.map(hit => hit.id), [secondId, thirdId]);
+  const finish = { changes: [], coverage: receipt };
+  const premature = async () => assert.fail("Coverage staged with missing full revisions");
+  assert.equal((await meter.invoke("stage_comparison", finish, premature)).error, "incomplete_coverage");
+  const read = (id: string) => ({ tool: "read_section", input: { id, revision: 2 } });
+  const readCurrent = async (_tool: string, args: unknown) => ({ ...full, ...(args as object) });
+  await meter.invoke("read_comparison_context", { reads: [read(secondId), searches[1]] }, readCurrent);
+  assert.equal((await meter.invoke("stage_comparison", finish, premature)).error, "incomplete_coverage");
+  await meter.invoke("read_comparison_context", { reads: [read(thirdId)] }, readCurrent);
+  assert.equal((await meter.invoke("stage_comparison", finish, async () => ({ completionPending: true }))).completionPending, true);
+});
+
+test("expanded searches count each hosted revision read toward the operation limit", async () => {
+  const meter = conversationComparison(80_000, () => 60_000, true);
+  const ids = Array.from({ length: 4 }, (_, index) => `00000000-0000-4000-8000-00000000001${index}`);
+  let operations = 0;
+  const dispatch = async (tool: string, input: unknown) => {
+    operations++;
+    if (tool === "read_thread") return source;
+    if (tool === "read_section") return { ...(input as object), text: "The complete accepted text." };
+    return { items: ids.map(id => ({ id, revision: 1 })) };
+  };
+  await meter.invoke("open_comparison", {}, dispatch);
+  const args = { reads: ids.map((_, index) => ({
+    tool: "search_knowledge", input: { query: `orchard ${index}`, limit: 4 }, includeFull: true,
+  })) };
+  for (let index = 0; index < 2; index++) {
+    assert.equal((await meter.invoke("read_comparison_context", args, dispatch)).error, undefined);
+  }
+  assert.equal((await meter.invoke("read_comparison_context", args, dispatch)).error, "knowledge_context_limit");
+  assert.equal(operations, 60);
+  assert.match(meter.blocker ?? "", /device operations/);
+});
+
 test("repeated single-read requests cannot exceed the scheduled model interaction limit", async () => {
   const meter = conversationComparison(40_000, () => 60_000, true);
   await meter.invoke("open_comparison", {}, async tool => tool === "read_thread" ? source : { items: [] });

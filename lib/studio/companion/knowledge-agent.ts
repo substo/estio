@@ -65,7 +65,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
   conversationHome?: string;
   conversationRecovery?: ConversationRecovery;
   /** Reproduce the previous model contract in the disposable scheduler fixture. */
-  legacyScheduledComparison?: true;
+  legacyScheduledComparison?: true | 92;
   ollama?: KnowledgeOllama;
   encodeQuery?: (query: string, signal: AbortSignal) => Promise<number[]>;
   /** Content-free call summary (tool, operation, error code) so a run can be diagnosed without storing source text. */
@@ -113,7 +113,8 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     const conversationOnly = Boolean(sourceKind && !update);
     const meteredConversation = conversationOnly && budget !== undefined;
     const scheduledComparison = meteredConversation && sourceKind === "watch";
-    const groupedComparison = scheduledComparison && !deps.legacyScheduledComparison;
+    const groupedComparison = scheduledComparison && deps.legacyScheduledComparison !== true;
+    const focusedComparison = groupedComparison && deps.legacyScheduledComparison !== 92;
     if (structuredAnswer && (!legacyAnswer || !input.data.question || !input.data.answerScope)) {
       throw new StudioJobError("invalid_job_payload", "Invalid Knowledge answer job.", false);
     }
@@ -127,7 +128,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       : [...knowledgeAgentToolsFor(Boolean(sourceKind || update), Boolean(setup), Boolean(project), input.data.pasteProposalVersion === 1,
         Boolean(setupOutlineVersion), Boolean(projectTopic)), ...(scheduledComparison ? ["read_comparison" as const] : [])];
     const nativeSkill = async () => groupedComparison
-      ? `${knowledgeAgentVersion}\n\n${aiWorkflowInstructions("knowledge_agent")}\n\n${scheduledComparisonInstructions}`
+      ? `${knowledgeAgentVersion}\n\n${aiWorkflowInstructions("knowledge_agent", focusedComparison)}\n\n${scheduledComparisonInstructions}`
       : knowledgeAgentPrompt(structuredAnswer ? aiWorkflowInstructions(contextAnswer ? "knowledge_answer_context" : "knowledge_answer")
       : `${aiWorkflowInstructions("knowledge_agent")}\n\n${await readFile(new URL("../knowledge-agent/skill.md", import.meta.url), "utf8")}`, [...tools], conversationOnly, meteredConversation);
     const localTools = pasteSubmissionId ? tools.filter(tool => tool !== "read_source_chunk") : tools;
@@ -508,7 +509,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
         return choice.adapter.generate({
           model: choice.step.model, signal, timeoutMs: availableMs, maxResultBytes: contextAnswer ? 24_000 : structuredAnswer ? 12_000 : 4000,
           prompt,
-          knowledgeAgent: { ...connection, tools, skill },
+          knowledgeAgent: { ...connection, tools, skill, scheduledComparison: focusedComparison },
           jsonSchema: {},
           validate: value => {
             const text = z.string().parse(value);

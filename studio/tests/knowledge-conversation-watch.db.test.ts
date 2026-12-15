@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -60,6 +60,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
   let revisionCompletion: Record<string, unknown> | undefined;
   let lastDeviceFailure: Record<string, unknown> | undefined;
   let pressureDeviceReads = 0;
+  let cumulativeDeviceCalls: string[] = [];
   let failOnDevice = (body: Record<string, unknown>) => command("fail", body);
   const completeCommand = async (operation: DeviceOperation, body: Record<string, unknown>) => {
     if (operation === "fail") {
@@ -78,6 +79,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     const body = JSON.parse(String(init?.body));
     if (operation === "knowledge_agent_tool" && body.tool === "complete_intake") finalizationCalls++;
     if (pressureTrace && operation === "knowledge_agent_tool" && body.tool !== "complete_intake" && body.tool !== "propose_change") pressureDeviceReads++;
+    if (cumulativeTrace && operation === "knowledge_agent_tool") cumulativeDeviceCalls.push(body.tool);
     const data = operation === "knowledge_agent_tool"
       ? await executeKnowledgeAgentTool(db, tokenHash, app, null, readDeviceCommand(operation, body))
       : operation === "claim_scheduled"
@@ -166,13 +168,15 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     assert.equal(prompt.sourceKind, scoped?.kind ?? "watch");
     assert.equal(prompt.budget.unitTokens, 96_000);
     assert.equal(prompt.budget.paidMicros, 0);
-    const grouped = Boolean(cumulativeTrace && cumulativeTrace !== "baseline");
+    const grouped = Boolean(cumulativeTrace);
     if (!grouped) assert.match(prompt.goal, /smaller limit/);
     const setting = (key: string) => JSON.parse(args.find(arg => arg.startsWith(key + "="))!.slice(key.length + 1));
     const skill = setting("developer_instructions");
     const enabledTools = setting("mcp_servers.knowledge.enabled_tools");
     assert.equal(enabledTools.includes("read_comparison"), !scoped && !grouped);
     assert.match(skill, /Read every part of the selected source/);
+    const comparisonInstructions = args.find(arg => arg.startsWith("model_instructions_file="));
+    assert.equal(Boolean(comparisonInstructions), grouped && cumulativeTrace !== "baseline");
     if (grouped) {
       assert.deepEqual(enabledTools, ["open_comparison", "read_comparison_context", "stage_comparison"]);
       assert.match(skill, /assistant-only blocks/);
@@ -198,13 +202,16 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     let nativeCached = 0;
     let nativeOutput = 0;
     let nativeRequests = 0;
+    let nativeBase = 0;
     const modelRequest = (response: string) => {
-      const current = estimate(prefix);
+      // Allow for native runtime instructions, role wrappers and request framing
+      // beyond the app prompt and tool inventory. Count the prefix again each round.
+      const current = nativeBase + 450 + estimate(prefix);
       if (nativeRequests++) nativeCached += Math.min(current, previousPrefix);
       previousPrefix = current;
       nativeInput += current;
       nativeOutput += estimate(response);
-      prefix += response;
+      prefix += JSON.stringify({ type: "function_call", response });
     };
     let previousPrefix = 0;
     const rpc = async (name: string, args: object = {}) => {
@@ -216,7 +223,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       const envelope = JSON.parse(value);
       events.push({ type: "item.completed", item: { type: "mcp_tool_call", server: "knowledge", tool: name } });
       const content = envelope.result.content[0].text;
-      if (cumulativeTrace) prefix += content;
+      if (cumulativeTrace) prefix += JSON.stringify({ type: "function_call_output", output: content });
       const result = JSON.parse(content);
       if (pressureTrace) pressureCalls.push({ name, error: result.error,
         requestBytes: Buffer.byteLength(JSON.stringify(args)), resultBytes: Buffer.byteLength(JSON.stringify(result)) });
@@ -228,6 +235,11 @@ test("scheduled conversations compare and resume at whole exchanges under the re
         socket.write(JSON.stringify({ jsonrpc: "2.0", id: 0, method: "tools/list" }) + "\n");
         const inventory = JSON.parse((await results.next()).value!).result.tools;
         assert.deepEqual(inventory.map((tool: { name: string }) => tool.name).sort(), [...enabledTools].sort());
+        // Public codex-cli 0.177.3 models.json: the Sol 6.2 default template
+        // is 25,959 UTF-8 bytes. The replacement is read from the actual CLI input file.
+        const baseInstructions = comparisonInstructions && await readFile(setting("model_instructions_file"), "utf8");
+        if (baseInstructions) assert.match(baseInstructions, /use only the Knowledge tools/);
+        nativeBase = baseInstructions ? estimate(baseInstructions) : Math.ceil(25_959 / 4);
         prefix = skill + input + JSON.stringify(inventory);
         assert.ok(denseExpected);
         const done = () => {
@@ -239,28 +251,14 @@ test("scheduled conversations compare and resume at whole exchanges under the re
               input_tokens: nativeInput, cached_input_tokens: nativeCached, output_tokens: nativeOutput,
             } }].map(event => JSON.stringify(event)).join("\n"));
         };
-        const pages = [];
-        let outline;
-        if (grouped) {
-          const opened = await rpc("open_comparison");
-          assert.equal(opened.error, undefined, opened.message);
-          assert.equal(opened.sourceComplete, true);
-          ({ outline } = opened);
-          pages.push(...opened.pages);
-        } else {
-          let cursor: string | undefined;
-          do {
-            const page = await rpc("read_thread", { cursor });
-            assert.equal(page.error, undefined, page.message);
-            pages.push(page);
-            cursor = page.nextCursor;
-          } while (cursor);
-          outline = await rpc("list_outline", { depth: 1 });
-        }
+        const opened = await rpc("open_comparison");
+        assert.equal(opened.error, undefined, opened.message);
+        assert.equal(opened.sourceComplete, true);
+        const { outline, pages } = opened;
         assert.equal(outline.error, undefined, outline.message);
         assert.ok(outline.nextCursor);
         assert.deepEqual(pages[0].readHead, denseExpected.readHead);
-        const parts = pages.flatMap(page => page.parts) as Array<{ partId: string; text: string }>;
+        const parts = (pages as { parts: { partId: string; text: string }[] }[]).flatMap(page => page.parts);
         const delivered = parts.map(part => part.text).join("\n");
         const normalizedSource = (text: string) => text.replaceAll(/\[Codex[^\n]*\]\n/g, "").replaceAll(/\s/g, "");
         assert.equal(createHash("sha256").update(normalizedSource(delivered)).digest("hex"),
@@ -277,43 +275,70 @@ test("scheduled conversations compare and resume at whole exchanges under the re
         assert.equal((delivered.match(/\[Codex[^\n]* · Assistant final\]/g) ?? []).length, 2);
         assert.doesNotMatch(delivered, /\[Codex[^\n]* · User\]/);
 
-        type Read = { tool: string; input: object };
-        const retrieval = async (reads: Read[], size: number) => {
-          const results = [];
-          for (let offset = 0; offset < reads.length; offset += size) {
-            const batch = reads.slice(offset, offset + size);
-            if (grouped) {
-              const result = await rpc("read_comparison_context", { reads: batch });
-              assert.equal(result.error, undefined, JSON.stringify(result.results?.at(-1)));
-              results.push(...result.results);
-            } else {
-              assert.equal(batch.length, 1);
-              const result = await rpc(batch[0].tool, batch[0].input);
-              assert.equal(result.error, undefined, result.message);
-              results.push(result);
+        type Read = { tool: string; input: object; includeFull?: boolean };
+        type Lead = { id: string; revision: number };
+        type Section = Lead & { text: string; topicId: string; level: string; evidenceRefs: string[]; previouslyShown?: boolean };
+        const retrieval = async <T>(reads: Read[]) => {
+          const result = await rpc("read_comparison_context", { reads });
+          assert.equal(result.error, undefined, JSON.stringify(result));
+          return result.results as T[];
+        };
+        const baseline = cumulativeTrace === "baseline";
+        const overage = cumulativeTrace === "overage";
+        const searches: Read[] = Array.from({ length: 28 }, (_, index) => {
+          const focused = index < (overage ? 20 : 10);
+          return {
+            tool: "search_knowledge",
+            input: { query: focused ? `Orchard record ${index + 1}`
+              : ["unknown trellis regulator", "soil growing conditions", "orchard vents", "orchard wind shield"][index % 4],
+              limit: focused ? 1 : 3 },
+            ...(focused && !baseline ? { includeFull: true } : {}),
+          };
+        });
+        const outlines: Read[] = [
+          { tool: "list_outline", input: { depth: 1, cursor: outline.nextCursor } },
+          { tool: "list_outline", input: { rootId: outline.items[1].id, depth: 0 } },
+          { tool: "list_outline", input: { rootId: outline.rootId, depth: 0 } },
+        ];
+        const targets = new Map<string, Section>();
+        const leads = new Map<string, number>();
+        const waves = baseline ? [5, 4, 5, 4, 5, 5] : overage ? [7, 7, 4, 2, 1, 1, 1, 1, 2, 2] : [5, 4, 8, 7, 4];
+        let offset = 0;
+        for (const [index, count] of waves.entries()) {
+          const reads = searches.slice(offset, offset + count);
+          offset += count;
+          if (index < outlines.length) reads.push(outlines[index]);
+          const retrieved = await retrieval<{ items?: Lead[]; sections?: Section[] }>(reads);
+          for (const [readIndex, result] of retrieved.entries()) {
+            if (reads[readIndex].tool !== "search_knowledge") {
+              assert.ok(result.items?.length);
+              continue;
+            }
+            for (const hit of result.items ?? []) leads.set(hit.id, hit.revision);
+            for (const section of result.sections ?? []) {
+              if (!section.previouslyShown) targets.set(section.id, section);
             }
           }
-          return results;
-        };
-        const searches = Array.from({ length: 24 }, (_, index) =>
-          ({ tool: "search_knowledge", input: { query: `Orchard record ${index + 1}`, limit: cumulativeTrace === "overage" ? 4 : 3 } }));
-        const [secondOutline, ...hits] = await retrieval([
-          { tool: "list_outline", input: { depth: 1, cursor: outline.nextCursor } }, ...searches,
-        ], !grouped ? 1 : cumulativeTrace === "overage" ? 9 : 16);
-        assert.ok(secondOutline.items.length);
-        const distinct = new Map<string, number>();
-        for (const page of hits) for (const hit of page.items) distinct.set(hit.id, hit.revision);
-        const reads = [...distinct].slice(0, 14).map(([id, revision]) =>
-          ({ tool: "read_section", input: { id, revision, level: "full" } }));
-        assert.equal(reads.length, 14);
-        const targets = await retrieval(reads, !grouped ? 1 : cumulativeTrace === "overage" ? 2 : 16);
-        targets.forEach((result, index) => {
-          assert.deepEqual({ id: result.id, revision: result.revision, level: "full" }, reads[index].input);
+        }
+        assert.equal(offset, searches.length);
+        const followups: Read[] = [...leads].filter(([id]) => !targets.has(id)).slice(0, baseline ? 10 : overage ? 0 : 1)
+          .map(([id, revision]) => ({ tool: "read_section", input: { id, revision, level: "full" } }));
+        for (let offset = 0; offset < followups.length; offset += 5) {
+          const reads = followups.slice(offset, offset + 5);
+          for (const [index, section] of (await retrieval<Section>(reads)).entries()) {
+            assert.deepEqual({ id: section.id, revision: section.revision, level: section.level }, reads[index].input);
+            targets.set(section.id, section);
+          }
+        }
+        assert.ok(targets.size >= 10);
+        for (const result of targets.values()) {
           assert.match(result.text, /^Orchard record /);
           assert.ok(result.evidenceRefs.length);
-        });
+        }
+        if (baseline) return done(); // Companion 92 stopped before proposals or coverage.
+        const comparedTargets = [...targets.values()];
         const changes = denseFacts.map((fact, index) => {
-          const target = targets[index];
+          const target = comparedTargets[index];
           const part = parts.find(candidate => candidate.text.includes(fact));
           assert.ok(part);
           const change = denseChange(fact, index, target.topicId, part.partId);
@@ -323,23 +348,8 @@ test("scheduled conversations compare and resume at whole exchanges under the re
         });
         const coverage = { processedPartIds: parts.map(part => part.partId),
           skipReason: "The rest of the leading assistant block repeats routine observations." };
-        let staged;
-        if (grouped) {
-          staged = await rpc("stage_comparison", { changes, coverage });
-          cumulativeReceipts = staged.results.map((result: { proposalId: string }) => result.proposalId);
-        } else {
-          cumulativeReceipts = [];
-          for (const change of changes) {
-            const receipt = await rpc(change.tool, change.input);
-            assert.equal(receipt.error, undefined, receipt.message);
-            cumulativeReceipts.push(receipt.proposalId);
-          }
-          // The recorded trace made a fifth proposal call. Repeat an identical
-          // request key to exercise idempotency without creating a fifth change.
-          const repeat = await rpc(changes[0].tool, changes[0].input);
-          assert.equal(repeat.proposalId, cumulativeReceipts[0]);
-          staged = await rpc("complete_intake", { ...coverage, proposalIds: cumulativeReceipts });
-        }
+        const staged = await rpc("stage_comparison", { changes, coverage });
+        cumulativeReceipts = staged.results.map((result: { proposalId: string }) => result.proposalId);
         assert.equal(staged.completionPending, true, JSON.stringify(staged));
         assert.equal(new Set(cumulativeReceipts).size, denseFacts.length);
         return done();
@@ -969,8 +979,8 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       SELECT target->'_watch' AS state,last_error,last_fingerprint,next_run_at>clock_timestamp() AS backoff
       FROM studio.studio_knowledge_watches WHERE id=${watch}::uuid`)[0];
 
-    const makeAgent = (conversationRecovery?: ReturnType<typeof createConversationRecovery>, legacy = true) => createKnowledgeAgentHandler({
-      legacyScheduledComparison: legacy ? true : undefined,
+    const makeAgent = (conversationRecovery?: ReturnType<typeof createConversationRecovery>, legacy: boolean | 92 = true) => createKnowledgeAgentHandler({
+      legacyScheduledComparison: legacy || undefined,
       deviceId: device, enabled: () => true, credentials, usage: async () => ({}), fetcher, conversationRecovery,
       adapter: provider => { assert.equal(provider, "codex"); return adapter; },
     });
@@ -1843,12 +1853,16 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     await client.$executeRaw`UPDATE studio.studio_knowledge_briefs SET brief='The south bed is checked before the vents open.'
       WHERE location_id=${loc}`;
 
-    // Companion 91 observed the same leading assistant block on each
+    // Companion 92 stopped with the same leading assistant block on each
     // collection. Keep the 33-turn suffix and start from the saved position.
     const originalTail = texts.splice(denseStart);
     const leading = [1528, 2548].map((size, index) => {
       const facts = denseFacts.slice(index * 2, index * 2 + 2).join("\n") + "\n";
-      return facts + turnText(denseStart + index, size).slice(facts.length);
+      // Paragraphs produce two hosted source pages without changing the exchange size.
+      let paragraphs = 0;
+      const body = turnText(denseStart + index, size).slice(facts.length)
+        .replaceAll("\n", () => paragraphs++ < 4 ? "\n\n" : "\n");
+      return facts + body.slice(0, size - facts.length);
     });
     const tail = Array.from({ length: 31 }, (_, index) => turnText(denseStart + index + 2, 750));
     texts.push(...leading, ...tail);
@@ -1861,7 +1875,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     const saveNarrowed = async (id: string, stopped?: string) => {
       const key = createHash("sha256").update(JSON.stringify([device, loc, id])).digest("hex");
       await writeFile(join(recoveryDirectory, key + ".json"),
-        JSON.stringify({ limit: 1, ...(stopped ? { stopped, stoppedStrategy: 2 } : {}) }), { mode: 0o600 });
+        JSON.stringify({ limit: 1, ...(stopped ? { stopped, stoppedStrategy: 3 } : {}) }), { mode: 0o600 });
     };
     const leadingWatch = await seedDenseWatch(pressureStartPosition);
     const overageWatch = await seedDenseWatch(pressureStartPosition);
@@ -1872,7 +1886,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     let leadingDigest: string | undefined;
     for (const trace of ["baseline", "grouped", "overage"] as const) {
       const id = trace === "overage" ? overageWatch : leadingWatch;
-      const pass = trace === "grouped" ? await offerDue(id) : await start(false, id);
+      const pass = await offerDue(id);
       assert.deepEqual(pass.collection.payload.positions, pressureStartPosition);
       assert.equal((await meteredRecovery().collection(pass.collection))?.limit, 1);
       const delta = await collect(pass.collection);
@@ -1885,8 +1899,9 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       if (leadingDigest) assert.equal(digest, leadingDigest);
       leadingDigest = digest;
       await runMac(pass.collection);
-      compareOnMac = makeAgent(trace === "baseline" ? undefined : meteredRecovery(), trace === "baseline");
+      compareOnMac = makeAgent(trace === "baseline" ? undefined : meteredRecovery(), trace === "baseline" ? 92 : false);
       cumulativeUsage = undefined;
+      cumulativeDeviceCalls = [];
       denseExpected = expectSource(delta, pressureStartPosition[conversation]);
       cumulativeTrace = trace;
       const before = finalizationCalls;
@@ -1895,6 +1910,10 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       const usage = cumulativeUsage as MeteredUsage | undefined;
       assert.ok(usage);
       const total = usage.input + usage.output;
+      if (trace === "baseline") assert.deepEqual(Object.fromEntries(
+        ["read_thread", "list_outline", "search_knowledge", "read_section"].map(tool =>
+          [tool, cumulativeDeviceCalls.filter(name => name === tool).length])),
+        { read_thread: 2, list_outline: 4, search_knowledge: 28, read_section: 10 });
       t.diagnostic(`Cumulative ${trace}: ${usage.requests} requests, ${usage.input} input, ${usage.cached} cached subset, ${usage.output} output, ${total} total.`);
       const changes = () => client.$queryRaw`
         SELECT idempotency_key AS receipt,status,kind,result->>'reason' AS reason FROM studio.studio_knowledge_changes
@@ -1912,8 +1931,8 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       assert.equal(finalizationCalls, before + Number(accepted));
       if (accepted) {
         assert.ok(baselineUsage);
-        assert.ok(total < 96_000 && total * 3 < baselineUsage.input + baselineUsage.output);
-        assert.ok(usage.requests <= 6 && usage.requests * 6 < baselineUsage.requests);
+        assert.ok(total < 96_000 && total < (baselineUsage.input + baselineUsage.output) * 0.75);
+        assert.ok(usage.requests >= 8 && usage.requests < baselineUsage.requests);
         const pending = cumulativeReceipts.map((receipt, index) => ({
           receipt, status: "pending", kind: index < 2 ? "revise" : "add", reason: "ask_first",
         }));
@@ -1967,6 +1986,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
           baselineUsage = usage;
           // Recreate the prior version's stopped receipt on this disposable Mac.
           await saveNarrowed(id, digest);
+          await saveNarrowed(overageWatch, digest);
         } else {
           collectOnMac = createKnowledgeConversationsHandler({ ...collectorOptions, recovery: meteredRecovery() });
           const blocked = await offerDue(id);
@@ -1980,6 +2000,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
             blocked.job.lease_token), "failed");
           assert.deepEqual(await densePosition(id), pressureStartPosition);
           assert.deepEqual(await changes(), []);
+          assert.deepEqual(await claim(), []);
         }
       }
     }

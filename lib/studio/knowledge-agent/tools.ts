@@ -184,12 +184,16 @@ const deviceTools = {
 } as const;
 
 const comparisonRead = z.discriminatedUnion("tool", [
-  z.object({ tool: z.literal("search_knowledge"), input: searchKnowledge.input }).strict(),
+  z.object({ tool: z.literal("search_knowledge"), input: searchKnowledge.input,
+    includeFull: z.boolean().optional().describe("Return the full revisions of every hit on this page in the same round. Set input.limit to bound full reads. Omit for lead-only searches.") }).strict(),
   z.object({ tool: z.literal("read_section"), input: readSection.input }).strict(),
   z.object({ tool: z.literal("list_outline"), input: deviceTools.list_outline.input }).strict(),
 ]);
 const comparisonWrite = z.discriminatedUnion("tool", [
-  z.object({ tool: z.literal("propose_change"), input: deviceTools.propose_change.input }).strict(),
+  z.object({ tool: z.literal("propose_change"), input: deviceTools.propose_change.input.innerType().omit({ projectClaim: true, conflict: true })
+    .extend({ evidenceRefs: z.array(z.union([
+      pasteEvidence.element, z.object({ evidenceId: id }).strict(),
+    ])).min(1).max(8) }).pipe(deviceTools.propose_change.input) }).strict(),
   z.object({ tool: z.literal("link"), input: deviceTools.link.input }).strict(),
 ]);
 
@@ -197,12 +201,13 @@ export const scheduledComparisonTools = ["open_comparison", "read_comparison_con
 export const knowledgeAgentTools = {
   ...deviceTools,
   open_comparison: tool("Read the authorized conversation in order, together with the initial approved outline on the last page. Repeat with nextCursor until sourceComplete. Each part ID anchors exact quotes.", { cursor }),
-  read_comparison_context: tool("Run up to 16 known searches, full Statement reads or outline reads in one call. Results follow request order. The first error stops the batch. Retry it and any unserved reads.", {
+  read_comparison_context: tool("Run up to 16 searches, full Statement reads or outline reads in order. Search with includeFull to get the complete revisions in sections. The first error stops the batch. Retry it and any unserved reads.", {
     reads: z.array(comparisonRead).min(1).max(16),
   }),
   stage_comparison: tool("Stage cited changes or links and finish coverage in one call. The first error stops the batch. Retry with the same request keys and include earlier successful receipts in coverage.proposalIds. Omit coverage only to send an oversized proposal set in multiple calls. Studio checks native usage before saving.", {
     changes: z.array(comparisonWrite).max(20),
-    coverage: deviceTools.complete_intake.input.extend({ proposalIds: z.array(id).max(20).optional() }).optional(),
+    coverage: deviceTools.complete_intake.input.omit({ supersededProposalIds: true })
+      .extend({ proposalIds: z.array(id).max(20).optional() }).optional(),
   }),
 } as const;
 
