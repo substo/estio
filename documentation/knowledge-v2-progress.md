@@ -290,6 +290,8 @@ At 08:21 blue still served `959ecc17`. The old green process had drained. The wo
 
 **[Live scheduled import](2026-12-15/knowledge-v2-conversation-import-live.md).** At 08:33 green served `a228ea1e` with build `8DmKGtCAmToM920A69U7l`. Both sites matched. The worker passed all 11 checks. The new migration and 431 citations passed verification. Companion 84 collected 33 turns. The comparison failed on `list_outline` with `knowledge_context_limit`. The tool needed 5,121 bytes with 2,052 left. The saved position remained unchanged. No paid usage occurred. Test the complete comparison under the existing budget before another deployment.
 
+**[Comparison budget regression](2026-12-15/knowledge-v2-conversation-comparison-budget.md).** Local `0b0b15c4` reproduces the context stop with synthetic turns of the same count and byte sizes. The original fixture stopped on a thread page. Production stopped on the outline. Companion 85 estimates serialized evidence and keeps exchanges intact. Three batches of 18, 15 and 2 turns completed under the original allowance, including a 45,000-byte exchange. An unchanged retry produced no new comparison or proposal. Oversized evidence preserved the cursor. The disposable routing suite, 91 focused tests and strict changed-module checks passed. No migration changed. Release integration and live acceptance remain open.
+
 ## Decision log
 
 | Date | Decision | Source |
