@@ -334,6 +334,8 @@ The clean canonical checkout matched the remote tip. Both standalone checks and 
 
 **[3.7 and 6.4 consent audit](2026-12-15/knowledge-v2-maintenance-consent-audit.md).** At `756223ab` the saved-paste permission also supplies scheduled outline authorization. Three subjects met the change and device conditions. No current grant or scheduled outline run existed. Separate these permissions before enabling scheduled maintenance. Leave the existing conversation watch and its retry schedule unchanged.
 
+**[3.4 failed-attempt usage](2026-12-15/knowledge-v2-failed-attempt-usage.md).** Local `a863b472` keeps reported tokens and the amount charged to the run limit separate. The disposable test preserved the 96,001-token report and refused publication. The remaining allowance stayed exhausted even with a zero report. The 135 database suite tests, 133 focused checks and strict TypeScript passed. An independent run passed both standalone starts and 77 overlapping tests. All 269 applied migration files matched the production ledger. The new migration and web release must precede Companion 89. Rehearse the combined candidate with the maintenance consent change. The historical count remains unknown.
+
 ## Decision log
 
 | Date | Decision | Source |
