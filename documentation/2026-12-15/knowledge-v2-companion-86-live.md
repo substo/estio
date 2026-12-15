@@ -14,6 +14,14 @@ A fresh connection found 277 ledger entries, zero pending or unfinished migratio
 
 The shared volume had 24,313,298,944 bytes free on the first six-second sample. The minimum was 21,736,595,456 bytes. The applied floor was 10 decimal GB. The post-release inventory reported 24,315,637,760 bytes. The build repeated existing webpack and browser-data warnings. The dependency audit reported 66 issues, including 37 high and three critical. No dependency update ran.
 
+## Scheduled comparison
+
+The release sweep woke the existing opted-in watch once. Companion 86 collected 23 turns from the original saved position in three seconds. All 23 matched the first 23 of the original 33 in order. The batch held eight user turns and 24,951 UTF-8 bytes. The largest turn held 2,659 bytes. The comparison used Codex with a 96,000-token unit, 300 seconds and zero paid allowance.
+
+The comparison failed at 131 seconds with `knowledge_context_limit`. The first recorded blocker was a refused `propose_change` before dispatch. The broker required at least 256 bytes for the result. It reported 23 usable bytes after accounting for the request and completion reserve. There was no comparison completion or position advance. The hosted watch surfaced the same error after 177 seconds, released its lease and scheduled the next check for 19:47 UTC. Neither edition had active paid holds or recent settlements. The usage table had zero new entries. Only Codex was admitted. Claude remained in its automatic startup check.
+
+The sanitized Mac trace recorded 37 dispatches. Here T means read_thread, S means search_knowledge, O means list_outline, and R means read_section. The sequence was T×3, S, O, S×6, O×2, S×9, R×3, S, R, S×2, O, S, R, S×3, O, R. The totals were three thread pages, 23 searches, five outlines and six full or partial section reads. No tool error appeared in the dispatch log. The trace lacks query text, result sizes and the refused request size. The previous synthetic case covered twelve searches. Reproduce the higher load and multiple proposals. Verify a bounded recovery path through actual completion and unchanged replay. Do not treat a shorter scripted trace as proof of live acceptance.
+
 ## Independent synthetic check
 
 I used the [Orchard input export](../knowledge-v2-eval/README.md) to classify 20 synthetic cases. The three tasks used separate shuffled sequences. I classified each before scoring and computed UTF-8 positions from each unique quote. The scorer matched all 20 release states, 20 support judgments, 20 duplicate judgments and 20 positions. It found zero missed duplicates and zero false merges. This evaluates the reference cases with an independent reader. The live agent did not make these decisions. All 20 production acceptance decisions remain unknown.

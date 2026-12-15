@@ -310,6 +310,8 @@ At 09:04 production still served `a228ea1e` on green. All 30 migration checksums
 
 **[Companion 86 live](2026-12-15/knowledge-v2-companion-86-live.md).** At 11:04 green served `685b7609` with build `JEwFKxtH6j_gSM8dRqYuH`. Both editions matched. The hosted worker passed all 11 checks. The new migration, 31 checksums and 431 citations passed verification. The paired Mac reported Codex and E5 ready. The scheduled import collected the first 23 of the original 33 turns in order. The independent Orchard evaluation covered all 20 synthetic cases. Signed-in and physical acceptance remain separate.
 
+**[5.4 scheduled comparison failed](2026-12-15/knowledge-v2-companion-86-live.md#scheduled-comparison).** Companion 86 reached proposal staging after 37 reads including 23 searches. The broker had 23 usable bytes left for a minimum 256-byte response. Neither a proposal nor a new cursor was published. The lease cleared and paid usage stayed at zero. Verify the complete write and finish path for dense inputs and recovery under the existing allowance. Keep the saved watch settings and source position.
+
 ## Decision log
 
 | Date | Decision | Source |
