@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import { listStudioSchedules } from "@/lib/studio/schedules";
 import { knowledgePage } from "@/lib/studio/knowledge-policy";
 import { scheduleFrequency, schedulePresets } from "@/lib/studio/schedule-policy";
+import { Crumbs, FormPage } from "@/components/form/content";
 import { ScheduleForm } from "./schedule-form";
 
 export const dynamic = "force-dynamic";
@@ -20,24 +21,36 @@ export default async function SchedulesPage({ params, searchParams }: {
   const canEdit = !(await auth()).actor;
   const newId = randomUUID();
   const base = `/studio/schedules`;
-  return <main className="mx-auto max-w-5xl space-y-6 p-6 md:p-10">
-    <Link href={`/studio`} className="text-sm text-primary hover:underline">Studio overview</Link>
-    <h1 className="text-3xl font-semibold">Schedules</h1>
-    <p className="text-muted-foreground">Plan research and content workflows for {result.access.locationName}. New schedules are inactive. Open a saved schedule to run it once now, then turn it on to repeat at its frequency. Saving a draft turns its schedule off. Text runs require paid consent; YouTube discovery requires your own profile connection and link-sharing consent.</p>
-    <p className="text-sm text-muted-foreground">YouTube discovery will require authorized subscriptions or approved public channels/search. Personalized home-feed scraping is not supported.</p>
-    {canEdit ? <ScheduleForm key={newId} locationId={locationId} id={newId} /> : <p>Return to your own account to change schedule drafts.</p>}
-    {result.schedules.length === 0 ? <p>No saved drafts on this page.</p> : null}
-    {result.schedules.map(schedule => <section key={`${schedule.id}:${schedule.version}`} className="space-y-2">
-      <p className="flex flex-wrap items-center gap-3 text-sm"><span className="font-medium">{schedulePresets[schedule.preset_id]}</span>
-        <span className={schedule.active ? "rounded-full bg-primary px-2 py-0.5 text-xs text-primary-foreground" : "rounded-full border px-2 py-0.5 text-xs"}>Active: {schedule.active ? "On" : "Off"}</span>
-        <span className="text-muted-foreground">{scheduleFrequency(schedule)}</span>
-        <Link href={`${base}/${schedule.id}`} className="rounded-md border px-3 py-1 text-primary hover:underline">{schedule.active ? "Run now or turn off" : "Run now or turn on"}</Link></p>
-      {canEdit ? <ScheduleForm locationId={locationId} id={schedule.id} schedule={schedule} /> : <p>{schedule.focus}</p>}
-      <p className="text-xs text-muted-foreground">Saved definition · version {schedule.version} · <Link href={`${base}/${schedule.id}`} className="text-primary hover:underline">Runs and history</Link></p>
-    </section>)}
-    <nav aria-label="Schedule pages" className="flex gap-4 text-sm text-primary">
-      {page > 0 ? <Link href={`${base}?page=${page - 1}`}>Previous</Link> : null}
-      {result.hasMore ? <Link href={`${base}?page=${page + 1}`}>Next</Link> : null}
-    </nav>
-  </main>;
+  const empty = result.schedules.length === 0;
+  return <FormPage width="form">
+    <header style={{ display: "grid", gap: "0.6rem" }}>
+      <Crumbs items={[{ label: "Studio", href: "/studio" }, { label: "Schedules" }]} />
+      <h1 className="fm-title fm-title--compact">Schedules</h1>
+      <p className="fm-lead">Repeat a research or content workflow for {result.access.locationName}. A new schedule starts off. Open it to run it once, then turn it on to repeat.</p>
+    </header>
+    {!result.schedules.length && page > 0 ? <p className="fm-body">There are no more schedules. <Link className="fm-link" href={base}>Back to the first page</Link></p> : null}
+    {result.schedules.length ? <ul style={{ display: "grid", gap: "0.75rem", margin: 0, padding: 0, listStyle: "none" }} aria-label="Saved schedules">
+      {result.schedules.map(schedule => <li key={`${schedule.id}:${schedule.version}`} className="fm-panel" style={{ gap: "0.75rem", padding: "1.1rem 1.25rem" }}>
+        <div className="fm-split">
+          <div style={{ display: "grid", gap: "0.3rem", minWidth: 0 }}>
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.5rem" }}>
+              <h2 className="fm-h4">{schedulePresets[schedule.preset_id]}</h2>
+              <span className="fm-tag">{schedule.active ? "On" : "Off"}</span>
+            </div>
+            <p className="fm-meta">{scheduleFrequency(schedule)}{schedule.focus ? ` · ${schedule.focus}` : ""}</p>
+          </div>
+          <Link href={`${base}/${schedule.id}`} className="fm-btn fm-btn--sm">{canEdit ? "Open, run or turn " + (schedule.active ? "off" : "on") : "Open"}</Link>
+        </div>
+        {canEdit ? <details className="fm-details"><summary>Edit draft</summary><div style={{ paddingTop: "0.9rem" }}><ScheduleForm locationId={locationId} id={schedule.id} schedule={schedule} /></div></details> : null}
+      </li>)}
+    </ul> : null}
+    {canEdit ? <details className="fm-panel fm-details" open={empty}>
+      <summary>New schedule</summary>
+      <div style={{ paddingTop: "0.9rem" }}>{empty ? <p className="fm-meta" style={{ marginBottom: "0.9rem" }}>No schedules yet. Pick a workflow and when it should repeat.</p> : null}<ScheduleForm key={newId} locationId={locationId} id={newId} /></div>
+    </details> : <p className="fm-body">Return to your own account to change schedules.</p>}
+    {page > 0 || result.hasMore ? <nav aria-label="Schedule pages" className="fm-decision">
+      {page > 0 ? <Link className="fm-btn fm-btn--sm" href={`${base}?page=${page - 1}`}>Previous</Link> : null}
+      {result.hasMore ? <Link className="fm-btn fm-btn--sm" href={`${base}?page=${page + 1}`}>Next</Link> : null}
+    </nav> : null}
+  </FormPage>;
 }

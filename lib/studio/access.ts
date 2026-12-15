@@ -27,6 +27,8 @@ export type StudioAccess = {
   locationId: string;
   locationName: string;
   role: UserRole;
+  /** The Location's IANA time zone, when one is saved. Times show in it; without it they show in the browser's zone. */
+  timeZone?: string | null;
 };
 
 async function requestApp() {
@@ -80,5 +82,6 @@ export const getStudioAccess = cache(async (locationId: string): Promise<StudioA
     locationId,
     locationName: active.location.name?.trim() || (app === "substo" ? "Untitled brand" : "Unnamed location"),
     role: active.role,
+    timeZone: active.location.timeZone?.trim() || null,
   };
 });

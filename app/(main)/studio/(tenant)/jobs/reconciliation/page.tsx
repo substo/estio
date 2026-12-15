@@ -2,10 +2,11 @@ import { studioRouteParams } from "@/lib/studio/route-context";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { listStudioTranscriptionReviews } from "@/lib/studio/transcription-reconciliation";
+import { Crumbs, EmptyState, FormPage } from "@/components/form/content";
+import { StudioTime } from "../../../_components/studio-time";
 import { TranscriptionReviewForm } from "./review-form";
 export const dynamic = "force-dynamic";
 const usd = (micros: number) => `$${(Number(micros) / 1_000_000).toFixed(6)}`;
-const when = (date: string) => new Date(date).toLocaleString("en-GB", { timeZone: "Asia/Nicosia" });
 const labels: Record<string, string> = { no_charge: "Confirmed no charge", billed: "Confirmed billed", authorize_replacement: "Replacement authorized" };
 export default async function TranscriptionReconciliationPage({ params, searchParams }: {
   params: Promise<{  }>; searchParams: Promise<{ page?: string }>;
@@ -15,38 +16,39 @@ export default async function TranscriptionReconciliationPage({ params, searchPa
   const page = Number.isSafeInteger(raw) && raw > 0 ? Math.min(1000, raw) : 0;
   const result = await listStudioTranscriptionReviews(locationId, page);
   if (!result) notFound();
-  return <main className="mx-auto max-w-4xl space-y-6 p-6 md:p-10">
-    <header className="space-y-2">
-      <Link href={`/studio/jobs`} className="text-sm text-primary hover:underline">Back to jobs</Link>
-      <h1 className="text-3xl font-semibold">Review AI outcomes</h1>
-      <p className="text-muted-foreground">AI managers can reconcile uncertain charges using provider evidence. Recording billing does not authorize another paid call. A separate action authorizes replacement work.</p>
-      <p className="text-sm text-muted-foreground">Active workers must finish or lose their lease before review. If the outcome remains unknown, leave the budget hold in place. Reload this page for the latest state.</p>
+  const timeZone = (result as { access?: { timeZone?: string | null } }).access?.timeZone;
+  return <FormPage width="form">
+    <header style={{ display: "grid", gap: "0.6rem" }}>
+      <Crumbs items={[{ label: "Jobs", href: "/studio/jobs" }, { label: "Review AI charges" }]} />
+      <h1 className="fm-title fm-title--compact">Review AI charges</h1>
+      <p className="fm-lead">AI managers can settle uncertain charges with the provider’s own records. Recording a charge does not allow another paid call. Replacement work needs its own authorization.</p>
+      <p className="fm-meta">A worker must finish, or lose its lease, before you can review its attempt. If the outcome is still unknown, leave the budget hold in place. Reload the page for the latest state.</p>
     </header>
     {result.attempts.map(a => {
       const usage = result.usage.find(u => u.id === a.usage_id);
       const synthesis = a.operation === "knowledge_synthesis";
-      return <article key={`${a.id}:${a.review_version}`} className="space-y-3 rounded-xl border bg-card p-5 text-sm">
-        <h2 className="font-semibold">{synthesis ? "Knowledge synthesis" : a.operation === "knowledge_extract" ? "Knowledge extraction" : a.operation === "script_brief" ? "Script brief" : a.operation === "idea_review" ? "Idea review" : `Chunk ${Number(a.chunk_index) + 1} · ${Number(a.duration_seconds).toFixed(3)} seconds`}</h2>
-        <dl className="space-y-1 break-all text-muted-foreground">
-          <div><dt className="inline font-medium">Attempt: </dt><dd className="inline">{a.id}</dd></div>
-          <div><dt className="inline font-medium">Job: </dt><dd className="inline"><Link className="text-primary hover:underline" href={`/studio/jobs?job=${a.job_id}#job-${a.job_id}`}>{a.job_id}</Link></dd></div>
+      return <article key={`${a.id}:${a.review_version}`} className="fm-panel" style={{ gap: "0.75rem", padding: "1.25rem" }} aria-labelledby={`attempt-${a.id}`}>
+        <h2 id={`attempt-${a.id}`} className="fm-h4">{synthesis ? "Knowledge synthesis" : a.operation === "knowledge_extract" ? "Knowledge extraction" : a.operation === "script_brief" ? "Script brief" : a.operation === "idea_review" ? "Idea review" : `Chunk ${Number(a.chunk_index) + 1} · ${Number(a.duration_seconds).toFixed(3)} seconds`}</h2>
+        <dl className="fm-meta" style={{ display: "grid", gap: "0.2rem", margin: 0, overflowWrap: "anywhere" }}>
+          <div><dt style={{ display: "inline", fontWeight: 600 }}>Attempt: </dt><dd style={{ display: "inline", margin: 0 }}>{a.id}</dd></div>
+          <div><dt style={{ display: "inline", fontWeight: 600 }}>Job: </dt><dd style={{ display: "inline", margin: 0 }}><Link className="fm-link" href={`/studio/jobs?job=${a.job_id}#job-${a.job_id}`}>{a.job_id}</Link></dd></div>
           {synthesis
-            ? <div><dt className="inline font-medium">Provider </dt><dd className="inline">{a.provider}{a.model ? ` · ${a.model}` : ""}</dd></div>
-            : <div><dt className="inline font-medium">Subject: </dt><dd className="inline">{a.idea_review_id ?? a.upload_id}</dd></div>}
-          <div><dt className="inline font-medium">Started: </dt><dd className="inline">{when(a.created_at)}</dd></div>
+            ? <div><dt style={{ display: "inline", fontWeight: 600 }}>Provider: </dt><dd style={{ display: "inline", margin: 0 }}>{a.provider}{a.model ? ` · ${a.model}` : ""}</dd></div>
+            : <div><dt style={{ display: "inline", fontWeight: 600 }}>Subject: </dt><dd style={{ display: "inline", margin: 0 }}>{a.idea_review_id ?? a.upload_id}</dd></div>}
+          <div><dt style={{ display: "inline", fontWeight: 600 }}>Started: </dt><dd style={{ display: "inline", margin: 0 }}><StudioTime value={a.created_at} timeZone={timeZone} /></dd></div>
         </dl>
-        <p>{a.billing_outcome ? labels[a.billing_outcome] : "Billing outcome unconfirmed"}{a.replacement_authorized ? " · replacement authorized" : a.can_replace ? " · replacement blocked" : ""}</p>
-        {usage ? <p>Original hold {usd(usage.reserved_micros)} · {usage.status === "settled" ? `confirmed cost ${usd(usage.cost_micros ?? 0)}` : usage.status === "released" ? "hold released" : "hold retained"} · usage month {usage.usage_month}</p> : null}
-        {result.events.filter(e => e.attempt_id === a.id).map(e => <div key={e.id} className="space-y-1 border-l-2 pl-3">
-          <p className="font-medium">{labels[e.action]}{e.cost_micros !== null ? ` · ${usd(e.cost_micros)}` : ""}</p>
-          <p className="whitespace-pre-wrap break-words">{e.evidence}</p>
-          <p className="text-muted-foreground">{e.actor_clerk_user_id} · {when(e.created_at)}</p>
+        <p className="fm-body">{a.billing_outcome ? labels[a.billing_outcome] : "Billing outcome unconfirmed"}{a.replacement_authorized ? " · replacement authorized" : a.can_replace ? " · replacement blocked" : ""}</p>
+        {usage ? <p className="fm-meta">Original hold {usd(usage.reserved_micros)} · {usage.status === "settled" ? `confirmed cost ${usd(usage.cost_micros ?? 0)}` : usage.status === "released" ? "hold released" : "hold kept"} · usage month {usage.usage_month}</p> : null}
+        {result.events.filter(e => e.attempt_id === a.id).map(e => <div key={e.id} className="fm-item" style={{ gap: "0.25rem" }}>
+          <p className="fm-body"><b>{labels[e.action]}{e.cost_micros !== null ? ` · ${usd(e.cost_micros)}` : ""}</b></p>
+          <p className="fm-body" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{e.evidence}</p>
+          <p className="fm-meta">{e.actor_clerk_user_id} · <StudioTime value={e.created_at} timeZone={timeZone} /></p>
         </div>)}
-        {a.active_lease ? <p className="text-muted-foreground">Review opens after the worker finishes or its lease expires.</p> : null}
+        {a.active_lease ? <p className="fm-meta">Review opens after the worker finishes or its lease expires.</p> : null}
         {!a.active_lease && !a.replacement_authorized && (!a.billing_outcome || a.can_replace) ? <TranscriptionReviewForm locationId={locationId} attemptId={a.id} version={Number(a.review_version)} billingReviewed={!!a.billing_outcome} synthesis={synthesis} /> : null}
       </article>;
     })}
-    {!result.attempts.length ? <p>No uncertain or in-flight AI attempts on this page.</p> : null}
-    <nav className="flex gap-4 text-sm">{page > 0 ? <Link href={`?page=${page - 1}`}>Newer attempts</Link> : null}{result.hasMore ? <Link href={`?page=${page + 1}`}>Older attempts</Link> : null}</nav>
-  </main>;
+    {!result.attempts.length ? <EmptyState title="Nothing to review">No uncertain or in-flight AI attempts on this page.</EmptyState> : null}
+    {page > 0 || result.hasMore ? <nav aria-label="Attempt pages" className="fm-decision">{page > 0 ? <Link className="fm-btn fm-btn--sm" href={`?page=${page - 1}`}>Newer attempts</Link> : null}{result.hasMore ? <Link className="fm-btn fm-btn--sm" href={`?page=${page + 1}`}>Older attempts</Link> : null}</nav> : null}
+  </FormPage>;
 }

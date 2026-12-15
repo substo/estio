@@ -2,8 +2,8 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { FormButton } from "@/components/form/button";
+import { FormDialog } from "@/components/form/overlays";
 import type { BinKind } from "@/lib/studio/bin-policy";
 import { deleteFromBinForeverAction } from "../bin-actions";
 
@@ -29,29 +29,18 @@ export function BinPurgeButton({ locationId, kind, id, name, detail, purgeStarte
     });
   }
 
-  return <Dialog open={open} onOpenChange={next => {
-    if (pending) return;
-    if (next) setError(null);
-    setOpen(next);
-  }}>
-    <DialogTrigger asChild>
-      <Button type="button" variant="outline" size="sm" className="text-destructive" aria-label={`Delete ${name} forever`}>{purgeStarted ? "Retry deletion" : "Delete forever"}</Button>
-    </DialogTrigger>
-    <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-lg">
-      <DialogHeader className="pr-6">
-        <DialogTitle className="break-words">Delete “{name}” forever?</DialogTitle>
-        <DialogDescription>
-          {kind === "library"
-            ? "This permanently removes the source, its stored files, and any scripts that moved to the Bin with it. Saved Knowledge excerpts and citations stay."
-            : "This permanently removes the item and its stored files."} This cannot be undone.
-        </DialogDescription>
-      </DialogHeader>
-      {kind === "library" && detail ? <p className="text-sm text-muted-foreground">{detail}</p> : null}
-      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-      <DialogFooter className="gap-2">
-        <Button type="button" variant="outline" disabled={pending} onClick={() => setOpen(false)}>Cancel</Button>
-        <Button type="button" variant="destructive" disabled={pending} onClick={confirm}>{pending ? "Deleting…" : "Delete forever"}</Button>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>;
+  return <>
+    <FormButton variant="danger" size="sm" aria-haspopup="dialog" aria-label={`Delete ${name} forever`} onClick={() => { setError(null); setOpen(true); }}>{purgeStarted ? "Retry deletion" : "Delete forever"}</FormButton>
+    <FormDialog open={open} onOpenChange={next => { if (!pending) setOpen(next); }} title={`Delete “${name}” forever?`}
+      description={<>{kind === "library"
+        ? "This permanently removes the source, its stored files, and any scripts that moved to the Bin with it. Saved Knowledge excerpts and citations stay."
+        : "This permanently removes the item and its stored files."} This cannot be undone.</>}
+      actions={<>
+        <FormButton variant="ghost" disabled={pending} onClick={() => setOpen(false)}>Cancel</FormButton>
+        <FormButton variant="danger" loading={pending} onClick={confirm}>{pending ? "Deleting…" : "Delete forever"}</FormButton>
+      </>}>
+      {kind === "library" && detail ? <p className="fm-meta">{detail}</p> : null}
+      {error ? <p role="alert" className="fm-note">{error}</p> : null}
+    </FormDialog>
+  </>;
 }

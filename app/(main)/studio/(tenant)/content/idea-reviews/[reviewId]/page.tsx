@@ -1,4 +1,6 @@
 import { studioRouteParams } from "@/lib/studio/route-context";
+import { StudioTime } from "../../../../_components/studio-time";
+import { getStudioAccess } from "@/lib/studio/access";
 import { TextRunProvenance } from "../../../../_components/text-run-provenance";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -7,10 +9,10 @@ import { Crumbs, FormPage } from "@/components/form/content";
 import { formButtonClass } from "@/components/form/button";
 import { AutoRefresh } from "../../../../_components/auto-refresh";
 import { RefreshIdeaReview } from "../start-form";
-import { reviewIsWorking, reviewStatusLabel, reviewTime } from "../../review-status";
+import { reviewIsWorking, reviewStatusLabel } from "../../review-status";
 export const dynamic = "force-dynamic";
 export default async function IdeaReviewPage({ params }: { params: Promise<{ reviewId: string }> }) {
-  const { locationId, reviewId } = await studioRouteParams(params); const data = await getStudioIdeaReview(locationId, reviewId); if (!data) notFound();
+  const { locationId, reviewId } = await studioRouteParams(params); const timeZone = (await getStudioAccess(locationId))?.timeZone; const data = await getStudioIdeaReview(locationId, reviewId); if (!data) notFound();
   const { review, job, stale } = data; const result = review.result;
   const ideaTitle = (id: string) => review.snapshot.ideas.find(i => i.id === id)?.title ?? "Idea no longer available";
   return <FormPage width="form">
@@ -18,7 +20,7 @@ export default async function IdeaReviewPage({ params }: { params: Promise<{ rev
     <header style={{ display: "grid", gap: "0.6rem" }}>
       <Crumbs items={[{ label: "Content pipeline", href: "/studio/content" }, { label: "Idea reviews", href: "/studio/content/idea-reviews" }, { label: "Result" }]} />
       <h1 className="fm-title fm-title--compact">Idea review result</h1>
-      <p className="fm-meta">{review.model} · {review.prompt_version} · {reviewTime(review.created_at)}</p>
+      <p className="fm-meta">{review.model} · {review.prompt_version} · {<StudioTime value={review.created_at} timeZone={timeZone} />}</p>
     </header>
     <p className="fm-body" role="status">Status: {reviewStatusLabel(Boolean(result), job?.status, "Result saved")}</p>
     {job?.last_error_message && !result ? <p role="alert" className="fm-note">{job.last_error_message}</p> : null}

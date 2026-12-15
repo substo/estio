@@ -1,13 +1,14 @@
 import { studioRouteParams } from "@/lib/studio/route-context";
+import { StudioTime } from "../../../_components/studio-time";
+import { getStudioAccess } from "@/lib/studio/access";
 import { notFound } from "next/navigation";
 import { listStudioContent } from "@/lib/studio/content";
 import { listStudioIdeaReviews } from "@/lib/studio/idea-review";
 import { Crumbs, EmptyState, FormPage, ListRow } from "@/components/form/content";
 import { IdeaReviewStartForm } from "./start-form";
-import { reviewTime } from "../review-status";
 export const dynamic = "force-dynamic";
 export default async function IdeaReviewsPage({ params }: { params: Promise<{  }> }) {
-  const { locationId } = await studioRouteParams(params);
+  const { locationId } = await studioRouteParams(params); const timeZone = (await getStudioAccess(locationId))?.timeZone;
   const [content, history] = await Promise.all([listStudioContent(locationId), listStudioIdeaReviews(locationId)]);
   if (!content || !history) notFound();
   const candidates = content.records.filter(r => r.stage === "idea" && !r.archived);
@@ -24,7 +25,7 @@ export default async function IdeaReviewsPage({ params }: { params: Promise<{  }
     </section>
     <section aria-labelledby="recent-reviews" style={{ display: "grid", gap: "0.5rem" }}>
       <h2 id="recent-reviews" className="fm-h3">Recent reviews</h2>
-      {history.reviews.length ? <div className="fm-list">{history.reviews.map(r => <ListRow key={r.id} href={`/studio/content/idea-reviews/${r.id}`} title={reviewTime(r.created_at)} sub={r.completed_at ? "Result saved" : "Open to see its status"} />)}</div>
+      {history.reviews.length ? <div className="fm-list">{history.reviews.map(r => <ListRow key={r.id} href={`/studio/content/idea-reviews/${r.id}`} title={<StudioTime value={r.created_at} timeZone={timeZone} />} sub={r.completed_at ? "Result saved" : "Open to see its status"} />)}</div>
         : <EmptyState title="No reviews yet">Choose one or more ideas above to compare them.</EmptyState>}
     </section>
   </FormPage>;

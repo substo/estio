@@ -8,10 +8,15 @@ import { RefreshScheduleHistory, ScheduleRunNowForm, SchedulePauseForm } from ".
 import { notFound } from "next/navigation";
 import { getStudioScheduleHistory } from "@/lib/studio/schedule-history";
 import { historicalRunStatus, scheduleHistoryPage } from "@/lib/studio/schedule-history-policy";
-import { scheduleFrequency, schedulePresets } from "@/lib/studio/schedule-policy";
+import { scheduleFrequency, scheduleOutcomeLabel, schedulePresets } from "@/lib/studio/schedule-policy";
+import { Crumbs, EmptyState, FormPage } from "@/components/form/content";
+import { AutoRefresh } from "../../../_components/auto-refresh";
+import { StudioTime } from "../../../_components/studio-time";
+import { reviewIsWorking, reviewStatusLabel } from "../../content/review-status";
 import { ImportProvenance } from "../import-provenance";
 
 export const dynamic = "force-dynamic";
+const section = { display: "grid", gap: "0.75rem" } as const;
 export default async function ScheduleHistoryPage({ params, searchParams }: {
   params: Promise<{ scheduleId: string }>;
   searchParams: Promise<{ page?: string | string[]; hostedPage?: string | string[] }>;
@@ -24,66 +29,70 @@ export default async function ScheduleHistoryPage({ params, searchParams }: {
   if (!result) notFound();
   const root = `/studio/schedules`;
   const detail = `${root}/${result.schedule.id}`;
+  const timeZone = result.access.timeZone;
   const hosted = await getStudioScheduleExecutionData(locationId, scheduleId, hostedPage);
   const canRun = !(await auth()).actor;
   const active = !!hosted?.recurring?.enabled;
   const youtubeSettings = canRun && result.schedule.preset_id === "youtube-discovery" ? await getStudioYoutubeScheduleSettings(locationId) : null;
-  return <main className="mx-auto max-w-5xl space-y-6 p-6 md:p-10">
-    <Link href={root} className="text-sm text-primary hover:underline">Back to schedules</Link>
-    <h1 className="text-3xl font-semibold">Schedule and history</h1>
-    <p className="text-muted-foreground">{result.access.locationName} · {schedulePresets[result.schedule.preset_id]}</p>
-    <section className="space-y-3 rounded-xl border bg-card p-5" aria-label="Active">
-      <h2 className="text-xl font-medium">Active: {active ? "On" : "Off"} · {scheduleFrequency(result.schedule)}</h2>
-      <p className="text-sm">{active ? (hosted?.recurring?.next_run_at ? `Next run ${hosted.recurring.next_run_at}` : "No run is due yet.") : "Off: nothing runs automatically. Use Run now below, then turn it on when it works."} · Last outcome: {hosted?.recurring?.last_outcome ?? "never turned on"}</p>
-      <p className="text-sm text-muted-foreground">Change the frequency in the <Link href={root} className="text-primary hover:underline">schedule draft</Link>; saving the draft turns the schedule off. Daily times use Asia/Nicosia; on a clock change, a missing time rolls forward and a repeated time uses its later occurrence. Every 7 days counts 168 hours after a run. Missed times produce at most one run.</p>
+  const working = !!hosted?.executions.some(run => reviewIsWorking(false, run.job?.status));
+  return <FormPage width="form">
+    <AutoRefresh active={working} />
+    <header style={{ display: "grid", gap: "0.6rem" }}>
+      <Crumbs items={[{ label: "Schedules", href: root }, { label: schedulePresets[result.schedule.preset_id] }]} />
+      <h1 className="fm-title fm-title--compact">{schedulePresets[result.schedule.preset_id]}</h1>
+      <p className="fm-meta">{result.access.locationName} · {scheduleFrequency(result.schedule)} · {active ? "On" : "Off"}</p>
+    </header>
+    <section className="fm-panel" style={{ gap: "0.75rem", padding: "1.25rem" }} aria-labelledby="schedule-state">
+      <h2 id="schedule-state" className="fm-h3">{active ? "On" : "Off"}</h2>
+      <p className="fm-body">{active ? (hosted?.recurring?.next_run_at ? <>Next run <StudioTime value={hosted.recurring.next_run_at} timeZone={timeZone} /></> : "No run is due yet.") : "Nothing runs automatically. Use Run now below. Turn the schedule on when a run works well."}{hosted?.recurring?.last_outcome ? ` Last result: ${scheduleOutcomeLabel(hosted.recurring.last_outcome)}.` : ""}</p>
+      <p className="fm-meta">Change how often it runs in the <Link href={root} className="fm-link">schedule draft</Link>. Saving the draft turns the schedule off. Daily times use {result.schedule.time_zone}. When the clocks change, a missing time moves forward and a repeated time uses its later occurrence. Every 7 days counts 168 hours from a run. A missed time produces at most one run.</p>
       {canRun && active ? <SchedulePauseForm key={hosted!.recurring!.version} locationId={locationId} scheduleId={scheduleId} version={Number(result.schedule.version)} stateVersion={Number(hosted!.recurring!.version)} /> : null}
-      {hosted?.recurring ? <><p className="text-sm">Last turned on by {hosted.recurring.authorized_by}</p><details><summary className="cursor-pointer text-sm">Pinned input snapshot</summary><pre className="overflow-x-auto whitespace-pre-wrap break-words text-xs">{JSON.stringify(hosted.recurring.snapshot, null, 2)}</pre></details></> : null}
-      {hosted?.ticks.length ? <details><summary className="cursor-pointer text-sm">Recent due-run outcomes</summary><ul className="space-y-1 text-sm">{hosted.ticks.map(tick => <li key={`${tick.due_at}:${tick.created_at}`}>Due {tick.due_at} · {tick.outcome} · checked {tick.created_at}</li>)}</ul></details> : null}
+      {hosted?.recurring ? <><p className="fm-meta">Last turned on by {hosted.recurring.authorized_by}</p><details className="fm-details"><summary>Saved inputs</summary><pre className="fm-meta" style={{ overflowX: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere", marginTop: "0.5rem" }}>{JSON.stringify(hosted.recurring.snapshot, null, 2)}</pre></details></> : null}
+      {hosted?.ticks.length ? <details className="fm-details"><summary>Recent due runs</summary><ul className="fm-meta" style={{ display: "grid", gap: "0.3rem", margin: "0.5rem 0 0", paddingLeft: "1.1rem" }}>{hosted.ticks.map(tick => <li key={`${tick.due_at}:${tick.created_at}`}>Due <StudioTime value={tick.due_at} timeZone={timeZone} /> · {scheduleOutcomeLabel(tick.outcome)}</li>)}</ul></details> : null}
     </section>
-    <section className="space-y-2 rounded-xl border bg-card p-5" aria-label="Current draft">
-      <h2 className="text-xl font-medium">Current draft · version {result.schedule.version}</h2>
-      <p className="whitespace-pre-wrap">{result.schedule.focus || "No focus saved."}</p>
-      <p className="text-sm text-muted-foreground">Updated {result.schedule.updated_at}</p>
+    <section style={section} aria-labelledby="draft-title">
+      <h2 id="draft-title" className="fm-h3">Current draft · version {result.schedule.version}</h2>
+      <p className="fm-body" style={{ whiteSpace: "pre-wrap" }}>{result.schedule.focus || "No focus saved."}</p>
+      <p className="fm-meta">Updated <StudioTime value={result.schedule.updated_at} timeZone={timeZone} /></p>
     </section>
     {hosted && canRun && result.schedule.preset_id !== "youtube-discovery" ? <ScheduleRunNowForm key={`${scheduleId}:${result.schedule.version}:${hosted.recurring?.version ?? 0}`} locationId={locationId} scheduleId={scheduleId} version={Number(result.schedule.version)} stateVersion={Number(hosted.recurring?.version ?? 0)} isScript={result.schedule.preset_id === "script-brief"} ideas={hosted.ideas} active={active} /> : null}
     {youtubeSettings ? <YoutubeScheduleForm key={`${scheduleId}:${result.schedule.version}:${hosted?.recurring?.version ?? 0}`} locationId={locationId} scheduleId={scheduleId} version={Number(result.schedule.version)} stateVersion={Number(hosted?.recurring?.version ?? 0)} settings={youtubeSettings} active={active} /> : null}
-    {!canRun ? <p>Return to your own account to run a workflow.</p> : null}
-    <section className="space-y-4" aria-label="Hosted run history">
-      <h2 className="text-xl font-medium">Runs</h2>
-      <RefreshScheduleHistory />
-      {hosted?.executions.map(run => <article key={run.id} className="space-y-2 rounded-xl border bg-card p-5 text-sm">
-        <Link className="text-primary hover:underline" href={run.workflow === "youtube_discovery" ? `${detail}/discoveries/${run.youtube_run_id}` : `/studio/content/${run.workflow === "script_brief" ? "script-briefs" : "idea-reviews"}/${run.review_id}`}>{run.workflow === "youtube_discovery" ? "YouTube discovery" : run.workflow === "script_brief" ? "Script brief" : "Idea review"} · {run.job?.status ?? "Status unavailable"}</Link>
-        <p>{run.activation_token ? `Recurring · due ${run.due_at}` : "Manual"} · Queued {run.created_at} · by {run.created_by_clerk_user_id} · saved definition version {run.definition.version}</p>
-        <p className="whitespace-pre-wrap">Focus: {run.definition.focus || "None"}</p>
-        {run.job?.last_error_message ? <p>{run.job.last_error_message}</p> : null}
-        <p className="text-muted-foreground">The linked run retains the exact selected input snapshot and outcome. Retry, cancellation and charge review are available in <Link className="text-primary hover:underline" href={`/studio/jobs`}>Jobs</Link>.</p>
-      </article>)}
-      {!hosted?.executions.length ? <p className="text-sm text-muted-foreground">No hosted runs on this page.</p> : null}
-      <nav aria-label="Hosted run pages" className="flex gap-4 text-sm text-primary">
-        {hostedPage > 0 ? <Link href={`${detail}?hostedPage=${hostedPage - 1}&page=${page}`}>Previous hosted runs</Link> : null}
-        {hosted?.hasMore ? <Link href={`${detail}?hostedPage=${hostedPage + 1}&page=${page}`}>More hosted runs</Link> : null}
-      </nav>
+    {!canRun ? <p className="fm-body">Return to your own account to run a workflow.</p> : null}
+    <section style={section} aria-labelledby="runs-title">
+      <div className="fm-split"><h2 id="runs-title" className="fm-h3">Runs</h2>{working ? null : <RefreshScheduleHistory />}</div>
+      {hosted?.executions.length ? <div className="fm-list">{hosted.executions.map(run => <Link key={run.id} className="fm-row" href={run.workflow === "youtube_discovery" ? `${detail}/discoveries/${run.youtube_run_id}` : `/studio/content/${run.workflow === "script_brief" ? "script-briefs" : "idea-reviews"}/${run.review_id}`}>
+        <span />
+        <span className="fm-row-main"><span className="fm-row-title">{run.workflow === "youtube_discovery" ? "YouTube discovery" : run.workflow === "script_brief" ? "Script brief" : "Idea review"} · {reviewStatusLabel(run.job?.status === "succeeded", run.job?.status, "Done")}</span>
+          <span className="fm-row-sub">{run.activation_token ? "Repeating run" : "Run now"} · <StudioTime value={run.created_at} timeZone={timeZone} />{run.definition.focus ? ` · ${run.definition.focus}` : ""}</span>
+          {run.job?.last_error_message && run.job.status !== "succeeded" ? <span className="fm-row-sub" style={{ color: "var(--form-danger)" }}>{run.job.last_error_message}</span> : null}</span>
+        <span /><span aria-hidden="true" />
+      </Link>)}</div>
+        : <EmptyState title="No runs yet">Use Run now to try this schedule once. Its results appear here.</EmptyState>}
+      <p className="fm-meta">Each run keeps the exact inputs it used and its outcome. To retry, cancel or review a charge, open <Link className="fm-link" href="/studio/jobs">Jobs</Link>.</p>
+      {hostedPage > 0 || hosted?.hasMore ? <nav aria-label="Run pages" className="fm-decision">
+        {hostedPage > 0 ? <Link className="fm-btn fm-btn--sm" href={`${detail}?hostedPage=${hostedPage - 1}&page=${page}`}>Newer runs</Link> : null}
+        {hosted?.hasMore ? <Link className="fm-btn fm-btn--sm" href={`${detail}?hostedPage=${hostedPage + 1}&page=${page}`}>Older runs</Link> : null}
+      </nav> : null}
     </section>
-    {result.legacy ? <section className="space-y-3 rounded-xl border bg-card p-5">
-      <h2 className="text-xl font-medium">Original imported definition</h2>
-      <p className="text-sm text-muted-foreground">Preserved separately from later draft edits. Original source position {result.legacy.source_index + 1}.</p>
-      <details><summary className="cursor-pointer text-sm">Exact legacy definition</summary><pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words rounded-md bg-muted p-3 text-sm">{JSON.stringify(result.legacy.payload, null, 2)}</pre></details>
-    </section> : <p className="text-sm text-muted-foreground">This hosted draft has no imported definition or legacy run history.</p>}
     {result.legacy ? <>
-      <section className="space-y-4" aria-label="Imported run history">
-        <h2 className="text-xl font-medium">Imported local run history</h2>
-        <p className="text-sm text-muted-foreground">Original source order; up to 20 runs per page. Queued and running entries are historical and are not resumed.</p>
-        {result.history.map(run => <article key={run.id} className="space-y-2 rounded-xl border bg-card p-5 text-sm">
-          <h3 className="font-medium"><Link href={`${detail}/runs/${run.id}`} className="text-primary hover:underline">Local run {run.id}</Link></h3>
-          <p>{historicalRunStatus(run.status)}</p><p className="text-muted-foreground">Workflow: {run.preset_id || "Unknown"} · started {run.started_at || "not recorded"} · completed {run.completed_at || "not recorded"}</p>
-        </article>)}
-        {!result.history.length ? <p className="text-sm text-muted-foreground">No imported runs on this page.</p> : null}
-        <nav aria-label="Imported run pages" className="flex gap-4 text-sm text-primary">
-          {page > 0 ? <Link href={`${detail}?page=${page - 1}`}>Previous runs</Link> : null}
-          {result.hasMore ? <Link href={`${detail}?page=${page + 1}`}>More runs</Link> : null}
-        </nav>
+      <section style={section} aria-labelledby="legacy-title">
+        <h2 id="legacy-title" className="fm-h3">Original imported definition</h2>
+        <p className="fm-meta">Kept apart from later draft edits. Position {result.legacy.source_index + 1} in the imported file.</p>
+        <details className="fm-details fm-panel"><summary>Exact original definition</summary><pre className="fm-meta" style={{ overflowX: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere", marginTop: "0.5rem" }}>{JSON.stringify(result.legacy.payload, null, 2)}</pre></details>
       </section>
-      <ImportProvenance locationId={result.access.locationId} imported={result.imported} />
+      <section style={section} aria-labelledby="imported-runs">
+        <h2 id="imported-runs" className="fm-h3">Imported run history</h2>
+        <p className="fm-meta">In the original order, up to 20 runs a page. Runs that were queued or running when imported are history only. They do not resume.</p>
+        {result.history.length ? <div className="fm-list">{result.history.map(run => <Link key={run.id} href={`${detail}/runs/${run.id}`} className="fm-row">
+          <span /><span className="fm-row-main"><span className="fm-row-title">{historicalRunStatus(run.status)} · {run.preset_id ? (schedulePresets[run.preset_id as keyof typeof schedulePresets] ?? run.preset_id) : "Unknown workflow"}</span>
+          <span className="fm-row-sub">Started {run.started_at ? <StudioTime value={run.started_at} timeZone={timeZone} /> : "not recorded"} · finished {run.completed_at ? <StudioTime value={run.completed_at} timeZone={timeZone} /> : "not recorded"}</span></span><span /><span aria-hidden="true" />
+        </Link>)}</div> : <p className="fm-meta">No imported runs on this page.</p>}
+        {page > 0 || result.hasMore ? <nav aria-label="Imported run pages" className="fm-decision">
+          {page > 0 ? <Link className="fm-btn fm-btn--sm" href={`${detail}?page=${page - 1}&hostedPage=${hostedPage}`}>Previous runs</Link> : null}
+          {result.hasMore ? <Link className="fm-btn fm-btn--sm" href={`${detail}?page=${page + 1}&hostedPage=${hostedPage}`}>More runs</Link> : null}
+        </nav> : null}
+      </section>
+      <ImportProvenance locationId={result.access.locationId} imported={result.imported} timeZone={timeZone} />
     </> : null}
-  </main>;
+  </FormPage>;
 }

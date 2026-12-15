@@ -1,5 +1,5 @@
 import { studioRouteParams } from "@/lib/studio/route-context";
-import Link from "next/link";
+import { Crumbs, EmptyState, FormPage } from "@/components/form/content";
 import { notFound } from "next/navigation";
 import { listBin } from "@/lib/studio/bin";
 import { BIN_RETENTION_DAYS } from "@/lib/studio/bin-policy";
@@ -20,20 +20,21 @@ export default async function StudioBinPage({ params, searchParams }: { params: 
   const { locationId } = await studioRouteParams(params);
   const [items, query] = await Promise.all([listBin(locationId), searchParams]);
   if (!items) notFound();
+  const describe = (item: (typeof items)[number]) => item.kind === "content" ? `Piece${Number(item.detail) ? ` · ${item.detail} ${Number(item.detail) === 1 ? "upload" : "uploads"}` : ""}` : item.kind === "library" ? String(item.detail ?? "Library source") : item.kind === "knowledge_source" ? "Knowledge source" : item.kind === "knowledge_paste" ? "Pasted original" : item.kind === "knowledge_subject" ? "Knowledge subject" : `Footage from “${item.detail}”`;
   return (
-    <main className="mx-auto max-w-3xl space-y-6 p-6 md:p-10">
-      <header className="space-y-2">
-        <nav className="flex flex-wrap gap-4 text-sm"><Link href="/studio/library" className="text-muted-foreground hover:underline">Research library</Link><Link href="/studio/content" className="text-muted-foreground hover:underline">Content pipeline</Link><Link href="/studio/knowledge" className="text-muted-foreground hover:underline">Knowledge</Link></nav>
-        <h1 id="studio-bin-title" tabIndex={-1} className="text-3xl font-semibold tracking-tight">Bin</h1>
-        <p className="text-muted-foreground">Restore deleted items within {BIN_RETENTION_DAYS} days. Studio removes expired items automatically.</p>
+    <FormPage width="form">
+      <header style={{ display: "grid", gap: "0.6rem" }}>
+        <Crumbs items={[{ label: "Studio", href: "/studio" }, { label: "Bin" }]} />
+        <h1 id="studio-bin-title" tabIndex={-1} className="fm-title fm-title--compact">Bin</h1>
+        <p className="fm-lead">Restore deleted items within {BIN_RETENTION_DAYS} days. Studio removes expired items automatically.</p>
       </header>
-      {items.length ? <ul className="space-y-2">{items.map(item => (
-        <li key={`${item.kind}:${item.id}`} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-3">
-          <div className="min-w-0">
-            <p className="break-words font-medium">{item.name}</p>
-            <p className="text-xs text-muted-foreground">{item.kind === "content" ? `Piece${Number(item.detail) ? ` · ${item.detail} ${Number(item.detail) === 1 ? "upload" : "uploads"}` : ""}` : item.kind === "library" ? String(item.detail ?? "Library source") : item.kind === "knowledge_source" ? "Knowledge source" : item.kind === "knowledge_paste" ? "Pasted original" : item.kind === "knowledge_subject" ? "Knowledge subject" : `Footage from “${item.detail}”`} · deleted {day(item.deletedAt)} · {item.purgeStarted ? "Permanent deletion started" : item.kind === "knowledge_subject" ? <>expires <time dateTime={item.purgesAt}>{day(item.purgesAt)}</time></> : `${daysLeft(item.purgesAt)} ${daysLeft(item.purgesAt) === 1 ? "day" : "days"} left`}</p>
+      {items.length ? <ul style={{ display: "grid", gap: "0.5rem", margin: 0, padding: 0, listStyle: "none" }} aria-label="Items in the Bin">{items.map(item => (
+        <li key={`${item.kind}:${item.id}`} className="fm-panel" style={{ gridAutoFlow: "row", gap: "0.6rem", padding: "0.9rem 1.1rem" }}>
+          <div style={{ minWidth: 0 }}>
+            <p className="fm-h4" style={{ overflowWrap: "anywhere" }}>{item.name}</p>
+            <p className="fm-meta">{describe(item)} · deleted {day(item.deletedAt)} · {item.purgeStarted ? "permanent deletion started" : item.kind === "knowledge_subject" ? <>expires <time dateTime={item.purgesAt}>{day(item.purgesAt)}</time></> : `${daysLeft(item.purgesAt)} ${daysLeft(item.purgesAt) === 1 ? "day" : "days"} left`}</p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="fm-decision">
             {item.kind === "knowledge_source" && item.watchId && <KnowledgeErasureControl
               locationId={locationId} kind="watch" originalId={item.watchId} name={item.name} />}
             {(item.kind === "knowledge_paste" || item.kind === "library") && <KnowledgeErasureControl
@@ -48,8 +49,8 @@ export default async function StudioBinPage({ params, searchParams }: { params: 
               : <BinPurgeButton locationId={locationId} {...item} />}
           </div>
         </li>))}</ul>
-        : <p className="rounded-lg border p-6 text-sm text-muted-foreground">The Bin is empty.</p>}
+        : <EmptyState title="The Bin is empty">Items you move to the Bin wait here for {BIN_RETENTION_DAYS} days before they are removed.</EmptyState>}
       <PrivacyErasures locationId={locationId} category={query?.privacy} cursor={query?.after} requestId={query?.erasure} />
-    </main>
+    </FormPage>
   );
 }

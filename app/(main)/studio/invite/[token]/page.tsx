@@ -2,6 +2,8 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { resolveHostBrand, getHostBrandConfig } from "@/lib/auth/host-brand";
+import { FormScope } from "@/components/form/scope";
+import { formButtonClass } from "@/components/form/button";
 
 export const dynamic = "force-dynamic";
 export const metadata = { referrer: "no-referrer" };
@@ -13,13 +15,15 @@ export const metadata = { referrer: "no-referrer" };
 export default async function RetiredStudioInvitationPage() {
   if (resolveHostBrand((await headers()).get("host"), getHostBrandConfig()) !== "substo") notFound();
   return (
-    <main className="mx-auto flex min-h-[60vh] w-full max-w-xl flex-col justify-center gap-4 p-6">
-      <p className="text-sm font-medium text-muted-foreground">Substo</p>
-      <h1 className="text-3xl font-semibold tracking-tight">This invitation link is no longer used</h1>
-      <p className="text-muted-foreground">
-        Invitations are now sent by email from a brand&apos;s Team page. Ask the brand admin to invite you with your email address, then sign in with that address.
-      </p>
-      <Link href="/studio" className="text-sm font-medium text-primary hover:underline">Go to Substo</Link>
-    </main>
+    <FormScope>
+      <main className="fm-center">
+        <div style={{ display: "grid", gap: "0.9rem", maxWidth: "34rem", justifyItems: "start" }}>
+          <p className="fm-meta">Substo</p>
+          <h1 className="fm-title fm-title--compact">This invitation link no longer works</h1>
+          <p className="fm-lead">Invitations are now sent by email from a brand&apos;s Team page. Ask the brand admin to invite you with your email address, then sign in with that address.</p>
+          <Link href="/studio" className={formButtonClass({ variant: "primary" })}>Go to Substo</Link>
+        </div>
+      </main>
+    </FormScope>
   );
 }

@@ -2,6 +2,8 @@
 import { useStudioTenantHeaders } from "../../../_components/studio-tenant-context";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { FormButton } from "@/components/form/button";
+import { Field } from "@/components/form/content";
 import { reconciliationCostMicros, type ReconciliationCommand } from "@/lib/studio/transcription-reconciliation-policy";
 
 export function TranscriptionReviewForm({ locationId, attemptId, version, billingReviewed, synthesis = false }: {
@@ -44,34 +46,33 @@ export function TranscriptionReviewForm({ locationId, attemptId, version, billin
     } catch { setError("The outcome could not be confirmed. Retry this same review or reload to check the latest state."); }
     finally { setPending(false); }
   }
-  if (saved) return <p role="status">{!billingReviewed ? "Billing evidence recorded."
+  if (saved) return <p role="status" className="fm-body">{!billingReviewed ? "Billing evidence recorded."
     : synthesis ? "Replacement authorized. The next eligible summary refresh can run under the current limits."
     : "Replacement authorized. The job is queued and remains subject to the workspace budget."}</p>;
-  return <form onSubmit={submit} className="space-y-3 border-t pt-3">
-    <fieldset disabled={pending || !!retry} className="space-y-3 disabled:opacity-60">
+  return <form onSubmit={submit} style={{ display: "grid", gap: "0.9rem", paddingTop: "0.75rem", borderTop: "1px solid var(--form-line)" }}>
+    <fieldset disabled={pending || !!retry} style={{ display: "grid", gap: "0.9rem", border: 0, padding: 0, margin: 0, minWidth: 0, opacity: pending || retry ? 0.7 : 1 }}>
       {!billingReviewed ? <>
-        <label className="block space-y-1"><span>Confirmed provider billing outcome</span>
-          <select value={action} onChange={e => setAction(e.target.value as "no_charge" | "billed")} className="block rounded-md border bg-background p-2">
+        <Field label="Confirmed provider billing outcome">
+          <select value={action} onChange={e => setAction(e.target.value as "no_charge" | "billed")} className="fm-field">
             <option value="no_charge">Provider evidence confirms no charge</option>
             <option value="billed">Provider evidence confirms a charge</option>
           </select>
-        </label>
-        {action === "billed" ? <label className="block space-y-1"><span>Confirmed cost (USD)</span>
-          <input required type="text" inputMode="decimal" value={cost} onChange={e => setCost(e.target.value)} placeholder="0.006000" className="block rounded-md border bg-background p-2" />
-        </label> : null}
-        <p className="text-muted-foreground">A timeout or missing result is insufficient evidence of no charge. Verify this specific attempt with the provider. This records your review; it does not check or change the provider invoice.</p>
-      </> : <label className="flex items-start gap-2">
-        <input required type="checkbox" checked={confirm} onChange={e => setConfirm(e.target.checked)} className="mt-1" />
+        </Field>
+        {action === "billed" ? <Field label="Confirmed cost (USD)">
+          <input required type="text" inputMode="decimal" value={cost} onChange={e => setCost(e.target.value)} placeholder="0.006000" className="fm-field" />
+        </Field> : null}
+        <p className="fm-meta">A timeout or a missing result is not proof of no charge. Check this exact attempt with the provider. This records your review. It does not check or change the provider invoice.</p>
+      </> : <label className="fm-check">
+        <input required type="checkbox" checked={confirm} onChange={e => setConfirm(e.target.checked)} />
         <span>I authorize another paid attempt for this missing result, in addition to any confirmed earlier charge.
           {synthesis ? " The next manual or scheduled summary refresh can use this authorization."
             : " Requeueing may also process other unfinished work under the workspace budget."}</span>
       </label>}
-      <label className="block space-y-1"><span>{billingReviewed ? "Authorization reason and reference" : "Provider evidence and reference"}</span>
-        <textarea required minLength={20} maxLength={2000} value={evidence} onChange={e => setEvidence(e.target.value)} rows={3} className="block w-full rounded-md border bg-background p-2" />
-      </label>
-      <p className="text-muted-foreground">Saved in the workspace audit history. Include a support case or billing record reference. Keep API keys and credentials out of this field.</p>
+      <Field label={billingReviewed ? "Authorization reason and reference" : "Provider evidence and reference"} hint="Saved in the workspace audit history. Include a support case or billing record reference. Do not paste API keys or credentials. At least 20 characters.">
+        <textarea required minLength={20} maxLength={2000} value={evidence} onChange={e => setEvidence(e.target.value)} rows={3} className="fm-field" />
+      </Field>
     </fieldset>
-    <button disabled={pending} className="rounded-md border px-3 py-2 disabled:opacity-50">{pending ? "Saving…" : retry ? "Retry same review" : billingReviewed ? (synthesis ? "Authorize summary replacement" : "Authorize replacement and queue job") : "Record billing evidence"}</button>
-    {error ? <p role="alert" className="text-destructive">{error}</p> : null}
+    <div className="fm-decision"><FormButton type="submit" variant="primary" loading={pending}>{pending ? "Saving…" : retry ? "Retry same review" : billingReviewed ? (synthesis ? "Authorize summary replacement" : "Authorize replacement and queue job") : "Record billing evidence"}</FormButton></div>
+    {error ? <p role="alert" className="fm-note">{error}</p> : null}
   </form>;
 }

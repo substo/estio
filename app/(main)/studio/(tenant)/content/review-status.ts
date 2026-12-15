@@ -14,5 +14,3 @@ export function reviewStatusLabel(done: boolean, status: string | null | undefin
 export function reviewIsWorking(done: boolean, status: string | null | undefined): boolean {
   return !done && (status === "queued" || status === "running");
 }
-
-export const reviewTime = (value: string | Date) => new Date(value).toLocaleString("en-GB", { timeZone: "Asia/Nicosia" });

@@ -13,7 +13,7 @@ Out of scope for every group: Knowledge pages (`studio/(tenant)/knowledge/**`), 
 | 1 | App shell | Sidebars, top bar and navigation for both brands (`components/app-shell/`, `admin/_components/admin-navigation.tsx`), `select-location`, `dashboard`, `studio/select`, the `(main)` root (`page.tsx`) | done (b3d2828c) |
 | 2 | Studio Library | `studio/(tenant)/library`, `library/[recordId]`, `library/[recordId]/template` | done (9b841824) |
 | 3 | Studio Content | `studio/(tenant)/content/**` (create, idea-reviews, script-briefs, templates, `[recordId]`, shoot) | done (see Task 3 log) |
-| 4 | Studio other | Studio home (`studio/(tenant)/page.tsx`), `youtube`, `schedules/**`, `jobs/**`, `bin`, `brand-profile`, `onboarding`, `related-history`, `records/**`, `studio/invite/[token]` | todo |
+| 4 | Studio other | Studio home (`studio/(tenant)/page.tsx`), `youtube`, `schedules/**`, `jobs/**`, `bin`, `brand-profile`, `onboarding`, `related-history`, `records/**`, `studio/invite/[token]` | done (see Task 4 log) |
 | 5 | CRM Contacts and Companies | `admin/contacts/**` (list, view, edit, modal routes), `admin/companies/**` | todo |
 | 6 | Conversations, Live Assist, Viewings | `admin/conversations` (+ `import`), `admin/live-assist` (+ `sessions/[id]`), `admin/viewings/sessions` (+ `[id]`) | todo |
 | 7 | Properties and Prospecting | `admin/properties` (list, `[id]`, `[id]/view`, `import`, `feed-inbox`), `admin/prospecting`, `print-preview` | todo |
@@ -44,11 +44,23 @@ Not in any group (skipped): `studio/(tenant)/knowledge/**` (Knowledge v2 thread)
 | 2026-12-15 | Review and brief pages show plain status ("Waiting to start", "Working on it", "Failed"), never the raw job status. They refresh by themselves while a run is queued or running. | Raw statuses were unclear, and the user had to press Refresh. |
 | 2026-12-15 | `BinDeleteButton` default trigger is a Form ghost button; the content board says "Move to Bin" (what it does). The confirm button is the `danger` variant. | The old red link said "Delete" but only moved the piece to the Bin. |
 
+| 2026-12-16 | Times on Studio pages use `StudioTime` (`app/(main)/studio/_components/studio-time.tsx`) and `lib/studio/format-time.ts`. It formats in the Location's `timeZone` (now on `StudioAccess.timeZone`, optional). Without a saved zone it shows UTC first and then switches to the browser's zone. The `Asia/Nicosia` formatting is gone from the review, jobs and reconciliation pages. | A Location can save an IANA zone (`Location.timeZone`). The old pages showed one fixed zone to everyone. |
+| 2026-12-16 | Schedule daily times still say their own zone (`schedule.time_zone`, database default `Asia/Nicosia`). Only display times follow the Location. | The schedule runner reads `time_zone` from the schedule row and the save function has no zone argument. Following the Location needs a database change, which is outside a page group. |
+| 2026-12-16 | Jobs hides idle telemetry: the server-worker line shows only when the worker is offline, and a collapsed "Server worker" block holds the check button. Attempt counts, usage and token details sit behind each job's "Details". Job status uses plain words ("Waiting for your Mac", "Needs attention"). Schedule runs and discovery runs use `reviewStatusLabel`, and schedule outcomes use `scheduleOutcomeLabel`, never the raw status. | Principles: no idle automation telemetry on collection pages. Raw statuses were unclear. |
+| 2026-12-16 | Schedules list: each schedule is a soft panel with an On/Off tag, frequency and an Open button. "Edit draft" and "New schedule" are disclosures (`details`). New schedule starts open only when there are no schedules. | Collection first, creation behind a compact action. |
+| 2026-12-16 | `StudioPageLoading` plus `loading.tsx` for jobs, schedules, bin and youtube. The Studio `error.tsx` and `StudioUnavailable` are Form. | There were no loading states and the error page used the old styles. |
+| 2026-12-16 | `OnboardingScreen` (shared with CRM `admin/onboarding`) is Form: Form buttons, fields, tabs, panels and tags. Its logic is unchanged. | The Studio onboarding page is in Group 4. The CRM page picks up the same screen. |
+| 2026-12-16 | `/studio/brand-profile` stays a re-export of `/studio/onboarding` (the sidebar links to it). It is not a redirect. | A nav entry points to it. Removing it needs a nav change. |
+
 ## Follow-ups for later groups
 
 - Group 8: `/setup` (GoHighLevel install copy) and `/marketing` still carry old marketing copy and styles. `components/wrapper/footer.tsx` still uses shadcn parts.
 - Group 6, 7: pages that pass `className` to `QuickAssistStartButton` (`contact-viewing-manager.tsx`) may need a Form variant.
 - Every group: pages now sit inside the Form bridge. Replace one-off colours (`bg-blue-50`, `text-slate-*`, gradients) with `form-*` names as each page is polished.
+
+- Group 8 (CRM `admin/onboarding`): check the Form `OnboardingScreen` at CRM widths when that group is polished.
+- Database: schedule daily times need a per-Location zone (`studio_save_schedule` takes none). Until then the form names the zone.
+- The Bin erasure receipts (`knowledge-erasure-status.tsx`), `SubjectRemoval`, `SourceLifecycleButton` and `KnowledgeErasureControl` are Knowledge parts and keep their old styles. Restyle them with the Knowledge pages.
 
 ## Known test state
 
@@ -73,3 +85,15 @@ Pages: content home (board with search, stage and archived filters; distinct emp
 Fixed: shoot page kept a disabled Make video with no reason; review pages needed manual refresh; template extraction page used a raw `<a>` refresh and a redirecting link; duplicate "Recent script briefs" and "Script briefs" labels; the content home had six unstyled text links; empty states for ideas, reviews, briefs and templates; template-beat limit now says why Add beat is disabled; copy no longer assumes real estate ("Location" kept where it names the product concept).
 
 Not changed: inner editors and panels (script block editor, storyboard, timeline, player, agent chat, shot recorder, make-video dialog body, voice picker). They are shared with the Library assistant and only follow the Form bridge. The review pages still format times in `Asia/Nicosia`.
+
+### Task 4: Studio other (2026-12-16)
+
+Commit: see `git log` (subject "Polish Studio other pages to Form"). Deploy: see the report in the thread (groups 3 and 4 together).
+
+Pages: Studio home, YouTube discovery, schedules (list, detail, imported run, discovery run), jobs, reconciliation, bin (with privacy erasure), onboarding (brand-profile), related-history, record links, record extract, retired invite link. Shared parts: `ComputerReadiness`, `BinRestoreButton`, `BinPurgeButton` (Form dialog, danger button), job buttons, schedule and run forms.
+
+Fixed: schedule and discovery runs showed the raw job status; the home page hid a failed library read behind the "start your collection" empty state; the YouTube "No results" and the empty approved-channel list had no copy; the schedule detail showed internal outcome codes ("queued", "inputs_changed") and ISO timestamps; the jobs page showed worker telemetry, attempt counts and usage on every row; the bin showed a bare "empty" line; the record links page had no empty state for a page past the end; the extract page was a bare link plus a sentence; dead Run-now and Turn-on loading labels now use `loading` on the button; the YouTube link in results announces that it opens a new tab; review pages no longer use `Asia/Nicosia`.
+
+Not changed: Knowledge parts inside the bin (see follow-ups); the schedule zone (see decision log); the Library-card renderer (done in Task 2).
+
+Verified: `tsc` shows no errors in touched files; tests for time formatting, schedule policy, reconciliation page markup, route context and Form tokens pass. Not verified: pages in a browser (populated, empty, phone, keyboard). The pages need a signed-in Studio session and database. Time zone display needs a check on a Location with a saved zone.

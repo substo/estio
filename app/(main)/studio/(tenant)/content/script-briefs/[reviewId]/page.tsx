@@ -1,4 +1,6 @@
 import { WebResearchSources } from "../../../../_components/web-research-sources";
+import { StudioTime } from "../../../../_components/studio-time";
+import { getStudioAccess } from "@/lib/studio/access";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -8,18 +10,18 @@ import { AutoRefresh } from "../../../../_components/auto-refresh";
 import { Crumbs, FormPage } from "@/components/form/content";
 import { formButtonClass } from "@/components/form/button";
 import { RefreshIdeaReview } from "../../idea-reviews/start-form";
-import { reviewIsWorking, reviewStatusLabel, reviewTime } from "../../review-status";
+import { reviewIsWorking, reviewStatusLabel } from "../../review-status";
 import { ScriptBriefApplyForm } from "../apply-form";
 export const dynamic = "force-dynamic";
 export default async function ScriptBriefPage({ params }: { params: Promise<{ reviewId: string }> }) {
-  const { locationId, reviewId } = await studioRouteParams(params); const data = await getStudioScriptBrief(locationId, reviewId); if (!data) notFound();
+  const { locationId, reviewId } = await studioRouteParams(params); const timeZone = (await getStudioAccess(locationId))?.timeZone; const data = await getStudioScriptBrief(locationId, reviewId); if (!data) notFound();
   const { review, job, stale, application } = data; const brief = review.result; const idea = review.snapshot.ideas[0];
   return <FormPage width="form">
     <AutoRefresh active={reviewIsWorking(Boolean(brief), job?.status)} />
     <header style={{ display: "grid", gap: "0.6rem" }}>
       <Crumbs items={[{ label: "Content pipeline", href: "/studio/content" }, { label: "Script briefs", href: "/studio/content/script-briefs" }, { label: idea.title }]} />
       <h1 className="fm-title fm-title--compact">Script brief: {idea.title}</h1>
-      <p className="fm-meta">{review.model} · {review.prompt_version} · {reviewTime(review.created_at)}</p>
+      <p className="fm-meta">{review.model} · {review.prompt_version} · {<StudioTime value={review.created_at} timeZone={timeZone} />}</p>
     </header>
     <p className="fm-body" role="status">Status: {reviewStatusLabel(Boolean(brief), job?.status, "Advisory draft saved")}</p>
     {job?.last_error_message && !brief ? <p role="alert" className="fm-note">{job.last_error_message}</p> : null}
