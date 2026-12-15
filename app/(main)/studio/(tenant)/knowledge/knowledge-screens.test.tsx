@@ -571,6 +571,10 @@ test("the review bar shows the position, Prev and Next with their keys, and a cl
   assert.match(last, /<button[^>]*disabled=""[^>]*aria-label="Next update"/);
   assert.match(renderToStaticMarkup(<UpdateToolbar locationId="loc" exit="/s" position={0} total={0} history={false} />), /Nothing waits for review/);
   assert.match(renderToStaticMarkup(<UpdateToolbar locationId="loc" exit="/s" previous="/p" position={2} total={5} history />), /Change 2 of 5/);
+  const unavailable = renderToStaticMarkup(<UpdateToolbar locationId="loc" exit="/s" position={0} total={205} history={false} unavailable />);
+  assert.match(unavailable, /205 waiting for review/);
+  assert.doesNotMatch(unavailable, /href="[^"]+"[^>]*aria-label="Next update"/);
+  assert.match(renderToStaticMarkup(<UpdateToolbar locationId="loc" exit="/s" position={0} total={205} history savedDecision />), /Saved change/);
 });
 
 type SubjectOutlineProps = Parameters<typeof import("./subjects/[subjectId]/subject-outline").SubjectOutline>[0];
@@ -956,7 +960,7 @@ test("Library result links keep accepted and pending receipts in the same import
   assert.deepEqual(filter.jobIds, result.jobIds);
   assert.equal(filter.bindingId, result.bindingId);
   const local = [statementId, evidenceId].map(update => ({ id: update, subjectId: id, targetInsightId: null, action: "add" }));
-  const first = subjectUpdateNavigation(local, id, sourceId);
+  const first = subjectUpdateNavigation(local, id);
   assert.equal(first.current?.id, statementId);
   assert.equal(first.previous, undefined);
   assert.equal(first.next?.id, evidenceId);

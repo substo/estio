@@ -2,6 +2,7 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 import { studioDb } from "./studio-db";
 import type { ImportResult } from "./import-knowledge-policy";
+import { legacyReviewUnshadowed, v2Reviewable, v2ReviewVisible } from "./knowledge-v2-review-filter";
 import type { ReviewEntry } from "./knowledge-update-review-policy";
 import { v2ReviewAction, type V2Kind } from "./knowledge-v2-review-policy";
 
@@ -33,15 +34,20 @@ export function listLibraryImportResults(reader: ImportResultReader, recordId: s
   return studioDb.rows<ImportResult>(importResultsQuery(reader, recordId));
 }
 
-export async function listImportReviewEntries(reader: ImportResultReader, recordId: string, scope: ImportResultScope, applied: boolean): Promise<ReviewEntry[]> {
+export async function listImportReviewEntries(reader: ImportResultReader, recordId: string, scope: ImportResultScope, applied: boolean, decidedId?: string): Promise<ReviewEntry[]> {
   if (scope.jobIds?.length === 0) return [];
   const rows = await studioDb.rows<{ id: string; kind: V2Kind; target: string | null; conflict: boolean; v2: boolean }>(Prisma.sql`
     WITH scoped AS (${importResultScope(reader, recordId, scope)})
-    SELECT c.id,c.kind,c.target_id AS target,c.conflict,c.v2
+    SELECT entry.id,entry.kind,entry.target_id AS target,entry.conflict,entry.v2
     FROM scoped s
-    CROSS JOIN LATERAL studio.studio_import_result_changes(${reader.locationId},${recordId}::uuid,s.subject_id,s.jobs) c
-    WHERE c.state=${applied ? "applied" : "pending"}
-    ORDER BY c.created_at,c.id`);
+    CROSS JOIN LATERAL studio.studio_import_result_changes(${reader.locationId},${recordId}::uuid,s.subject_id,s.jobs) entry
+    WHERE (entry.state=${applied ? "applied" : "pending"} OR (entry.v2 AND entry.id=${decidedId ?? null}::uuid))
+      AND CASE WHEN entry.v2 THEN EXISTS (
+        SELECT FROM studio.studio_knowledge_changes c
+        WHERE ${v2Reviewable(reader.locationId, scope.subjectId)}
+          AND c.idempotency_key=entry.id::text AND ${v2ReviewVisible(reader)}
+      ) ELSE ${legacyReviewUnshadowed(Prisma.sql`${reader.locationId}`, Prisma.sql`s.subject_id`, Prisma.sql`entry.id`)} END
+    ORDER BY entry.created_at,entry.id`);
   return rows.map(row => ({ id: row.id, subjectId: scope.subjectId, targetInsightId: row.target,
     v2: row.v2, action: row.conflict ? "contradict" : v2ReviewAction(row.kind, null) }));
 }

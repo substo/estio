@@ -18,9 +18,9 @@ import { V2ChangeReview } from "./v2-change-review";
 const action = "studio-action";
 
 /** The Form review bar: "Review 3 of 12", Prev and Next, close. Arrow keys and [ ] move between proposals. */
-export function UpdateToolbar({ locationId, exit, previous, next, position, total, keepable, history }: {
+export function UpdateToolbar({ locationId, exit, previous, next, position, total, keepable, history, savedDecision, unavailable }: {
   locationId: string; exit: string; previous?: string; next?: string;
-  position: number; total: number; keepable?: string[]; history: boolean;
+  position: number; total: number; keepable?: string[]; history: boolean; savedDecision?: boolean; unavailable?: boolean;
 }) {
   const panel = useOptionalKnowledgeChatPanel();
   const router = useRouter();
@@ -80,13 +80,18 @@ export function UpdateToolbar({ locationId, exit, previous, next, position, tota
     }
   }
 
+  // Auto prefetch can warm the loading shell. Fetch the dynamic receipt and its actions on navigation.
   function arrow(href: string | undefined, label: string, text: string, shortcut: string, Icon: typeof ArrowLeft, after = false) {
     const body = <>{!after && <Icon aria-hidden className="size-4" />}{text}{after && <Icon aria-hidden className="size-4" />}</>;
-    return href && !busy ? <Link className={action} href={href} scroll={false} aria-label={label} aria-keyshortcuts={shortcut} title={`${label} (${shortcut})`} onClick={() => panel?.discuss(null)}>{body}</Link>
+    return href && !busy ? <Link className={action} href={href} scroll={false} prefetch="auto" aria-label={label} aria-keyshortcuts={shortcut} title={`${label} (${shortcut})`} onClick={event => {
+      if (document.querySelector('[data-review-command-pending="true"]')) event.preventDefault();
+      else panel?.discuss(null);
+    }}>{body}</Link>
       : <Button size={null} variant={null} className={action} disabled aria-label={label}>{body}</Button>;
   }
   return <div className="kf-reviewbar" role="group" aria-label="Review">
-    <span role="status" className="kf-reviewbar-title">{position ? `${history ? "Change" : "Review"} ${position} of ${total}` : history ? "No change selected" : "Nothing waits for review"}</span>
+    <span role="status" className="kf-reviewbar-title">{position ? `${history ? "Change" : "Review"} ${position} of ${total}`
+      : savedDecision ? "Saved change" : history ? "No change selected" : total > 0 ? `${total} waiting for review` : unavailable ? "No change selected" : "Nothing waits for review"}</span>
     <div className="kf-reviewbar-controls">
       {arrow(previous, "Previous update", "Prev", "[ ArrowLeft", ArrowLeft)}
       {arrow(next, "Next update", "Next", "] ArrowRight", ArrowRight, true)}

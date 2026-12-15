@@ -44,3 +44,14 @@ test("subjects without matching updates render an empty review", () => {
   assert.equal(missing.position, 0);
   assert.deepEqual(missing.local, []);
 });
+
+test("an explicit missing or foreign review ID never selects the first local update", () => {
+  for (const id of ["missing", "third"]) {
+    const selection = subjectUpdateNavigation(entries, subjectId, id);
+    assert.equal(selection.local.length, 2);
+    assert.equal(selection.position, 0);
+    assert.equal(selection.current, undefined);
+    assert.equal(selection.previous, undefined);
+    assert.equal(selection.next, undefined);
+  }
+});

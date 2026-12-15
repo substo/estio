@@ -6,6 +6,7 @@ import { StudioDbError } from "./db";
 import { isKnowledgeId } from "./knowledge-policy";
 import { requireOwnStudioCommandLocation } from "./paid-workspace";
 import { studioDb } from "./studio-db";
+import { legacyReviewUnshadowed } from "./knowledge-v2-review-filter";
 import { isKnowledgeLens, type KnowledgeAuthority, type KnowledgeLens, type KnowledgeUpdateAction } from "./knowledge-base-policy";
 
 export interface KnowledgeSubjectSettings {
@@ -270,6 +271,7 @@ export interface KnowledgeUpdateFilters {
   updateId?: string;
   status?: KnowledgeUpdateStatus;
   timeline?: boolean;
+  legacyReview?: boolean;
   limit?: number;
   offset?: number;
 }
@@ -277,7 +279,7 @@ export interface KnowledgeUpdateFilters {
 export async function listUpdates(locationId: string, filters: KnowledgeUpdateFilters = {}): Promise<KnowledgeUpdate[] | null> {
   const access = await getStudioAccess(locationId);
   if (!access) return null;
-  const { subjectId, updateId, status, timeline, limit = 50, offset = 0 } = filters;
+  const { subjectId, updateId, status, timeline, legacyReview, limit = 50, offset = 0 } = filters;
   if (subjectId !== undefined) requireId(subjectId);
   if (updateId !== undefined) requireId(updateId);
   if (!Number.isInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0) {
@@ -287,7 +289,8 @@ export async function listUpdates(locationId: string, filters: KnowledgeUpdateFi
     SELECT id,subject_id,topic_id,action,target_insight_id,target_version,proposed_statement,proposed_kind,proposed_lens,
       proposed_topic_path,proposed_entities,evidence_refs,reasoning,proposed_summary,unconfirmed,authority,status,decided_by,decided_at,produced_by_job_id,
       model,idempotency_key,created_at,undone_by,undone_at,decision,pilot_change
-    FROM studio.studio_knowledge_updates WHERE location_id=${access.locationId} AND status NOT IN ('staged','superseded')
+    FROM studio.studio_knowledge_updates u WHERE location_id=${access.locationId} AND status NOT IN ('staged','superseded')
+      ${legacyReview ? Prisma.sql`AND ${legacyReviewUnshadowed(Prisma.sql`u.location_id`, Prisma.sql`u.subject_id`, Prisma.sql`u.id`)}` : Prisma.empty}
       ${subjectId ? Prisma.sql`AND subject_id=${subjectId}::uuid` : Prisma.empty}
       ${updateId ? Prisma.sql`AND id=${updateId}::uuid` : Prisma.empty}
       ${status ? Prisma.sql`AND status=${status}` : Prisma.empty}

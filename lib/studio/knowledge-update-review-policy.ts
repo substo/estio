@@ -40,13 +40,15 @@ export function parseSubjectUpdates(updates: unknown, update: unknown, binding?:
 
 export type ReviewEntry = { id: string; subjectId: string; targetInsightId: string | null; action: string; v2?: boolean };
 
+export type SubjectReview = ReturnType<typeof parseSubjectUpdates>;
+
 export function subjectUpdateNavigation(entries: ReviewEntry[], subjectId: string, updateId?: string) {
   const local = entries.filter(entry => entry.subjectId === subjectId);
-  const current = local.find(entry => entry.id === updateId) ?? local[0];
+  const current = updateId ? local.find(entry => entry.id === updateId) : local[0];
   const index = current ? entries.indexOf(current) : -1;
   return {
     local, current, position: current ? local.indexOf(current) + 1 : 0,
     previous: index > 0 ? entries[index - 1] : index === 0 && entries.at(-1)?.subjectId !== subjectId ? entries.at(-1) : undefined,
-    next: (index >= 0 ? entries[index + 1] : undefined) ?? (entries[0]?.subjectId !== subjectId ? entries[0] : undefined),
+    next: index >= 0 ? entries[index + 1] ?? (entries[0]?.subjectId !== subjectId ? entries[0] : undefined) : undefined,
   };
 }

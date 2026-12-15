@@ -18,10 +18,8 @@ import { knowledgePage, knowledgeTopic } from "@/lib/studio/knowledge-policy";
 import { getKnowledgeCheckoutState } from "@/lib/studio/knowledge-watches";
 import { getTopicLayers } from "@/lib/studio/knowledge-synthesis";
 import { listSubjectCategoryTopics, listSubjectTakeaways } from "@/lib/studio/knowledge-screens-data";
-import { listImportReviewEntries } from "@/lib/studio/import-results";
-import { listReviewEntries } from "@/lib/studio/knowledge-update-review";
-import { getInlineUpdate } from "@/lib/studio/knowledge-inline-updates";
-import { countV2Changes, listV2ReviewEntries } from "@/lib/studio/knowledge-v2-review";
+import { readSubjectReview } from "@/lib/studio/knowledge-subject-review";
+import { hasV2RecentChanges } from "@/lib/studio/knowledge-v2-review";
 import { subjectRecentChangesHref } from "@/lib/studio/knowledge-v2-review-policy";
 import { parseSubjectUpdates, subjectUpdateNavigation, subjectUpdatesHref, type ReviewEntry } from "@/lib/studio/knowledge-update-review-policy";
 import { UpdateToolbar } from "./update-review";
@@ -59,22 +57,18 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   const canDecide = editable && access.role === "ADMIN";
   const review = parseSubjectUpdates(query.updates, query.update, query.binding, query.runs);
   const structurePage = knowledgePage(query.structurePage);
-  const [entries, cascades, changeCounts, topicHistory, maintenance] = editable
+  const [selection, cascades, hasRecent, topicHistory, maintenance] = editable
     ? await Promise.all([
-      review.invalidScope ? [] : review.sourceId ? listImportReviewEntries(access, review.sourceId, { subjectId, bindingId: review.bindingId, jobIds: review.jobIds }, review.applied)
-      : review.recent ? listV2ReviewEntries(locationId, subjectId, "recent") : Promise.all([
-        subject.pendingUpdates || review.open ? listReviewEntries(locationId) : [],
-        listV2ReviewEntries(locationId, subjectId, "pending"),
-      ]).then(([legacy, current]) => [...legacy, ...current]),
+      readSubjectReview(access, subject, review),
       review.sourceId || review.invalidScope ? [] : listSubjectCascades(locationId, subject.id),
-      countV2Changes(locationId, subjectId),
+      review.recent ? true : hasV2RecentChanges(locationId, subjectId),
       canDecide ? listTopicStructureHistory(locationId, subjectId, review.recent ? structurePage : 0) : { items: [], hasNext: false },
       canDecide ? readSubjectMaintenance(locationId, subjectId) : null,
     ])
-    : [[], [] as CascadeChain[], { pending: 0, recent: 0 }, { items: [], hasNext: false }, null];
-  const navigation = subjectUpdateNavigation(entries, subjectId, review.updateId);
-  const detailId = review.open && editable && !review.invalidScope ? (!review.sourceId && review.updateId || navigation.current?.id) : undefined;
-  const detail = detailId ? await getInlineUpdate(locationId, detailId, subject) : null;
+    : [null, [] as CascadeChain[], false, { items: [], hasNext: false }, null];
+  const { entries, navigation, detail, selected } = selection ?? {
+    entries: [], navigation: subjectUpdateNavigation([], subjectId), detail: null, selected: false,
+  };
   const hrefFor = (entry?: ReviewEntry) => entry ? subjectUpdatesHref(entry.subjectId, { ...review, updateId: entry.id }) : undefined;
   const allTopics = !detail && query.topic === "all";
   const options = topicOptions(subject.tree);
@@ -87,11 +81,13 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   for (const entry of navigation.local) {
     if (entry.targetInsightId && !byTakeaway.has(entry.targetInsightId)) byTakeaway.set(entry.targetInsightId, entry.id);
   }
-  const toolbar = editable && review.open ? <UpdateToolbar locationId={locationId} history={review.applied || review.recent || !!detail && (detail.v2 ? detail.v2.state !== "pending" : detail.card.update.status !== "proposed")}
-    exit={exitReview}
-    previous={hrefFor(navigation.previous)} next={hrefFor(navigation.next)}
-    position={detail?.update.id === navigation.current?.id ? navigation.position : 0} total={navigation.local.length}
-    keepable={canDecide && review.sourceId && !review.applied && entries.length > 0 && entries.every(entry => entry.action !== "contradict" && !entry.v2)
+  const savedDecision = !!detail && (detail.v2 ? detail.v2.state !== "pending" : detail.card.update.status !== "proposed");
+  const toolbar = editable && review.open ? <UpdateToolbar locationId={locationId} history={review.applied || review.recent || savedDecision}
+    exit={exitReview} savedDecision={savedDecision}
+    previous={selected ? hrefFor(navigation.previous) : undefined} next={selected ? hrefFor(navigation.next) : undefined}
+    position={selected ? navigation.position : 0} total={navigation.local.length}
+    unavailable={Boolean(review.updateId && !detail)}
+    keepable={canDecide && selected && review.sourceId && !review.applied && entries.length > 0 && entries.every(entry => entry.action !== "contradict" && !entry.v2)
       ? entries.map(entry => entry.id) : undefined} /> : null;
 
   const topic = options.find(({ node }) => node.id === selectedTopic);
@@ -172,7 +168,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     ...editable && (waiting > 0 || review.open && !review.recent)
       ? [{ key: "review" as const, label: "Review", href: subjectUpdatesHref(subjectId), count: waiting, current: review.open && !review.recent && !review.applied }] : [],
     { key: "sources", label: "Sources", href: `/studio/knowledge/subjects/${subjectId}/settings` },
-    ...editable && (changeCounts.recent > 0 || topicHistory.items.length > 0 || review.recent)
+    ...editable && (hasRecent || topicHistory.items.length > 0 || review.recent)
       ? [{ key: "history" as const, label: "History", href: subjectRecentChangesHref(subjectId), current: review.recent || review.applied }] : [],
   ];
   const more = <>
@@ -198,10 +194,10 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     <ReadingLevelProvider><div className="knowledge-subject-body">
       <TopicTree locationId={locationId} tree={subject.tree} selected={topicParam} editable={canDecide} editableRoot={editable} marked={detail?.update.topicId} category={category} categoryTopics={categoryTopics} />
       <SubjectOutline topicPaths={Object.fromEntries(options.map(option => [option.node.id, option.path]))} topicHrefs={Object.fromEntries(options.map(option => [option.node.id, subjectHref(subjectId, option.node.id, undefined, 0, category)]))} locationId={locationId} canDecide={canDecide} updatesToolbar={toolbar} reviewing={editable && review.open} reviewDetail={detail}
-        emptyReview={review.applied || review.recent ? "No matching saved Statement changes." : undefined}
+        emptyReview={review.updateId ? "This change is unavailable in this review." : review.applied || review.recent ? "No matching saved Statement changes." : undefined}
         topicHistory={canDecide && review.recent && (topicHistory.items.length > 0 || structurePage > 0)
           ? <TopicHistory {...topicHistory} page={structurePage} locationId={locationId} subjectId={subjectId} /> : undefined}
-        afterReviewDecision={hrefFor(navigation.next ?? navigation.previous) ?? (review.sourceId
+        afterReviewDecision={detail?.v2 ? exitReview : hrefFor(navigation.next ?? navigation.previous) ?? (review.sourceId
           ? subjectUpdatesHref(subjectId, { ...review, updateId: undefined }) : exitReview)}
         subjectId={subjectId} initialCascades={cascades} subjectName={subject.name} headline={overview?.outline?.headline ?? overview?.headline} overviewSummary={overview?.summary} overviewBullets={overviewBullets}
         topics={outlines} all={allTopics} targetId={!detail && selectedTopic !== activeTopic ? selectedTopic : undefined} overviewId={activeTopic === subjectId ? subjectId : undefined}

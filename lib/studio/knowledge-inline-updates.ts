@@ -15,10 +15,11 @@ export type V2ReviewDetail = { v2: V2Change; update: { id: string; topicId: stri
 export type LegacyReviewDetail = { update: InlineUpdate; subjectId: string; subjectName: string; card: KnowledgeUpdateCard; v2?: undefined };
 
 /** One update of a subject, read with its saved text, the bullets written with it and where it lands. Null when it is gone or not yours. */
-export async function getInlineUpdate(locationId: string, updateId: string, subject: { id: string; name: string; tree: KnowledgeTopicNode }): Promise<LegacyReviewDetail | V2ReviewDetail | null> {
-  const change = await getV2Change(locationId, subject.id, updateId);
+export async function getInlineUpdate(locationId: string, updateId: string, subject: { id: string; name: string; tree: KnowledgeTopicNode }, v2?: boolean): Promise<LegacyReviewDetail | V2ReviewDetail | null> {
+  const change = v2 === false ? null : await getV2Change(locationId, subject.id, updateId);
   if (change) return { v2: change, update: { id: change.id, topicId: change.topicId }, subjectId: subject.id, subjectName: subject.name };
-  const found = await listKnowledgeUpdateCards(locationId, { updateId, subjectId: subject.id });
+  if (v2) return null;
+  const found = await listKnowledgeUpdateCards(locationId, { updateId, subjectId: subject.id, legacyReview: true });
   const card = found?.items[0];
   if (!card || card.update.subject_id !== subject.id) return null;
   const mapped = await inlineUpdatesFromCards(locationId, subject.id, subject.tree, { items: [card], hasNext: false });

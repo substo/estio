@@ -84,7 +84,9 @@ export function V2ChangeReview({ change, locationId, subjectId, subjectName, pat
     setError("");
     setConfirmUndo(false);
     try {
-      const response = await submitChangeCommand(locationId, { action, subjectId, changeId: change.id, requestId: ids.idFor(key), text });
+      const query = new URLSearchParams(window.location.search);
+      const scope = { updates: query.get("updates") ?? undefined, binding: query.get("binding") ?? undefined, runs: query.get("runs") ?? undefined };
+      const response = await submitChangeCommand(locationId, { action, subjectId, changeId: change.id, requestId: ids.idFor(key), text, scope });
       if (!response.ok) {
         setError(response.error);
         return;
@@ -96,8 +98,9 @@ export function V2ChangeReview({ change, locationId, subjectId, subjectName, pat
         try { sessionStorage.removeItem(draftKey); } catch { /* Optional draft restoration. */ }
         setEditing(false);
         if (action !== "undo") panel?.discuss(null);
-        if (action !== "undo" && afterDecision) {
-          router.replace(afterDecision, { scroll: false });
+        const destination = response.data.nextHref ?? afterDecision;
+        if (action !== "undo" && destination) {
+          router.replace(destination, { scroll: false });
           return;
         }
       } else if (result.refresh) setEditing(false);

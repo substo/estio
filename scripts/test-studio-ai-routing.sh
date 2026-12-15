@@ -245,6 +245,9 @@ STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_era
   --file=studio/tests/knowledge-project-ollama-assertions.sql
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_erasure_storage?host=$routing_test_dir/socket" \
   npx tsx --experimental-test-module-mocks --test studio/tests/knowledge-coding-reader.test.ts studio/tests/knowledge-coding-eval.test.ts lib/studio/knowledge-active-outline.db.test.ts lib/studio/companion/knowledge-maintenance.test.ts
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-subject-review-fixture.sql
+STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_erasure_storage?host=$routing_test_dir/socket" \
+  npx tsx --experimental-test-module-mocks --test studio/tests/knowledge-subject-review.test.ts
 # The agent suite seeds legacy Insights and copies them into Statements on the disposable database.
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --command="CREATE OR REPLACE FUNCTION studio.studio_knowledge_v2_reader_enabled() RETURNS boolean LANGUAGE sql STABLE SET search_path='' AS 'SELECT false';"
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_erasure_storage?host=$routing_test_dir/socket" \

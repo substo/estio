@@ -6,6 +6,8 @@ import { studioRouteParams } from "@/lib/studio/route-context";
 import { StudioCommandError } from "@/lib/studio/command-error";
 import { parseScreenCommand, subjectCommand, type SubjectCommand } from "@/lib/studio/knowledge-screen-commands";
 import { executeSubjectCommand, screenActionResult } from "@/lib/studio/knowledge-screen-mutations";
+import { getStudioAccess } from "@/lib/studio/access";
+import { parseSubjectUpdates } from "@/lib/studio/knowledge-update-review-policy";
 import type { ChangeAction } from "@/lib/studio/knowledge-v2-review";
 
 export async function submitSubjectCommand(expectedLocationId: string, input: SubjectCommand) {
@@ -41,7 +43,7 @@ export async function retryCascadeStep(expectedLocationId: string, chainId: stri
  * Keep, Skip or Undo one Knowledge change on the subject page. The answer is the command's outcome object
  * (applied, stale, pending, dismissed, undone or already_undone). A stale or pending answer is a result, not an error.
  */
-export async function submitChangeCommand(expectedLocationId: string, input: { action: ChangeAction; subjectId: string; changeId: string; requestId: string; text?: string }) {
+export async function submitChangeCommand(expectedLocationId: string, input: { action: ChangeAction; subjectId: string; changeId: string; requestId: string; text?: string; scope?: { updates?: string; binding?: string; runs?: string } }) {
   const { locationId } = await studioRouteParams(Promise.resolve({}));
   return screenActionResult(async () => {
     if (locationId !== expectedLocationId) throw new StudioCommandError("The selected workspace changed. Reload before submitting.", 409);
@@ -49,6 +51,12 @@ export async function submitChangeCommand(expectedLocationId: string, input: { a
     const { executeV2Change } = await import("@/lib/studio/knowledge-v2-review");
     const outcome = await executeV2Change(locationId, input.subjectId, input.action, input.changeId, input.requestId, input.text);
     revalidatePath("/studio/knowledge", "layout");
-    return outcome;
+    if (outcome.outcome !== "applied" && outcome.outcome !== "dismissed") return { ...outcome, nextHref: undefined };
+    const access = await getStudioAccess(locationId);
+    if (!access) return { ...outcome, nextHref: undefined };
+    const review = parseSubjectUpdates(input.scope?.updates, undefined, input.scope?.binding, input.scope?.runs);
+    const { nextSubjectReviewHref } = await import("@/lib/studio/knowledge-subject-review");
+    const nextHref = await nextSubjectReviewHref(access, input.subjectId, review, input.changeId.toLowerCase());
+    return { ...outcome, nextHref };
   });
 }

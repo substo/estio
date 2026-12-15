@@ -14,6 +14,7 @@ import {
   type V2Change, type V2Kind, type V2LatestChange, type V2Outcome, type V2PendingReason, type V2Quote,
 } from "./knowledge-v2-review-policy";
 import type { ReviewEntry } from "./knowledge-update-review-policy";
+import { v2Reviewable, v2ReviewVisible } from "./knowledge-v2-review-filter";
 
 type ChangeRow = {
   canResolveConflict?: boolean; actorName?: string | null; mine?: boolean; localPaste?: boolean; localProject?: boolean;
@@ -25,39 +26,33 @@ const rowSelect = Prisma.sql`
   c.id,c.idempotency_key AS "receiptId",c.kind,c.status,c.mode,c.conflict,c.reason AS why,c.result->>'reason' AS "pendingReason",
   c.created_at AS "createdAt",c.decided_at AS "decidedAt",c.undone_by_change_id AS "undoneBy",c.receipt`;
 
-/** A change of this subject that a person can review: proposals that wait, or applied changes. Undo and baseline rows are history. */
-const reviewable = (locationId: string, subjectId: string) => Prisma.sql`
-  c.location_id=${locationId} AND c.subject_id=${subjectId}::uuid AND c.kind IN ('add','revise','merge','link','confirm')
-  AND c.status IN ('pending','applied','dismissed')
-  AND c.result->>'reason' IS DISTINCT FROM 'source_removed'
-  AND (c.status<>'pending' OR studio.studio_knowledge_paste_version_active(c.location_id,c.paste_version_id))`;
-
-const reasonOf = (row: ChangeRow): V2PendingReason | null =>
+const reasonOf = (row: Pick<ChangeRow, "status" | "conflict" | "pendingReason">): V2PendingReason | null =>
   row.status !== "pending" ? null : row.conflict || row.pendingReason === "conflict" ? "conflict" : "ask_first";
 
-/** Navigation entries for the review toolbar. Pending proposals first (oldest first); recent decisions newest first. */
-export async function listV2ReviewEntries(locationId: string, subjectId: string, mode: "pending" | "recent"): Promise<ReviewEntry[]> {
-  if (!await getStudioAccess(locationId)) return [];
-  const rows = await studioDb.rows<ChangeRow & { topic: string | null }>(Prisma.sql`
-    SELECT ${rowSelect},c.receipt#>>'{input,targetIds,0}' AS topic
+async function readV2ReviewEntries(locationId: string, subjectId: string, mode: "pending" | "recent", limit: number, decidedId?: string) {
+  const access = await getStudioAccess(locationId);
+  if (!access) return [];
+  const rows = await studioDb.rows<Pick<ChangeRow, "receiptId" | "kind" | "status" | "conflict" | "pendingReason"> & { target: string | null }>(Prisma.sql`
+    SELECT c.idempotency_key AS "receiptId",c.kind,c.status,c.conflict,c.result->>'reason' AS "pendingReason",
+      c.receipt#>>'{input,targetIds,0}' AS target
     FROM studio.studio_knowledge_changes c
-    WHERE ${reviewable(locationId, subjectId)}
+    WHERE ${v2Reviewable(locationId, subjectId)}
       AND ${mode === "pending"
-        ? Prisma.sql`c.status='pending'`
+        ? Prisma.sql`(c.status='pending' OR c.idempotency_key=${decidedId ?? null})`
         : Prisma.sql`c.status IN ('applied','dismissed') AND coalesce(c.decided_at,c.created_at)>now()-${`${V2_RECENT_DAYS} days`}::interval`}
+      AND ${v2ReviewVisible(access)}
     ORDER BY ${mode === "pending" ? Prisma.sql`c.created_at,c.id` : Prisma.sql`coalesce(c.decided_at,c.created_at) DESC,c.id`}
-    LIMIT ${mode === "pending" ? 200 : V2_RECENT_LIMIT}`);
-  return rows.map(row => ({ id: row.receiptId, subjectId, targetInsightId: row.topic, action: v2ReviewAction(row.kind, reasonOf(row)) }));
+    ${mode === "recent" ? Prisma.sql`LIMIT ${limit}` : Prisma.empty}`);
+  return rows.map(row => ({ id: row.receiptId, subjectId, targetInsightId: row.target, action: v2ReviewAction(row.kind, reasonOf(row)), v2: true }));
 }
 
-/** How many proposals wait and how many decisions are recent, so the page shows a link only when there is something to open. */
-export async function countV2Changes(locationId: string, subjectId: string): Promise<{ pending: number; recent: number }> {
-  if (!await getStudioAccess(locationId)) return { pending: 0, recent: 0 };
-  const [row] = await studioDb.rows<{ pending: number; recent: number }>(Prisma.sql`
-    SELECT count(*) FILTER (WHERE c.status='pending')::int AS pending,
-      count(*) FILTER (WHERE c.status IN ('applied','dismissed') AND coalesce(c.decided_at,c.created_at)>now()-${`${V2_RECENT_DAYS} days`}::interval)::int AS recent
-    FROM studio.studio_knowledge_changes c WHERE ${reviewable(locationId, subjectId)}`);
-  return { pending: row?.pending ?? 0, recent: Math.min(row?.recent ?? 0, V2_RECENT_LIMIT) };
+/** Pending metadata in queue order. A completed decision can supply an exact anchor for finding its successor. */
+export function listV2ReviewEntries(locationId: string, subjectId: string, mode: "pending" | "recent", decidedId?: string): Promise<ReviewEntry[]> {
+  return readV2ReviewEntries(locationId, subjectId, mode, V2_RECENT_LIMIT, decidedId);
+}
+
+export async function hasV2RecentChanges(locationId: string, subjectId: string): Promise<boolean> {
+  return (await readV2ReviewEntries(locationId, subjectId, "recent", 1)).length > 0;
 }
 
 const authorities: readonly string[] = ["official", "internal", "expert", "community", "unverified"];
@@ -120,7 +115,8 @@ export async function getV2Change(locationId: string, subjectId: string, receipt
       coalesce(nullif(btrim(concat_ws(' ',to_jsonb(u)->>'firstName',to_jsonb(u)->>'lastName')),''),to_jsonb(u)->>'name') AS "actorName"
     FROM studio.studio_knowledge_changes c
     LEFT JOIN public."User" u ON u."clerkId"=c.actor_clerk_user_id AND u."authRealm"::text=c.actor_app
-    WHERE ${reviewable(locationId, subjectId)} AND c.idempotency_key=${receiptId.toLowerCase()}`);
+    WHERE ${v2Reviewable(locationId, subjectId)} AND c.idempotency_key=${receiptId.toLowerCase()}
+      AND ${v2ReviewVisible(access)}`);
   if (!row) return null;
   const receipt = asReceipt(row.receipt);
   const input = receipt.input ?? {};
