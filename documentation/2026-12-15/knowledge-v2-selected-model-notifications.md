@@ -17,3 +17,11 @@ Model failures link to the Research settings. Model recovery links to the matchi
 - Strict TypeScript passed for all nine changed TypeScript entries, their imports and both declarations in `types/`. Shell syntax and `git diff --check` passed.
 
 Run the database tests with `bash scripts/test-studio-knowledge-cli-notifications.sh`. The change uses the existing database schema. Release build and live acceptance remain with the release owner.
+
+## Independent checks on 661a686c
+
+The combined run passed 83 tests for CLI admission, the device API and policy, Computer settings, AI settings, routing and synthesis. All nine notification tests passed again on disposable PostgreSQL 17. Both isolated standalone startup tests passed. No Prisma files changed between hosted `e9727d40` and this commit.
+
+I captured each release's selection query with a local database stub that rejects delivery transactions. A single read-only comparison against the same production state returned no candidates on `e9727d40` and one same-version CLI recovery on `661a686c`. Neither selection included a model notice. No notification was written. Actual model retries and delivery have only been exercised on synthetic data.
+
+At 15:42 Cyprus time, Substo reported one active Companion 90 pairing with both CLI versions admitted, E5 ready and Setup 14 applied. There were no queued or running jobs or leased embeddings. Estio reported no pairing. Both editions reported no active paid holds or recent settlements. The scheduled conversation watch retained its original position and Ask first setting. Its next eligible check was 15 December 23:15:54 UTC. A hosted rollout triggers the ordinary schedule sweep and can advance that time.

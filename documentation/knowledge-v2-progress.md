@@ -360,6 +360,8 @@ The clean canonical checkout matched the remote tip. Both standalone checks and 
 
 **[2.4 category navigation](2026-12-15/knowledge-v2-subject-mobile-layout.md#category-controls).** The signed-in single-category case hid the filter. A separate two-category Chrome check passed at six widths in both themes. Selecting and clearing a filter preserved topic and reading level. A signed-in multi-category subject was unavailable.
 
+**[3.5 selected Research model notifications](2026-12-15/knowledge-v2-selected-model-notifications.md).** Local `661a686c` preserves model check results for the current pairing. Every new companion process still requires its own admission. The independent run passed 83 focused tests, nine disposable notification tests and two startup tests. The candidate selected one missing CLI version recovery in a read-only comparison. Delivery and the coordinated server and Companion 91 update remain open.
+
 ## Decision log
 
 | Date | Decision | Source |
