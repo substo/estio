@@ -50,6 +50,20 @@ test("heartbeat persists only safe capability metadata", () => {
     { codex: { authenticated: true, models: ["gpt-5"] }, handlers: ["studio.diagnostic"] });
 });
 
+test("heartbeat keeps up to four CLI checks and accepts older model failure reports", () => {
+  const codex = { provider: "codex", version: "0.177.3+test", result: "admitted" };
+  const claude = { provider: "claude", version: "2.1.346", result: "admitted" };
+  const recovered = { ...codex, model: "synthetic-model", checkedAt: Date.now() };
+  const legacyFailure = { ...claude, model: "synthetic-other", result: "failed" };
+  const report = (rows: unknown[]) => safeDeviceCapabilities({ knowledgeAgentVersion: 1, knowledgeCliChecks: rows,
+    codex: { version: codex.version } });
+  assert.deepEqual(report([codex, claude, { ...recovered, stderr: "private" }, legacyFailure, recovered]), {
+    knowledgeAgentVersion: 1, knowledgeCliChecks: [codex, claude, recovered, legacyFailure], codex: { version: codex.version },
+  });
+  assert.deepEqual(report([{ ...recovered, checkedAt: "1000" }, { ...recovered, checkedAt: 0 },
+    { ...recovered, checkedAt: 1.5 }, { ...codex, checkedAt: 1000 }]).knowledgeCliChecks, []);
+});
+
 test("heartbeat whitelists only bounded numeric Mac work summaries", () => {
   const now = Date.now();
   const capabilities = safeDeviceCapabilities({ metrics: { version: 1, token: "secret", memory: { swapUsedMb: 2304.44, freePercent: 7.77, path: "/private" }, recent: [

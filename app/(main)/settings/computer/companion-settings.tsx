@@ -316,8 +316,10 @@ function DeviceCard({ device, canManage }: { device: StudioDeviceSummary; canMan
         .map((check: { provider: "codex" | "claude"; version: string; model?: string; result: "checking" | "admitted" | "failed" }) => (
           <p key={`${check.provider}:${check.model ?? ""}`} className="text-sm text-muted-foreground">
             {check.provider === "codex" ? "Codex" : "Claude"} {check.version}{check.model ? ` · ${check.model}` : ""} {check.result === "admitted"
-              ? "passed the Knowledge tool check." : check.result === "failed"
-                ? "did not pass the Knowledge check. Check the subscription below or select another Research connection in AI settings. The companion tries the check again automatically."
+              ? "passed the Knowledge tool check."
+              : check.result === "failed"
+                ? check.model ? "did not pass the Knowledge check. Select another Research model or connection in AI settings."
+                  : "did not pass the Knowledge check. Check the subscription below or select another Research connection in AI settings. The companion tries the check again automatically."
                 : "is waiting for its Knowledge tool check."}
           </p>
         ))}

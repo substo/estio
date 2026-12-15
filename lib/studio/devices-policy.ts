@@ -255,8 +255,11 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
       if ((row.provider !== "codex" && row.provider !== "claude") || typeof row.version !== "string"
         || !/^\d{1,5}\.\d{1,5}\.\d{1,5}(?:[-+][\w.-]{1,30})?$/.test(row.version)
         || (row.result !== "admitted" && row.result !== "checking" && row.result !== "failed")
-        || (row.model !== undefined && (typeof row.model !== "string" || !modelPattern.test(row.model)))) return [];
-      return [{ provider: row.provider, version: row.version, result: row.result, ...(row.model ? { model: row.model } : {}) }];
+        || (row.model !== undefined && (typeof row.model !== "string" || !modelPattern.test(row.model)))
+        || (row.checkedAt !== undefined && (!row.model || typeof row.checkedAt !== "number"
+          || !Number.isSafeInteger(row.checkedAt) || row.checkedAt <= 0 || row.checkedAt > 9_999_999_999_999))) return [];
+      return [{ provider: row.provider, version: row.version, result: row.result, ...(row.model ? { model: row.model } : {}),
+        ...(row.checkedAt ? { checkedAt: row.checkedAt } : {}) }];
     });
     const providers = v.knowledgeAgentProviders;
     if (Array.isArray(providers)) result.knowledgeAgentProviders = (["codex", "claude"] as const).filter(provider => providers.includes(provider));
@@ -307,7 +310,7 @@ export function safeDeviceCapabilities(value: unknown): Record<string, unknown> 
     const raw = v[provider]; if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
     const p = raw as Record<string, unknown>; const out: Record<string, unknown> = {};
     for (const key of ["installed", "authenticated", "ready"]) if (typeof p[key] === "boolean") out[key] = p[key];
-    if (typeof p.version === "string" && /^[A-Za-z0-9._ -]{1,100}$/.test(p.version)) out.version = p.version;
+    if (typeof p.version === "string" && /^[A-Za-z0-9._+ -]{1,100}$/.test(p.version)) out.version = p.version;
     if (Array.isArray(p.models)) out.models = p.models.filter(x => typeof x === "string" && modelPattern.test(x)).slice(0, 50);
     if (["chatgpt", "api_key", "claudeai", "console", "unknown"].includes(String(p.loginMethod))) out.loginMethod = p.loginMethod;
     result[provider] = out;

@@ -57,13 +57,16 @@ test("later eligible devices receive a notice past more than 50 processed, disab
 const admitted = { provider: "codex", version: "0.177.3", result: "admitted" };
 const modelFailed = { ...admitted, result: "failed", model: "synthetic-model" };
 const claudeFailed = { provider: "claude", version: "2.1.346", result: "failed" };
-const modelAdmitted = { ...admitted, model: "another-model" };
+const modelAdmitted = { ...admitted, model: "another-model", checkedAt: Date.now() };
 
 async function device(location: string, app: string, actor: string, checks: unknown) {
   const [row] = await db.$queryRaw<{ id: string }[]>`
     INSERT INTO studio.studio_devices (location_id,app,name,created_by,request_id,seen_at,processing_enabled,report)
     VALUES (${location},${app},'Fixture Mac',${actor},gen_random_uuid(),now(),true,
-      jsonb_build_object('knowledgeCliChecks', ${JSON.stringify(checks)}::jsonb, 'deviceAiRouteVersion', 1))
+      jsonb_build_object('knowledgeCliChecks', ${JSON.stringify(checks)}::jsonb, 'deviceAiRouteVersion', 1,
+        'knowledgeAgentProviders', '["codex","claude"]'::jsonb,
+        'codex', jsonb_build_object('ready', true, 'version', ${admitted.version}::text),
+        'claude', jsonb_build_object('ready', true, 'version', ${claudeFailed.version}::text)))
     RETURNING id::text`;
   return row.id;
 }
@@ -88,6 +91,16 @@ async function selectResearchModel(location: string, model: string) {
 async function heartbeat(mac: string, checks: unknown[]) {
   await db.$executeRaw`UPDATE studio.studio_devices SET seen_at=now(),
     report=jsonb_set(report,'{knowledgeCliChecks}',${JSON.stringify(checks)}::jsonb) WHERE id=${mac}::uuid`;
+}
+
+// Keep the fixture focused on model notices when CLI version admission was already delivered.
+async function admitDevice(location: string, actor: string, checks: unknown[]) {
+  const mac = await device(location, "estio", actor, [admitted, ...checks]);
+  await db.userNotification.create({ data: {
+    userId: `estio:${actor}`, locationId: location, type: "studio_knowledge_cli", title: "Existing CLI admission",
+    payload: { key: `${mac}:codex:${admitted.version}:admitted` },
+  } });
+  return mac;
 }
 
 async function overlapSweeps(sweep: () => Promise<void>) {
@@ -140,7 +153,6 @@ test("overlapping sweeps preserve owner, app, Location, content and the bell cli
     [mac, "cli-b", userId, admitted],
     [mac, "cli-b", userId, modelFailed],
     [mac, "cli-b", userId, claudeFailed],
-    [mac, "cli-b", userId, modelAdmitted],
     [secondMac, "cli-b", userId, admitted],
     [otherLocationMac, "cli-c", userId, admitted],
     [substoMac, "cli-substo", substoId, claudeFailed],
@@ -253,7 +265,7 @@ test("an earlier sweep cannot repeat a failure after another sweep delivers fail
   assert.deepEqual(notices.map(row => (row.payload as { result: string }).result), ["admitted", "failed", "admitted"]);
 });
 
-test("version and model outcomes use independent notice histories", async () => {
+test("the selected model receives one recovery and one repeat failure after a legacy failure", { timeout: 10_000 }, async () => {
   const { deliverKnowledgeCliNotifications } = await import("../../lib/studio/knowledge-cli-notifications");
   const location = "cli-model-transitions";
   const actor = "model-transition-owner";
@@ -261,7 +273,6 @@ test("version and model outcomes use independent notice histories", async () => 
   const model = "route:synthetic-model";
   await selectResearchModel(location, model);
   const failed = { ...admitted, result: "failed", model };
-  const recovered = { ...failed, result: "admitted" };
   const newVersion = { ...failed, version: "0.177.4" };
   const mac = await device(location, "estio", actor, [admitted, failed]);
   const results = async () => {
@@ -274,17 +285,45 @@ test("version and model outcomes use independent notice histories", async () => 
   await heartbeat(mac, [admitted, failed, newVersion]);
   await deliverKnowledgeCliNotifications();
   assert.deepEqual(await results(), [
-    "codex:0.177.3:admitted", `codex:0.177.3:failed:${model}`, `codex:0.177.4:failed:${model}`,
-  ].sort(), "an absent model observation does not clear a delivered failure");
+    "codex:0.177.3:admitted", `codex:0.177.3:failed:${model}`,
+  ].sort(), "a missing observation or another CLI version cannot change the model failure");
 
+  const clock = Date.now();
+  const recovered = { ...failed, result: "admitted", checkedAt: clock };
+  for (const checks of [
+    [admitted, { ...failed, result: "admitted" }],
+    [admitted, { ...recovered, result: "checking" }],
+    [admitted, { ...recovered, checkedAt: clock - 2 * 86_400_000 }],
+    [admitted, { ...recovered, checkedAt: clock - 1000 }],
+    [admitted, { ...recovered, checkedAt: clock + 3_600_000 }],
+    [admitted, { ...recovered, version: newVersion.version }],
+    [admitted, { ...recovered, model: "other-model" }],
+    [admitted, { ...recovered, provider: "claude" }],
+    [{ ...admitted, result: "checking" }, recovered],
+    [recovered],
+  ]) {
+    await heartbeat(mac, checks);
+    await deliverKnowledgeCliNotifications();
+    assert.equal((await results()).length, 2);
+  }
+  const otherMac = await admitDevice(location, actor, [recovered]);
   await heartbeat(mac, [admitted, recovered]);
+  await overlapSweeps(deliverKnowledgeCliNotifications);
+  await heartbeat(mac, [admitted, failed]);
   await deliverKnowledgeCliNotifications();
-  await heartbeat(mac, [admitted, failed, newVersion]);
+  await heartbeat(mac, [admitted, { ...failed, checkedAt: Date.now() }]);
+  await overlapSweeps(deliverKnowledgeCliNotifications);
+  await heartbeat(mac, [admitted, recovered]);
   await deliverKnowledgeCliNotifications();
   assert.deepEqual(await results(), [
     "codex:0.177.3:admitted", `codex:0.177.3:admitted:${model}`,
-    `codex:0.177.3:failed:${model}`, `codex:0.177.3:failed:${model}`, `codex:0.177.4:failed:${model}`,
+    `codex:0.177.3:failed:${model}`, `codex:0.177.3:failed:${model}`, `${otherMac}:codex:0.177.3:admitted`,
   ].sort());
+  const [notice] = await db.userNotification.findMany({ where: { locationId: location,
+    payload: { path: ["key"], equals: `${mac}:codex:${admitted.version}:admitted:${model}` } } });
+  assert.equal(notice.title, `${model} passed the Knowledge retry`);
+  assert.match(notice.body!, /after an earlier failure/);
+  assert.equal(notice.deepLinkUrl, `/settings/computer?from=studio#knowledge-cli-${mac}`);
 });
 
 test("delivery rechecks the device, current access and recovery action after selection", async () => {
@@ -296,8 +335,8 @@ test("delivery rechecks the device, current access and recovery action after sel
   await selectResearchModel(location, modelFailed.model);
   const revoked = await device(location, "estio", "race-owner", [admitted]);
   const stale = await device(location, "estio", "race-owner", [admitted]);
-  const recovered = await device(location, "estio", "race-owner", [modelFailed]);
-  await device(location, "estio", "race-owner", [modelFailed]);
+  const recovered = await admitDevice(location, "race-owner", [modelFailed]);
+  await admitDevice(location, "race-owner", [modelFailed]);
   await device(location, "estio", "former-member", [admitted]);
   await device(location, "estio", "opted-out", [admitted]);
   const current = await device(location, "estio", "race-owner", [admitted]);
@@ -313,12 +352,12 @@ test("delivery rechecks the device, current access and recovery action after sel
   transactionCount = 0;
   await deliverKnowledgeCliNotifications();
   assert.equal(transactionCount, 7);
-  const notices = await db.userNotification.findMany({ where: { locationId: location } });
+  const notices = await db.userNotification.findMany({ where: { locationId: location, title: { not: "Existing CLI admission" } } });
   assert.deepEqual(notices.map(item => [item.userId, item.deepLinkUrl]),
     [[userId, `/settings/computer?from=studio#knowledge-cli-${current}`]]);
   // The unselected check stays suppressed on subsequent sweeps.
   await deliverKnowledgeCliNotifications();
-  assert.equal(await db.userNotification.count({ where: { locationId: location } }), 1);
+  assert.equal(await db.userNotification.count({ where: { locationId: location, title: { not: "Existing CLI admission" } } }), 1);
 });
 
 test("quiet-hour release sends only a fresh, still-selected model failure", async () => {
@@ -326,9 +365,9 @@ test("quiet-hour release sends only a fresh, still-selected model failure", asyn
   const location = "cli-quiet";
   const userId = await member(location, "after-quiet");
   await selectResearchModel(location, modelFailed.model);
-  const currentMac = await device(location, "estio", "after-quiet", [modelFailed]);
-  const recovered = await device(location, "estio", "after-quiet", [modelFailed]);
-  const offline = await device(location, "estio", "after-quiet", [modelFailed]);
+  const currentMac = await admitDevice(location, "after-quiet", [modelFailed]);
+  const recovered = await admitDevice(location, "after-quiet", [modelFailed]);
+  const offline = await admitDevice(location, "after-quiet", [modelFailed]);
   await db.$executeRaw`UPDATE public."UserTaskReminderPreference" SET "quietHoursEnabled"=true,
     "quietHoursStartHour"=0,"quietHoursEndHour"=0 WHERE "userId"=${userId}`;
   transactionCount = 0;
@@ -341,10 +380,68 @@ test("quiet-hour release sends only a fresh, still-selected model failure", asyn
     "quietHoursStartHour"=(extract(hour from now() AT TIME ZONE 'Pacific/Kiritimati')::int+4)%24,
     "quietHoursEndHour"=(extract(hour from now() AT TIME ZONE 'Pacific/Kiritimati')::int+8)%24 WHERE "userId"=${userId}`;
   await deliverKnowledgeCliNotifications();
-  const notices = await db.userNotification.findMany({ where: { locationId: location } });
+  const notices = await db.userNotification.findMany({ where: { locationId: location, title: { not: "Existing CLI admission" } } });
   assert.equal(notices.length, 1);
   assert.equal((notices[0].payload as { key: string }).key, `${currentMac}:codex:0.177.3:failed:synthetic-model`);
   assert.equal(notices[0].deepLinkUrl, "/settings/ai#ai-task-research");
+});
+
+test("model recovery rechecks route, installed version, device state, membership and delivery preferences", async () => {
+  const { deliverKnowledgeCliNotifications: sweep } = await import("../../lib/studio/knowledge-cli-notifications");
+  const location = "cli-model-controls";
+  const actor = "model-controls-owner";
+  const userId = await member(location, actor);
+  await selectResearchModel(location, modelFailed.model);
+  const start = Date.now() - 10_000;
+  const mac = await admitDevice(location, actor, [{ ...modelFailed, checkedAt: start }]);
+  await sweep();
+  const count = () => db.userNotification.count({ where: { userId, locationId: location } });
+  assert.equal(await count(), 2);
+  const recovery = { ...modelFailed, result: "admitted", checkedAt: start + 1 };
+  await heartbeat(mac, [admitted, recovery]);
+  await selectResearchModel(location, "other-current-model");
+  await sweep();
+  assert.equal(await count(), 2);
+  await selectResearchModel(location, modelFailed.model);
+
+  const updateDevice = (changes: Prisma.Sql) => db.$executeRaw`UPDATE studio.studio_devices SET ${changes} WHERE id=${mac}::uuid`;
+  const controls = [
+    [Prisma.sql`processing_enabled=false`, Prisma.sql`processing_enabled=true`],
+    [Prisma.sql`paused=true`, Prisma.sql`paused=false`],
+    [Prisma.sql`seen_at=now()-interval '2 minutes'`, Prisma.sql`seen_at=now()`],
+    [Prisma.sql`revoked_at=now()`, Prisma.sql`revoked_at=NULL`],
+    [Prisma.sql`report=report||'{"draining":true}'`, Prisma.sql`report=report-'draining'`],
+    [Prisma.sql`report=report||'{"processingBlocked":["disabled"]}'`, Prisma.sql`report=report-'processingBlocked'`],
+    [Prisma.sql`report=jsonb_set(report,'{codex,version}','"0.177.4"')`,
+      Prisma.sql`report=jsonb_set(report,'{codex,version}','"0.177.3"')`],
+    [Prisma.sql`report=report||'{"knowledgeAgentProviders":[]}'`,
+      Prisma.sql`report=report||'{"knowledgeAgentProviders":["codex"]}'`],
+  ];
+  for (const [disable, restore] of controls) {
+    await updateDevice(disable);
+    await sweep();
+    assert.equal(await count(), 2);
+    await updateDevice(restore);
+  }
+  const updatePreference = (changes: Prisma.Sql) =>
+    db.$executeRaw`UPDATE public."UserTaskReminderPreference" SET ${changes} WHERE "userId"=${userId}`;
+  await updatePreference(Prisma.sql`"quietHoursEnabled"=true,"quietHoursStartHour"=0,"quietHoursEndHour"=0`);
+  await sweep();
+  assert.equal(await count(), 2);
+  await updatePreference(Prisma.sql`"quietHoursEnabled"=false,"inAppEnabled"=false`);
+  await sweep();
+  assert.equal(await count(), 2);
+  await updatePreference(Prisma.sql`"inAppEnabled"=true`);
+
+  beforeTransaction = async () => {
+    beforeTransaction = undefined;
+    await db.$executeRaw`DELETE FROM public."UserLocationRole" WHERE "userId"=${userId} AND "locationId"=${location}`;
+  };
+  await sweep();
+  assert.equal(await count(), 2);
+  await db.$queryRaw`SELECT public.test_member(${location},${actor},'admin')::text`;
+  await sweep();
+  assert.equal(await count(), 3);
 });
 
 test("a failing owner cannot take the entire 50-attempt batch", async () => {

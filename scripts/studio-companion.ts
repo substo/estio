@@ -66,7 +66,7 @@ import { detectModel, hubDirectory, ModelManager, modelVenv } from "../lib/studi
 import { createPlaywrightYoutubeBrowser, createYoutubeSearchHandler, findChrome, openYoutubeLogin, youtubeBrowserProfile } from "../lib/studio/companion/youtube-search";
 import { CompanionMetrics, featureForStudioJob, readCompanionResources } from "../lib/studio/companion/metrics";
 
-const version = "studio-companion-90";
+const version = "studio-companion-91";
 const rediscoverMs = 10 * 60_000;
 const usage = "Usage: npm run start:studio-companion -- pair --origin <https origin> [--name 'My Mac'] | start [--once] | readiness | youtube-login\nRun in the background: bash scripts/studio-companion-launchagent.sh install";
 const messages: Record<string, string> = {
@@ -104,17 +104,19 @@ export async function main(argv = process.argv.slice(2), deps: { pairing?: Pairi
   const shutdown = () => controller.abort();
   process.on("SIGINT", shutdown); process.on("SIGTERM", shutdown);
   try {
-    const admission = await loadKnowledgeCliAdmission();
+    const pairing = command === "start" ? await loadCredentials().catch(error => {
+      throw error instanceof Error && error.message === "keychain_write_failed" ? error : new Error("not_paired");
+    }) : undefined;
+    let pulse: () => void = () => {};
+    const admission = await loadKnowledgeCliAdmission({ deviceId: pairing?.config.deviceId, onModelResult: () => pulse() });
     const adapters = { codex: createLocalTextAdapter("codex", undefined, (v, m, signal) => admission.admitModel("codex", v, m, signal)),
       claude: createLocalTextAdapter("claude", undefined, (v, m, signal) => admission.admitModel("claude", v, m, signal)) };
     // Capability reports carry the advisory model lists (Codex app-server `model/list`, Claude curated); job checks skip them.
     const readiness = async () => ({ codex: await adapters.codex.readiness(controller.signal, { listModels: true }), claude: await adapters.claude.readiness(controller.signal, { listModels: true }) });
     let [discovery, videoTools]: [Discovery, VideoTools] = await Promise.all([discover(), discoverVideoTools()]);
-    if (command === "readiness") { console.log(JSON.stringify({ ...await readiness(), ...discovery, video: videoTools.report })); return; }
-    const { config, credentials, migrated } = await loadCredentials().catch(error => {
-      throw error instanceof Error && error.message === "keychain_write_failed" ? error : new Error("not_paired"); });
+    if (!pairing) { console.log(JSON.stringify({ ...await readiness(), ...discovery, video: videoTools.report })); return; }
+    const { config, credentials, migrated } = pairing;
     const log = (event: Record<string, unknown>) => console.log(JSON.stringify({ at: new Date().toISOString(), ...event }));
-    let pulse: () => void = () => {};
     const metrics = new CompanionMetrics({ file: join(os.homedir(), "Library", "Logs", "Estio", "studio-metrics.jsonl"), onChange: () => pulse() });
     await metrics.load();
     const resources = createCompanionResourceAdmission(readCompanionResources, { onChange: reason => {

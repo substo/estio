@@ -148,6 +148,23 @@ test("Devices groups online and offline Macs by connectivity, even if processing
   assert.equal([...html.matchAll(/>Remove Mac</g)].length, 3);
 });
 
+test("Devices names the selected model in failure guidance and at the recovery notice target", async () => {
+  const device: StudioDeviceSummary = {
+    ...offline, online: true, status: "online", capabilities: {
+      knowledgeCliChecks: [
+        { provider: "codex", version: "0.177.3", result: "admitted" },
+        { provider: "codex", version: "0.177.3", model: "synthetic-recovered", result: "admitted" },
+        { provider: "claude", version: "2.1.346", model: "synthetic-failed", result: "failed" },
+      ],
+    },
+  };
+  const html = await renderSettings({ app: "substo", role: "ADMIN", devices: [device] });
+  assert.match(html, /id="knowledge-cli-fixture-mac"/);
+  const renderedText = html.replace(/<[^>]*>/g, "");
+  assert.match(renderedText, /Codex 0\.177\.3 · synthetic-recovered passed the Knowledge tool check/);
+  assert.match(renderedText, /Claude 2\.1\.346 · synthetic-failed did not pass the Knowledge check\. Select another Research model/);
+});
+
 test("Devices is read-only for Location members", async () => {
   const html = await renderSettings({ app: "substo", role: "MEMBER", devices: [offline] });
   assert.match(html, /Ask a Business admin to change settings/);

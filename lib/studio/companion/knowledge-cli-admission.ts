@@ -1,15 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { open, rename, rm, writeFile } from "node:fs/promises";
 import { constants } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { z } from "zod";
 import { withKnowledgeAgentMcp } from "../knowledge-agent/broker";
 import { knowledgeAgentTools, knowledgeAgentToolsFor } from "../knowledge-agent/tools";
 import { StudioProviderRejectedError } from "../worker/handlers";
-import { defaultConfigDir } from "./config";
+import { defaultConfigDir, writePrivateJson } from "./config";
 import { CompanionProcessError, runNativeProcess, type ProcessRunner } from "./process";
 import { tmpdir } from "node:os";
-import { createLocalTextAdapter, type CliReadiness, type LocalProvider } from "./providers";
+import { createLocalTextAdapter, modelPattern, type CliReadiness, type LocalProvider } from "./providers";
 
 // Bump when restricted launch settings, stream validation, or the MCP contract changes incompatibly.
 const contract = 4;
@@ -18,6 +18,29 @@ const providers = ["codex", "claude"] as const;
 const entry = z.object({ version: z.string().regex(knowledgeCliVersion), result: z.enum(["admitted", "failed", "checking"]), retryAt: z.number().finite() });
 const cacheSchema = z.object({ contract: z.literal(contract), codex: entry.optional(), claude: entry.optional() });
 type Cache = z.infer<typeof cacheSchema>;
+const modelLimit = 30;
+const modelOutcome = z.object({
+  provider: z.enum(providers),
+  version: z.string().regex(knowledgeCliVersion),
+  model: z.string().regex(modelPattern),
+  result: z.enum(["admitted", "failed"]),
+  checkedAt: z.number().int().positive().max(9_999_999_999_999),
+});
+type ModelOutcome = z.infer<typeof modelOutcome>;
+const outcomesSchema = z.object({ contract: z.literal(contract), rows: z.array(modelOutcome).max(modelLimit) });
+const modelKey = ({ provider, version, model }: Pick<ModelOutcome, "provider" | "version" | "model">) =>
+  JSON.stringify([provider, version, model]);
+
+async function readPrivateJson(file: string, limit: number): Promise<unknown> {
+  try {
+    const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const stat = await handle.stat();
+      if (stat.isFile() && stat.uid === process.getuid?.() && (stat.mode & 0o077) === 0 && stat.size <= limit)
+        return JSON.parse(await handle.readFile("utf8"));
+    } finally { await handle.close(); }
+  } catch { /* Missing or untrusted state requires a new probe. */ }
+}
 
 async function verifyProcessControls(signal: AbortSignal, run: ProcessRunner) {
   const request = { command: process.execPath, args: ["-e", "setInterval(() => {}, 1000)"], cwd: tmpdir(), maxOutputBytes: 512 };
@@ -89,19 +112,30 @@ export async function probeKnowledgeCli(provider: LocalProvider, version: string
 
 export async function loadKnowledgeCliAdmission(options: {
   file?: string;
+  deviceId?: string;
   probe?: typeof probeKnowledgeCli;
   now?: () => number;
+  onModelResult?: () => void;
 } = {}) {
   const file = options.file ?? join(defaultConfigDir(), "knowledge-cli-admission.json");
-  let cache: Cache = { contract };
-  try {
-    const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
-    try {
-      const stat = await handle.stat();
-      if (stat.isFile() && stat.uid === process.getuid?.() && (stat.mode & 0o077) === 0 && stat.size <= 2048)
-        cache = cacheSchema.parse(JSON.parse(await handle.readFile("utf8")));
-    } finally { await handle.close(); }
-  } catch { /* Missing or untrusted proof requires the canary again. */ }
+  const cached = cacheSchema.safeParse(await readPrivateJson(file, 2048));
+  const cache: Cache = cached.success ? cached.data : { contract };
+  const modelFile = options.deviceId ? `knowledge-cli-model-outcomes-${z.string().uuid().parse(options.deviceId)}.json` : undefined;
+  const directory = dirname(file);
+  const saved = modelFile ? outcomesSchema.safeParse(await readPrivateJson(join(directory, modelFile), 8192)) : undefined;
+  // These rows describe the last probe. The session cache below authorizes model use.
+  const outcomes = new Map(saved?.success ? saved.data.rows.map(row => [modelKey(row), row]) : []);
+  let saving = Promise.resolve();
+  const now = options.now ?? Date.now;
+  const remember = async (key: string, row: ModelOutcome) => {
+    outcomes.delete(key);
+    outcomes.set(key, row);
+    if (outcomes.size > modelLimit) outcomes.delete(outcomes.keys().next().value!);
+    if (!modelFile) return;
+    saving = saving.then(() => writePrivateJson(directory, modelFile, { contract, rows: [...outcomes.values()] }))
+      .catch(() => { /* Keep reporting the outcome from this session. */ });
+    await saving;
+  };
   const admitted = (provider: LocalProvider, version?: string) =>
     Boolean(version && cache[provider]?.version === version && cache[provider]?.result === "admitted");
   let checking = false;
@@ -112,51 +146,54 @@ export async function loadKnowledgeCliAdmission(options: {
     async admitModel(provider: LocalProvider, version: string | undefined, model: string | undefined, signal: AbortSignal) {
       if (!version || !admitted(provider, version)) return false;
       if (!model) return true;
-      const key = JSON.stringify([provider, version, model]);
+      if (!modelPattern.test(model)) return false;
+      signal.throwIfAborted();
+      const scope = { provider, version, model };
+      const key = modelKey(scope);
       const proof = models.get(key);
-      const now = options.now ?? Date.now;
       if (proof === 0) return true;
       if (proof && proof > now()) return false;
       const running = modelChecks.get(key);
       if (running) return running;
       const check = (async () => {
+        let changed = false;
         try {
           await (options.probe ?? probeKnowledgeCli)(provider, version, signal, undefined, model);
+          signal.throwIfAborted();
           models.set(key, 0);
+          await remember(key, { ...scope, result: "admitted", checkedAt: now() });
+          changed = true;
           return true;
         } catch {
           signal.throwIfAborted();
-          models.delete(key);
           models.set(key, now() + 60 * 60_000);
+          await remember(key, { ...scope, result: "failed", checkedAt: now() });
+          changed = true;
           return false;
         } finally {
-          if (models.size > 30) models.delete(models.keys().next().value!);
+          if (models.size > modelLimit) models.delete(models.keys().next().value!);
           modelChecks.delete(key);
+          if (changed) options.onModelResult?.();
         }
       })();
       modelChecks.set(key, check);
       return check;
     },
     report(status: Record<LocalProvider, CliReadiness>) {
+      const latest = [...outcomes.values()].reverse();
       return providers.flatMap(provider => {
         const version = status[provider].version;
         if (!status[provider].ready || !version || !knowledgeCliVersion.test(version)) return [];
         const result = admitted(provider, version) ? "admitted" : cache[provider]?.version === version ? cache[provider]?.result : "checking";
-        // Keep reporting unresolved failures after the retry cooldown. A successful retry clears the failure.
-        const failedModel = [...models].reverse().find(([key, retryAt]) => {
-          const [name, testedVersion] = JSON.parse(key) as [string, string, string];
-          return name === provider && testedVersion === version && retryAt > 0;
-        });
-        return [{ provider, version, result }, ...(failedModel ? [{
-          provider, version, result: "failed" as const, model: (JSON.parse(failedModel[0]) as [string, string, string])[2],
-        }] : [])];
+        const outcome = result === "admitted" && latest.find(row => row.provider === provider && row.version === version);
+        const model = outcome && (modelChecks.has(modelKey(outcome)) ? { ...outcome, result: "checking" as const } : outcome);
+        return [{ provider, version, result }, ...(model ? [model] : [])];
       });
     },
     async check(status: Record<LocalProvider, CliReadiness>, canProbe: (provider: LocalProvider) => boolean, signal: AbortSignal,
       onResult: (provider: LocalProvider, version: string, result: "admitted" | "failed") => void) {
       if (checking) return;
       checking = true;
-      const now = options.now ?? Date.now;
       try {
         for (const provider of providers) {
           const { ready, version } = status[provider];
