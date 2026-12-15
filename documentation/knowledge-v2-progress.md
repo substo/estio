@@ -286,12 +286,15 @@ The green production worker passed the current handler and heartbeat checks with
 
 The [release checks](2026-12-15/knowledge-v2-scheduled-conversation-watch-release.md) passed. The release branch and clean canonical checkout advanced to `a228ea1e`. All 134 routing tests, 101 focused checks, both standalone starts, changed-module TypeScript and build `SVqWN-wnP8UvNmQsUAJia` passed. The final commit added only the verification note. Migration `20261219268000` matched the current Mac and rejected a missing checkout in a rollback transaction. A fresh connection confirmed parity and all 431 citations.
 
-At 08:21 blue still served `959ecc17`. The old green process had drained. The worker was healthy. Companion 84 reported Codex admitted, E5 ready and the latest Claude check failed. Neither edition had any paid holds or recent settlements. Clearing the verified detached worker preview cache released 3,772,968,960 allocated bytes. The preview stayed intact. The volume had 25,902,252,032 bytes free after cleanup. The server release awaits separate approval. No Mac upgrade is required.
+At 08:21 blue still served `959ecc17`. The old green process had drained. The worker was healthy. Companion 84 reported Codex admitted, E5 ready and the latest Claude check failed. Neither edition had any paid holds or recent settlements. Clearing the verified detached worker preview cache released 3,772,968,960 allocated bytes. The preview stayed intact. The volume had 25,902,252,032 bytes free after cleanup.
+
+**[Live scheduled import](2026-12-15/knowledge-v2-conversation-import-live.md).** At 08:33 green served `a228ea1e` with build `8DmKGtCAmToM920A69U7l`. Both sites matched. The worker passed all 11 checks. The new migration and 431 citations passed verification. Companion 84 collected 33 turns. The comparison failed on `list_outline` with `knowledge_context_limit`. The tool needed 5,121 bytes with 2,052 left. The saved position remained unchanged. No paid usage occurred. Test the complete comparison under the existing budget before another deployment.
 
 ## Decision log
 
 | Date | Decision | Source |
 |---|---|---|
+| 2026-12-15 | Deploy a228ea1e and verify the scheduled import. Keep Companion 84 online. | Owner |
 | 2026-12-15 | Retry release 959ecc17 and start Companion 84 after verification. | Owner |
 | 2026-12-15 | Deploy 00a07523 now. Upgrade the idle paired Mac to Companion 84. Permit Claude only for startup checks. | Owner |
 | 2026-12-14 | Continue through Phases 3–7. Reduce repeated setup, elapsed time and cost while retaining the full implementation and tests. Carry open Phase 2 live checks forward. | Owner direction and orchestrator follow-up |
