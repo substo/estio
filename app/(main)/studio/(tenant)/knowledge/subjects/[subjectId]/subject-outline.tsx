@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { readingBulletText, type ReadingLevelBullet } from "@/lib/studio/knowledge-reading-levels-policy";
 import type { KnowledgeBulletCitation, KnowledgeFreshness, KnowledgeScreenEvidence } from "@/lib/studio/knowledge-screens-data";
 import { EvidenceQuote, linkClass } from "../../screen-ui";
-import { EvidenceLink } from "../../evidence/evidence-link";
+import { EvidenceLink, restoreEvidenceFocus } from "../../evidence/evidence-link";
 import { ReadingBulletText } from "../../reading-bullet";
 import { useOptionalKnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel";
 import { ASK_AI } from "@/lib/branding/ask-ai";
@@ -140,19 +140,27 @@ export function SubjectOutline({ topicPaths, topicHrefs, locationId, canDecide, 
     setOverrides({});
   }
 
-  useEffect(() => {
-    if (!targetId) return;
-    const target = document.getElementById(`knowledge-section-${targetId}`);
-    target?.focus({ preventScroll: true });
-    target?.scrollIntoView({ block: "start" });
-  }, [targetId, topics[0]?.id]);
-
-  const wasReviewing = useRef(reviewing);
+  const outline = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const topicId = topics[0]?.id;
+  const previousView = useRef<{ targetId?: string; topicId?: string; reviewing?: boolean }>(null);
   useEffect(() => {
-    if (wasReviewing.current && !reviewing) heading.current?.focus({ preventScroll: true });
-    wasReviewing.current = reviewing;
-  }, [reviewing]);
+    const previous = previousView.current;
+    previousView.current = { targetId, topicId, reviewing };
+
+    // Evidence Back takes priority over topic navigation and closing Review.
+    if (restoreEvidenceFocus(id => {
+      const opener = document.getElementById(id);
+      return opener && outline.current?.contains(opener) && opener.getClientRects().length ? opener : null;
+    })) return;
+
+    if (targetId && (targetId !== previous?.targetId || topicId !== previous?.topicId)) {
+      const target = document.getElementById(`knowledge-section-${targetId}`);
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: "start" });
+    }
+    if (previous?.reviewing && !reviewing) heading.current?.focus({ preventScroll: true });
+  }, [targetId, topicId, reviewing]);
 
   useBackoffRefresh(activeCascades || Boolean(refreshingLevels));
 
@@ -261,7 +269,7 @@ export function SubjectOutline({ topicPaths, topicHrefs, locationId, canDecide, 
     </li>;
   }
 
-  if (reviewing) return <div className="min-w-0 space-y-3">
+  if (reviewing) return <div ref={outline} className="min-w-0 space-y-3">
     {updatesToolbar}
     {reviewDetail ? <UpdateReview key={reviewDetail.update.id} detail={reviewDetail} locationId={locationId}
       canDecide={canDecide} afterDecision={afterReviewDecision} onCascadeChanged={checkCascade} path={topicPaths?.[reviewDetail.update.topicId]} />
@@ -270,7 +278,7 @@ export function SubjectOutline({ topicPaths, topicHrefs, locationId, canDecide, 
     {looseCascades.map(chain => <CascadeSteps key={chain.id} chain={chain} locationId={locationId} canDecide={canDecide} onChanged={checkCascade} />)}
   </div>;
 
-  return <div className="min-w-0">
+  return <div ref={outline} className="min-w-0">
     <div className="knowledge-reading">
       <div className="kf-title">
         <div className="min-w-0">

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { build } from "esbuild";
 import { chromium, type Locator, type Page } from "playwright";
 import postcss from "postcss";
@@ -9,11 +9,14 @@ import tailwindcss from "tailwindcss";
 const origin = "https://subject-layout.fixture.invalid";
 const knowledge = "./app/(main)/studio/(tenant)/knowledge";
 const subject = knowledge + "/subjects/[subjectId]";
+const subjectPath = "/studio/knowledge/subjects/orchard";
+const loansPath = subjectPath + "?topic=loans";
 const evidencePath = "/studio/knowledge/evidence/10000000-0000-4000-8000-000000000001/1/10000000-0000-4000-8000-000000000002";
 
 async function assets() {
   const bundle = await build({
     stdin: { resolveDir: process.cwd(), loader: "tsx", contents: `
+      import { useSyncExternalStore } from "react";
       import { createRoot } from "react-dom/client";
       import { AppShell } from "@/components/app-shell/app-shell";
       import { KnowledgeChatPanel } from "./app/(main)/studio/_components/knowledge-chat-panel";
@@ -24,19 +27,16 @@ async function assets() {
       import { UpdateToolbar } from "${subject}/update-review";
       import { SubjectOutline } from "${subject}/subject-outline";
       import { ReadingLevelProvider } from "${subject}/reading-level";
-      import { EvidenceFocusReturn } from "${knowledge}/evidence/evidence-link";
       import { SavedEvidenceViewer } from "${knowledge}/evidence/saved-evidence-viewer";
 
-      const params = new URLSearchParams(location.search);
-      const review = params.get("view") !== "subject";
-      const pending = review && params.get("view") !== "empty";
-      document.documentElement.classList.toggle("dark", params.has("dark"));
       const id = "orchard";
-      const node = (id, name, parent_id, children = []) => ({ id, name, parent_id, depth: parent_id ? 1 : 0,
+      const nestedFixture = location.pathname === "${subjectPath}";
+      const node = (id, name, parent_id, children = [], depth = parent_id ? 1 : 0) => ({ id, name, parent_id, depth,
         kind: "page", group: "Library", children });
       const tree = node(id, "Orchard Library", null, [
         node("membership", "Membership", id), node("events", "Community events", id),
-        node("archives", "Archives and collections", id), node("loans", "Loans", id),
+        node("archives", "Archives and collections", id),
+        nestedFixture ? node("services", "Services", id, [node("loans", "Loans", "services", [], 2)]) : node("loans", "Loans", id),
       ]);
       const quote = "Library loans last sixteen days.";
       const evidence = { revision: 1, headRevision: 2, historical: true, quote, statementText: quote,
@@ -46,20 +46,37 @@ async function assets() {
       const change = { id: "proposal", topicId: "loans", topicName: "Loans", headline: quote, kind: "revise",
         state: "pending", reason: "ask_first", before: "Library loans last twelve days.", after: quote,
         quotes: [{ id: "loan-proof", title: evidence.source.name, quote, href: "${evidencePath}", position: "Saved paste" }], retiring: [], createdAt: "2026-12-15T00:00:00Z" };
-      const tabs = [
-        ...(review ? [{ key: "review", label: "Review", href: "?view=review", count: pending ? 1 : 0, current: true }] : []),
-        { key: "sources", label: "Sources", href: "?view=subject" },
-        { key: "history", label: "History", href: "?view=empty" },
-      ];
-      createRoot(document.querySelector("#root")).render(
-        <AppShell product="studio" app="substo" activeLocationId="fixture" studioLocationId="fixture"
+      const section = {
+        id: "10000000-0000-4000-8000-000000000001", text: quote,
+        bullets: [{ text: quote, citations: ["10000000-0000-4000-8000-000000000002"] }],
+        bulletCitations: { "10000000-0000-4000-8000-000000000002": { kind: "evidence", href: "${evidencePath}" } },
+      };
+      const filler = (label, topicId) => Array.from({ length: 10 }, (_, index) => ({
+        id: label + index, text: label + " " + (index + 1), topicId,
+      }));
+      const subscribe = listener => {
+        window.addEventListener("popstate", listener);
+        return () => window.removeEventListener("popstate", listener);
+      };
+      function Fixture() {
+        const params = new URLSearchParams(useSyncExternalStore(subscribe, () => location.search));
+        const nested = nestedFixture && params.get("topic") === "loans";
+        const review = nestedFixture ? params.get("view") === "review" : params.get("view") !== "subject";
+        const pending = review && params.get("view") !== "empty";
+        const tabs = [
+          ...(review || nested ? [{ key: "review", label: "Review", href: nested ? "${loansPath}&view=review" : "?view=review",
+            count: pending ? 1 : 0, current: review }] : []),
+          { key: "sources", label: "Sources", href: "?view=subject" },
+          { key: "history", label: "History", href: "?view=empty" },
+        ];
+        document.documentElement.classList.toggle("dark", params.has("dark"));
+        return <AppShell product="studio" app="substo" activeLocationId="fixture" studioLocationId="fixture"
           locations={[]} platformLoginLocations={null} impersonation={null} canViewAiUsage={false} locationAdmin tenantHost={false}>
           {location.pathname === "${evidencePath}"
             ? <main className="mx-auto w-full min-w-0 max-w-3xl space-y-4 p-4 sm:p-6 md:p-8">
               <SavedEvidenceViewer evidence={evidence} />
             </main>
             : <main className="studio-visual knowledge-subject knowledge-form">
-              <EvidenceFocusReturn />
               <KnowledgeChatPanel contextKey={id} description={tree.name}
                 initialFocus={{ topicId: "loans", label: "Loans" }}
                 toolbar={<SubjectCrumbs subjectName={tree.name} subjectHref="/" />}
@@ -69,24 +86,29 @@ async function assets() {
                 chat={<SubjectKnowledgeChat locationId="fixture" subjectId={id} draftScope="fixture" setup={null} canLearn />}>
                 <div className="knowledge-subject-grid">
                   <ReadingLevelProvider><div className="knowledge-subject-body">
-                    <TopicTree locationId="fixture" tree={tree} editable selected={pending ? "loans" : id} marked={pending ? "loans" : undefined} />
+                    <TopicTree locationId="fixture" tree={tree} editable selected={pending || nested ? "loans" : id} marked={pending ? "loans" : undefined} />
                     <SubjectOutline locationId="fixture" subjectId={id} subjectName={tree.name} canDecide
-                      overviewId={id} overviewBullets={[]} all={false} initialCascades={[]} topicPaths={{ loans: ["Loans"] }}
-                      topics={[{ id, name: tree.name, href: "/", bullets: [], sections: [{
-                        id: "10000000-0000-4000-8000-000000000001", text: quote,
-                        bullets: [{ text: quote, citations: ["10000000-0000-4000-8000-000000000002"] }],
-                        bulletCitations: { "10000000-0000-4000-8000-000000000002": { kind: "evidence", href: "${evidencePath}" } },
-                      }] }]}
+                      overviewId={nested ? undefined : id} overviewBullets={[]} all={false} initialCascades={[]}
+                      targetId={nested && !pending ? "loans" : undefined} topicPaths={{ loans: ["Loans"] }}
+                      topics={nested ? [{
+                        id: "services", name: "Services", href: "${loansPath}",
+                        bullets: [{ text: "Services summary", citations: [section.id] }],
+                        sections: [...filler("Service", "services"), {
+                          ...section, topicId: "loans", topicLabel: "Loans",
+                          bullets: [section.bullets[0], { ...section.bullets[0], text: "Loan terms" }, { ...section.bullets[0], text: "Loan period" }],
+                        }, ...filler("Loan detail", "loans")],
+                      }] : [{ id, name: tree.name, href: "/", bullets: [], sections: [section] }]}
                       reviewing={review} reviewDetail={pending ? { v2: change, update: { id: change.id, topicId: "loans" },
                         subjectId: id, subjectName: tree.name } : null}
-                      updatesToolbar={review && <UpdateToolbar locationId="fixture" exit="?view=subject" position={pending ? 1 : 0}
+                      updatesToolbar={review && <UpdateToolbar locationId="fixture" exit={nested ? "${loansPath}" : "?view=subject"} position={pending ? 1 : 0}
                         total={pending ? 1 : 0} history={false} />} />
                   </div></ReadingLevelProvider>
                 </div>
               </KnowledgeChatPanel>
             </main>}
-        </AppShell>,
-      );
+        </AppShell>;
+      }
+      createRoot(document.querySelector("#root")).render(<Fixture />);
     ` },
     bundle: true, write: false, jsx: "automatic", platform: "browser", logLevel: "silent",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -97,7 +119,16 @@ async function assets() {
           "next/navigation": `export const useRouter = () => ({ push: href => location.assign(href), back: () => history.back(), refresh() {} });
             export const usePathname = () => location.pathname, useSearchParams = () => new URLSearchParams(location.search);`,
           "next/link": `import { createElement } from "react";
-            export default function Link({ href, scroll, prefetch, ...props }) { return createElement("a", { href, ...props }); }`,
+            export default function Link({ href, scroll, prefetch, onClick, ...props }) {
+              return createElement("a", { href, ...props, onClick(event) {
+                onClick?.(event);
+                if (event.defaultPrevented || location.pathname !== "${subjectPath}" ||
+                  new URL(href, location.href).pathname !== "${subjectPath}") return;
+                event.preventDefault();
+                history.pushState(null, "", href);
+                window.dispatchEvent(new PopStateEvent("popstate"));
+              } });
+            }`,
           "@/components/wrapper/brand-experience": "export const useBrandExperience = () => 'substo';",
           "@/app/(main)/admin/_components/impersonation-banner": "export const ImpersonationBanner = () => null;",
           "@/app/(main)/studio/actions": "export const openEstioStudioLocation = forbidden;",
@@ -142,6 +173,20 @@ async function assertReachable(locator: Locator, width: number) {
   await locator.click({ trial: true, timeout: 2_000 });
 }
 
+async function serveFixture(page: Page, fixture: Awaited<ReturnType<typeof assets>>) {
+  await page.route("**/*", route => {
+    const { origin: source, pathname } = new URL(route.request().url());
+    if (source !== origin) return route.abort();
+    if (pathname === "/bundle.js") return route.fulfill({ contentType: "application/javascript", body: fixture.script });
+    if (pathname === "/styles.css") return route.fulfill({ contentType: "text/css", body: fixture.css });
+    if (route.request().resourceType() !== "document") return route.abort();
+    return route.fulfill({ contentType: "text/html", body: `
+      <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/styles.css">
+      <div id="root"></div><script src="/bundle.js"></script>
+    ` });
+  });
+}
+
 test("subject actions and a pending topic fit without widening the document", { timeout: 90_000 }, async () => {
   const fixture = await assets();
   const browser = await chromium.launch({ channel: "chrome" });
@@ -150,17 +195,7 @@ test("subject actions and a pending topic fit without widening the document", { 
       const page = await browser.newPage({ viewport: { width, height: 800 }, isMobile: width <= 430, hasTouch: width <= 430,
         reducedMotion: "reduce" });
       page.setDefaultTimeout(7_500);
-      await page.route("**/*", route => {
-        const { origin: source, pathname } = new URL(route.request().url());
-        if (source !== origin) return route.abort();
-        if (pathname === "/bundle.js") return route.fulfill({ contentType: "application/javascript", body: fixture.script });
-        if (pathname === "/styles.css") return route.fulfill({ contentType: "text/css", body: fixture.css });
-        if (route.request().resourceType() !== "document") return route.abort();
-        return route.fulfill({ contentType: "text/html", body: `
-          <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/styles.css">
-          <div id="root"></div><script src="/bundle.js"></script>
-        ` });
-      });
+      await serveFixture(page, fixture);
       const errors: Error[] = [];
       page.on("pageerror", error => errors.push(error));
       for (const theme of ["light", "dark"]) {
@@ -259,6 +294,94 @@ test("subject actions and a pending topic fit without widening the document", { 
         }
       }
       await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test("evidence Back restores the exact repeated citation on a nested topic", { timeout: 45_000 }, async t => {
+  const fixture = await assets();
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    for (const width of [1280, 360]) {
+      await t.test(`${width}px`, view => checkNestedTopic(width, view));
+    }
+
+    async function checkNestedTopic(width: number, view: TestContext) {
+      const mobile = width === 360;
+      const page = await browser.newPage({ viewport: { width, height: 800 }, isMobile: mobile, hasTouch: mobile,
+        reducedMotion: "reduce" });
+      view.after(() => page.close());
+      page.setDefaultTimeout(4_000);
+      await serveFixture(page, fixture);
+      const errors: Error[] = [];
+      page.on("pageerror", error => errors.push(error));
+      const target = page.locator("#knowledge-section-loans");
+      const heading = page.getByRole("heading", { name: "Services", level: 1 });
+      const citations = page.getByRole("link", { name: "Open saved evidence 2" });
+      const reviewCard = page.locator("#knowledge-update-proposal");
+
+      await page.goto(origin + subjectPath);
+      const rail = page.getByRole("navigation", { name: mobile ? "Topic shortcuts" : "Topics", exact: true });
+      const loans = rail.getByRole("link", { name: "Loans", exact: true });
+      if (mobile) await loans.tap();
+      else {
+        await loans.focus();
+        await page.keyboard.press("Enter");
+      }
+      await page.waitForURL(origin + loansPath);
+      await heading.waitFor();
+      assert.equal(await loans.getAttribute("aria-current"), "page");
+      await assertTopicLanding();
+
+      await page.goto(origin + loansPath);
+      await assertTopicLanding();
+      assert.deepEqual(await citations.evaluateAll(nodes => nodes.map(node => node.getAttribute("href"))),
+        [evidencePath, evidencePath, evidencePath]);
+      const ids = await citations.evaluateAll(nodes => nodes.map(node => node.id));
+      assert.equal(new Set(ids).size, 3);
+      for (const index of [1, 2, 0]) {
+        if (mobile) await citations.nth(index).tap();
+        else {
+          await citations.nth(index).focus();
+          await page.keyboard.press("Enter");
+        }
+        await backFromEvidence(loansPath, ids[index]);
+      }
+
+      await page.evaluate(() => sessionStorage.setItem("kf-evidence-opener", "missing-citation"));
+      await page.reload();
+      await assertTopicLanding();
+
+      await page.getByRole("link", { name: "Review", exact: true }).click();
+      await page.waitForURL(origin + loansPath + "&view=review");
+      await page.waitForFunction(id => document.activeElement?.id === id, await reviewCard.getAttribute("id"));
+      const reviewCitation = page.getByRole("link", { name: "Open saved position" });
+      const reviewOpenerId = await reviewCitation.getAttribute("id");
+      assert.ok(reviewOpenerId);
+      await reviewCitation.click();
+      await backFromEvidence(loansPath + "&view=review", reviewOpenerId);
+      await page.getByRole("link", { name: "Close review" }).click();
+      await page.waitForURL(origin + loansPath);
+      await page.waitForFunction(() => document.activeElement?.matches("h1") && document.activeElement.textContent === "Services");
+      assert.deepEqual(errors, []);
+
+      async function assertTopicLanding() {
+        await page.waitForFunction(() => document.activeElement?.id === "knowledge-section-loans");
+        assert.ok(await target.evaluate(node => Math.abs(node.getBoundingClientRect().top) <= 1),
+          `The nested topic should scroll into view at ${width}px`);
+      }
+
+      async function backFromEvidence(path: string, openerId: string) {
+        await page.waitForURL(origin + evidencePath);
+        await page.getByTestId("evidence-quote").getByText("Library loans last sixteen days.").waitFor();
+        assert.equal(await page.evaluate(() => sessionStorage.getItem("kf-evidence-opener")), openerId);
+        await page.getByRole("button", { name: "Back", exact: true }).click();
+        await page.waitForURL(origin + path);
+        await page.waitForFunction(() => sessionStorage.getItem("kf-evidence-opener") === null);
+        assert.equal(await page.evaluate(() => document.activeElement?.id), openerId, `Focus after Back at ${width}px`);
+      }
     }
   } finally {
     await browser.close();
