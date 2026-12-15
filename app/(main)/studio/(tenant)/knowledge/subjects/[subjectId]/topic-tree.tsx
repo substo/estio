@@ -7,9 +7,12 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import type { KnowledgeTopicNode } from "@/lib/studio/knowledge-base";
-import { subjectHref, topicOptions } from "@/lib/studio/knowledge-screens-presenter";
-import { LevelLink as Link } from "./reading-level";
+import { subjectHref, topicOptions, withReadingLevel } from "@/lib/studio/knowledge-screens-presenter";
+import { LevelLink as Link, useReadingLevel } from "./reading-level";
 import { TopicStructureDialog, type TopicOperation } from "./topic-structure-dialog";
+import { KnowledgeDependencyDialog } from "../dependency-dialog";
+
+type TopicMenuOperation = TopicOperation | "remove";
 
 export function TopicTree({ locationId, tree, selected, editable, editableRoot = editable, marked, category, categoryTopics }: {
   locationId: string; tree: KnowledgeTopicNode; selected: string; editable: boolean; editableRoot?: boolean;
@@ -19,6 +22,7 @@ export function TopicTree({ locationId, tree, selected, editable, editableRoot =
   marked?: string;
 }) {
   const router = useRouter();
+  const { chosen } = useReadingLevel();
   const stripRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const strip = stripRef.current;
@@ -35,16 +39,25 @@ export function TopicTree({ locationId, tree, selected, editable, editableRoot =
   const sheetTrigger = useRef<HTMLButtonElement>(null);
   const focusedMenu = useRef<HTMLButtonElement | null>(null);
   const [sheet, setSheet] = useState(false);
-  const [editor, setEditor] = useState<{ node: KnowledgeTopicNode; operation: TopicOperation; opening: number }>();
+  const [editor, setEditor] = useState<{ node: KnowledgeTopicNode; operation: TopicMenuOperation; opening: number }>();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [status, setStatus] = useState("");
   const options = topicOptions(tree);
+  const structureEditor = editor && editor.operation !== "remove" ? { ...editor, operation: editor.operation } : undefined;
 
-  function edit(node: KnowledgeTopicNode, operation: TopicOperation, trigger: HTMLButtonElement | null) {
+  function edit(node: KnowledgeTopicNode, operation: TopicMenuOperation, trigger: HTMLButtonElement | null) {
     focusedMenu.current = trigger;
     setEditor(previous => ({ node, operation, opening: (previous?.opening ?? 0) + 1 }));
     setDialogOpen(true);
     setStatus("");
+  }
+
+  function restoreFocus() {
+    const trigger = focusedMenu.current;
+    if (trigger?.isConnected && trigger.getClientRects().length) trigger.focus();
+    else if (sheet) sheetTitleRef.current?.focus();
+    else if (sheetTrigger.current?.getClientRects().length) sheetTrigger.current.focus();
+    else titleRef.current?.focus();
   }
 
   const keep = category ? new Set(categoryTopics) : undefined;
@@ -119,24 +132,30 @@ export function TopicTree({ locationId, tree, selected, editable, editableRoot =
       </Sheet>}
     </div>
     {status && !sheet ? <p role="status" className="mt-2 text-sm text-muted-foreground">{status}</p> : null}
-    <TopicStructureDialog open={dialogOpen} editor={editor} tree={tree} locationId={locationId} onClose={() => setDialogOpen(false)}
-      restoreFocus={() => {
-        const trigger = focusedMenu.current;
-        if (trigger?.isConnected && trigger.getClientRects().length) trigger.focus();
-        else if (sheet) sheetTitleRef.current?.focus();
-        else if (sheetTrigger.current?.getClientRects().length) sheetTrigger.current.focus();
-        else titleRef.current?.focus();
-      }}
-      onSaved={(topicId, operation) => {
-        setStatus({ rename: "Name saved.", move: "Topic moved.", merge: "Topics merged.",
-          split: "Topic split.", pins: "Pins saved." }[operation]);
-        setDialogOpen(false);
-        if (operation === "split") {
-          setSheet(false);
-          router.push(hrefFor(topicId));
-        }
-        router.refresh();
-      }} />
+    {editor?.operation === "remove"
+      ? <KnowledgeDependencyDialog kind="topic" locationId={locationId} subjectId={tree.id} id={editor.node.id}
+        name={editor.node.name} open={dialogOpen} onOpen={setDialogOpen} onCloseFocus={restoreFocus}
+        onSaved={parentId => {
+          focusedMenu.current = null;
+          setStatus("Topic removed.");
+          setDialogOpen(false);
+          if (selected === editor.node.id && parentId) {
+            setSheet(false);
+            router.replace(withReadingLevel(hrefFor(parentId), chosen));
+          } else router.refresh();
+        }} />
+      : <TopicStructureDialog open={dialogOpen} editor={structureEditor}
+        tree={tree} locationId={locationId} onClose={() => setDialogOpen(false)} restoreFocus={restoreFocus}
+        onSaved={(topicId, operation) => {
+          setStatus({ rename: "Name saved.", move: "Topic moved.", merge: "Topics merged.",
+            split: "Topic split.", pins: "Pins saved." }[operation]);
+          setDialogOpen(false);
+          if (operation === "split") {
+            setSheet(false);
+            router.push(hrefFor(topicId));
+          }
+          router.refresh();
+        }} />}
   </div>;
 }
 
@@ -146,13 +165,14 @@ function ChangeDot() {
 
 function TopicBranch({ node, hrefFor, selected, marked, editable, editableRoot, onEdit, onSelect }: {
   node: KnowledgeTopicNode; hrefFor: (id: string) => string; selected: string; marked?: string; editable: boolean; editableRoot: boolean;
-  onEdit: (node: KnowledgeTopicNode, operation: TopicOperation, trigger: HTMLButtonElement | null) => void; onSelect: () => void;
+  onEdit: (node: KnowledgeTopicNode, operation: TopicMenuOperation, trigger: HTMLButtonElement | null) => void; onSelect: () => void;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
-  const openingEditor = useRef<TopicOperation>(null);
-  const commands: Array<{ operation: TopicOperation; label: string }> = node.parent_id
+  const openingEditor = useRef<TopicMenuOperation>(null);
+  const commands: Array<{ operation: TopicMenuOperation; label: string }> = node.parent_id
     ? [{ operation: "rename", label: "Rename" }, { operation: "move", label: "Move" },
-      { operation: "split", label: "Split" }, { operation: "merge", label: "Merge" }, { operation: "pins", label: "Manage pins" }]
+      { operation: "split", label: "Split" }, { operation: "merge", label: "Merge" }, { operation: "pins", label: "Manage pins" },
+      ...(!node.children.length && editableRoot ? [{ operation: "remove" as const, label: "Remove empty topic" }] : [])]
     : [{ operation: "rename", label: "Rename" }];
   const Icon = !node.parent_id ? BookOpen : node.kind === "page" ? FileText : CircleDashed;
   return <li>

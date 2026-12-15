@@ -7,6 +7,7 @@ import { KnowledgeChatPanel } from "../../../../_components/knowledge-chat-panel
 import { SubjectKnowledgeChat } from "./subject-knowledge-chat";
 import type { SetupState } from "../../_review/discussion-actions";
 import { canManageStudioAi } from "@/lib/studio/ai-settings-policy";
+import { SubjectRemoval } from "../subject-removal";
 import { auth } from "@clerk/nextjs/server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -177,14 +178,15 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
     {canLearn && <LearnProjectControl checkoutState={checkoutState ?? undefined} saved={checkoutState?.projectScopes} initiallyOpen={query.learn === "1"} />}
     {canDecide && <Link href={`/studio/knowledge/subjects/${subjectId}/publication`} className="studio-action">Website publication</Link>}
     <Link href={`/studio/knowledge/subjects/${subjectId}/settings`} className="studio-action">Knowledge settings</Link>
+    {editable && isAdmin && <SubjectRemoval locationId={locationId} subjectId={subjectId} name={subject.name} />}
   </>;
   const actions = <SubjectTabs tabs={tabs} more={more} maintenance={maintenance && <SubjectMaintenance locationId={locationId} subjectId={subjectId} status={maintenance} />} />;
-  const briefControls = !allTopics && editable ? <div className="flex flex-wrap gap-2" key={activeTopic}>
+  const briefControls = !allTopics && editable ? <div className="flex flex-wrap gap-2" key={`brief-controls-${activeTopic}`}>
       {!brief?.pinned && <SubjectControl locationId={locationId} topicId={activeTopic} />}
       {access.role === "ADMIN" && <BriefEditor locationId={locationId} topicId={activeTopic} brief={brief} />}
     </div> : null;
   const overviewEditor = !allTopics && editable && isAdmin && brief?.brief ?
-    <ReadingLevelEditor key={activeTopic} menu locationId={locationId} kind="topic" targetId={activeTopic} text={brief.brief}
+    <ReadingLevelEditor key={`overview-editor-${activeTopic}`} menu locationId={locationId} kind="topic" targetId={activeTopic} text={brief.brief}
       headline={brief.headline} version={brief.version} levels={brief.outline} review={brief.levelReview} /> : null;
   const refreshingLevels = [brief?.levelReview, ...result.takeaways.map(item => item.levelReview)].some(
     review => review?.state === "derive" && !review.jobId || review?.jobStatus === "queued" || review?.jobStatus === "running");

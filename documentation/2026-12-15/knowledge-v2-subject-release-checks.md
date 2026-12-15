@@ -1,0 +1,53 @@
+# Combined Knowledge page release checks
+
+15 December 2026. Release base `ae735daa`. First combined candidate `e19c03e1` was held before the build and push. The live web release stayed at `a023f872`. No removal, forced replay, Mac update or deployment ran.
+
+## Search and reader
+
+The [search tests](knowledge-v2-search-destination-verification.md) passed for effective revision 4 with revision 5 scheduled. All 139 disposable routing tests and the SQL assertions passed. The coordinator's strict TypeScript check passed for 40 changed entries and their imports.
+
+An independent Chrome check used the actual search and Statement pages rendered to HTML, the project’s compiled CSS and synthetic data. Chrome intercepted every request. At 320, 360, 390 and 1280 px, keyboard navigation opened a result on search page two. Its evidence link included the exact revision and current-validity check. Next and Previous showed the correct citation pages. Back to search results preserved the query and page. A stale result showed an explanation and a working return link. Long unbroken text caused no horizontal overflow. The fixture did not use an account or test client hydration. The separate [Next.js reader test](knowledge-v2-page-audit.md#independent-browser-regression) covers reading-level and topic transitions.
+
+## Production migration rehearsal and preview
+
+The first count check stopped before applying the migrations. The database had 432 saved quotes, one more than the earlier report. All matched. The next run reached the preview but its website guard requires Read Committed. The initial Repeatable Read transaction failed with SQLSTATE 25001. A fresh connection confirmed rollback. A later check detected a snapshot difference without recording which table differed. Two consecutive read-only snapshots then matched. The revised check reports table names for any differences.
+
+With Read Committed for the migration batch, all three new migrations and the impact preview ran inside one rollback transaction. Role checks passed. The original 271 applied migration files matched their recorded checksums. A new connection confirmed that the schema, grants, migration ledger, all 98 existing Knowledge tables and all 432 exact citations matched. The preview only checked the existing fictional subject. It did not confirm any action.
+
+**The first preview blocked removal.** It counted nine Statements and twelve citations. The three blocker categories were jobs, external records and dependencies. A separate rollback diagnostic identified the affected tables as `studio_jobs`, `studio_idea_reviews` and `studio_knowledge_commands`. A fresh comparison matched all tracked tables again.
+
+There were 13 completed text jobs for subject topics and 13 associated summary reviews. They use `studio.text_run` with workflow `brand_profile` and review snapshot mode `knowledge_synthesis`. None of the 13 had a paid attempt. The earlier disposable test covered Knowledge jobs but omitted this route. Setup, edits, refresh and paste-removal commands also need an ownership check. An unrelated brand profile, active work or independent dependency must stay protected.
+
+Hold the release until the same preview clears and a disposable test demonstrates removal and recovery with this history. Keep real deletion out of acceptance.
+
+## Work history candidate
+
+The [work history change](knowledge-subject-work-history-verification.md) at `183145ae` adds a fourth migration. The expanded fixture exercises setup, summaries, revisions, command replay and permanent removal. It passed all 140 disposable PostgreSQL tests, the SQL assertions, 73 focused checks and strict TypeScript for 40 changed entries. A separate read-only query matched 13 out of 13 Harbour Library summary jobs to the expected paired reviews, snapshot and prompt version. It confirmed that none had a paid attempt.
+
+The full build passed with ID `zXVGonsmKbluhcfkASnC3` and 110 pages. Both isolated startup tests passed. Next skipped its own type validation. The existing browser-data, cache and protobuf warnings repeated. The build used public release settings and isolated placeholders. Free space started at 24,293,806,080 bytes, reached a low of 16,275,144,704 and ended at 16,665,378,816. The prior 3,775,229,952-byte compiler cache was packed into a 515,855,056-byte archive. File digests matched. The prior preview was preserved.
+
+The coordinator deferred rehearsal while the Mac processed a video. Once Studio was idle, both attempts reached the preview but exceeded the 10-second SQL limit. PostgreSQL reported `57014` inside the reference check while scanning media links. Both transactions aborted. Each fresh connection matched the original schema, grants, ledger, 98 Knowledge tables and all 432 exact citations. The four migrations remain unpublished. No action was confirmed.
+
+The candidate remains on hold. Test the reference check with a larger Location before repeating the timed preview. Keep the existing timeout and retain checks for shared ownership, mixed requests and unrelated records.
+
+## Populated Location performance
+
+The [first optimization](knowledge-subject-bin-performance.md) at `9efa8fd4` reduced median preview time on disposable data from 781 to 454 ms. Confirmation fell from 905 to 525 ms. The SQL assertions, all 140 routing tests and 73 focused checks passed. The application code was unchanged from the successful build at `183145ae`.
+
+The production rehearsal remained blocked. The four migrations passed their permission checks. The preview hit the unchanged 10-second limit during the jobs scan. A fresh connection confirmed rollback against the schema, grants, ledger, 98 tracked Knowledge tables and all 432 exact citations. The coordinator held the push and deployment.
+
+Session-local diagnostic copies of the read queries separated archive assembly from reference checks. The copies used temporary empty Bin tables and a rollback. They returned relation names, aggregate sizes, flags and times. They never confirmed an action. They do not measure the full migration or a live delete.
+
+- The archive was 439 KiB. One complete diagnostic pass took 1,991 ms to assemble the archive and 4,980 ms to check references. This pass found no blocker. Timing varied across executions.
+- Separate runs measured about 1,024 ms for foreign keys alone and 4,496 ms for structured references alone. These observations overlap work and are not additive. The largest costs included job records, summary reviews and job events.
+- Command receipt matching took 653 to 1,054 ms in measured archive runs. JIT was off. The remaining work is to reduce repeated reading of the archive and unrelated records. A successful timed application preview is still required.
+
+## Successful Harbour Library preview
+
+On 15 December, the [second optimization](knowledge-subject-bin-latency-follow-up.md) at `4731043a` passed the production rollback rehearsal. The actual Harbour Library impact preview took **2.11 seconds** with the original 10-second limit. It counted nine Statements and twelve citations with **zero blockers**. This was the preview only. Nobody confirmed removal, moved the subject or deleted a live file.
+
+All four migration files ran together at Read Committed. Role checks passed. The transaction rolled back explicitly. A fresh connection verified matching schema, permissions, 98 existing Knowledge tables, the migration ledger and all **432** exact citation snapshots. The 271 previously applied migration files matched their recorded checksums. No paid calls, forced jobs, new live sources or privacy erasure ran in this test.
+
+The [disposable benchmark](knowledge-subject-bin-latency-follow-up.md) includes the before and after results. All 140 routing tests and SQL assertions passed. Two sessions exercised concurrent writes and foreign references. The 73 focused checks, 40-entry type check and both startup tests passed during integration. The full build at `183145ae` generated 110 pages. Git confirmed that all application and build inputs stayed identical through `4731043a`. Only the unpublished migration, tests and documentation changed. The new SQL was verified separately against its exact file hashes.
+
+**Next live check.** After the approved rollout, open the fictional subject and preview removal. Cancel it. Verify the three reading levels, one pair of summary actions, search navigation, and the five page changes. Leave pending proposals, files and all live records intact. Destructive acceptance uses disposable data only.

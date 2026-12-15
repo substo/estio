@@ -18,7 +18,8 @@ export function ReadingLevelProvider({ children }: { children: ReactNode }) {
   const choose = useCallback((level: ReadingLevel) => {
     const url = new URL(window.location.href);
     url.searchParams.set("level", String(level));
-    window.history.replaceState(window.history.state, "", url);
+    // Let App Router handle this as an external history update and refresh useSearchParams.
+    window.history.replaceState(null, "", url);
   }, []);
   const value = useMemo(() => ({ chosen, choose }), [chosen, choose]);
   return <Context.Provider value={value}>{children}</Context.Provider>;

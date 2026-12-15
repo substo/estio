@@ -57,9 +57,13 @@ export function LearnTopicMenu({ locationId, subjectId, topicId, name, freshness
     else void start(project?.id);
   }
 
-  const lastLearned = projects.length ? projects.flatMap(project => project.lastLearned ? [project.lastLearned] : []).sort().at(-1) : freshness.lastLearned;
   return <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-    <span>{lastLearned ? <>Last learned <time dateTime={lastLearned}>{lastLearned.slice(0, 10)}</time></> : "Never learned"}</span>
+    {!reading && projects.map(project => project.lastLearned && <span key={project.id} className="[overflow-wrap:anywhere]">
+      {project.label} last read <time dateTime={project.lastLearned}>{project.lastLearned.slice(0, 10)}</time>
+    </span>)}
+    {!reading && projects.length === 0 && freshness.lastLearned && <span>
+      Conversations last read <time dateTime={freshness.lastLearned}>{freshness.lastLearned.slice(0, 10)}</time>
+    </span>}
     {projects.length === 0 && freshness.newConversations > 0 && <span>
       {freshness.newConversations} {freshness.newConversations === 1 ? "match" : "matches"} in indexed previews
     </span>}

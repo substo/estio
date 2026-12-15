@@ -15,6 +15,7 @@ import { SubjectCards } from "./subjects/subject-cards";
 import { SubjectArtwork } from "./subjects/subject-artwork";
 import { SourceImpactCounts } from "../../_components/source-impact-counts";
 import { UpdateCard } from "./_review/update-card";
+import { withReadingLevel } from "@/lib/studio/knowledge-screens-presenter";
 
 Object.assign(globalThis, { React });
 
@@ -72,7 +73,7 @@ const home = async (props: Partial<React.ComponentProps<typeof import("./knowled
 test("the Knowledge home in Form: title with Add subject, search first, subject cards, then the latest changes", async () => {
   const html = await home();
   assert.match(html, /<main class="knowledge-form kf-home studio-visual"/);
-  assert.ok(html.indexOf("<h1>Knowledge</h1>") < html.indexOf("Add subject") && html.indexOf("Add subject") < html.indexOf('role="search"')
+  assert.ok(html.indexOf(">Knowledge</h1>") < html.indexOf("Add subject") && html.indexOf("Add subject") < html.indexOf('role="search"')
     && html.indexOf('role="search"') < html.indexOf("kf-cards") && html.indexOf("kf-cards") < html.indexOf("Latest changes"));
   assert.match(html, /<input[^>]*type="search"[^>]*aria-label="Search Knowledge"[^>]*aria-keyshortcuts="\/"/);
   assert.match(html, /<kbd aria-hidden="true">\/<\/kbd>/);
@@ -88,6 +89,13 @@ test("the Knowledge home in Form: title with Add subject, search first, subject 
   assert.doesNotMatch(html, /See all|aria-label="(View|Filter)/);
 });
 
+test("the reading level link keeps topic filters and the citation fragment", () => {
+  assert.equal(withReadingLevel("/studio/knowledge/subjects/example?topic=room&page=2&level=1#citations", 3),
+    "/studio/knowledge/subjects/example?topic=room&page=2&level=3#citations");
+  assert.equal(withReadingLevel("/studio/knowledge/subjects/example#citations", 2),
+    "/studio/knowledge/subjects/example?level=2#citations");
+});
+
 test("the home shows no latest-changes list when nothing changed, and its cards still come first", async () => {
   const html = await home({ changes: [] });
   assert.doesNotMatch(html, /Latest changes/);
@@ -101,7 +109,7 @@ test("the first-run home has one clear action, no search and no cards", async ()
 });
 
 test("the home slash shortcut focuses search only when no field has the keys", async () => {
-  const { isSlashShortcut, matchesQuery } = await import("./knowledge-home");
+  const { isSlashShortcut } = await import("./knowledge-home");
   const key = (over: Record<string, unknown> = {}) => ({ key: "/", ctrlKey: false, metaKey: false, altKey: false, defaultPrevented: false, target: { tagName: "BODY", closest: () => null }, ...over }) as never;
   assert.equal(isSlashShortcut(key()), true);
   assert.equal(isSlashShortcut(key({ target: { tagName: "INPUT" } })), false);
@@ -110,9 +118,6 @@ test("the home slash shortcut focuses search only when no field has the keys", a
   assert.equal(isSlashShortcut(key({ target: { tagName: "DIV", closest: () => ({}) } })), false);
   assert.equal(isSlashShortcut(key({ metaKey: true })), false);
   assert.equal(isSlashShortcut(key({ key: "a" })), false);
-  assert.equal(matchesQuery("cyp", "Real estate in Cyprus"), true);
-  assert.equal(matchesQuery("  ", "anything"), true);
-  assert.equal(matchesQuery("pricing", "Estio", null), false);
 });
 
 test("the home layout holds at 390px and in dark mode, and keeps motion off for reduced motion", async () => {
@@ -311,7 +316,10 @@ test("the saved evidence route opens the exact revision and rejects unavailable 
   mock.module("@/lib/studio/route-context", { namedExports: { studioRouteParams: async (params: Promise<object>) => ({ ...(await params), locationId: "loc" }) } });
   mock.module("@/lib/studio/knowledge-subject-sources", { namedExports: { getSavedEvidence: async (...args: unknown[]) => {
     lookups.push(args);
-    return args[0] === "loc" && args[1] === statementId && args[2] === 1 && args[3] === evidenceId
+    if (args[0] !== "loc" || args[1] !== statementId || args[3] !== evidenceId) return null;
+    if (args[4] === true) return args[2] === 4
+      ? savedEvidence({ revision: 4, headRevision: 4, historical: false, quote: "The effective quote." }) : null;
+    return args[2] === 1
       ? savedEvidence({ revision: 1, headRevision: 2, historical: true, quote: "The archived quote." })
       : null;
   } } });
@@ -321,9 +329,15 @@ test("the saved evidence route opens the exact revision and rejects unavailable 
   const historical = renderToStaticMarkup(await Page({ params: Promise.resolve({ statementId, revision: "1", evidenceId }), searchParams }));
   assert.match(historical, /The archived quote/);
   assert.match(historical, /Earlier revision 1\. The current revision is 2\./);
+  const currentQuery = Promise.resolve({ current: "1" });
+  const current = renderToStaticMarkup(await Page({ params: Promise.resolve({ statementId, revision: "4", evidenceId }), searchParams: currentQuery }));
+  assert.match(current, /The effective quote/);
+  assert.doesNotMatch(current, /Earlier revision|current revision is/);
+  await assert.rejects(() => Page({ params: Promise.resolve({ statementId, revision: "5", evidenceId }), searchParams: currentQuery }), /NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/);
   await assert.rejects(() => Page({ params: Promise.resolve({ statementId, revision: "2", evidenceId }), searchParams }), /NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/);
   await assert.rejects(() => Page({ params: Promise.resolve({ statementId, revision: "2x", evidenceId }), searchParams }), /NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/);
-  assert.deepEqual(lookups, [["loc", statementId, 1, evidenceId], ["loc", statementId, 2, evidenceId]],
+  assert.deepEqual(lookups, [["loc", statementId, 1, evidenceId], ["loc", statementId, 4, evidenceId, true],
+    ["loc", statementId, 5, evidenceId, true], ["loc", statementId, 2, evidenceId]],
     "a malformed revision never reaches the database");
 });
 

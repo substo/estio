@@ -3,6 +3,7 @@ import { getStudioAccess } from "./access";
 import { createStudioR2Store, readStudioR2Config } from "./media-r2";
 import { studioMediaResponseHeaders } from "./media-policy";
 import { Prisma } from "@prisma/client";
+import { knowledgeReader, readableSavedEvidence, savedEvidenceSources, sharedStatement } from "./knowledge-reader-sql";
 import { studioDb } from "./studio-db";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -30,8 +31,29 @@ export async function studioKnowledgeMediaRedirectResponse(locationId: string, r
   if (!access || (refKind !== "evidence" && refKind !== "unit") || !uuid.test(refId)) return notFound();
   const location = access.locationId;
   const link = await studioDb.one<{ media_object_id: string | null; status: string }>(Prisma.sql`
-    select media_object_id, status from studio.studio_knowledge_media_links
-    where location_id = ${location} and ref_kind = ${refKind} and ref_id = ${refId}::uuid`);
+    SELECT link.media_object_id, link.status
+    FROM studio.studio_knowledge_media_links link
+    CROSS JOIN (${knowledgeReader(access)}) reader
+    WHERE (link.location_id,link.ref_kind,link.ref_id)=(${location},${refKind},${refId}::uuid)
+      AND CASE WHEN link.ref_kind='evidence' THEN EXISTS (
+        SELECT FROM studio.studio_knowledge_statement_evidence e
+        JOIN studio.studio_knowledge_statement_heads h ON (h.location_id,h.id)=(e.location_id,e.statement_id)
+        ${savedEvidenceSources}
+        WHERE (e.location_id,e.evidence_id)=(link.location_id,link.ref_id)
+          AND (reader."canReadPrivate" OR ${sharedStatement})
+          AND ${readableSavedEvidence(access, Prisma.sql`h.subject_id`)}
+      ) ELSE EXISTS (
+        SELECT FROM studio.studio_knowledge_source_units unit
+        LEFT JOIN studio.studio_records original ON (original.location_id,original.id)=(unit.location_id,unit.source_id)
+        LEFT JOIN studio.studio_knowledge_sources src ON (src.location_id,src.id)=(unit.location_id,unit.source_id)
+        WHERE (unit.location_id,unit.id)=(link.location_id,link.ref_id) AND original.deleted_at IS NULL
+          AND (original.id IS NOT NULL OR src.id IS NOT NULL)
+          AND NOT EXISTS (SELECT FROM studio.studio_knowledge_removed_library removed
+            WHERE (removed.location_id,removed.record_id)=(unit.location_id,unit.source_id))
+          AND (reader."canReadPrivate" OR (coalesce(unit.payload->>'visibility','') NOT IN ('private','restricted')
+            AND coalesce(original.payload->>'visibility','') NOT IN ('private','restricted')
+            AND coalesce(src.payload->>'visibility','') NOT IN ('private','restricted')))
+      ) END`);
   if (link?.status !== "verified" || !link.media_object_id) return notFound();
   return mediaObjectRedirect(location, link.media_object_id, true);
 }

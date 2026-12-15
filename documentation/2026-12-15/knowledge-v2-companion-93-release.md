@@ -15,3 +15,9 @@ The clean full build at `d2a664df` used release public settings and local placeh
 The volume started at 23,267,078,144 bytes free, reached 16,099,930,112 and ended at 18,256,326,656. The Mac floor was 10,000,000,000. The previous preview stayed intact except for 3,775,102,976 bytes of verified idle compiler cache. The cleanup check measured 22,032,809,984 bytes free afterward. A comparable prebuild requires another space check.
 
 Substo had one ready Companion 92 with Setup 14 and E5 before the build. Estio had no paired device. No paid holds or recent settlements appeared in either edition. No live job was requested.
+
+## Mac update and remaining live check
+
+The verified release branch advanced from `a023f872` to `ae735daa98bf2201b98064fdda26807095f60d60` in one fast-forward. The paired Mac had no active or queued jobs, watch lease, leased embeddings or paid holds. No deployment was running. The clean canonical checkout advanced to the remote release tip before the restart at 15:54:33. Companion 93 started at 15:54:43. Its first report showed the admitted Codex and Claude checks. The next report confirmed E5, Setup 14, all 16 handlers and processing enabled. Claude use was limited to startup checks. No new paid usage or hold appeared. The post-update space inventory measured 22,026,338,304 bytes free.
+
+No server deployment or schema change ran. The green build remained healthy. The same watch retained Ask first and the same saved position. All 33 original turns were still outstanding. The Mac retained the prior strategy 3 stop. The update did not clear it or start a comparison. The first eligibility is 16 December at 02:07 UTC. The existing read-only check at 02:23 UTC (04:23 Cyprus time) will distinguish the next comparison from the [previous attempt](knowledge-v2-companion-92-live.md#automatic-comparison). Verify actual token usage, ordered progress, exact quotes, approval, paid usage and any remaining continuation before closing 5.4.

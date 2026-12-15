@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { availableKnowledgeReviewActions, knowledgeListQuery, knowledgePage, knowledgeStatus, knowledgeTopic, maySubmitKnowledgeReview, readKnowledgeReviewDraft } from "./knowledge-policy";
+import { availableKnowledgeReviewActions, knowledgeSearchQuery, knowledgePage, knowledgeStatus, knowledgeTopic, maySubmitKnowledgeReview, readKnowledgeReviewDraft } from "./knowledge-policy";
 
-const location = "10000000-0000-4000-8000-000000000001";
 const topic = "20000000-0000-4000-8000-000000000002";
 
 test("knowledge filters reject repeated and malformed query values", () => {
-  assert.equal(knowledgeStatus(["pending", "all"]), "pending");
+  assert.equal(knowledgeStatus(["pending", "all"]), "all");
   assert.equal(knowledgeStatus("approved"), "approved");
   assert.equal(knowledgeTopic([topic, topic]), null);
   assert.equal(knowledgeTopic(topic.toUpperCase()), topic);
@@ -15,11 +14,13 @@ test("knowledge filters reject repeated and malformed query values", () => {
   assert.equal(knowledgePage("2"), 2);
 });
 
-test("knowledge list query always includes the Location and a bounded page", () => {
-  const query = knowledgeListQuery(location, "pending", topic, 2);
-  assert.deepEqual(query.values, [location, "pending", topic, 100]);
-  assert.match(query.text, /where location_id = \$1 and status = \$2 and topic_id = \$3::uuid\s+order by id asc limit 51 offset \$4$/);
-  assert.deepEqual(knowledgeListQuery(location, "all", null, 0).values, [location, 0]);
+test("the default list shows all findings and search normalizes bounded query text", () => {
+  assert.equal(knowledgeStatus(undefined), "all");
+  assert.equal(knowledgeStatus("pending"), "pending");
+  assert.equal(knowledgeStatus("rejected"), "rejected");
+  assert.equal(knowledgeSearchQuery(["leaf", "branches"]), "");
+  assert.equal(knowledgeSearchQuery("  quoted name  "), "quoted name");
+  assert.equal(knowledgeSearchQuery("x".repeat(200)).length, 160);
 });
 
 test("review policy blocks missing Location access and impersonation", () => {

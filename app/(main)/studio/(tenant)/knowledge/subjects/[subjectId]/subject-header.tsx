@@ -38,7 +38,7 @@ function MorePanel({ children }: { children: ReactNode }) {
     if (!open) return;
     function key(event: KeyboardEvent) {
       if (event.key !== "Escape" || event.defaultPrevented) return;
-      if (event.target instanceof HTMLElement && event.target.closest("[role=dialog]")) return;
+      if (event.target instanceof HTMLElement && event.target.closest("[role=dialog], [role=alertdialog]")) return;
       setOpen(false);
       root.current?.querySelector<HTMLElement>("button[aria-controls]")?.focus();
     }
