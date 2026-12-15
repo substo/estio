@@ -16,3 +16,7 @@ The disposable PostgreSQL 17 test uses the real subject selection, receipt reads
 The installed Next.js 15.5.10 Link uses automatic partial prefetch by default. Prev and Next specify this mode for the loading shell. The dynamic subject route reads the receipt and available actions on navigation. The Chrome fixture exercises the rendered toolbar at 390 × 844 and 1280 × 800. It tests keyboard navigation, touch, draft input, the command-in-progress guard and disabled controls.
 
 The disposable Studio AI routing suite, 71 focused tests, strict TypeScript for changed modules and `git diff --check` passed. Signed-in end-to-end checks and interaction timing remain for the release gate. The task checkout stays active.
+
+## Live fixture check
+
+At 13:01 Cyprus time, a read-only check on green `685b7609` verified both stored Harbour Library anchor hashes. The historical twelve-day quote retained its byte range of 0–73. The approved sixteen-day correction remained at revision 2. The violet folder proposal remained pending. The evidence resolver takes a membership lock with `FOR SHARE`. The read-only transaction rejected that lock with SQLSTATE `25006`. The snapshot check does not verify signed-in reopening. No decision or source changed.

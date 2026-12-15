@@ -324,6 +324,10 @@ At 09:04 production still served `a228ea1e` on green. All 30 migration checksums
 
 **[2.8 subject Review navigation](2026-12-15/knowledge-v2-subject-review-verification.md).** Local `bbfb42be` reads ordered metadata and one selected receipt. The disposable routing suite, 71 focused tests, changed-module TypeScript and synthetic Chrome checks passed. An independent replay used the original synthetic query adapter with the corrected projection and checked all 205 positions and both neighbors. An unknown receipt no longer selected item 1 or linked to item 2. The database test confirmed Keep on 200 opens 202 after 201 is skipped concurrently. Integrate with `c8d7ba4b`. Signed-in timing remains open.
 
+**[2.8 and 3.5 integrated release](2026-12-15/knowledge-v2-companion-88-release.md).** The verified release tip `756223ab` includes the CLI notice and subject Review fixes. Candidate `a2a2cdbf` also preserves a saved Skip when the next lookup fails. All 90 focused tests, five notification database tests, both standalone starts and strict TypeScript for 23 changed entries passed. Build `_HfXT_r9vUKAFpPfFnOL5` generated 110 pages. The migration and schema hashes matched both `685b7609` and `e812841a`. With 205 disposable proposals, metadata queries took 30.3–42.0 ms. Selection with evidence took 34.3–40.1 ms. Signed-in timing and live notification delivery remain open.
+
+The clean canonical checkout matched the remote tip. Both standalone checks and 15 targeted tests passed again. At 13:18 Cyprus time, green still served `685b7609`. All 31 rollout checksums and 431 citation snapshots matched. Companion 87 was idle. No paid holds or recent settlements appeared in either edition. The release sweep can wake the opted-in watch before its earlier retry time. Keep Ask first and observe the normal scheduler.
+
 ## Decision log
 
 | Date | Decision | Source |
