@@ -159,6 +159,9 @@ test("a failed selected-model check affects only that model and reports it for r
     modelRecovered = true;
     assert.equal(await admission.admitModel("codex", ready.version, "synthetic-unavailable", signal), true);
     assert.deepEqual(calls.at(-1), ["codex", "synthetic-unavailable"]);
-    assert.equal(reportsFailure(), false);
+    // The current heartbeat protocol drops the failure and only reports version admission.
+    assert.deepEqual(admission.report(status).filter(row => row.provider === "codex"), [
+      { provider: "codex", version: ready.version, result: "admitted" },
+    ]);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });

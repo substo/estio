@@ -10,10 +10,11 @@ let transactionCount = 0;
 let beforeTransaction: (() => Promise<void>) | undefined;
 const transactionalDb = new Proxy(db, {
   get(target, property, receiver) {
-    if (property === "$transaction") return async (run: (tx: Prisma.TransactionClient) => Promise<unknown>) => {
+    if (property === "$transaction") return async (run: (tx: Prisma.TransactionClient) => Promise<unknown>,
+      options?: { isolationLevel?: Prisma.TransactionIsolationLevel }) => {
       transactionCount++;
       await beforeTransaction?.();
-      return target.$transaction(run);
+      return target.$transaction(run, options);
     };
     return Reflect.get(target, property, receiver);
   },
@@ -84,6 +85,29 @@ async function selectResearchModel(location: string, model: string) {
     ON CONFLICT (scope_type,scope_id,domain) DO UPDATE SET payload=EXCLUDED.payload`;
 }
 
+async function heartbeat(mac: string, checks: unknown[]) {
+  await db.$executeRaw`UPDATE studio.studio_devices SET seen_at=now(),
+    report=jsonb_set(report,'{knowledgeCliChecks}',${JSON.stringify(checks)}::jsonb) WHERE id=${mac}::uuid`;
+}
+
+async function overlapSweeps(sweep: () => Promise<void>) {
+  const bothSelected = Promise.withResolvers<void>();
+  let sweepsAtDelivery = 0;
+  beforeTransaction = async () => {
+    if (++sweepsAtDelivery === 2) {
+      beforeTransaction = undefined;
+      bothSelected.resolve();
+    }
+    await bothSelected.promise;
+  };
+  try {
+    await Promise.all([sweep().finally(bothSelected.resolve), sweep().finally(bothSelected.resolve)]);
+  } finally {
+    beforeTransaction = undefined;
+  }
+  assert.equal(sweepsAtDelivery, 2, "both sweeps must select work before delivery");
+}
+
 test("overlapping sweeps preserve owner, app, Location, content and the bell click target", { timeout: 10_000 }, async () => {
   const { deliverKnowledgeCliNotifications } = await import("../../lib/studio/knowledge-cli-notifications");
   const { markUserNotificationRead } = await import("../../lib/notifications/server");
@@ -106,17 +130,7 @@ test("overlapping sweeps preserve owner, app, Location, content and the bell cli
   ]);
   await device("cli-b", "estio", "owner", { malformed: true });
 
-  const bothSelected = Promise.withResolvers<void>();
-  let sweepsAtDelivery = 0;
-  beforeTransaction = async () => {
-    sweepsAtDelivery++;
-    if (sweepsAtDelivery === 2) {
-      beforeTransaction = undefined;
-      bothSelected.resolve();
-    }
-    await bothSelected.promise;
-  };
-  await Promise.all([deliverKnowledgeCliNotifications(), deliverKnowledgeCliNotifications()]);
+  await overlapSweeps(deliverKnowledgeCliNotifications);
   await deliverKnowledgeCliNotifications();
   const notices = await db.userNotification.findMany({
     where: { locationId: { in: ["cli-b", "cli-c", "cli-other", "cli-substo"] } },
@@ -160,6 +174,117 @@ test("overlapping sweeps preserve owner, app, Location, content and the bell cli
     clickAccess = { internalUserId: owner, locationId };
     assert.deepEqual(await markUserNotificationRead(notice.id, { clicked: true }), { success: true, href });
   }
+});
+
+test("legacy notices allow recovery and a repeated failure for the same CLI version", { timeout: 10_000 }, async () => {
+  const { deliverKnowledgeCliNotifications } = await import("../../lib/studio/knowledge-cli-notifications");
+  const location = "cli-transitions";
+  const userId = await member(location, "transition-owner");
+  const mac = await device(location, "estio", "transition-owner", [admitted]);
+  const failed = { ...admitted, result: "failed" };
+  const key = (result: string) => `${mac}:codex:${admitted.version}:${result}`;
+  const where = { locationId: location, userId };
+  // Older payloads can contain only the key. Reading an older row can make its updatedAt the newest.
+  for (const [result, daysAgo] of [["admitted", 2], ["failed", 1]] as const) {
+    await db.$executeRaw`INSERT INTO public."UserNotification"
+      (id,"userId","locationId",type,title,"createdAt","updatedAt","readAt","clickedAt","deepLinkUrl",payload)
+      VALUES (${result},${userId},${location},'studio_knowledge_cli',${result},
+        now()-make_interval(days=>${daysAgo}::int),now()+make_interval(days=>${daysAgo}::int),
+        now(),now(),${`/settings/computer?from=studio#knowledge-cli-${mac}`},jsonb_build_object('key',${key(result)}))`;
+  }
+  const history = await db.userNotification.findMany({ where, orderBy: { createdAt: "asc" } });
+  const delivered = async () => db.userNotification.findMany({
+    where, orderBy: { createdAt: "asc" }, include: { deliveries: true },
+  });
+
+  await overlapSweeps(deliverKnowledgeCliNotifications);
+  assert.equal((await delivered()).length, 3, "the admitted report after the legacy failure needs a recovery notice");
+  transactionCount = 0;
+  await heartbeat(mac, [{ ...admitted, result: "checking" }, failed]);
+  await deliverKnowledgeCliNotifications();
+  await heartbeat(mac, [admitted]);
+  await deliverKnowledgeCliNotifications();
+  assert.equal((await delivered()).length, 3, "checking must not reset the last reported state");
+  assert.equal(transactionCount, 0);
+
+  await heartbeat(mac, [failed]);
+  await overlapSweeps(deliverKnowledgeCliNotifications);
+  await heartbeat(mac, [failed]);
+  await deliverKnowledgeCliNotifications();
+  const notices = await delivered();
+  assert.deepEqual(notices.map(row => (row.payload as { key: string }).key),
+    [key("admitted"), key("failed"), key("admitted"), key("failed")]);
+  assert.deepEqual(await db.userNotification.findMany({
+    where: { id: { in: history.map(row => row.id) } }, orderBy: { createdAt: "asc" },
+  }), history);
+  for (const notice of notices.slice(2)) {
+    assert.deepEqual(notice.deliveries.map(row => [row.channel, row.status, row.attemptCount]), [["in_app", "delivered", 1]]);
+    assert.equal(notice.deepLinkUrl, history[0].deepLinkUrl);
+  }
+});
+
+test("an earlier sweep cannot repeat a failure after another sweep delivers failure and recovery", { timeout: 10_000 }, async () => {
+  const { deliverKnowledgeCliNotifications } = await import("../../lib/studio/knowledge-cli-notifications");
+  const location = "cli-interleaved";
+  await member(location, "interleaved-owner");
+  const mac = await device(location, "estio", "interleaved-owner", [admitted]);
+  const failed = { ...admitted, result: "failed" };
+  await deliverKnowledgeCliNotifications();
+  await heartbeat(mac, [failed]);
+
+  const selected = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  beforeTransaction = async () => {
+    beforeTransaction = undefined;
+    selected.resolve();
+    await resume.promise;
+  };
+  const earlier = deliverKnowledgeCliNotifications();
+  try {
+    await selected.promise;
+    await deliverKnowledgeCliNotifications();
+    await heartbeat(mac, [admitted]);
+    await deliverKnowledgeCliNotifications();
+  } finally {
+    resume.resolve();
+    await earlier;
+  }
+  const notices = await db.userNotification.findMany({ where: { locationId: location }, orderBy: { createdAt: "asc" } });
+  assert.deepEqual(notices.map(row => (row.payload as { result: string }).result), ["admitted", "failed", "admitted"]);
+});
+
+test("version and model outcomes use independent notice histories", async () => {
+  const { deliverKnowledgeCliNotifications } = await import("../../lib/studio/knowledge-cli-notifications");
+  const location = "cli-model-transitions";
+  const actor = "model-transition-owner";
+  await member(location, actor);
+  const model = "route:synthetic-model";
+  await selectResearchModel(location, model);
+  const failed = { ...admitted, result: "failed", model };
+  const recovered = { ...failed, result: "admitted" };
+  const newVersion = { ...failed, version: "0.177.4" };
+  const mac = await device(location, "estio", actor, [admitted, failed]);
+  const results = async () => {
+    const notices = await db.userNotification.findMany({ where: { locationId: location } });
+    return notices.map(row => (row.payload as { key: string }).key.replace(`${mac}:`, "")).sort();
+  };
+  await deliverKnowledgeCliNotifications();
+  await heartbeat(mac, [admitted]);
+  await deliverKnowledgeCliNotifications();
+  await heartbeat(mac, [admitted, failed, newVersion]);
+  await deliverKnowledgeCliNotifications();
+  assert.deepEqual(await results(), [
+    "codex:0.177.3:admitted", `codex:0.177.3:failed:${model}`, `codex:0.177.4:failed:${model}`,
+  ].sort(), "an absent model observation does not clear a delivered failure");
+
+  await heartbeat(mac, [admitted, recovered]);
+  await deliverKnowledgeCliNotifications();
+  await heartbeat(mac, [admitted, failed, newVersion]);
+  await deliverKnowledgeCliNotifications();
+  assert.deepEqual(await results(), [
+    "codex:0.177.3:admitted", `codex:0.177.3:admitted:${model}`,
+    `codex:0.177.3:failed:${model}`, `codex:0.177.3:failed:${model}`, `codex:0.177.4:failed:${model}`,
+  ].sort());
 });
 
 test("delivery rechecks the device, current access and recovery action after selection", async () => {
