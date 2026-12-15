@@ -306,6 +306,8 @@ At 09:04 production still served `a228ea1e` on green. All 30 migration checksums
 
 **[Conversation approval and evidence](2026-12-15/knowledge-v2-scheduled-conversation-statement-receipts.md).** Local `39c64d68` restores the saved policy. Mixed sources use the strictest setting. Protected facts need a decision maker. A read-only check at 10:21 found that the live watch uses Ask first. Named threads wait for the last batch. Thread and topic changes use v2 receipts. Ambiguous quotes require a longer passage. Cross-turn citations keep both endpoints. Standalone Statement moves remain unavailable in conversation runs. All 134 routing tests, SQL assertions, 65 focused tests and strict TypeScript passed. The rollback rehearsal, integrated build and live import remain open.
 
+**[Companion 86 release checks](2026-12-15/knowledge-v2-companion-86-statement-release.md).** The release branch and clean canonical checkout advanced to `685b7609`. Build `N3xSh89jgvwfT4Kyw34x5` passed. The rehearsal rolled back migration `20261219269000` and verified all 431 citations, the original ledger, data and grants. The watch resolved to Ask first. The canonical checkout passed both startup tests and five comparison tests. Removing only the verified idle compiler cache from the earlier preview recovered 3,773,030,400 allocated bytes. Free space reached 24,326,090,752 bytes. The live server still ran `4c91a9f7` on blue with Companion 85 at preflight. The 33-turn import and signed-in review remain open.
+
 ## Decision log
 
 | Date | Decision | Source |
