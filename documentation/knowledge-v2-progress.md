@@ -4,6 +4,8 @@ Source of truth for the Knowledge v2 build. Scope: [knowledge-v2-architecture.md
 
 The main orchestrator thread owns this file. Update it after every slice merges, deploys or fails.
 
+**Current release, 15 December 2026.** All seven phases have shipped to production. Green serves `685b7609`, build `JEwFKxtH6j_gSM8dRqYuH`. The paired Mac runs Companion 87 from `e812841a`. [Live status and next check](2026-12-15/knowledge-v2-companion-87-live.md). [Combined acceptance](2026-12-14/knowledge-v2-release-acceptance.md) remains open. Production erasure stays off by owner decision.
+
 ## How to update
 
 - Status values: `todo`, `doing`, `blocked`, `done`, `dropped`.
@@ -311,6 +313,10 @@ At 09:04 production still served `a228ea1e` on green. All 30 migration checksums
 **[Companion 86 live](2026-12-15/knowledge-v2-companion-86-live.md).** At 11:04 green served `685b7609` with build `JEwFKxtH6j_gSM8dRqYuH`. Both editions matched. The hosted worker passed all 11 checks. The new migration, 31 checksums and 431 citations passed verification. The paired Mac reported Codex and E5 ready. The scheduled import collected the first 23 of the original 33 turns in order. The independent Orchard evaluation covered all 20 synthetic cases. Signed-in and physical acceptance remain separate.
 
 **[5.4 scheduled comparison failed](2026-12-15/knowledge-v2-companion-86-live.md#scheduled-comparison).** Companion 86 reached proposal staging after 37 reads including 23 searches. The broker had 23 usable bytes left for a minimum 256-byte response. Neither a proposal nor a new cursor was published. The lease cleared and paid usage stayed at zero. Verify the complete write and finish path for dense inputs and recovery under the existing allowance. Keep the saved watch settings and source position.
+
+**[5.4 Companion 87](2026-12-15/knowledge-v2-companion-87-live.md).** Integrated `efd191a7` at verified tip `e812841a`. The disposable 37-read regression reproduced the failure. The recovery replay processed 33 turns and saved four exact-cited proposals. All 134 routing tests, SQL checks, 52 focused tests, strict changed-module TypeScript, both standalone starts and one full build passed. The idle Mac restarted at 11:37. Codex and E5 are ready. The compatible hosted release remains in place. The scheduled live verification is pending. The next check is due at 21:47:44 Cyprus time. A read-only follow-up is scheduled for 22:02.
+
+**Workflow.** One implementer reproduced the failure, fixed it, exercised the full scheduled path and verified one release push. A compatible Mac-only change avoided another server rollout. For future comparisons, test the full sequence through a committed receipt and an unchanged replay. Include backoff, multi-batch progress, substantial writes and a deliberate failure before recovery.
 
 ## Decision log
 
