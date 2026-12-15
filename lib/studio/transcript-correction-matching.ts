@@ -4,6 +4,8 @@ import type { CorrectionGroup, SpeechPosition, VocabularySource } from "./transc
 type Phrase = { value: string; folded: string; sound: string; from: number; through: number; length: number };
 const letter = /[\p{L}\p{M}\p{N}]+/gu;
 const normalize = (text: string) => text.normalize("NFKD").toLowerCase().replace(/\p{M}/gu, "");
+const spellingWeight = 0.62, timingWeight = 0.27, frameWeight = 0.024, frameCap = 8;
+const maximumRank = spellingWeight + timingWeight + frameCap * frameWeight;
 
 // A phonetic blocking key narrows edit comparisons. It is not proof of identity.
 function phoneticKey(word: string) {
@@ -100,9 +102,9 @@ export function buildCorrectionGroups(input: {
         for (const occurrence of entry.occurrences) {
           const gap = distanceToSpeech(occurrence.source, speech);
           const timed = occurrence.source.kind === "slide";
-          const support = timed ? Math.min(entry.frames, 8) * 0.024 : 0;
+          const support = timed ? Math.min(entry.frames, frameCap) * frameWeight : 0;
           if (timed ? gap > (entry.frames >= 3 ? 32 : 10) : edits > 1) continue;
-          const rank = 0.62 * (1 - edits / length) + support + (timed ? 0.27 * (1 - gap / 45) : 0.08);
+          const rank = spellingWeight * (1 - edits / length) + support + (timed ? timingWeight * (1 - gap / 45) : 0.08);
           if (rank > score) { best = occurrence; distance = gap; score = rank; }
         }
         if (!best || score < 0.57) continue;
@@ -110,7 +112,7 @@ export function buildCorrectionGroups(input: {
         const id = createHash("sha256").update(JSON.stringify([
           input.fingerprint, speech.chunkIndex, speech.segment, phrase.from, phrase.through, source.key, from, through,
         ])).digest("hex").slice(0, 32);
-        choices.push({ id, replacement: entry.replacement, confidence: score, frames: entry.frames,
+        choices.push({ id, replacement: entry.replacement, confidence: score / maximumRank, frames: entry.frames,
           distanceSeconds: Number.isFinite(distance) ? distance : null,
           evidence: { kind: source.kind, version: source.version, key: source.key, from, through, ranges: source.ranges,
             excerpt: Array.from(source.text).slice(Math.max(0, from - 45), through + 45).join("") } });

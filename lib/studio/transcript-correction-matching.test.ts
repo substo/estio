@@ -1,12 +1,23 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildCorrectionGroups } from "./transcript-correction-matching";
-import { resolveCorrectionIds, type SpeechPosition, type VocabularySource } from "./transcript-correction-policy";
+import { correctionGroup, resolveCorrectionIds, type SpeechPosition, type VocabularySource } from "./transcript-correction-policy";
 
 const speech = (segment: number, start: number, text: string): SpeechPosition =>
   ({ chunkIndex: 0, segment, start, end: start + 3, text });
 const source = (key: string, text: string, starts: number[], kind: VocabularySource["kind"] = "slide"): VocabularySource =>
   ({ key, version: "exact-fixture-version", kind, text, ranges: starts.map(start => ({ start, end: start + 2 })) });
+
+test("repeated overlapping evidence keeps confidence within the device schema and preserves ranking", () => {
+  const [group] = buildCorrectionGroups({
+    fingerprint: "capture-overlap",
+    speech: [speech(1, 10, "OrcherdBoard")],
+    sources: Array.from({ length: 10 }, (_, key) => source(String(key), "OrchardBoard OrchardBoord", [10])),
+  });
+  correctionGroup.parse(group);
+  assert.deepEqual(group.choices.map(option => option.replacement), ["OrchardBoard", "OrchardBoord"]);
+  assert.ok(group.choices[0].confidence > group.choices[1].confidence);
+});
 
 test("two speech errors use nearby repeated spelling, with no change to the already correct word", () => {
   const sources = Array.from({ length: 14 }, (_, key) => source(String(key), "Mobbin reference", [500 + key * 5]));
