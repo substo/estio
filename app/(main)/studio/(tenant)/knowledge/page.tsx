@@ -12,7 +12,7 @@ import { listLatestChanges } from "@/lib/studio/knowledge-v2-review";
 import { relativeTime, subjectChangeHref, v2ListHeadline } from "@/lib/studio/knowledge-v2-review-policy";
 import { notFound } from "next/navigation";
 import { listStudioKnowledge } from "@/lib/studio/knowledge";
-import { knowledgePage, knowledgeSearchQuery, knowledgeStatus, knowledgeTopic, type KnowledgeStatus } from "@/lib/studio/knowledge-policy";
+import { currentKnowledgeInsightHref, knowledgePage, knowledgeSearchHref, knowledgeSearchQuery, knowledgeStatus, knowledgeTopic, type KnowledgeStatus } from "@/lib/studio/knowledge-policy";
 import { searchKnowledgeHome } from "@/lib/studio/knowledge-home-search";
 
 export const dynamic = "force-dynamic";
@@ -38,15 +38,14 @@ export default async function StudioKnowledgePage({ params, searchParams }: {
           {result.matches.map(hit => <li key={`${hit.kind}:${hit.id}`} className="space-y-1 rounded-lg border p-3 [overflow-wrap:anywhere]">
             <p className="text-xs text-muted-foreground">{hit.kind}{hit.kind !== "Subject" ? ` · ${hit.subject_name}` : ""}</p>
             <Link className={`${linkClass} inline-flex min-h-11 items-center font-medium`}
-              href={hit.kind === "Statement" ? `/studio/knowledge/${hit.id}` : subjectHref(hit.subject_id, hit.id)}>
+              href={hit.kind === "Statement" ? currentKnowledgeInsightHref(hit.id, hit.revision, search, page) : subjectHref(hit.subject_id, hit.id)}>
               {presentKnowledgeStatement(hit.title)}
             </Link>
             {hit.snippet && hit.snippet !== hit.title && <p className="text-sm">{presentKnowledgeStatement(hit.snippet)}</p>}
           </li>)}
         </ul>
         : <p className="mt-4 text-sm" role="status">No results on this page.</p>}
-      <KnowledgePagination page={page} hasNext={result.hasNext}
-        href={next => `/studio/knowledge?${new URLSearchParams({ q: search, page: String(next) })}`} />
+      <KnowledgePagination page={page} hasNext={result.hasNext} href={next => knowledgeSearchHref(search, next)} />
     </main>;
   }
   const takeaways = query.view === "takeaways" || query.status !== undefined || query.topic !== undefined || query.page !== undefined;

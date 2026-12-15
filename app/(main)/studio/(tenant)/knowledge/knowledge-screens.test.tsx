@@ -316,7 +316,10 @@ test("the saved evidence route opens the exact revision and rejects unavailable 
   mock.module("@/lib/studio/route-context", { namedExports: { studioRouteParams: async (params: Promise<object>) => ({ ...(await params), locationId: "loc" }) } });
   mock.module("@/lib/studio/knowledge-subject-sources", { namedExports: { getSavedEvidence: async (...args: unknown[]) => {
     lookups.push(args);
-    return args[0] === "loc" && args[1] === statementId && args[2] === 1 && args[3] === evidenceId
+    if (args[0] !== "loc" || args[1] !== statementId || args[3] !== evidenceId) return null;
+    if (args[4] === true) return args[2] === 4
+      ? savedEvidence({ revision: 4, headRevision: 4, historical: false, quote: "The effective quote." }) : null;
+    return args[2] === 1
       ? savedEvidence({ revision: 1, headRevision: 2, historical: true, quote: "The archived quote." })
       : null;
   } } });
@@ -326,9 +329,15 @@ test("the saved evidence route opens the exact revision and rejects unavailable 
   const historical = renderToStaticMarkup(await Page({ params: Promise.resolve({ statementId, revision: "1", evidenceId }), searchParams }));
   assert.match(historical, /The archived quote/);
   assert.match(historical, /Earlier revision 1\. The current revision is 2\./);
+  const currentQuery = Promise.resolve({ current: "1" });
+  const current = renderToStaticMarkup(await Page({ params: Promise.resolve({ statementId, revision: "4", evidenceId }), searchParams: currentQuery }));
+  assert.match(current, /The effective quote/);
+  assert.doesNotMatch(current, /Earlier revision|current revision is/);
+  await assert.rejects(() => Page({ params: Promise.resolve({ statementId, revision: "5", evidenceId }), searchParams: currentQuery }), /NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/);
   await assert.rejects(() => Page({ params: Promise.resolve({ statementId, revision: "2", evidenceId }), searchParams }), /NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/);
   await assert.rejects(() => Page({ params: Promise.resolve({ statementId, revision: "2x", evidenceId }), searchParams }), /NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/);
-  assert.deepEqual(lookups, [["loc", statementId, 1, evidenceId], ["loc", statementId, 2, evidenceId]],
+  assert.deepEqual(lookups, [["loc", statementId, 1, evidenceId], ["loc", statementId, 4, evidenceId, true],
+    ["loc", statementId, 5, evidenceId, true], ["loc", statementId, 2, evidenceId]],
     "a malformed revision never reaches the database");
 });
 

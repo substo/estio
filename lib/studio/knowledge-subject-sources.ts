@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { getKnowledgeErasureOwner } from "./knowledge-erasure";
 import type { KnowledgeErasureOriginal } from "./knowledge-erasure-db";
 import { getStudioAccess } from "./access";
-import { knowledgeReader } from "./knowledge-reader-sql";
+import { currentKnowledgeFact, knowledgeReader, resolvedCurrentEvidence } from "./knowledge-reader-sql";
 import { redactEvidenceSecrets } from "./companion/knowledge-conversation-redaction";
 import { studioDb } from "./studio-db";
 import type { SubjectSource, SubjectSourceKind } from "./knowledge-subject-sources-policy";
@@ -56,11 +56,18 @@ export async function countKnowledgeCitations(locationId: string, recordId: stri
  * A saved citation by Statement, revision number and evidence id. SQL checks membership and scopes every table to the
  * Location, so a guessed, cross-Location or unquoted tuple returns null and reveals no title, quote or link.
  */
-export async function getSavedEvidence(locationId: string, statementId: string, revision: number, evidenceId: string): Promise<(SavedEvidence & { retained?: KnowledgeErasureOriginal[] }) | "erased" | null> {
+export async function getSavedEvidence(locationId: string, statementId: string, revision: number, evidenceId: string, requireCurrent = false): Promise<(SavedEvidence & { retained?: KnowledgeErasureOriginal[] }) | "erased" | null> {
   if (!evidenceUuid.test(statementId) || !evidenceUuid.test(evidenceId) || !Number.isSafeInteger(revision) || revision < 1) return null;
   const access = await getStudioAccess(locationId);
   if (!access) return null;
-  const result = await studioDb.call<(SavedEvidence & { status: "ok" }) | { status: "erased" | "unavailable" }>("studio_knowledge_resolve_evidence", {
+  type Resolution = (SavedEvidence & { status: "ok" }) | { status: "erased" | "unavailable" };
+  const result = requireCurrent ? (await studioDb.one<{ citation: Resolution }>(Prisma.sql`
+    SELECT saved.citation||jsonb_build_object('historical',false,'headRevision',h.version) AS citation
+    FROM (${currentKnowledgeFact(access, statementId, revision)}) h
+    CROSS JOIN LATERAL (
+      SELECT saved.citation ${resolvedCurrentEvidence(access)}
+        AND e.evidence_id=${evidenceId}::uuid
+    ) saved`))?.citation : await studioDb.call<Resolution>("studio_knowledge_resolve_evidence", {
     p_location: access.locationId, p_app: access.app, p_user: access.userId, p_statement: statementId, p_revision: revision, p_evidence: evidenceId,
   }).catch(() => null);
   if (result?.status === "erased") return "erased";

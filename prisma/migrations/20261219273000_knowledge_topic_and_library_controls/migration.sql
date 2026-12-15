@@ -151,4 +151,3 @@ RETURNS uuid[] LANGUAGE sql IMMUTABLE SET search_path='' AS $$
       'studio.studio_knowledge_statement_evidence')
     ORDER BY 1)
 $$;
-

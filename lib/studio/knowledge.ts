@@ -4,7 +4,7 @@ import { auth } from "@clerk/nextjs/server";
 import { getStudioAccess, type StudioAccess } from "./access";
 import { Prisma } from "@prisma/client";
 import { isKnowledgeId, maySubmitKnowledgeReview, type KnowledgeReviewAction, type KnowledgeStatus } from "./knowledge-policy";
-import { knowledgeReader, readableSavedEvidence, savedEvidenceSources, sharedStatement } from "./knowledge-reader-sql";
+import { currentKnowledgeFact, knowledgeReader, readableSavedEvidence, resolvedCurrentEvidence, revisionReadingText, savedEvidenceSources, sharedStatement } from "./knowledge-reader-sql";
 import { stripCitationTokens } from "./knowledge-reading-levels-policy";
 import { studioDb } from "./studio-db";
 
@@ -49,6 +49,36 @@ export interface KnowledgeEvidence { id: string; source_id: string | null; paylo
 export interface KnowledgeReview { id: string; payload: KnowledgePayload; }
 export interface KnowledgeSourceUnit { id: string; transcription_id: string; unit_index: number; payload: KnowledgePayload; }
 export interface KnowledgeLibraryRecord { id: string; kind: string; title: string; }
+
+/** A search result and its authorized citation page share one database snapshot. */
+export async function getCurrentStudioKnowledgeInsight(locationId: string, id: string, revision: number, evidencePage: number) {
+  const access = await getStudioAccess(locationId);
+  if (!access || !isKnowledgeId(id) || !Number.isSafeInteger(revision) || revision < 1) return null;
+  const pageSize = 50;
+  const result = await studioDb.one<{
+    statement: string;
+    headline: string | null;
+    bullets: string[];
+    evidence: { id: string; quote: string }[];
+  }>(Prisma.sql`
+    SELECT h.statement,reading.headline,reading.bullets,ARRAY(
+      SELECT jsonb_build_object('id',e.evidence_id,'quote',saved.citation->>'quote')
+      ${resolvedCurrentEvidence(access)}
+      ORDER BY e.evidence_id LIMIT ${pageSize + 1} OFFSET ${evidencePage * pageSize}
+    ) AS evidence
+    FROM (${currentKnowledgeFact(access, id, revision)}) h
+    JOIN studio.studio_knowledge_statement_revisions rev
+      ON (rev.location_id,rev.statement_id,rev.revision_no)=(h.location_id,h.id,h.version)
+    ${revisionReadingText}`);
+  if (!result) return null;
+  return {
+    statement: stripCitationTokens(result.statement),
+    headline: result.headline && stripCitationTokens(result.headline),
+    bullets: result.bullets.map(stripCitationTokens),
+    evidence: result.evidence.slice(0, pageSize),
+    hasMoreEvidence: result.evidence.length > pageSize,
+  };
+}
 
 /** Only expose the source address when the list and detail reader can open it. */
 function knowledgeSourceId(access: StudioAccess) {

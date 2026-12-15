@@ -44,3 +44,23 @@ export function knowledgeTopic(value: string | string[] | undefined): string | n
 export function knowledgeSearchQuery(value: string | string[] | undefined): string {
   return typeof value === "string" ? value.trim().slice(0, 160) : "";
 }
+
+export function knowledgeRevision(value: string | string[] | undefined): number | null {
+  if (typeof value !== "string" || !/^[1-9][0-9]*$/.test(value)) return null;
+  const revision = Number(value);
+  return Number.isSafeInteger(revision) ? revision : null;
+}
+
+export function knowledgeSearchHref(search: string, page: number) {
+  return `/studio/knowledge?${new URLSearchParams({ q: search, page: String(page) })}`;
+}
+
+export function currentKnowledgeInsightHref(id: string, revision: number, query: string, page: number, evidencePage = 0) {
+  const params = new URLSearchParams({ currentRevision: String(revision) });
+  if (query) {
+    params.set("q", query);
+    if (page) params.set("page", String(page));
+  }
+  if (evidencePage) params.set("evidencePage", String(evidencePage));
+  return `/studio/knowledge/${id}?${params}${evidencePage ? "#citations" : ""}`;
+}
