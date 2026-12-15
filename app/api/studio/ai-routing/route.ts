@@ -48,12 +48,12 @@ export const PUT = withStudioRoute(async (request, { params }) => {
 });
 
 
-const optInBody = z.object({ enabled: z.boolean() }).strict();
+const optInBody = z.object({ enabled: z.boolean(), purpose: z.enum(["paste", "outline"]).default("paste") }).strict();
 export const PATCH = withStudioRoute(async (request, { params }) => {
   if (!trustedOrigin(request)) return json({ error: "Request origin could not be verified." }, 403);
   const { locationId } = await studioRouteParams(params, request);
   const parsed = optInBody.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return json({ error: "Invalid subscription permission." }, 400);
-  try { return json(await saveKnowledgeSubscriptionOptIn(locationId, parsed.data.enabled)); }
+  try { return json(await saveKnowledgeSubscriptionOptIn(locationId, parsed.data.enabled, parsed.data.purpose)); }
   catch (error) { return failure(error); }
 });

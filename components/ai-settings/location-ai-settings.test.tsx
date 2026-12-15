@@ -113,6 +113,23 @@ test("Location members can grant and revoke their own team permission", () => {
   assert.match(impersonated, /<button[^>]*aria-pressed="true"[^>]*disabled[^>]*>Turn off team use/);
 });
 
+test("scheduled comparisons disclose the Location, account and quota separately from paste sharing", () => {
+  const maintenanceSubscription = { enabled: false, canChange: true, canEnable: true, locationName: "Orchard Lab" };
+  const html = render({ routing: view({ subscriptionOptIn: { enabled: true, canChange: true }, maintenanceSubscription }) });
+  assert.match(html, /aria-pressed="true"[^>]*>Turn off team use/);
+  assert.match(html, /subjects you created in <strong>Orchard Lab<\/strong>/);
+  assert.match(html, /your own paired Mac and count toward your Codex or Claude subscription quota/);
+  assert.match(html, /aria-pressed="false"[^>]*aria-describedby="[^"]+"[^>]*>Allow comparisons/);
+
+  const member = render({ routing: view({ maintenanceSubscription: { ...maintenanceSubscription, canEnable: false } }) });
+  assert.match(member, /Only a Knowledge decision-maker can allow comparisons/);
+  assert.match(member, /aria-label="Allow scheduled outline comparisons"[^>]*disabled[^>]*>Allow comparisons/);
+  const formerDecider = render({ routing: view({ maintenanceSubscription: { ...maintenanceSubscription, enabled: true, canEnable: false } }) });
+  assert.match(formerDecider, /aria-describedby="[^"]+">Turn off comparisons/);
+  const impersonated = render({ routing: view({ maintenanceSubscription: { ...maintenanceSubscription, enabled: true, canChange: false } }) });
+  assert.match(impersonated, /aria-label="Allow scheduled outline comparisons"[^>]*disabled[^>]*>Turn off comparisons/);
+});
+
 test("paid fallback status and daily spending appear independently of subscription quota", () => {
   const routing = view();
   const html = render({ routing: { ...routing, budget: { ...routing.budget, todaySpentMicros: 0,

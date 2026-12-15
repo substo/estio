@@ -74,8 +74,9 @@ export function LocationAiSettingsView({ locationId, routing: initial, openAiKey
   const [taskDefaults, setTaskDefaults] = useState<TaskDefaults>(initial.taskDefaults);
   const embeddingEnabled = (view: LocationAiRoutingView) => view.knowledgeEmbeddingOrder?.length !== 0;
   const [embeddings, setEmbeddings] = useState(embeddingEnabled(initial));
-  const [savingPermission, setSavingPermission] = useState(false);
-  const [permissionMessage, setPermissionMessage] = useState<{ text: string; error?: boolean }>();
+  const [savingPermission, setSavingPermission] = useState<"paste" | "outline">();
+  const [permissionMessage, setPermissionMessage] = useState<{ purpose: "paste" | "outline"; text: string; error?: boolean }>();
+  const maintenanceDescriptionId = useId();
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<{ error?: string; saved?: string; conflict?: boolean }>({});
   const [announcement, setAnnouncement] = useState("");
@@ -86,7 +87,8 @@ export function LocationAiSettingsView({ locationId, routing: initial, openAiKey
     setPreviousInitial(initial);
     // Server actions refresh connection and budget data. Preserve unsaved routing edits and their version fence.
     if (dirty || initial.version < routing.version) {
-      setRouting({ ...routing, connections: initial.connections, budget: initial.budget, canManage: initial.canManage, subscriptionOptIn: initial.subscriptionOptIn });
+      setRouting({ ...routing, connections: initial.connections, budget: initial.budget, canManage: initial.canManage,
+        subscriptionOptIn: initial.subscriptionOptIn, maintenanceSubscription: initial.maintenanceSubscription });
     } else {
       setRouting(initial);
       setChain(initial.chain);
@@ -112,23 +114,31 @@ export function LocationAiSettingsView({ locationId, routing: initial, openAiKey
     } catch { setResult({ error: "Could not reach the server. Check your connection and try again." }); }
     finally { setSaving(false); }
   }
-  async function saveSubscriptionPermission(enabled: boolean) {
-    setSavingPermission(true);
+  async function saveSubscriptionPermission(purpose: "paste" | "outline", enabled: boolean) {
+    setSavingPermission(purpose);
     setPermissionMessage(undefined);
     try {
-      const { ok, body } = await request({ method: "PATCH", body: JSON.stringify({ enabled }) });
+      const { ok, body } = await request({ method: "PATCH", body: JSON.stringify({ purpose, enabled }) });
       if (!ok || body.optedIn !== enabled) {
-        setPermissionMessage({ text: body.error ?? "Could not save your permission. Try again.", error: true });
+        setPermissionMessage({ purpose, text: body.error ?? "Could not save your permission. Try again.", error: true });
         return;
       }
-      setRouting(current => ({ ...current, subscriptionOptIn: { enabled, canChange: true } }));
-      setPermissionMessage({ text: enabled ? "Team use allowed." : "Team use turned off." });
+      const key = purpose === "outline" ? "maintenanceSubscription" : "subscriptionOptIn";
+      setRouting(current => current[key] ? { ...current, [key]: { ...current[key], enabled } } : current);
+      setPermissionMessage({ purpose, text: purpose === "outline"
+        ? (enabled ? "Scheduled outline comparisons allowed." : "Scheduled outline comparisons turned off.")
+        : (enabled ? "Team use allowed." : "Team use turned off.") });
     } catch {
-      setPermissionMessage({ text: "Could not reach the server. Try again.", error: true });
+      setPermissionMessage({ purpose, text: "Could not reach the server. Try again.", error: true });
     } finally {
-      setSavingPermission(false);
+      setSavingPermission(undefined);
     }
   }
+
+  const maintenance = routing.maintenanceSubscription;
+  const permissionStatus = (purpose: "paste" | "outline") => permissionMessage?.purpose === purpose
+    ? <p role={permissionMessage.error ? "alert" : "status"} className={permissionMessage.error ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>{permissionMessage.text}</p>
+    : null;
 
   async function reload() {
     setSaving(true);
@@ -144,13 +154,31 @@ export function LocationAiSettingsView({ locationId, routing: initial, openAiKey
       description="Allow this Location to use my Mac subscription for teammates’ saved Knowledge paste jobs. I can turn this off at any time.">
       <div className="flex flex-wrap items-center gap-3">
         <Button type="button" variant="outline" aria-pressed={routing.subscriptionOptIn.enabled}
-          aria-label="Allow team use of my subscription" disabled={!routing.subscriptionOptIn.canChange || savingPermission || saving}
-          onClick={() => saveSubscriptionPermission(!routing.subscriptionOptIn?.enabled)}>
-          {savingPermission ? "Saving…" : routing.subscriptionOptIn.enabled ? "Turn off team use" : "Allow team use"}
+          aria-label="Allow team use of my subscription" disabled={!routing.subscriptionOptIn.canChange || Boolean(savingPermission) || saving}
+          onClick={() => saveSubscriptionPermission("paste", !routing.subscriptionOptIn?.enabled)}>
+          {savingPermission === "paste" ? "Saving…" : routing.subscriptionOptIn.enabled ? "Turn off team use" : "Allow team use"}
         </Button>
         <span className="text-sm text-muted-foreground">{routing.subscriptionOptIn.enabled ? "Allowed" : "Off"}</span>
       </div>
-      {permissionMessage ? <p role={permissionMessage.error ? "alert" : "status"} className={permissionMessage.error ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>{permissionMessage.text}</p> : null}
+      {permissionStatus("paste")}
+    </Section> : null}
+    {maintenance ? <Section id="scheduled-outline-permission" title="Scheduled Knowledge outline comparisons">
+      <div id={maintenanceDescriptionId} className="space-y-1 break-words text-sm text-muted-foreground">
+        <p>Allow scheduled comparisons of outlines for subjects you created in <strong>{maintenance.locationName}</strong>.</p>
+        <p>Comparisons use your own paired Mac and count toward your Codex or Claude subscription quota. They use no paid API credits.</p>
+        {!maintenance.canChange ? <p>Sign in as yourself to change this permission.</p>
+          : !maintenance.canEnable ? <p>Only a Knowledge decision-maker can allow comparisons.</p> : null}
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="button" variant="outline" aria-pressed={maintenance.enabled}
+          aria-label="Allow scheduled outline comparisons" aria-describedby={maintenanceDescriptionId}
+          disabled={!maintenance.canChange || (!maintenance.enabled && !maintenance.canEnable) || Boolean(savingPermission) || saving}
+          onClick={() => saveSubscriptionPermission("outline", !maintenance.enabled)}>
+          {savingPermission === "outline" ? "Saving…" : maintenance.enabled ? "Turn off comparisons" : "Allow comparisons"}
+        </Button>
+        <span className="text-sm text-muted-foreground">{maintenance.enabled ? "Allowed" : "Off"}</span>
+      </div>
+      {permissionStatus("outline")}
     </Section> : null}
     <div className="space-y-6" inert={saving}>
       <ModelsSection chain={chain} taskDefaults={taskDefaults} kinds={kinds} canManage={canManage} onChange={edit(setTaskDefaults)} />
@@ -166,7 +194,7 @@ export function LocationAiSettingsView({ locationId, routing: initial, openAiKey
     </div>
     <p aria-live="polite" className="sr-only">{announcement}</p>
     {canManage ? <div className={cn("flex flex-wrap items-center gap-3 rounded-xl border bg-background p-3", dirty && "sticky bottom-2 z-10 shadow-md")}>
-      <Button type="button" onClick={save} disabled={!dirty || saving || savingPermission}>{saving ? "Saving…" : "Save order and models"}</Button>
+      <Button type="button" onClick={save} disabled={!dirty || saving || Boolean(savingPermission)}>{saving ? "Saving…" : "Save order and models"}</Button>
       {dirty ? <Button type="button" variant="ghost" onClick={() => { setChain(routing.chain); setTaskDefaults(routing.taskDefaults); setEmbeddings(embeddingEnabled(routing)); setResult({}); }} disabled={saving}>Discard changes</Button> : null}
       {result.error ? <p role="alert" className="text-sm text-destructive">{result.error}{result.conflict ? <> <Button type="button" variant="link" size="sm" className="h-auto px-1" onClick={reload}>Reload</Button></> : null}</p>
         : result.saved ? <p role="status" className="text-sm text-muted-foreground">{result.saved}</p>

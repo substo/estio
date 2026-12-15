@@ -5,6 +5,7 @@ DO $$
 DECLARE loc text:='phase6-maintenance'; actor text:='phase6-maintenance-owner'; token text:=repeat('93',32);
   member text:='phase6-maintenance-member'; outsider text:='not-the-maintenance-owner';
   subject uuid; other uuid; a uuid; b uuid; child uuid; local_device uuid; split_id uuid; moved uuid;
+  grant_id uuid; other_grant uuid; paste_grant timestamptz;
   request uuid:=gen_random_uuid(); job uuid; ask_job uuid; claim jsonb; lease jsonb; old_lease jsonb; context jsonb;
   result jsonb; change jsonb; proposal jsonb; body jsonb; saved jsonb; evidence jsonb; edit jsonb; item text; quality jsonb;
   fact_day text:=(statement_timestamp() AT TIME ZONE 'UTC')::date::text;
@@ -30,10 +31,52 @@ BEGIN
      jsonb_build_object('reads','[]'::jsonb,'changes',jsonb_build_array(jsonb_build_object('key','fact','op','add','quote',item,
        'text',item,'base','{}'::jsonb,'extra',jsonb_build_object('effectiveDate',fact_day)))));
  END LOOP;
+ ASSERT NOT has_table_privilege('service_role','studio.studio_knowledge_maintenance_subscriptions','SELECT');
+ ASSERT NOT has_function_privilege('authenticated','studio.studio_set_knowledge_maintenance_subscription(text,text,text,boolean)','EXECUTE');
  ASSERT pg_temp.maintain(loc,actor,subject,'schedule')->>'outcome'='unchanged';
+ ASSERT NOT EXISTS (SELECT FROM studio.studio_knowledge_maintenance_candidates(8) c WHERE c.subject_id=subject AND c.work='outline');
+ ASSERT NOT studio.studio_knowledge_subscription_admits(loc,'substo',actor,'substo',member);
  PERFORM studio.studio_set_knowledge_subscription_optin(loc,'substo',actor,true);
+ ASSERT pg_temp.maintenance_grant(loc,actor) IS NULL;
+ ASSERT studio.studio_knowledge_subscription_admits(loc,'substo',actor,'substo',member);
+ ASSERT NOT EXISTS (SELECT FROM studio.studio_knowledge_maintenance_candidates(8) c WHERE c.subject_id=subject AND c.work='outline');
+ ASSERT pg_temp.maintain(loc,actor,subject,'schedule')->>'outcome'='unchanged';
+ PERFORM studio.studio_set_knowledge_subscription_optin(loc,'substo',actor,false);
+ PERFORM studio.studio_set_knowledge_maintenance_subscription(loc,'substo',actor,true);
+ grant_id:=pg_temp.maintenance_grant(loc,actor);
+ ASSERT grant_id IS NOT NULL;
+ ASSERT NOT studio.studio_knowledge_subscription_admits(loc,'substo',actor,'substo',member);
+ ASSERT EXISTS (SELECT FROM studio.studio_knowledge_maintenance_candidates(8) c WHERE c.subject_id=subject AND c.work='outline');
+ PERFORM studio.studio_set_knowledge_subscription_optin(loc,'substo',actor,true);
+ ASSERT studio.studio_knowledge_subscription_admits(loc,'substo',actor,'substo',member);
+ PERFORM studio.studio_set_knowledge_maintenance_subscription(loc,'substo',actor,true);
+ ASSERT pg_temp.maintenance_grant(loc,actor)=grant_id;
  ASSERT EXISTS (SELECT FROM studio.studio_knowledge_maintenance_candidates(8) c WHERE c.subject_id=subject AND c.work='outline');
  ASSERT NOT EXISTS (SELECT FROM studio.studio_knowledge_maintenance_candidates(8) c WHERE c.subject_id=other);
+ ASSERT pg_temp.maintain(loc,actor,subject,'schedule')->>'outcome'='unchanged';
+ ASSERT pg_temp.maintain(loc,actor,subject,'schedule',gen_random_uuid())->>'outcome'='unchanged';
+ BEGIN
+   PERFORM studio.studio_set_knowledge_maintenance_subscription(loc,'substo',member,true);
+   RAISE EXCEPTION 'A member granted scheduled comparisons';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
+   PERFORM studio.studio_set_knowledge_maintenance_subscription(loc,'estio',actor,true);
+   RAISE EXCEPTION 'The other edition granted scheduled comparisons';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM public.test_location(loc||'-estio','estio');
+ PERFORM public.test_member(loc||'-estio',actor,'owner');
+ PERFORM studio.studio_set_knowledge_maintenance_subscription(loc||'-estio','estio',actor,true);
+ other_grant:=pg_temp.maintenance_grant(loc||'-estio',actor,'estio');
+ ASSERT other_grant IS NOT NULL AND other_grant<>grant_id;
+ ASSERT pg_temp.maintain(loc,actor,subject,'schedule',other_grant)->>'outcome'='unchanged';
+ PERFORM studio.studio_set_knowledge_maintenance_subscription(loc||'-estio','estio',actor,false);
+ ASSERT pg_temp.maintenance_grant(loc||'-estio',actor,'estio') IS NULL AND pg_temp.maintenance_grant(loc,actor)=grant_id;
+ BEGIN
+   PERFORM public.test_member(loc,member,'owner');
+   PERFORM studio.studio_set_knowledge_maintenance_subscription(loc,'substo',member,true);
+   ASSERT pg_temp.maintain(loc,member,subject,'schedule',pg_temp.maintenance_grant(loc,member))->>'outcome'='unchanged';
+   RAISE SQLSTATE 'KTEST';
+ EXCEPTION WHEN SQLSTATE 'KTEST' THEN NULL; END;
  BEGIN
    PERFORM pg_temp.maintain(loc,member,subject,'start');
    RAISE EXCEPTION 'A member started owner maintenance';
@@ -42,10 +85,28 @@ BEGIN
    PERFORM pg_temp.maintain(loc,outsider,subject,'read');
    RAISE EXCEPTION 'A foreign actor read maintenance';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
- result:=pg_temp.maintain(loc,actor,subject,'schedule',NULL,request);
+ PERFORM studio.studio_set_knowledge_maintenance_subscription(loc,'substo',actor,false);
+ PERFORM studio.studio_set_knowledge_maintenance_subscription(loc,'substo',actor,true);
+ ASSERT pg_temp.maintain(loc,actor,subject,'schedule',grant_id,request)->>'outcome'='unchanged';
+ grant_id:=pg_temp.maintenance_grant(loc,actor);
+ result:=pg_temp.maintain(loc,actor,subject,'schedule',grant_id,request);
  ASSERT result->>'outcome'='queued',result::text;
  job:=(result->>'jobId')::uuid;
- ASSERT pg_temp.maintain(loc,actor,subject,'schedule',NULL,request)=result;
+ ASSERT pg_temp.maintain(loc,actor,subject,'schedule',grant_id,request)=result;
+ BEGIN
+   PERFORM studio.studio_set_knowledge_maintenance_subscription(loc,'substo',actor,false);
+   PERFORM studio.studio_set_knowledge_maintenance_subscription(loc,'substo',actor,true);
+   ASSERT pg_temp.maintenance_claim(token) IS NULL;
+   RAISE SQLSTATE 'KTEST';
+ EXCEPTION WHEN SQLSTATE 'KTEST' THEN NULL; END;
+ BEGIN
+   SELECT opted_in_at INTO STRICT paste_grant FROM studio.studio_knowledge_subscription_optins
+   WHERE location_id=loc AND clerk_user_id=actor;
+   UPDATE studio.studio_knowledge_maintenance_runs SET consent_at=paste_grant,subscription_grant_id=NULL WHERE job_id=job;
+   ASSERT pg_temp.maintain(loc,actor,subject,'read')->>'state'='stale';
+   ASSERT pg_temp.maintenance_claim(token) IS NULL;
+   RAISE SQLSTATE 'KTEST';
+ EXCEPTION WHEN SQLSTATE 'KTEST' THEN NULL; END;
  ASSERT pg_temp.maintenance_claim(token,false) IS NULL;
  ask_job:=(studio.studio_ask_knowledge(loc,'substo',actor,gen_random_uuid(),subject,NULL,
    'When does the east gate open?','subject',NULL,2)->>'jobId')::uuid;
@@ -84,12 +145,28 @@ BEGIN
    'reason','Permit applications and gate access belong under the same permit outline.');
  proposal:=pg_temp.maintenance_proposal(context,change,ARRAY[a,b]);
  body:=pg_temp.maintenance_result(lease,proposal);
- PERFORM studio.studio_set_knowledge_subscription_optin(loc,'substo',actor,false);
+ BEGIN
+   ASSERT studio.studio_priority_device_command(token,'substo','fail',lease||
+     '{"failure":{"code":"fixture","message":"Synthetic failure","knowledgeUsage":{"provider":"codex","usage":{"input":40,"output":2}}}}')='"failed"';
+   ASSERT EXISTS (SELECT FROM studio.studio_knowledge_run_usage WHERE job_id=job AND failed_token_debit IS NOT NULL AND input_tokens=40);
+   RAISE SQLSTATE 'KTEST';
+ EXCEPTION WHEN SQLSTATE 'KTEST' THEN NULL; END;
+ PERFORM studio.studio_set_knowledge_maintenance_subscription(loc,'substo',actor,false);
+ ASSERT studio.studio_knowledge_subscription_admits(loc,'substo',actor,'substo',member);
  ASSERT studio.studio_priority_device_command(token,'substo','complete',body)='false';
- PERFORM studio.studio_set_knowledge_subscription_optin(loc,'substo',actor,true);
+ BEGIN
+   PERFORM pg_temp.maintenance_context(token,lease);
+   RAISE EXCEPTION 'A revoked lease read maintenance evidence';
+ EXCEPTION WHEN SQLSTATE 'KA008' THEN NULL; END;
+ ASSERT studio.studio_priority_device_command(token,'substo','extend',lease||'{"leaseSeconds":90}')='false';
+ PERFORM studio.studio_set_knowledge_maintenance_subscription(loc,'substo',actor,true);
  ASSERT studio.studio_priority_device_command(token,'substo','complete',body)='false';
  ASSERT studio.studio_priority_device_command(token,'substo','fail',lease||
-   '{"failure":{"code":"fixture","message":"Synthetic revoked lease","retryable":false}}')='"failed"';
+   '{"failure":{"code":"fixture","message":"Synthetic revoked lease","knowledgeUsage":{"provider":"codex","usage":{"input":10,"output":2}}}}')='"lease_lost"';
+ ASSERT NOT EXISTS (SELECT FROM studio.studio_knowledge_run_usage WHERE job_id=job AND failed_token_debit IS NOT NULL);
+ -- Manual maintenance remains available while both permissions are off.
+ PERFORM studio.studio_set_knowledge_maintenance_subscription(loc,'substo',actor,false);
+ PERFORM studio.studio_set_knowledge_subscription_optin(loc,'substo',actor,false);
 
  result:=pg_temp.maintain(loc,actor,subject,'start');
  ASSERT result->>'outcome'='queued',result::text;
@@ -197,8 +274,8 @@ BEGIN
 
  quality:=studio.studio_knowledge_subject_quality(loc,'substo',actor,subject);
  ASSERT quality @> '{
-   "jobs":{"retried":1,"recovered":0,"failed":1,"expired":1,"expiredRecovered":0},
-   "maintenance":{"failed":1,"applied":3,"dismissed":1,"stale":2,"unchanged":1},
+   "jobs":{"retried":1,"recovered":0,"failed":0,"expired":1,"expiredRecovered":0},
+   "maintenance":{"failed":0,"applied":3,"dismissed":1,"stale":3,"unchanged":1},
    "structure":{"automatic":2,"autoUndone":2,"approved":1,"undone":3}
  }',quality::text;
  ASSERT (quality#>>'{usage,leases}')::int>(quality#>>'{usage,measured}')::int,quality::text;

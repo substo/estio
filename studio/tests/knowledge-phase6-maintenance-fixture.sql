@@ -7,6 +7,11 @@ RETURNS jsonb LANGUAGE sql AS $$
  SELECT studio.studio_knowledge_subject_maintenance(loc,'substo',actor,subject,request,action,run)
 $$;
 
+CREATE FUNCTION pg_temp.maintenance_grant(loc text,actor text,app text DEFAULT 'substo')
+RETURNS uuid LANGUAGE sql AS $$
+ SELECT (studio.studio_knowledge_maintenance_subscription(loc,app,actor)->>'grantId')::uuid
+$$;
+
 CREATE FUNCTION pg_temp.maintenance_claim(token text,version boolean DEFAULT true)
 RETURNS jsonb LANGUAGE sql AS $$
  SELECT studio.studio_claim_scheduled_device(token,'substo',

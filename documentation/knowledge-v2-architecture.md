@@ -901,6 +901,8 @@ For an automatic source, I would record which account authorises its background 
 
 The account owner must explicitly permit that use.
 
+Scheduled outline comparisons use their own permission in AI Settings. A decision-maker can authorize their paired Mac for subjects they created in the active Location. The grant binds to their current membership. The scheduled job binds to the exact grant.
+
 If the owner leaves the Location or revokes permission, the job pauses or uses another authorised route in the applicable preference order.
 
 It must never borrow another team member's subscription.

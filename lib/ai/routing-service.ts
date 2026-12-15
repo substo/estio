@@ -34,6 +34,7 @@ export type LocationAiRoutingView = {
   budget: AiRoutingBudget;
   canManage: boolean;
   subscriptionOptIn?: { enabled: boolean; canChange: boolean };
+  maintenanceSubscription?: { enabled: boolean; canChange: boolean; canEnable: boolean; locationName: string };
 };
 const readRouting = readLocationAiRouting;
 const routingDoc = aiRoutingDocument;
@@ -47,26 +48,36 @@ async function requireAccess(locationId: string) {
 /** GET model for /api/studio/ai-routing and both settings pages. Only the viewer's own Mac subscriptions are listed. */
 export async function getLocationAiRouting(locationId: string): Promise<LocationAiRoutingView> {
   const access = await requireAccess(locationId);
-  const [{ settings, saved, version }, ai, budget, actor, owners] = await Promise.all([
+  const [{ settings, saved, version }, ai, budget, actor, owners, maintenance] = await Promise.all([
     readRouting(access.locationId), getAiConnections(access.locationId), getLocationAiBudget(access.locationId), auth().then(a => a.actor ?? null),
     studioDb.call<string[]>("studio_knowledge_subscription_optin_owners", { p_location: access.locationId }),
+    studioDb.call<{ grantId: string | null; canEnable: boolean }>("studio_knowledge_maintenance_subscription", {
+      p_location: access.locationId, p_app: access.app, p_user: access.userId,
+    }),
   ]);
   const visible = (ai.connections ?? []).filter(c => c.scope !== "device" || c.ownerUserId === access.userId);
   return { connections: visible.map(c => toClientConnection(c, access.userId)), chain: orderAiRouteSteps(settings.chain), taskDefaults: settings.taskDefaults, knowledgeEmbeddingOrder: settings.knowledgeEmbeddingOrder, saved, version, budget,
     canManage: canManageStudioAi(access) && !actor,
-    subscriptionOptIn: { enabled: owners.includes(access.userId), canChange: !actor } };
+    subscriptionOptIn: { enabled: owners.includes(access.userId), canChange: !actor },
+    maintenanceSubscription: { enabled: maintenance.grantId !== null, canChange: !actor,
+      canEnable: maintenance.canEnable, locationName: access.locationName } };
 }
 
 /** A member controls only their own grant, independently of the Location order. */
-export async function saveKnowledgeSubscriptionOptIn(locationId: string, enabled: boolean) {
+export async function saveKnowledgeSubscriptionOptIn(locationId: string, enabled: boolean, purpose: "paste" | "outline" = "paste") {
   const access = await requireAccess(locationId);
   if ((await auth()).actor) throw new AiRoutingError("Sign in as yourself to change your subscription permission.", 403);
   try {
-    return await studioDb.call<{ optedIn: boolean }>("studio_set_knowledge_subscription_optin", {
+    const command = purpose === "outline" ? "studio_set_knowledge_maintenance_subscription" : "studio_set_knowledge_subscription_optin";
+    return await studioDb.call<{ optedIn: boolean }>(command, {
       p_location: access.locationId, p_app: access.app, p_user: access.userId, p_enabled: enabled,
     });
   } catch (error) {
-    if (error instanceof StudioDbError && error.code === "42501") throw new AiRoutingError("Location access changed. Reload and try again.", 403);
+    if (error instanceof StudioDbError && error.code === "42501") {
+      throw new AiRoutingError(purpose === "outline" && enabled
+        ? "Only a current Knowledge decision-maker can allow scheduled outline comparisons."
+        : "Location access changed. Reload and try again.", 403);
+    }
     throw error;
   }
 }

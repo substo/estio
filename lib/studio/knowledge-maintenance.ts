@@ -15,18 +15,23 @@ type Candidate = {
   app: "estio" | "substo";
   actor: string;
   work: "outline" | "facts" | "summaries";
+  grant_id: string | null;
 };
 
 type Result = { outcome: string; checks?: number; summaries?: number };
 
 export async function dispatchKnowledgeMaintenance(db: StudioDb) {
   const result = { queued: 0, checks: 0, summaries: 0, unconfirmed: 0 };
-  const candidates = await db.rows<Candidate>(Prisma.sql`SELECT * FROM studio.studio_knowledge_maintenance_candidates(8)`);
+  const candidates = await db.rows<Candidate>(Prisma.sql`
+    SELECT c.*, CASE WHEN c.work = 'outline' THEN
+      studio.studio_knowledge_maintenance_subscription(c.location_id,c.app,c.actor)->>'grantId'
+    END AS grant_id
+    FROM studio.studio_knowledge_maintenance_candidates(8) c`);
   const deadline = Date.now() + 10_000;
   const authority = new Map<string, Promise<boolean>>();
   for (const candidate of candidates) {
     if (Date.now() >= deadline) break;
-    const { location_id, subject_id, app, actor, work } = candidate;
+    const { location_id, subject_id, app, actor, work, grant_id } = candidate;
     try {
       if (app === "estio") {
         const key = JSON.stringify([location_id, actor]);
@@ -35,7 +40,7 @@ export async function dispatchKnowledgeMaintenance(db: StudioDb) {
       }
       const run = await db.call<Result>("studio_knowledge_subject_maintenance", {
         p_location: location_id, p_subject: subject_id, p_app: app, p_user: actor, p_request: randomUUID(),
-        p_action: work === "outline" ? "schedule" : work, p_run: null,
+        p_action: work === "outline" ? "schedule" : work, p_run: grant_id,
       });
       if (run.outcome === "queued") result.queued++;
       result.checks += run.checks ?? 0;

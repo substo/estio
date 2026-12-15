@@ -4,7 +4,7 @@ BEGIN;
 DO $$
 DECLARE loc text:='phase6-sections'; actor text:='phase6-sections-owner'; token text:=repeat('94',32);
   subject uuid; device uuid; topic uuid; early uuid; peer uuid; late uuid; nested uuid; parent uuid;
-  job uuid; request uuid:=gen_random_uuid(); path uuid[]; i int; item text;
+  job uuid; request uuid:=gen_random_uuid(); path uuid[]; i int; item text; grant_id uuid;
   result jsonb; ctx jsonb; lease jsonb; body jsonb; proposal jsonb; change jsonb;
 BEGIN
  PERFORM studio.studio_create_substo_location(loc,'Orchard sections fixture',actor);
@@ -18,7 +18,8 @@ BEGIN
 
  subject:=(studio.studio_create_knowledge_subject(loc,'substo',actor,gen_random_uuid(),'Orchard permits','product',ARRAY['feature'])->>'topicId')::uuid;
  PERFORM studio.studio_set_knowledge_learning_mode(loc,'substo',actor,subject,NULL,'auto');
- PERFORM studio.studio_set_knowledge_subscription_optin(loc,'substo',actor,true);
+ PERFORM studio.studio_set_knowledge_maintenance_subscription(loc,'substo',actor,true);
+ grant_id:=pg_temp.maintenance_grant(loc,actor);
  FOR i IN 1..70 LOOP
    topic:=(studio.studio_create_knowledge_topic(loc,'substo',actor,gen_random_uuid(),subject,subject,'Sector '||i)->>'topicId')::uuid;
    CASE i WHEN 1 THEN early:=topic; WHEN 2 THEN peer:=topic; WHEN 70 THEN late:=topic; ELSE NULL; END CASE;
@@ -39,9 +40,9 @@ BEGIN
  END LOOP;
  ASSERT pg_temp.maintain(loc,actor,subject,'read')->'coverage'='{"compared":0,"eligible":3}';
  ASSERT EXISTS (SELECT FROM studio.studio_knowledge_maintenance_candidates(8) c WHERE c.subject_id=subject AND c.work='outline');
- result:=pg_temp.maintain(loc,actor,subject,'schedule',NULL,request);
+ result:=pg_temp.maintain(loc,actor,subject,'schedule',grant_id,request);
  ASSERT result->>'outcome'='queued',result::text;
- ASSERT pg_temp.maintain(loc,actor,subject,'schedule',NULL,request)=result;
+ ASSERT pg_temp.maintain(loc,actor,subject,'schedule',grant_id,request)=result;
  job:=(result->>'jobId')::uuid;
  lease:=pg_temp.maintenance_lease(pg_temp.maintenance_claim(token));
  ctx:=pg_temp.maintenance_context(token,lease);
@@ -65,6 +66,26 @@ BEGIN
  ASSERT pg_temp.maintain(loc,actor,subject,'read')->>'state'='pending';
  ASSERT (SELECT payload->>'name'='Sector 1' FROM studio.studio_knowledge_topics WHERE (location_id,id)=(loc,early));
 
+ BEGIN
+   UPDATE studio.studio_knowledge_maintenance_runs SET consent_at=statement_timestamp(),subscription_grant_id=NULL WHERE job_id=job;
+   ASSERT pg_temp.maintain(loc,actor,subject,'read')->>'state'='stale';
+   ASSERT pg_temp.maintain(loc,actor,subject,'approve',job)->>'outcome'='stale';
+   ASSERT studio.studio_priority_device_command(token,'substo','complete',body)='true';
+   ASSERT (SELECT payload->>'name'='Sector 1' FROM studio.studio_knowledge_topics WHERE (location_id,id)=(loc,early));
+   RAISE SQLSTATE 'KTEST';
+ EXCEPTION WHEN SQLSTATE 'KTEST' THEN NULL; END;
+ BEGIN
+   DELETE FROM studio.studio_location_members WHERE location_id=loc AND clerk_user_id=actor;
+   ASSERT pg_temp.maintenance_grant(loc,actor) IS NULL;
+   PERFORM public.test_member(loc,actor,'owner');
+   ASSERT pg_temp.maintenance_grant(loc,actor) IS NULL;
+   PERFORM studio.studio_set_knowledge_maintenance_subscription(loc,'substo',actor,true);
+   ASSERT pg_temp.maintenance_grant(loc,actor)<>grant_id;
+   ASSERT pg_temp.maintain(loc,actor,subject,'read')->>'state'='stale';
+   ASSERT pg_temp.maintain(loc,actor,subject,'dismiss',job)->>'outcome'='stale';
+   RAISE SQLSTATE 'KTEST';
+ EXCEPTION WHEN SQLSTATE 'KTEST' THEN NULL; END;
+
  -- An unseen sibling can take the name. Approval must reject the stale proposal.
  PERFORM studio.studio_create_knowledge_topic(loc,'substo',actor,gen_random_uuid(),subject,subject,'Orchard permit prices');
  ASSERT pg_temp.maintain(loc,actor,subject,'read')->>'state'='stale';
@@ -74,7 +95,7 @@ BEGIN
  -- replay keeps its receipt. A stale completion consumes no coverage credit.
  UPDATE studio.studio_knowledge_maintenance_runs SET created_at=statement_timestamp()-interval '2 days' WHERE job_id=job;
  ASSERT EXISTS (SELECT FROM studio.studio_knowledge_maintenance_candidates(8) c WHERE c.subject_id=subject AND c.work='outline');
- result:=pg_temp.maintain(loc,actor,subject,'schedule');
+ result:=pg_temp.maintain(loc,actor,subject,'schedule',grant_id);
  ASSERT result->>'outcome'='queued',result::text;
  job:=(result->>'jobId')::uuid;
  lease:=pg_temp.maintenance_lease(pg_temp.maintenance_claim(token));
@@ -115,7 +136,7 @@ BEGIN
  UPDATE studio.studio_knowledge_topics SET name_pinned=true WHERE (location_id,id)=(loc,nested);
  ASSERT pg_temp.maintain(loc,actor,subject,'read')->'coverage'='{"compared":2,"eligible":3}';
  ASSERT EXISTS (SELECT FROM studio.studio_knowledge_maintenance_candidates(8) c WHERE c.subject_id=subject AND c.work='outline');
- ASSERT pg_temp.maintain(loc,actor,subject,'schedule')->>'outcome'='queued';
+ ASSERT pg_temp.maintain(loc,actor,subject,'schedule',grant_id)->>'outcome'='queued';
  lease:=pg_temp.maintenance_lease(pg_temp.maintenance_claim(token));
  ctx:=pg_temp.maintenance_context(token,lease);
  ASSERT ctx#>>'{facts,0,topicId}'=nested::text;
