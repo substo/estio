@@ -322,6 +322,8 @@ At 09:04 production still served `a228ea1e` on green. All 30 migration checksums
 
 **[3.5 CLI notification delivery](2026-12-15/knowledge-v2-cli-notification-verification.md).** Local `c8d7ba4b` delivered a previously missed notice after 54 earlier checks. Five PostgreSQL tests and 28 focused tests passed. The scheduler rechecks access and quiet hours before delivery. The updated Mac retains unresolved model failures during the session. Restarting clears those in-memory observations. All six changed TypeScript entries and imports passed with the existing declarations in `types/`. The read-only selection query passed on the live schema with zero eligible notices. Version the companion at integration. The live Mac still runs 87.
 
+**[2.8 subject Review navigation](2026-12-15/knowledge-v2-subject-review-verification.md).** Local `bbfb42be` reads ordered metadata and one selected receipt. The disposable routing suite, 71 focused tests, changed-module TypeScript and synthetic Chrome checks passed. An independent replay used the original synthetic query adapter with the corrected projection and checked all 205 positions and both neighbors. An unknown receipt no longer selected item 1 or linked to item 2. The database test confirmed Keep on 200 opens 202 after 201 is skipped concurrently. Integrate with `c8d7ba4b`. Signed-in timing remains open.
+
 ## Decision log
 
 | Date | Decision | Source |
