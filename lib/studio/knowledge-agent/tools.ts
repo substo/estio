@@ -193,7 +193,7 @@ export const knowledgeAgentMcpTools = knowledgeAgentToolNames.map(name => ({
   annotations: { readOnlyHint: !knowledgeAgentWriteTools.has(name), destructiveHint: false },
 }));
 
-export function knowledgeAgentPrompt(skill: string, names = knowledgeAgentToolsFor(false)) {
+export function knowledgeAgentPrompt(skill: string, names = knowledgeAgentToolsFor(false), conversationOnly = false) {
   const projectTopic = names.includes("read_project_exchange");
   const project = names.includes("read_project_map");
   const projectOverview = project && !projectTopic;
@@ -201,8 +201,8 @@ export function knowledgeAgentPrompt(skill: string, names = knowledgeAgentToolsF
   const scopedSkill = instructions.split(/(?=^## )/m)
     .filter(section => (projectOverview || !section.startsWith("## Learn a project overview\n"))
       && (projectTopic || !section.startsWith("## Learn a project topic\n"))
-      && (project ? !/^## (Read a source update|Learn from a stored paste|Set up a subject)\n/.test(section)
-        : !section.startsWith("## Project learning rules\n"))).join("");
+      && (!(project || conversationOnly) || !/^## (Read a source update|Learn from a stored paste|Set up a subject)\n/.test(section))
+      && (project || !section.startsWith("## Project learning rules\n"))).join("");
   return `${knowledgeAgentVersion}\n\n${scopedSkill.trim()}\n\n## Available tools\n\n${knowledgeAgentMcpTools.filter(tool => names.includes(tool.name))
     .map(({ name, description, inputSchema }) => `${name}\n${description}\n${JSON.stringify(inputSchema)}`).join("\n\n")}`;
 }

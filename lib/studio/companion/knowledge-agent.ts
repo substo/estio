@@ -104,6 +104,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     const discussionId = input.data.discussionId;
     if (discussionId && !contextAnswer) throw new StudioJobError("invalid_job_payload", "Invalid Knowledge discussion job.", false);
     const legacyAnswer = answerOnly && !setup && !learn;
+    const conversationOnly = Boolean(sourceKind && !update);
     if (structuredAnswer && (!legacyAnswer || !input.data.question || !input.data.answerScope)) {
       throw new StudioJobError("invalid_job_payload", "Invalid Knowledge answer job.", false);
     }
@@ -116,7 +117,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       ? [...knowledgeAnswerTools, "list_outline", "read_source_chunk", "complete_intake"] as const
       : knowledgeAgentToolsFor(Boolean(sourceKind || update), Boolean(setup), Boolean(project), input.data.pasteProposalVersion === 1, Boolean(setupOutlineVersion), Boolean(projectTopic));
     const nativeSkill = async () => knowledgeAgentPrompt(structuredAnswer ? aiWorkflowInstructions(contextAnswer ? "knowledge_answer_context" : "knowledge_answer")
-      : `${aiWorkflowInstructions("knowledge_agent")}\n\n${await readFile(new URL("../knowledge-agent/skill.md", import.meta.url), "utf8")}`, [...tools]);
+      : `${aiWorkflowInstructions("knowledge_agent")}\n\n${await readFile(new URL("../knowledge-agent/skill.md", import.meta.url), "utf8")}`, [...tools], conversationOnly);
     const localTools = pasteSubmissionId ? tools.filter(tool => tool !== "read_source_chunk") : tools;
     const localSkill = () => ollamaKnowledgeSkill(pasteSubmissionId ? "paste" : projectTopic ? "topic" : "overview", localTools);
     const ollamaRoute = (candidate: Record<string, unknown>) => {
@@ -230,7 +231,8 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       const sessionTools = local ? localTools : tools;
       // Ollama checks the complete serialized request before every inference. The
       // CLI receives observations through the broker, so subtract those here.
-      let remainingContext = budget ? budget.unitTokens - Buffer.byteLength(skill) - editorialBytes - (local ? 0 : 8_000) : Infinity;
+      let remainingContext = budget ? budget.unitTokens - Buffer.byteLength(skill)
+        - (conversationOnly ? 0 : editorialBytes) - (local ? 0 : 8_000) : Infinity;
       const checkContext = (text: string, operation: string) => {
         const bytes = Buffer.byteLength(text);
         if (bytes > remainingContext) {
@@ -444,7 +446,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
           : update && part === "slides" ? "Read this source update: it is only the on-screen slide text of a talk whose speech an earlier run already read. Follow the Read a source update steps and the slide text rule, propose only what the slides add, then finish with a short plain answer."
           : update ? "Read this source update: follow the Read a source update steps, propose the smallest durable changes that its content supports, then finish with a short plain answer."
           : sourceKind === "topic" ? "Learn only durable information about the focused topic from its selected new conversation material."
-          : sourceKind ? "Learn durable changes from the selected new conversation material."
+          : sourceKind ? "Learn durable changes from this conversation batch. Follow each nextCursor once in order. Use the outline and focused searches to find related Knowledge. Read the full relevant results before proposing changes."
             : "Compare this pasted source with approved Knowledge and propose the smallest durable changes.",
           ...(projectTopic ? { topicName: redactEvidenceSecrets(projectTopic.name), exchangeAvailable: exchanges?.hasWork, exchangeCount: exchanges?.count, projectCodePending: codePending } : {}),
           ...(project ? { projectPreferences: project.policy.preferences, projectRef: redactEvidenceSecrets(project.policy.ref) } : {}),
@@ -457,6 +459,10 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
             sourceChanges: "Use insert, revise, merge, corroborate or flag_conflict. Cite exact text from the current source, within one slide when citing OCR. Read every part and record a reason for each uncovered part.",
           } : {}),
           review: input.data.sourceIntakeVersion === 1 ? "Studio applies the saved source and subject approval settings." : project ? "Studio applies the saved source and subject approval settings and enforces evidence authority." : "Owner review required" }) });
+        if (!local && conversationOnly && budget) {
+          const blocker = checkContext(prompt, "Knowledge prompt");
+          if (blocker) throw new StudioJobError("knowledge_context_limit", blocker.message, false);
+        }
         if ("ollama" in choice) {
           if (!budget || !pasteSection && !snapshot) throw new StudioJobError("invalid_job_payload", "Invalid local Knowledge job.", false);
           const outcome = await runOllamaKnowledge({ ...choice, tools: localTools, skill, prompt, section: pasteSection, invoke, signal,

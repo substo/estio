@@ -900,11 +900,21 @@ export async function knowledgeConversationEnds(repoPath: string, agents: Conver
   return { cutoff, positions: conversationPositions.parse(positions) };
 }
 
-// Keep each Knowledge-agent source below the native session's conservative context allowance.
-const AGENT_RECORD_BYTES = 64_000;
-function exchangeLimit(exchange: Exchange<string | number>) {
+// Keep comparison and receipt space in the native agent's metered context. Allow an
+// exchange above the batch target to run alone when it still leaves comparison space.
+const AGENT_BATCH_BYTES = 40_000;
+const AGENT_EXCHANGE_BYTES = 56_000;
+
+function agentExchangeBytes(turns: ConversationTurn[]) {
+  // The broker meters serialized tool results. The header, part IDs, pagination,
+  // and read head are in addition to the escaped turn text.
+  return turns.reduce((bytes, { text }) => bytes + Buffer.byteLength(JSON.stringify(text))
+    + TURN_OVERHEAD_BYTES + 100 * Math.floor(text.length / 1200), 0);
+}
+
+function exchangeLimit(bytes: number, turns: number) {
   return new StudioJobError("knowledge_exchange_too_large",
-    `The complete exchange needs ${exchange.cost.toLocaleString("en-US")} evidence bytes and ${exchange.turns.length} turns. The conversation reader accepts ${AGENT_RECORD_BYTES.toLocaleString("en-US")} bytes and ${MAX_RECORD_TURNS} turns. No configured conversation adapter can accept a larger whole exchange. The source position is saved.`, false);
+    `The complete exchange needs about ${bytes.toLocaleString("en-US")} serialized evidence bytes and has ${turns} turns. This reader allows ${AGENT_EXCHANGE_BYTES.toLocaleString("en-US")} bytes and ${MAX_RECORD_TURNS} turns per exchange. The source position has not advanced.`, false);
 }
 
 export async function collectKnowledgeConversations(input: {
@@ -935,7 +945,9 @@ export async function collectKnowledgeConversations(input: {
   let consumed = 0;
   let oversized = 0;
   let exchangesRead = 0;
-  const recordBytes = input.conversationAgent ? AGENT_RECORD_BYTES : RECORD_BUDGET_BYTES;
+  const recordBytes = input.conversationAgent ? AGENT_BATCH_BYTES : RECORD_BUDGET_BYTES;
+  const exchangeBytes = input.conversationAgent ? AGENT_EXCHANGE_BYTES : RECORD_BUDGET_BYTES;
+  const costOf = (exchange: Exchange<string | number>) => input.conversationAgent ? agentExchangeBytes(exchange.turns) : exchange.cost;
   const explicitThread = input.learning?.kind === "thread";
   const groups = new Map<string, { cost: number; turns: number }>();
   const matchedThreads = new Set(input.topicThreads);
@@ -954,22 +966,24 @@ export async function collectKnowledgeConversations(input: {
       }
     }
     const group = groups.get(id) ?? { cost: 0, turns: 0 };
-    // One record is one extraction call. An exchange that cannot be stored whole is skipped and counted, never cut.
-    const tooBig = exchange.cost > recordBytes || exchange.turns.length > MAX_RECORD_TURNS;
+    // One record is one comparison. Legacy extraction counts oversized exchanges as skipped.
+    const cost = costOf(exchange);
+    const tooBig = cost > exchangeBytes || exchange.turns.length > MAX_RECORD_TURNS;
     if (explicitThread && !input.conversationAgent && exchangesRead + oversized >= THREAD_EXCHANGES_PER_BATCH && exchange.turns.length) {
       batch.more = true;
       return false;
     }
     if (tooBig && input.conversationAgent) {
-      if (!batch.turns.length) throw exchangeLimit(exchange);
+      if (!batch.turns.length) throw exchangeLimit(cost, exchange.turns.length);
       batch.more = true;
       return false;
     }
     if (!tooBig) {
       if (input.projectLoop && exchange.turns.length && groups.size > 0 && !groups.has(id)) { batch.more = true; return false; }
       if (!(id in batch.positions) && Object.keys(batch.positions).length >= 100) { batch.more = true; return false; }
-      if (batch.turns.length && (bytes + exchange.cost > MAX_BATCH_BYTES || batch.turns.length + exchange.turns.length > MAX_BATCH_TURNS
-        || group.cost + exchange.cost > recordBytes || group.turns + exchange.turns.length > MAX_RECORD_TURNS)) { batch.more = true; return false; }
+      if (batch.turns.length && (bytes + cost > MAX_BATCH_BYTES || batch.turns.length + exchange.turns.length > MAX_BATCH_TURNS
+        || (cost > 0 && group.turns > 0 && group.cost + cost > recordBytes)
+        || group.turns + exchange.turns.length > MAX_RECORD_TURNS)) { batch.more = true; return false; }
     } else oversized++;
     if (!tooBig && exchange.turns.length) {
       if (head && input.indexHeads) heads.push({
@@ -981,8 +995,8 @@ export async function collectKnowledgeConversations(input: {
         matchedThreads.add(id);
       }
       batch.turns.push(...exchange.turns);
-      bytes += exchange.cost;
-      groups.set(id, { cost: group.cost + exchange.cost, turns: group.turns + exchange.turns.length });
+      bytes += cost;
+      groups.set(id, { cost: group.cost + cost, turns: group.turns + exchange.turns.length });
     }
     batch.redactions += exchange.redactions;
     consumed += exchange.consumed;
@@ -1025,10 +1039,18 @@ export async function collectKnowledgeConversations(input: {
       const kept: Exchange<number | string>[] = [];
       for (const exchange of [...chosen.exchanges].reverse()) {
         if (!exchange.turns.length) continue;
-        if (exchange.cost > RECORD_BUDGET_BYTES) { oversized++; continue; }
-        if (cost + exchange.cost > RECORD_BUDGET_BYTES || kept.reduce((sum, item) => sum + item.turns.length, 0) + exchange.turns.length > MAX_RECORD_TURNS) break;
+        const size = costOf(exchange);
+        if (size > exchangeBytes || exchange.turns.length > MAX_RECORD_TURNS) {
+          if (input.conversationAgent) {
+            if (!kept.length) throw exchangeLimit(size, exchange.turns.length);
+            break;
+          }
+          if (size > exchangeBytes) { oversized++; continue; }
+        }
+        if ((kept.length > 0 && cost + size > recordBytes) ||
+          kept.reduce((sum, item) => sum + item.turns.length, 0) + exchange.turns.length > MAX_RECORD_TURNS) break;
         kept.unshift(exchange);
-        cost += exchange.cost;
+        cost += size;
       }
       for (const exchange of kept) { batch.turns.push(...exchange.turns); batch.redactions += exchange.redactions; }
     }
@@ -1058,7 +1080,7 @@ export async function collectKnowledgeConversations(input: {
     // Merge the oldest unread exchanges across the family. Leave every omitted exchange at its
     // old position so the next bounded collection reads it, including branches discovered later.
     if (t3Sessions.length > 120) throw new Error("The T3 Code thread family exceeds the supported number of threads.");
-    type Candidate = { id: string; exchange: Exchange<string>; at: number };
+    type Candidate = { id: string; exchange: Exchange<string>; at: number; bytes: number };
     const selected: Candidate[] = [];
     const compare = (a: Candidate, b: Candidate) => a.at - b.at || a.id.localeCompare(b.id) || a.exchange.position.localeCompare(b.exchange.position);
     let firstOversized: Candidate | undefined;
@@ -1070,18 +1092,19 @@ export async function collectKnowledgeConversations(input: {
       const outcome = await t3Exchanges(t3Path, thread, id, since, saved, signal, exchange => {
         exchange.turns = exchange.turns.filter(turn => !isTaskOrder(turn.text));
         const at = Date.parse(exchange.turns.at(-1)?.timestamp ?? exchange.position.split("|", 1)[0]);
-        const candidate = { id, exchange, at };
-        if (exchange.cost > recordBytes || exchange.turns.length > MAX_RECORD_TURNS) {
+        const bytes = costOf(exchange);
+        const candidate = { id, exchange, at, bytes };
+        if (bytes > exchangeBytes || exchange.turns.length > MAX_RECORD_TURNS) {
           if (!firstOversized || compare(candidate, firstOversized) < 0) firstOversized = candidate;
           return false;
         }
         selected.push(candidate);
         selected.sort(compare);
-        cost += exchange.cost;
+        cost += bytes;
         count += exchange.turns.length;
-        while (cost > recordBytes || count > MAX_RECORD_TURNS) {
+        while ((cost > recordBytes && selected.filter(item => item.bytes > 0).length > 1) || count > MAX_RECORD_TURNS) {
           const omitted = selected.pop()!;
-          cost -= omitted.exchange.cost;
+          cost -= omitted.bytes;
           count -= omitted.exchange.turns.length;
           batch.more = true;
         }
@@ -1091,7 +1114,7 @@ export async function collectKnowledgeConversations(input: {
     }
     if (firstOversized) {
       while (selected.length && compare(selected.at(-1)!, firstOversized) >= 0) selected.pop();
-      if (!selected.length) throw exchangeLimit(firstOversized.exchange);
+      if (!selected.some(item => item.bytes > 0)) throw exchangeLimit(firstOversized.bytes, firstOversized.exchange.turns.length);
       batch.more = true;
     }
     for (const { id, exchange } of selected) {
@@ -1367,7 +1390,7 @@ export async function measureKnowledgeConversations(input: { repoPath: string; a
   };
 }
 
-export function createKnowledgeConversationsHandler(deps: { enabled: () => boolean; repositories?: () => string[] }): StudioJobHandler {
+export function createKnowledgeConversationsHandler(deps: { enabled: () => boolean; repositories?: () => string[]; home?: string }): StudioJobHandler {
   return async (job, { signal }) => {
     const target = readConversationTarget(job.payload);
     const unavailable = () => new StudioJobError("knowledge_conversations_unavailable", "Allow this checkout in the authorizing Mac’s Studio repository configuration.", false);
@@ -1380,6 +1403,6 @@ export function createKnowledgeConversationsHandler(deps: { enabled: () => boole
     const progress = conversationProgress.safeParse(job.payload.progress);
     return collectKnowledgeConversations({ ...target, repoPath: root, since, positions: conversationPositions.parse(job.payload.positions ?? {}),
       learning: job.payload.conversationLearning ? conversationLearningScope.parse(job.payload.conversationLearning) : undefined,
-      conversationAgent: job.payload.conversationAgent === true, topicThreads: conversationThreadMatches.parse(job.payload.topicThreads ?? []), indexHeads: job.payload.conversationIndex === true, quickTest: job.payload.quickTest === true, projectLoop: job.payload.localProjectCollection === true, progress: progress.success ? progress.data : null }, { signal });
+      conversationAgent: job.payload.conversationAgent === true, topicThreads: conversationThreadMatches.parse(job.payload.topicThreads ?? []), indexHeads: job.payload.conversationIndex === true, quickTest: job.payload.quickTest === true, projectLoop: job.payload.localProjectCollection === true, progress: progress.success ? progress.data : null }, { signal, home: deps.home });
   };
 }

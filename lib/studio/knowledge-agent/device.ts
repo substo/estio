@@ -60,6 +60,8 @@ export async function executeKnowledgeAgentTool(
         ...part, text: cleaned.slice(startChar, startChar + Array.from(text).length).join(""),
       }));
     }
+    // The pinned position applies to the whole batch. Send it on the first page.
+    if (body.tool === "read_thread" && input?.cursor) delete response.readHead;
     const clean = visitProse(response, redactEvidenceSecrets) as Record<string, unknown>;
     if (body.tool === "search_knowledge" && Array.isArray(clean.items)) {
       for (const item of clean.items) if (typeof item.snippet === "string") item.snippet = item.snippet.slice(0, 420);

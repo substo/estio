@@ -29,9 +29,18 @@ interface WatchState {
 }
 interface ActiveWatch extends KnowledgeWatch { target: KnowledgeWatch["target"] & { _watch: WatchState } }
 interface SavedEvidence { id: string; version: number }
-interface CompanionJob { id: string; status: string; result: { outcome?: string }; payload?: { conversationAgent?: boolean } }
+interface CompanionJob { id: string; status: string; last_error_code?: string; result: { outcome?: string }; payload?: { conversationAgent?: boolean } }
 
 const unavailable = (message: string) => new StudioJobError("knowledge_watch_collection", message, false);
+const conversationStops = {
+  knowledge_exchange_too_large: "The next whole exchange exceeds the conversation reader’s allowance. The saved position did not advance.",
+  knowledge_context_limit: "The comparison ran out of context before it could finish this conversation batch. The saved position did not advance.",
+};
+function conversationStop(code: string | null | undefined) {
+  if (code === "knowledge_context_limit" || code === "knowledge_exchange_too_large") {
+    return new StudioJobError(code, conversationStops[code], false);
+  }
+}
 const YOUTUBE_VIDEO = (id: string) => `https://www.youtube.com/watch?v=${id}`;
 
 export function createKnowledgeWatchHandler(db: StudioDb, deps = {
@@ -146,7 +155,10 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
         const device = await call<CompanionJob | null>("studio_knowledge_watch_companion_job", { p_record: recordId, p_url: videoUrl });
         if (!device) throw unavailable("The source changed while it was being checked.");
         if (device.status === "queued" || device.status === "running") return null;
-        if (device.status !== "succeeded") throw unavailable("The paired Mac did not finish collecting this source.");
+        if (device.status !== "succeeded") {
+          const stop = watch.source_type === "agent_conversations" ? conversationStop(device.last_error_code) : undefined;
+          throw stop ?? unavailable("The paired Mac did not finish collecting this source.");
+        }
         return device;
       };
 
@@ -286,7 +298,12 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
               p_collection: device.id, p_source: record.id,
             });
             if (learningJob && !["queued", "running", "succeeded"].includes(learningJob.status)) {
-              throw unavailable("The Knowledge agent stopped before finishing this conversation. The saved position did not advance.");
+              const stopped = await db.one<{ last_error_code: string | null }>(Prisma.sql`
+                SELECT last_error_code FROM studio.studio_jobs WHERE location_id=${job.location_id}
+                  AND id=${learningJob.id}::uuid AND kind='studio.knowledge_agent'
+                  AND payload->>'watchId'=${watch.id} AND payload->>'collectionId'=${device.id}`);
+              throw conversationStop(stopped?.last_error_code) ??
+                unavailable("The Knowledge agent stopped before finishing this conversation. The saved position did not advance.");
             }
             if (learningJob?.status !== "succeeded") {
               pending = true;
@@ -377,6 +394,7 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
         : "The source couldn’t be checked. Studio will retry automatically.";
       await finish(null, message);
       if (needsMac) throw new StudioJobError("knowledge_watch_mac_unavailable", message, false);
+      if (error instanceof StudioJobError && conversationStop(error.code)) throw error;
       throw unavailable(message);
     }
   };
