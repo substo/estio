@@ -29,3 +29,15 @@ The full build passed with ID `zXVGonsmKbluhcfkASnC3` and 110 pages. Both isolat
 The coordinator deferred rehearsal while the Mac processed a video. Once Studio was idle, both attempts reached the preview but exceeded the 10-second SQL limit. PostgreSQL reported `57014` inside the reference check while scanning media links. Both transactions aborted. Each fresh connection matched the original schema, grants, ledger, 98 Knowledge tables and all 432 exact citations. The four migrations remain unpublished. No action was confirmed.
 
 The candidate remains on hold. Test the reference check with a larger Location before repeating the timed preview. Keep the existing timeout and retain checks for shared ownership, mixed requests and unrelated records.
+
+## Populated Location performance
+
+The [first optimization](knowledge-subject-bin-performance.md) at `9efa8fd4` reduced median preview time on disposable data from 781 to 454 ms. Confirmation fell from 905 to 525 ms. The SQL assertions, all 140 routing tests and 73 focused checks passed. The application code was unchanged from the successful build at `183145ae`.
+
+The production rehearsal remained blocked. The four migrations passed their permission checks. The preview hit the unchanged 10-second limit during the jobs scan. A fresh connection confirmed rollback against the schema, grants, ledger, 98 tracked Knowledge tables and all 432 exact citations. The coordinator held the push and deployment.
+
+Session-local diagnostic copies of the read queries separated archive assembly from reference checks. The copies used temporary empty Bin tables and a rollback. They returned relation names, aggregate sizes, flags and times. They never confirmed an action. They do not measure the full migration or a live delete.
+
+- The archive was 439 KiB. One complete diagnostic pass took 1,991 ms to assemble the archive and 4,980 ms to check references. This pass found no blocker. Timing varied across executions.
+- Separate runs measured about 1,024 ms for foreign keys alone and 4,496 ms for structured references alone. These observations overlap work and are not additive. The largest costs included job records, summary reviews and job events.
+- Command receipt matching took 653 to 1,054 ms in measured archive runs. JIT was off. The remaining work is to reduce repeated reading of the archive and unrelated records. A successful timed application preview is still required.
