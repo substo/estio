@@ -368,6 +368,8 @@ The clean canonical checkout matched the remote tip. Both standalone checks and 
 
 **[Reader and Companion 91 integration](2026-12-15/knowledge-v2-companion-91-release.md).** The release branch advanced from `e87eb26b` to `6841c700646c0a8a59553794da74ee83e1b28fb5` in one fast-forward. The verified build commit differs only by two documentation files. I confirmed zero active jobs, leases or holds before updating the canonical checkout. Its release guard accepted the serving ancestor. All 119 canonical tests and both startup checks passed. The checkout is clean. The Mac reported ready again after temporary memory pressure during the task build. Hosted rollout, companion restart and signed-in verification remained pending at handoff.
 
+**[Final source checks](2026-12-15/knowledge-v2-final-source-readers.md).** On 15 December, the disposable project and channel checks for 4.5 and 5.7 reopened 14 current and historical citations on the final schema. Five project queries ranked the expected Statement first. The Library reader verified the transcript line and rejected a different record. The three Phase 7 database checks passed in the same cluster. The owner restricted new sources to disposable data. Signed-in and physical checks remain separate.
+
 ## Decision log
 
 | Date | Decision | Source |
