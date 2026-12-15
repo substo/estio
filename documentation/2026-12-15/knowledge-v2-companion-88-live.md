@@ -25,3 +25,15 @@ The manifest, canonical build, Estio HTML, Estio version endpoint and Substo sig
 The read-only CLI notification selection ran under the application role. It found no eligible notice. The two Harbour Library citation snapshots matched and the test proposal remained pending. These checks do not prove live bell delivery or signed-in navigation speed.
 
 Six-second samples reached a low of 21,041,250,304 free bytes. The inventory after lease release reported 24,251,101,184 bytes. Next repeated its browser data and protobuf warnings. The production dependency install reported 66 npm audit findings, including 37 high and three critical. The install summary does not establish exposure in any specific route. No dependency versions changed as part of this verification.
+
+## Scheduled comparison
+
+The normal release sweep woke the opted-in watch early. Companion 87 collected 23 turns from the original 33. These included eight user turns and 24,951 bytes of text. The largest turn had 2,659 bytes. The Codex route had a zero paid allowance. The local trace counted 17 searches, five section reads, four outline calls, three thread reads, six proposal calls and one completion call. No tool reported an error. Native usage exceeded the 96,000-token allowance after the tool calls. The comparison failed with `knowledge_token_limit`. The log does not establish the exact token count. The 300-second lease budget did not change.
+
+The watch saved no proposal, applied no change and retained its original position. The release remained incomplete. No manual replay or policy change ran. The previous synthetic checks covered transport capacity and rejected excessive native totals separately. They do not predict the cumulative input cost of the live CLI.
+
+## Paired Mac
+
+At 13:36 the watch had released its lease. The idle check found one pairing, zero queued or running jobs, zero leased embeddings and no paid holds. The existing LaunchAgent restarted at 13:36:39. A fresh Substo heartbeat reported Companion 88, Setup 14, Codex admission, E5 and 16 handlers. Claude failed the startup check. Estio remained unpaired. No paid hold or settlement appeared in either edition. The recovery limit persisted at three whole exchanges across the restart.
+
+The next eligible check is 22:15:58 UTC on 15 December, or 00:15:58 on 16 December in Cyprus. The one-time read-only follow-up moved to 00:32 Cyprus time. Verify successful comparison coverage of the original 33 turns, exact quotes, checkpoint continuity, no repeated starts, Ask first and paid usage. A successful partial comparison can leave more work due.

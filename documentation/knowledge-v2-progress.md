@@ -4,7 +4,7 @@ Source of truth for the Knowledge v2 build. Scope: [knowledge-v2-architecture.md
 
 The main orchestrator thread owns this file. Update it after every slice merges, deploys or fails.
 
-**Current release, 15 December 2026.** All seven phases have shipped to production. Blue serves `756223ab`, build `F6p2NZnBp84ASGcfsXgwH`. The paired Mac runs Companion 87 during the scheduled comparison. [Live verification](2026-12-15/knowledge-v2-companion-88-live.md). [Combined acceptance](2026-12-14/knowledge-v2-release-acceptance.md) remains open. Production erasure stays off by owner decision.
+**Current release, 15 December 2026.** All seven phases have shipped to production. Blue serves `756223ab`, build `F6p2NZnBp84ASGcfsXgwH`. The paired Mac runs Companion 88. The [scheduled comparison](2026-12-15/knowledge-v2-companion-88-live.md) exceeded its token allowance before publication. The next batch is smaller. [Combined acceptance](2026-12-14/knowledge-v2-release-acceptance.md) remains open. Production erasure stays off by owner decision.
 
 ## How to update
 
@@ -327,6 +327,8 @@ At 09:04 production still served `a228ea1e` on green. All 30 migration checksums
 **[2.8 and 3.5 integrated release](2026-12-15/knowledge-v2-companion-88-release.md).** The verified release tip `756223ab` includes the CLI notice and subject Review fixes. Candidate `a2a2cdbf` also preserves a saved Skip when the next lookup fails. All 90 focused tests, five notification database tests, both standalone starts and strict TypeScript for 23 changed entries passed. Build `_HfXT_r9vUKAFpPfFnOL5` generated 110 pages. The migration and schema hashes matched both `685b7609` and `e812841a`. With 205 disposable proposals, metadata queries took 30.3–42.0 ms. Selection with evidence took 34.3–40.1 ms. Signed-in timing and live notification delivery remain open.
 
 The clean canonical checkout matched the remote tip. Both standalone checks and 15 targeted tests passed again. At 13:18 Cyprus time, green still served `685b7609`. All 31 rollout checksums and 431 citation snapshots matched. Companion 87 was idle. No paid holds or recent settlements appeared in either edition. The release sweep can wake the opted-in watch before its earlier retry time. Keep Ask first and observe the normal scheduler.
+
+**[5.4 scheduled comparison and Companion 88](2026-12-15/knowledge-v2-companion-88-live.md).** The release sweep collected 23 turns. Companion 87 staged six proposals but native usage exceeded 96,000 tokens. The watch preserved the original position and saved no proposals. The idle Mac restarted at 13:36. Companion 88 reported Codex and E5 ready. Claude failed startup. The next batch limit of three whole exchanges survived restart. The next eligible check is 16 December at 00:15:58 Cyprus time. The existing read-only follow-up moved to 00:32.
 
 ## Decision log
 
