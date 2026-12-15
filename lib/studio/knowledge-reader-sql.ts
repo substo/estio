@@ -21,9 +21,46 @@ export const sharedStatement = Prisma.sql`
       AND rev.original_status IN ('approved','superseded')
   )`;
 
-export function savedEvidenceStatus({ locationId, app, userId }: StudioAccess, statement: Prisma.Sql, revision: Prisma.Sql, evidence: Prisma.Sql) {
+/** Search and its destination share the current Statement and topic gates. */
+export const currentKnowledgeStatement = Prisma.sql`
+  (reader."canReadPrivate" OR (${sharedStatement}))
+  AND studio.studio_knowledge_code_revision_current(h.location_id,h.id,h.version)`;
+
+export const currentKnowledgeTopic = Prisma.sql`
+  t.merged_into IS NULL
+  AND (reader."canReadPrivate" OR studio.studio_knowledge_topic_scope(t.location_id,t.subject_id,t.id)=0)`;
+
+/** Match only the revision still used by current search, in a topic the reader can open. */
+export function currentKnowledgeFact(access: StudioAccess, id: string, revision: number) {
+  return Prisma.sql`
+    SELECT h.location_id,h.id,h.subject_id,h.topic_id,h.statement,h.version
+    FROM studio.studio_knowledge_current_facts h
+    JOIN studio.studio_knowledge_topics t ON (t.location_id,t.subject_id,t.id)=(h.location_id,h.subject_id,h.topic_id)
+    JOIN studio.studio_knowledge_topics root ON (root.location_id,root.id,root.subject_id)=(t.location_id,t.subject_id,t.subject_id)
+    CROSS JOIN (${knowledgeReader(access)}) reader
+    WHERE (h.location_id,h.id,h.version)=(${access.locationId},${id}::uuid,${revision}::bigint)
+      AND ${currentKnowledgeTopic} AND ${currentKnowledgeStatement}`;
+}
+
+export const revisionReadingText = Prisma.sql`
+  CROSS JOIN LATERAL (
+    SELECT nullif(rev.levels->>'headline','') AS headline,
+      ARRAY(
+        SELECT CASE jsonb_typeof(value) WHEN 'string' THEN value#>>'{}' ELSE value->>'text' END
+        FROM jsonb_array_elements(CASE jsonb_typeof(rev.levels->'bullets') WHEN 'array' THEN rev.levels->'bullets' ELSE '[]' END)
+          WITH ORDINALITY AS lines(value,ord)
+        WHERE jsonb_typeof(value)='string' OR jsonb_typeof(value->'text')='string'
+        ORDER BY ord
+      ) AS bullets
+  ) reading`;
+
+export function resolveSavedEvidence({ locationId, app, userId }: StudioAccess, statement: Prisma.Sql, revision: Prisma.Sql, evidence: Prisma.Sql) {
   return Prisma.sql`studio.studio_knowledge_resolve_evidence(${locationId},${app},${userId},
-    ${statement},${revision},${evidence})->>'status'`;
+    ${statement},${revision},${evidence})`;
+}
+
+export function savedEvidenceStatus(access: StudioAccess, statement: Prisma.Sql, revision: Prisma.Sql, evidence: Prisma.Sql) {
+  return Prisma.sql`${resolveSavedEvidence(access, statement, revision, evidence)}->>'status'`;
 }
 
 /** Join the exact saved binding even after the original excerpt has been removed. */
@@ -47,4 +84,19 @@ export function savedEvidenceInScope(subject: Prisma.Sql) {
 export function readableSavedEvidence(access: StudioAccess, subject: Prisma.Sql) {
   return Prisma.sql`${savedEvidenceInScope(subject)}
     AND ${savedEvidenceStatus(access, Prisma.sql`e.statement_id`, Prisma.sql`e.revision_no`, Prisma.sql`e.evidence_id`)}='ok'`;
+}
+
+/** Resolve the same exact, accessible quote as the saved evidence viewer. */
+export function resolvedCurrentEvidence(access: StudioAccess) {
+  return Prisma.sql`
+    FROM studio.studio_knowledge_statement_evidence e
+    CROSS JOIN (${knowledgeReader(access)}) reader
+    ${savedEvidenceSources}
+    CROSS JOIN LATERAL (
+      SELECT ${resolveSavedEvidence(access, Prisma.sql`h.id`, Prisma.sql`h.version`, Prisma.sql`e.evidence_id`)} AS citation
+      WHERE ${savedEvidenceInScope(Prisma.sql`h.subject_id`)}
+      OFFSET 0
+    ) saved
+    WHERE (e.location_id,e.statement_id,e.revision_no)=(h.location_id,h.id,h.version)
+      AND saved.citation->>'status'='ok'`;
 }

@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useTransition, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { ChevronRight, Clock, Layers, Search } from "lucide-react";
 import type { KnowledgeSubjectSummary } from "@/lib/studio/knowledge-base";
 import { SubjectCards } from "./subjects/subject-cards";
@@ -12,16 +13,9 @@ export type HomeChange = { id: string; href: string; title: string; subjectName:
 // The "/" rule is shared with every Form search field.
 export { isSlashShortcut };
 
-export const matchesQuery = (query: string, ...parts: Array<string | null | undefined>) => {
-  const needle = query.trim().toLocaleLowerCase();
-  return !needle || parts.some(part => part?.toLocaleLowerCase().includes(needle));
-};
-
-/** The Knowledge home in Form: title and Add subject, search, subject cards, then the latest changes. Existing content comes first. */
-export function KnowledgeHome({ subjects, changes, create, extra }: {
-  subjects: readonly KnowledgeSubjectSummary[]; changes: readonly HomeChange[]; create: ReactNode; extra?: ReactNode;
-}) {
-  const [query, setQuery] = useState("");
+export function KnowledgeSearchForm({ search = "" }: { search?: string }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -32,25 +26,39 @@ export function KnowledgeHome({ subjects, changes, create, extra }: {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  const shownSubjects = useMemo(() => subjects.filter(subject => matchesQuery(query, subject.name)), [subjects, query]);
-  const shownChanges = useMemo(() => changes.filter(change => matchesQuery(query, change.title, change.subjectName, change.topicName)), [changes, query]);
-  const searching = query.trim().length > 0;
-  return <main className="knowledge-form kf-home studio-visual">
-    <header className="kf-home-head">
-      <h1>Knowledge</h1>
-      <div className="kf-home-actions">{extra}{create}</div>
-    </header>
-    <div className="kf-search" role="search">
-      <Search className="size-4" aria-hidden="true" />
-      <input ref={input} type="search" value={query} onChange={event => setQuery(event.target.value)} aria-label="Search Knowledge"
+
+  return <form className="kf-search" role="search" action="/studio/knowledge" onSubmit={event => {
+    event.preventDefault();
+    const q = input.current?.value.trim();
+    start(() => router.push(q ? `/studio/knowledge?${new URLSearchParams({ q })}` : "/studio/knowledge"));
+  }}>
+    <div className="kf-search-field">
+      <Search className="size-4 shrink-0" aria-hidden="true" />
+      <input key={search} ref={input} type="search" name="q" maxLength={160} defaultValue={search} aria-label="Search Knowledge"
         aria-keyshortcuts="/" placeholder="Search Knowledge" autoComplete="off" />
       <kbd aria-hidden="true">/</kbd>
     </div>
-    {shownSubjects.length ? <SubjectCards subjects={shownSubjects} /> : null}
-    {shownChanges.length ? <>
+    <button type="submit" className="studio-action min-h-11 shrink-0" disabled={pending}>{pending ? "Searching…" : "Search"}</button>
+  </form>;
+}
+
+/** The Knowledge home in Form: title and Add subject, search, subject cards, then the latest changes. Existing content comes first. */
+export function KnowledgeHome({ subjects, changes, create, extra, removalLocationId, notice }: {
+  subjects: readonly KnowledgeSubjectSummary[]; changes: readonly HomeChange[]; create: ReactNode; extra?: ReactNode;
+  removalLocationId?: string; notice?: ReactNode;
+}) {
+  return <main className="knowledge-form kf-home studio-visual">
+    <header className="kf-home-head">
+      <h1 id="knowledge-home-title" tabIndex={-1}>Knowledge</h1>
+      <div className="kf-home-actions">{extra}{create}</div>
+    </header>
+    {notice}
+    <KnowledgeSearchForm />
+    {subjects.length ? <SubjectCards subjects={subjects} removalLocationId={removalLocationId} /> : null}
+    {changes.length ? <>
       <div className="kf-section-row"><h2>Latest changes</h2></div>
       <ul className="kf-latest" aria-label="Latest changes">
-        {shownChanges.map(change => <li key={change.id}>
+        {changes.map(change => <li key={change.id}>
           <Link href={change.href}>
             <span className="kf-latest-icon" aria-hidden="true">{change.waiting ? <Clock className="size-4" /> : <Layers className="size-4" />}</span>
             <span className="min-w-0">
@@ -63,6 +71,5 @@ export function KnowledgeHome({ subjects, changes, create, extra }: {
         </li>)}
       </ul>
     </> : null}
-    {searching && !shownSubjects.length && !shownChanges.length ? <p className="kf-none" role="status">Nothing in Knowledge matches “{query.trim()}”.</p> : null}
   </main>;
 }

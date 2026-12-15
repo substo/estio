@@ -4,10 +4,12 @@ import { proposalFocusQuery } from "@/lib/studio/citation-navigation";
 import { evidenceHref } from "@/lib/studio/knowledge-evidence-policy";
 import { EvidenceFocusReturn, EvidenceLink } from "../evidence/evidence-link";
 import { notFound } from "next/navigation";
-import { getStudioKnowledgeInsight } from "@/lib/studio/knowledge";
-import { knowledgePage } from "@/lib/studio/knowledge-policy";
+import { getCurrentStudioKnowledgeInsight, getStudioKnowledgeInsight } from "@/lib/studio/knowledge";
+import { currentKnowledgeInsightHref, knowledgePage, knowledgeRevision, knowledgeSearchHref, knowledgeSearchQuery } from "@/lib/studio/knowledge-policy";
 import { presentKnowledgeStatement } from "@/lib/studio/knowledge-screens-presenter";
 import { safeStudioSourceUrl } from "@/lib/studio/library-policy";
+import { cardClass, KnowledgePagination, linkClass, screenClass } from "../screen-ui";
+import { ReadingBulletText } from "../reading-bullet";
 
 export const dynamic = "force-dynamic";
 
@@ -16,11 +18,52 @@ function numberText(value: unknown): string | null { return typeof value === "nu
 
 export default async function StudioKnowledgeInsightPage({ params, searchParams }: {
   params: Promise<{ insightId: string }>;
-  searchParams: Promise<{ evidencePage?: string | string[]; reviewsPage?: string | string[]; unitsPage?: string | string[] }>;
+  searchParams: Promise<{
+    currentRevision?: string | string[]; q?: string | string[]; page?: string | string[];
+    evidencePage?: string | string[]; reviewsPage?: string | string[]; unitsPage?: string | string[];
+  }>;
 }) {
   const { locationId, insightId } = await studioRouteParams(params);
   const query = await searchParams;
   const pages = { evidence: knowledgePage(query.evidencePage), reviews: knowledgePage(query.reviewsPage), units: knowledgePage(query.unitsPage) };
+  if (query.currentRevision !== undefined) {
+    const revision = knowledgeRevision(query.currentRevision);
+    const search = knowledgeSearchQuery(query.q);
+    const searchPage = knowledgePage(query.page);
+    const back = <Link href={search ? knowledgeSearchHref(search, searchPage) : "/studio/knowledge"}
+      className={`${linkClass} inline-flex min-h-11 items-center text-sm`}>{search ? "Back to search results" : "Back to Knowledge"}</Link>;
+    const result = revision === null ? null : await getCurrentStudioKnowledgeInsight(locationId, insightId, revision, pages.evidence);
+    if (!result || revision === null) return <main className={screenClass}>
+      <h1 className="text-2xl font-semibold">Search result unavailable</h1>
+      <p role="status">This result may have changed. Search again to find current information.</p>
+      {back}
+    </main>;
+    const statement = presentKnowledgeStatement(result.statement);
+    const headline = result.headline ? presentKnowledgeStatement(result.headline) : statement;
+    return <main className={`${screenClass} [overflow-wrap:anywhere]`}>
+      <EvidenceFocusReturn />
+      <header className="space-y-2">
+        {back}
+        <p className="text-sm text-muted-foreground">Current Statement · Revision {revision}</p>
+        <h1 className="text-2xl font-semibold tracking-tight">{headline}</h1>
+        {headline !== statement && <p className="whitespace-pre-wrap">{statement}</p>}
+      </header>
+      {result.bullets.length > 0 && <ul className="list-disc space-y-1 pl-5 text-sm" aria-label="Statement summary">
+        {result.bullets.map((bullet, index) => <li key={index}><ReadingBulletText text={bullet} /></li>)}
+      </ul>}
+      <section id="citations" className="scroll-mt-20 space-y-3" aria-labelledby="citations-title">
+        <h2 id="citations-title" className="text-xl font-medium">Citations</h2>
+        {result.evidence.map(entry => <article key={entry.id} className={`${cardClass} space-y-2`}>
+          <blockquote className="whitespace-pre-wrap border-l-2 pl-3">{entry.quote}</blockquote>
+          <EvidenceLink className={`${linkClass} inline-flex min-h-11 items-center text-sm`} openerId={`evidence-open-${entry.id}`}
+            href={`${evidenceHref(insightId, revision, entry.id)}?current=1`}>Open saved evidence</EvidenceLink>
+        </article>)}
+        {!result.evidence.length && <p className="text-sm text-muted-foreground">No citations on this page.</p>}
+        <KnowledgePagination page={pages.evidence} hasNext={result.hasMoreEvidence}
+          href={next => currentKnowledgeInsightHref(insightId, revision, search, searchPage, next)} />
+      </section>
+    </main>;
+  }
   const result = await getStudioKnowledgeInsight(locationId, insightId, pages);
   if (!result) notFound();
   const { insight, source, topic, record } = result;

@@ -12,14 +12,16 @@ export const dynamic = "force-dynamic";
 /** The one destination of every citation number. The address reopens on reload and for any signed-in reader of the Location. */
 export default async function KnowledgeEvidencePage({ params, searchParams }: {
   params: Promise<{ statementId: string; revision: string; evidenceId: string }>;
-  searchParams: Promise<{ creation?: string | string[] }>;
+  searchParams: Promise<{ creation?: string | string[]; current?: string | string[] }>;
 }) {
   const { locationId, statementId, revision, evidenceId } = await studioRouteParams(params);
-  const { creation } = await searchParams;
+  const { creation, current } = await searchParams;
   const number = Number(revision);
   if (!evidenceUuid.test(statementId) || !evidenceUuid.test(evidenceId) || !Number.isSafeInteger(number) || !/^[1-9][0-9]*$/.test(revision)) notFound();
   if (creation !== undefined && (typeof creation !== "string" || !evidenceUuid.test(creation))) notFound();
-  const evidence = creation === undefined ? await getSavedEvidence(locationId, statementId, number, evidenceId)
+  if (current !== undefined && (current !== "1" || creation !== undefined)) notFound();
+  const evidence = current === "1" ? await getSavedEvidence(locationId, statementId, number, evidenceId, true)
+    : creation === undefined ? await getSavedEvidence(locationId, statementId, number, evidenceId)
     : await subjectCreationCitation(locationId, creation, statementId, number, evidenceId).catch(() => null);
   if (!evidence) notFound();
   return <main className="mx-auto w-full min-w-0 max-w-3xl space-y-4 p-4 sm:p-6 md:p-8">

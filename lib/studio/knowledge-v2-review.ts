@@ -1,6 +1,7 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
 import { getStudioAccess } from "./access";
+import { knowledgeReader } from "./knowledge-reader-sql";
 import { StudioCommandError } from "./command-error";
 import { StudioDbError } from "./db";
 import type { KnowledgeAuthority } from "./knowledge-base-policy";
@@ -253,7 +254,8 @@ export async function executeV2Change(locationId: string, subjectId: string, act
  * Each carries the statement headline (the saved one, or the proposed text when the statement has none yet) and its topic.
  */
 export async function listLatestChanges(locationId: string, limit = 5): Promise<V2LatestChange[]> {
-  if (!await getStudioAccess(locationId)) return [];
+  const access = await getStudioAccess(locationId);
+  if (!access) return [];
   const rows = await studioDb.rows<{
     id: string; subjectId: string; subjectName: string | null; topicName: string | null; kind: V2Kind; status: "pending" | "applied";
     conflict: boolean; pendingReason: string | null; headline: string | null; text: string | null; at: string;
@@ -264,15 +266,16 @@ export async function listLatestChanges(locationId: string, limit = 5): Promise<
       CASE WHEN tp.id=c.subject_id THEN NULL ELSE tp.payload->>'name' END AS "topicName"
     FROM studio.studio_knowledge_changes c
     JOIN studio.studio_knowledge_topics subj ON subj.location_id=c.location_id AND subj.id=c.subject_id AND subj.subject_id=subj.id
+    CROSS JOIN (${knowledgeReader(access)}) reader
     LEFT JOIN LATERAL (
-      SELECT nr.levels->>'headline' AS headline,nr.full_text AS text,st.topic_id::text AS topic_id
+      SELECT nr.levels->>'headline' AS headline,nr.full_text AS text,st.topic_id::text AS topic_id,st.payload->>'visibility' AS visibility
       FROM studio.studio_knowledge_change_effects e
       JOIN studio.studio_knowledge_statements st ON (st.location_id,st.id)=(e.location_id,e.statement_id)
       JOIN studio.studio_knowledge_statement_revisions nr ON (nr.location_id,nr.statement_id,nr.revision_no)=(e.location_id,e.statement_id,e.new_revision)
       WHERE e.location_id=c.location_id AND e.change_id=c.id AND e.role<>'merged_away' ORDER BY e.statement_id LIMIT 1
     ) eff ON true
     LEFT JOIN LATERAL (
-      SELECT h.levels->>'headline' AS headline,h.statement AS text,h.topic_id::text AS topic_id
+      SELECT h.levels->>'headline' AS headline,h.statement AS text,h.topic_id::text AS topic_id,h.payload->>'visibility' AS visibility
       FROM studio.studio_knowledge_statement_heads h
       WHERE c.status='pending' AND h.location_id=c.location_id AND h.id::text=c.receipt#>>'{input,targetIds,0}'
     ) hd ON true
@@ -280,6 +283,12 @@ export async function listLatestChanges(locationId: string, limit = 5): Promise<
       AND tp.id=studio.studio_knowledge_current_topic(c.location_id,c.subject_id,coalesce(eff.topic_id,hd.topic_id,c.receipt#>>'{input,targetTopicId}')::uuid)
     WHERE c.location_id=${locationId} AND c.kind IN ('add','revise','merge','link','confirm') AND c.status IN ('pending','applied')
       AND c.undone_by_change_id IS NULL
+      AND ${v2ReviewVisible(access)}
+      AND (reader."canReadPrivate" OR (
+        studio.studio_knowledge_topic_scope(subj.location_id,subj.id,subj.id)=0
+        AND (tp.id IS NULL OR studio.studio_knowledge_topic_scope(tp.location_id,tp.subject_id,tp.id)=0)
+        AND coalesce(eff.visibility,hd.visibility,'') NOT IN ('private','restricted')
+      ))
     ORDER BY coalesce(c.decided_at,c.created_at) DESC,c.id LIMIT ${limit}`);
   return rows.map(row => ({
     id: row.id, subjectId: row.subjectId, subjectName: row.subjectName?.trim() || "Subject", topicName: row.topicName?.trim() || null,

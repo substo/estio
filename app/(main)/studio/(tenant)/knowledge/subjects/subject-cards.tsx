@@ -4,6 +4,7 @@ import type { KnowledgeSubjectSummary } from "@/lib/studio/knowledge-base";
 import { subjectHref } from "@/lib/studio/knowledge-screens-presenter";
 import { subjectUpdatesHref } from "@/lib/studio/knowledge-update-review-policy";
 import { SubjectArtwork } from "./subject-artwork";
+import { SubjectRemoval } from "./subject-removal";
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -11,8 +12,7 @@ const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? on
 export const subjectMeta = (subject: Pick<KnowledgeSubjectSummary, "topicCount" | "sourceCount">) =>
   `${count(subject.topicCount, "topic")} · ${count(subject.sourceCount, "source")}`;
 
-/** Form subject cards: generated artwork, title, "N topics · N sources" and an arrow. The whole card opens the subject. */
-export function SubjectCards({ subjects }: { subjects: readonly KnowledgeSubjectSummary[] }) {
+export function SubjectCards({ subjects, removalLocationId }: { subjects: readonly KnowledgeSubjectSummary[]; removalLocationId?: string }) {
   return <section aria-label="Subjects" className="kf-cards">
     {subjects.map(subject => <article className="kf-card" key={subject.id}>
       <SubjectArtwork seed={subject.id} size="card" />
@@ -23,7 +23,8 @@ export function SubjectCards({ subjects }: { subjects: readonly KnowledgeSubject
           {subject.subject.is_our_business ? <span className="kf-card-flag">Our business</span> : null}
         </p> : null}
       </div>
-      <span className="kf-card-arrow" aria-hidden="true"><ArrowUpRight className="size-4" /></span>
+      {removalLocationId ? <SubjectRemoval locationId={removalLocationId} subjectId={subject.id} name={subject.name} card />
+        : <span className="kf-card-arrow" aria-hidden="true"><ArrowUpRight className="size-4" /></span>}
       <p className="kf-card-meta">{subjectMeta(subject)}</p>
     </article>)}
   </section>;

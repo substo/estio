@@ -339,8 +339,9 @@
 .kf-home-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .knowledge-form .kf-home-actions :is(button, a).studio-action { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 2.75rem; background: var(--form-soft); border-color: transparent; font-size: var(--form-text-control); }
 .knowledge-form .kf-home-actions :is(button, a).studio-action:hover { background: color-mix(in srgb, var(--form-ink) 9%, var(--form-soft)); }
-.kf-search { position: relative; margin-top: 1.25rem; }
-.kf-search > svg { position: absolute; left: 1.1rem; top: 50%; translate: 0 -50%; color: var(--form-muted); pointer-events: none; }
+.kf-search { display: flex; align-items: center; gap: 0.5rem; margin-top: 1.25rem; }
+.kf-search-field { position: relative; flex: 1; min-width: 0; }
+.kf-search-field > svg { position: absolute; left: 1.1rem; top: 50%; translate: 0 -50%; color: var(--form-muted); pointer-events: none; }
 .kf-search input {
   width: 100%; min-height: 2.875rem; padding: 0 3.5rem 0 2.9rem; border: 0; border-radius: var(--form-radius-pill);
   background: var(--form-soft); color: var(--form-ink); font: inherit; font-size: var(--form-text-body);
@@ -368,6 +369,7 @@
   position: absolute; right: 1rem; top: 1rem; display: grid; place-items: center; width: 2.125rem; height: 2.125rem; border-radius: 50%;
   background: var(--form-surface); color: var(--form-ink);
 }
+.kf-card-remove { position: absolute; top: 0.6rem; right: 0.6rem; z-index: 2; }
 .kf-card-meta { color: var(--form-muted); font-size: var(--form-text-small); }
 .kf-card-flags { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.6rem; position: relative; z-index: 1; }
 .kf-card-flag { display: inline-block; padding: 0.1rem 0.55rem; border-radius: var(--form-radius-pill); background: var(--form-surface); color: var(--form-ink); font-size: var(--form-text-small); font-weight: var(--form-weight-control); }

@@ -10,6 +10,7 @@ export interface SubjectSource {
   kind: SubjectSourceKind;
   name: string;
   enabled: boolean;
+  detached?: boolean;
   watchId: string | null;
   libraryRecordId: string | null;
   excerptCount: number;

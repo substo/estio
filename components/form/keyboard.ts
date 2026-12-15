@@ -13,7 +13,7 @@ export function isTypingTarget(target: unknown) {
   const t = target as { tagName?: string; isContentEditable?: boolean; closest?: (selector: string) => unknown } | null;
   if (!t) return false;
   if (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName ?? "")) return true;
-  return !!t.closest?.("[role='dialog'], [contenteditable='true']");
+  return !!t.closest?.("[role='dialog'], [role='alertdialog'], [contenteditable='true']");
 }
 
 /** Roving focus in a segmented control: arrows wrap, Home and End jump, disabled options are skipped. */
