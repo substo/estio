@@ -302,6 +302,8 @@ At 09:04 production still served `a228ea1e` on green. All 30 migration checksums
 
 **[Companion 86 release gate](2026-12-15/knowledge-v2-companion-86-release.md).** The new replay at `f182a75a` staged a revision for an existing v2 Statement. Finalization tried to save its ID as a legacy Insight. PostgreSQL rejected the transaction with `23503`. No Review item appeared and the watch position stayed unchanged. The test currently asserts that failure. Replace it with a successful end-to-end revision and review check after fixing the server path. The earlier live context failures have a separate cause. The clean build and startup tests passed. No push, device upgrade or deployment ran. Production remains on `4c91a9f7` with Companion 85.
 
+**[Scheduled Statement receipts](2026-12-15/knowledge-v2-scheduled-conversation-statement-receipts.md).** Local `3743c9ba` replaced the failing legacy write for scheduled Statement changes. The device replay passed Keep, Undo, exact citations, mixed rollback, retry and unchanged replay. All 134 routing tests, SQL assertions, 66 focused tests and strict TypeScript passed. Independent review found an unconditional manual approval override, even for an automatic source. Section 8.1 requires the saved policy. Check conversation-only thread and topic targets, ambiguous quote attribution and the unsupported standalone v2 move before promotion. No production change ran.
+
 ## Decision log
 
 | Date | Decision | Source |
