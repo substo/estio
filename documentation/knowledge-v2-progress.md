@@ -330,6 +330,8 @@ The clean canonical checkout matched the remote tip. Both standalone checks and 
 
 **[5.4 scheduled comparison and Companion 88](2026-12-15/knowledge-v2-companion-88-live.md).** The release sweep collected 23 turns. Companion 87 staged six proposals but native usage exceeded 96,000 tokens. The watch preserved the original position and saved no proposals. The idle Mac restarted at 13:36. Companion 88 reported Codex and E5 ready. Claude failed startup. The next batch limit of three whole exchanges survived restart. The next eligible check is 16 December at 00:15:58 Cyprus time. The existing read-only follow-up moved to 00:32.
 
+**[2.7 and 3.4 production audit](2026-12-15/knowledge-v2-position-and-usage-audit.md).** At `756223ab`, all 431 snapshots matched their anchors. All 429 retained units matched the exact byte ranges and hashes. The other two referred to one deleted test submission. All 16 saved answer references matched. Test commit `472cc0e6` reproduced the token refusal and recovered 33 turns on disposable data. The live retry remains pending. The failed lease exhausted its allowance but lost the native usage report before publication. Keep the limit in force and record actual usage separately when available.
+
 ## Decision log
 
 | Date | Decision | Source |
