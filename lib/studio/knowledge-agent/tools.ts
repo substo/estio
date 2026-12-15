@@ -203,7 +203,10 @@ export function knowledgeAgentPrompt(skill: string, names = knowledgeAgentToolsF
       && (projectTopic || !section.startsWith("## Learn a project topic\n"))
       && (!(project || conversationOnly) || !/^## (Read a source update|Learn from a stored paste|Set up a subject)\n/.test(section))
       && (project || !section.startsWith("## Project learning rules\n"))).join("");
-  return `${knowledgeAgentVersion}\n\n${scopedSkill.trim()}\n\n## Available tools\n\n${knowledgeAgentMcpTools.filter(tool => names.includes(tool.name))
+  const runSkill = schemasOnMcpOnly
+    ? scopedSkill.replace("Read the outline for placement and coverage.", "Call read_thread first. After its final page, read the outline for placement and coverage.")
+    : scopedSkill;
+  return `${knowledgeAgentVersion}\n\n${runSkill.trim()}\n\n## Available tools\n\n${knowledgeAgentMcpTools.filter(tool => names.includes(tool.name))
     .map(({ name, description, inputSchema }) => schemasOnMcpOnly ? name : `${name}\n${description}\n${JSON.stringify(inputSchema)}`).join("\n\n")}`;
 }
 

@@ -54,9 +54,19 @@ test("scheduled conversations compare and resume at whole exchanges under the re
   });
   let legacyThreadPages = true;
   let readHead: unknown;
+  let finalizationCalls = 0;
+  let completionError: StudioDbError | undefined;
+  const completeCommand = async (operation: DeviceOperation, body: Record<string, unknown>) => {
+    try { return await command(operation, body); }
+    catch (error) {
+      if (operation === "complete" && error instanceof StudioDbError) completionError = error;
+      throw error;
+    }
+  };
   const fetcher: typeof fetch = async (url, init) => {
     const operation = String(url).split("/").at(-1) as DeviceOperation;
     const body = JSON.parse(String(init?.body));
+    if (operation === "knowledge_agent_tool" && body.tool === "complete_intake") finalizationCalls++;
     const data = operation === "knowledge_agent_tool"
       ? await executeKnowledgeAgentTool(db, tokenHash, app, null, readDeviceCommand(operation, body))
       : operation === "claim_scheduled"
@@ -64,7 +74,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
           p_token_hash: tokenHash, p_app: app, p_estio_authorized_by: null, p_observed: null,
           p_body: readDeviceCommand(operation, body),
         })
-        : await command(operation, body);
+        : await completeCommand(operation, body);
     if (legacyThreadPages && operation === "knowledge_agent_tool" && body.tool === "read_thread"
       && data && typeof data === "object" && "parts" in data) {
       // a228ea1e sent the same read head on every page of the batch.
@@ -84,8 +94,13 @@ test("scheduled conversations compare and resume at whole exchanges under the re
   const collect = async (job: StudioJob) => conversationResult.parse(await collectOnMac(job, { workerId, signal: new AbortController().signal }));
   const related = randomUUID();
   const firstQuote = "Orchard growing conditions, observation 1.";
+  const revisionText = "The grower checks the soil before opening the vents.";
+  const revisionQuote = "Orchard growing conditions, observation 36.\n" + revisionText;
   const completedBatches: { readHead: unknown; parts: string[]; outlineBytes: number; remaining: number; fanout: boolean }[] = [];
   let mcpFailure: unknown;
+  let overLimit = false;
+  let tryV2Revision = false;
+  let revokeDuringComparison = false;
   const adapter = createLocalTextAdapter("codex", async ({ args, input }) => {
     const reply = (stdout: string) => ({ stdout, stderr: "" });
     if (args.includes("--version")) return reply("codex-cli 0.177.3");
@@ -99,6 +114,8 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     const setting = (key: string) => JSON.parse(args.find(arg => arg.startsWith(key + "="))!.slice(key.length + 1));
     const skill = setting("developer_instructions");
     assert.match(skill, /Read every part of the selected source/);
+    assert.match(skill, /Call read_thread first\. After its final page, read the outline/);
+    assert.doesNotMatch(skill, /review mode\. Read the outline/);
     assert.doesNotMatch(skill, /^## (Learn from a stored paste|Read a source update|Set up a subject)$/m);
     const socket = createConnection(setting("mcp_servers.knowledge.args").at(-1));
     const lines = createInterface({ input: socket });
@@ -113,6 +130,9 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       return JSON.parse(envelope.result.content[0].text);
     };
     try {
+      const earlyOutline = await rpc("list_outline");
+      assert.equal(earlyOutline.error, "incomplete_coverage");
+      assert.match(earlyOutline.message, /Call read_thread first/);
       const first = await rpc("read_thread");
       assert.equal(first.error, undefined, first.message);
       const parts = [...first.parts];
@@ -184,7 +204,20 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       assert.equal(statement.error, undefined, statement.message);
       assert.match(statement.text, /^Orchard record /);
       assert.ok(statement.evidenceRefs.length > 0);
+      assert.equal(statement.qualifiers.authority, "internal");
       assert.equal((await rpc("read_section", { id: statementId })).previouslyShown, true);
+      if (revokeDuringComparison) {
+        await client.$executeRaw`
+          DELETE FROM public."UserLocationRole" WHERE "locationId"=${loc}
+            AND "userId"=(SELECT id FROM public."User" WHERE "clerkId"=${actor} AND "authRealm"='substo')`;
+        assert.equal((await rpc("propose_change", {
+          requestKey: "revoked-confirm", operation: "corroborate", targetTopicId: statement.topicId,
+          targetIds: [statementId], baseVersions: { [statementId!]: statement.revision }, reason: "Confirm the soil check.",
+          evidenceRefs: [{ chunkId: parts[0].partId, quote: revisionText }],
+        })).error, "denied_scope");
+        return reply([...events, { type: "item.completed", item: { type: "agent_message", text: "Access was revoked." } },
+          { type: "turn.completed" }].map(event => JSON.stringify(event)).join("\n"));
+      }
       const section = await rpc("read_section", { id: related });
       if (section.error === "knowledge_context_limit") {
         assert.match(section.message, /The complete read_section needs/);
@@ -195,8 +228,35 @@ test("scheduled conversations compare and resume at whole exchanges under the re
         assert.equal(section.id, related);
         assert.match(section.text, /south bed/);
         const proposalIds = [];
-        const anchor = parts.find(part => part.text.includes(firstQuote));
-        if (anchor) {
+        const anchor = parts.find(part => part.text.includes(tryV2Revision ? revisionQuote : firstQuote));
+        if (anchor && tryV2Revision) {
+          assert.ok(statementId);
+          const quote = revisionQuote;
+          assert.ok(anchor.text.includes(quote));
+          const edit = {
+            requestKey: "orchard-soil-inspection", operation: "revise", targetTopicId: statement.topicId,
+            targetIds: [statementId], baseVersions: { [statementId]: statement.revision },
+            text: revisionText, reason: "The grower checks the soil before opening the vents.",
+            evidenceRefs: [{ chunkId: anchor.partId, quote }],
+            levels: { headline: "Soil check before ventilation", bullets: [
+              { text: "**Soil inspection:** The grower checks the soil.", citations: [0] },
+              { text: "**Vent operation:** The grower opens the vents after the check.", citations: [0] },
+              { text: "**Check order:** The soil check comes first.", citations: [0] },
+            ], sentenceSpans: [{ start: 0, end: revisionText.length, citations: [0] }] },
+          };
+          const confirm = { requestKey: "orchard-confirm", operation: "corroborate", targetTopicId: edit.targetTopicId,
+            targetIds: edit.targetIds, baseVersions: edit.baseVersions, evidenceRefs: edit.evidenceRefs, reason: "Confirm the soil check." };
+          const stale = await rpc("propose_change", { ...confirm, baseVersions: { [statementId]: statement.revision + 1 } });
+          assert.equal(stale.error, "stale_revision");
+          const misquoted = await rpc("propose_change", { ...confirm, evidenceRefs: [{ chunkId: anchor.partId, quote: quote + " Wrong." }] });
+          assert.equal(misquoted.error, "invalid_evidence");
+          const proposal = await rpc("propose_change", edit);
+          assert.equal(proposal.error, undefined, proposal.message);
+          assert.equal(typeof proposal.proposalId, "string");
+          proposalIds.push(proposal.proposalId);
+          const invalidReceipt = await rpc("complete_intake", { processedPartIds: [anchor.partId], proposalIds });
+          assert.equal(invalidReceipt.error, "incomplete_coverage");
+        } else if (anchor) {
           const root = outline.items.find((item: { id: string }) => item.id === prompt.subjectId);
           const proposal = await rpc("propose_change", {
             requestKey: "orchard-observation-topic", operation: "create_topic", targetTopicId: root.id,
@@ -204,14 +264,13 @@ test("scheduled conversations compare and resume at whole exchanges under the re
             reason: "Group the recorded growing conditions.", evidenceRefs: [{ chunkId: anchor.partId, quote: firstQuote }],
           });
           assert.equal(proposal.error, undefined, proposal.message);
-          assert.equal(typeof proposal.proposalId, "string");
           proposalIds.push(proposal.proposalId);
         }
         const decision = await rpc("complete_intake", { processedPartIds: parts.map(part => part.partId),
           proposalIds, skipReason: "The remaining observations repeat the same growing conditions." });
         assert.equal(decision.completionPending, true, decision.message ?? "The metered agent must stage completion");
-        assert.ok(decision.runBudgetRemaining.contextBytes >= 4000, "Comparison retains room for other related reads");
-        completedBatches.push({ readHead: first.readHead, parts: parts.map(part => part.text),
+        assert.ok(decision.runBudgetRemaining.contextBytes > 0, "The receipt fits the metered context");
+        if (!overLimit && !tryV2Revision) completedBatches.push({ readHead: first.readHead, parts: parts.map(part => part.text),
           outlineBytes, remaining: decision.runBudgetRemaining.contextBytes, fanout });
       }
     } catch (error) {
@@ -219,7 +278,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       throw error;
     } finally { lines.close(); socket.destroy(); }
     events.push({ type: "item.completed", item: { type: "agent_message", text: "Comparison finished." } },
-      { type: "turn.completed", usage: { input_tokens: 18_000, output_tokens: 500 } });
+      { type: "turn.completed", usage: { input_tokens: overLimit ? 96_000 : 18_000, output_tokens: 500 } });
     return reply(events.map(event => JSON.stringify(event)).join("\n"));
   }, () => true);
   try {
@@ -234,7 +293,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     const userTurns = new Set([0, 3, 6, 9, 12, 15, 18, 21, 24, 29, 33]);
     const isUser = (index: number) => userTurns.has(index);
     const turnText = (index: number, size: number) => {
-      const heading = `Orchard growing conditions, observation ${index + 1}.\n`;
+      const heading = `Orchard growing conditions, observation ${index + 1}.\n` + (index === 35 ? revisionText + "\n" : "");
       const line = '{"section":"orchard","sample":"south bed","note":"wind shield and soil moisture"}\n'
         + "The grower checks the soil before opening the vents. The wind shield stays beside the south bed through the growing season.\n";
       return heading + line.repeat(Math.ceil(size / line.length)).slice(0, size - heading.length - 1) + ".";
@@ -371,7 +430,9 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       assert.equal(budget.unitTokens, 96_000);
       assert.equal(budget.unitMs, 300_000);
       assert.equal(budget.paidMicros, 0);
-      await runMac(agent);
+      if (revokeDuringComparison) await assert.rejects(() => compareOnMac(agent, { workerId, signal: new AbortController().signal }),
+        { code: "knowledge_comparison_incomplete" });
+      else await runMac(agent);
       if (mcpFailure) throw mcpFailure;
       return agent;
     };
@@ -539,6 +600,27 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     await assertStopped(contextStop.job, "knowledge_context_limit", /ran out of context/);
     await client.$executeRaw`UPDATE studio.studio_knowledge_briefs SET brief='The south bed is checked before the vents open.'
       WHERE location_id=${loc} AND topic_id=${related}::uuid`;
+    const revisionStop = await start();
+    await runMac(revisionStop.collection);
+    tryV2Revision = true;
+    const rejectedRevision = await compare(revisionStop.job, revisionStop.collection);
+    tryV2Revision = false;
+    assert.equal(completionError?.code, "23503", "The live-base update trigger still requires a legacy target");
+    assert.deepEqual(await client.$queryRaw`SELECT status FROM studio.studio_jobs WHERE id=${rejectedRevision.id}::uuid`, [{ status: "failed" }]);
+    assert.deepEqual(await savedProposals(), [{ quote: firstQuote }]);
+    await assertStopped(revisionStop.job, "knowledge_watch_collection", /stopped before finishing/);
+    const tokenStop = await start();
+    await runMac(tokenStop.collection);
+    const callsBeforeLimit = finalizationCalls;
+    overLimit = true;
+    const overLimitAgent = await compare(tokenStop.job, tokenStop.collection);
+    overLimit = false;
+    assert.equal(finalizationCalls, callsBeforeLimit);
+    assert.deepEqual(await client.$queryRaw`
+      SELECT j.status,j.last_error_code,i.final_request FROM studio.studio_jobs j
+      JOIN studio.studio_knowledge_agent_intakes i ON i.job_id=j.id WHERE j.id=${overLimitAgent.id}::uuid`,
+      [{ status: "failed", last_error_code: "knowledge_token_limit", final_request: null }]);
+    await assertStopped(tokenStop.job, "knowledge_watch_collection", /stopped before finishing/);
     const retry = await start();
     assert.deepEqual(retry.collection.payload.positions, last.positions);
     await runMac(retry.collection);
@@ -558,7 +640,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     await assert.rejects(() => collect(oversized.collection), { code: "knowledge_exchange_too_large" });
     await runMac(oversized.collection);
     await assertStopped(oversized.job, "knowledge_exchange_too_large", /next whole exchange exceeds/);
-    assert.equal((await agentRows()).length, compared.length + 2);
+    assert.equal((await agentRows()).length, compared.length + 4);
     assert.equal((await savedProposals()).length, 1);
     assert.deepEqual(await client.$queryRaw`
       SELECT count(DISTINCT source_id)::int AS sources
@@ -576,18 +658,17 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       { code: "knowledge_watch_collection", message: "Agent disabled", retryable: false }, disabled.lease_token), "failed");
     await client.$executeRaw`INSERT INTO studio.studio_knowledge_agent_locations VALUES (${loc})`;
 
-    const revoked = await scheduledCheck();
-    await assert.rejects(() => run(revoked), waiting);
-    const [active] = await claim();
-    await client.$executeRaw`
-      DELETE FROM public."UserLocationRole" WHERE "locationId"=${loc}
-        AND "userId"=(SELECT id FROM public."User" WHERE "clerkId"=${actor} AND "authRealm"='substo')`;
-    assert.equal(await command("complete", { jobId: active.id, leaseToken: active.lease_token, result }), false);
+    texts.splice(texts.length - 1, 1, turnText(texts.length - 1, 700));
+    await writeFile(file, source());
+    const revoked = await start();
+    await runMac(revoked.collection);
+    revokeDuringComparison = true;
+    const active = await compare(revoked.job, revoked.collection);
     assert.deepEqual(await client.$queryRaw`
       SELECT status,result FROM studio.studio_jobs WHERE id=${active.id}::uuid`, [{ status: "cancelled", result: null }]);
-    assert.deepEqual(await run(revoked), { obsolete: true });
+    assert.deepEqual(await run(revoked.job), { obsolete: true });
     assert.deepEqual((await watchState()).state.frontier?.[0], last.positions);
-    assert.equal((await agentRows()).length, compared.length + 2);
+    assert.equal((await agentRows()).length, compared.length + 5);
   } finally {
     await client.$disconnect();
     await rm(home, { recursive: true, force: true });

@@ -66,3 +66,31 @@ test("insufficient allowance stops dispatch before a source page can be recorded
   const finish = await meter.invoke("complete_intake", receipt, async () => assert.fail("An unread source staged coverage"));
   assert.equal(finish.error, "incomplete_coverage");
 });
+
+test("coverage accepts only delivered parts and proposal receipts", async () => {
+  const meter = conversationComparison(14_000, () => 10_000);
+  const otherPartId = "00000000-0000-4000-8000-000000000003";
+  await meter.invoke("read_thread", {}, async () => ({
+    ...source, parts: [...source.parts, { partId: otherPartId, text: "One more observation." }],
+  }));
+  const proposalId = "00000000-0000-4000-8000-000000000004";
+  await meter.invoke("propose_change", {
+    requestKey: "restore-orchard", operation: "insert", targetTopicId: targetId,
+    text: "The orchard is open.", reason: "Record the current conditions.",
+    evidenceRefs: [{ chunkId: partId, quote: 'Escaped text: "🌱"' }],
+  }, async () => ({ proposalId }));
+  const input = { processedPartIds: [otherPartId, partId], proposalIds: [proposalId] };
+  for (const invalid of [
+    input,
+    { ...input, proposalIds: [proposalId, proposalId], skipReason: "No further changes." },
+    { ...input, proposalIds: [targetId], skipReason: "No further changes." },
+    { ...input, processedPartIds: [partId, partId], skipReason: "No further changes." },
+  ]) {
+    assert.equal((await meter.invoke("complete_intake", invalid, async () => assert.fail("Invalid receipt was staged"))).error,
+      "incomplete_coverage");
+  }
+  const completed = await meter.invoke("complete_intake", {
+    ...input, skipReasons: { [otherPartId]: "No further changes." },
+  }, async () => ({ completionPending: true }));
+  assert.equal(completed.completionPending, true);
+});
