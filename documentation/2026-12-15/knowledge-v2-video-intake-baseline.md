@@ -53,3 +53,14 @@ Repeated OCR could push the ranking score above the device schema's maximum of o
 Both inputs still exceed the old 60-span plan. Each has 18 spans that overlap an earlier candidate. Keep conflicting choices in the same decision or enforce earlier choices when validating later batches. Checkpoint no-change results as well as accepted changes. Verify resume, lost responses and final-only summary and Knowledge refresh. A backfill must never report success after silently dropping the plan.
 
 All 49 matching, transcription and saved-citation tests passed with Node's experimental test module mocks enabled. The first run omitted that flag and failed in the citation test harness. The strict matcher TypeScript check and diff check passed.
+
+## Batch coverage on the approved recordings
+
+After `67ecb2a6` the coordinator replayed the two current captures through the local matcher, server batch planner and device plan validator. The database connection was read-only. The test supplied in-memory snapshots and no prior choices. It did not dispatch an AI request, apply a correction or create a destination. The initial local test stub expected the superseded single-plan function. The replay used the batch reader.
+
+| Video | Groups in each batch | Choices preserved | Largest group payload |
+|---|---|---:|---:|
+| 19 minutes | 32, 32, 32, 5 | 124 of 124 | 22,648 bytes |
+| 40 minutes | 32, 32, 32, 9 | 125 of 125 | 23,212 bytes |
+
+Every original candidate ID reached the device plan once and in order. All eight group payloads stayed within 24 KiB. Both reported product corrections appeared in the second batch for the shorter video. This verifies candidate delivery. The [disposable device test](knowledge-v2-transcript-correction-batches.md) covers applying decisions and resuming after interrupted checks. The model's actual decisions and the live Library result still require acceptance.
