@@ -1,8 +1,12 @@
+import db from "@/lib/db";
+import { createStudioDb } from "@/lib/studio/db";
 import { getAiConnections } from "./connections";
 import { getLocationAiBudget, readLocationAiRouting, toAiRouteBudget } from "./routing-store";
 import { resolveAiRoute, type AiRouteDecision } from "./routing";
-import { studioDb } from "@/lib/studio/studio-db";
 import { AI_DEVICE_ADAPTERS, type AiConnectionKind, type AiRoutedOperation } from "./workflow-capabilities";
+
+// The hosted worker imports this router without Next.js.
+const studioDb = createStudioDb(db);
 
 export class AiRoutingError extends Error {
   constructor(message: string, public readonly status = 400) { super(message); }
