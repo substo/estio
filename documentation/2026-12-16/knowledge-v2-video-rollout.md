@@ -23,3 +23,5 @@ The canonical deployment started with 22,362,012 KiB free. During the build, rem
 The green manifest and the public version still identified `beddd00b` and `p1pTo4wgtqNIsTn1Ts1Rv`. The database still had 276 completed migrations. None of the six new migrations had applied. Both source digests and approval scopes matched. Companion 96 was idle and had a fresh E5 heartbeat. No repair, new subject, allowance, model call or Mac restart ran for this attempt.
 
 Two independent remote Git reads on the existing SSH connection also stalled. A separate SSH control path returned the expected full SHA in 2.789 seconds, then 0.821 and 0.864 seconds. Keep the existing lease expiry, heartbeat and identity checks. Use a separate SSH connection for Git on an approved retry.
+
+The post-failure check verified public HTML, version, health, the green manifest and the PM2 app and workers. All 15 lease-client tests and 11 server-guard tests passed. A final space reading showed 23.89 GB free. None of the four stopped temporary database copies needed compression.
