@@ -4,7 +4,7 @@ Source of truth for the Knowledge v2 build. Scope: [knowledge-v2-architecture.md
 
 The main orchestrator thread owns this file. Update it after every slice merges, deploys or fails.
 
-**Current release, 15 December 2026.** All seven phases have shipped to production. Green serves `e9727d40`, build `T0Pgel_T4n3O9llm_PqBR`. The [idle Mac update](2026-12-15/knowledge-v2-companion-89-live.md) passed. Companion 89 reports Codex and E5 ready. Scheduled conversation learning still awaits its first saved comparison. [Combined acceptance](2026-12-14/knowledge-v2-release-acceptance.md) remains open. Production erasure stays off by owner decision.
+**Current release, 15 December 2026.** All seven phases have shipped to production. Green serves `e9727d40`, build `T0Pgel_T4n3O9llm_PqBR`. The [idle Mac update](2026-12-15/knowledge-v2-companion-90-live.md) at `e87eb26b` passed. Companion 90 reports Codex and E5 ready. Scheduled conversation learning still awaits its first saved comparison. [Combined acceptance](2026-12-14/knowledge-v2-release-acceptance.md) remains open. Production erasure stays off by owner decision.
 
 ## How to update
 
@@ -343,6 +343,8 @@ The clean canonical checkout matched the remote tip. Both standalone checks and 
 **[5.4 scheduled retry and Companion 89](2026-12-15/knowledge-v2-companion-89-live.md#scheduled-comparison-on-companion-88).** Companion 88 exhausted its read allowance after 41 tool requests. The search needed 256 bytes with 117 left. No comparison completed, no change reached Review and the position stayed fixed. The idle update preserved the one-exchange retry limit. The next check is eligible on 16 December at 01:15:54 Cyprus time. The read-only follow-up moved to 01:32. Both editions reported zero paid holds and recent settlements.
 
 **[5.4 grouped comparison](2026-12-15/knowledge-v2-companion-90-release.md).** The grouped reader in `d1689d15` missed unserved argument bytes on early failure. The regression failed before `96fe219f` and passed afterward. The final replay used 15 calls instead of 35 in both dense fixtures. All 135 database tests, 55 focused tests, two startup tests, strict TypeScript and the full build passed. The hosted parser accepted the individual reads. The existing server stays in place. The scheduled live test remains open.
+
+**[5.4 Companion 90 live](2026-12-15/knowledge-v2-companion-90-live.md).** The release branch and clean canonical checkout matched `e87eb26b`. The Mac restarted at 15:03 with no active work. The next heartbeat confirmed Setup 14, E5 and both startup checks. Codex remains first. The web release stayed at `e9727d40`. The one-exchange limit and original position survived. No new job or paid use occurred. The natural retry is eligible on 16 December at 01:15:54 Cyprus time. The read-only follow-up is set for 01:32.
 
 ## Decision log
 
