@@ -38,3 +38,18 @@ The [4.6 tests](knowledge-v2-library-sections.md) exercised a split with remaini
 3. Enforce one shared allowance for transcript and slide work within the authorized run. Check membership, source, destination, job version and outstanding leases. Reject stale or duplicate requests. Preserve zero paid funding. Verify that other kinds of Knowledge jobs retain their existing accounting.
 4. Distinguish a single turn over its lease limit from exhausted total allowance. Bound repeat attempts. Respect conservative accounting for missing usage. Confirm no oversized result publishes and no attempt duplicates effects.
 5. The current two synthetic plans use 72 and 61 sections across transcript and slides. Assess the cost of starting a native session for each section. Group adjacent evidence within safe limits where possible. Retain exact section coverage, bounded retries and durable progress.
+
+## Candidate replay against the two saved captures
+
+The coordinator passed the two approved captures through the local matcher in memory. PostgreSQL used a read-only transaction. Both raw speech reconstructions matched the saved transcripts. No transcript or OCR text was written to disk. No model or correction write ran.
+
+| Video | Candidate spans | Possible choices | Spans with multiple choices | Invalid scores before | Invalid scores after |
+|---|---:|---:|---:|---:|---:|
+| 19 minutes | 101 | 124 | 22 | 12 | 0 |
+| 40 minutes | 105 | 125 | 18 | 2 | 0 |
+
+Repeated OCR could push the ranking score above the device schema's maximum of one. A synthetic repeated-frame test reproduced the failure. Commit `6867d9d5` normalizes by the maximum possible weight after selection. Both videos retained the same candidate counts and passed individual span validation. No duplicate choice IDs appeared. The 19-minute matcher found both reported product spellings, 13.46 and 27.28 seconds from the nearest slide evidence. It offered no direct replacements for the other three reported examples. A candidate is not an accepted edit.
+
+Both inputs still exceed the old 60-span plan. Each has 18 spans that overlap an earlier candidate. Keep conflicting choices in the same decision or enforce earlier choices when validating later batches. Checkpoint no-change results as well as accepted changes. Verify resume, lost responses and final-only summary and Knowledge refresh. A backfill must never report success after silently dropping the plan.
+
+All 49 matching, transcription and saved-citation tests passed with Node's experimental test module mocks enabled. The first run omitted that flag and failed in the citation test harness. The strict matcher TypeScript check and diff check passed.
