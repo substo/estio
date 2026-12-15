@@ -109,7 +109,7 @@ test("the first-run home has one clear action, no search and no cards", async ()
 });
 
 test("the home slash shortcut focuses search only when no field has the keys", async () => {
-  const { isSlashShortcut, matchesQuery } = await import("./knowledge-home");
+  const { isSlashShortcut } = await import("./knowledge-home");
   const key = (over: Record<string, unknown> = {}) => ({ key: "/", ctrlKey: false, metaKey: false, altKey: false, defaultPrevented: false, target: { tagName: "BODY", closest: () => null }, ...over }) as never;
   assert.equal(isSlashShortcut(key()), true);
   assert.equal(isSlashShortcut(key({ target: { tagName: "INPUT" } })), false);
@@ -118,9 +118,6 @@ test("the home slash shortcut focuses search only when no field has the keys", a
   assert.equal(isSlashShortcut(key({ target: { tagName: "DIV", closest: () => ({}) } })), false);
   assert.equal(isSlashShortcut(key({ metaKey: true })), false);
   assert.equal(isSlashShortcut(key({ key: "a" })), false);
-  assert.equal(matchesQuery("cyp", "Real estate in Cyprus"), true);
-  assert.equal(matchesQuery("  ", "anything"), true);
-  assert.equal(matchesQuery("pricing", "Estio", null), false);
 });
 
 test("the home layout holds at 390px and in dark mode, and keeps motion off for reduced motion", async () => {

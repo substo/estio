@@ -25,8 +25,10 @@ DECLARE
   create_request uuid:=gen_random_uuid(); job uuid; reservation_id text:='knowledge-website-subject-bin-fixture'; site_generation uuid;
   preview jsonb; stale jsonb; restored boolean; fixture_st uuid; first_statement uuid; old_evidence uuid;
   paste_id uuid:=gen_random_uuid(); paste_version uuid; paste_job uuid:=gen_random_uuid(); answer_job uuid:=gen_random_uuid();
-  turn_id uuid:=gen_random_uuid(); quote_text text:='Synthetic harbour reading room opens late on Saturdays.';
+  turn_id uuid:=gen_random_uuid(); queued_job uuid:=gen_random_uuid();
+  quote_text text:='Synthetic harbour reading room opens late on Saturdays.';
   change_id uuid:=gen_random_uuid(); slot integer; past_xact xid8;
+  frame_object uuid:=gen_random_uuid(); frame_key text;
 BEGIN
   ASSERT current_setting('server_version_num')::integer / 10000=17;
   ASSERT EXISTS (SELECT FROM pg_extension WHERE extname='vector');
@@ -101,6 +103,8 @@ BEGIN
   INSERT INTO studio.studio_jobs(id,location_id,kind,status,payload,finished_at) VALUES
     (paste_job,loc,'studio.knowledge_agent','succeeded',jsonb_build_object('subjectId',subject,'pasteSubmissionId',paste_id),now()),
     (answer_job,loc,'studio.knowledge_agent','succeeded',jsonb_build_object('subjectId',subject,'answerOnly',true),now());
+  INSERT INTO studio.studio_jobs(id,location_id,kind,payload) VALUES
+    (queued_job,loc,'studio.knowledge_agent',jsonb_build_object('subjectId',subject,'fixtureQueuedLearning',true));
   INSERT INTO studio.studio_knowledge_paste_runs(location_id,submission_id,version_id,job_id,redacted_units)
     VALUES(loc,paste_id,paste_version,paste_job,'[]') ON CONFLICT (location_id,submission_id) DO NOTHING;
   -- The typed paste path can create a synthetic queued job even without an executor.
@@ -133,6 +137,21 @@ BEGIN
   SET CONSTRAINTS ALL DEFERRED;
   ASSERT studio.studio_knowledge_resolve_evidence(loc,'substo',owner,first_statement,1,old_evidence)->>'status'='ok';
   ASSERT EXISTS (SELECT FROM studio.studio_knowledge_lexical_heads WHERE (location_id,subject_id,statement_id)=(loc,subject,first_statement));
+  BEGIN
+    frame_key:=loc||'/legacy-knowledge/evidence/'||old_evidence||'/'||repeat('4',64);
+    INSERT INTO studio.studio_media_objects(id,location_id,bucket_id,object_key,original_filename)
+      VALUES(frame_object,loc,'fixture-media',frame_key,'fictional-frame.png');
+    INSERT INTO studio.studio_knowledge_media_links(location_id,ref_kind,ref_id,frame_file,knowledge_source_digest,
+      media_source_digest,bucket_id,sha256,byte_size,content_type,object_key,status,media_object_id,
+      reserved_by_clerk_user_id,verified_by_clerk_user_id,verified_at)
+      VALUES(loc,'evidence',old_evidence,'fictional-frame.png',repeat('1',64),repeat('1',64),'fixture-media',
+        repeat('4',64),1,'image/png',frame_key,'verified',frame_object,owner,owner,now());
+    preview:=studio.studio_preview_knowledge_subject_bin(loc,'substo',owner,subject,'forever');
+    ASSERT (preview->'blockers') ? 'dependencies',preview::text;
+    ASSERT studio.studio_change_knowledge_subject_bin(loc,'substo',owner,subject,'forever',preview->>'stamp')->>'outcome'='blocked';
+    ASSERT EXISTS (SELECT FROM studio.studio_media_objects WHERE id=frame_object);
+    RAISE EXCEPTION USING ERRCODE='PT001';
+  EXCEPTION WHEN SQLSTATE 'PT001' THEN NULL; END;
   preview:=studio.studio_preview_knowledge_subject_bin(loc,'substo',owner,subject,'bin');
   ASSERT preview->'blockers'='[]',preview::text;
   ASSERT preview->'counts' @> '{"topics":1,"sources":2,"watches":1,"statements":6,"revisions":7,"citations":7,"pastes":1,"chats":1,"changes":1}',preview::text;
@@ -153,7 +172,7 @@ BEGIN
   ASSERT NOT EXISTS (SELECT FROM studio.studio_knowledge_paste_submissions WHERE (location_id,id)=(loc,paste_id));
   ASSERT NOT EXISTS (SELECT FROM studio.studio_knowledge_changes WHERE (location_id,id)=(loc,change_id));
   ASSERT NOT EXISTS (SELECT FROM studio.studio_knowledge_answer_turns WHERE (location_id,request_id)=(loc,turn_id));
-  ASSERT NOT EXISTS (SELECT FROM studio.studio_jobs WHERE id=paste_job);
+  ASSERT NOT EXISTS (SELECT FROM studio.studio_jobs WHERE id IN (paste_job,queued_job));
   ASSERT EXISTS (SELECT FROM studio.studio_jobs WHERE id=answer_job AND knowledge_subject_binned AND payload='{}' AND result IS NULL);
   ASSERT EXISTS (SELECT FROM studio.studio_knowledge_run_usage WHERE (location_id,job_id)=(loc,answer_job) AND elapsed_ms=20);
   ASSERT studio.studio_knowledge_resolve_evidence(loc,'substo',owner,first_statement,1,old_evidence)->>'status'='unavailable';
@@ -173,6 +192,7 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
   restored:=studio.studio_restore_knowledge_subject_bin(loc,'substo',owner,subject);
   ASSERT restored;
+  ASSERT (SELECT status FROM studio.studio_jobs WHERE id=queued_job)='cancelled';
   ASSERT EXISTS (SELECT FROM studio.studio_jobs WHERE id=answer_job AND NOT knowledge_subject_binned
     AND payload->>'subjectId'=subject::text);
   SET CONSTRAINTS ALL IMMEDIATE;

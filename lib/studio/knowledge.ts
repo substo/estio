@@ -1,9 +1,9 @@
 import "server-only";
 
 import { auth } from "@clerk/nextjs/server";
-import { getStudioAccess } from "./access";
+import { getStudioAccess, type StudioAccess } from "./access";
 import { Prisma } from "@prisma/client";
-import { isKnowledgeId, knowledgeListQuery, maySubmitKnowledgeReview, type KnowledgeReviewAction, type KnowledgeStatus } from "./knowledge-policy";
+import { isKnowledgeId, maySubmitKnowledgeReview, type KnowledgeReviewAction, type KnowledgeStatus } from "./knowledge-policy";
 import { knowledgeReader, readableSavedEvidence, savedEvidenceSources, sharedStatement } from "./knowledge-reader-sql";
 import { stripCitationTokens } from "./knowledge-reading-levels-policy";
 import { studioDb } from "./studio-db";
@@ -50,54 +50,18 @@ export interface KnowledgeReview { id: string; payload: KnowledgePayload; }
 export interface KnowledgeSourceUnit { id: string; transcription_id: string; unit_index: number; payload: KnowledgePayload; }
 export interface KnowledgeLibraryRecord { id: string; kind: string; title: string; }
 
-async function labelsForPage(locationId: string, rows: KnowledgeInsightSummary[]) {
-  const sourceIds = [...new Set(rows.flatMap((row) => row.source_id ?? []))];
-  const topicIds = [...new Set(rows.map((row) => row.topic_id).filter((id): id is string => Boolean(id)))];
-  const [sources, topics] = await Promise.all([
-    sourceIds.length ? studioDb.rows<{ id: string; title: string | null }>(Prisma.sql`
-      select id, payload->>'title' as title from studio.studio_knowledge_sources where location_id = ${locationId} and id = any(${sourceIds}::uuid[])
-      union all
-      select x.id, coalesce(nullif(x.meta->>'_title',''), s.name) as title from studio.studio_knowledge_excerpts x
-      join studio.studio_knowledge_subject_sources s on s.location_id = x.location_id and s.id = x.source_id
-      where x.location_id = ${locationId} and x.id = any(${sourceIds}::uuid[])`) : Promise.resolve([]),
-    topicIds.length ? studioDb.rows<{ id: string; name: string | null }>(Prisma.sql`
-      select id, payload->>'name' as name from studio.studio_knowledge_topics where location_id = ${locationId} and id = any(${topicIds}::uuid[])`) : Promise.resolve([]),
-  ]);
-  return {
-    sourceNames: new Map(sources.map((source) => [source.id, source.title || source.id])),
-    topicNames: new Map(topics.map((topic) => [topic.id, topic.name || topic.id])),
-  };
-}
-
-/** Both apps resolve their own authority before any Studio query. */
-export async function listStudioKnowledge(locationId: string, status: KnowledgeStatus, topicId: string | null, page: number) {
-  const access = await getStudioAccess(locationId);
-  if (!access) return null;
-  const rows = await studioDb.rows<KnowledgeInsightSummary>(knowledgeListQuery(access.locationId, status, topicId, page));
-  const insights = rows.slice(0, 50);
-  const labels = await labelsForPage(access.locationId, insights);
-  return { access, insights, ...labels, hasNext: rows.length > 50, page, status, topicId };
-}
-
-/** A page of exact evidence, imported review events, and source units. */
-export async function getStudioKnowledgeInsight(locationId: string, insightId: string, pages: { evidence: number; reviews: number; units: number }) {
-  const access = await getStudioAccess(locationId);
-  if (!access || !isKnowledgeId(insightId)) return null;
-  const location = access.locationId;
-  const reader = knowledgeReader(access);
-  const insight = await studioDb.one<KnowledgeInsight & { subject_id: string | null }>(Prisma.sql`
-    SELECT h.id,h.subject_id,h.topic_id,h.status,h.statement,h.version::int AS version,
-      CASE WHEN reader."canReadPrivate" THEN h.payload ELSE jsonb_strip_nulls(jsonb_build_object(
-        'kind',h.payload->'kind','suggested_topic',h.payload->'suggested_topic','origin',h.payload->'origin'
-      )) END AS payload,
-      CASE WHEN reader."canReadPrivate" OR (
+/** Only expose the source address when the list and detail reader can open it. */
+function knowledgeSourceId(access: StudioAccess) {
+  return Prisma.sql`CASE WHEN reader."canReadPrivate" OR (
         coalesce(src.payload->>'visibility','') NOT IN ('private','restricted')
         AND coalesce(record.payload->>'visibility','') NOT IN ('private','restricted')
         AND NOT EXISTS (
           SELECT FROM studio.studio_knowledge_excerpts x
           JOIN studio.studio_knowledge_subject_sources ss ON (ss.location_id,ss.id)=(x.location_id,x.source_id)
+          LEFT JOIN studio.studio_records linked ON (linked.location_id,linked.id)=(ss.location_id,ss.library_record_id)
           WHERE (x.location_id,x.id)=(h.location_id,h.source_id)
             AND (x.meta->>'visibility' IN ('private','restricted') OR ss.visibility='restricted'
+              OR linked.payload->>'visibility' IN ('private','restricted')
               OR (x.subject_id IS NOT NULL AND x.subject_id IS DISTINCT FROM h.subject_id)
               OR (ss.subject_id IS NOT NULL AND ss.subject_id IS DISTINCT FROM h.subject_id))
         )
@@ -112,11 +76,57 @@ export async function getStudioKnowledgeInsight(locationId: string, insightId: s
             AND h.source_id IN (e.source_id,e.excerpt_id,ss.id,ss.library_record_id)
             AND (${readableSavedEvidence(access, Prisma.sql`h.subject_id`)}) IS NOT TRUE
         )
-      ) THEN h.source_id END AS source_id
+      ) THEN h.source_id END`;
+}
+
+const knowledgeSourceJoins = Prisma.sql`
+  LEFT JOIN studio.studio_knowledge_sources src ON (src.location_id,src.id)=(h.location_id,h.source_id)
+  LEFT JOIN studio.studio_records record ON (record.location_id,record.id)=(h.location_id,h.source_id)`;
+
+/** Both apps resolve their own authority before any Studio query. */
+export async function listStudioKnowledge(locationId: string, status: KnowledgeStatus, topicId: string | null, page: number) {
+  const access = await getStudioAccess(locationId);
+  if (!access) return null;
+  const rows = await studioDb.rows<KnowledgeInsightSummary & { source_name: string | null; topic_name: string | null }>(Prisma.sql`
+    SELECT h.id,permitted.source_id,h.topic_id,h.status,h.statement,
+      topic.payload->>'name' AS topic_name,
+      CASE WHEN permitted.source_id IS NOT NULL THEN
+        coalesce(record.title,src.payload->>'title',nullif(excerpt.meta->>'_title',''),binding.name)
+      END AS source_name,
+      h.payload->>'kind' AS kind,
+      CASE WHEN reader."canReadPrivate" THEN h.payload->>'suggested_topic' END AS suggested_topic
+    FROM studio.studio_knowledge_statement_heads h
+    CROSS JOIN (${knowledgeReader(access)}) reader
+    ${knowledgeSourceJoins}
+    LEFT JOIN studio.studio_knowledge_topics topic ON (topic.location_id,topic.id)=(h.location_id,h.topic_id)
+    LEFT JOIN studio.studio_knowledge_excerpts excerpt ON (excerpt.location_id,excerpt.id)=(h.location_id,h.source_id)
+    LEFT JOIN studio.studio_knowledge_subject_sources binding ON (binding.location_id,binding.id)=(excerpt.location_id,excerpt.source_id)
+    CROSS JOIN LATERAL (SELECT ${knowledgeSourceId(access)} AS source_id) permitted
+    WHERE h.location_id=${access.locationId}
+      AND (reader."canReadPrivate" OR h.status IN ('approved','superseded') AND (${sharedStatement}))
+      ${status === "all" ? Prisma.empty : Prisma.sql`AND h.status=${status}`}
+      ${topicId ? Prisma.sql`AND h.topic_id=${topicId}::uuid` : Prisma.empty}
+    ORDER BY h.id LIMIT 51 OFFSET ${page * 50}`);
+  const insights = rows.slice(0, 50);
+  const topicNames = new Map(insights.flatMap(row => row.topic_id && row.topic_name ? [[row.topic_id, row.topic_name] as const] : []));
+  return { access, insights, topicNames, hasNext: rows.length > 50, page, status, topicId };
+}
+
+/** A page of exact evidence, imported review events, and source units. */
+export async function getStudioKnowledgeInsight(locationId: string, insightId: string, pages: { evidence: number; reviews: number; units: number }) {
+  const access = await getStudioAccess(locationId);
+  if (!access || !isKnowledgeId(insightId)) return null;
+  const location = access.locationId;
+  const reader = knowledgeReader(access);
+  const insight = await studioDb.one<KnowledgeInsight & { subject_id: string | null }>(Prisma.sql`
+    SELECT h.id,h.subject_id,h.topic_id,h.status,h.statement,h.version::int AS version,
+      CASE WHEN reader."canReadPrivate" THEN h.payload ELSE jsonb_strip_nulls(jsonb_build_object(
+        'kind',h.payload->'kind','suggested_topic',h.payload->'suggested_topic','origin',h.payload->'origin'
+      )) END AS payload,
+      ${knowledgeSourceId(access)} AS source_id
     FROM studio.studio_knowledge_statement_heads h
     CROSS JOIN (${reader}) reader
-    LEFT JOIN studio.studio_knowledge_sources src ON (src.location_id,src.id)=(h.location_id,h.source_id)
-    LEFT JOIN studio.studio_records record ON (record.location_id,record.id)=(h.location_id,h.source_id)
+    ${knowledgeSourceJoins}
     WHERE (h.location_id,h.id)=(${location},${insightId}::uuid)
       AND (reader."canReadPrivate" OR h.status IN ('approved','superseded') AND (${sharedStatement}))`);
   if (!insight) return null;

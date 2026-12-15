@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { getKnowledgeErasureOwner } from "./knowledge-erasure";
 import type { KnowledgeErasureOriginal } from "./knowledge-erasure-db";
 import { getStudioAccess } from "./access";
+import { knowledgeReader } from "./knowledge-reader-sql";
 import { redactEvidenceSecrets } from "./companion/knowledge-conversation-redaction";
 import { studioDb } from "./studio-db";
 import type { SubjectSource, SubjectSourceKind } from "./knowledge-subject-sources-policy";
@@ -20,17 +21,23 @@ const iso = (value: unknown) => value instanceof Date ? value.toISOString() : ty
 
 /** The subject's typed, named sources with their excerpt counts. Watch-backed sources keep their controls on the watch rows. */
 export async function listSubjectSources(locationId: string, subjectId: string): Promise<SubjectSource[]> {
-  const rows = await studioDb.rows<{ id: string; kind: SubjectSourceKind; name: string; enabled: boolean; watch_id: string | null;
+  const access = await getStudioAccess(locationId);
+  if (!access || !evidenceUuid.test(subjectId)) return [];
+  const rows = await studioDb.rows<{ id: string; kind: SubjectSourceKind; name: string; enabled: boolean; detached: boolean; watch_id: string | null;
     library_record_id: string | null; excerpts: number; last_excerpt: Date | string | null; cursor: Record<string, unknown> | null }>(Prisma.sql`
-    SELECT s.id,s.kind,s.name,s.enabled,s.watch_id,s.library_record_id,s.cursor,
+    SELECT s.id,s.kind,s.name,s.enabled,s.detached_at IS NOT NULL AS detached,s.watch_id,s.library_record_id,s.cursor,
       (SELECT count(*)::int FROM studio.studio_knowledge_excerpts x WHERE x.location_id=s.location_id AND x.source_id=s.id) AS excerpts,
       (SELECT max(x.created_at) FROM studio.studio_knowledge_excerpts x WHERE x.location_id=s.location_id AND x.source_id=s.id) AS last_excerpt
     FROM studio.studio_knowledge_subject_sources s
-    WHERE s.location_id=${locationId} AND s.subject_id=${subjectId}::uuid AND s.retired_at IS NULL AND s.binned_at IS NULL
+    CROSS JOIN (${knowledgeReader(access)}) reader
+    LEFT JOIN studio.studio_records r ON (r.location_id,r.id)=(s.location_id,s.library_record_id)
+    WHERE s.location_id=${access.locationId} AND s.subject_id=${subjectId}::uuid AND s.retired_at IS NULL AND s.binned_at IS NULL
+      AND (reader."canReadPrivate" OR s.visibility<>'restricted' AND coalesce(r.payload->>'visibility','') NOT IN ('private','restricted'))
+      AND (s.detached_at IS NULL OR reader."canReadPrivate")
     ORDER BY s.enabled DESC,lower(s.name),s.id`);
   return rows.map(row => {
     const read = row.cursor?.checkedAt;
-    return { id: row.id, kind: row.kind, name: row.name, enabled: row.enabled, watchId: row.watch_id, libraryRecordId: row.library_record_id,
+    return { id: row.id, kind: row.kind, name: row.name, enabled: row.enabled, detached: row.detached, watchId: row.watch_id, libraryRecordId: row.library_record_id,
       excerptCount: row.excerpts, lastExcerptAt: iso(row.last_excerpt), lastReadAt: typeof read === "string" ? read : null };
   });
 }

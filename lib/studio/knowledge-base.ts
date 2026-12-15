@@ -4,9 +4,10 @@ import { getStudioAccess } from "./access";
 import { StudioCommandError } from "./command-error";
 import { StudioDbError } from "./db";
 import { isKnowledgeId } from "./knowledge-policy";
+import { knowledgeReader, sharedStatement } from "./knowledge-reader-sql";
 import { requireOwnStudioCommandLocation } from "./paid-workspace";
 import { studioDb } from "./studio-db";
-import { legacyReviewUnshadowed } from "./knowledge-v2-review-filter";
+import { legacyReviewUnshadowed, v2ReviewVisible } from "./knowledge-v2-review-filter";
 import { isKnowledgeLens, type KnowledgeAuthority, type KnowledgeLens, type KnowledgeUpdateAction } from "./knowledge-base-policy";
 
 export interface KnowledgeSubjectSettings {
@@ -182,20 +183,28 @@ export async function listSubjects(locationId: string): Promise<KnowledgeSubject
   return studioDb.rows(Prisma.sql`
     SELECT t.id,t.payload->>'name' AS name,t.payload->'subject' AS subject,b.headline,b.stale,
       ((SELECT count(*) FROM studio.studio_knowledge_updates u
-       WHERE u.location_id=t.location_id AND u.subject_id=t.id AND u.status='proposed')
+       WHERE u.location_id=t.location_id AND u.subject_id=t.id AND u.status='proposed' AND reader."canReadPrivate")
        + (SELECT count(*) FROM studio.studio_knowledge_changes c
        WHERE c.location_id=t.location_id AND c.subject_id=t.id AND c.status='pending'
-          AND studio.studio_knowledge_paste_version_active(c.location_id,c.paste_version_id))) AS pending_updates,
+          AND studio.studio_knowledge_paste_version_active(c.location_id,c.paste_version_id)
+          AND ${v2ReviewVisible(access)})) AS pending_updates,
       (SELECT coalesce(jsonb_object_agg(lens,total),'{}') FROM (
-        SELECT lens,count(*) AS total FROM studio.studio_knowledge_statement_heads
-        WHERE location_id=t.location_id AND subject_id=t.id AND status='approved'
-          AND superseded_by IS NULL AND lens IS NOT NULL GROUP BY lens
+        SELECT h.lens,count(*) AS total FROM studio.studio_knowledge_statement_heads h
+        WHERE h.location_id=t.location_id AND h.subject_id=t.id AND h.status='approved'
+          AND h.superseded_by IS NULL AND h.lens IS NOT NULL
+          AND (reader."canReadPrivate" OR (${sharedStatement})) GROUP BY h.lens
       ) counts) AS "lensCounts",
-      (SELECT count(*)::int FROM studio.studio_knowledge_topics c WHERE c.location_id=t.location_id AND c.subject_id=t.id AND c.depth>0 AND c.merged_into IS NULL) AS "topicCount",
-      (SELECT count(*)::int FROM studio.studio_knowledge_subject_sources s WHERE s.location_id=t.location_id AND s.subject_id=t.id) AS "sourceCount"
+      (SELECT count(*)::int FROM studio.studio_knowledge_topics c WHERE c.location_id=t.location_id AND c.subject_id=t.id AND c.depth>0 AND c.merged_into IS NULL
+        AND (reader."canReadPrivate" OR studio.studio_knowledge_topic_scope(c.location_id,c.subject_id,c.id)=0)) AS "topicCount",
+      (SELECT count(*)::int FROM studio.studio_knowledge_subject_sources s
+        LEFT JOIN studio.studio_records r ON (r.location_id,r.id)=(s.location_id,s.library_record_id)
+        WHERE s.location_id=t.location_id AND s.subject_id=t.id AND s.detached_at IS NULL AND s.binned_at IS NULL AND s.retired_at IS NULL
+          AND (reader."canReadPrivate" OR s.visibility<>'restricted' AND coalesce(r.payload->>'visibility','') NOT IN ('private','restricted'))) AS "sourceCount"
     FROM studio.studio_knowledge_topics t
+    CROSS JOIN (${knowledgeReader(access)}) reader
     LEFT JOIN studio.studio_knowledge_briefs b ON b.location_id=t.location_id AND b.topic_id=t.id
     WHERE t.location_id=${access.locationId} AND t.subject_id=t.id
+      AND (reader."canReadPrivate" OR studio.studio_knowledge_topic_scope(t.location_id,t.subject_id,t.id)=0)
     ORDER BY lower(t.payload->>'name'),t.id`);
 }
 

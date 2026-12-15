@@ -104,7 +104,7 @@ export function SubjectRemoval({ locationId, subjectId, name, card, inBin }: {
             : `The subject leaves Knowledge and stops learning. You can restore it from the Studio Bin for ${BIN_RETENTION_DAYS} days.`}
         </AlertDialogDescription>
       </AlertDialogHeader>
-      {loading && <p role="status" className="text-sm">Checking removal impact…</p>}
+      {loading && !preview && <p role="status" className="text-sm">Checking removal impact…</p>}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {preview && <div className="space-y-3 text-sm">
         {preview.blockers.length > 0 && <div>
@@ -117,19 +117,19 @@ export function SubjectRemoval({ locationId, subjectId, name, card, inBin }: {
             <div className="flex items-start justify-between gap-2" key={key}><dt>{title}</dt><dd>{preview.counts[key]}</dd></div>)}
         </dl>
         {preview.cancelledPreviews > 0 && <p>Studio will cancel the pending website publication preview.</p>}
-        {preview.preservedLibrary > 0 && <p>Linked Library items that stay: {preview.preservedLibrary}.</p>}
+        {preview.preservedLibrary > 0 && <p>Studio keeps {preview.preservedLibrary} linked Library {preview.preservedLibrary === 1 ? "item" : "items"}.</p>}
         <p className="text-muted-foreground">The subject includes its saved pastes and conversations. Library records, shared files, original videos, external repositories, other subjects, independent drafts, and billing records stay.</p>
-        {!forever && <p className="text-muted-foreground">Re-enable weekly discovery and watches after you restore the subject.</p>}
+        {!forever && <p className="text-muted-foreground">Queued jobs stop. After restore, you can start learning and re-enable discovery and watches.</p>}
       </div>}
       <AlertDialogFooter className="flex-wrap gap-2 sm:space-x-0">
-        <AlertDialogCancel ref={cancel} disabled={pending}>Cancel</AlertDialogCancel>
-        {error && !preview && <Button onClick={() => load(phase)} disabled={loading || pending}>Refresh preview</Button>}
+        <AlertDialogCancel className="min-h-11" ref={cancel} disabled={pending}>Cancel</AlertDialogCancel>
+        {error && !preview && <Button className="min-h-11" onClick={() => load(phase)} disabled={loading || pending}>Refresh preview</Button>}
         {preview && !preview.blockers.length && !loading && <>
-          {!forever && <Button type="button" variant="outline" disabled={pending} onClick={() => {
+          {!forever && <Button type="button" className="min-h-11" variant="outline" disabled={pending} onClick={() => {
             load("forever");
             cancel.current?.focus();
           }}>Delete forever…</Button>}
-          <Button type="button" variant={forever ? "destructive" : "default"} disabled={pending} onClick={confirm}>
+          <Button type="button" className="min-h-11" variant={forever ? "destructive" : "default"} disabled={pending} onClick={confirm}>
             {pending ? "Removing…" : forever ? "Delete forever" : "Move to Bin"}
           </Button>
         </>}

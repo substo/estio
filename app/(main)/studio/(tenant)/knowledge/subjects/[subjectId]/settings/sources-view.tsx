@@ -82,7 +82,7 @@ export function SourcesView({ locationId, subjectId, subjectName, watches, label
         </p>
         <p className="text-sm text-muted-foreground">{LOCAL_PROJECT_LABEL} <ProjectRepository repo={githubRepos[path]} /></p>
       </li>)}</ul>}
-      <SubjectSourcesList sources={subjectSources} />
+      <SubjectSourcesList sources={subjectSources} controls={canEdit ? { locationId, subjectId } : undefined} />
       {pastes.length > 0 && <section aria-labelledby="pasted-originals" className="space-y-2">
         <h3 id="pasted-originals" className="text-sm font-medium">Pasted originals</h3>
         <ul className="space-y-2">{pastes.map(paste => <li key={paste.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4">
