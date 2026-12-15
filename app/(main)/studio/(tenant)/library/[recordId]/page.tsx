@@ -181,9 +181,14 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
 
   const transcriptionCard = videoStatus ? <VideoTranscriptionPanel key={recordId} locationId={locationId} recordId={recordId}
     status={videoStatus} hasTranscript={hasTranscript} initialIssue={readVideoNotQueuedReason(query.transcriptionSetup)} /> : null;
+  const subjectOptions = (subjects ?? []).map(({ id, name }) => ({ id, name }));
+  const hasEvidence = hasTranscript || Boolean(value("description").trim());
+  const canAddToSubject = active && !session.actor && hasEvidence;
   const visibleImportResults = importResults.filter(result => result.completed || result.active);
   const importSummary = <>
-    <ImportKnowledgeLine knowledge={importKnowledge} hasResult={visibleImportResults.some(result => !result.bindingId)} />
+    <ImportKnowledgeLine knowledge={importKnowledge} hasResult={visibleImportResults.some(result => !result.bindingId)}
+      retry={canAddToSubject && importKnowledge ? <SourceSubjectIntake locationId={locationId} recordId={recordId}
+        subjects={subjectOptions} retrySubjectId={importKnowledge.subjectId} /> : null} />
     {visibleImportResults.map(result => <ImportResultLine key={result.bindingId ?? result.subjectId} recordId={recordId} result={result} />)}
   </>;
   const sourcePanel = <div className="space-y-4">
@@ -225,9 +230,8 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     {youtube ? <SourceTemplatePanel locationId={locationId} sourceId={recordId} /> : null}
   </div>;
   const knowledgePending = importKnowledgeActive(importKnowledge) || importResults.some(result => result.bindingId && result.active);
-  const hasEvidence = hasTranscript || Boolean(value("description").trim());
-  const addToSubject = active && !session.actor && hasEvidence
-    ? <SourceSubjectIntake locationId={locationId} recordId={recordId} subjects={(subjects ?? []).map(({ id, name }) => ({ id, name }))} /> : null;
+  const addToSubject = canAddToSubject
+    ? <SourceSubjectIntake locationId={locationId} recordId={recordId} subjects={subjectOptions} /> : null;
   const knowledgePanel = <div className="space-y-3">
     <header className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">

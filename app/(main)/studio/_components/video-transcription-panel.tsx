@@ -26,7 +26,8 @@ export function VideoTranscriptionPanel({ locationId, recordId, status, hasTrans
   const needsAttention = status.steps.some(step => step.state === "failed" || (step.state === "waiting" && step.fix));
   const working = isWorking(latest) || extracting;
   const waitingForNewRun = Boolean(awaitingRun && awaitingRun !== latest?.id && awaitingRun !== status.lastAttempt?.id);
-  const busy = working || pending || waitingForNewRun;
+  const videoBusy = isWorking(latest) || pending || waitingForNewRun;
+  const busy = videoBusy || extracting;
   const progress = latest ? videoProgressView(latest) : null;
   const currentStep = progress?.steps.find(step => step.state === "active");
   const { tone, text } = describeVideoState(latest, status.waiting, status.busyWith);
@@ -59,7 +60,7 @@ export function VideoTranscriptionPanel({ locationId, recordId, status, hasTrans
   }, [waitingForNewRun]);
 
   async function request(pass?: "slides") {
-    if (busy) return;
+    if (pass === "slides" ? videoBusy : busy) return;
     setPending(true); setMessage(""); key.current ??= crypto.randomUUID();
     try {
       const response = await fetch("/api/studio/video-transcription", { method: "POST", headers: { "Content-Type": "application/json", "X-Studio-Tenant": locationId }, body: JSON.stringify({ recordId, requestKey: key.current, ...(pass ? { pass } : {}) }) });
@@ -111,8 +112,8 @@ export function VideoTranscriptionPanel({ locationId, recordId, status, hasTrans
       {stage.state === "done" ? <Check aria-hidden="true" className="h-3.5 w-3.5 text-emerald-600" /> : stage.state === "failed" ? <TriangleAlert aria-hidden="true" className="h-3.5 w-3.5 text-amber-600" /> : <Circle aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground" />}
       <span>{stage.label}: {stage.state === "done" ? "saved" : stage.state === "failed" ? "not finished" : "not fetched"}</span></li>)}</ul> : null}
     <ImportStepList steps={status.steps} stepsAt={status.stepsAt} live={working} open={busy || Boolean(failure) || needsAttention} />
-    {!busy || computerSetup ? <div className="flex flex-wrap items-center gap-2">
-      {!busy && redo === "slides" ? <Button type="button" size="sm" className="min-h-10" onClick={() => void request("slides")}>Redo slides only</Button> : null}
+    {!busy || computerSetup || (!videoBusy && redo === "slides") ? <div className="flex flex-wrap items-center gap-2">
+      {!videoBusy && redo === "slides" ? <Button type="button" size="sm" className="min-h-10" onClick={() => void request("slides")}>Redo slides only</Button> : null}
       {!busy ? <Button type="button" size="sm" variant={ready ? "outline" : "default"} className="min-h-10" onClick={() => void request()}>{failure || recovery || ready ? "Retry transcription" : "Transcribe on my Mac"}</Button> : null}
       {computerSetup ? <Button size="sm" variant="outline" className="min-h-10" asChild><Link href="/settings/computer?from=studio">Open Mac Setup</Link></Button> : null}
       {!busy && hasTranscript ? <Button type="button" size="sm" variant="ghost" className="min-h-10" onClick={() => openTranscript()}>Read transcript</Button> : null}

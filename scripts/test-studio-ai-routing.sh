@@ -245,6 +245,9 @@ done
   --file=studio/tests/knowledge-subject-bin-performance.sql \
   --file=studio/tests/knowledge-topic-and-library-assertions.sql \
   2>&1 | sed -E 's#postgres(ql)?://[^ ]+#[redacted]#g'
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage \
+  --file=prisma/migrations/20261219276000_studio_pending_summary_claim/migration.sql \
+  --file=studio/tests/library-summary-scheduled-claim-assertions.sql
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_erasure_storage?host=$routing_test_dir/socket" \
   npx tsx --experimental-test-module-mocks --test lib/studio/knowledge-home-search.db.test.ts \
   2>&1 | sed -E 's#postgres(ql)?://[^ ]+#[redacted]#g'

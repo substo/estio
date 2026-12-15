@@ -6,17 +6,12 @@ import { useRouter } from "next/navigation";
 import { ChevronRight, Clock, Layers, Search } from "lucide-react";
 import type { KnowledgeSubjectSummary } from "@/lib/studio/knowledge-base";
 import { SubjectCards } from "./subjects/subject-cards";
+import { isSlashShortcut } from "@/components/form/keyboard";
 
 export type HomeChange = { id: string; href: string; title: string; subjectName: string; topicName: string | null; when: string; waiting: boolean };
 
-/** True for a plain "/" key press that is not typed into a field, so the shortcut never steals a character. */
-export function isSlashShortcut(event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "defaultPrevented"> & { target: unknown }) {
-  if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return false;
-  const target = event.target as { tagName?: string; isContentEditable?: boolean; closest?: (selector: string) => unknown } | null;
-  if (!target) return true;
-  if (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName ?? "")) return false;
-  return !target.closest?.("[role='dialog'], [role='alertdialog'], [contenteditable='true']");
-}
+// The "/" rule is shared with every Form search field.
+export { isSlashShortcut };
 
 export function KnowledgeSearchForm({ search = "" }: { search?: string }) {
   const router = useRouter();

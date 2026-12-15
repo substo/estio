@@ -11,15 +11,15 @@ import { useStudioCommand } from "./use-studio-command";
 import { submitSubjectCommand } from "../(tenant)/knowledge/subjects/actions";
 import { useKnowledgeRequestIds } from "../(tenant)/knowledge/use-knowledge-request";
 
-export function SourceSubjectIntake({ locationId, recordId, subjects }: {
-  locationId: string; recordId: string; subjects: Array<{ id: string; name: string }>;
+export function SourceSubjectIntake({ locationId, recordId, subjects, retrySubjectId }: {
+  locationId: string; recordId: string; retrySubjectId?: string; subjects: Array<{ id: string; name: string }>;
 }) {
   const router = useRouter();
   const ids = useKnowledgeRequestIds();
   const subjectField = useId();
   const command = useStudioCommand("/studio/knowledge/intake/api");
   const [open, setOpen] = useState(false);
-  const [selection, setSelection] = useState(subjects.length ? "" : "new");
+  const [selection, setSelection] = useState(subjects.find(subject => subject.id === retrySubjectId)?.id ?? (subjects.length ? "" : "new"));
   const [created, setCreated] = useState<{ id: string; name: string }[]>([]);
   const [name, setName] = useState("");
   const [template, setTemplate] = useState<keyof typeof subjectTemplates>("platform");
@@ -62,11 +62,11 @@ export function SourceSubjectIntake({ locationId, recordId, subjects }: {
 
   return <Dialog open={open} onOpenChange={next => { if (!busy) setOpen(next); }}>
     <DialogTrigger asChild><Button type="button" className="min-h-11" size="sm">
-      <Plus className="size-4" aria-hidden="true" /> Add to subject…
+      {retrySubjectId ? "Retry Knowledge…" : <><Plus className="size-4" aria-hidden="true" /> Add to subject…</>}
     </Button></DialogTrigger>
     <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-lg">
       <DialogHeader>
-        <DialogTitle>Add to subject</DialogTitle>
+        <DialogTitle>{retrySubjectId ? "Retry Knowledge" : "Add to subject"}</DialogTitle>
         <DialogDescription>The Knowledge agent reads this source and handles updates according to the subject’s review setting.</DialogDescription>
       </DialogHeader>
       <form className="space-y-4" onSubmit={submit}>
@@ -92,7 +92,7 @@ export function SourceSubjectIntake({ locationId, recordId, subjects }: {
         </> : null}
         {createError || command.error ? <p role="alert" className="text-sm text-destructive">{createError || command.error}</p> : null}
         <DialogFooter><Button type="submit" className="min-h-11" disabled={busy || !selection || (creating && !name.trim())}>
-          {busy ? "Queueing…" : command.retry ? "Retry request" : creating ? "Create subject and add" : "Add to subject"}
+          {busy ? "Queueing…" : command.retry ? "Retry request" : creating ? "Create subject and add" : retrySubjectId ? "Retry intake" : "Add to subject"}
         </Button></DialogFooter>
       </form>
     </DialogContent>
