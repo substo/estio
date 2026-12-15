@@ -4,7 +4,7 @@ Source of truth for the Knowledge v2 build. Scope: [knowledge-v2-architecture.md
 
 The main orchestrator thread owns this file. Update it after every slice merges, deploys or fails.
 
-**Current release, 15 December 2026.** All seven phases have shipped to production. Blue serves `756223ab`, build `F6p2NZnBp84ASGcfsXgwH`. The paired Mac runs Companion 88. The [scheduled comparison](2026-12-15/knowledge-v2-companion-88-live.md) exceeded its token allowance before publication. The next batch is smaller. [Combined acceptance](2026-12-14/knowledge-v2-release-acceptance.md) remains open. Production erasure stays off by owner decision.
+**Current release, 15 December 2026.** All seven phases have shipped to production. Green serves `e9727d40`, build `T0Pgel_T4n3O9llm_PqBR`. The [release sweep](2026-12-15/knowledge-v2-companion-89-live.md) started the reduced comparison on Companion 88. [Combined acceptance](2026-12-14/knowledge-v2-release-acceptance.md) remains open. Production erasure stays off by owner decision.
 
 ## How to update
 
@@ -338,10 +338,13 @@ The clean canonical checkout matched the remote tip. Both standalone checks and 
 
 **[3.7 and 6.4 consent implementation](2026-12-15/knowledge-v2-maintenance-consent-verification.md).** Local `5270c35c` separates scheduled outline permission from team paste sharing. Both editions start with no outline grants. Tests covered all permission combinations, stale candidates, revocation, rejoining and identity changes. The [combined release](2026-12-15/knowledge-v2-companion-89-release.md) includes `a863b472`. The first rehearsal rejected full-row hashes after a nullable column was added. The second verified every original field and both empty new columns. Both rolled back. All 135 database tests, SQL checks, 132 focused tests, both standalone starts and build `G5J0qrCZ5bVEPaYGlfSWP` passed. Deploy the server before updating the idle Mac to 89.
 
+**[3.4, 3.7 and 6.4 rollout](2026-12-15/knowledge-v2-companion-89-live.md).** The release branch advanced from `756223ab` to `e9727d40`. Both migrations applied. The web and worker checks, 33 rollout checksums and 431 exact citations passed. Automatic outline consent remains off. The release sweep started the pending conversation watch early and collected nine turns.
+
 ## Decision log
 
 | Date | Decision | Source |
 |---|---|---|
+| 2026-12-15 | Deploy both fixes in `e9727d40` with the two migrations. Update the idle Mac to Companion 89. | Owner |
 | 2026-12-15 | Deploy the [combined Review and notification release](2026-12-15/knowledge-v2-companion-88-live.md) at `756223ab`. Update the idle Mac to Companion 88. | Owner |
 | 2026-12-15 | Start Companion 85, deploy 4c91a9f7 and verify the scheduled import. Claude is limited to startup checks. | Owner |
 | 2026-12-15 | Deploy a228ea1e and verify the scheduled import. Keep Companion 84 online. | Owner |
