@@ -56,7 +56,9 @@ test("scheduled conversations compare and resume at whole exchanges under the re
   let readHead: unknown;
   let finalizationCalls = 0;
   let completionError: StudioDbError | undefined;
+  let revisionCompletion: Record<string, unknown> | undefined;
   const completeCommand = async (operation: DeviceOperation, body: Record<string, unknown>) => {
+    if (operation === "complete" && tryV2Revision) revisionCompletion = body;
     try { return await command(operation, body); }
     catch (error) {
       if (operation === "complete" && error instanceof StudioDbError) completionError = error;
@@ -95,11 +97,16 @@ test("scheduled conversations compare and resume at whole exchanges under the re
   const related = randomUUID();
   const firstQuote = "Orchard growing conditions, observation 1.";
   const revisionText = "The grower checks the soil before opening the vents.";
+  const insertText = "The sensor has a blue calibration tag.";
   const revisionQuote = "Orchard growing conditions, observation 36.\n" + revisionText;
   const completedBatches: { readHead: unknown; parts: string[]; outlineBytes: number; remaining: number; fanout: boolean }[] = [];
   let mcpFailure: unknown;
   let overLimit = false;
   let tryV2Revision = false;
+  let staleAtFinalization = false;
+  let revisionTarget: { id: string; topicId: string; revision: number; text: string } | undefined;
+  let revisionReceipt: string | undefined;
+  let foreignTarget: string;
   let revokeDuringComparison = false;
   const adapter = createLocalTextAdapter("codex", async ({ args, input }) => {
     const reply = (stdout: string) => ({ stdout, stderr: "" });
@@ -151,7 +158,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       assert.equal(new Set(parts.map(part => part.partId)).size, parts.length);
       // The giant exchange consumes more of its allowance. Follow the same
       // read-budget guidance a model receives and keep that comparison focused.
-      const fanout = budgetLeft.readBytes >= 22_000;
+      const fanout = budgetLeft.readBytes >= 22_000 && !tryV2Revision;
       t.diagnostic(`Source read complete. ${parts.length} parts, ${budgetLeft.readBytes} read bytes, ${fanout ? "dense" : "focused"} comparison.`);
       const outline = await rpc("list_outline", { depth: 1 });
       assert.equal(outline.error, undefined, outline.message);
@@ -231,13 +238,14 @@ test("scheduled conversations compare and resume at whole exchanges under the re
         const anchor = parts.find(part => part.text.includes(tryV2Revision ? revisionQuote : firstQuote));
         if (anchor && tryV2Revision) {
           assert.ok(statementId);
+          revisionTarget = { id: statementId, topicId: statement.topicId, revision: statement.revision, text: statement.text };
           const quote = revisionQuote;
           assert.ok(anchor.text.includes(quote));
           const edit = {
             requestKey: "orchard-soil-inspection", operation: "revise", targetTopicId: statement.topicId,
             targetIds: [statementId], baseVersions: { [statementId]: statement.revision },
             text: revisionText, reason: "The grower checks the soil before opening the vents.",
-            evidenceRefs: [{ chunkId: anchor.partId, quote }],
+            evidenceRefs: [{ chunkId: anchor.partId, quote }, { evidenceId: statement.evidenceRefs[0].evidenceId }],
             levels: { headline: "Soil check before ventilation", bullets: [
               { text: "**Soil inspection:** The grower checks the soil.", citations: [0] },
               { text: "**Vent operation:** The grower opens the vents after the check.", citations: [0] },
@@ -245,15 +253,61 @@ test("scheduled conversations compare and resume at whole exchanges under the re
             ], sentenceSpans: [{ start: 0, end: revisionText.length, citations: [0] }] },
           };
           const confirm = { requestKey: "orchard-confirm", operation: "corroborate", targetTopicId: edit.targetTopicId,
-            targetIds: edit.targetIds, baseVersions: edit.baseVersions, evidenceRefs: edit.evidenceRefs, reason: "Confirm the soil check." };
+            targetIds: edit.targetIds, baseVersions: edit.baseVersions, evidenceRefs: [edit.evidenceRefs[0]], reason: "Confirm the soil check." };
           const stale = await rpc("propose_change", { ...confirm, baseVersions: { [statementId]: statement.revision + 1 } });
           assert.equal(stale.error, "stale_revision");
+          const foreign = await rpc("propose_change", {
+            ...confirm, targetIds: [foreignTarget], baseVersions: { [foreignTarget]: 1 },
+          });
+          assert.equal(foreign.error, "stale_revision");
+          assert.equal(foreign.proposalId, undefined);
+          assert.equal((await rpc("read_section", { id: foreignTarget })).error, "denied_scope");
           const misquoted = await rpc("propose_change", { ...confirm, evidenceRefs: [{ chunkId: anchor.partId, quote: quote + " Wrong." }] });
           assert.equal(misquoted.error, "invalid_evidence");
           const proposal = await rpc("propose_change", edit);
           assert.equal(proposal.error, undefined, proposal.message);
           assert.equal(typeof proposal.proposalId, "string");
-          proposalIds.push(proposal.proposalId);
+          revisionReceipt = proposal.proposalId;
+          proposalIds.push(revisionReceipt);
+          const topic = outline.items.find((item: { id: string }) => item.id === prompt.subjectId);
+          const unsupportedMove = await rpc("propose_change", {
+            ...confirm, requestKey: "orchard-move", operation: "move", targetTopicId: topic.id,
+            baseVersions: { ...confirm.baseVersions, [topic.id]: topic.version },
+          });
+          assert.equal(unsupportedMove.error, "invalid_input");
+          assert.equal(unsupportedMove.proposalId, undefined);
+          const structure = await rpc("propose_change", {
+            requestKey: "00-season-checks", operation: "create_topic", targetTopicId: topic.id,
+            baseVersions: { [topic.id]: topic.version }, structure: { name: "Season checks" },
+            reason: "Group the soil inspection notes.", evidenceRefs: [{ chunkId: anchor.partId, quote }],
+          });
+          assert.equal(structure.error, undefined, structure.message);
+          proposalIds.push(structure.proposalId);
+          const added = await rpc("propose_change", {
+            requestKey: "01-wind-shield", operation: "insert", targetTopicId: statement.topicId,
+            reason: "Record the calibration tag color.", text: insertText,
+            evidenceRefs: [{ chunkId: anchor.partId, quote: insertText }],
+          });
+          assert.equal(added.error, undefined, added.message);
+          proposalIds.push(added.proposalId);
+          if (!staleAtFinalization) {
+            const second = await rpc("read_section", { id: [...seen][1] });
+            assert.equal(second.error, undefined, second.message);
+            const pair = { ...confirm, targetIds: [statementId, second.id],
+              baseVersions: { [statementId]: statement.revision, [second.id]: second.revision } };
+            const { operation: _operation, ...link } = pair;
+            const others = [
+              await rpc("propose_change", confirm),
+              await rpc("propose_change", { ...pair, requestKey: "orchard-merge", operation: "merge", text: revisionText }),
+              await rpc("propose_change", { ...confirm, requestKey: "orchard-conflict", operation: "flag_conflict", text: revisionText }),
+              await rpc("link", { ...link, requestKey: "orchard-link", relation: "related_to" }),
+            ];
+            for (const other of others) {
+              assert.equal(other.error, undefined, other.message);
+              assert.equal(typeof other.proposalId, "string");
+              proposalIds.push(other.proposalId);
+            }
+          }
           const invalidReceipt = await rpc("complete_intake", { processedPartIds: [anchor.partId], proposalIds });
           assert.equal(invalidReceipt.error, "incomplete_coverage");
         } else if (anchor) {
@@ -270,7 +324,23 @@ test("scheduled conversations compare and resume at whole exchanges under the re
           proposalIds, skipReason: "The remaining observations repeat the same growing conditions." });
         assert.equal(decision.completionPending, true, decision.message ?? "The metered agent must stage completion");
         assert.ok(decision.runBudgetRemaining.contextBytes > 0, "The receipt fits the metered context");
-        if (!overLimit && !tryV2Revision) completedBatches.push({ readHead: first.readHead, parts: parts.map(part => part.text),
+        if (staleAtFinalization) {
+          const target = revisionTarget!;
+          // A concurrent edit wins after coverage is staged but before the device commits.
+          await client.$transaction(async tx => {
+            await tx.$executeRaw`
+              INSERT INTO studio.studio_knowledge_statement_revisions
+                (location_id,statement_id,revision_no,full_text,levels,level_state,reason,original_status)
+              SELECT location_id,statement_id,revision_no+1,full_text,levels,level_state,'Concurrent fixture edit','approved'
+              FROM studio.studio_knowledge_statement_revisions
+              WHERE (location_id,statement_id,revision_no)=(${loc},${target.id}::uuid,${target.revision})`;
+            await tx.$executeRaw`SELECT studio.studio_knowledge_carry_evidence(
+              ${loc},${target.id}::uuid,${target.revision},${target.id}::uuid,${target.revision + 1})`;
+            await tx.$executeRaw`UPDATE studio.studio_knowledge_statements SET head_revision=${target.revision + 1}
+              WHERE (location_id,id)=(${loc},${target.id}::uuid)`;
+          });
+        }
+        if (!overLimit && !staleAtFinalization) completedBatches.push({ readHead: first.readHead, parts: parts.map(part => part.text),
           outlineBytes, remaining: decision.runBudgetRemaining.contextBytes, fanout });
       }
     } catch (error) {
@@ -293,7 +363,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     const userTurns = new Set([0, 3, 6, 9, 12, 15, 18, 21, 24, 29, 33]);
     const isUser = (index: number) => userTurns.has(index);
     const turnText = (index: number, size: number) => {
-      const heading = `Orchard growing conditions, observation ${index + 1}.\n` + (index === 35 ? revisionText + "\n" : "");
+      const heading = `Orchard growing conditions, observation ${index + 1}.\n` + (index === 35 ? revisionText + "\n" + insertText + "\n" : "");
       const line = '{"section":"orchard","sample":"south bed","note":"wind shield and soil moisture"}\n'
         + "The grower checks the soil before opening the vents. The wind shield stays beside the south bed through the growing season.\n";
       return heading + line.repeat(Math.ceil(size / line.length)).slice(0, size - heading.length - 1) + ".";
@@ -343,6 +413,13 @@ test("scheduled conversations compare and resume at whole exchanges under the re
             THEN 'The orchard vents keep soil moisture stable in the south bed. '
             ELSE 'The orchard wind shield protects the south bed through the growing conditions. ' END, 12) AS full_text
         FROM inserted
+      ), quotes AS MATERIALIZED (
+        SELECT *,split_part(full_text,'. ',1)||'.' AS quote FROM statement_text
+      ), excerpts AS MATERIALIZED (
+        SELECT *,studio.studio_knowledge_save_excerpt(${loc},${subject}::uuid,
+          studio.studio_knowledge_ensure_source(${loc},${subject}::uuid,'coding_threads','Earlier conversation'),
+          quote,'{}',jsonb_build_object('_title','Earlier conversation')) AS excerpt_id
+        FROM quotes
       ), revisions AS (
         INSERT INTO studio.studio_knowledge_statement_revisions(
           location_id,statement_id,revision_no,full_text,levels,level_state,reason,original_status)
@@ -351,11 +428,39 @@ test("scheduled conversations compare and resume at whole exchanges under the re
             ARRAY[evidence_id],true,ARRAY[evidence_id]),'current','Synthetic comparison fixture','approved'
         FROM statement_text
         RETURNING statement_id
+      ), evidence AS (
+        INSERT INTO studio.studio_knowledge_statement_evidence(
+          location_id,statement_id,revision_no,evidence_id,payload,authority,excerpt_id,source_id)
+        SELECT ${loc},r.statement_id,1,s.evidence_id,jsonb_build_object('quote',s.quote),'internal',s.excerpt_id,s.excerpt_id
+        FROM revisions r JOIN excerpts s ON s.id=r.statement_id
+        RETURNING statement_id,evidence_id,excerpt_id,payload
       )
-      INSERT INTO studio.studio_knowledge_statement_evidence(
-        location_id,statement_id,revision_no,evidence_id,payload,authority)
-      SELECT ${loc},r.statement_id,1,s.evidence_id,jsonb_build_object('quote',s.full_text),'internal'
-      FROM revisions r JOIN statement_text s ON s.id=r.statement_id`;
+      INSERT INTO studio.studio_knowledge_quote_anchors(
+        location_id,statement_id,revision_no,evidence_id,status,unit_kind,unit_id,excerpt_id,unit_hash,start_byte,end_byte,quote)
+      SELECT ${loc},statement_id,1,evidence_id,'verified','excerpt',excerpt_id::text,excerpt_id,
+        encode(sha256(convert_to(payload->>'quote','UTF8')),'hex'),0,octet_length(payload->>'quote'),payload->>'quote'
+      FROM evidence`;
+    const { topicId: otherSubject } = await db.call<{ topicId: string }>("studio_create_knowledge_subject", {
+      p_location: loc, p_app: app, p_user: actor, p_request: randomUUID(), p_name: "Separate fixture",
+      p_template: "product", p_lenses: ["feature"],
+    });
+    foreignTarget = randomUUID();
+    await client.$executeRaw`
+      WITH inserted AS (
+        INSERT INTO studio.studio_knowledge_statements(location_id,id,subject_id,topic_id,status,authority,head_revision)
+        VALUES (${loc},${foreignTarget}::uuid,${otherSubject}::uuid,${otherSubject}::uuid,'approved','internal',1)
+        RETURNING id,gen_random_uuid() AS evidence_id,'Separate observation.'::text AS full_text
+      ), revision AS (
+        INSERT INTO studio.studio_knowledge_statement_revisions(
+          location_id,statement_id,revision_no,full_text,levels,level_state,reason,original_status)
+        SELECT ${loc},id,1,full_text,studio.studio_validate_revision_reading_levels(
+          full_text,studio.studio_knowledge_edit_levels(full_text),ARRAY[evidence_id],true,ARRAY[evidence_id]),
+          'current','Foreign subject fixture','approved' FROM inserted
+        RETURNING statement_id
+      )
+      INSERT INTO studio.studio_knowledge_statement_evidence(location_id,statement_id,revision_no,evidence_id,payload,authority)
+      SELECT ${loc},statement_id,1,evidence_id,jsonb_build_object('quote',full_text),'internal'
+      FROM revision JOIN inserted ON inserted.id=revision.statement_id`;
     await client.$executeRaw`INSERT INTO studio.studio_knowledge_agent_locations VALUES (${loc})`;
     await heartbeat({ ...report, unknownFixtureField: "discard me" });
     const [{ storedReport }] = await client.$queryRaw<{ storedReport: typeof report }[]>`
@@ -600,15 +705,6 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     await assertStopped(contextStop.job, "knowledge_context_limit", /ran out of context/);
     await client.$executeRaw`UPDATE studio.studio_knowledge_briefs SET brief='The south bed is checked before the vents open.'
       WHERE location_id=${loc} AND topic_id=${related}::uuid`;
-    const revisionStop = await start();
-    await runMac(revisionStop.collection);
-    tryV2Revision = true;
-    const rejectedRevision = await compare(revisionStop.job, revisionStop.collection);
-    tryV2Revision = false;
-    assert.equal(completionError?.code, "23503", "The live-base update trigger still requires a legacy target");
-    assert.deepEqual(await client.$queryRaw`SELECT status FROM studio.studio_jobs WHERE id=${rejectedRevision.id}::uuid`, [{ status: "failed" }]);
-    assert.deepEqual(await savedProposals(), [{ quote: firstQuote }]);
-    await assertStopped(revisionStop.job, "knowledge_watch_collection", /stopped before finishing/);
     const tokenStop = await start();
     await runMac(tokenStop.collection);
     const callsBeforeLimit = finalizationCalls;
@@ -621,16 +717,139 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       JOIN studio.studio_knowledge_agent_intakes i ON i.job_id=j.id WHERE j.id=${overLimitAgent.id}::uuid`,
       [{ status: "failed", last_error_code: "knowledge_token_limit", final_request: null }]);
     await assertStopped(tokenStop.job, "knowledge_watch_collection", /stopped before finishing/);
+    const revisionStop = await start();
+    await runMac(revisionStop.collection);
+    tryV2Revision = true;
+    staleAtFinalization = true;
+    const rejectedRevision = await compare(revisionStop.job, revisionStop.collection);
+    tryV2Revision = false;
+    staleAtFinalization = false;
+    assert.equal(completionError?.code, "KA002", "Completion rechecks the staged target revision");
+    assert.deepEqual(await client.$queryRaw`SELECT status FROM studio.studio_jobs WHERE id=${rejectedRevision.id}::uuid`, [{ status: "failed" }]);
+    assert.deepEqual(await savedProposals(), [{ quote: firstQuote }]);
+    assert.deepEqual(await client.$queryRaw`
+      SELECT count(*)::int AS changes FROM studio.studio_knowledge_changes WHERE location_id=${loc}`, [{ changes: 0 }]);
+    assert.deepEqual(await client.$queryRaw`
+      SELECT count(*)::int AS quotes FROM studio.studio_knowledge_excerpts WHERE location_id=${loc}
+        AND meta->>'origin'='knowledge_agent_conversation'`, [{ quotes: 0 }]);
+    assert.deepEqual(await client.$queryRaw`
+      SELECT completion_hash FROM studio.studio_knowledge_run_usage WHERE job_id=${rejectedRevision.id}::uuid`, [{ completion_hash: null }]);
+    await assertStopped(revisionStop.job, "knowledge_watch_collection", /stopped before finishing/);
     const retry = await start();
     assert.deepEqual(retry.collection.payload.positions, last.positions);
     await runMac(retry.collection);
-    compared.push((await compare(retry.job, retry.collection)).id);
+    completionError = undefined;
+    tryV2Revision = true;
+    const revised = await compare(retry.job, retry.collection);
+    tryV2Revision = false;
+    assert.equal(completionError, undefined);
+    assert.deepEqual(await client.$queryRaw`SELECT status,result->>'proposed' AS proposed FROM studio.studio_jobs WHERE id=${revised.id}::uuid`,
+      [{ status: "succeeded", proposed: "7" }]);
+    assert.ok(revisionCompletion);
+    assert.equal(await command("complete", revisionCompletion), true);
+    compared.push(revised.id);
+    assert.deepEqual((await watchState()).state.frontier?.[0], last.positions);
     await finish(retry.job, true);
     last = await collect(retry.collection);
     assert.deepEqual(last.turns.map(turn => turn.text), appended);
     assert.equal(last.turns.filter(turn => turn.role === "user").length, 8);
     assert.equal(Math.max(...last.turns.map(turn => Buffer.byteLength(turn.text))), 2659);
     assert.deepEqual((await watchState()).state.frontier?.[0], last.positions);
+
+    assert.ok(revisionTarget && revisionReceipt);
+    const target = revisionTarget;
+    assert.equal(target.revision, 2);
+    const [{ legacy, revision }] = await client.$queryRaw<{ legacy: boolean; revision: number }[]>`
+      SELECT s.legacy_insight_id IS NOT NULL OR EXISTS (
+        SELECT FROM studio.studio_knowledge_insights i WHERE (i.location_id,i.id)=(s.location_id,s.id)
+      ) AS legacy,s.head_revision::int AS revision FROM studio.studio_knowledge_statements s
+      WHERE (s.location_id,s.id)=(${loc},${target.id}::uuid)`;
+    assert.equal(legacy, false);
+    assert.equal(revision, target.revision);
+    const review = { p_location: loc, p_app: app, p_user: actor, p_subject: subject, p_receipt: revisionReceipt };
+    const pendingQuotes = await db.call<string[]>("studio_read_knowledge_pending_quotes", review);
+    assert.equal(pendingQuotes.length, 2);
+    assert.equal(pendingQuotes[0], revisionQuote);
+    assert.deepEqual(await client.$queryRaw`
+      SELECT address FROM studio.studio_knowledge_erasure_graph(${loc},'watch',${watch}::uuid)
+      WHERE kind='receipt' AND address=${revisionReceipt}`, [{ address: revisionReceipt }]);
+    assert.deepEqual(await client.$queryRaw`
+      SELECT kind,status,actor_app,actor_clerk_user_id,receipt#>>'{input,targetIds,0}' AS target,
+        receipt#>>'{input,targetTopicId}' AS topic,receipt#>>'{before,text}' AS before
+      FROM studio.studio_knowledge_changes
+      WHERE (location_id,subject_id,idempotency_key)=(${loc},${subject}::uuid,${revisionReceipt}) AND paste_version_id IS NULL
+        AND studio.studio_knowledge_paste_version_active(location_id,paste_version_id)`,
+      [{ kind: "revise", status: "pending", actor_app: app, actor_clerk_user_id: actor, target: target.id,
+        topic: target.topicId, before: target.text }]);
+    const decision = { p_location: loc, p_app: app, p_user: actor, p_update: revisionReceipt };
+    const kept = await db.call<{ outcome: string }>("studio_apply_knowledge_update", {
+      ...decision, p_request: randomUUID(), p_mode: "owner",
+    });
+    assert.equal(kept.outcome, "applied");
+    const history = () => client.$queryRaw<{ version: number; text: string; head: number; quote: string;
+      proof: { status: string; quote: string; authority: string; positionStatus: string; position: Record<string, unknown> } }[]>`
+      SELECT r.revision_no::int AS version,r.full_text AS text,s.head_revision::int AS head,e.payload->>'quote' AS quote,
+        studio.studio_knowledge_resolve_evidence(${loc},${app},${actor},s.id,r.revision_no,e.evidence_id) AS proof
+      FROM studio.studio_knowledge_statements s
+      JOIN studio.studio_knowledge_statement_revisions r ON (r.location_id,r.statement_id)=(s.location_id,s.id)
+      JOIN studio.studio_knowledge_statement_evidence e ON (e.location_id,e.statement_id,e.revision_no)=(r.location_id,r.statement_id,r.revision_no)
+      WHERE (s.location_id,s.id)=(${loc},${target.id}::uuid)
+      ORDER BY r.revision_no,e.payload->>'quote'=${revisionQuote}`;
+    const keptHistory = await history();
+    const [original, prior, reused, learned] = keptHistory;
+    assert.deepEqual(keptHistory.map(row => [row.version,row.head,row.text]), [
+      [1,3,target.text],[2,3,target.text],[3,3,revisionText],[3,3,revisionText],
+    ]);
+    assert.equal(original.proof.status, "ok");
+    assert.equal(original.proof.positionStatus, "verified_text");
+    assert.equal(original.proof.quote, original.quote);
+    assert.equal(prior.proof.quote, original.proof.quote);
+    assert.equal(pendingQuotes[1], original.proof.quote);
+    assert.equal(reused.proof.quote, original.proof.quote);
+    assert.equal(reused.proof.positionStatus, original.proof.positionStatus);
+    assert.equal(learned.proof.status, "ok");
+    assert.equal(learned.proof.positionStatus, "verified_native");
+    assert.equal(learned.proof.quote, revisionQuote);
+    assert.equal(learned.proof.authority, "internal");
+    assert.deepEqual(await client.$queryRaw`
+      SELECT x.content AS quote,e.excerpt_id<>e.source_id AS independent
+      FROM studio.studio_knowledge_statement_evidence e
+      JOIN studio.studio_knowledge_excerpts x ON (x.location_id,x.id)=(e.location_id,e.excerpt_id)
+      WHERE (e.location_id,e.statement_id,e.revision_no)=(${loc},${target.id}::uuid,3)
+        AND x.meta->>'origin'='knowledge_agent_conversation'`, [{ quote: revisionQuote, independent: true }]);
+    assert.equal(learned.proof.position.thread, conversation);
+    assert.equal(learned.proof.position.messageFrom, row(appended[0], 35).timestamp);
+    assert.equal(learned.proof.position.role, "user");
+    assert.deepEqual(learned.proof.position.readHead, completedBatches.at(-1)?.readHead);
+    assert.equal(Number(learned.proof.position.endChar) - Number(learned.proof.position.startChar), revisionQuote.length);
+
+    const undone = await db.call<{ outcome: string }>("studio_undo_knowledge_update", { ...decision, p_request: randomUUID() });
+    assert.equal(undone.outcome, "undone");
+    const undoneHistory = await history();
+    assert.deepEqual(undoneHistory.map(row => [row.version,row.head,row.text,row.proof.quote]), [
+      [1,4,target.text,original.quote],[2,4,target.text,original.quote],[3,4,revisionText,original.quote],
+      [3,4,revisionText,revisionQuote],[4,4,target.text,original.quote],
+    ]);
+    const revisedReplay = await start();
+    assert.deepEqual(revisedReplay.collection.payload.positions, last.positions);
+    assert.deepEqual((await collect(revisedReplay.collection)).turns, []);
+    await runMac(revisedReplay.collection);
+    await finish(revisedReplay.job, false);
+    assert.deepEqual((await watchState()).state.frontier?.[0], last.positions);
+    assert.deepEqual(await claim(), []);
+    assert.deepEqual(await history(), undoneHistory);
+    assert.deepEqual(await client.$queryRaw`
+      SELECT kind,status,conflict,count(*)::int AS count FROM studio.studio_knowledge_changes
+      WHERE location_id=${loc} GROUP BY kind,status,conflict ORDER BY kind,status`,
+      [
+        { kind: "add", status: "pending", conflict: false, count: 1 },
+        { kind: "confirm", status: "pending", conflict: false, count: 1 },
+        { kind: "link", status: "pending", conflict: false, count: 1 },
+        { kind: "merge", status: "pending", conflict: false, count: 1 },
+        { kind: "revise", status: "applied", conflict: false, count: 1 },
+        { kind: "revise", status: "pending", conflict: true, count: 1 },
+        { kind: "undo", status: "applied", conflict: false, count: 1 },
+      ]);
 
     // An exchange above the hard limit fails at collection with no comparison or cursor move.
     userTurns.add(texts.length);
@@ -641,7 +860,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     await runMac(oversized.collection);
     await assertStopped(oversized.job, "knowledge_exchange_too_large", /next whole exchange exceeds/);
     assert.equal((await agentRows()).length, compared.length + 4);
-    assert.equal((await savedProposals()).length, 1);
+    assert.equal((await savedProposals()).length, 2);
     assert.deepEqual(await client.$queryRaw`
       SELECT count(DISTINCT source_id)::int AS sources
       FROM studio.studio_knowledge_agent_intakes WHERE location_id=${loc}`, [{ sources: compared.length + 1 }]);
