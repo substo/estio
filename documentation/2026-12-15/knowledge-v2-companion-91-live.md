@@ -57,3 +57,7 @@ A read-only check compared the five subsequent collections with the original 33-
 Use a synthetic leading pair of 1,528 and 2,548 bytes, followed by user and assistant exchanges. Exercise the [comparison broker](../../lib/studio/companion/knowledge-conversation-comparison.ts) and native adapter together. Reproduce many related searches, full target reads and several changes. The refusal control must keep all reported input, including cached input, and leave the cursor unchanged.
 
 A successful fixture must account for repeated native context across requests. A final total injected just below the cap cannot demonstrate lower usage. Reduce model round trips and repeated context while preserving full reads of revision targets, access checks, source coverage, exact quotes and current approval settings. Check the persisted single-exchange stop guard on restart, recovery after commit and unchanged replay. Keep the 96,000-token and 300-second limits. Do not reclassify cached tokens or change the Location order.
+
+## After the green drain
+
+At 14:57 UTC, the serving manifest no longer listed green. Blue, the Studio worker, scraper and viewing relay were online. The public HTML and version endpoint still matched the canonical build and manifest. The CLI recovery notice count stayed at one, unread and unclicked. The paired Mac reported all 16 handlers, both CLI startup checks and E5 ready. No new paid usage row existed.
