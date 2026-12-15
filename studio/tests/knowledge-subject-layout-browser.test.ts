@@ -1,0 +1,246 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
+import { build } from "esbuild";
+import { chromium, type Locator, type Page } from "playwright";
+import postcss from "postcss";
+import tailwindcss from "tailwindcss";
+
+const origin = "https://subject-layout.fixture.invalid";
+const knowledge = "./app/(main)/studio/(tenant)/knowledge";
+const subject = knowledge + "/subjects/[subjectId]";
+const evidencePath = "/studio/knowledge/evidence/10000000-0000-4000-8000-000000000001/1/10000000-0000-4000-8000-000000000002";
+
+async function assets() {
+  const bundle = await build({
+    stdin: { resolveDir: process.cwd(), loader: "tsx", contents: `
+      import { createRoot } from "react-dom/client";
+      import { AppShell } from "@/components/app-shell/app-shell";
+      import { KnowledgeChatPanel } from "./app/(main)/studio/_components/knowledge-chat-panel";
+      import { SubjectCrumbs, SubjectTabs } from "${subject}/subject-header";
+      import { SubjectMaintenance } from "${subject}/subject-maintenance";
+      import { SubjectKnowledgeChat } from "${subject}/subject-knowledge-chat";
+      import { TopicTree } from "${subject}/topic-tree";
+      import { UpdateToolbar } from "${subject}/update-review";
+      import { SubjectOutline } from "${subject}/subject-outline";
+      import { ReadingLevelProvider } from "${subject}/reading-level";
+      import { SavedEvidenceViewer } from "${knowledge}/evidence/saved-evidence-viewer";
+
+      const params = new URLSearchParams(location.search);
+      const review = params.get("view") !== "subject";
+      const pending = review && params.get("view") !== "empty";
+      document.documentElement.classList.toggle("dark", params.has("dark"));
+      const id = "orchard";
+      const node = (id, name, parent_id, children = []) => ({ id, name, parent_id, depth: parent_id ? 1 : 0,
+        kind: "page", group: "Library", children });
+      const tree = node(id, "Orchard Library", null, [
+        node("membership", "Membership", id), node("events", "Community events", id),
+        node("archives", "Archives and collections", id), node("loans", "Loans", id),
+      ]);
+      const quote = "Library loans last sixteen days.";
+      const evidence = { revision: 1, headRevision: 2, historical: true, quote, statementText: quote,
+        subjectId: id, relation: "supports", position: {}, positionStatus: "quote_only", source: {
+          name: "Synthetic loans handbook", kind: "paste", originalSaved: true,
+        } };
+      const change = { id: "proposal", topicId: "loans", topicName: "Loans", headline: quote, kind: "revise",
+        state: "pending", reason: "ask_first", before: "Library loans last twelve days.", after: quote,
+        quotes: [{ id: "loan-proof", title: evidence.source.name, quote, href: "${evidencePath}", position: "Saved paste" }], retiring: [], createdAt: "2026-12-15T00:00:00Z" };
+      const tabs = [
+        ...(review ? [{ key: "review", label: "Review", href: "?view=review", count: pending ? 1 : 0, current: true }] : []),
+        { key: "sources", label: "Sources", href: "?view=subject" },
+        { key: "history", label: "History", href: "?view=empty" },
+      ];
+      createRoot(document.querySelector("#root")).render(
+        <AppShell product="studio" app="substo" activeLocationId="fixture" studioLocationId="fixture"
+          locations={[]} platformLoginLocations={null} impersonation={null} canViewAiUsage={false} locationAdmin tenantHost={false}>
+          {location.pathname === "${evidencePath}"
+            ? <main className="mx-auto w-full min-w-0 max-w-3xl space-y-4 p-4 sm:p-6 md:p-8">
+              <SavedEvidenceViewer evidence={evidence} />
+            </main>
+            : <main className="studio-visual knowledge-subject knowledge-form">
+              <KnowledgeChatPanel contextKey={id} description={tree.name}
+                initialFocus={{ topicId: "loans", label: "Loans" }}
+                toolbar={<SubjectCrumbs subjectName={tree.name} subjectHref="/" />}
+                subjectActions={<SubjectTabs tabs={tabs}
+                  maintenance={<SubjectMaintenance locationId="fixture" subjectId={id} status={{ due: [], canDecide: true }} />}
+                  more={<a className="studio-action" href="?view=subject">Knowledge settings</a>} />}
+                chat={<SubjectKnowledgeChat locationId="fixture" subjectId={id} draftScope="fixture" setup={null} canLearn />}>
+                <div className="knowledge-subject-grid">
+                  <ReadingLevelProvider><div className="knowledge-subject-body">
+                    <TopicTree locationId="fixture" tree={tree} editable selected={pending ? "loans" : id} marked={pending ? "loans" : undefined} />
+                    <SubjectOutline locationId="fixture" subjectId={id} subjectName={tree.name} canDecide
+                      overviewId={id} overviewBullets={[]} all={false} initialCascades={[]} topicPaths={{ loans: ["Loans"] }}
+                      topics={[{ id, name: tree.name, href: "/", bullets: [], sections: [{ id: "takeaway", text: quote }] }]}
+                      reviewing={review} reviewDetail={pending ? { v2: change, update: { id: change.id, topicId: "loans" },
+                        subjectId: id, subjectName: tree.name } : null}
+                      updatesToolbar={review && <UpdateToolbar locationId="fixture" exit="?view=subject" position={pending ? 1 : 0}
+                        total={pending ? 1 : 0} history={false} />} />
+                  </div></ReadingLevelProvider>
+                </div>
+              </KnowledgeChatPanel>
+            </main>}
+        </AppShell>,
+      );
+    ` },
+    bundle: true, write: false, jsx: "automatic", platform: "browser", logLevel: "silent",
+    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    plugins: [{
+      name: "fixture-boundaries",
+      setup(plugin) {
+        const modules: Record<string, string> = {
+          "next/navigation": `export const useRouter = () => ({ push: href => location.assign(href), back: () => history.back(), refresh() {} });
+            export const usePathname = () => location.pathname, useSearchParams = () => new URLSearchParams(location.search);`,
+          "next/link": `import { createElement } from "react";
+            export default function Link({ href, scroll, prefetch, ...props }) { return createElement("a", { href, ...props }); }`,
+          "@/components/wrapper/brand-experience": "export const useBrandExperience = () => 'substo';",
+          "@/app/(main)/admin/_components/impersonation-banner": "export const ImpersonationBanner = () => null;",
+          "@/app/(main)/studio/actions": "export const openEstioStudioLocation = forbidden;",
+          "@/config": "export default { auth: { enabled: true } };",
+          "@/components/ai-cost-badge": "export const AICostBadge = () => null;",
+          "@/components/notifications/admin-notification-bell": "export const AdminNotificationBell = () => null;",
+          "@/components/tenant-header-selector": "export const TenantHeaderSelector = () => null;",
+          "@/components/user-profile": "export const UserProfile = () => null;",
+          "@/app/(main)/admin/viewings/sessions/_components/quick-assist-start-button": "export const QuickAssistStartButton = () => null;",
+          "@/app/(main)/studio/_components/tenant-session-guard": "export const TenantSessionGuard = () => null;",
+          "../../../../_components/knowledge-erasure-browser": "export const useKnowledgeDraftsReady = () => true;",
+          "../maintenance-actions": "export const maintainSubject = forbidden;",
+          "../topic-structure-actions": "export const loadSplitStatements = forbidden, previewSubjectTopicChange = forbidden, submitSubjectTopicChange = forbidden;",
+          "../actions": "export const submitChangeCommand = forbidden, submitSubjectCommand = forbidden;",
+          "../../_review/actions": "export const openBulkBatch = forbidden, sealBulkBatch = forbidden, submitUpdateCommand = forbidden;",
+          "../../_review/discussion-actions": `export const readKnowledgeConversation = async () => ({ ok: true, data: [] });
+            export const askKnowledge = forbidden, decideKnowledgeSetupProposal = forbidden, readKnowledgeAnswer = forbidden, readKnowledgeLearning = forbidden;`,
+          "../../_review/source-approval": "export const SourceApproval = () => null;",
+          "../../_review/update-card": "export const UpdateCard = () => null;",
+          "./inline-updates": "export const InlineUpdateCard = () => null, CascadeSteps = () => null;",
+        };
+        plugin.onResolve({ filter: /.*/ }, ({ path }) => path in modules ? { path, namespace: "fixture" } : undefined);
+        plugin.onLoad({ filter: /.*/, namespace: "fixture" }, ({ path }) => ({
+          contents: `function forbidden() { throw new Error("Command unavailable in layout fixture"); } ${modules[path]}`,
+          resolveDir: process.cwd(),
+        }));
+      },
+    }],
+  });
+  const global = await readFile("app/globals.css", "utf8");
+  const { css } = await postcss([tailwindcss()]).process(global, { from: "app/globals.css" });
+  return { script: bundle.outputFiles[0].text, css: css + await readFile(knowledge + "/knowledge-form.css", "utf8") };
+}
+
+async function assertPageWidth(page: Page, width: number) {
+  assert.deepEqual(await page.evaluate(() => [innerWidth, document.documentElement.scrollWidth, window.scrollX]), [width, width, 0]);
+}
+
+async function assertReachable(locator: Locator, width: number) {
+  const box = await locator.boundingBox();
+  assert.ok(box && box.x >= 0 && box.x + box.width <= width + 0.5, `${await locator.evaluate(node => node.outerHTML)} at ${JSON.stringify(box)}`);
+  await locator.click({ trial: true, timeout: 2_000 });
+}
+
+test("subject actions and a pending topic fit without widening the document", { timeout: 90_000 }, async () => {
+  const fixture = await assets();
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    for (const width of [320, 360, 390, 430, 768, 1280]) {
+      const page = await browser.newPage({ viewport: { width, height: 800 }, isMobile: width <= 430, hasTouch: width <= 430,
+        reducedMotion: "reduce" });
+      page.setDefaultTimeout(7_500);
+      await page.route("**/*", route => {
+        const { origin: source, pathname } = new URL(route.request().url());
+        if (source !== origin) return route.abort();
+        if (pathname === "/bundle.js") return route.fulfill({ contentType: "application/javascript", body: fixture.script });
+        if (pathname === "/styles.css") return route.fulfill({ contentType: "text/css", body: fixture.css });
+        if (route.request().resourceType() !== "document") return route.abort();
+        return route.fulfill({ contentType: "text/html", body: `
+          <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/styles.css">
+          <div id="root"></div><script src="/bundle.js"></script>
+        ` });
+      });
+      const errors: Error[] = [];
+      page.on("pageerror", error => errors.push(error));
+      for (const theme of ["light", "dark"]) {
+        const suffix = theme === "dark" ? "&dark" : "";
+        for (const state of ["subject", "review", "empty"]) {
+          await page.goto(`${origin}/?view=${state}${suffix}`);
+          const more = page.getByRole("button", { name: "More", exact: true });
+          const ask = page.getByRole("button", { name: "Ask AI", exact: true });
+          await more.waitFor();
+          await assertPageWidth(page, width);
+          await assertReachable(ask, width);
+          const maintenance = page.getByRole("button", { name: "Maintenance", exact: true });
+          await assertReachable(maintenance, width);
+          await assertReachable(more, width);
+          await more.focus();
+          await page.keyboard.press("Enter");
+          const settings = page.getByRole("link", { name: "Knowledge settings", exact: true });
+          await assertReachable(settings, width);
+          await assertPageWidth(page, width);
+          await page.keyboard.press("Tab");
+          assert.equal(await settings.evaluate(node => node === document.activeElement), true);
+          await page.keyboard.press("Escape");
+          assert.equal(await more.evaluate(node => node === document.activeElement), true);
+          if (state === "empty") await page.getByText("Nothing waits for review.").waitFor();
+          if (state !== "review") continue;
+          const rail = page.getByRole("navigation", { name: width < 900 ? "Topic shortcuts" : "Topics", exact: true });
+          const loans = rail.getByRole("link", { name: "Loans (a change waits here)", exact: true });
+          assert.equal(await loans.getAttribute("aria-current"), "page");
+          const before = page.getByTestId("v2-before");
+          assert.ok(await before.evaluate(node => Math.abs(node.getBoundingClientRect().width - node.closest(".kf-change")!.getBoundingClientRect().width) <= 1));
+          const grid = await page.locator(".knowledge-subject-grid").boundingBox();
+          const block = await before.boundingBox();
+          assert.ok(grid && block && Math.abs(grid.x + grid.width - block.x - block.width) <= 1);
+          await maintenance.focus();
+          await page.keyboard.press("Enter");
+          const maintenanceDialog = page.getByRole("dialog", { name: "Subject maintenance" });
+          await assertReachable(maintenanceDialog.getByRole("button", { name: "Run maintenance" }), width);
+          await page.keyboard.press("Escape");
+          await maintenanceDialog.waitFor({ state: "hidden" });
+          await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Maintenance");
+          if (width < 900) {
+            assert.ok(await loans.evaluate(node => node.getBoundingClientRect().right <= node.parentElement!.getBoundingClientRect().right + 1));
+            if (width <= 430) assert.ok(await rail.evaluate(node => node.scrollLeft > 0 && node.scrollWidth > node.clientWidth));
+            const topics = page.getByRole("button", { name: "Topics", exact: true });
+            await topics.focus();
+            await page.keyboard.press("Enter");
+            const dialog = page.getByRole("dialog", { name: "Topics" });
+            await dialog.getByRole("link", { name: "Loans (a change waits here)", exact: true }).waitFor();
+            await assertPageWidth(page, width);
+            await page.keyboard.press("Escape");
+            await dialog.waitFor({ state: "hidden" });
+            await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Topics");
+            const preceding = rail.getByRole("link", { name: "Archives and collections", exact: true });
+            await preceding.evaluate(node => node.focus({ preventScroll: true }));
+            await rail.evaluate(node => { node.scrollLeft = 0; });
+            if (width <= 430) assert.ok(await loans.evaluate(node => node.getBoundingClientRect().left >= node.parentElement!.getBoundingClientRect().right));
+            await page.keyboard.press("Tab");
+            assert.ok(await loans.evaluate(node => node === document.activeElement && node.matches(":focus-visible")
+              && node.getBoundingClientRect().right <= node.parentElement!.getBoundingClientRect().right + 1));
+            await assertPageWidth(page, width);
+          }
+          if (width < 1024) {
+            await ask.focus();
+            await page.keyboard.press("Enter");
+            const dialog = page.getByRole("dialog", { name: "Ask AI" });
+            await dialog.getByText("Answers use only the selected Knowledge.").waitFor();
+            await assertPageWidth(page, width);
+            const field = dialog.getByRole("textbox", { name: "Question for Ask AI" });
+            await assertReachable(field, width);
+            await page.waitForFunction(() => document.activeElement?.hasAttribute("data-assistant-field"));
+            await page.keyboard.press("Tab");
+            await page.keyboard.press("Shift+Tab");
+            assert.equal(await dialog.evaluate(node => node.contains(document.activeElement)), true);
+            await page.keyboard.press("Escape");
+            await dialog.waitFor({ state: "hidden" });
+            await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Ask AI");
+          }
+          await page.getByRole("link", { name: "Open saved position" }).click();
+          await page.getByTestId("evidence-quote").getByText("Library loans last sixteen days.").waitFor();
+          await assertPageWidth(page, width);
+          assert.deepEqual(errors, []);
+        }
+      }
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});

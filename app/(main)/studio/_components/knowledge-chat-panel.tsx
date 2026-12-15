@@ -156,7 +156,7 @@ export function KnowledgeChatPanel({ contextKey, description, initialFocus, init
   const trigger = <Button ref={opener} type="button" hidden={subjectAppearance && open} variant={subjectAppearance ? null : "outline"}
     size={subjectAppearance ? null : "default"}
     className={subjectAppearance
-      ? "studio-action"
+      ? "studio-action studio-action-primary"
       : `fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-40 min-h-11 gap-2 rounded-full bg-background shadow-md lg:static lg:rounded-md lg:shadow-none ${open ? "hidden" : ""}`}
     aria-expanded={open} aria-haspopup={desktop ? undefined : "dialog"} aria-controls={desktop ? id : undefined}
     onClick={() => panel.show()}>
@@ -173,7 +173,7 @@ export function KnowledgeChatPanel({ contextKey, description, initialFocus, init
     <div className="relative min-w-0">
       {subjectAppearance ? <header className="knowledge-subject-header">
         {toolbar}
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">{trigger}{subjectActions}</div>
+        <div className="kf-subject-actions">{subjectActions}{trigger}</div>
       </header> : <div className="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-2">{toolbar}{trigger}</div>}
       <div className={`grid min-w-0 ${!subjectAppearance ? "gap-4" : ""} ${open
         ? subjectAppearance ? "lg:grid-cols-[minmax(0,1fr)_minmax(19rem,21.25rem)] lg:items-start"

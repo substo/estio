@@ -154,6 +154,7 @@
 
 /* Header: breadcrumb left, tabs right. */
 .knowledge-form .knowledge-subject-header {
+  position: relative;
   width: min(92%, 68rem);
   margin-inline: auto;
   padding: 1.25rem 0 0.75rem;
@@ -166,10 +167,18 @@
 .kf-crumbs a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .kf-crumbs [aria-current="page"] { color: var(--form-muted); overflow-wrap: anywhere; }
 .kf-crumbs .kf-sep { color: var(--form-muted); }
-.kf-header-end { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; margin-left: auto; justify-content: flex-end; }
-.knowledge-form .knowledge-subject-header > div:has(> .studio-action) { gap: 0.25rem; }
-.kf-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 0.125rem; }
+.kf-subject-actions, .kf-header-end, .kf-tabs {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+}
+.kf-subject-actions, .kf-header-end { margin-inline-start: auto; }
+.kf-subject-actions { gap: 0.25rem; }
+.kf-tabs { gap: 0.125rem; }
 .kf-tab {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
@@ -193,7 +202,7 @@
   z-index: 20;
   display: grid;
   gap: 0.5rem;
-  min-width: 15rem;
+  width: 15rem;
   padding: 0.75rem;
   border: 1px solid var(--form-line);
   border-radius: var(--form-radius-block);
@@ -218,7 +227,8 @@
 .knowledge-form .knowledge-rail-mobile { border: 0; padding-inline: 0; }
 .knowledge-form .knowledge-group-label { color: var(--form-muted); font-size: var(--form-text-control); font-weight: 600; text-transform: none; letter-spacing: -0.008em; }
 .knowledge-form .knowledge-rail-desktop ul ul { border-color: var(--form-line); }
-.kf-dot { display: inline-block; flex: none; width: 0.5rem; height: 0.5rem; margin-left: 0.15rem; border-radius: 50%; background: var(--form-ink); }
+.kf-dot { display: inline-block; flex: none; width: 0.5rem; height: 0.5rem; margin-left: 0.15rem; border-radius: 50%; background: currentColor; }
+.knowledge-form .knowledge-rail-strip .knowledge-rail-item:focus-visible { outline-offset: -3px; }
 .knowledge-form .knowledge-rail-desktop h4 { color: var(--form-muted); }
 @media (min-width: 900px) {
   @container (min-width: 44rem) {
@@ -357,16 +367,19 @@
 .kf-feedback[data-tone="done"] { color: var(--form-added-text); }
 .kf-restored { display: grid; gap: 0.6rem; padding-top: 1rem; border-top: 1px solid var(--form-line); }
 
-/* Narrow screens (390 px): one column, tabs wrap under the breadcrumb, blocks and bar stay readable. */
+/* Narrow screens: one column, with actions below the breadcrumb. */
 @media (max-width: 899px) {
   .knowledge-form .knowledge-subject-header { padding-top: 0.85rem; }
-  .kf-header-end { width: 100%; margin-left: 0; justify-content: flex-start; }
-  .kf-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
+  .kf-subject-actions { width: 100%; }
   .kf-tab { flex: none; padding-inline: 0.7rem; }
-  .kf-more-panel { right: auto; left: 0; }
   .knowledge-form .knowledge-rail { position: static; }
   .knowledge-form .knowledge-reading { padding-top: 0.75rem; }
   .kf-reviewbar { position: sticky; top: 3.5rem; z-index: 5; }
+}
+@media (max-width: 480px) {
+  /* Use the header as the anchor when the actions wrap. */
+  .kf-more { position: static; }
+  .kf-more-panel { max-width: 100%; }
 }
 @media (max-width: 620px) {
   .kf-art { width: 4.75rem; height: 4rem; border-radius: 1.2rem; }
@@ -380,10 +393,6 @@
   .knowledge-form button:active:not(:disabled) { transform: none; }
 }
 .kf-more-panel[hidden] { display: none; }
-/* Ask AI is the one dark primary action of the header. It sits after the tabs. */
-.knowledge-form .knowledge-subject-header > div > button.studio-action { order: 2; background: var(--form-ink); border-color: var(--form-ink); color: var(--form-canvas); }
-.knowledge-form .knowledge-subject-header > div > button.studio-action:hover { background: color-mix(in srgb, var(--form-ink) 84%, var(--form-canvas)); }
-.knowledge-form .knowledge-subject-header > div { align-items: center; }
 
 /* Knowledge home. */
 .kf-home { max-width: 60rem; margin-inline: auto; padding: 1.5rem 1rem 5rem; }
