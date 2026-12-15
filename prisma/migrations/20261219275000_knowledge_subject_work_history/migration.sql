@@ -87,66 +87,100 @@ $$;
 -- Select receipts by the address their writer validated. Generated job IDs
 -- must belong to this same archive. An all-subject answer or a receipt with
 -- a dependency in another subject must remain outside it.
-CREATE FUNCTION studio.studio_subject_bin_command_owned(
-  c studio.studio_knowledge_commands,p_subject uuid,p_topics uuid[],p_archive jsonb
-) RETURNS boolean LANGUAGE sql STABLE SET search_path='' AS $$
-  SELECT CASE WHEN CASE
-    WHEN c.insight_id IS NOT NULL THEN (p_archive->'studio.studio_knowledge_insights') @> jsonb_build_array(jsonb_build_object('id',c.insight_id))
-    WHEN action='knowledge.answer' THEN c.request->>'subject'=p_subject::text AND c.request->>'scope' IN ('subject','topic')
-      AND EXISTS (SELECT FROM jsonb_populate_recordset(NULL::studio.studio_knowledge_answer_turns,
-        p_archive->'studio.studio_knowledge_answer_turns') t
-        WHERE t.request_id=c.request_id AND t.job_id::text=c.result->>'jobId' AND t.scope=c.request->>'scope')
-    WHEN action IN ('review.edit','review.skip') THEN EXISTS (
-      SELECT FROM jsonb_populate_recordset(NULL::studio.studio_knowledge_changes,p_archive->'studio.studio_knowledge_changes') ch
-      WHERE ch.idempotency_key=c.request->>'receipt' AND ch.id::text=c.result->>'changeId')
-    WHEN action='setup.decide' THEN c.request->>'subject'=p_subject::text AND EXISTS (
-      SELECT FROM jsonb_array_elements(p_archive->'studio.studio_knowledge_setup_proposals') p
-      WHERE p->>'id'=c.request->>'proposal' AND p->>'id'=c.result->>'proposalId')
-    WHEN action IN ('paste.detach','paste.reattach','paste.bin','paste.forever') THEN c.request->>'subject'=p_subject::text
-      AND EXISTS (SELECT FROM jsonb_array_elements(p_archive->'studio.studio_knowledge_paste_submissions') p WHERE p->>'id'=c.request->>'paste')
-    WHEN action IN ('watch.registration.off','watch.registration.on','watch.registration.detach','watch.registration.reattach',
-        'watch.registration.bin','watch.registration.restore') THEN c.request->>'subject'=p_subject::text
-      AND (p_archive->'studio.studio_knowledge_watches') @> jsonb_build_array(jsonb_build_object('id',c.request->>'watch'))
-    WHEN action IN ('watch.create','watch.update','watch.approval','watch.enable','watch.disable','watch.delete','watch.run','watch.quick_test')
-      THEN c.request#>>'{input,subjectId}'=p_subject::text
-    WHEN action='triage_preferences' THEN c.request#>>'{input,subject}'=p_subject::text
-    WHEN action='create_subject' THEN c.result->>'topicId'=p_subject::text
-    WHEN action IN ('rename_subject','set_our_business') THEN c.request#>>'{input,id}'=p_subject::text
-    WHEN action IN ('create_topic','rename_topic','move_topic','merge_topics') THEN c.result->>'topicId'=ANY(p_topics::text[])
-    WHEN action IN ('refreshBrief','editBrief') THEN c.request->>'topicId'=ANY(p_topics::text[])
-    WHEN action='topic_structure' THEN c.request->>'subject'=p_subject::text AND c.result->>'topicId'=ANY(p_topics::text[])
-    WHEN action IN ('feature_card.keep','feature_card.skip') THEN c.request->>'area'=ANY(p_topics::text[])
-    WHEN action='regenerateReadingLevels' THEN c.request->>'topic'=ANY(p_topics::text[])
-    WHEN action IN ('queueReadingLevels','editText','editLevels','accept','skip','policy') THEN
-      (c.request->>'kind'='topic' AND c.request->>'target'=ANY(p_topics::text[]))
-      OR (c.request->>'kind'='takeaway' AND (p_archive->'studio.studio_knowledge_insights') @> jsonb_build_array(jsonb_build_object('id',c.request->>'target')))
-    WHEN action IN ('update.discuss','startRetireCascade') OR (action IS NULL AND c.request ? 'updateId') THEN EXISTS (
-      SELECT FROM jsonb_array_elements(p_archive->'studio.studio_knowledge_updates') u
-      WHERE u->>'id'=coalesce(c.request->>'updateId',c.request->>'update'))
-    WHEN action='authorize_paste_budget' THEN c.request->>'jobId' IS NOT NULL
-      AND (p_archive->'studio.studio_jobs') @> jsonb_build_array(jsonb_build_object('id',c.request->>'jobId'))
-    WHEN action IN ('knowledge.ask','knowledge.setup','knowledge.learn_project','knowledge.register_project',
-        'knowledge.learn_project_topic','discovery.run','discovery.setup','suggestion.weekly',
-        'suggestion.dismiss','suggestion.reference','suggestion.auto','suggestion.ask',
-        'maintenance.start','maintenance.schedule','maintenance.summaries','maintenance.facts',
-        'maintenance.approve','maintenance.dismiss','consolidateCategories')
-      THEN c.request->>'subject'=p_subject::text
-    ELSE false
-  END THEN
-    (c.result->>'jobId' IS NULL OR (p_archive->'studio.studio_jobs') @> jsonb_build_array(jsonb_build_object('id',c.result->>'jobId')))
-    AND NOT studio.studio_subject_bin_has_other_scope(c.location_id,p_subject,jsonb_build_array(c.request,c.result))
-  ELSE false END
-  FROM (SELECT c.request->>'action' AS action) command
+CREATE FUNCTION studio.studio_subject_bin_command_ids(
+  p_location text,p_subject uuid,p_topics text[],p_archive jsonb
+) RETURNS uuid[] LANGUAGE sql STABLE SET search_path='' AS $$
+  WITH ownership AS MATERIALIZED (
+    SELECT
+      (SELECT jsonb_agg(r->>'id') FROM jsonb_array_elements(p_archive->'studio.studio_knowledge_insights') r) AS insights,
+      (SELECT jsonb_agg(jsonb_build_array(r->>'request_id',r->>'job_id',r->>'scope')::text)
+        FROM jsonb_array_elements(p_archive->'studio.studio_knowledge_answer_turns') r WHERE r->>'job_id' IS NOT NULL) AS answers,
+      (SELECT jsonb_agg(jsonb_build_array(r->>'idempotency_key',r->>'id')::text)
+        FROM jsonb_array_elements(p_archive->'studio.studio_knowledge_changes') r WHERE r->>'idempotency_key' IS NOT NULL) AS changes,
+      (SELECT jsonb_agg(r->>'id') FROM jsonb_array_elements(p_archive->'studio.studio_knowledge_setup_proposals') r) AS proposals,
+      (SELECT jsonb_agg(r->>'id') FROM jsonb_array_elements(p_archive->'studio.studio_knowledge_paste_submissions') r) AS pastes,
+      (SELECT jsonb_agg(r->>'id') FROM jsonb_array_elements(p_archive->'studio.studio_knowledge_watches') r) AS watches,
+      (SELECT jsonb_agg(r->>'id') FROM jsonb_array_elements(p_archive->'studio.studio_knowledge_updates') r) AS updates,
+      (SELECT jsonb_agg(r->>'id') FROM jsonb_array_elements(p_archive->'studio.studio_jobs') r) AS jobs
+  ), candidates AS MATERIALIZED (
+    SELECT c.request_id,c.request,c.result
+    FROM studio.studio_knowledge_commands c CROSS JOIN ownership
+    CROSS JOIN LATERAL (SELECT c.request->>'action' AS action) command
+    WHERE c.location_id=p_location
+      AND (c.result->>'jobId' IS NULL OR ownership.jobs ? (c.result->>'jobId'))
+      AND CASE
+        WHEN c.insight_id IS NOT NULL THEN ownership.insights ? c.insight_id::text
+        WHEN action='knowledge.answer' THEN c.request->>'subject'=p_subject::text AND c.request->>'scope' IN ('subject','topic')
+          AND ownership.answers ? jsonb_build_array(c.request_id,c.result->>'jobId',c.request->>'scope')::text
+        WHEN action IN ('review.edit','review.skip') THEN ownership.changes ? jsonb_build_array(c.request->>'receipt',c.result->>'changeId')::text
+        WHEN action='setup.decide' THEN c.request->>'subject'=p_subject::text AND c.request->>'proposal'=c.result->>'proposalId' AND ownership.proposals ? (c.request->>'proposal')
+        WHEN action IN ('paste.detach','paste.reattach','paste.bin','paste.forever') THEN c.request->>'subject'=p_subject::text
+          AND ownership.pastes ? (c.request->>'paste')
+        WHEN action IN ('watch.registration.off','watch.registration.on','watch.registration.detach','watch.registration.reattach',
+            'watch.registration.bin','watch.registration.restore') THEN c.request->>'subject'=p_subject::text
+          AND ownership.watches ? (c.request->>'watch')
+        WHEN action IN ('watch.create','watch.update','watch.approval','watch.enable','watch.disable','watch.delete','watch.run','watch.quick_test')
+          THEN c.request#>>'{input,subjectId}'=p_subject::text
+        WHEN action='triage_preferences' THEN c.request#>>'{input,subject}'=p_subject::text
+        WHEN action='create_subject' THEN c.result->>'topicId'=p_subject::text
+        WHEN action IN ('rename_subject','set_our_business') THEN c.request#>>'{input,id}'=p_subject::text
+        WHEN action IN ('create_topic','rename_topic','move_topic','merge_topics') THEN c.result->>'topicId'=ANY(p_topics)
+        WHEN action IN ('refreshBrief','editBrief') THEN c.request->>'topicId'=ANY(p_topics)
+        WHEN action='topic_structure' THEN c.request->>'subject'=p_subject::text AND c.result->>'topicId'=ANY(p_topics)
+        WHEN action IN ('feature_card.keep','feature_card.skip') THEN c.request->>'area'=ANY(p_topics)
+        WHEN action='regenerateReadingLevels' THEN c.request->>'topic'=ANY(p_topics)
+        WHEN action IN ('queueReadingLevels','editText','editLevels','accept','skip','policy') THEN
+          (c.request->>'kind'='topic' AND c.request->>'target'=ANY(p_topics))
+          OR (c.request->>'kind'='takeaway' AND ownership.insights ? (c.request->>'target'))
+        WHEN action IN ('update.discuss','startRetireCascade') OR (action IS NULL AND c.request ? 'updateId') THEN ownership.updates ? coalesce(c.request->>'updateId',c.request->>'update')
+        WHEN action='authorize_paste_budget' THEN c.request->>'jobId' IS NOT NULL
+          AND ownership.jobs ? (c.request->>'jobId')
+        WHEN action IN ('knowledge.ask','knowledge.setup','knowledge.learn_project','knowledge.register_project',
+            'knowledge.learn_project_topic','discovery.run','discovery.setup','suggestion.weekly',
+            'suggestion.dismiss','suggestion.reference','suggestion.auto','suggestion.ask',
+            'maintenance.start','maintenance.schedule','maintenance.summaries','maintenance.facts',
+            'maintenance.approve','maintenance.dismiss','consolidateCategories')
+          THEN c.request->>'subject'=p_subject::text
+        ELSE false
+      END
+  )
+  SELECT array_agg(c.request_id) FROM candidates c
+  WHERE NOT studio.studio_subject_bin_has_other_scope(p_location,p_subject,jsonb_build_array(c.request,c.result))
 $$;
 
 REVOKE ALL ON FUNCTION studio.studio_subject_bin_reference_text(jsonb),studio.studio_subject_bin_reference_ids(jsonb),
   studio.studio_subject_bin_has_other_scope(text,uuid,jsonb),
   studio.studio_subject_bin_synthesis(text,uuid,uuid[]),
-  studio.studio_subject_bin_command_owned(studio.studio_knowledge_commands,uuid,uuid[],jsonb)
+  studio.studio_subject_bin_command_ids(text,uuid,text[],jsonb)
 FROM PUBLIC,anon,authenticated,service_role;
 
-CREATE OR REPLACE FUNCTION studio.studio_knowledge_subject_bin_archive(p_location text,p_subject uuid)
+-- This is the only archive section affected by writes in another Location.
+CREATE FUNCTION studio.studio_subject_bin_media(p_location text,p_links jsonb,p_lock boolean)
 RETURNS jsonb LANGUAGE plpgsql SET search_path='' AS $$
+DECLARE owned_ids uuid[]; rows jsonb;
+BEGIN
+  SELECT array_agg(l.media_object_id) INTO owned_ids
+  FROM jsonb_populate_recordset(NULL::studio.studio_knowledge_media_links,p_links) l
+  WHERE studio.studio_subject_frame_valid(l) AND NOT studio.studio_subject_frame_shared(l);
+  IF p_lock THEN
+    PERFORM FROM studio.studio_media_objects m WHERE m.location_id=p_location AND m.id=ANY(owned_ids)
+      FOR UPDATE NOWAIT;
+  END IF;
+  SELECT coalesce(jsonb_agg(to_jsonb(m) ORDER BY to_jsonb(m)),'[]') INTO rows
+  FROM studio.studio_media_objects m WHERE m.location_id=p_location AND m.id=ANY(owned_ids);
+  RETURN rows;
+END $$;
+
+REVOKE ALL ON FUNCTION studio.studio_subject_bin_media(text,jsonb,boolean)
+FROM PUBLIC,anon,authenticated,service_role;
+
+-- The exchange checkpoint also participates in the Location write fence.
+CREATE TRIGGER studio_lock_knowledge_erasure_write
+  BEFORE INSERT OR UPDATE OR DELETE ON studio.studio_conversation_exchange_heads
+  FOR EACH ROW EXECUTE FUNCTION studio.studio_lock_knowledge_erasure_write();
+
+CREATE FUNCTION studio.studio_subject_bin_collect(p_location text,p_subject uuid,p_include_media boolean)
+RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path='' AS $$
 DECLARE item record; ids uuid[]; owned_ids uuid[]; rows jsonb; archive jsonb:='{}'; owned_addresses jsonb; outline_ids text[]; review_ids uuid[]; synthesis_jobs uuid[]; synthesis_reviews uuid[];
 BEGIN
   SELECT array_agg(id) INTO ids FROM studio.studio_knowledge_topics WHERE (location_id,subject_id)=(p_location,p_subject);
@@ -181,9 +215,10 @@ BEGIN
         SELECT (row_value->>'evidence_id')::uuid FROM jsonb_array_elements(archive->'studio.studio_knowledge_statement_evidence') row_value
       ) ids;
     ELSIF item.relation='studio.studio_media_objects'::regclass THEN
-      SELECT array_agg(l.media_object_id) INTO owned_ids
-      FROM jsonb_populate_recordset(NULL::studio.studio_knowledge_media_links,archive->'studio.studio_knowledge_media_links') l
-      WHERE studio.studio_subject_frame_valid(l) AND NOT studio.studio_subject_frame_shared(l);
+      archive:=archive||jsonb_build_object(item.relation::text,
+        CASE WHEN p_include_media THEN studio.studio_subject_bin_media(p_location,archive->'studio.studio_knowledge_media_links',false)
+          ELSE '[]'::jsonb END);
+      CONTINUE;
     ELSIF item.relation='studio.studio_knowledge_outlines'::regclass THEN
       owned_ids:=outline_ids::uuid[];
     ELSIF item.relation='studio.studio_idea_reviews'::regclass THEN
@@ -211,8 +246,7 @@ BEGIN
         AND NOT EXISTS (SELECT FROM studio.studio_ai_attempts a WHERE a.job_id=j.id)
         AND NOT EXISTS (SELECT FROM studio.studio_ai_usage u WHERE u.dispatch_key=j.id AND u.operation='crm.knowledge_synthesis');
     ELSIF item.relation='studio.studio_knowledge_commands'::regclass THEN
-      SELECT array_agg(c.request_id) INTO owned_ids FROM studio.studio_knowledge_commands c
-      WHERE c.location_id=p_location AND studio.studio_subject_bin_command_owned(c,p_subject,ids,archive);
+      owned_ids:=studio.studio_subject_bin_command_ids(p_location,p_subject,ids::text[],archive);
     ELSE owned_ids:=ARRAY[p_subject];
     END IF;
     EXECUTE format('SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY to_jsonb(r)),''[]'')
@@ -233,6 +267,14 @@ BEGIN
 END $$;
 
 
+CREATE OR REPLACE FUNCTION studio.studio_knowledge_subject_bin_archive(p_location text,p_subject uuid)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path='' AS $$
+  SELECT studio.studio_subject_bin_collect(p_location,p_subject,true)
+$$;
+
+REVOKE ALL ON FUNCTION studio.studio_subject_bin_collect(text,uuid,boolean)
+FROM PUBLIC,anon,authenticated,service_role;
+
 -- Restore the original observation rows, including an intentional absence.
 -- Replaying an archived edit or Undo must not derive new editorial history.
 DO $migration$
@@ -249,15 +291,54 @@ BEGIN
 END $migration$;
 
 
+-- Project each archived relation once. A primary-key map identifies rows
+-- moving together. Inbound FKs can reference other unique keys and any Location.
+CREATE FUNCTION studio.studio_subject_bin_keys(p_archive jsonb)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path='' AS $$
+  WITH active AS MATERIALIZED (
+    SELECT key,key::regclass AS relation,value AS rows
+    FROM jsonb_each(p_archive) WHERE jsonb_array_length(value)>0
+  ), columns AS (
+    SELECT f.confrelid AS relation,unnest(f.confkey) AS attnum FROM pg_constraint f
+    JOIN active a ON a.relation=f.confrelid WHERE f.contype='f'
+  ), primary_keys AS (
+    SELECT i.indrelid,array_agg(a.attname ORDER BY k.ordinality) AS names
+    FROM active owned JOIN pg_index i ON i.indrelid=owned.relation AND i.indisprimary
+    CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum,ordinality)
+    JOIN pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=k.attnum
+    WHERE k.ordinality<=i.indnkeyatts GROUP BY i.indrelid
+  ), foreign_keys AS (
+    SELECT c.relation,array_agg(DISTINCT a.attname) AS names
+    FROM columns c JOIN pg_attribute a ON a.attrelid=c.relation AND a.attnum=c.attnum
+    GROUP BY c.relation
+  )
+  SELECT coalesce(jsonb_object_agg(a.key,jsonb_build_object('members',k.members,'values',k.values)),'{}')
+  FROM active a LEFT JOIN primary_keys pk ON pk.indrelid=a.relation
+  LEFT JOIN foreign_keys fk ON fk.relation=a.relation
+  CROSS JOIN LATERAL (
+    SELECT jsonb_object_agg(
+      (SELECT jsonb_agg(r->name ORDER BY position) FROM unnest(pk.names) WITH ORDINALITY AS key(name,position))::text,true
+    ) FILTER (WHERE pk.names IS NOT NULL) AS members,
+    jsonb_agg((SELECT jsonb_object_agg(name,r->name) FROM unnest(fk.names) name))
+      FILTER (WHERE fk.names IS NOT NULL) AS values
+    FROM jsonb_array_elements(a.rows) r
+  ) k
+$$;
+
+REVOKE ALL ON FUNCTION studio.studio_subject_bin_keys(jsonb)
+FROM PUBLIC,anon,authenticated,service_role;
+
 -- Match each inbound FK against its archived keys. Include foreign Locations
 -- and future tables discovered through the catalog, even without location_id.
 CREATE OR REPLACE FUNCTION studio.studio_knowledge_subject_bin_blockers(p_location text,p_subject uuid,p_archive jsonb)
-RETURNS text[] LANGUAGE plpgsql SET search_path='' AS $$
+RETURNS text[] LANGUAGE plpgsql STABLE SET search_path='' AS $$
 DECLARE target record; blocked boolean; blockers text[]:='{}'; category text;
-  addresses jsonb;
+  addresses jsonb; suffixes jsonb; address_ids uuid[]; keys jsonb;
 BEGIN
-  SELECT coalesce(jsonb_object_agg(id,true),'{}') INTO addresses
-  FROM unnest(studio.studio_knowledge_subject_bin_ids(p_archive)) id;
+  address_ids:=studio.studio_knowledge_subject_bin_ids(p_archive);
+  SELECT coalesce(jsonb_object_agg(id,true),'{}'),coalesce(jsonb_object_agg(right(id::text,12),true),'{}')
+  INTO addresses,suffixes FROM unnest(address_ids) id;
+  keys:=studio.studio_subject_bin_keys(p_archive);
   IF EXISTS (
     SELECT FROM studio.studio_knowledge_website_pages p
     JOIN studio.studio_knowledge_website_versions v ON v.page_id=p.page_id AND v.active
@@ -292,46 +373,86 @@ BEGIN
     blockers:=array_append(blockers,'dependencies');
   END IF;
   FOR target IN
-    SELECT cls.oid::regclass AS relation, cls.relname, EXISTS (
-      SELECT FROM pg_attribute a WHERE a.attrelid=cls.oid AND a.attname='location_id' AND a.attnum>0 AND NOT a.attisdropped
-    ) AS has_location,
-    (SELECT string_agg(format(
-      'EXISTS (SELECT FROM jsonb_populate_recordset(NULL::%1$s,$2->%1$L) owner_row JOIN %2$s r ON %3$s WHERE %4$s)',
-      f.confrelid::regclass,cls.oid::regclass,
-      (SELECT string_agg(format('r.%I=owner_row.%I',child.attname,parent.attname),' AND ')
-       FROM unnest(f.conkey,f.confkey) AS k(child_att,parent_att)
-       JOIN pg_attribute child ON child.attrelid=f.conrelid AND child.attnum=k.child_att
-       JOIN pg_attribute parent ON parent.attrelid=f.confrelid AND parent.attnum=k.parent_att),
-      owned.exclusion),' OR ')
-     FROM pg_constraint f WHERE f.contype='f' AND f.conrelid=cls.oid
-       AND f.confrelid IN (SELECT relation FROM studio.studio_knowledge_subject_bin_relations())
-       AND jsonb_array_length(p_archive->f.confrelid::regclass::text)>0) AS foreign_match,
-    owned.exclusion
-    FROM pg_class cls JOIN pg_namespace n ON n.oid=cls.relnamespace
-    CROSS JOIN LATERAL (SELECT CASE WHEN jsonb_array_length(p_archive->cls.oid::regclass::text)>0 THEN
-      format('NOT ($2->%L) @> jsonb_build_array(to_jsonb(r))',cls.oid::regclass)
-      ELSE 'true' END AS exclusion) owned
-    WHERE cls.relkind IN ('r','p') AND NOT cls.relispartition AND (
-      (n.nspname='studio' AND (cls.relname LIKE 'studio_knowledge_%' OR cls.relname IN
-        ('studio_jobs','studio_records','studio_agent_turns','studio_idea_reviews','studio_uploads','studio_media_objects','studio_legacy_files','studio_schedules')))
-      OR cls.oid IN (SELECT f.conrelid FROM pg_constraint f WHERE f.contype='f'
-        AND f.confrelid IN (SELECT relation FROM studio.studio_knowledge_subject_bin_relations()))
+    WITH inbound AS MATERIALIZED (
+      SELECT f.* FROM pg_constraint f WHERE f.contype='f' AND f.conparentid=0
+        AND f.confrelid IN (SELECT relation FROM studio.studio_knowledge_subject_bin_relations())
+    ), relations AS MATERIALIZED (
+      SELECT cls.oid,cls.oid::regclass AS relation,cls.relname
+      FROM pg_class cls JOIN pg_namespace n ON n.oid=cls.relnamespace
+      WHERE cls.relkind IN ('r','p') AND (
+        (NOT cls.relispartition AND n.nspname='studio' AND (cls.relname LIKE 'studio_knowledge_%' OR cls.relname IN
+          ('studio_jobs','studio_records','studio_agent_turns','studio_idea_reviews','studio_uploads','studio_media_objects','studio_legacy_files','studio_schedules')))
+        OR cls.oid IN (SELECT conrelid FROM inbound)
+      )
+        AND (n.nspname<>'studio' OR cls.relname NOT IN (
+          'studio_knowledge_subject_bin','studio_knowledge_subject_bin_objects','studio_knowledge_subject_bin_addresses','studio_knowledge_subject_transfer',
+          'studio_knowledge_website_pages','studio_knowledge_website_versions','studio_knowledge_website_previews','studio_knowledge_run_usage'
+        ))
     )
-      AND cls.relname NOT IN ('studio_knowledge_subject_bin','studio_knowledge_subject_bin_objects','studio_knowledge_subject_bin_addresses','studio_knowledge_subject_transfer',
-        'studio_knowledge_website_pages','studio_knowledge_website_versions','studio_knowledge_website_previews','studio_knowledge_run_usage')
+    SELECT rel.relation,rel.relname,columns.location_match,
+      columns.reference_match,columns.key_match,
+    (SELECT string_agg(format(
+      'EXISTS (SELECT FROM jsonb_to_recordset($2->%1$L->''values'') AS owner_row(%2$s)
+        JOIN %3$s r ON %4$s WHERE %5$s)',
+      f.confrelid::regclass,definition.fields,rel.relation,definition.match,owned.exclusion),' OR ')
+     FROM inbound f CROSS JOIN LATERAL (
+       SELECT string_agg(format('%I %s',parent.attname,format_type(parent.atttypid,parent.atttypmod)),', ') AS fields,
+         string_agg(format('owner_row.%I OPERATOR(%I.%s) r.%I',parent.attname,ns.nspname,op.oprname,child.attname),' AND ') AS match
+       FROM unnest(f.conkey,f.confkey,f.conpfeqop) AS k(child_att,parent_att,equality)
+       JOIN pg_attribute child ON child.attrelid=f.conrelid AND child.attnum=k.child_att
+       JOIN pg_attribute parent ON parent.attrelid=f.confrelid AND parent.attnum=k.parent_att
+       JOIN pg_operator op ON op.oid=k.equality JOIN pg_namespace ns ON ns.oid=op.oprnamespace
+     ) definition
+     WHERE f.conrelid=rel.oid AND keys->f.confrelid::regclass::text->'values' <> 'null'::jsonb) AS foreign_match,
+    owned.exclusion
+    FROM relations rel
+    CROSS JOIN LATERAL (
+      SELECT max(CASE WHEN a.atttypid IN ('text'::regtype,'varchar'::regtype) THEN 'r.location_id=$1'
+        ELSE 'r.location_id::text COLLATE "C"=$1' END) FILTER (WHERE a.attname='location_id') AS location_match,
+        string_agg(CASE
+          WHEN a.atttypid='uuid'::regtype THEN format('r.%I=ANY($4)',a.attname)
+          WHEN a.atttypid IN ('text'::regtype,'varchar'::regtype) THEN format(
+            'CASE
+              WHEN octet_length(r.%1$I)=36 AND $3 ? r.%1$I THEN true
+              WHEN octet_length(r.%1$I)=38 AND left(r.%1$I,2) COLLATE "C"=''f:'' AND $3 ? substr(r.%1$I,3) THEN true
+              WHEN strpos(r.%1$I COLLATE "C",''[t:'')>0 THEN studio.studio_knowledge_subject_mentions(to_jsonb(r.%1$I),$3)
+              ELSE false END',a.attname)
+          -- The last 12 hex digits follow a literal hyphen in every JSON
+          -- serialization of a supported address. Verify each candidate in JSON.
+          WHEN a.atttypid='jsonb'::regtype THEN format(
+            'CASE WHEN EXISTS (SELECT FROM string_to_table(r.%1$I::text,''-'') part WHERE $6 ? left(part,12))
+              THEN studio.studio_knowledge_subject_mentions(r.%1$I,$3) ELSE false END',a.attname)
+          -- These built-in scalar types never serialize to an address token.
+          WHEN a.atttypid IN ('bool'::regtype,'int2'::regtype,'int4'::regtype,'int8'::regtype,'float4'::regtype,
+            'float8'::regtype,'numeric'::regtype,'date'::regtype,'timestamp'::regtype,'timestamptz'::regtype) THEN NULL
+          ELSE format('CASE WHEN EXISTS (SELECT FROM string_to_table(to_jsonb(r.%1$I)::text,''-'') part WHERE $6 ? left(part,12))
+            THEN studio.studio_knowledge_subject_mentions(to_jsonb(r.%1$I),$3) ELSE false END',a.attname)
+        END,' OR ' ORDER BY a.attnum) AS reference_match,
+        bool_or(CASE WHEN strpos(a.attname::text,'-')>0
+          THEN studio.studio_knowledge_subject_mentions(to_jsonb(a.attname),addresses) ELSE false END) AS key_match
+      FROM pg_attribute a WHERE a.attrelid=rel.oid AND a.attnum>0 AND NOT a.attisdropped
+    ) columns
+    CROSS JOIN LATERAL (SELECT CASE
+      WHEN keys->rel.relation::text->'members' <> 'null'::jsonb THEN (
+        SELECT format('NOT ($2->%L->''members'') ? jsonb_build_array(%s)::text',rel.relation,
+          string_agg(format('r.%I',a.attname),',' ORDER BY k.ordinality))
+        FROM pg_index i CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum,ordinality)
+        JOIN pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=k.attnum
+        WHERE i.indrelid=rel.oid AND i.indisprimary AND k.ordinality<=i.indnkeyatts
+      )
+      WHEN keys ? rel.relation::text THEN format('NOT ($5->%L) @> jsonb_build_array(to_jsonb(r))',rel.relation)
+      ELSE 'true' END AS exclusion) owned
   LOOP
-    -- Avoid reporting the proposed owned rows themselves as dependencies. This
-    -- still checks another subject's watch, binding or setting that points in.
-    -- Structured references are local. A single-column FK can point here
-    -- from a row in another Location, so test FKs independently.
-    IF NOT target.has_location AND target.foreign_match IS NULL THEN CONTINUE; END IF;
+    -- Structured references are local. Probe foreign keys independently so
+    -- an unscoped or cross-Location row can also block the transfer.
+    IF target.location_match IS NULL AND target.foreign_match IS NULL THEN CONTINUE; END IF;
     EXECUTE format('SELECT %s%s',
-      CASE WHEN target.has_location THEN format(
-        'EXISTS (SELECT FROM %s r WHERE r.location_id=$1
-          AND studio.studio_knowledge_subject_mentions(to_jsonb(r),$3) AND %s)',
-        target.relation,target.exclusion) ELSE 'false' END,
+      CASE WHEN target.location_match IS NOT NULL THEN format(
+        'EXISTS (SELECT FROM %s r WHERE %s AND (%s) AND %s)',target.relation,target.location_match,
+        CASE WHEN target.key_match THEN 'true' ELSE coalesce(target.reference_match,'false') END,target.exclusion)
+        ELSE 'false' END,
       CASE WHEN target.foreign_match IS NULL THEN '' ELSE ' OR '||target.foreign_match END)
-      INTO blocked USING p_location,p_archive,addresses;
+      INTO blocked USING p_location,keys,addresses,address_ids,p_archive,suffixes;
     IF NOT blocked THEN CONTINUE; END IF;
     category:=CASE
       WHEN target.relname IN ('studio_knowledge_statements','studio_knowledge_insights','studio_knowledge_structure_history',
@@ -350,7 +471,7 @@ END $$;
 
 CREATE FUNCTION studio.studio_knowledge_subject_bin_impact(
   p_location text,p_app text,p_user text,p_subject uuid,p_action text,p_archive jsonb
-) RETURNS jsonb LANGUAGE plpgsql SET search_path='' AS $$
+) RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path='' AS $$
 DECLARE root studio.studio_knowledge_topics; saved studio.studio_knowledge_subject_bin;
   archive jsonb; counts jsonb; blockers text[]:='{}'; state jsonb; title text;
   preserved_library integer; cancelled_previews integer:=0; unverified_files integer:=0;
@@ -410,7 +531,8 @@ FROM PUBLIC,anon,authenticated,service_role;
 CREATE OR REPLACE FUNCTION studio.studio_change_knowledge_subject_bin(
   p_location text,p_app text,p_user text,p_subject uuid,p_action text,p_stamp text,p_bucket text DEFAULT NULL
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE preview jsonb; archive jsonb; locked_archive jsonb; item record; removed integer; retained_jobs integer; frame record; plan jsonb;
+DECLARE preview jsonb; archive jsonb; locked_archive jsonb; media jsonb; item record;
+  removed integer; retained_jobs integer; frame record; plan jsonb; recheck_archive boolean:=false;
 BEGIN
   PERFORM studio.studio_lock_knowledge_actor(p_location,p_app,p_user,true);
   PERFORM studio.studio_lock_knowledge_website(p_location);
@@ -419,41 +541,49 @@ BEGIN
   ELSIF p_action IN ('bin','forever') AND EXISTS (
     SELECT FROM studio.studio_knowledge_topics WHERE (location_id,id,subject_id)=(p_location,p_subject,p_subject)
   ) THEN
-    archive:=studio.studio_knowledge_subject_bin_archive(p_location,p_subject);
+    archive:=studio.studio_subject_bin_collect(p_location,p_subject,false);
     FOR frame IN SELECT DISTINCT l.object_key FROM jsonb_populate_recordset(NULL::studio.studio_knowledge_media_links,
       archive->'studio.studio_knowledge_media_links') l ORDER BY l.object_key LOOP
       IF NOT pg_try_advisory_xact_lock(hashtextextended('studio-erasure-object:'||frame.object_key,0)) THEN
         RAISE EXCEPTION 'Subject attachment has concurrent writes' USING ERRCODE='55P03';
       END IF;
     END LOOP;
-    -- Another Location can add a physical reference until the object lock is held.
-    -- Recheck media sharing under those locks. Hold inbound FK targets and any
-    -- archived rows whose table does not take the Location writer lock.
+    -- The Location fence protects the selected rows. Hold inbound FK targets
+    -- against cross-Location writes, and check mutable media under object locks.
+    media:=studio.studio_subject_bin_media(p_location,archive->'studio.studio_knowledge_media_links',true);
+    archive:=jsonb_set(archive,ARRAY['studio.studio_media_objects'],media);
     FOR item IN
-      SELECT r.* FROM studio.studio_knowledge_subject_bin_relations() r
-      WHERE EXISTS (SELECT FROM pg_constraint f WHERE f.contype='f' AND f.confrelid=r.relation)
-        OR NOT EXISTS (SELECT FROM pg_trigger t WHERE t.tgrelid=r.relation
-          AND t.tgname='studio_lock_knowledge_erasure_write' AND t.tgenabled IN ('O','A'))
+      SELECT r.*,NOT EXISTS (SELECT FROM pg_trigger t WHERE t.tgrelid=r.relation
+        AND t.tgname='studio_lock_knowledge_erasure_write' AND t.tgenabled IN ('O','A')) AS missing_write_fence
+      FROM studio.studio_knowledge_subject_bin_relations() r
+      WHERE r.relation<>'studio.studio_media_objects'::regclass
       ORDER BY r.restore_order
     LOOP
-      IF item.relation='studio.studio_media_objects'::regclass THEN
-        PERFORM FROM jsonb_populate_recordset(NULL::studio.studio_knowledge_media_links,
-          archive->'studio.studio_knowledge_media_links') l
-        JOIN studio.studio_media_objects m ON (m.location_id,m.id)=(l.location_id,l.media_object_id)
-        WHERE studio.studio_subject_frame_valid(l) AND NOT studio.studio_subject_frame_shared(l)
-        FOR UPDATE OF m NOWAIT;
-        CONTINUE;
-      END IF;
-      IF jsonb_array_length(archive->item.relation::text)=0 THEN CONTINUE; END IF;
+      recheck_archive:=recheck_archive OR item.missing_write_fence;
+      IF jsonb_array_length(archive->item.relation::text)=0 OR (NOT item.missing_write_fence AND NOT EXISTS (
+        SELECT FROM pg_constraint f WHERE f.contype='f' AND f.confrelid=item.relation
+      )) THEN CONTINUE; END IF;
       EXECUTE format('SELECT 1 FROM %1$s r JOIN jsonb_populate_recordset(NULL::%1$s,$1) archived ON %2$s
         WHERE r.location_id=$2 FOR UPDATE OF r NOWAIT',item.relation,studio.studio_subject_bin_pk_match(item.relation))
         USING archive->item.relation::text,p_location;
     END LOOP;
-    locked_archive:=studio.studio_knowledge_subject_bin_archive(p_location,p_subject);
-    IF (locked_archive-'studio.studio_media_objects') IS DISTINCT FROM (archive-'studio.studio_media_objects') THEN
-      RAISE EXCEPTION 'Subject contents changed' USING ERRCODE='40001';
+    -- These ledgers can change job ownership without a write to the job itself.
+    -- Production synthesis reservations hold the job row lock.
+    IF EXISTS (
+      SELECT FROM jsonb_array_elements(archive->'studio.studio_jobs') row_value
+      WHERE EXISTS (SELECT FROM studio.studio_ai_attempts a WHERE a.job_id=(row_value->>'id')::uuid)
+        OR EXISTS (SELECT FROM studio.studio_ai_usage u
+          WHERE u.dispatch_key=(row_value->>'id')::uuid AND u.operation='crm.knowledge_synthesis')
+    ) THEN
+      RAISE EXCEPTION 'Subject work history changed' USING ERRCODE='40001';
     END IF;
-    archive:=locked_archive;
+    -- Keep the full validation if a later archive relation lacks the fence.
+    IF recheck_archive THEN
+      locked_archive:=studio.studio_knowledge_subject_bin_archive(p_location,p_subject);
+      IF locked_archive IS DISTINCT FROM archive THEN
+        RAISE EXCEPTION 'Subject contents changed' USING ERRCODE='40001';
+      END IF;
+    END IF;
   END IF;
   preview:=studio.studio_knowledge_subject_bin_impact(p_location,p_app,p_user,p_subject,p_action,archive);
   IF preview IS NULL THEN RETURN '{"outcome":"unavailable"}'; END IF;
@@ -509,6 +639,21 @@ BEGIN
     END IF;
   END IF;
   RETURN '{"outcome":"ok"}';
+END $$;
+
+-- Late job results and other guarded writers use the same reference grammar
+-- as preview. Skip content extraction in Locations without reserved addresses.
+CREATE OR REPLACE FUNCTION studio.studio_guard_knowledge_subject_bin_address()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+  IF NOT EXISTS (SELECT FROM studio.studio_knowledge_subject_bin_addresses WHERE location_id=NEW.location_id) THEN
+    RETURN NEW;
+  END IF;
+  IF EXISTS (
+    SELECT FROM studio.studio_subject_bin_reference_ids(to_jsonb(NEW)) ref(id)
+    JOIN studio.studio_knowledge_subject_bin_addresses a ON (a.location_id,a.address)=(NEW.location_id,ref.id)
+  ) THEN RAISE EXCEPTION 'Knowledge subject address unavailable' USING ERRCODE='P0002'; END IF;
+  RETURN NEW;
 END $$;
 
 DO $migration$

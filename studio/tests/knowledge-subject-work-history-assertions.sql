@@ -156,6 +156,53 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE='PT001';
   EXCEPTION WHEN SQLSTATE 'PT001' THEN NULL; END;
   BEGIN
+    -- The FK targets an alternate composite key. Its table has no Location
+    -- column, so the structured scan alone cannot find it.
+    CREATE TABLE public.subject_bin_fixture_job_dependency (
+      owner_location text NOT NULL,
+      dedupe_key text NOT NULL,
+      FOREIGN KEY (owner_location,dedupe_key)
+        REFERENCES studio.studio_jobs(location_id,idempotency_key) ON DELETE CASCADE
+    );
+    UPDATE studio.studio_jobs SET idempotency_key='subject-bin-fixture-dependency' WHERE id=successful;
+    INSERT INTO public.subject_bin_fixture_job_dependency VALUES(loc,'subject-bin-fixture-dependency');
+    preview:=studio.studio_preview_knowledge_subject_bin(loc,'substo',actor,subject,'bin');
+    ASSERT preview->'blockers' ? 'dependencies',preview::text;
+    ASSERT studio.studio_change_knowledge_subject_bin(loc,'substo',actor,subject,'bin',preview->>'stamp')->>'outcome'='blocked';
+    ASSERT EXISTS (SELECT FROM public.subject_bin_fixture_job_dependency);
+    ALTER TABLE public.subject_bin_fixture_job_dependency ADD COLUMN location_id uuid DEFAULT gen_random_uuid();
+    ASSERT studio.studio_preview_knowledge_subject_bin(loc,'substo',actor,subject,'bin')->'blockers' ? 'dependencies';
+    RAISE EXCEPTION USING ERRCODE='PT001';
+  EXCEPTION WHEN SQLSTATE 'PT001' THEN NULL; END;
+  BEGIN
+    CREATE TABLE studio.studio_knowledge_bin_fixture_reference (location_id text, document jsonb, note text, legacy json);
+    INSERT INTO studio.studio_knowledge_bin_fixture_reference(location_id,document)
+      VALUES(loc,jsonb_build_object('text','Unstructured prose with '||fact||' inside it.'));
+    ASSERT studio.studio_preview_knowledge_subject_bin(loc,'substo',actor,subject,'bin')->'blockers'='[]';
+
+    UPDATE studio.studio_knowledge_bin_fixture_reference SET document=jsonb_build_array(jsonb_build_object('nested',
+      jsonb_build_array(jsonb_build_object(fact::text,0))));
+    ASSERT studio.studio_preview_knowledge_subject_bin(loc,'substo',actor,subject,'bin')->'blockers' ? 'dependencies';
+
+    UPDATE studio.studio_knowledge_bin_fixture_reference SET document=jsonb_build_array(jsonb_build_object('nested',
+      jsonb_build_array(jsonb_build_object('source','f:'||fact))));
+    ASSERT studio.studio_preview_knowledge_subject_bin(loc,'substo',actor,subject,'bin')->'blockers' ? 'dependencies';
+
+    UPDATE studio.studio_knowledge_bin_fixture_reference SET document=jsonb_build_array(jsonb_build_object('nested',
+      jsonb_build_array(fact)));
+    ASSERT studio.studio_preview_knowledge_subject_bin(loc,'substo',actor,subject,'bin')->'blockers' ? 'dependencies';
+
+    UPDATE studio.studio_knowledge_bin_fixture_reference SET document=NULL,note=repeat('Fictional text. ',400)||'[t:'||fact||']';
+    ASSERT studio.studio_preview_knowledge_subject_bin(loc,'substo',actor,subject,'bin')->'blockers' ? 'dependencies';
+
+    -- A legacy json value can escape a UUID hyphen. JSONB normalizes that
+    -- escape before the suffix filter.
+    UPDATE studio.studio_knowledge_bin_fixture_reference
+      SET note=NULL,legacy=replace(to_json(fact)::text,'-',chr(92)||'u002d')::json;
+    ASSERT studio.studio_preview_knowledge_subject_bin(loc,'substo',actor,subject,'bin')->'blockers' ? 'dependencies';
+    RAISE EXCEPTION USING ERRCODE='PT001';
+  EXCEPTION WHEN SQLSTATE 'PT001' THEN NULL; END;
+  BEGIN
     -- A recoverable archive can contain a dependency only in a nested map key.
     INSERT INTO studio.studio_knowledge_subject_bin(location_id,subject_id,name,archive)
       VALUES(loc,gen_random_uuid(),'Hidden synthetic dependency',jsonb_build_object('stamps',
@@ -209,6 +256,14 @@ BEGIN
   ASSERT NOT EXISTS (SELECT FROM studio.studio_idea_reviews r JOIN jsonb_array_elements(expected_reviews) e ON r.id::text=e->>'id');
   ASSERT EXISTS (SELECT FROM studio.studio_idea_reviews WHERE id=other_review);
   ASSERT EXISTS (SELECT FROM studio.studio_records WHERE id=library);
+  BEGIN
+    UPDATE studio.studio_jobs SET result=jsonb_build_object('note','Late result [t:'||fact||'].') WHERE id=other_job;
+    RAISE EXCEPTION 'A late job result wrote a reference to a binned address';
+  EXCEPTION WHEN SQLSTATE 'P0002' THEN NULL; END;
+  BEGIN
+    UPDATE studio.studio_jobs SET result=jsonb_build_object('nested',jsonb_build_object('f:'||fact,0)) WHERE id=other_job;
+    RAISE EXCEPTION 'A late job result wrote a map key for a binned address';
+  EXCEPTION WHEN SQLSTATE 'P0002' THEN NULL; END;
   ASSERT studio.studio_restore_knowledge_subject_bin(loc,'substo',actor,subject);
   SET CONSTRAINTS ALL IMMEDIATE;
   ASSERT (SELECT jsonb_agg(to_jsonb(c) ORDER BY to_jsonb(c)) FROM studio.studio_knowledge_commands c
