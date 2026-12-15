@@ -13,7 +13,7 @@ Out of scope for every group: Knowledge pages (`studio/(tenant)/knowledge/**`), 
 | 1 | App shell | Sidebars, top bar and navigation for both brands (`components/app-shell/`, `admin/_components/admin-navigation.tsx`), `select-location`, `dashboard`, `studio/select`, the `(main)` root (`page.tsx`) | done (b3d2828c) |
 | 2 | Studio Library | `studio/(tenant)/library`, `library/[recordId]`, `library/[recordId]/template` | done (9b841824) |
 | 3 | Studio Content | `studio/(tenant)/content/**` (create, idea-reviews, script-briefs, templates, `[recordId]`, shoot) | done (see Task 3 log) |
-| 4 | Studio other | Studio home (`studio/(tenant)/page.tsx`), `youtube`, `schedules/**`, `jobs/**`, `bin`, `brand-profile`, `onboarding`, `related-history`, `records/**`, `studio/invite/[token]` | done (see Task 4 log) |
+| 4 | Studio other | Studio home (`studio/(tenant)/page.tsx`), `youtube`, `schedules/**`, `jobs/**`, `bin`, `brand-profile`, `onboarding`, `related-history`, `records/**`, `studio/invite/[token]` | done (f5b80c73) |
 | 5 | CRM Contacts and Companies | `admin/contacts/**` (list, view, edit, modal routes), `admin/companies/**` | todo |
 | 6 | Conversations, Live Assist, Viewings | `admin/conversations` (+ `import`), `admin/live-assist` (+ `sessions/[id]`), `admin/viewings/sessions` (+ `[id]`) | todo |
 | 7 | Properties and Prospecting | `admin/properties` (list, `[id]`, `[id]/view`, `import`, `feed-inbox`), `admin/prospecting`, `print-preview` | todo |
@@ -88,7 +88,7 @@ Not changed: inner editors and panels (script block editor, storyboard, timeline
 
 ### Task 4: Studio other (2026-12-16)
 
-Commit: see `git log` (subject "Polish Studio other pages to Form"). Deploy: see the report in the thread (groups 3 and 4 together).
+Commit: f5b80c73. Deploy: see the report in the thread (groups 3 and 4 together).
 
 Pages: Studio home, YouTube discovery, schedules (list, detail, imported run, discovery run), jobs, reconciliation, bin (with privacy erasure), onboarding (brand-profile), related-history, record links, record extract, retired invite link. Shared parts: `ComputerReadiness`, `BinRestoreButton`, `BinPurgeButton` (Form dialog, danger button), job buttons, schedule and run forms.
 
