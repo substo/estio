@@ -98,6 +98,11 @@ Plan: [knowledge-v2-phase2-plan.md](knowledge-v2-phase2-plan.md) (8c1dcbd2, Astr
 | 2.11 | Enable privacy erasure separately before public launch | todo | Tier 1 + owner | Follow the [recovery runbook](knowledge-erasure-recovery.md) in a separate approved change. Verify protection, activation, recovery and pending retention states before launch. This is outside the Phase 2 deployment. |
 | 2.12 | Whole subject deletion and Studio Bin | doing | Sol | [Page audit](2026-12-15/knowledge-v2-page-audit.md). On a023f872 only originals and watches have removal controls. Add a scoped cascade preview, 30-day Bin, restore, expiry and permanent deletion. Verify with disposable data only. |
 | 2.13 | Reading levels and repeated summary actions | doing | Sol + coordinator | [Live reproduction and independent Next.js regression](2026-12-15/knowledge-v2-page-audit.md). The web release kept stale reading levels and duplicated controls on topic changes. The local candidate passed at 360, 390, 430 and 1280 px. Release verification remains open. |
+| 2.14 | Remove empty topics | doing | Sol | Require confirmation and a fresh check for children, Statements, retained history and other dependencies. Reject removal of the subject root. |
+| 2.15 | Unlink a Library item from one subject | doing | Sol | Show the effect before confirmation. Keep the Library file, other subjects and saved citations. Verify reattachment. |
+| 2.16 | Search across Knowledge | doing | Sol | Include subjects, topics, headlines, bullets and full Statement text. Verify exact destinations, paging and access before returning results or counts. |
+| 2.17 | All takeaways | doing | Sol | Default to all authorized results. Preserve explicit filters and scope. Check current member access and source labels before paging. |
+| 2.18 | Clarify topic learning status | doing | Sol | Omit the idle “Never learned” label. Distinguish project and conversation learning history from the presence of Statements. |
 
 ### Group F integration checks
 
@@ -386,6 +391,7 @@ The clean canonical checkout matched the remote tip. Both standalone checks and 
 
 | Date | Decision | Source |
 |---|---|---|
+| 2026-12-15 | Include all five [page improvements](2026-12-15/knowledge-v2-page-audit.md#combined-release-checks) with populated-subject removal and both reader fixes before the next release. Use disposable deletion tests. | Owner request and follow-up approval |
 | 2026-12-15 | Use the signed-in Substo browser for read-only acceptance. Leave proposals pending. Use only disposable test sources for project and channel work for now. | Owner |
 | 2026-12-15 | Allow Companion 90 and future verified Mac-only Knowledge fixes while idle. Keep Claude limited to startup checks. This permission excludes server deployments, paid calls and forced replays. | Owner |
 | 2026-12-15 | Deploy both fixes in `e9727d40` with the two migrations. Update the idle Mac to Companion 89. | Owner |

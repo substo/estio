@@ -8,7 +8,7 @@ All seven phases have code in production. Paste, Ask AI, correction, Undo and sa
 
 ## Reader and cleanup update
 
-The [page audit](2026-12-15/knowledge-v2-page-audit.md) found two production issues. Reading-level controls can change the address without changing the displayed text. Topic navigation can leave old summary controls on screen. Both corrections passed a local Next.js browser test. The serving release still lacks whole-subject deletion. Source removal and deleting a complete subject are different operations.
+The [page audit](2026-12-15/knowledge-v2-page-audit.md) found two production issues. Reading-level controls can change the address without changing the displayed text. Topic navigation can leave old summary controls on screen. Both corrections passed a local Next.js browser test. The serving release still lacks whole-subject deletion. The [combined release checks](2026-12-15/knowledge-v2-page-audit.md#combined-release-checks) also cover empty-topic removal, Library unlinking, full search, the All takeaways default and clearer learning dates. Source removal and deleting a complete subject are different operations.
 
 ## What I checked today
 

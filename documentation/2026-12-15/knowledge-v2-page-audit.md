@@ -44,3 +44,17 @@ The most useful follow-ups after the reader and deletion work are accurate searc
 ## Subject removal acceptance
 
 Verify a named impact preview in the subject list and inside the subject. Check access again at confirmation. Verify cancellation, changes after preview, restoration, expiry, permanent removal, late jobs, shared assets and published content using disposable data. Verify that search, direct links and saved reader access cannot expose a binned subject. Distinguish owned attachments from independent originals and shared records. Keep privacy erasure disabled. This audit does not establish that subject deletion has shipped.
+
+## Combined release checks
+
+The owner requested all five improvements in the same release as the two reader fixes and subject removal. The following cases define acceptance. They are pending until each result has evidence.
+
+| Scope | Required observation |
+|---|---|
+| Populated subject | Start with six current Statements, a corrected revision, historical citations, a pending proposal, saved Ask AI, a completed job and a shared reference. The preview identifies the subject and affected records. Cancel changes nothing. Bin hides the subject and stops work. Restore recovers its saved links and evidence. Permanent deletion and expiry remove subject-owned data and prevent late writes. Independent records survive. |
+| Empty topic | Cancel leaves the topic intact. Remove a genuinely empty child. A new child or Statement created after the preview blocks the stale confirmation. A restricted dependency cannot be mistaken for an empty topic. |
+| Library reference | Link the same Library file to two subjects. Unlink it from one. The second subject, original file, and previously authorized citations survive. Reattaching cannot create a duplicate link. |
+| Knowledge search | Use distinct words that appear only in a subject name, topic name, headline, bullet or full text. Include older items outside Latest changes. Verify the destination of each result. A member must see no private terms, source labels or count differences. Exclude binned material. |
+| All takeaways | The default list includes all permitted statuses. Explicit Needs review, Approved and Rejected filters stay selected through pagination. Member visibility is checked before pagination. |
+| Learning label | A populated topic without a project or conversation run has no “Never learned” warning. A completed run identifies the source of the date. |
+| Reader | Repeat the router checks above on the combined candidate. A short signed-in check after release must avoid submitting real edits or jobs. |
