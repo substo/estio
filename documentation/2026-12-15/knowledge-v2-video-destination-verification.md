@@ -21,3 +21,11 @@ PostgreSQL 17 and pgvector accepted the forward migration. The tests used synthe
 - The Chrome fixture used the actual picker and import form with stubbed commands. It checked 1280 × 800 and 375 × 667, keyboard focus, Escape and focus return, long paths, duplicate names, empty and unavailable search, and explicit confirmation. The diff check passed.
 
 The coordinator owns the combined routing suite, rollback rehearsal, release build and signed-in acceptance. Keep the approved 19-minute video in its existing subject. Confirm the 40-minute video is unlinked before using a separate Ask first test subject. Leave the live proposals pending.
+
+## Coordinator checks before release
+
+The production read-only check on 15 December found one prior import for the shorter video, one enabled source, one active root and a current Substo member. The longer video still had zero imports and zero direct links. Both Library records point to later slides-only captures with applied speech. Their original full passes are older. Use the current capture when checking corrections and new anchors. Do not fetch a fresh copy or combine historical slide runs.
+
+The old import on the shorter video has no explicit destination ID. Use the approved existing subject and confirm it through the new command. Preserve the earlier failed receipts. Verify that recovery accounts for the shared exhausted import allowance even when its original job belongs to the old row. For the longer video, create the separate test subject, set Ask first before confirming the link, and confirm the displayed path and review mode. The inline new-subject option defaults to Automatic.
+
+A trial merge with release `beddd00b` found one conflict in the Library import form. Keep the shared Form styling from `9b841824`, the destination disclosure and the exact comparison path. The default must still omit the destination. Check that changing the URL clears it and that Save and add another cannot carry a previous choice. Recheck the Library detail page after the merge even if Git reconciles it automatically.
