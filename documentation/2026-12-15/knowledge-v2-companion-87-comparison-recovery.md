@@ -15,3 +15,11 @@ The candidate uses the device and schedule contract from deployed revision `685b
 An idle Companion 87 can use the current hosted release and existing pairing. The watch can resume on its normal schedule. Failed checks still use the server's backoff. Successful partial checks use the server's existing continuation. The fixture advanced its disposable clock for these checks. Live readiness, model decisions, duration and acceptance remain unverified.
 
 Only the release owner deploys from the clean, freshly fetched canonical release checkout. The command is `PRISMA_SCHEMA_SYNC_MODE=migrate-only ./deploy-local-build.sh`. A server deployment is optional for this repair. Keep the active task checkout.
+
+## Release verification
+
+- PostgreSQL 17.10 and pgvector 0.8.0 passed all 134 routing tests and the SQL assertions on the final code. All 52 focused tests, strict changed-file TypeScript, both standalone starts and the release diff check passed.
+- The release review found no remaining defect in cursor advancement, scoped evidence, approval or metering. The hosted watch and device paths match the deployed contract. Prisma's migration tree is `051e31485baddc327f43604527d1091d429473f3` and the schema blob is `faebd4de41e4f1586bb1a96be3250dded0b2fd42` on both revisions.
+- One clean `npm run build` on `efd191a78c395f2200938f0b16c3d6ab60a45232` generated 110 static pages in 5 minutes 10 seconds. Its build ID is `DpXjMGq9JMNRsxrosZPDS`. It used public release settings and an isolated database placeholder. Next reported warnings during compilation and skipped its built-in type validation. The separate strict check passed. The release evidence commit changes this Markdown file only.
+- Both sampled paths had 25,208,676,352 free bytes before the build, a minimum of 16,991,633,408 bytes and 19,138,482,176 bytes after the build. The floor was 10,000,000,000 bytes. The next comparable build needs a fresh check against the 22,884,901,888-byte startup threshold.
+- The previous preview `N3xSh89jgvwfT4Kyw34x5` remains in `/private/tmp/estio-companion87.jRfEtr/previous-companion86-next`. The build ID, manifest SHA-256 and file identities matched before and after staging. No protected cache was cleared. No live job, provider call, restart or deployment ran.
