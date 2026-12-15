@@ -6,16 +6,14 @@ import {
 import {
     DropdownMenu,
     DropdownMenuContent,
-    DropdownMenuGroup,
     DropdownMenuItem,
     DropdownMenuLabel,
     DropdownMenuSeparator,
-    DropdownMenuShortcut,
     DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu"
 import config from "@/config"
 import { SignOutButton, useUser } from "@clerk/nextjs"
-import { LogOut, User } from "lucide-react"
+import { LogOut, PlugZap, User } from "lucide-react"
 import Link from "next/link"
 
 export function UserProfile() {
@@ -28,32 +26,33 @@ export function UserProfile() {
 
 function UserProfileContent() {
     const { user } = useUser();
+    const name = user?.fullName?.trim() || user?.primaryEmailAddress?.emailAddress || "";
+    const initials = (user?.firstName?.[0] ?? "") + (user?.lastName?.[0] ?? "") || name[0]?.toUpperCase() || "";
     return (
         <DropdownMenu>
-            <DropdownMenuTrigger asChild className="w-[2.25rem] h-[2.25rem]">
-                <Avatar >
-                    <AvatarImage src={user?.imageUrl} alt="User Profile" />
-                    <AvatarFallback></AvatarFallback>
-                </Avatar>
+            {/* A real button, so the menu opens from the keyboard and has a visible focus ring. */}
+            <DropdownMenuTrigger asChild>
+                <button type="button" aria-label="Account menu" className="fm-avatar-trigger">
+                    <Avatar className="h-9 w-9">
+                        <AvatarImage src={user?.imageUrl} alt="" />
+                        <AvatarFallback className="bg-form-soft text-form-small font-medium text-form-ink">{initials}</AvatarFallback>
+                    </Avatar>
+                </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent className="w-56">
-                <DropdownMenuLabel>My profile</DropdownMenuLabel>
+            <DropdownMenuContent align="end" className="w-60">
+                {name ? <DropdownMenuLabel className="truncate font-medium">{name}</DropdownMenuLabel> : null}
+                {name ? <DropdownMenuSeparator /> : null}
+                <DropdownMenuItem asChild>
+                    <Link href="/admin/user-profile"><User className="mr-2 h-4 w-4" aria-hidden="true" />My profile</Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                    <Link href="/account/connections"><PlugZap className="mr-2 h-4 w-4" aria-hidden="true" />My connections</Link>
+                </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuGroup>
-                    <Link href="/admin/user-profile">
-                        <DropdownMenuItem>
-                            <User className="mr-2 h-4 w-4" />
-                            <span>My profile</span>
-                            <DropdownMenuShortcut>⇧⌘P</DropdownMenuShortcut>
-                        </DropdownMenuItem>
-                    </Link>
-                    <Link href="/account/connections"><DropdownMenuItem><User className="mr-2 h-4 w-4" /><span>My connections</span></DropdownMenuItem></Link>
-                </DropdownMenuGroup>
                 <SignOutButton>
                     <DropdownMenuItem>
-                        <LogOut className="mr-2 h-4 w-4" />
+                        <LogOut className="mr-2 h-4 w-4" aria-hidden="true" />
                         <span>Log out</span>
-                        <DropdownMenuShortcut>⇧⌘Q</DropdownMenuShortcut>
                     </DropdownMenuItem>
                 </SignOutButton>
             </DropdownMenuContent>

@@ -1,5 +1,6 @@
 import HeroSection from "@/components/homepage/hero-section";
 import PageWrapper from "@/components/wrapper/page-wrapper";
+import { FormScope } from "@/components/form";
 import { FeaturesSection } from "@/components/marketing/features-section";
 import { AboutSection } from "@/components/marketing/about-section";
 
@@ -12,6 +13,7 @@ export default async function Home() {
     const logo = platform ? ((await getLocationConfig(platform.id)).theme as any)?.logo : undefined;
 
     return (
+        <FormScope>
         <PageWrapper
             logoUrl={logo?.url}
             lightUrl={logo?.lightUrl}
@@ -21,8 +23,7 @@ export default async function Home() {
                 <div style={{ padding: '2rem', maxWidth: '800px', margin: '0 auto' }}>
                     <h1>Estio</h1>
                     <p>
-                        Estio is a comprehensive Real Estate integration platform designed for GoHighLevel users.
-                        We provide verified MLS data connectivity, CRM synchronization, and lead management tools for real estate professionals.
+                        Estio is a CRM for real estate agencies. It brings contacts, conversations, properties, viewings and your website into one place.
                     </p>
                     <nav>
                         <a href="/privacy-policy">Privacy Policy</a> |
@@ -31,11 +32,12 @@ export default async function Home() {
                 </div>
             </noscript>
 
-            <div className="flex flex-col justify-center items-center w-full mt-[1rem] p-3">
+            <div className="flex w-full flex-col items-stretch">
                 <HeroSection />
                 <FeaturesSection />
                 <AboutSection />
             </div>
         </PageWrapper>
+        </FormScope>
     );
 }

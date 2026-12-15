@@ -1,83 +1,38 @@
-import { Database, Layers, Zap, Sparkles, Wand2, PenTool, Smartphone } from "lucide-react";
+import { Building2, Languages, MessagesSquare, Globe, Radar, Smartphone, UsersRound, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 
+const features: { title: string; description: string; icon: LucideIcon; href?: string }[] = [
+    { title: "Contacts and companies", description: "Keep every lead, owner and partner in one place, with notes, tasks and history.", icon: UsersRound },
+    { title: "Conversations", description: "Talk to clients on WhatsApp and other channels from one inbox.", icon: MessagesSquare },
+    { title: "Properties", description: "Import listings from feeds or a web link, and keep them current.", icon: Building2 },
+    { title: "Viewings and Live Assist", description: "Plan viewings. Get live translation and help while you talk to a client.", icon: Languages },
+    { title: "Prospecting", description: "Find new listings and leads. Review them before they reach your CRM.", icon: Radar },
+    { title: "Your website", description: "Publish your own property website from the same data.", icon: Globe },
+    { title: "SIM Relay", description: "Send and receive SMS through your own Android phone and SIM card.", icon: Smartphone, href: "/sim-relay" },
+];
+
 export function FeaturesSection() {
-    const features = [
-        {
-            title: "Native GHL Integration",
-            description: "Seamlessly sync contacts, trigger automations, and manage leads directly within your GoHighLevel CRM.",
-            icon: Layers,
-        },
-        {
-            title: "Magic Vision Import",
-            description: "Paste any property URL or upload a screenshot. Our Vision AI extracts prices, specs, and details in seconds.",
-            icon: Sparkles,
-        },
-        {
-            title: "AI Auto-Mapping",
-            description: "Forget manual field mapping. Our AI analyzes XML feeds and instantly maps them to your schema.",
-            icon: Database,
-        },
-        {
-            title: "AI Site Builder",
-            description: "Generate tailored, SEO-optimized real estate landing pages with a single click using our generative design engine.",
-            icon: Wand2,
-        },
-        {
-            title: "Brand Voice Cloning",
-            description: "The AI learns your writing style and generates listing descriptions that sound just like you.",
-            icon: PenTool,
-        },
-        {
-            title: "SIM Relay",
-            description: "Send and receive CRM SMS through your own Android phone and SIM card to reduce gateway fees.",
-            icon: Smartphone,
-            href: "/sim-relay",
-        },
-        {
-            title: "High Performance",
-            description: "Built on Next.js 14 with Cloudflare Image optimization for lightning-fast page loads and superior Core Web Vitals.",
-            icon: Zap,
-        },
-    ];
-
     return (
-        <section className="py-24 bg-slate-50 dark:bg-slate-900/50 w-full">
-            <div className="container px-4 md:px-6 mx-auto">
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-                    {features.map((feature, idx) => {
-                        const content = (
-                            <>
-                                <div className="p-2 w-fit rounded-lg bg-primary/10 text-primary mb-2">
-                                    <feature.icon className="h-6 w-6" />
-                                </div>
-                                <h3 className="text-xl font-bold">{feature.title}</h3>
-                                <p className="text-sm text-muted-foreground leading-relaxed">
-                                    {feature.description}
-                                </p>
-                            </>
-                        );
-
-                        if (feature.href) {
-                            return (
-                                <Link
-                                    key={idx}
-                                    href={feature.href}
-                                    className="flex flex-col space-y-2 p-6 bg-background rounded-lg border shadow-sm hover:shadow-md transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                                >
-                                    {content}
-                                </Link>
-                            );
-                        }
-
-                        return (
-                            <div key={idx} className="flex flex-col space-y-2 p-6 bg-background rounded-lg border shadow-sm hover:shadow-md transition-shadow">
-                                {content}
-                            </div>
-                        );
-                    })}
-                </div>
-            </div>
+        <section className="fm-page" aria-labelledby="features-title">
+            <h2 id="features-title" className="fm-h2">What you can do with Estio</h2>
+            <ul className="grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
+                {features.map(({ title, description, icon: Icon, href }, index) => {
+                    const body = (
+                        <>
+                            <span className="fm-row-symbol" aria-hidden="true"><Icon /></span>
+                            <h3 className="fm-h3">{title}</h3>
+                            <p className="fm-body">{description}</p>
+                        </>
+                    );
+                    return (
+                        <li key={title} className="fm-enter" style={{ "--i": index } as React.CSSProperties}>
+                            {href
+                                ? <Link href={href} className="fm-tile fm-tile--link">{body}</Link>
+                                : <div className="fm-tile">{body}</div>}
+                        </li>
+                    );
+                })}
+            </ul>
         </section>
     );
 }

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react"
 
 const SIDEBAR_STORAGE_KEY = "admin-sidebar-collapsed"
-const EXPANDED_SIDEBAR_WIDTH = "160px"
+const EXPANDED_SIDEBAR_WIDTH = "208px"
 const COLLAPSED_SIDEBAR_WIDTH = "68px"
 
 function setSidebarWidth(collapsed: boolean) {

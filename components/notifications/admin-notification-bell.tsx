@@ -8,8 +8,6 @@ import {
   Bell,
   BellDot,
   Check,
-  Clock3,
-  ExternalLink,
   Loader2,
   Settings2,
 } from "lucide-react";
@@ -19,12 +17,12 @@ import {
   markAllNotificationsReadAction,
   markNotificationReadAction,
 } from "@/app/(main)/admin/notifications/actions";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { FormButton } from "@/components/form/button";
+import { NotificationItem as FormNotificationItem } from "@/components/form/content";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { NotificationCurrentBrowserCard } from "@/components/notifications/notification-current-browser-card";
 import { useNotificationPreferences } from "@/components/notifications/use-notification-preferences";
-import { cn } from "@/lib/utils";
+import { formButtonClass } from "@/components/form/button";
 
 type NotificationItem = any;
 
@@ -35,18 +33,13 @@ function formatNotificationTime(input?: string | Date | null) {
   return formatDistanceToNow(value, { addSuffix: true });
 }
 
-function getNotificationStatusTone(notification: NotificationItem) {
-  if (!notification.readAt) return "border-blue-200 bg-blue-50/60";
-  return "border-slate-200 bg-white";
-}
-
 function NotificationBellPushSetup() {
   const preferences = useNotificationPreferences();
 
   if (preferences.settingsLoading) {
     return (
-      <div className="flex items-center gap-2 rounded-lg border bg-slate-50/70 p-3 text-xs text-muted-foreground">
-        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+      <div className="fm-meta flex items-center gap-2 rounded-form-field bg-form-soft p-3">
+        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
         Checking browser notification status…
       </div>
     );
@@ -185,129 +178,69 @@ export function AdminNotificationBell() {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button type="button" variant="ghost" size="icon" className="relative h-9 w-9">
-          {unreadCount > 0 ? <BellDot className="h-4.5 w-4.5" /> : <Bell className="h-4.5 w-4.5" />}
-          {unreadCount > 0 ? (
-            <span className="absolute -right-0.5 -top-0.5 min-w-[1.1rem] rounded-full bg-blue-600 px-1 py-0.5 text-[10px] font-semibold leading-none text-white">
-              {notificationCountLabel}
-            </span>
-          ) : null}
-          <span className="sr-only">Notifications</span>
-        </Button>
+        <FormButton variant="ghost" size="icon" className="relative" aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
+          icon={unreadCount > 0 ? <BellDot aria-hidden="true" /> : <Bell aria-hidden="true" />}>
+          {unreadCount > 0 ? <span className="fm-badge" aria-hidden="true">{notificationCountLabel}</span> : null}
+        </FormButton>
       </PopoverTrigger>
 
-      <PopoverContent align="end" className="w-[min(420px,calc(100vw-1rem))] p-0">
-        <div className="flex items-center justify-between border-b px-4 py-3">
+      <PopoverContent align="end" className="w-[min(420px,calc(100vw-1rem))] rounded-form-block border-0 p-0 shadow-[var(--form-shadow-floating)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-1 pt-4">
           <div>
-            <div className="text-sm font-semibold">Notifications</div>
-            <div className="text-xs text-muted-foreground">
-              {unreadCount > 0 ? `${unreadCount} unread notification${unreadCount === 1 ? "" : "s"}` : "No unread notifications"}
-            </div>
+            <h2 className="fm-h3">Notifications</h2>
+            <p className="fm-meta">
+              {unreadCount > 0 ? `${unreadCount} unread` : "You are all caught up"}
+            </p>
           </div>
           <div className="flex items-center gap-1">
-            <Button variant="ghost" size="sm" className="h-8 px-2 text-xs" asChild>
-              <Link href="/settings/notifications" onClick={() => setOpen(false)}>
-                <Settings2 className="mr-1.5 h-3.5 w-3.5" />
-                Manage settings
-              </Link>
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-8 px-2 text-xs"
-              onClick={() => {
-                void markAllNotificationsReadAction().then(() => refreshSnapshot(false));
-              }}
-              disabled={unreadCount === 0}
-            >
-              <Check className="mr-1.5 h-3.5 w-3.5" />
+            <FormButton variant="ghost" size="sm" disabled={unreadCount === 0} icon={<Check aria-hidden="true" />}
+              onClick={() => { void markAllNotificationsReadAction().then(() => refreshSnapshot(false)); }}>
               Mark all read
-            </Button>
+            </FormButton>
+            <Link href="/settings/notifications" onClick={() => setOpen(false)} aria-label="Notification settings"
+              className={formButtonClass({ variant: "ghost", size: "icon-sm" })}>
+              <Settings2 aria-hidden="true" />
+            </Link>
           </div>
         </div>
 
-        <div className="max-h-[420px] overflow-y-auto p-4">
+        <div className="max-h-[420px] overflow-y-auto p-2">
           {open && snapshot?.featureFlags?.webPush !== false ? (
-            <div className="mb-4">
+            <div className="mb-2 px-2">
               <NotificationBellPushSetup />
             </div>
           ) : null}
 
-          <div>
-            <section className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-sm font-medium">Recent notifications</div>
-                {loading ? <Loader2 className="h-4 w-4 animate-spin text-slate-500" /> : null}
-              </div>
-
-              {snapshot?.notifications?.length ? (
-                <div className="space-y-2">
-                  {snapshot.notifications.map((notification) => {
-                    const createdLabel = formatNotificationTime(notification.createdAt);
-                    const channelLabels = Array.isArray(notification.deliveries)
-                      ? notification.deliveries
-                          .filter((delivery: any) => String(delivery?.status || "").toLowerCase() === "delivered")
-                          .map((delivery: any) => delivery.channel === "web_push" ? "Push" : "In-app")
-                      : [];
-
-                    return (
-                      <button
-                        key={notification.id}
-                        type="button"
-                        onClick={() => void openNotification(notification.id)}
-                        className={cn(
-                          "w-full rounded-lg border p-3 text-left transition-colors hover:border-slate-300 hover:bg-slate-50",
-                          getNotificationStatusTone(notification)
-                        )}
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="space-y-1">
-                            <div className="flex items-center gap-2">
-                              <span className="text-sm font-medium text-slate-900">{notification.title}</span>
-                              {!notification.readAt ? (
-                                <Badge variant="outline" className="h-5 border-blue-200 bg-blue-100 text-[10px] text-blue-700">
-                                  Unread
-                                </Badge>
-                              ) : null}
-                            </div>
-
-                            <p className="text-xs text-muted-foreground">{notification.body}</p>
-
-                            <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-                              {notification.task?.dueAt ? (
-                                <span className="inline-flex items-center gap-1">
-                                  <Clock3 className="h-3 w-3" />
-                                  Due {new Date(notification.task.dueAt).toLocaleString()}
-                                </span>
-                              ) : null}
-                              {createdLabel ? <span>{createdLabel}</span> : null}
-                              {channelLabels.map((label: string) => (
-                                <Badge key={`${notification.id}-${label}`} variant="outline" className="h-5 bg-white text-[10px]">
-                                  {label}
-                                </Badge>
-                              ))}
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
-                              {notification.task?.title ? <span>Task: {notification.task.title}</span> : null}
-                              {notification.contact?.name ? <span>Contact: {notification.contact.name}</span> : null}
-                            </div>
-                          </div>
-
-                          <ExternalLink className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-                  No notifications yet. Task reminders and new-message alerts will appear here.
-                </div>
-              )}
-            </section>
-          </div>
+          {loading && !snapshot?.notifications?.length ? (
+            <p className="fm-meta flex items-center gap-2 px-3 py-4"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />Loading notifications…</p>
+          ) : snapshot?.notifications?.length ? (
+            <ul className="grid gap-0.5" aria-label="Recent notifications">
+              {snapshot.notifications.map((notification: NotificationItem) => {
+                const createdLabel = formatNotificationTime(notification.createdAt);
+                const context = [
+                  notification.body,
+                  notification.task?.dueAt ? `Due ${new Date(notification.task.dueAt).toLocaleString()}` : null,
+                  notification.task?.title ? `Task: ${notification.task.title}` : null,
+                  notification.contact?.name ? `Contact: ${notification.contact.name}` : null,
+                ].filter(Boolean).join(" · ");
+                return (
+                  <li key={notification.id}>
+                    <FormNotificationItem
+                      title={notification.title}
+                      context={context}
+                      time={createdLabel}
+                      read={Boolean(notification.readAt)}
+                      onClick={() => void openNotification(notification.id)}
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="fm-meta px-3 py-6 text-center">
+              No notifications yet. Task reminders and new-message alerts appear here.
+            </p>
+          )}
         </div>
       </PopoverContent>
     </Popover>

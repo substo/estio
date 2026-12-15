@@ -34,7 +34,8 @@ const widgets = {
 
 function loadHeader() {
   return uiModule("components/app-shell/app-header.tsx", {
-    "@radix-ui/react-icons": { HamburgerMenuIcon: function HamburgerMenuIcon() {} },
+    "lucide-react": { Menu: function Menu() {} },
+    "@/components/form/button": { formButtonClass: () => "fm-btn" },
     "next/link": { __esModule: true, default: "a" },
     "@/config": { __esModule: true, default: { auth: { enabled: true } } },
     "@/components/mode-toggle": { __esModule: true, default: widgets.ModeToggle },
@@ -86,8 +87,8 @@ test("AppHeader renders the same items, order and sizes for CRM and Studio in ea
     const rightCluster = crm.items.slice(crm.items.indexOf("TenantHeaderSelector") + 1);
     assert.deepEqual(rightCluster, expected);
     const mobileMenu = crm.items.slice(0, crm.items.indexOf("TenantHeaderSelector"));
-    assert.deepEqual(mobileMenu.filter((item) => !/^(Sheet|HamburgerMenuIcon)/.test(item)), [
-      "ModeToggle", ...(app === "estio" ? ["QuickAssistStartButton:Start Live Assist session"] : []), "ProductSwitcher", "AdminNavigationGroups",
+    assert.deepEqual(mobileMenu.filter((item) => !/^(Sheet|Menu)/.test(item)), [
+      ...(app === "estio" ? ["QuickAssistStartButton:Start Live Assist session"] : []), "ProductSwitcher", "AdminNavigationGroups",
     ]);
   }
 });
@@ -112,7 +113,7 @@ test("tenant widgets wait for a tenant and AI spend keeps a fixed slot for locat
   const source = read("components/app-shell/app-header.tsx");
   assert.match(source, /AI_USAGE_SLOT_CLASS = "hidden min-w-\[13rem\] justify-end sm:flex"/);
   assert.match(read("components/ai-cost-badge.tsx"), /h-8 w-\[13rem\][^"]*animate-pulse/);
-  assert.match(read("components/mode-toggle.tsx"), /<Skeleton className="w-10 h-10"\/>/);
+  assert.match(read("components/mode-toggle.tsx"), /<Skeleton className="w-10 h-10 rounded-full"\/>/);
 });
 
 test("CRM and Studio render the shared product shell and settings has one shared layout", () => {

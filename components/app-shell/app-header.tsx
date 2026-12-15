@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { HamburgerMenuIcon } from "@radix-ui/react-icons"
+import { Menu } from "lucide-react"
 import config from "@/config"
 import ModeToggle from "@/components/mode-toggle"
 import { AICostBadge } from "@/components/ai-cost-badge"
@@ -9,6 +9,7 @@ import { AdminNotificationBell } from "@/components/notifications/admin-notifica
 import { ProductSwitcher, type ProductKey } from "@/components/product-switcher"
 import { TenantHeaderSelector } from "@/components/tenant-header-selector"
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
+import { formButtonClass } from "@/components/form/button"
 import { UserProfile } from "@/components/user-profile"
 import { AdminNavigationGroups, type AdminNavGroup } from "@/app/(main)/admin/_components/admin-navigation"
 import { QuickAssistStartButton } from "@/app/(main)/admin/viewings/sessions/_components/quick-assist-start-button"
@@ -48,22 +49,18 @@ export function AppHeader({
   const tenantWidgets = Boolean(activeLocationId)
 
   return (
-    <header data-app-header className="flex h-14 shrink-0 items-center gap-4 border-b bg-background px-3 lg:h-[55px]">
+    <header data-app-header className="fm-header">
       <Sheet>
-        <SheetTrigger className="p-2 transition min-[1024px]:hidden" aria-label="Open menu">
-          <HamburgerMenuIcon className="h-5 w-5" />
+        <SheetTrigger className={formButtonClass({ variant: "ghost", size: "icon", className: "min-[1024px]:hidden" })} aria-label="Open menu">
+          <Menu aria-hidden="true" />
         </SheetTrigger>
-        <SheetContent side="left" className="flex w-[85vw] max-w-[320px] flex-col p-0">
-          <SheetHeader className="border-b p-4 text-left">
-            <SheetTitle className="font-bold">
+        <SheetContent side="left" className="flex w-[85vw] max-w-[320px] flex-col gap-0 border-0 p-0">
+          <SheetHeader className="p-4 pb-2 text-left">
+            <SheetTitle className="fm-h3">
               <Link href={productConfig.homeHref}>{appIdentity(app).name}</Link>
             </SheetTitle>
           </SheetHeader>
-          <div className="flex-1 space-y-4 overflow-y-auto overflow-x-hidden p-4">
-            <div className="flex items-center justify-between gap-3 rounded-md border bg-muted/40 p-2">
-              <span className="text-sm font-medium text-foreground">Theme</span>
-              <ModeToggle />
-            </div>
+          <div className="flex-1 space-y-4 overflow-y-auto overflow-x-hidden p-4 pt-2">
             {liveAssist ? (
               <QuickAssistStartButton
                 label="Start Live Assist session"
@@ -71,18 +68,18 @@ export function AppHeader({
                 sessionKind={VIEWING_SESSION_KINDS.twoWayInterpreter}
                 variant="default"
                 size="sm"
-                className="h-10 w-full justify-start gap-2 font-medium"
+                className="w-full"
                 icon="languages"
               />
             ) : null}
             <ProductSwitcher active={product} targets={productConfig.targets} />
             <AdminNavigationGroups variant="mobile" groups={groups ?? productConfig.navGroups} locationAdmin={locationAdmin} />
           </div>
-          {footerGroups ? <div className="shrink-0 border-t p-3"><AdminNavigationGroups variant="mobile" groups={footerGroups} /></div> : null}
+          {footerGroups ? <div className="shrink-0 border-t border-form-line p-3"><AdminNavigationGroups variant="mobile" label="Settings" groups={footerGroups} /></div> : null}
         </SheetContent>
       </Sheet>
       <TenantHeaderSelector app={app} product={product} activeLocationId={activeLocationId} locations={locations} platformLoginLocations={platformLoginLocations} />
-      <div className="ml-auto flex min-w-0 items-center justify-center gap-1.5 sm:gap-2">
+      <div className="ml-auto flex min-w-0 items-center justify-center gap-1 sm:gap-2">
         {liveAssist ? (
           <div className="hidden sm:flex">
             <QuickAssistStartButton

@@ -3,7 +3,7 @@
  * app/(main)/layout.tsx. Wrap a page in <FormScope> to give it Form, including the shadcn theme inside it.
  * Guide: documentation/design-system.md. Specimens: /admin/platform/build/design.
  */
-export { FormScope, useFormScopeClass, type FormTheme } from "./scope";
+export { FormScope, useFormScopeClass, useFormBridgeClass, type FormTheme } from "./scope";
 export { FormButton, FormButtonLink, Kbd, formButtonClass, type FormButtonVariant, type FormButtonSize, type ForcedState } from "./button";
 export { SearchField, Chip, ChipGroup, SegmentedControl, type Segment } from "./controls";
 export { SubjectCard, SubjectArtwork, formArtwork, ListRow, ListRowButton, Citation, StatementBlock, OutlineRail, NotificationItem, EmptyState, type ArtworkName, type RailGroup } from "./content";
