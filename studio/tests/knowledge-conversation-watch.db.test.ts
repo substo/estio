@@ -111,6 +111,8 @@ test("scheduled conversations compare and resume at whole exchanges under the re
   let mcpFailure: unknown;
   let overLimit = false;
   let denseTrace: "original" | "retry" | undefined;
+  let nativeTrace: "wide" | "reduced" | undefined;
+  const nativeCalls: Array<Record<string, number>> = [];
   let denseExpected: { turns: string[]; readHead: unknown } | undefined;
   let denseReceipts: string[] = [];
   let tryV2Revision = false;
@@ -143,19 +145,24 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     const socket = createConnection(setting("mcp_servers.knowledge.args").at(-1));
     const lines = createInterface({ input: socket });
     const results = lines[Symbol.asyncIterator]();
-    const events: object[] = [{ type: "turn.started" }];
+    const events: object[] = [{ type: "thread.started", thread_id: randomUUID() }, { type: "turn.started" }];
+    const successfulCalls: Record<string, number> = {};
     const rpc = async (name: string, args: object = {}) => {
       socket.write(JSON.stringify({ jsonrpc: "2.0", id: events.length, method: "tools/call", params: { name, arguments: args } }) + "\n");
       const { value } = await results.next();
       assert.ok(typeof value === "string", "The broker returned a JSON-RPC response");
       const envelope = JSON.parse(value);
       events.push({ type: "item.completed", item: { type: "mcp_tool_call", server: "knowledge", tool: name } });
-      return JSON.parse(envelope.result.content[0].text);
+      const result = JSON.parse(envelope.result.content[0].text);
+      if (!result.error) successfulCalls[name] = (successfulCalls[name] ?? 0) + 1;
+      return result;
     };
     try {
-      const earlyOutline = await rpc("list_outline");
-      assert.equal(earlyOutline.error, "incomplete_coverage");
-      assert.match(earlyOutline.message, /Call read_thread first/);
+      if (!nativeTrace) {
+        const earlyOutline = await rpc("list_outline");
+        assert.equal(earlyOutline.error, "incomplete_coverage");
+        assert.match(earlyOutline.message, /Call read_thread first/);
+      }
       const first = await rpc("read_thread");
       assert.equal(first.error, undefined, first.message);
       const parts = [...first.parts];
@@ -200,7 +207,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
         return reply([...events, { type: "item.completed", item: { type: "agent_message", text: "Staged the scoped change." } },
           { type: "turn.completed" }].map(event => JSON.stringify(event)).join("\n"));
       }
-      if (denseTrace) {
+      if (denseTrace || nativeTrace) {
         assert.ok(denseExpected);
         assert.deepEqual(first.readHead, denseExpected.readHead);
         const normalize = (text: string) => text.replaceAll(/\[Codex[^\n]*\]\n/g, "").replaceAll(/\s/g, "");
@@ -209,8 +216,15 @@ test("scheduled conversations compare and resume at whole exchanges under the re
           createHash("sha256").update(normalize(denseExpected.turns.join(""))).digest("hex"),
           "Every turn in the leased unit must reach the native session");
         denseReceipts = [];
-        const done = () => reply([...events, { type: "item.completed", item: { type: "agent_message", text: "Inspection comparison finished." } },
-          { type: "turn.completed", usage: { input_tokens: overLimit ? 96_000 : 18_000, output_tokens: 500 } }].map(event => JSON.stringify(event)).join("\n"));
+        const done = () => {
+          // A fresh Codex exec reports one cumulative total after all tool calls.
+          // Inject boundary values to test accounting, independent of broker bytes.
+          const input = nativeTrace === "wide" ? 95_501 : nativeTrace === "reduced" ? 95_500 : 18_000;
+          if (nativeTrace) nativeCalls.push(successfulCalls);
+          return reply([...events, { type: "item.completed", item: { type: "agent_message", text: "Inspection comparison finished." } },
+            { type: "turn.completed", usage: { input_tokens: input, cached_input_tokens: nativeTrace ? 86_000 : 0,
+              output_tokens: 500, cache_write_input_tokens: 0, reasoning_output_tokens: 300 } }].map(event => JSON.stringify(event)).join("\n"));
+        };
         const queries = ["orchard", "vents", "soil", "wind", "south", "bed", "orchard vents",
           "orchard soil", "soil moisture", "wind shield", "growing conditions", "south bed", "soil stable",
           "orchard wind", "vents bed", "wind conditions", "shield protects", "vents stable", "moisture stable",
@@ -220,8 +234,9 @@ test("scheduled conversations compare and resume at whole exchanges under the re
         let outlineCursor: string | undefined;
         const topics: string[] = [];
         const hits = new Set<string>();
-        const order = "SO SSSSSS OO SSSSSSSSS RRR S R SS O S R SSS O R".replaceAll(" ", "");
-        for (const step of order) {
+        const order = nativeTrace === "wide" ? "SO SSSSS O SSSSS O RRR S R SSSS O S R"
+          : nativeTrace === "reduced" ? "OSRS" : "SO SSSSSS OO SSSSSSSSS RRR S R SS O S R SSS O R";
+        for (const step of order.replaceAll(" ", "")) {
           const result = step === "S" ? await rpc("search_knowledge", { query: queries[query++], limit: 4 })
             : step === "O" ? await rpc("list_outline", { depth: 1, cursor: outlineCursor })
             : await rpc("read_section", { id: topics[section++] });
@@ -238,9 +253,11 @@ test("scheduled conversations compare and resume at whole exchanges under the re
             outlineCursor = result.nextCursor;
           }
         }
-        assert.equal(query, 23);
-        assert.equal(section, 6);
-        assert.ok(hits.size >= 8, `Expected distinct search evidence, saw ${hits.size} hits`);
+        if (!nativeTrace) {
+          assert.equal(query, 23);
+          assert.equal(section, 6);
+          assert.ok(hits.size >= 8, `Expected distinct search evidence, saw ${hits.size} hits`);
+        }
         if (denseTrace === "original") assert.equal(threadPages, 3);
         if (denseTrace === "retry") {
           for (const number of [11, 23, 35, 47]) {
@@ -269,14 +286,16 @@ test("scheduled conversations compare and resume at whole exchanges under the re
             text: fact, reason: "Record the dated results of the orchard equipment inspection and retain the specified conditions.",
             evidenceRefs: [{ chunkId: part.partId, quote: fact }],
           };
-          const invalid = await rpc("propose_change", {
-            ...change, evidenceRefs: [{ chunkId: part.partId, quote: fact.replace("inspection", "survey") }],
-          });
-          if (invalid.error === "knowledge_context_limit") {
-            t.diagnostic(`Proposal ${index + 1} was refused: ${invalid.message}`);
-            return done();
+          if (!nativeTrace) {
+            const invalid = await rpc("propose_change", {
+              ...change, evidenceRefs: [{ chunkId: part.partId, quote: fact.replace("inspection", "survey") }],
+            });
+            if (invalid.error === "knowledge_context_limit") {
+              t.diagnostic(`Proposal ${index + 1} was refused: ${invalid.message}`);
+              return done();
+            }
+            assert.equal(invalid.error, "invalid_evidence", invalid.message);
           }
-          assert.equal(invalid.error, "invalid_evidence", invalid.message);
           const proposal = await rpc("propose_change", change);
           if (proposal.error === "knowledge_context_limit") {
             t.diagnostic(`Proposal ${index + 1} was refused: ${proposal.message}`);
@@ -284,12 +303,14 @@ test("scheduled conversations compare and resume at whole exchanges under the re
           }
           assert.equal(proposal.error, undefined, proposal.message);
           assert.equal(typeof proposal.proposalId, "string");
-          const replay = await rpc("propose_change", change);
-          if (replay.error === "knowledge_context_limit") {
-            t.diagnostic(`Proposal ${index + 1} replay was refused: ${replay.message}`);
-            return done();
+          if (!nativeTrace || nativeTrace === "wide" && index < 2) {
+            const replay = await rpc("propose_change", change);
+            if (replay.error === "knowledge_context_limit") {
+              t.diagnostic(`Proposal ${index + 1} replay was refused: ${replay.message}`);
+              return done();
+            }
+            assert.equal(replay.proposalId, proposal.proposalId, replay.message);
           }
-          assert.equal(replay.proposalId, proposal.proposalId, replay.message);
           denseReceipts.push(proposal.proposalId);
         }
         const decision = await rpc("complete_intake", {
@@ -879,14 +900,18 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       return turnText(turn, size);
     });
     assert.equal(appended.reduce((total, turn) => total + Buffer.byteLength(turn), 0), 24_951);
-    const denseWatch = randomUUID();
-    await client.$executeRaw`
-      INSERT INTO studio.studio_knowledge_watches(location_id,id,subject_id,source_type,target,authority,cadence_hours,trust_auto_apply)
-      SELECT location_id,${denseWatch}::uuid,subject_id,source_type,
-        (target-'_watch')||jsonb_build_object('_watch',jsonb_build_object('app',${app}::text,'actor',${actor}::text,
-          'frontier',jsonb_build_array(${JSON.stringify(last.positions)}::jsonb))),
-        authority,cadence_hours,false
-      FROM studio.studio_knowledge_watches WHERE id=${watch}::uuid`;
+    const seedDenseWatch = async () => {
+      const id = randomUUID();
+      await client.$executeRaw`
+        INSERT INTO studio.studio_knowledge_watches(location_id,id,subject_id,source_type,target,authority,cadence_hours,trust_auto_apply)
+        SELECT location_id,${id}::uuid,subject_id,source_type,
+          (target-'_watch')||jsonb_build_object('_watch',jsonb_build_object('app',${app}::text,'actor',${actor}::text,
+            'frontier',jsonb_build_array(${JSON.stringify(last.positions)}::jsonb))),
+          authority,cadence_hours,false
+        FROM studio.studio_knowledge_watches WHERE id=${watch}::uuid`;
+      return id;
+    };
+    const denseWatch = await seedDenseWatch();
     const denseStart = texts.length;
     const denseAppended = appended.map((text, index) => {
       const fact = denseFacts[index];
@@ -908,6 +933,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       const recovery = createConversationRecovery(recoveryDirectory, device);
       collectOnMac = createKnowledgeConversationsHandler({ ...collectorOptions, recovery });
       compareOnMac = makeAgent(recovery);
+      return recovery;
     };
     freshRecovery();
     await heartbeat({ ...report, version: "studio-companion-87" });
@@ -928,22 +954,25 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     assert.deepEqual(await client.$queryRaw`
       SELECT status,last_error_code FROM studio.studio_jobs WHERE id=${denseAgent.id}::uuid`,
       [{ status: "failed", last_error_code: "knowledge_context_limit" }]);
-    const densePosition = async () => (await client.$queryRaw<{ positions: object }[]>`
-      SELECT target#>'{_watch,frontier,0}' AS positions FROM studio.studio_knowledge_watches WHERE id=${denseWatch}::uuid`)[0].positions;
+    const densePosition = async (id = denseWatch) => (await client.$queryRaw<{ positions: Record<string, unknown> }[]>`
+      SELECT target#>'{_watch,frontier,0}' AS positions FROM studio.studio_knowledge_watches WHERE id=${id}::uuid`)[0].positions;
     assert.deepEqual(await densePosition(), last.positions);
+    const offerDue = async (id: string) => {
+      // Advance the disposable clock. Offer the next check through the deployed scheduler.
+      await client.$executeRaw`
+        UPDATE studio.studio_knowledge_watches SET next_run_at='2000-01-01' WHERE id=${id}::uuid`;
+      assert.equal((await client.$queryRaw<{ id: string }[]>`
+        SELECT studio.studio_claim_due_knowledge_watches(1) AS id`)[0].id.length, 36);
+      return start(false, id, true);
+    };
     const nextDue = async (failed: StudioJob) => {
       const before = await densePosition();
       await assert.rejects(() => run(failed), { code: "knowledge_context_limit" });
       assert.equal(await queue.fail(failed.id, hostId,
         { code: "knowledge_context_limit", message: "Synthetic context stop", retryable: false }, failed.lease_token), "failed");
       assert.deepEqual(await densePosition(), before);
-      // Advance the disposable clock. Offer the next check through the deployed scheduler.
-      await client.$executeRaw`
-        UPDATE studio.studio_knowledge_watches SET next_run_at='2000-01-01' WHERE id=${denseWatch}::uuid`;
-      assert.equal((await client.$queryRaw<{ id: string }[]>`
-        SELECT studio.studio_claim_due_knowledge_watches(1) AS id`)[0].id.length, 36);
       freshRecovery();
-      return start(false, denseWatch, true);
+      return offerDue(denseWatch);
     };
     const recovered: string[] = [];
     const densePublished: string[] = [];
@@ -1004,6 +1033,102 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     await finish(denseReplay.job, false);
     assert.deepEqual(await densePosition(), finishedPosition);
     assert.deepEqual(await claim(), []);
+
+    // Keep eight user turns and put two of them in the first exchange.
+    // Seven whole exchanges reproduce the persisted limit of three.
+    userTurns.delete(denseStart + 3);
+    userTurns.add(denseStart + 1);
+    await writeFile(file, source());
+    const nativeWatch = await seedDenseWatch();
+    const nativeChanges = () => client.$queryRaw<{ id: string; status: string; reason: string }[]>`
+      SELECT idempotency_key AS id,status,result->>'reason' AS reason FROM studio.studio_knowledge_changes
+      WHERE location_id=${loc} AND receipt->>'conversationWatchId'=${nativeWatch} ORDER BY idempotency_key`;
+    const nativeWide = await start(false, nativeWatch);
+    const nativeDelta = await collect(nativeWide.collection);
+    assert.deepEqual(nativeDelta.turns.map(turn => turn.text), denseAppended);
+    assert.equal(nativeDelta.turns.filter(turn => turn.role === "user").length, 8);
+    await runMac(nativeWide.collection);
+    denseExpected = expectSource(nativeDelta, last.positions[conversation]);
+    nativeTrace = "wide";
+    const beforeNativeFinalization = finalizationCalls;
+    const wideAgent = await compare(nativeWide.job, nativeWide.collection);
+    nativeTrace = undefined;
+    assert.deepEqual(nativeCalls, [{ read_thread: 3, search_knowledge: 17, list_outline: 4, read_section: 5,
+      propose_change: 6, complete_intake: 1 }]);
+    assert.equal(finalizationCalls, beforeNativeFinalization);
+    assert.deepEqual(await client.$queryRaw`
+      SELECT j.status,j.last_error_code,i.final_request,u.completion_hash
+      FROM studio.studio_jobs j JOIN studio.studio_knowledge_agent_intakes i ON i.job_id=j.id
+      JOIN studio.studio_knowledge_run_usage u ON u.job_id=j.id WHERE j.id=${wideAgent.id}::uuid`,
+      [{ status: "failed", last_error_code: "knowledge_token_limit", final_request: null, completion_hash: null }]);
+    assert.deepEqual(await nativeChanges(), []);
+    assert.deepEqual(await densePosition(nativeWatch), last.positions);
+    await assert.rejects(() => run(nativeWide.job), { code: "knowledge_watch_collection", message: /stopped before finishing/ });
+    assert.equal(await queue.fail(nativeWide.job.id, hostId,
+      { code: "knowledge_watch_collection", message: "Synthetic token stop", retryable: false }, nativeWide.job.lease_token), "failed");
+    assert.deepEqual(await client.$queryRaw`
+      SELECT next_run_at>clock_timestamp() AS backoff FROM studio.studio_knowledge_watches WHERE id=${nativeWatch}::uuid`, [{ backoff: true }]);
+
+    const reloaded = freshRecovery();
+    let nativePass = await offerDue(nativeWatch);
+    const covered: string[] = [];
+    const recoverySizes: number[] = [];
+    const pending: string[] = [];
+    for (const limit of [3, 6, 12]) {
+      const prior = await densePosition(nativeWatch);
+      assert.deepEqual(nativePass.collection.payload.positions, prior);
+      assert.equal((await reloaded.collection(nativePass.collection))?.limit, limit);
+      const delta = await collect(nativePass.collection);
+      assert.equal(delta.turns[0].role, "user");
+      assert.equal(delta.turns.at(-1)?.role, "assistant");
+      const exchanges = delta.turns.filter((turn, index) => turn.role === "user" && delta.turns[index - 1]?.role !== "user");
+      if (limit === 3) assert.equal(exchanges.length, 3);
+      recoverySizes.push(delta.turns.length);
+      covered.push(...delta.turns.map(turn => turn.text));
+      assert.equal(delta.positions[conversation], Buffer.byteLength(source(denseStart + covered.length)));
+      await runMac(nativePass.collection);
+      denseExpected = expectSource(delta, prior[conversation]);
+      nativeTrace = "reduced";
+      const agent = await compare(nativePass.job, nativePass.collection);
+      nativeTrace = undefined;
+      pending.push(...denseReceipts);
+      assert.deepEqual(await client.$queryRaw`
+        SELECT j.status,u.input_tokens,u.cached_tokens,u.output_tokens,u.completion_hash IS NOT NULL AS committed
+        FROM studio.studio_jobs j JOIN studio.studio_knowledge_run_usage u ON u.job_id=j.id WHERE j.id=${agent.id}::uuid`,
+        [{ status: "succeeded", input_tokens: 95_500, cached_tokens: 86_000, output_tokens: 500, committed: true }]);
+      assert.deepEqual(await densePosition(nativeWatch), prior);
+      await finish(nativePass.job, true, delta.more);
+      assert.deepEqual(await densePosition(nativeWatch), delta.positions);
+      if (!delta.more) break;
+      nativePass = await start(true, nativeWatch);
+    }
+    assert.deepEqual(recoverySizes, [12, 16, 5]);
+    assert.deepEqual(covered, [...denseAppended, ...finalTurns]);
+    assert.equal(pending.length, denseFacts.length);
+    for (const [index, receipt] of pending.entries()) {
+      assert.deepEqual(await db.call<string[]>("studio_read_knowledge_pending_quotes", {
+        p_location: loc, p_app: app, p_user: actor, p_subject: subject, p_receipt: receipt,
+      }), [denseFacts[index]]);
+    }
+    const beforeReplay = await nativeChanges();
+    assert.deepEqual(beforeReplay, [...pending].sort().map(id => ({ id, status: "pending", reason: "ask_first" })));
+    const nativeAgentCount = () => client.$queryRaw`
+      SELECT count(*)::int AS comparisons FROM studio.studio_jobs WHERE location_id=${loc}
+        AND kind='studio.knowledge_agent' AND payload->>'watchId'=${nativeWatch}`;
+    assert.deepEqual(await nativeAgentCount(), [{ comparisons: 4 }]);
+    const beforeReplayPosition = await densePosition(nativeWatch);
+    const nativeReplay = await offerDue(nativeWatch);
+    assert.deepEqual((await collect(nativeReplay.collection)).turns, []);
+    await runMac(nativeReplay.collection);
+    await finish(nativeReplay.job, false);
+    assert.deepEqual(await claim(), []);
+    assert.deepEqual(await densePosition(nativeWatch), beforeReplayPosition);
+    assert.deepEqual(await nativeChanges(), beforeReplay);
+    assert.deepEqual(await nativeAgentCount(), [{ comparisons: 4 }]);
+    t.diagnostic(`Native token recovery covered ${recoverySizes.join(", ")} turns per batch, with ${pending.length} pending exact quotes.`);
+    userTurns.delete(denseStart + 1);
+    userTurns.add(denseStart + 3);
+
     collectOnMac = ordinaryCollector;
     compareOnMac = makeAgent();
     for (let index = 0; index < finalTurns.length; index += 5) userTurns.delete(denseStart + appended.length + index);
@@ -1069,7 +1194,8 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     assert.deepEqual(await savedProposals(), [{ quote: firstQuote }]);
     assert.deepEqual(await client.$queryRaw`
       SELECT count(*)::int AS changes FROM studio.studio_knowledge_changes WHERE location_id=${loc}
-        AND receipt->>'conversationWatchId' IS DISTINCT FROM ${denseWatch}`, [{ changes: 1 }]);
+        AND receipt->>'conversationWatchId' IS DISTINCT FROM ${denseWatch}
+        AND receipt->>'conversationWatchId' IS DISTINCT FROM ${nativeWatch}`, [{ changes: 1 }]);
     assert.deepEqual(await client.$queryRaw`
       SELECT count(*)::int AS quotes FROM studio.studio_knowledge_excerpts x
       JOIN studio.studio_knowledge_subject_sources s ON (s.location_id,s.id)=(x.location_id,x.source_id)
@@ -1221,6 +1347,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     assert.deepEqual(await client.$queryRaw`
       SELECT kind,status,conflict,count(*)::int AS count FROM studio.studio_knowledge_changes
       WHERE location_id=${loc} AND receipt->>'conversationWatchId' IS DISTINCT FROM ${denseWatch}
+        AND receipt->>'conversationWatchId' IS DISTINCT FROM ${nativeWatch}
       GROUP BY kind,status,conflict ORDER BY kind,status`,
       [
         { kind: "add", status: "applied", conflict: false, count: 1 },
