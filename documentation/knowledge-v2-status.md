@@ -11,9 +11,9 @@ All seven phases have code in production. Paste, Ask AI, correction, Undo and sa
 **The latest eight page changes are local.** The live Harbour Library subject still has no whole-subject removal action. No test subject or file was deleted in production.
 
 - **Reader.** All three reading levels exist. The switch updated the address but did not redraw the text. Switching topics left previous controls on screen. The [browser regression](2026-12-15/knowledge-v2-page-audit.md#independent-browser-regression) now shows one button pair after repeated navigation at four widths.
-- **Remove subject.** The subject list and the subject page now offer a preview in the candidate. A [populated disposable subject](2026-12-15/knowledge-subject-bin-verification.md) passed Bin, restore, 30-day expiry and Delete forever. The original shared Library file survived. Restored watches stay paused.
+- **Remove subject.** The subject list and the subject page now offer a preview in the candidate. A [populated disposable subject](2026-12-15/knowledge-subject-bin-verification.md) passed Bin, restore, 30-day expiry and Delete forever. The [attachment tests](2026-12-15/knowledge-subject-owned-files-verification.md) verified that shared files survive and deletion retries unfinished work. These tests used synthetic storage. Restore recovered saved evidence after a Library original was removed. It left the original removed and watches paused.
 - **Five improvements.** The candidate adds confirmed empty-topic removal, independent Library unlinking and search across subjects, topics and Statement text. All takeaways opens all permitted results. Learning dates identify the source and omit the misleading “Never learned” label.
-- **Release checks.** Verify owned attachments and restoration when an independent original disappears. Confirm that a search result opens the matching current revision when a future revision exists. The combined build, migration rehearsal and signed-in checks remain open.
+- **Release checks.** Check the Harbour Library impact preview without moving or deleting anything. Confirm that a search result opens the matching current revision when a future revision exists. The combined build, migration rehearsal and signed-in checks remain open.
 
 ## What I checked today
 

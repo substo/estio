@@ -66,3 +66,15 @@ At `7ef8e55b`, [search](../../lib/studio/knowledge-home-search.ts) reads the eff
 Check a current search hit through its destination, including paged evidence. Verify the current text and its citations. Exclude expired, future-only and restricted results. Keep authorized historical links and pending Review access intact.
 
 The [populated subject checks](knowledge-subject-bin-verification.md) cover the first local candidate. Regenerating the 11 Next.js browser fixture modules from the committed candidate produced identical hashes to the tested files.
+
+## Attachment and restore review
+
+[File and recovery tests](knowledge-subject-owned-files-verification.md) cover the initial blocked cases in [the first subject test](knowledge-subject-bin-verification.md). In local commit `383172f4`, the preview separates subject-owned files from shared files. The Bin keeps a reservation for each owned file. Delete forever and expiry check each address and wait for storage acknowledgement. A failed deletion remains in the Bin with a retry option. Restore leaves watches paused.
+
+The change covers verified Knowledge attachments. Studio still blocks removal when it cannot verify ownership, or a running job, paid attempt or independent dependency needs the data. A public page must first be withdrawn. Active coding access must expire or be revoked. Billing records, shared originals and backups remain. A short-lived download link can work until it expires. Privacy erasure remains disabled.
+
+The read-only database check confirmed the application connection can select the current facts view, call the code-revision check and read the membership and Statement views. This checks permissions only. It does not establish that a search link opens the correct revision.
+
+## Build preparation
+
+The normal cache inventory found no eligible compiler cache that could meet the startup reserve. Five older detached Next.js previews were idle and matched their original manifests, build IDs and recorded checkout. Each contained 4,200 entries. Each was compressed and checked against the source tree, including every file digest, before releasing the expanded copy. The compressed archives and checksums remain in the corresponding private scratch directories. No active preview, checkout, dependency or canonical artifact changed. Free space increased from about 22.46 to 23.10 GB. Companion 93 reported a 10 GB reserve and no active work.
