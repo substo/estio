@@ -11,7 +11,7 @@ Out of scope for every group: Knowledge pages (`studio/(tenant)/knowledge/**`), 
 | # | Group | Pages (under `app/(main)`) | Status |
 | --- | --- | --- | --- |
 | 1 | App shell | Sidebars, top bar and navigation for both brands (`components/app-shell/`, `admin/_components/admin-navigation.tsx`), `select-location`, `dashboard`, `studio/select`, the `(main)` root (`page.tsx`) | done (b3d2828c) |
-| 2 | Studio Library | `studio/(tenant)/library`, `library/[recordId]`, `library/[recordId]/template` | done (SHA2) |
+| 2 | Studio Library | `studio/(tenant)/library`, `library/[recordId]`, `library/[recordId]/template` | done (9b841824) |
 | 3 | Studio Content | `studio/(tenant)/content/**` (create, idea-reviews, script-briefs, templates, `[recordId]`, shoot) | todo |
 | 4 | Studio other | Studio home (`studio/(tenant)/page.tsx`), `youtube`, `schedules/**`, `jobs/**`, `bin`, `brand-profile`, `onboarding`, `related-history`, `records/**`, `studio/invite/[token]` | todo |
 | 5 | CRM Contacts and Companies | `admin/contacts/**` (list, view, edit, modal routes), `admin/companies/**` | todo |
@@ -58,4 +58,4 @@ Commit: b3d2828c. Not deployed (deploy follows Task 2).
 
 ### Task 2: Studio Library (2026-12-15)
 
-Commit: SHA2. Deploy: see the report in the thread. The detail page panels (transcript, slides, summary, comments, Knowledge line) mostly use shadcn semantic classes, which now resolve to Form through the shell's bridge. Raw colours (amber, emerald, red) were replaced with `form-*` names, section cards became soft fills, and tabs became Form pills.
+Commit: 9b841824. Deploy: see the report in the thread. The detail page panels (transcript, slides, summary, comments, Knowledge line) mostly use shadcn semantic classes, which now resolve to Form through the shell's bridge. Raw colours (amber, emerald, red) were replaced with `form-*` names, section cards became soft fills, and tabs became Form pills.
