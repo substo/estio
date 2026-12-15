@@ -86,7 +86,9 @@ export function listVideoDestinations(access: ImportResultReader & { role: strin
     SELECT i.id,i.subject_id AS "subjectId",i.destination_id AS "topicId",
       coalesce(t.path,i.destination_label) AS path,studio.studio_video_destination_current(i) AS current,
       i.revoked_at IS NOT NULL AS stopped,(i.actor=${access.userId} OR ${access.role === "ADMIN"}) AS "canStop",
-      coalesce(slides.status,body.status) AS status,
+      CASE WHEN body.status<>'succeeded' THEN body.status ELSE coalesce(slides.status,body.status) END AS status,
+      CASE WHEN body.status<>'succeeded' THEN body.last_error_code ELSE slides.last_error_code END AS "errorCode",
+      studio.studio_video_allowance_status(i,${access.userId}) AS allowance,
       coalesce(i.transcription_wait,CASE WHEN body.id IS NULL THEN studio.studio_import_knowledge_wait_reason(i) END) AS wait
     FROM studio.studio_knowledge_imports i
     LEFT JOIN studio.studio_knowledge_destination_paths(${access.locationId}) t ON t.id=i.destination_id
@@ -97,4 +99,26 @@ export function listVideoDestinations(access: ImportResultReader & { role: strin
       AND (${access.role === "ADMIN"} OR t.scope=0)
       AND (${importRecordVisible(access, recordId)})
     ORDER BY i.requested_at,i.id`);
+}
+
+
+export async function authorizeVideoAllowance(locationId: string, recordId: string, bindingId: string, version: string, requestId: string) {
+  const access = await requireOwnStudioCommandLocation(locationId);
+  try {
+    return await studioDb.call<{ jobId: string; bindingId: string; paidMicros: 0 }>("studio_authorize_video_allowance", {
+      p_location: access.locationId, p_app: access.app, p_actor: access.userId, p_source: recordId,
+      p_binding: bindingId, p_version: version, p_request: requestId,
+    });
+  } catch (error) {
+    if (error instanceof StudioDbError) {
+      if (["40001", "KA005", "KA008", "KA012"].includes(error.code ?? "")) {
+        throw new StudioCommandError("The evidence or allowance changed. Close this dialog and refresh the page.", 409);
+      }
+      if (error.code === "55P03") throw new StudioCommandError("A comparison is still settling. Try again shortly.", 409);
+      if (error.code === "42501" || error.code === "P0002") {
+        throw new StudioCommandError("Only the current destination requester can renew this allowance.", 403);
+      }
+    }
+    throw error;
+  }
 }

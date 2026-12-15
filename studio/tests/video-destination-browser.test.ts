@@ -10,15 +10,21 @@ const origin = "https://video-destination.fixture.invalid";
 const path = "Seed library / Warehouse / Cabinets";
 const otherPath = "Seed library / Shop / Cabinets";
 
-test("the Library picker asks for confirmation at desktop and phone widths", async () => {
+test("the Library picker and allowance renewal require confirmation at desktop and phone widths", async () => {
   const bundle = await build({
     stdin: {
       resolveDir: process.cwd(), loader: "tsx", contents: `
       import { createRoot } from "react-dom/client";
       import { LibraryAddDialog } from "./app/(main)/studio/_components/library-add-dialog";
-      import { AddVideoToKnowledge } from "./app/(main)/studio/_components/source-video-destinations";
+      import { AddVideoToKnowledge, VideoDestinationLinks } from "./app/(main)/studio/_components/source-video-destinations";
+      const destination = { id: "fixture-binding", subjectId: "subject", topicId: "topic",
+        path: "Seed library / Warehouse / " + "LongPath".repeat(20), current: true, stopped: false, canStop: false,
+        status: "failed", wait: null,
+        allowance: { jobId: "fixture-job", version: "a".repeat(64), maxTokens: 500000, maxMs: 600000 } };
       createRoot(document.querySelector("main")).render(<><AddVideoToKnowledge locationId="fixture" recordId="fixture-video" />
-        <LibraryAddDialog locationId="fixture" /></>);
+        <LibraryAddDialog locationId="fixture" />
+        <VideoDestinationLinks locationId="fixture" recordId="fixture-video" links={[destination]} results={[]} canMutate={true} />
+        <VideoDestinationLinks locationId="fixture" recordId="other-video" links={[destination]} results={[]} canMutate={false} /></>);
     `,
     },
     bundle: true, write: false, jsx: "automatic", platform: "browser",
@@ -44,6 +50,12 @@ test("the Library picker asks for confirmation at desktop and phone widths", asy
               return { ok: true, data: { state: "started", path: nested.path } };
             }
             export const removeVideoDestination = async () => ({ ok: true });
+            globalThis.renewals = [];
+            export async function renewVideoAllowance(...args) {
+              renewals.push(args);
+              if (renewals.length === 1) return { ok:false, error: "The result could not be confirmed." };
+              return { ok:true };
+            }
           `,
         };
         plugin.onResolve({ filter: /.*/ }, ({ path }) => path in mocks ? { path, namespace: "fixture" } : undefined);
@@ -128,6 +140,39 @@ test("the Library picker asks for confirmation at desktop and phone widths", asy
       ]);
       assert.deepEqual((imports[1] as { videoDestination: { choice: object } }).videoDestination.choice,
         { kind: "subject", name: "Seed inventory", template: "platform" });
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      assert.equal(await page.getByText("Run allowance exhausted. Completed sections are saved.").count(), 2);
+      const renew = page.getByRole("button", { name: "Renew allowance", exact: true });
+      assert.equal(await renew.count(), 1);
+      await renew.focus();
+      await page.keyboard.press("Enter");
+      const cancel = dialog.getByRole("button", { name: "Cancel", exact: true });
+      await cancel.waitFor();
+      assert.equal(await cancel.evaluate(el => el === document.activeElement), true);
+      const renewBox = await dialog.boundingBox();
+      assert.ok(renewBox && renewBox.x >= 0 && renewBox.x + renewBox.width <= viewport.width + 1 && renewBox.height <= viewport.height);
+      assert.equal(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
+      await dialog.getByText("Paid API allowance is zero.", { exact: false }).waitFor();
+      for (const key of ["Tab", "Tab", "Tab", "Shift+Tab", "Shift+Tab"]) {
+        await page.keyboard.press(key);
+        assert.equal(await dialog.evaluate(el => el.contains(document.activeElement)), true);
+      }
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      assert.equal(await renew.evaluate(el => el === document.activeElement), true);
+      assert.equal(await page.evaluate(() => (globalThis as any).renewals.length), 0);
+      await page.keyboard.press("Enter");
+      const authorize = dialog.getByRole("button", { name: "Authorize new allowance" });
+      await authorize.focus();
+      await page.keyboard.press("Enter");
+      await dialog.getByRole("alert").getByText("The result could not be confirmed.").waitFor();
+      await authorize.click();
+      await dialog.waitFor({ state: "hidden" });
+      await page.getByText("New allowance authorized.", { exact: false }).waitFor();
+      const [first, retry] = await page.evaluate(() => (globalThis as any).renewals);
+      assert.deepEqual(first, retry);
+      assert.deepEqual(first.slice(0, 4), ["fixture", "fixture-video", "fixture-binding", "a".repeat(64)]);
       assert.deepEqual(errors, []);
       await page.close();
     }

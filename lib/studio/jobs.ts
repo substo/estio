@@ -5,6 +5,7 @@ import { auth } from "@clerk/nextjs/server";
 import { getStudioAccess, type StudioAccess } from "./access";
 import { canManageStudioAi } from "./ai-settings-policy";
 import { canResumeKnowledgePaste } from "./knowledge-job-status";
+import type { VideoAllowance } from "./video-destination-policy";
 import { isKnowledgeId } from "./knowledge-policy";
 
 export interface StudioExecutionUsage {
@@ -33,6 +34,8 @@ export interface StudioJobRow {
   pasteProgress?: { done: number; total: number } | null;
   leaseExpired?: boolean;
   budgetExhausted: boolean;
+  videoComparison?: boolean;
+  videoAllowance?: (VideoAllowance & { recordId: string; bindingId: string; path: string }) | null;
   paidSynthesisAttempt?: boolean;
 }
 /** Device retries consume the paired manager's subscription authority. */
@@ -74,7 +77,10 @@ export async function listStudioJobs(locationId: string, page = 0, focus?: strin
       select t.id,t.kind,t.status,t.attempts,t.max_attempts,t.run_after,t.last_error_code,t.last_error_message,
         t.created_at,t.finished_at,t.execution_target,t.device_id,t.result,
         coalesce(t.status='running' AND t.lease_expires_at<=clock_timestamp(),false) AS "leaseExpired",
-        coalesce(t.knowledge_ms_left=0 OR t.knowledge_tokens_left=0,false) AS "budgetExhausted",
+        CASE WHEN t.payload ? 'videoDestinationId'
+          THEN video.allowance IS NOT NULL OR coalesce(t.last_error_code='knowledge_budget_exhausted',false)
+          ELSE coalesce(t.knowledge_ms_left=0 OR t.knowledge_tokens_left=0,false) END AS "budgetExhausted",
+        t.payload ? 'videoDestinationId' AS "videoComparison",video.allowance AS "videoAllowance",
         CASE WHEN t.kind='studio.knowledge_synthesize'
           THEN studio.studio_synthesis_needs_review(t.location_id,NULL,t.id) ELSE false END AS "paidSynthesisAttempt",
         coalesce(t.payload ? 'projectAccess' AND t.created_by_clerk_user_id=${access.userId},false) AS "projectRequester",
@@ -102,6 +108,8 @@ export async function listStudioJobs(locationId: string, page = 0, focus?: strin
           case when t.kind='studio.knowledge_synthesize' and t.result ? 'executionUsage' then
             (t.result->'executionUsage')||'{"funding":"subscription","costMicros":null}'::jsonb end) as "executionUsage"
       from page t
+      left join lateral (select studio.studio_video_job_allowance_status(t::studio.studio_jobs,${access.app},${access.userId}) AS allowance) video
+        on t.payload ? 'videoDestinationId'
       left join lateral (
         select jsonb_build_object('provider',u.provider,'model',u.model,'funding',CASE WHEN u.provider='ollama' THEN 'local' WHEN u.provider IN ('codex','claude') THEN 'subscription' END,
           'elapsedMs',u.elapsed_ms,'tokens',u.input_tokens::bigint+u.output_tokens,
@@ -141,7 +149,9 @@ export async function studioJobAction(locationId: string, jobId: string, action:
       select execution_target,
         t.payload ? 'pasteSubmissionId' AS "isPaste",
         coalesce(t.payload ? 'pasteSubmissionId' AND t.created_by_clerk_user_id=${access.userId},false) AS "pasteRequester",
-        coalesce(t.knowledge_ms_left=0 OR t.knowledge_tokens_left=0,false) AS "budgetExhausted",
+        CASE WHEN t.payload ? 'videoDestinationId'
+          THEN studio.studio_video_job_allowance_status(t,${access.app},${access.userId}) IS NOT NULL
+          ELSE coalesce(t.knowledge_ms_left=0 OR t.knowledge_tokens_left=0,false) END AS "budgetExhausted",
         CASE WHEN t.kind='studio.knowledge_synthesize'
           THEN studio.studio_synthesis_needs_review(t.location_id,NULL,t.id) ELSE false END AS "paidSynthesisAttempt",
         (select jsonb_build_object('revoked_at', d.revoked_at) from studio.studio_devices d

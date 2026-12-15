@@ -6,10 +6,12 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
+import { videoSectionLimit } from "@/lib/studio/knowledge-job-status";
 import { BLOCKED_TEXT, type ImportResult } from "@/lib/studio/import-knowledge-policy";
 import type { VideoDestinationConfirmation, VideoDestinationLink } from "@/lib/studio/video-destination-policy";
 import { removeVideoDestination, saveVideoDestination } from "./video-destination-actions";
 import { ImportResultLine } from "./import-knowledge-line";
+import { VideoAllowanceButton } from "./video-allowance-button";
 import { VideoDestinationPicker } from "./video-destination-picker";
 
 export function AddVideoToKnowledge({ locationId, recordId }: { locationId: string; recordId: string }) {
@@ -73,30 +75,36 @@ export function VideoDestinationLinks({ locationId, recordId, links, results, ca
     <h3 className="font-medium">Knowledge destinations</h3>
     <ul className="space-y-2">{links.map(link => {
       const result = results.find(item => item.bindingId === link.id);
+      const sectionLimit = link.status === "failed" ? videoSectionLimit(link.errorCode ?? null) : null;
       const status = link.stopped ? "Learning stopped." : !link.current ? "Destination unavailable. Learning is paused."
+        : link.allowance ? "Run allowance exhausted. Completed sections are saved."
         : link.wait ? BLOCKED_TEXT[link.wait] ?? "Waiting for evidence or your paired Mac."
-        : result ? null : link.status === "running" || link.status === "queued" ? "Comparison in progress."
+        : sectionLimit ?? (result ? null : link.status === "running" || link.status === "queued" ? "Comparison in progress."
         : link.status === "succeeded" ? "Comparison saved."
         : link.status ? "Comparison stopped. Check the job details or confirm the destination again."
-        : "Waiting for saved evidence or your paired Mac.";
+        : "Waiting for saved evidence or your paired Mac.");
       return <li key={link.id} className="flex flex-wrap items-start justify-between gap-2 rounded-lg border p-3 text-sm">
         <div className="min-w-0 space-y-1 break-words">
-          {result ? <ImportResultLine recordId={recordId} result={result} /> : link.current ? <Link className="font-medium text-primary underline" href={`/studio/knowledge/subjects/${link.subjectId}?topic=${link.topicId}`}>{link.path}</Link>
+          {result ? <ImportResultLine recordId={recordId} result={result} paused={Boolean(link.allowance)} /> : link.current ? <Link className="font-medium text-primary underline" href={`/studio/knowledge/subjects/${link.subjectId}?topic=${link.topicId}`}>{link.path}</Link>
             : <p className="font-medium">{link.path}</p>}
           {status ? <p className="text-muted-foreground">{status}</p> : null}
         </div>
-        {canMutate && link.canStop && !link.stopped ? <AlertDialog>
-          <AlertDialogTrigger asChild><Button variant="outline" type="button" size="sm">Stop learning</Button></AlertDialogTrigger>
-          <AlertDialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-lg">
-            <AlertDialogHeader>
-              <AlertDialogTitle>Stop learning in {link.path}?</AlertDialogTitle>
-              <AlertDialogDescription>Studio keeps this video, past changes and citations. It stops future comparisons for this link.</AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction disabled={busy} onClick={() => void remove(link.id)}>Stop learning</AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog> : null}
+        <div className="flex flex-wrap gap-2">
+          {canMutate && link.allowance?.version ? <VideoAllowanceButton locationId={locationId} recordId={recordId}
+            bindingId={link.id} allowance={link.allowance} path={link.path} /> : null}
+          {canMutate && link.canStop && !link.stopped ? <AlertDialog>
+            <AlertDialogTrigger asChild><Button variant="outline" type="button" size="sm">Stop learning</Button></AlertDialogTrigger>
+            <AlertDialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-lg">
+              <AlertDialogHeader>
+                <AlertDialogTitle>Stop learning in {link.path}?</AlertDialogTitle>
+                <AlertDialogDescription>Studio keeps this video, past changes and citations. It stops future comparisons for this link.</AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction disabled={busy} onClick={() => void remove(link.id)}>Stop learning</AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog> : null}
+        </div>
       </li>;
     })}</ul>
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}

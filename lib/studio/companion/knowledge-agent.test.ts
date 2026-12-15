@@ -538,3 +538,20 @@ test("Library receipts commit only after the native turn and every tool result f
     assert.deepEqual(calls, mode === "before-launch" ? [] : ["read_thread"]);
   }
 });
+
+test("an exhausted direct video lease stops before tool or provider dispatch", async () => {
+  const handler = createKnowledgeAgentHandler({
+    ...base,
+    fetcher: async () => assert.fail("A zero-budget lease exposed source evidence"),
+    adapter: () => assert.fail("A zero-budget lease selected a provider"),
+  });
+  const runBudget = {
+    deadline: new Date(Date.now() + 10_000).toISOString(),
+    remainingMs: 10_000, unitMs: 10_000, remainingTokens: 0, unitTokens: 0, paidMicros: 0,
+  };
+  await assert.rejects(handler({ ...job, payload: {
+    subjectId: id, topicId: id, sourceRevisionId: id, capability: id, videoDestinationId: id,
+    sourceKind: "watch", update: true, sourceIntakeVersion: 1, sourceSectionsVersion: 1,
+    promptVersion: knowledgeAgentVersion, runBudget,
+  } }, context), (error: unknown) => error instanceof StudioJobError && error.code === "knowledge_budget_exhausted");
+});

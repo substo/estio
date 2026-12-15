@@ -1,9 +1,11 @@
 import { studioRouteParams } from "@/lib/studio/route-context";
 import Link from "next/link";
+import { auth } from "@clerk/nextjs/server";
 import { notFound } from "next/navigation";
 import { canManageStudioAi } from "@/lib/studio/ai-settings-policy";
 import { listStudioJobs, studioDiagnosticDisplayResult, canRetryStudioJob } from "@/lib/studio/jobs";
 import { studioJobKindLabels } from "@/lib/studio/worker/handlers";
+import { VideoAllowanceButton } from "../../_components/video-allowance-button";
 import { AutoRefresh } from "../../_components/auto-refresh";
 import { canAuthorizeKnowledgePaste, knowledgeJobState } from "@/lib/studio/knowledge-job-status";
 import { AuthorizePasteBudgetButton, JobActionButton, WorkerCheckButton } from "./job-buttons";
@@ -16,11 +18,11 @@ export default async function StudioJobsPage({ params, searchParams }: { params:
   const { locationId } = await studioRouteParams(params);
   const { page: pageParam, job: focus } = await searchParams;
   const page = Math.max(0, Math.min(1000, Math.trunc(Number(pageParam) || 0)));
-  const result = await listStudioJobs(locationId, page, focus);
+  const [result, session] = await Promise.all([listStudioJobs(locationId, page, focus), auth()]);
   if (!result) notFound();
   return (
     <main className="mx-auto max-w-4xl space-y-8 p-6 md:p-10">
-      <AutoRefresh active={result.jobs.some(job => job.status === "queued" || job.status === "running")} />
+      <AutoRefresh active={result.jobs.some(job => job.status === "queued" && !job.videoAllowance || job.status === "running")} />
       <header className="space-y-2">
         <h1 className="text-3xl font-semibold tracking-tight">Jobs</h1>
         <p className="text-muted-foreground">Processing for this Business. Mac jobs wait for their paired companion, with no automatic paid API fallback. Hosted jobs run on the server.</p>
@@ -61,9 +63,12 @@ export default async function StudioJobsPage({ params, searchParams }: { params:
             {" · "}{job.knowledgeRunUsage.debitedTokens.toLocaleString("en-GB")} tokens charged against allowance
             {job.knowledgeRunUsage.unreportedAttempts > 0 ? ` · ${job.knowledgeRunUsage.unreportedAttempts} without totals` : ""}
           </p> : null}
-          {job.last_error_message && job.status !== "succeeded" ? <p className={job.status === "failed" ? "text-destructive" : "text-muted-foreground"}>{job.last_error_message}</p> : null}
+          {job.last_error_message && job.status !== "succeeded" && !job.videoAllowance ? <p className={job.status === "failed" ? "text-destructive" : "text-muted-foreground"}>{job.last_error_message}</p> : null}
           {diagnosticResult ? <details className="pt-2"><summary className="cursor-pointer font-medium">Check result</summary><pre className="mt-2 whitespace-pre-wrap break-all rounded-md bg-muted p-3 text-xs">{diagnosticResult}</pre></details> : null}
           {job.status === "failed" && canRetryStudioJob(result.access, job) ? <JobActionButton locationId={locationId} jobId={job.id} action="retry" label={job.isPaste ? "Resume from saved section" : undefined} /> : null}
+          {!session.actor && job.videoAllowance?.version && job.videoAllowance.jobId === job.id
+            ? <VideoAllowanceButton locationId={locationId} recordId={job.videoAllowance.recordId}
+                bindingId={job.videoAllowance.bindingId} allowance={job.videoAllowance} path={job.videoAllowance.path} /> : null}
           {canAuthorizeKnowledgePaste(job)
             ? <AuthorizePasteBudgetButton locationId={locationId} jobId={job.id} /> : null}
           {job.status === "queued" || job.status === "running" && job.projectRequester ? <JobActionButton locationId={locationId} jobId={job.id} action="cancel" /> : null}

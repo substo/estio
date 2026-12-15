@@ -1,11 +1,12 @@
 "use server";
 
 import { z } from "zod";
+import { resolveTenantContext } from "@/lib/auth/tenant-context";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import { StudioCommandError } from "@/lib/studio/command-error";
 import { screenActionResult } from "@/lib/studio/knowledge-screen-mutations";
 import { videoDestinationConfirmation, type VideoDestinationConfirmation } from "@/lib/studio/video-destination-policy";
-import { confirmVideoDestination, searchVideoDestinations, stopVideoDestination } from "@/lib/studio/video-destinations";
+import { authorizeVideoAllowance, confirmVideoDestination, searchVideoDestinations, stopVideoDestination } from "@/lib/studio/video-destinations";
 
 async function activeLocation(expected: string) {
   const { locationId } = await studioRouteParams(Promise.resolve({}));
@@ -32,4 +33,14 @@ export async function saveVideoDestination(location: string, sourceId: string, i
 export async function removeVideoDestination(location: string, sourceId: string, bindingId: string) {
   return screenActionResult(async () =>
     stopVideoDestination(await activeLocation(location), record.parse(sourceId), record.parse(bindingId)));
+}
+
+export async function renewVideoAllowance(location: string, sourceId: string, bindingId: string, version: string, requestId: string) {
+  return screenActionResult(async () => {
+    const context = await resolveTenantContext();
+    if (!context?.locationId) throw new StudioCommandError("Sign in to your authorized workspace account.", 403);
+    if (context.locationId !== location) throw new StudioCommandError("The selected workspace changed. Reload this page.", 409);
+    return authorizeVideoAllowance(context.locationId, record.parse(sourceId), record.parse(bindingId),
+      z.string().regex(/^[a-f0-9]{64}$/).parse(version), record.parse(requestId));
+  });
 }

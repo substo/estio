@@ -83,6 +83,9 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     if (!input.success) throw new StudioJobError("invalid_job_payload", "Invalid Knowledge comparison job.", false);
     const { subjectId, topicId, sourceRevisionId, capability, sourceKind, discussUpdateId, answerOnly, setup, learn, update, part, projectAccess: project, projectTopic, pasteSubmissionId, setupOutlineVersion, subjectInstructions } = input.data;
     const librarySection = input.data.sourceSectionsVersion === knowledgeLibrarySectionsVersion;
+    if (input.data.videoDestinationId && budget && (budget.unitMs <= 0 || budget.unitTokens <= 0)) {
+      throw new StudioJobError("knowledge_budget_exhausted", "The video comparison used its allowance. Saved sections are available.", false);
+    }
     const projectLocal = project?.policy.localOnly === true;
     const localOnly = projectLocal || input.data.localOnly === true;
     const supplied = job.route ?? job.payload.route;

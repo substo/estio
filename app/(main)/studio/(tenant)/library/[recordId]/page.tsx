@@ -251,7 +251,8 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   const outlinePending = outline?.batches.some(batch => ["queued", "running"].includes(batch.status)) ?? false;
   const extractionStopped = outline?.batches.some(batch => ["failed", "cancelled", "dead"].includes(batch.status)) ?? false;
   const knowledgePending = outlinePending || (!video && importKnowledgeActive(importKnowledge))
-    || importResults.some(result => result.bindingId && result.active);
+    || importResults.some(result => result.bindingId && result.active
+      && !videoDestinations.some(link => link.id === result.bindingId && link.allowance));
   const addToSubject = canAddToSubject
     ? <SourceSubjectIntake locationId={locationId} recordId={recordId} subjects={subjectOptions} /> : null;
   const knowledgePanel = <div className="space-y-3">

@@ -23,15 +23,25 @@ export function canAuthorizeKnowledgePaste(job: PasteRecovery & {
     Boolean(job.pasteProgress && job.pasteProgress.done < job.pasteProgress.total);
 }
 
+export function videoSectionLimit(code: string | null) {
+  if (code === "knowledge_context_limit") return "A video section exceeds the available model context.";
+  if (code === "knowledge_token_limit") return "A video section exceeded its lease token limit.";
+  if (code === "knowledge_time_limit") return "A video section exceeded its lease time limit.";
+  return null;
+}
+
 type KnowledgeWait = "authority" | "ready" | "provider" | "mac" | "local_model" | "resources";
 
 export function knowledgeJobState(job: {
   status: string; kind: string; last_error_code: string | null;
-  pasteWait?: KnowledgeWait | null; leaseExpired?: boolean; budgetExhausted?: boolean;
+  pasteWait?: KnowledgeWait | null; leaseExpired?: boolean; budgetExhausted?: boolean; videoComparison?: boolean;
 }) {
   if (job.kind !== "studio.knowledge_agent") return null;
+  if (job.status === "queued" && job.videoComparison && job.budgetExhausted) return { label: "Run allowance exhausted" };
   if (job.status === "failed" || job.status === "dead") {
     if (job.budgetExhausted) return { label: "Run allowance exhausted" };
+    const videoLimit = job.videoComparison ? videoSectionLimit(job.last_error_code) : null;
+    if (videoLimit) return { label: "Video section stopped", detail: videoLimit };
     if (job.last_error_code === "knowledge_context_limit" || job.last_error_code === "local_model_unavailable") {
       return { label: "Needs attention", href: "/settings/ai", action: "Check Research settings" };
     }

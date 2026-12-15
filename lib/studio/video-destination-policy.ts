@@ -20,9 +20,11 @@ export const videoDestinationConfirmation = z.object({
 
 export type VideoDestinationConfirmation = z.infer<typeof videoDestinationConfirmation>;
 export type VideoDestination = { id: string; subjectId: string; path: string; name: string; mode: "ask" | "auto" };
+export type VideoAllowance = { jobId: string; version: string | null; maxTokens: number; maxMs: number };
+
 export type VideoDestinationLink = {
   id: string; subjectId: string; topicId: string; path: string; current: boolean; stopped: boolean; canStop: boolean;
-  status: string | null; wait: string | null;
+  status: string | null; wait: string | null; errorCode?: string | null; allowance?: VideoAllowance | null;
 };
 
 export function isLibraryVideo(url: string | null, payload: Record<string, unknown> = {}) {
