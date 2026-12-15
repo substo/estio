@@ -4,7 +4,7 @@ Source of truth for the Knowledge v2 build. Scope: [knowledge-v2-architecture.md
 
 The main orchestrator thread owns this file. Update it after every slice merges, deploys or fails.
 
-**Current release, 15 December 2026.** All seven phases have shipped to production. Green serves `685b7609`, build `JEwFKxtH6j_gSM8dRqYuH`. The paired Mac runs Companion 87 from `e812841a`. [Live status and next check](2026-12-15/knowledge-v2-companion-87-live.md). [Combined acceptance](2026-12-14/knowledge-v2-release-acceptance.md) remains open. Production erasure stays off by owner decision.
+**Current release, 15 December 2026.** All seven phases have shipped to production. Blue serves `756223ab`, build `F6p2NZnBp84ASGcfsXgwH`. The paired Mac runs Companion 87 during the scheduled comparison. [Live verification](2026-12-15/knowledge-v2-companion-88-live.md). [Combined acceptance](2026-12-14/knowledge-v2-release-acceptance.md) remains open. Production erasure stays off by owner decision.
 
 ## How to update
 
@@ -332,6 +332,7 @@ The clean canonical checkout matched the remote tip. Both standalone checks and 
 
 | Date | Decision | Source |
 |---|---|---|
+| 2026-12-15 | Deploy the [combined Review and notification release](2026-12-15/knowledge-v2-companion-88-live.md) at `756223ab`. Update the idle Mac to Companion 88. | Owner |
 | 2026-12-15 | Start Companion 85, deploy 4c91a9f7 and verify the scheduled import. Claude is limited to startup checks. | Owner |
 | 2026-12-15 | Deploy a228ea1e and verify the scheduled import. Keep Companion 84 online. | Owner |
 | 2026-12-15 | Retry release 959ecc17 and start Companion 84 after verification. | Owner |
