@@ -292,6 +292,10 @@ At 08:21 blue still served `959ecc17`. The old green process had drained. The wo
 
 **[Comparison budget regression](2026-12-15/knowledge-v2-conversation-comparison-budget.md).** Local `0b0b15c4` reproduces the context stop with synthetic turns of the same count and byte sizes. The original fixture stopped on a thread page. Production stopped on the outline. Companion 85 estimates serialized evidence and keeps exchanges intact. Three batches of 18, 15 and 2 turns completed under the original allowance, including a 45,000-byte exchange. An unchanged retry produced no new comparison or proposal. Oversized evidence preserved the cursor. The disposable routing suite, 91 focused tests and strict changed-module checks passed. No migration changed. Release integration and live acceptance remain open.
 
+**[Companion 85 release](2026-12-15/knowledge-v2-companion-85-release.md).** The remote tip and clean canonical checkout advanced to `4c91a9f7`. The updated replay kept the failed 84 job in place. Companion 85 resumed from its saved position with the existing server response format. Three batches succeeded and the unchanged retry made no duplicate proposals. The build, 40 repeated checks, strict changed-module TypeScript and both entry points passed. The schema and migration hashes matched the base.
+
+At 09:04 production still served `a228ea1e` on green. All 30 migration checksums and 431 citations matched. The watch lease had cleared and its position was unchanged. Companion 84 was idle. Clearing only the verified prior preview cache released 3,773,018,112 allocated bytes and left 25,734,721,536 bytes free. The first schedule sweep can wake this watch. Verify a ready 85 heartbeat before the new server release.
+
 ## Decision log
 
 | Date | Decision | Source |
