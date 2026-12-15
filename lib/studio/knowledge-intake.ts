@@ -43,7 +43,9 @@ export async function executeKnowledgeIntake(locationId: string, command: z.infe
       const waitingReason = decision && !decision.candidates.length ? decision.stopReason : null;
       return waitingReason ? { submissionId, waitingReason } : { submissionId };
     }
-    return await requestImportedKnowledge(locationId, command.sourceId, undefined, command.subjectId);
+    const result = await requestImportedKnowledge(locationId, command.sourceId, undefined, command.subjectId);
+    if (result.state === "library_only") throw new StudioCommandError("Use Add to Knowledge from the video to confirm a destination.", 409);
+    return result;
   } catch (error) {
     if (error instanceof StudioDbError && error.code === "P0002") {
       throw new StudioCommandError(command.action === "paste" ? "Choose an available subject and topic." : "Choose an available subject and a saved source with evidence.", 409);

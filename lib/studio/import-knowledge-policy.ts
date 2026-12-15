@@ -9,7 +9,9 @@ export interface ImportTaught {
 }
 export interface ImportResult {
   subjectId: string; subject: string | null; bindingId: string | null; jobIds: string[];
+  destinationId?: string | null;
   active: boolean; completed: boolean; taught: ImportTaught;
+  failed?: boolean; progress?: Array<{ part: "body" | "slides"; done: number; total: number }>;
 }
 export interface ImportKnowledge {
   subjectId: string; subject: string | null; requestedAt: string; transcriptionStatus: string | null;

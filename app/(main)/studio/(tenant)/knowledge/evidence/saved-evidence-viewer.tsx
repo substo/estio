@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { knowledgeCitationHref, savedTranscriptHref } from "@/lib/studio/citation-navigation";
-import { describeEvidencePosition, evidenceUuid, POSITION_LABELS, RELATION_LABELS, type SavedEvidence } from "@/lib/studio/knowledge-evidence-policy";
+import { correctedSpeechPosition, describeEvidencePosition, evidenceUuid, POSITION_LABELS, RELATION_LABELS, type SavedEvidence } from "@/lib/studio/knowledge-evidence-policy";
 import { knowledgePasteHref } from "@/lib/studio/knowledge-source-lifecycle-policy";
 import { safeStudioSourceUrl } from "@/lib/studio/library-policy";
 import { SUBJECT_SOURCE_LABELS, type SubjectSourceKind } from "@/lib/studio/knowledge-subject-sources-policy";
@@ -24,7 +24,11 @@ export function SavedEvidenceViewer({ evidence, backHref, embedded = false }: {
   const slide = !evidence.source.removed && type === "ocr" && typeof transcriptionId === "string" && evidenceUuid.test(transcriptionId)
     && typeof frameIndex === "number" && Number.isInteger(frameIndex) && frameIndex >= 0 && frameIndex <= 199
     ? `/studio/video-frames/${transcriptionId}/${frameIndex}` : null;
-  const library = !evidence.source.removed && evidence.source.recordId
+  const correctedRecord = evidence.positionStatus === "verified_native" && correctedSpeechPosition(evidence.position)
+    && typeof evidence.position.recordId === "string"
+    && evidenceUuid.test(evidence.position.recordId) ? evidence.position.recordId : null;
+  const library = correctedRecord ? savedTranscriptHref(correctedRecord, evidence)
+    : !evidence.source.removed && evidence.source.recordId
     ? type === "speech"
       ? savedTranscriptHref(evidence.source.recordId, evidence)
       : knowledgeCitationHref(evidence.source.recordId, evidence.evidenceId)
@@ -67,7 +71,7 @@ export function SavedEvidenceViewer({ evidence, backHref, embedded = false }: {
         href={`/studio/knowledge/subjects/${evidence.subjectId}?chat=${evidence.conversationTurnId}`}>Open original Ask AI message</Link>}
       {paste && <Link className="text-primary hover:underline" href={paste}>Open original paste</Link>}
       {slide && <a className="text-primary hover:underline" href={slide} target="_blank" rel="noopener noreferrer">Open saved slide</a>}
-      {library && <Link className="text-primary hover:underline" href={library}>Open original</Link>}
+      {library && <Link className="text-primary hover:underline" href={library}>{correctedRecord ? "Open saved transcript quote" : "Open original"}</Link>}
       {!library && url && <a className="text-primary hover:underline" href={url} target="_blank" rel="noopener noreferrer">Open original</a>}
       {evidence.subjectId && <Link className="text-primary hover:underline" href={`/studio/knowledge/subjects/${evidence.subjectId}`}>Open subject</Link>}
     </div>}

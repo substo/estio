@@ -1,3 +1,4 @@
+import { correctionPlan, type CorrectionCheck } from "../transcript-correction-policy";
 import type { SlideOccurrence } from "../video-transcription-policy";
 import { z } from "zod";
 import { deviceCall, type DeviceCallOptions } from "./http-queue";
@@ -21,6 +22,8 @@ export interface VideoDeviceApi {
   progress?(lease: VideoLease, progress: { phase: string; percent?: number; detail?: string }): Promise<void>;
   /** What YouTube reported about the video, including the top comments; optional so older fakes still work. */
   meta?(lease: VideoLease, meta: SourceMeta): Promise<void>;
+  correctionPlan?(lease: VideoLease): Promise<z.infer<typeof correctionPlan> | null>;
+  correctionCheck?(lease: VideoLease, check: CorrectionCheck): Promise<boolean>;
   verify(lease: VideoLease, indexes: number[]): Promise<{ requested: number; verified: number; missing: number }>;
 }
 const reserved = z.array(z.object({ index: z.number().int(), status: z.enum(["pending", "verified"]), uploadUrl: z.string().url().max(4000).optional(), expiresInSeconds: z.number().optional() })).max(40);
@@ -33,6 +36,8 @@ export function createVideoDeviceApi(credentials: DeviceCredentials, options: De
     transcriptSaved: async (lease, chunkCount) => { await call("video_transcript_saved", lease, { chunkCount }, z.boolean()); },
     progress: async (lease, progress) => { await call("video_progress", lease, progress, z.boolean()); },
     meta: async (lease, meta) => { await call("video_meta", lease, { meta }, z.boolean()); },
+    correctionPlan: lease => call("video_correction_plan", lease, {}, correctionPlan.nullable()),
+    correctionCheck: (lease, check) => call("video_correction_check", lease, { check }, z.boolean()),
     reserve: (lease, frames) => call("video_frames_reserve", lease, { frames }, reserved),
     verify: (lease, indexes) => call("video_frames_verify", lease, { indexes }, verified),
     async upload(url, bytes, signal) {

@@ -37,9 +37,14 @@ BEGIN
     UPDATE studio.studio_devices SET seen_at=statement_timestamp()-interval '3 days',
       report=report-'knowledgeAgentConversationVersion' WHERE id=device;
   END IF;
-  request:=studio.studio_request_import_knowledge(loc,'substo',actor,video,capture,subject);
+  IF to_regprocedure('studio.studio_confirm_video_destination(text,text,text,uuid,uuid,jsonb,text,uuid,text)') IS NOT NULL THEN
+    request:=studio.studio_confirm_video_destination(loc,'substo',actor,video,gen_random_uuid(),
+      jsonb_build_object('kind','existing','id',topic,'expectedPath','Seed library / Seed storage'),'auto',capture,NULL);
+  ELSE
+    request:=studio.studio_request_import_knowledge(loc,'substo',actor,video,capture,subject);
+  END IF;
   IF recover THEN
-    ASSERT request->>'state'='blocked',request::text;
+    ASSERT request->>'state' IN ('waiting','blocked'),request::text;
     PERFORM studio.studio_import_knowledge_nudge(loc);
     PERFORM studio.studio_import_knowledge_nudge(loc);
     ASSERT (SELECT count(*)=1 AND bool_and(kind='blocked' AND ref='mac')

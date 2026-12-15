@@ -8,6 +8,8 @@ import { FormButton } from "@/components/form/button";
 import { Input } from "@/components/ui/input";
 import { readVideoNotQueuedReason } from "@/lib/studio/video-state-text";
 import { recordLinkId } from "@/lib/studio/record-link-policy";
+import { isLibraryVideo, type VideoDestinationConfirmation } from "@/lib/studio/video-destination-policy";
+import { VideoDestinationPicker } from "./video-destination-picker";
 import { LIBRARY_PLATFORMS, platformLabels } from "@/lib/studio/library-presentation";
 
 export function LibraryImportForm({ locationId, inputRef, deferRefresh }: {
@@ -22,17 +24,22 @@ export function LibraryImportForm({ locationId, inputRef, deferRefresh }: {
   const [pending, setPending] = useState<"open" | "continue" | null>(null);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState<{ href: string; notice: string } | null>(null);
+  const [addingDestination, setAddingDestination] = useState(false);
+  const [destination, setDestination] = useState<{ choice: VideoDestinationConfirmation; path: string } | null>(null);
   const [opening, startOpening] = useTransition();
   useEffect(() => { if (saved) inputRef.current?.focus(); }, [inputRef, saved]);
+  const submitting = useRef(false);
   const request = useRef<{ fingerprint: string; key: string } | null>(null);
   const ambiguous = /^@?[\w.-]+$/.test(input.trim()) && !!input.trim();
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || opening) return;
+    if (submitting.current || opening || !input.trim()) return;
+    submitting.current = true;
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     const open = !(submitter instanceof HTMLButtonElement && submitter.value === "continue");
     setPending(open ? "open" : "continue"); setError(""); setSaved(null);
-    const body = { input: input.trim(), ...(ambiguous ? { platform } : {}), transcribe: true, extractKnowledge: true };
+    const body = { input: input.trim(), ...(ambiguous ? { platform } : {}), transcribe: true,
+      ...(destination ? { videoDestination: destination.choice } : {}) };
     const fingerprint = JSON.stringify(body);
     try {
       if (request.current?.fingerprint !== fingerprint) request.current = { fingerprint, key: crypto.randomUUID() };
@@ -44,33 +51,55 @@ export function LibraryImportForm({ locationId, inputRef, deferRefresh }: {
       const reason = transcription?.status === "not_queued" ? readVideoNotQueuedReason(transcription.reason) : null;
       const setup = new URLSearchParams();
       if (reason) setup.set("transcriptionSetup", reason);
-      if (result.knowledgeSetup === "unavailable" || result.knowledgeSetup === "no_subject") setup.set("knowledgeSetup", result.knowledgeSetup);
       const href = `/studio/library/${result.recordId}${setup.size ? `?${setup}` : ""}`;
+      if (result.knowledgeDestination?.error) {
+        setError(`The video was saved. ${result.knowledgeDestination.error}`);
+        setSaved({ href, notice: "" });
+        setDestination(null);
+        return;
+      }
       if (open) {
         startOpening(() => router.push(href));
       } else {
-        setInput(""); setPlatform("");
+        setInput(""); setPlatform(""); setAddingDestination(false); setDestination(null);
         setSaved({ href, notice: transcription?.status === "not_queued" ? transcription.message ?? ""
           : transcription?.status === "queued" || transcription?.status === "reused" ? "Transcription queued on your Mac." : "" });
         // The empty-library trigger can disappear after the first save. Keep the dialog mounted while adding more.
         deferRefresh(() => router.refresh());
       }
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not connect. Try again with the same source."); }
-    finally { setPending(null); }
+    finally {
+      submitting.current = false;
+      setPending(null);
+    }
   }
   const busy = pending !== null || opening;
   return <form onSubmit={submit} className="min-w-0 space-y-3" aria-label="Add to library" aria-busy={busy}>
     <label htmlFor={inputId} className="block text-sm font-medium">Source URL or @handle</label>
     <div className="flex min-w-0 flex-col gap-3">
-      <Input ref={inputRef} id={inputId} value={input} onChange={event => { setInput(event.target.value); setError(""); }} required maxLength={20000} disabled={busy} placeholder="Paste a video, post, channel URL or @handle" className="min-w-0 flex-1" />
+      <Input ref={inputRef} id={inputId} value={input} onChange={event => { setInput(event.target.value); setError(""); setDestination(null); setAddingDestination(false); }} required maxLength={20000} disabled={busy} placeholder="Paste a video, post, channel URL or @handle" className="min-w-0 flex-1" />
       {ambiguous ? <select aria-label="Handle platform" required value={platform} disabled={busy} onChange={event => setPlatform(event.target.value)} className="fm-field"><option value="">Choose platform</option>{LIBRARY_PLATFORMS.filter(item => item !== "other").map(item => <option key={item} value={item}>{platformLabels[item]}</option>)}</select> : null}
-      <div className="grid gap-2 sm:grid-cols-2">
-        <FormButton type="submit" variant="primary" value="open" disabled={busy || !input.trim()} loading={pending === "open" || opening} icon={<ArrowRight aria-hidden="true" />}>
-          {opening ? "Opening source…" : pending === "open" ? "Saving source…" : "Add and open"}
+      {isLibraryVideo(input.trim()) ? <>
+        <FormButton type="button" className="w-fit max-w-full" variant="ghost" aria-expanded={addingDestination} disabled={busy}
+          onClick={() => { setAddingDestination(!addingDestination); setDestination(null); }}>
+          {addingDestination ? "Keep in Library only" : "Choose Knowledge destination"}
         </FormButton>
-        <FormButton type="submit" value="continue" disabled={busy || !input.trim()} loading={pending === "continue"} icon={<Plus aria-hidden="true" />}>
-          {pending === "continue" ? "Saving source…" : "Save and add another"}
+        {addingDestination && !destination ? <VideoDestinationPicker locationId={locationId} busy={busy} confirmLabel="Choose" autoFocus
+          onConfirm={(choice, path) => setDestination({ choice, path })} /> : null}
+        {destination ? <p className="min-w-0 [overflow-wrap:anywhere] text-sm">Knowledge destination: <strong>{destination.path}</strong>
+          {destination.choice.mode === "ask" ? " · Ask first" : " · Automatic"}</p> : null}
+      </> : null}
+      <div className={destination ? "grid min-w-0 gap-2" : "grid min-w-0 gap-2 sm:grid-cols-2"}>
+        <FormButton type="submit" variant="primary" value="open" disabled={busy || !input.trim()}
+          loading={pending === "open" || opening} icon={<ArrowRight aria-hidden="true" />}>
+          <span className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">
+            {opening ? "Opening source…" : pending === "open" ? "Saving source…" : destination ? `Save and compare in ${destination.path}` : "Add and open"}
+          </span>
         </FormButton>
+        {!destination ? <FormButton type="submit" value="continue" disabled={busy || !input.trim()}
+          loading={pending === "continue"} icon={<Plus aria-hidden="true" />}>
+          <span className="whitespace-normal">{pending === "continue" ? "Saving source…" : "Save and add another"}</span>
+        </FormButton> : null}
       </div>
     </div>
     {error ? <p role="alert" className="fm-note">{error}</p> : null}

@@ -1,9 +1,11 @@
 import { studioRouteParams } from "@/lib/studio/route-context";
 import Link from "next/link";
+import { auth } from "@clerk/nextjs/server";
 import { notFound } from "next/navigation";
 import { canManageStudioAi } from "@/lib/studio/ai-settings-policy";
 import { listStudioJobs, studioDiagnosticDisplayResult, canRetryStudioJob } from "@/lib/studio/jobs";
 import { studioJobKindLabels } from "@/lib/studio/worker/handlers";
+import { VideoAllowanceButton } from "../../_components/video-allowance-button";
 import { AutoRefresh } from "../../_components/auto-refresh";
 import { StudioTime } from "../../_components/studio-time";
 import { canAuthorizeKnowledgePaste, knowledgeJobState } from "@/lib/studio/knowledge-job-status";
@@ -18,12 +20,12 @@ export default async function StudioJobsPage({ params, searchParams }: { params:
   const { locationId } = await studioRouteParams(params);
   const { page: pageParam, job: focus } = await searchParams;
   const page = Math.max(0, Math.min(1000, Math.trunc(Number(pageParam) || 0)));
-  const result = await listStudioJobs(locationId, page, focus);
+  const [result, session] = await Promise.all([listStudioJobs(locationId, page, focus), auth()]);
   if (!result) notFound();
   const timeZone = result.access.timeZone;
   return (
     <FormPage width="form">
-      <AutoRefresh active={result.jobs.some(job => job.status === "queued" || job.status === "running")} />
+      <AutoRefresh active={result.jobs.some(job => job.status === "queued" && !job.videoAllowance || job.status === "running")} />
       <header style={{ display: "grid", gap: "0.6rem" }}>
         <Crumbs items={[{ label: "Studio", href: "/studio" }, { label: "Jobs" }]} />
         <div className="fm-page-head">
@@ -48,10 +50,13 @@ export default async function StudioJobsPage({ params, searchParams }: { params:
             <p className="fm-meta">{job.execution_target === "device" ? "On your Mac" : "On the server"} · started <StudioTime value={job.created_at} timeZone={timeZone} />{job.finished_at && valid(job.finished_at) ? <> · finished <StudioTime value={job.finished_at} timeZone={timeZone} /></> : nextTry ? <> · next try <StudioTime value={job.run_after} timeZone={timeZone} /></> : null}</p>
             {job.pasteProgress ? <p className="fm-body">{job.pasteProgress.done} of {job.pasteProgress.total} sections saved</p> : null}
             {state?.detail ? <p className="fm-meta">{state.detail}</p> : null}
-            {job.last_error_message && job.status !== "succeeded" ? <p className={job.status === "failed" ? "fm-note" : "fm-meta"}>{job.last_error_message}</p> : null}
+            {job.last_error_message && job.status !== "succeeded" && !job.videoAllowance ? <p className={job.status === "failed" ? "fm-note" : "fm-meta"}>{job.last_error_message}</p> : null}
             <div className="fm-decision">
               {state?.href ? <Link className="fm-btn fm-btn--sm" href={state.href}>{state.action}</Link> : null}
               {canRetry ? <JobActionButton locationId={locationId} jobId={job.id} action="retry" label={job.isPaste ? "Resume from saved section" : undefined} /> : null}
+              {!session.actor && job.videoAllowance?.version && job.videoAllowance.jobId === job.id
+                ? <VideoAllowanceButton locationId={locationId} recordId={job.videoAllowance.recordId}
+                    bindingId={job.videoAllowance.bindingId} allowance={job.videoAllowance} path={job.videoAllowance.path} /> : null}
               {canAuthorizeKnowledgePaste(job) ? <AuthorizePasteBudgetButton locationId={locationId} jobId={job.id} /> : null}
               {job.status === "queued" || job.status === "running" && job.projectRequester ? <JobActionButton locationId={locationId} jobId={job.id} action="cancel" /> : null}
             </div>

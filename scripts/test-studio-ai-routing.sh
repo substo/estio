@@ -203,8 +203,6 @@ bash studio/tests/knowledge-paid-budget-race.sh "$routing_test_dir/socket" "$rou
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --set=phase4_server_results=1 --file=studio/tests/knowledge-phase4-source-assertions.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --set=phase4_server_results=1 --file=studio/tests/knowledge-phase4-external-sources-assertions.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-phase4-server-results-fixture.sql
-STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_erasure_storage?host=$routing_test_dir/socket" \
-  npx tsx --experimental-test-module-mocks --test studio/tests/knowledge-phase4-server-results.test.ts
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction --file=prisma/migrations/20261219251000_knowledge_v2_project_access/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-project-access-assertions.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=prisma/migrations/20261219252000_knowledge_v2_project_overview/migration.sql
@@ -248,6 +246,47 @@ done
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage \
   --file=prisma/migrations/20261219276000_studio_pending_summary_claim/migration.sql \
   --file=studio/tests/library-summary-scheduled-claim-assertions.sql
+"${routing_psql[@]}" --command='CREATE DATABASE knowledge_video_allowance TEMPLATE knowledge_erasure_storage'
+"${routing_psql[@]}" --dbname=knowledge_video_allowance --file=studio/tests/knowledge-video-allowance-legacy.sql
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction \
+  --file=prisma/migrations/20261218610000_studio_slide_occurrences/migration.sql \
+  --file=prisma/migrations/20261219277000_knowledge_v2_library_sections/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-library-sections-assertions.sql
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction \
+  --file=prisma/migrations/20261219278000_studio_transcript_corrections/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/transcript-correction-assertions.sql
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction \
+  --file=prisma/migrations/20261219279000_knowledge_v2_video_destinations/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-video-destinations-assertions.sql \
+  --file=studio/tests/knowledge-library-sections-assertions.sql
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --set=explicit_video_destinations=1 \
+  --file=studio/tests/knowledge-phase4-external-sources-assertions.sql
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction \
+  --file=prisma/migrations/20261219280000_studio_transcript_correction_batches/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --set=explicit_video_destinations=1 \
+  --file=studio/tests/knowledge-video-destinations-assertions.sql \
+  --file=studio/tests/knowledge-phase4-external-sources-assertions.sql \
+  --file=studio/tests/knowledge-library-sections-assertions.sql
+"${routing_psql[@]}" --dbname=knowledge_video_allowance --single-transaction \
+  --file=prisma/migrations/20261218610000_studio_slide_occurrences/migration.sql \
+  --file=prisma/migrations/20261219277000_knowledge_v2_library_sections/migration.sql \
+  --file=prisma/migrations/20261219278000_studio_transcript_corrections/migration.sql \
+  --file=prisma/migrations/20261219279000_knowledge_v2_video_destinations/migration.sql \
+  --file=prisma/migrations/20261219280000_studio_transcript_correction_batches/migration.sql \
+  --file=prisma/migrations/20261219281000_knowledge_v2_corrected_video/migration.sql \
+  --file=prisma/migrations/20261219282000_knowledge_v2_video_allowance/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_video_allowance --set=explicit_video_destinations=1 \
+  --file=studio/tests/knowledge-video-allowance-assertions.sql \
+  --file=studio/tests/knowledge-corrected-video-assertions.sql \
+  --file=studio/tests/knowledge-library-sections-assertions.sql
+STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_video_allowance?host=$routing_test_dir/socket" \
+  npx tsx --test studio/tests/knowledge-video-allowance-race.db.test.ts
+"${routing_psql[@]}" --command='CREATE DATABASE knowledge_correction_batches TEMPLATE knowledge_erasure_storage'
+STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_correction_batches?host=$routing_test_dir/socket" \
+  npx tsx --test studio/tests/transcript-correction-batches.db.test.ts
+bash studio/tests/knowledge-video-destination-race.sh "$routing_test_dir/socket" "$routing_test_dir"
+STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_erasure_storage?host=$routing_test_dir/socket" \
+  npx tsx --experimental-test-module-mocks --test studio/tests/knowledge-phase4-server-results.test.ts studio/tests/knowledge-video-destination-search.db.test.ts
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_erasure_storage?host=$routing_test_dir/socket" \
   npx tsx --experimental-test-module-mocks --test lib/studio/knowledge-home-search.db.test.ts \
   2>&1 | sed -E 's#postgres(ql)?://[^ ]+#[redacted]#g'

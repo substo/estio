@@ -735,3 +735,58 @@ test("M1 slide redo replaces a cached high-resolution software rendition", async
     assert.ok(seen.some(detail => detail.includes("yt-dlp, 1080p H.264")));
   } finally { await rm(mediaCacheDir, { recursive: true, force: true }); }
 });
+
+test("the capture saves verified OCR and original ASR for the server to schedule correction", async () => {
+  const f = fixture();
+  const deps = f.deps();
+  deps.api.correctionPlan = async () => assert.fail("Capture work must finish before asking for a correction batch");
+  const result = await createVideoTranscribeHandler(deps)(job(), context());
+  assert.equal(result.outcome, "transcribed");
+  assert.ok(f.uploads.length);
+  assert.deepEqual(f.chunks.flat(), segments);
+  assert.equal((f.metas[0] as SourceMeta).description, meta.description);
+});
+
+test("backfill checks saved evidence without downloading and rejects a fabricated model choice", async () => {
+  const f = fixture();
+  const choiceId = "b".repeat(32);
+  const receipts: unknown[] = [];
+  const deps = f.deps(async request => request.validate({ ids: [choiceId] }));
+  const plan = {
+    done: false as const, batch: 0, fingerprint: "a".repeat(32), route: { candidates: [{ kind: "device_codex", model: "test-model" }] },
+    groups: [{ line: 0, chunkIndex: 0, segment: 1, from: 0, through: 6, original: "Maubin", contextFrom: 0, context: "Maubin",
+      choices: [{ id: choiceId, replacement: "Mobbin", confidence: 0.9, frames: 14, distanceSeconds: 13,
+        evidence: { key: "9", kind: "slide", version: "fixture", excerpt: "Mobbin reference", from: 0, through: 6, ranges: [] } }] }],
+  } satisfies NonNullable<Awaited<ReturnType<NonNullable<typeof deps.api.correctionPlan>>>>;
+  deps.api.correctionPlan = async () => receipts.length ? { done: true } : plan;
+  deps.api.correctionCheck = async (_lease, check) => { receipts.push(check); return true; };
+  const result = await createVideoTranscribeHandler(deps)(job({ correctionOnly: true }), context());
+  assert.deepEqual(result, { transcriptCorrection: true });
+  assert.equal(f.runs.length, 0);
+  assert.deepEqual(receipts, [{ fingerprint: "a".repeat(32), batch: 0, ids: [choiceId], provider: "codex", model: "test-model" }]);
+  const invalid = f.deps(async request => request.validate({ ids: ["c".repeat(32)] }));
+  invalid.api.correctionPlan = async () => plan;
+  invalid.api.correctionCheck = async () => assert.fail("Cannot save an invented choice");
+  await assert.rejects(createVideoTranscribeHandler(invalid)(job({ correctionOnly: true }), context()),
+    (error: unknown) => error instanceof StudioJobError && error.code === "video_correction_check_failed" && !error.retryable);
+
+  const revoked = f.deps();
+  const originalAdapter = revoked.adapter;
+  let reads = 0;
+  revoked.api.correctionPlan = async () => ++reads === 1 ? {
+    ...plan, route: { candidates: [...plan.route.candidates, { kind: "device_claude", model: "fixture-fallback" }] },
+  } : plan;
+  revoked.api.correctionCheck = async () => assert.fail("Cannot save from a withdrawn fallback");
+  revoked.adapter = provider => ({
+    ...originalAdapter(provider),
+    provider,
+    readiness: async () => ({
+      installed: true, authenticated: true, ready: provider !== "codex",
+      loginMethod: provider === "codex" ? "chatgpt" : "claudeai", models: [],
+    }),
+    generate: async () => assert.fail("Cannot send evidence to a withdrawn fallback"),
+  });
+  await assert.rejects(createVideoTranscribeHandler(revoked)(job({ correctionOnly: true }), context()),
+    (error: unknown) => error instanceof StudioJobError && error.code === "video_correction_route_changed" && error.retryable);
+  assert.equal(reads, 2);
+});

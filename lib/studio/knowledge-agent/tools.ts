@@ -1,3 +1,4 @@
+import { redactEvidenceSecrets } from "../companion/knowledge-conversation-redaction";
 import { knowledgeMaintenanceComparison } from "../knowledge-maintenance-policy";
 import { applicability, checkPeriod, knowledgeAnswerSubmission, knowledgeAnswerWithContext } from "./answer";
 import { knowledgeQueryEmbedding } from "../../ai/knowledge-embedding";
@@ -97,7 +98,7 @@ const deviceTools = {
   read_source_chunk: tool("Read source text with sensitive material masked. For a stored paste, read the current section only. Other sources may provide nextCursor.", {
     sourceRevisionId: id, chunkId: id.optional(), cursor,
   }),
-  read_thread: tool("Read the next page of the selected conversation delta, in chronological order. Read to the end before proposing. Each part ID can anchor an exact quote.", { cursor }),
+  read_thread: tool("Read the next page of the selected source or the current Library video section. Read to the end of the current selection before proposing. Each part ID can anchor an exact quote.", { cursor }),
   propose_change: {
     description: 'Stage a Knowledge change. Base versions map target IDs to versions from reads. Cite a direct quote from the selected source. For insert and revise, give levels for the exact proposed text. Write a headline and 3–6 bullets using "**Bold label:** One plain outcome sentence." Give each bullet and each full-text sentence span its supporting zero-based evidenceRefs indexes in citations. Span offsets count Unicode code points from zero. The end offset is exclusive.',
     input: z.object({
@@ -255,6 +256,12 @@ export function knowledgeAgentPrompt(skill: string, names = knowledgeAgentToolsF
     .map(({ name, description, inputSchema }) => schemasOnMcpOnly ? name : `${name}\n${description}\n${JSON.stringify(inputSchema)}`).join("\n\n")}`;
 }
 
+export const knowledgeLibrarySectionsVersion = 1;
+export const knowledgeLibraryCheckpoint = knowledgeAgentTools.complete_intake.input
+  .omit({ supersededProposalIds: true }).extend({ processedPartIds: z.array(id).length(1) }).strict()
+  .refine(({ skipReason, skipReasons }) => [skipReason ?? "", ...Object.values(skipReasons ?? {})]
+    .every(reason => redactEvidenceSecrets(reason) === reason));
+
 export const knowledgeAgentCompletion = z.union([z.object({
   knowledgeAgent: z.literal(true),
   capability: id,
@@ -264,6 +271,7 @@ export const knowledgeAgentCompletion = z.union([z.object({
   usage: z.object({ input: z.number().int().min(0).max(10_000_000), cached: z.number().int().min(0).max(10_000_000).nullable(), output: z.number().int().min(0).max(10_000_000) }).nullable(),
   projectPass: z.literal(true).optional(),
   pasteCheckpoint: knowledgeAgentTools.complete_intake.input.optional(),
+  sourceCheckpoint: knowledgeLibraryCheckpoint.optional(),
   maintenance: knowledgeMaintenanceComparison.optional(),
   wallMs: z.number().int().min(0).max(900_000),
   /** The agent's plain-words answer when the owner is discussing a pending update. */

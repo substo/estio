@@ -101,3 +101,43 @@ test("a project pass replays its persisted completion before the next scheduled 
     assert.deepEqual(seen, ["complete", "claim"]);
     assert.deepEqual(await readdir(directory), []);
 });
+
+test("a Library section replays its persisted completion before the next scheduled claim", async t => {
+    const directory = await mkdtemp(join(tmpdir(), "library-completion-"));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const credentials = { origin: "https://studio-fixture.invalid", token: "studio_device_" + "a".repeat(43) };
+    const id = "11111111-1111-4111-8111-111111111111";
+    const lease = "22222222-2222-4222-8222-222222222222";
+    const result = { knowledgeAgent: true, sourceCheckpoint: { processedPartIds: [id], proposalIds: [], skipReason: "No further facts." }, capability: id, provider: "codex", model: "fixture",
+        usage: { input: 400, output: 100, cached: 0 }, wallMs: 42 };
+    const seen: string[] = [];
+    const queue = createDeviceStudioQueue(credentials, {
+        knowledgeCompletionDirectory: directory,
+        fetcher: async () => { throw new Error("fixture response lost"); },
+    });
+    await assert.rejects(queue.complete(id, "worker:old", result, lease), StudioCompletionPending);
+    assert.deepEqual(await readdir(directory), [`${lease}.json`]);
+
+    const resumed = createDeviceStudioQueue(credentials, {
+        knowledgeCompletionDirectory: directory,
+        knowledgeAgentReady: () => true,
+        fetcher: async (url, init) => {
+            const response = JSON.parse(String(init?.body));
+            if (String(url).endsWith("/complete")) {
+                const parsed = readDeviceCommand("complete", response);
+                assert.deepEqual(parsed, { jobId: id, workerId: "worker:old", leaseToken: lease, result });
+                seen.push("complete");
+                return Response.json({ ok: true, data: true });
+            }
+            const claim = readDeviceCommand("claim_scheduled", response);
+            assert.equal(claim.knowledgeLibrarySectionsVersion, 1);
+            assert.equal(claim.resourceMode, "normal");
+            seen.push("claim");
+            return Response.json({ ok: true, data: { jobs: [], maintenanceAllowed: true } });
+        },
+    });
+    assert.equal(safeDeviceCapabilities({ knowledgeAgentVersion: 1, knowledgeLibrarySectionsVersion: 1 }).knowledgeLibrarySectionsVersion, 1);
+    assert.deepEqual(await resumed.claim("worker:new", 1, 120, "normal"), []);
+    assert.deepEqual(seen, ["complete", "claim"]);
+    assert.deepEqual(await readdir(directory), []);
+});

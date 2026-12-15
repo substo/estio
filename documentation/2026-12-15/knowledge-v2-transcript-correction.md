@@ -1,0 +1,28 @@
+# Knowledge 4.7 transcript correction
+
+Companion 98 checks YouTube-backed Library video speech after the Mac finishes OCR. Other Library video formats do not use this capture path. The check uses the video's current verified frames and all their occurrence ranges. It uses the captured title, description and channel, with saved Library metadata as a fallback. It excludes comments. New captures retain the source description in the saved metadata.
+
+The server builds token and phrase choices from verbatim evidence. Phonetic similarity selects comparisons. Edit distance, exact slide timing and repetition rank the choices. The requesting Account's paired Mac checks the choices in the Location's Research subscription order. The prompt treats speech and evidence as untrusted text. It accepts candidate IDs or an empty list. Studio checks the provider, capture, lease, original span and exact evidence again before saving. An OCR failure leaves the ASR available for summary. Unavailable or failed correction checks leave the saved speech available.
+
+Migration `20261219278000_studio_transcript_corrections` stores an append-only transcript overlay with the original and replacement, native position, character offsets, evidence excerpt and version, confidence and method. The Library marks changed words and exposes the original and source evidence. Undo creates another revision and blocks the native span. A new capture of the same video retains the block when the speech text and timing match exactly. Search indexes both forms. Summaries use the current overlay and the existing paired-Mac request. An accepted correction or Undo retains finished summary job results and refreshes the current request. The original ASR, older revisions and saved citation excerpts remain available under existing Library retention.
+
+## Scoped recovery and backfill
+
+The service function `studio_request_transcript_correction(location, app, actor, record, dry_run)` checks one Library record. Keep `dry_run` true to get eligibility and capture IDs with no queued work. Set it to false after confirming the record and Account. The function uses the same Location AI authority as video processing. It selects the Account's compatible Mac and uses the existing device job queue. The job checks saved evidence, without requesting YouTube, downloading video, running ASR, or creating a Knowledge destination. The same record and capture pair reuses its job. A failed job can use the existing Jobs retry path. Offline or quota waits follow the bounded device retry policy.
+
+The current candidate check accepts up to 60 speech spans per capture. If more qualify, it leaves ASR available and makes no edit. A follow-on should checkpoint bounded candidate batches instead of raising the cap.
+
+## Verification
+
+- Focused TypeScript tests covered candidate extraction, original offsets with Unicode, metadata, multiple occurrences, absent and weak evidence, stale choices, no-change and constrained device replies. The synthetic timing test found two candidate corrections 13 and 27 seconds from the nearest OCR ranges across 14 slides. It preserved the already correct occurrence.
+- A disposable PostgreSQL 17 and pgvector fixture exercised video lease, exact evidence, receipt replay, immutable ASR, dual index, summary input, authorized Undo, stale Undo and late OCR backfill. Corrected quotes opened by immutable revision before and after Undo. The fixture checks Location isolation and cascading deletion. The combined routing harness includes the fixture for the coordinator's run.
+- A synthetic browser fixture used the actual correction component and a stubbed Undo action. At 1280 × 800, Tab reached the correction, Enter opened the evidence and Escape returned focus to the word. At 375 × 667, the disclosure fit the viewport, and keyboard Undo restored the text and focused the line. The fixture did not run the signed-in Library page or a physical touch device.
+- The focused strict TypeScript and diff checks passed. The approved recordings, live providers, release build and production acceptance were outside this verification run.
+
+## 4.8 and remaining 4.7 work
+
+The standard Library form now requests transcription without requesting Knowledge enrollment. Older clients, discovery and the existing implicit SQL registration paths still require the 4.8 destination gate. A correction or backfill requests no subject. Preserve the explicit destination, watch permission and review setting before any replay. Keep the saved history of legacy inferred destinations without using them as authorization.
+
+The existing Knowledge jobs still read the pinned raw transcript. Use `studio_current_transcript_correction` to resolve the current overlay before creating new authorized speech inputs. Save that immutable revision ID alongside the existing capture, chunk and segment. The service function `studio_corrected_transcript_quote` verifies an exact quote with zero-based Unicode character offsets within the corrected segment, excluding the timestamp. Keep the original raw-anchor verifier available for saved citations.
+
+Use the 4.6 section cursor view to compare unit address and input revision. Rebuild only units whose primary speech or related evidence changed. Keep quotes, outcomes, usage and cursor history from the prior job. Pin the corrected revision in a new authorized replay and skip unchanged units by address and input fingerprint. This change does not wire corrected anchors into Knowledge publication or rerun Knowledge sections. Source-specific findings and the consent picker remain in the 4.8 slice.

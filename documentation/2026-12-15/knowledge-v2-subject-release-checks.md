@@ -51,3 +51,31 @@ All four migration files ran together at Read Committed. Role checks passed. The
 The [disposable benchmark](knowledge-subject-bin-latency-follow-up.md) includes the before and after results. All 140 routing tests and SQL assertions passed. Two sessions exercised concurrent writes and foreign references. The 73 focused checks, 40-entry type check and both startup tests passed during integration. The full build at `183145ae` generated 110 pages. Git confirmed that all application and build inputs stayed identical through `4731043a`. Only the unpublished migration, tests and documentation changed. The new SQL was verified separately against its exact file hashes.
 
 **Next live check.** After the approved rollout, open the fictional subject and preview removal. Cancel it. Verify the three reading levels, one pair of summary actions, search navigation, and the five page changes. Leave pending proposals, files and all live records intact. Destructive acceptance uses disposable data only.
+
+## Release handoff
+
+The coordinator fast-forwarded `release/studio-go-live` from `ae735daa` to `f2d475dbd1dd400a74c44e1a9f18d158c1ff3bec`. Git verified the remote tip. The clean canonical checkout matched the same revision, with no included local changes. The final commit changes documentation only. The four SQL hashes still match the rehearsal. The active task checkout is marked keep for acceptance.
+
+The previous application build remains available. Its idle compiler cache was compressed and all ten file digests matched. The compressed copy uses 516,297,806 bytes for 3,779,039,232 allocated bytes of original cache. After the other build released space, the common volume had 28,138,373,120 bytes available. The Mac reported Companion 93, E5, Setup 14 and no work in progress. Estio had no paired device. No recent paid reservation or settlement appeared in either edition.
+
+Before rollout the green manifest, Estio HTML, canonical build artifact and version endpoint agreed on build `QXpKZji99Tf08tWj_xzZz`, revision `a023f872`. Web, Studio, scraper and viewing relay processes were online. The release handoff does not establish a production deployment.
+
+## Production and signed-in checks
+
+On 15 December 2026 the owner authorized deployment of `f2d475db` and signed-in verification without deletion. The release coordinator combined that commit with the Form design system and video import changes. One deployer ran the migrate-only rollout. The Knowledge coordinator verified the result independently. No second deployment ran for these checks.
+
+- **Release.** Git confirmed that `f2d475db` is an ancestor of the clean canonical and remote `release/studio-go-live` tip `92da9e66e014d5cf48a4f43d157348508ad116bb`. The combined build and five-migration rollback rehearsal passed. The deployment reused the verified build.
+- **Production.** At 18:59 and 19:03 UTC the blue manifest, canonical build, Estio public HTML and version endpoint agreed on `VWkoEoCBZ5yLZnGR5Xd_f`. Health passed. The web, hosted Studio worker, scraper and viewing relay were online. One version request returned HTTP 502 before deployment. The next check passed while the old build still served. No rollback was observed.
+- **Database.** Two fresh read-only checks matched all 276 migration checksums, including the four Knowledge migrations. None were pending or unfinished. The subject Bin table exists. All 432 exact citation snapshots matched before and after the browser checks.
+- **Mac.** Substo reported Companion 93 at cutover and Companion 94 after the coordinated video import update. The version-specific check for 93 then rejected the new version. The same check for the release's version 94 passed. The Mac was idle with processing enabled, Setup 14 and local E5. Estio had no paired device. Both editions showed zero held or recently settled charges. The post-release inventory measured 26,451,464,192 free bytes.
+
+### Signed-in Harbour Library
+
+The checks used the [signed-in Substo reader](https://substo.com/studio/knowledge/subjects/e52c2ec4-b38f-4005-a127-cec81404955a?level=3) at 390 × 844 and 1280 × 840 CSS pixels. These were browser viewports. No physical iPhone test ran.
+
+- **Reading.** The direct link selected Full text. On Services, Headlines, Bullets and Full text selected levels 1, 2 and 3 and changed the visible body. The three views showed 0, 9 and 3 evidence links respectively. After Services → Reading room → Services, the page had three Statements, one Refresh summary and one Edit knowledge card. No horizontal page overflow or “Never learned” label appeared. Two automation attempts on offscreen topic links did not navigate. Clicking visible links completed the round trip at both widths.
+- **Removal.** More → Remove subject opened the impact preview in about 5.5 seconds including browser interaction. It fit the phone width. The preview showed 4 topics, 9 Statements, 12 revisions, 12 citations, 6 saved pastes, 13 Review changes, 27 saved conversations, 47 learning jobs, 3 source registrations and 3 saved settings. It listed no blockers. It described 30-day recovery, retained items and stopped jobs. Both Move to Bin and Delete forever were visible. **Only Cancel was selected.** The dialog closed and returned focus to the trigger. The subject remained in the list and reopened. Settings and the subject card also offered removal.
+- **Search.** Searching for “lantern” returned three results. The sixteen-day result opened current revision 2 and its saved evidence. Back to search results preserved the query. The result snippets displayed literal Markdown markers such as `**New loan period:**`. This remains a display issue.
+- **Other controls.** All takeaways selected All findings. The leaf menu offered Remove empty topic. The fixture had no linked Library item to unlink. Empty-topic removal, unlinking, Bin, restore, expiry and permanent removal retain their disposable-test evidence. File deletion used a synthetic store. No live record was removed, unlinked or edited.
+
+The automatic conversation comparison remains a separate acceptance check. Its earlier web helper pins `a023f872`. For the next read-only check, compare the live manifest with the current canonical build and this new release record. A change from the old web revision alone does not establish a watch failure.

@@ -1,3 +1,4 @@
+import { checkSavedTranscript } from "./transcript-correction";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
@@ -195,6 +196,13 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
   const { pace, coolingDown, block } = deps.youtubePacing ?? createYoutubePacing(deps);
   let workingClient: string | null | undefined;
   return async (job, context) => {
+    if (job.payload.correctionOnly === true) {
+      if (!deps.enabled()) fail("local_policy", "Turn on Mac processing to check the saved transcript.", true, 300);
+      const lease = { jobId: job.id, workerId: context.workerId, leaseToken: job.lease_token };
+      const checked = await checkSavedTranscript(deps, lease, context.signal);
+      if (!checked) fail("video_correction_waiting", "The saved transcript check could not finish. Check the Mac subscription and try again.", true, 300);
+      return { transcriptCorrection: true };
+    }
     const parsed = payloadSchema.safeParse(job.payload);
     const video = parsed.success ? canonicalYoutubeVideo(parsed.data.url) : null;
     if (!parsed.success || !video || video.videoId !== parsed.data.videoId || video.url !== parsed.data.url) fail("invalid_job_payload", "This transcription job is invalid.");
@@ -555,7 +563,13 @@ export function createVideoTranscribeHandler(deps: VideoTranscribeDeps): StudioJ
       report("info", undefined, "Checking the video on YouTube");
       // Owner imports can select and fetch audio in the same yt-dlp invocation.
       // Discovery still checks metadata and relevance before it touches media.
-      if (cached) { meta = cached.meta; source = cached.source; }
+      if (cached) {
+        meta = cached.meta;
+        source = cached.source && {
+          ...cached.source,
+          description: cached.source.description || parseYoutubeSourceMeta({ description: meta.description }).description,
+        };
+      }
       else if (!payload.gate) {
         try {
           const limits = ["--match-filter", `!is_live & duration > 0 & duration <= ${Math.min(payload.limits.maxSeconds, VIDEO_LIMITS.maxSeconds)}`, "--max-filesize", `${maxMediaMb}M`];

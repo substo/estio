@@ -275,6 +275,19 @@ test("Saved video evidence keeps a timestamp range and links to the original sli
   assert.match(slide, new RegExp(`/studio/video-frames/${evidenceId}/1"[^>]*>Open saved slide`));
 });
 
+test("A removed video still links to its verified correction quote", async () => {
+  mockClient();
+  const { SavedEvidenceViewer } = await import("./evidence/saved-evidence-viewer");
+  const html = renderToStaticMarkup(<SavedEvidenceViewer evidence={savedEvidence({
+    positionStatus: "verified_native", fromSnapshot: true,
+    position: { type: "speech", recordId: sourceId, correctionRevisionId: id, transcriptionId: evidenceId,
+      chunkIndex: 0, segment: 2, segmentStart: 2, segmentEnd: 30, start_sec: 65 },
+  }, { removed: true, recordId: null, originalSaved: false })} />);
+  assert.match(html, /Corrected speech, characters 3–30 · Position verified in the source/);
+  assert.match(html, new RegExp(`/studio/library/${sourceId}\\?citationStatement=${statementId}&amp;citationRevision=2&amp;citationEvidence=${evidenceId}#transcript"[^>]*>Open saved transcript quote`));
+  assert.match(html, /Our \$97 membership launched\./);
+});
+
 test("A historical revision says so and still shows its own quote and statement text", async () => {
   mockClient();
   const { SavedEvidenceViewer } = await import("./evidence/saved-evidence-viewer");
@@ -387,6 +400,7 @@ function mockClient() {
   mock.module("./subjects/topic-structure-actions", { namedExports: {
     loadSplitStatements() {}, previewSubjectTopicChange() {}, submitSubjectTopicChange() {},
   } });
+  mock.module("../library/transcript-correction-actions", { namedExports: { undoTranscriptCorrection() {} } });
   mock.module("./subjects/actions", { namedExports: { submitChangeCommand() {}, submitSubjectCommand() {}, submitReadingLevelCommand() {}, retryCascadeStep() {} } });
 }
 
@@ -1066,4 +1080,25 @@ test("topic history shows attribution, retained links, pins, and available Undo 
   assert.equal((html.match(/aria-label="Undo topic change/g) ?? []).length, 1);
   assert.match(html, /Newer changes/);
   assert.match(html, /Older changes/);
+});
+
+test("Library section results show durable progress, a stopped pass, and final counts", async () => {
+  const { ImportResultLine } = await import("../../_components/import-knowledge-line");
+  const result = {
+    subjectId: id, subject: "Storage", bindingId: evidenceId, jobIds: [statementId, evidenceId],
+    active: true, completed: true, taught: { added: 2, updated: 0, review: 1, skips: ["No OCR text was saved for this slide."] },
+    progress: [{ part: "body" as const, done: 16, total: 16 }, { part: "slides" as const, done: 3, total: 10 }],
+  };
+  const working = renderToStaticMarkup(<ImportResultLine recordId={sourceId} result={result} />);
+  assert.match(working, /Transcript 16 of 16 sections saved/);
+  assert.match(working, /Slides 3 of 10 sections saved/);
+  assert.match(working, /Added 2.*Review 1/);
+  assert.doesNotMatch(working, /No accepted changes/);
+  const stopped = renderToStaticMarkup(<ImportResultLine recordId={sourceId} result={{ ...result, active: false, failed: true }} />);
+  assert.match(stopped, /Learning stopped.*Slides 3 of 10 sections saved/);
+  const completed = renderToStaticMarkup(<ImportResultLine recordId={sourceId} result={{ ...result, active: false,
+    progress: result.progress.map(part => ({ ...part, done: part.total })) }} />);
+  assert.match(completed, /Added 2 · Updated 0.*Review 1/);
+  assert.match(completed, /Slides 10 of 10 sections saved/);
+  assert.match(completed, /<summary[^>]*>Skipped source material<\/summary>.*No OCR text/);
 });

@@ -11,6 +11,9 @@ test("Knowledge Jobs distinguish recovery, Mac, provider, authority and budget",
   assert.equal(knowledgeJobState({ ...job, status: "running", leaseExpired: true })?.label, "Waiting to resume");
   assert.equal(knowledgeJobState({ ...job, status: "failed", last_error_code: "knowledge_time_limit" })?.label, "Waiting for budget recovery");
   assert.equal(knowledgeJobState({ ...job, status: "failed", budgetExhausted: true })?.label, "Run allowance exhausted");
+  assert.equal(knowledgeJobState({ ...job, videoComparison: true, budgetExhausted: true })?.label, "Run allowance exhausted");
+  assert.equal(knowledgeJobState({ ...job, videoComparison: true, status: "failed", last_error_code: "knowledge_token_limit" })?.detail,
+    "A video section exceeded its lease token limit.");
 });
 
 test("a budget-stop notification opens the exact job", () => {

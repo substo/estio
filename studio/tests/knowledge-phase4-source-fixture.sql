@@ -6,7 +6,7 @@ DECLARE mac uuid;
 BEGIN
   mac:=public.test_knowledge_agent_pair(p_location,p_actor,p_code,p_token);
   UPDATE studio.studio_devices SET seen_at=statement_timestamp(),report=report||'{"knowledgeAgentVersion":1,"knowledgeAgentBudgetVersion":1,
-    "knowledgeAgentConversationVersion":1,"deviceAiRouteVersion":1,"knowledgeAgentProviders":["codex"],
+    "knowledgeAgentConversationVersion":1,"knowledgeProjectAccessVersion":1,"deviceAiRouteVersion":1,"knowledgeAgentProviders":["codex"],
     "handlers":["studio.text_run","studio.knowledge_agent"]}' WHERE id=mac;
   RETURN mac;
 END $$;
@@ -29,7 +29,7 @@ RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE claim jsonb; body jsonb;
 BEGIN
   claim:=studio.studio_priority_device_command(p_token,'substo','claim',
-    '{"workerId":"phase4-fixture","limit":1,"leaseSeconds":90,"knowledgeAgentReady":true}')->0;
+    '{"workerId":"phase4-fixture","limit":1,"leaseSeconds":90,"knowledgeAgentReady":true,"knowledgeProjectAccessVersion":1,"knowledgeLibrarySectionsVersion":1}')->0;
   ASSERT claim->>'id'=p_job::text,'Expected the selected source job to lease';
   ASSERT claim#>>'{payload,runBudget,paidMicros}'='0','Source lease must use the existing subscription budget';
   body:=jsonb_build_object('workerId','phase4-fixture','jobId',p_job,'leaseToken',claim->'lease_token',

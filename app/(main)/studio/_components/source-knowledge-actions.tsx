@@ -11,9 +11,9 @@ import { OPEN_TAB_EVENT } from "./source-tabs";
 import { useStudioCommand } from "./use-studio-command";
 import { useBackoffRefresh } from "./auto-refresh";
 
-export function SourceKnowledgeActions({ evidence, auto, outlinePending, allowExtract, setupFailed, rerun = false, openKnowledge = false }: {
+export function SourceKnowledgeActions({ evidence, auto, outlinePending, allowExtract, setupFailed, rerun = false, openKnowledge = false, sourceOnly = false }: {
   evidence: ExtractionInputs | null; auto: { status: string; error: string | null } | null;
-  outlinePending: boolean; allowExtract: boolean; setupFailed: boolean; rerun?: boolean; openKnowledge?: boolean;
+  outlinePending: boolean; allowExtract: boolean; setupFailed: boolean; rerun?: boolean; openKnowledge?: boolean; sourceOnly?: boolean;
 }) {
   const router = useRouter();
   const [choice, setChoice] = useState(0);
@@ -64,7 +64,9 @@ export function SourceKnowledgeActions({ evidence, auto, outlinePending, allowEx
     </p> : null}
     {allowExtract && !outlinePending && !waiting ? input ? <div className="flex flex-wrap items-center gap-2">
       <Button type="button" size="sm" variant={rerun ? "outline" : "default"} className="min-h-11" disabled={command.pending} onClick={() => void extract()}>
-        {command.pending ? "Queuing…" : command.retry ? "Retry request" : rerun ? "Re-extract knowledge" : "Extract knowledge"}
+        {command.pending ? "Queuing…" : command.retry ? "Retry request"
+          : sourceOnly ? rerun ? "Re-extract takeaways" : "Extract takeaways"
+          : rerun ? "Re-extract knowledge" : "Extract knowledge"}
       </Button>
       {evidence && evidence.inputs.length > 1 ? <select aria-label="Evidence to extract" value={choice} disabled={command.pending || command.retry}
         onChange={event => setChoice(Number(event.target.value))} className="min-h-11 w-full min-w-0 rounded-md border bg-background px-2 text-sm sm:w-auto sm:max-w-full">

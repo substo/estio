@@ -1,3 +1,4 @@
+import { executeTranscriptCorrection } from "./transcript-correction-device";
 import { executeKnowledgeAgentTool, hasKnowledgeSecret } from "./knowledge-agent/device";
 import { readDiscoveryResult } from "./knowledge-discovery-policy";
 import { withCharacterSheetFiles, withCharacterSheetReferences } from "./character-sheets";
@@ -158,6 +159,9 @@ export async function executeStudioDeviceCommand(token: string, brand: "estio" |
     return { ...result, jobs: await prepareDeviceJobs(result.jobs) };
   }
   const call = (observed?: unknown) => studioDb.call<unknown>("studio_priority_device_command", { p_token_hash: tokenHash, p_app: brand, p_operation: operation, p_body: body, p_estio_authorized_by: estioAuthorizedBy, p_observed: observed });
+  if (operation === "video_correction_plan" || operation === "video_correction_check") {
+    return executeTranscriptCorrection(studioDb, tokenHash, brand, estioAuthorizedBy, operation, body);
+  }
   if (operation === "video_meta") return studioDb.call<unknown>("studio_video_save_meta", { p_token_hash: tokenHash, p_app: brand, p_body: body, p_estio_authorized_by: estioAuthorizedBy });
   if (operation === "storyboard_progress") return studioDb.call<unknown>("studio_report_storyboard_progress", { p_token_hash: tokenHash, p_app: brand, p_body: body, p_estio_authorized_by: estioAuthorizedBy });
   if (operation === "video_progress") return studioDb.call<unknown>("studio_video_report_progress", { p_token_hash: tokenHash, p_app: brand, p_body: body, p_estio_authorized_by: estioAuthorizedBy });
