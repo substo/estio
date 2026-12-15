@@ -1,6 +1,6 @@
 # Knowledge v2 delivery report
 
-**15 December 2026, 18:00 Cyprus time · Live for internal use · Final acceptance open**
+**15 December 2026 · Live for internal use · Final acceptance open**
 
 All seven phases have code in production. Paste, Ask AI, correction, Undo and saved citations have passed live tests. The scheduled conversation import has failed on the first exchange. The latest Mac fix still needs a successful live run. I would use Knowledge for reviewed work now. I would keep public launch and unattended conversation learning open.
 
@@ -8,7 +8,12 @@ All seven phases have code in production. Paste, Ask AI, correction, Undo and sa
 
 ## Reader and cleanup update
 
-The [page audit](2026-12-15/knowledge-v2-page-audit.md) found two production issues. Reading-level controls can change the address without changing the displayed text. Topic navigation can leave old summary controls on screen. Both corrections passed a local Next.js browser test. The serving release still lacks whole-subject deletion. The [combined release checks](2026-12-15/knowledge-v2-page-audit.md#combined-release-checks) also cover empty-topic removal, Library unlinking, full search, the All takeaways default and clearer learning dates. Source removal and deleting a complete subject are different operations.
+**The latest eight page changes are local.** The live Harbour Library subject still has no whole-subject removal action. No test subject or file was deleted in production.
+
+- **Reader.** All three reading levels exist. The switch updated the address but did not redraw the text. Switching topics left previous controls on screen. The [browser regression](2026-12-15/knowledge-v2-page-audit.md#independent-browser-regression) now shows one button pair after repeated navigation at four widths.
+- **Remove subject.** The subject list and the subject page now offer a preview in the candidate. A [populated disposable subject](2026-12-15/knowledge-subject-bin-verification.md) passed Bin, restore, 30-day expiry and Delete forever. The original shared Library file survived. Restored watches stay paused.
+- **Five improvements.** The candidate adds confirmed empty-topic removal, independent Library unlinking and search across subjects, topics and Statement text. All takeaways opens all permitted results. Learning dates identify the source and omit the misleading “Never learned” label.
+- **Release checks.** Verify owned attachments and restoration when an independent original disappears. Confirm that a search result opens the matching current revision when a future revision exists. The combined build, migration rehearsal and signed-in checks remain open.
 
 ## What I checked today
 

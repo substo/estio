@@ -58,3 +58,11 @@ The owner requested all five improvements in the same release as the two reader 
 | All takeaways | The default list includes all permitted statuses. Explicit Needs review, Approved and Rejected filters stay selected through pagination. Member visibility is checked before pagination. |
 | Learning label | A populated topic without a project or conversation run has no “Never learned” warning. A completed run identifies the source of the date. |
 | Reader | Repeat the router checks above on the combined candidate. A short signed-in check after release must avoid submitting real edits or jobs. |
+
+## Search destination review
+
+At `7ef8e55b`, [search](../../lib/studio/knowledge-home-search.ts) reads the effective revision for today. The [detail query](../../lib/studio/knowledge.ts) selects the latest revision. The link carries only the Statement ID. These values can differ when a correction takes effect next month. The [existing dated fixture](../../studio/tests/knowledge-phase6-effective-consumers-fixture.sql) already distinguishes current revision 4 and scheduled revision 5.
+
+Check a current search hit through its destination, including paged evidence. Verify the current text and its citations. Exclude expired, future-only and restricted results. Keep authorized historical links and pending Review access intact.
+
+The [populated subject checks](knowledge-subject-bin-verification.md) cover the first local candidate. Regenerating the 11 Next.js browser fixture modules from the committed candidate produced identical hashes to the tested files.
