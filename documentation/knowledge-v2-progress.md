@@ -298,6 +298,8 @@ At 09:04 production still served `a228ea1e` on green. All 30 migration checksums
 
 **[Companion 85 live](2026-12-15/knowledge-v2-companion-85-live.md).** The idle Mac restarted before the release. Both sites served `4c91a9f7` on blue with build `e3Y6DU-mdpbIq_dXf59dq`. No migrations ran. All 431 citations matched. The scheduled job resumed at the correct position. Collection matched the first 23 original turns. Comparison failed on a 6,849-byte search result with 6,683 bytes left. The Mac recorded five outline reads, three thread reads, eleven searches and three section reads. The saved position did not advance. The lease cleared and paid usage was zero. Extend the comparison test to exercise the observed call pattern.
 
+**[Companion 86 comparison](2026-12-15/knowledge-v2-conversation-comparison-fanout.md).** Local `c03ece98` reads the whole conversation first. It sends compact pages of related Knowledge and reserves room for proposals and completion. The simulated CLI used six outline pages, twelve search pages and three section reads with real device commands and PostgreSQL. The 23-turn retry resumed from the saved position after a full passage refused to fit. The unchanged replay created no duplicate work. All 134 routing tests, SQL assertions, 73 focused tests and strict changed-module checks passed. The fixture reproduced context exhaustion with different call ordering and result sizes. Release build and live acceptance remain open.
+
 ## Decision log
 
 | Date | Decision | Source |
