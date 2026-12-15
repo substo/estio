@@ -318,6 +318,8 @@ At 09:04 production still served `a228ea1e` on green. All 30 migration checksums
 
 **Workflow.** One implementer reproduced the failure, fixed it, exercised the full scheduled path and verified one release push. A compatible Mac-only change avoided another server rollout. For future comparisons, test the full sequence through a committed receipt and an unchanged replay. Include backoff, multi-batch progress, substantial writes and a deliberate failure before recovery.
 
+**[2.8 and 3.5 follow-up](2026-12-15/knowledge-v2-review-and-notice-baseline.md).** At `e812841a`, a synthetic 205-proposal queue stopped at 200. A direct link to proposal 201 showed position zero and linked forward to proposal 2. The CLI notice query also selected the first 50 results before checking eligibility. The separate live stop-notice path recorded one bell entry for each of three failed comparisons. Verify both fixes before a coordinated integration. The scheduled Companion 87 check remains independent.
+
 ## Decision log
 
 | Date | Decision | Source |
