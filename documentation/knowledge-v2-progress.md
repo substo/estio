@@ -203,6 +203,8 @@ The post-build cleanup check deferred this active checkout and cleared zero byte
 
 ### Phase 4 video integration on 16 December
 
+[Release attempt](2026-12-16/knowledge-v2-video-rollout.md) for `357bf3b1` stopped during the canonical build. Remote Git verification expired. Production remained on `beddd00b`, with 276 completed migrations and Companion 96. A new SSH connection verified the release tip three times. Retry approval is pending.
+
 The merged candidate for 4.6–4.8 preserves both parents. The [video integration report](2026-12-16/knowledge-v2-video-integration.md) records the opt-in Library path, retry and citation checks, and prebuild gates. The 155 focused tests, strict changed-entry TypeScript, PostgreSQL routing and disposable rollback checks passed. The approved recordings still need signed-in acceptance after rollout.
 
 ### Phase 4 integration on 14 December

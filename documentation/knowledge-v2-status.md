@@ -1,10 +1,14 @@
 # Knowledge v2 delivery report
 
-**15 December 2026 · Live for internal use · Final acceptance open**
+**16 December 2026 · Live for internal use · Final acceptance open**
 
 All seven phases have code in production. Paste, Ask AI, correction, Undo and saved citations have passed live tests. The scheduled conversation import has failed on the first exchange. The latest Mac fix still needs a successful live run. I would use Knowledge for reviewed work now. I would keep public launch and unattended conversation learning open.
 
-[Open Studio → Knowledge](https://substo.com/studio/knowledge) · [Open the Harbour Library test](https://substo.com/studio/knowledge/subjects/e52c2ec4-b38f-4005-a127-cec81404955a) · [Detailed tracker](knowledge-v2-progress.md) · [Original acceptance tests](knowledge-v2-architecture.md#phase-1--prove-the-learning-loop)
+[Open Studio → Knowledge](https://substo.com/studio/knowledge) · [Detailed tracker](knowledge-v2-progress.md) · [Original acceptance tests](knowledge-v2-architecture.md#phase-1--prove-the-learning-loop)
+
+## Library video update
+
+**Production still serves `beddd00b` with Companion 96.** The [video fixes passed integration](2026-12-16/knowledge-v2-video-integration.md). The [first deployment](2026-12-16/knowledge-v2-video-rollout.md) stopped before migration or cutover. The two video results remain unverified.
 
 ## Reader and cleanup update
 
