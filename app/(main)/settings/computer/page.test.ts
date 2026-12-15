@@ -144,6 +144,7 @@ test("Devices groups online and offline Macs by connectivity, even if processing
   assert.match(html, /Turn processing on/);
   assert.match(html, /Turn processing off/);
   assert.match(html, /id="computer-fixture-mac"/);
+  assert.match(html, /id="knowledge-cli-fixture-mac"/);
   assert.equal([...html.matchAll(/>Remove Mac</g)].length, 3);
 });
 

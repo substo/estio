@@ -132,6 +132,7 @@ test("Ollama can be selected and reordered for Research while paid steps stay la
   const taskDefaults = setTaskModel({}, "research", "device_ollama", "orchard:4b");
   const html = render({ routing: view({ connections: [...populated, ollama], chain: order, taskDefaults }) });
   assert.match(html, /Ollama on Studio Mac/);
+  assert.match(html, /id="ai-task-research"/);
   assert.match(html, /Ollama model/);
   assert.match(html, /aria-label="Move Ollama up"/);
   assert.doesNotMatch(html, /ai-task-summaries[^]*Ollama model[^]*ai-task-research/);

@@ -126,6 +126,7 @@ export async function loadKnowledgeCliAdmission(options: {
           return true;
         } catch {
           signal.throwIfAborted();
+          models.delete(key);
           models.set(key, now() + 60 * 60_000);
           return false;
         } finally {
@@ -141,12 +142,13 @@ export async function loadKnowledgeCliAdmission(options: {
         const version = status[provider].version;
         if (!status[provider].ready || !version || !knowledgeCliVersion.test(version)) return [];
         const result = admitted(provider, version) ? "admitted" : cache[provider]?.version === version ? cache[provider]?.result : "checking";
-        const recentModel = [...models].reverse().find(([key, retryAt]) => {
+        // Keep reporting unresolved failures after the retry cooldown. A successful retry clears the failure.
+        const failedModel = [...models].reverse().find(([key, retryAt]) => {
           const [name, testedVersion] = JSON.parse(key) as [string, string, string];
-          return name === provider && testedVersion === version && retryAt > (options.now ?? Date.now)();
+          return name === provider && testedVersion === version && retryAt > 0;
         });
-        return [{ provider, version, result }, ...(recentModel ? [{
-          provider, version, result: "failed" as const, model: (JSON.parse(recentModel[0]) as [string, string, string])[2],
+        return [{ provider, version, result }, ...(failedModel ? [{
+          provider, version, result: "failed" as const, model: (JSON.parse(failedModel[0]) as [string, string, string])[2],
         }] : [])];
       });
     },

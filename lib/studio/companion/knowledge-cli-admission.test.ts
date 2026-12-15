@@ -136,10 +136,12 @@ test("a failed selected-model check affects only that model and reports it for r
   const ready = { ready: true, installed: true, authenticated: true, version: "2.999.9", models: [] };
   const status = { codex: ready, claude: ready };
   const calls: Array<[string, string | undefined]> = [];
+  let now = 100;
+  let modelRecovered = false;
   try {
-    const admission = await loadKnowledgeCliAdmission({ file: join(dir, "cache"), probe: async (provider, _version, _signal, _runner, model) => {
+    const admission = await loadKnowledgeCliAdmission({ file: join(dir, "cache"), now: () => now, probe: async (provider, _version, _signal, _runner, model) => {
       calls.push([provider, model]);
-      if (model === "synthetic-unavailable") throw new Error("Fixture rejected the model");
+      if (model === "synthetic-unavailable" && !modelRecovered) throw new Error("Fixture rejected the model");
     } });
     await admission.check(status, () => true, signal, () => {});
     assert.equal(await admission.admitModel("codex", ready.version, "synthetic-unavailable", signal), false);
@@ -147,6 +149,16 @@ test("a failed selected-model check affects only that model and reports it for r
     assert.equal(await admission.admitModel("codex", ready.version, "synthetic-available", signal), true);
     assert.ok(admission.admitted("claude", ready.version));
     assert.deepEqual(calls, [["codex", undefined], ["claude", undefined], ["codex", "synthetic-unavailable"], ["codex", "synthetic-available"]]);
-    assert.ok(admission.report(status).some(row => "model" in row && row.model === "synthetic-unavailable" && row.result === "failed"));
+    const reportsFailure = (current = status) => admission.report(current)
+      .some(row => "model" in row && row.model === "synthetic-unavailable" && row.result === "failed");
+    assert.ok(reportsFailure());
+    now += 8 * 60 * 60_000;
+    assert.ok(reportsFailure(), "quiet hours can outlast the one-hour retry cooldown");
+    assert.equal(reportsFailure({ ...status, codex: { ...ready, version: "2.999.10" } }), false);
+    assert.equal(reportsFailure({ ...status, codex: { ...ready, ready: false } }), false);
+    modelRecovered = true;
+    assert.equal(await admission.admitModel("codex", ready.version, "synthetic-unavailable", signal), true);
+    assert.deepEqual(calls.at(-1), ["codex", "synthetic-unavailable"]);
+    assert.equal(reportsFailure(), false);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
