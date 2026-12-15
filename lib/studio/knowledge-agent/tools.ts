@@ -90,7 +90,7 @@ export const knowledgeAgentTools = {
   }),
   read_thread: tool("Read the next page of the selected conversation delta, in chronological order. Read to the end before proposing. Each part ID can anchor an exact quote.", { cursor }),
   propose_change: {
-    description: 'Stage a review card. Base versions map target IDs to versions from reads. Cite a direct quote from the selected source. For insert and revise, give levels for the exact proposed text. Write a headline and 3–6 bullets using "**Bold label:** One plain outcome sentence." Give each bullet and each full-text sentence span its supporting zero-based evidenceRefs indexes in citations. Span offsets count Unicode code points from zero. The end offset is exclusive.',
+    description: 'Stage a Knowledge change. Base versions map target IDs to versions from reads. Cite a direct quote from the selected source. For insert and revise, give levels for the exact proposed text. Write a headline and 3–6 bullets using "**Bold label:** One plain outcome sentence." Give each bullet and each full-text sentence span its supporting zero-based evidenceRefs indexes in citations. Span offsets count Unicode code points from zero. The end offset is exclusive.',
     input: z.object({
       requestKey: text(100), operation: z.enum(["insert", "revise", "corroborate", "merge", "move", "flag_conflict", "create_topic"]),
       targetTopicId: id, targetIds: z.array(id).max(8).optional(), baseVersions: z.record(id, revision).optional(),
@@ -136,7 +136,7 @@ export const knowledgeAgentTools = {
   read_code: tool("Find where something is rendered in the product's code. Give a query to search file names, or a path with from and to line numbers to read a short span. The code is the authority for where things are now.", {
     query: text(120).optional(), path: text(300).optional(), from: z.number().int().min(1).max(1_000_000).optional(), to: z.number().int().min(1).max(1_000_000).optional(),
   }),
-  link: tool("Propose a cited relationship between two existing takeaways. Search and read both, then include their current versions. Keep is required before the link appears in Knowledge.", {
+  link: tool("Propose a cited relationship between two existing takeaways. Search and read both, then include their current versions. Studio applies the saved approval and authority rules.", {
     requestKey: text(100), targetTopicId: id, targetIds: z.tuple([id, id]), baseVersions: z.record(id, revision),
     relation: z.enum(["related_to", "implements", "contrasts_with"]),
     evidenceRefs: pasteEvidence, reason: text(600),

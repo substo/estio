@@ -278,7 +278,7 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
               const header = `[${source} · ${turn.conversation.slice(0, 8)} · ${turn.timestamp} · ${turn.role === "user" ? "User" : turn.role === "assistant" ? "Assistant final" : "Tool summary"}]`;
               const entry = `${header}\n${turn.text}`;
               const end = offset + [...entry].length;
-              const span = { timestamp: turn.timestamp, role: turn.role, start: offset, end, ...(turn.branch ? { branch: turn.branch } : {}) };
+              const span = { conversation: turn.conversation, timestamp: turn.timestamp, role: turn.role, start: offset, end, ...(turn.branch ? { branch: turn.branch } : {}) };
               offset = end + 2;
               return { entry, span };
             });

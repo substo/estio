@@ -6,6 +6,7 @@ const errors: Record<string, [string, string]> = {
   KA002: ["stale_revision", "A base version is stale, or this run has not yet searched Knowledge or read that statement in full. Search the subject, call read_section with each statement ID you compare, then retry with the revision it returned in baseVersions."],
   KA003: ["invalid_evidence", "Read the cited part and copy an exact quote or use an available approved citation."],
   KA004: ["invalid_input", "Check the cursor, target count, destination, change fields or request key for this operation."],
+  KA014: ["invalid_evidence", "This quote occurs more than once in the cited part. Copy a longer exact passage that occurs only once, then retry."],
   KA005: ["unavailable", "The pinned source revision or requested part is unavailable."],
   KA006: ["budget_exhausted", "The staged proposal limit has been reached."],
   KA007: ["incomplete_coverage", "Use staged receipts and include all source parts, with a reason for each uncovered part."],

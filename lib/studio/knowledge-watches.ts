@@ -73,13 +73,19 @@ export async function listKnowledgeWatches(locationId: string, subjectId: string
   const access = await getStudioAccess(locationId);
   if (!access || !isKnowledgeId(subjectId)) return null;
   return studioDb.rows(Prisma.sql`
-    WITH proposals AS (
-      SELECT ref->>'watchId' AS watch_id, count(DISTINCT u.id)::integer AS total
+    WITH pending_receipts AS (
+      SELECT DISTINCT ref->>'watchId' AS watch_id,u.id::text AS receipt
       FROM studio.studio_knowledge_updates u
       CROSS JOIN LATERAL jsonb_array_elements(u.evidence_refs) ref
       WHERE u.location_id=${access.locationId} AND u.subject_id=${subjectId}::uuid AND u.status='proposed'
         AND ref ? 'watchId'
-      GROUP BY ref->>'watchId'
+      UNION ALL
+      SELECT c.receipt->>'conversationWatchId',c.idempotency_key
+      FROM studio.studio_knowledge_changes c
+      WHERE c.location_id=${access.locationId} AND c.subject_id=${subjectId}::uuid AND c.status='pending'
+        AND c.receipt ? 'conversationWatchId'
+    ), proposals AS (
+      SELECT watch_id,count(*)::integer AS total FROM pending_receipts GROUP BY watch_id
     )
     SELECT w.id,w.subject_id,w.source_type,w.target-'_watch' AS target,w.authority,w.cadence_hours,
       coalesce(s.title,c.label,nullif(w.target->>'title','')) AS source_name,s.platform AS source_platform,

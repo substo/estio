@@ -98,6 +98,8 @@ test("scheduled conversations compare and resume at whole exchanges under the re
   const firstQuote = "Orchard growing conditions, observation 1.";
   const revisionText = "The grower checks the soil before opening the vents.";
   const insertText = "The sensor has a blue calibration tag.";
+  const askText = "The gate latch has a triangular handle.";
+  const repeatedAcrossSpeakers = "Check tonight.";
   const revisionQuote = "Orchard growing conditions, observation 36.\n" + revisionText;
   const completedBatches: { readHead: unknown; parts: string[]; outlineBytes: number; remaining: number; fanout: boolean }[] = [];
   let mcpFailure: unknown;
@@ -106,6 +108,11 @@ test("scheduled conversations compare and resume at whole exchanges under the re
   let staleAtFinalization = false;
   let revisionTarget: { id: string; topicId: string; revision: number; text: string } | undefined;
   let revisionReceipt: string | undefined;
+  let autoReceipt: string | undefined;
+  const protectedReceipts: string[] = [];
+  let askReceipt: string | undefined;
+  let crossTurnQuote: string | undefined;
+  let scoped: { kind: "thread" | "topic"; target: string; quote: string; supersedes?: string; receipt?: string } | undefined;
   let foreignTarget: string;
   let revokeDuringComparison = false;
   const adapter = createLocalTextAdapter("codex", async ({ args, input }) => {
@@ -114,7 +121,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     if (args.includes("--help")) return reply("--ignore-user-config --ignore-rules --ephemeral --output-schema --json");
     if (args.includes("status")) return reply("Logged in using ChatGPT");
     const prompt = JSON.parse(input!);
-    assert.equal(prompt.sourceKind, "watch");
+    assert.equal(prompt.sourceKind, scoped?.kind ?? "watch");
     assert.equal(prompt.budget.unitTokens, 96_000);
     assert.equal(prompt.budget.paidMicros, 0);
     assert.match(prompt.goal, /smaller limit/);
@@ -156,6 +163,32 @@ test("scheduled conversations compare and resume at whole exchanges under the re
         cursor = page.nextCursor;
       }
       assert.equal(new Set(parts.map(part => part.partId)).size, parts.length);
+      if (scoped) {
+        const earlier = first.earlierProposals ?? [];
+        assert.deepEqual(earlier.map((item: { id: string }) => item.id), scoped.supersedes ? [scoped.supersedes] : []);
+        const found = await rpc("search_knowledge", { query: "Orchard" });
+        assert.equal(found.error, undefined, found.message);
+        const target = await rpc("read_section", { id: scoped.target });
+        assert.equal(target.error, undefined, target.message);
+        const anchor = parts.find(part => part.text.includes(scoped!.quote));
+        assert.ok(anchor);
+        const proposal = await rpc("propose_change", {
+          requestKey: "scoped-revision", operation: "revise", targetTopicId: target.topicId,
+          targetIds: [target.id], baseVersions: { [target.id]: target.revision },
+          text: scoped.quote, reason: "Record the observation in this scope.",
+          evidenceRefs: [{ chunkId: anchor.partId, quote: scoped.quote }],
+        });
+        assert.equal(proposal.error, undefined, proposal.message);
+        scoped.receipt = proposal.proposalId;
+        const decision = await rpc("complete_intake", {
+          processedPartIds: parts.map(part => part.partId), proposalIds: [proposal.proposalId],
+          ...(scoped.supersedes ? { supersededProposalIds: [scoped.supersedes] } : {}),
+          skipReason: "No further durable observations.",
+        });
+        assert.equal(decision.completionPending, true, decision.message);
+        return reply([...events, { type: "item.completed", item: { type: "agent_message", text: "Staged the scoped change." } },
+          { type: "turn.completed" }].map(event => JSON.stringify(event)).join("\n"));
+      }
       // The giant exchange consumes more of its allowance. Follow the same
       // read-budget guidance a model receives and keep that comparison focused.
       const fanout = budgetLeft.readBytes >= 22_000 && !tryV2Revision;
@@ -264,6 +297,16 @@ test("scheduled conversations compare and resume at whole exchanges under the re
           assert.equal((await rpc("read_section", { id: foreignTarget })).error, "denied_scope");
           const misquoted = await rpc("propose_change", { ...confirm, evidenceRefs: [{ chunkId: anchor.partId, quote: quote + " Wrong." }] });
           assert.equal(misquoted.error, "invalid_evidence");
+          const crossPart = parts.find(part => part.text.split(repeatedAcrossSpeakers).length === 3);
+          assert.ok(crossPart, "The same exact quote occurs under different speakers within one part");
+          const ambiguous = await rpc("propose_change", {
+            ...confirm, evidenceRefs: [{ chunkId: crossPart.partId, quote: repeatedAcrossSpeakers }],
+          });
+          assert.equal(ambiguous.error, "invalid_evidence");
+          assert.match(ambiguous.message, /longer exact passage/);
+          crossTurnQuote = crossPart.text.slice(crossPart.text.indexOf(repeatedAcrossSpeakers),
+            crossPart.text.lastIndexOf(repeatedAcrossSpeakers) + repeatedAcrossSpeakers.length);
+          assert.match(crossTurnQuote ?? "", /Assistant final/);
           const proposal = await rpc("propose_change", edit);
           assert.equal(proposal.error, undefined, proposal.message);
           assert.equal(typeof proposal.proposalId, "string");
@@ -286,22 +329,42 @@ test("scheduled conversations compare and resume at whole exchanges under the re
           const added = await rpc("propose_change", {
             requestKey: "01-wind-shield", operation: "insert", targetTopicId: statement.topicId,
             reason: "Record the calibration tag color.", text: insertText,
-            evidenceRefs: [{ chunkId: anchor.partId, quote: insertText }],
+            evidenceRefs: [{ chunkId: anchor.partId, quote: insertText }, { chunkId: crossPart.partId, quote: crossTurnQuote }],
           });
           assert.equal(added.error, undefined, added.message);
+          autoReceipt = added.proposalId;
           proposalIds.push(added.proposalId);
           if (!staleAtFinalization) {
             const second = await rpc("read_section", { id: [...seen][1] });
             assert.equal(second.error, undefined, second.message);
+            await client.$executeRaw`UPDATE studio.studio_knowledge_statements
+              SET payload=payload||'{"kind":"current_behavior"}'::jsonb
+              WHERE location_id=${loc} AND id=${second.id}::uuid`;
             const pair = { ...confirm, targetIds: [statementId, second.id],
               baseVersions: { [statementId]: statement.revision, [second.id]: second.revision } };
             const { operation: _operation, ...link } = pair;
             const others = [
-              await rpc("propose_change", confirm),
+              await rpc("propose_change", { ...confirm, evidenceRefs: edit.evidenceRefs }),
               await rpc("propose_change", { ...pair, requestKey: "orchard-merge", operation: "merge", text: revisionText }),
               await rpc("propose_change", { ...confirm, requestKey: "orchard-conflict", operation: "flag_conflict", text: revisionText }),
               await rpc("link", { ...link, requestKey: "orchard-link", relation: "related_to" }),
             ];
+            protectedReceipts.push(others[1].proposalId);
+            const protectedFacts = [{ kind: "owner_decision" }, { visibility: "restricted" }];
+            for (const [index, classification] of protectedFacts.entries()) {
+              const fact = await rpc("read_section", { id: [...seen][index + 2] });
+              assert.equal(fact.error, undefined, fact.message);
+              await client.$executeRaw`UPDATE studio.studio_knowledge_statements
+                SET payload=payload||${JSON.stringify(classification)}::jsonb
+                WHERE location_id=${loc} AND id=${fact.id}::uuid`;
+              const change = await rpc("propose_change", {
+                ...edit, requestKey: `protected-fact-${index}`, targetTopicId: fact.topicId,
+                targetIds: [fact.id], baseVersions: { [fact.id]: fact.revision }, evidenceRefs: [edit.evidenceRefs[0]],
+              });
+              assert.equal(change.error, undefined, change.message);
+              protectedReceipts.push(change.proposalId);
+              others.push(change);
+            }
             for (const other of others) {
               assert.equal(other.error, undefined, other.message);
               assert.equal(typeof other.proposalId, "string");
@@ -319,6 +382,14 @@ test("scheduled conversations compare and resume at whole exchanges under the re
           });
           assert.equal(proposal.error, undefined, proposal.message);
           proposalIds.push(proposal.proposalId);
+          const ask = await rpc("propose_change", {
+            requestKey: "orchard-observation", operation: "insert", targetTopicId: root.id,
+            reason: "Record the gate latch shape.", text: askText,
+            evidenceRefs: [{ chunkId: anchor.partId, quote: askText }],
+          });
+          assert.equal(ask.error, undefined, ask.message);
+          askReceipt = ask.proposalId;
+          proposalIds.push(ask.proposalId);
         }
         const decision = await rpc("complete_intake", { processedPartIds: parts.map(part => part.partId),
           proposalIds, skipReason: "The remaining observations repeat the same growing conditions." });
@@ -363,10 +434,15 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     const userTurns = new Set([0, 3, 6, 9, 12, 15, 18, 21, 24, 29, 33]);
     const isUser = (index: number) => userTurns.has(index);
     const turnText = (index: number, size: number) => {
-      const heading = `Orchard growing conditions, observation ${index + 1}.\n` + (index === 35 ? revisionText + "\n" + insertText + "\n" : "");
+      const heading = `Orchard growing conditions, observation ${index + 1}.\n`
+        + (index === 0 ? askText + "\n" : "")
+        + (index === 35 ? revisionText + "\n" + insertText + "\n" : "")
+        + (index === 36 ? repeatedAcrossSpeakers + "\n" : "")
+        + (index === 37 ? "Sample.\n\n".repeat(55) : "");
       const line = '{"section":"orchard","sample":"south bed","note":"wind shield and soil moisture"}\n'
         + "The grower checks the soil before opening the vents. The wind shield stays beside the south bed through the growing season.\n";
-      return heading + line.repeat(Math.ceil(size / line.length)).slice(0, size - heading.length - 1) + ".";
+      const ending = index === 35 ? "\n" + repeatedAcrossSpeakers : ".";
+      return heading + line.repeat(Math.ceil(size / line.length)).slice(0, size - heading.length - ending.length) + ending;
     };
     const texts = sizes.map((size, index) => turnText(index, size));
     assert.equal(texts.slice(0, 33).reduce((sum, text) => sum + Buffer.byteLength(text), 0), 49_555);
@@ -472,16 +548,16 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       p_input: { sourceType: "agent_conversations", subjectId: subject, authority: "internal", cadenceHours: 24,
         target: { repoPath, agents: ["codex"], backfillDays: "all" } },
     });
-    const scheduledCheck = async (continuation = false) => {
+    const scheduledCheck = async (continuation = false, sourceWatch = watch) => {
       const [{ id, delayed }] = continuation
         ? await client.$queryRaw<{ id: string; delayed: boolean }[]>`
           SELECT j.id,j.run_after>clock_timestamp() AS delayed FROM studio.studio_jobs j
           JOIN studio.studio_knowledge_watches w ON w.location_id=j.location_id
             AND j.payload->>'watchId'=w.id::text AND j.payload->>'token'=w.target#>>'{_watch,token}'
-          WHERE w.id=${watch}::uuid AND j.kind='studio.knowledge_watch' AND j.status='queued'`
+          WHERE w.id=${sourceWatch}::uuid AND j.kind='studio.knowledge_watch' AND j.status='queued'`
         : await client.$queryRaw<{ id: string; delayed: boolean }[]>`
           SELECT studio.studio_queue_knowledge_watch(w) AS id,false AS delayed
-          FROM studio.studio_knowledge_watches w WHERE id=${watch}::uuid`;
+          FROM studio.studio_knowledge_watches w WHERE id=${sourceWatch}::uuid`;
       if (continuation) assert.equal(delayed, true, "The preceding check queued a spaced continuation");
       const [job] = await client.$queryRaw<StudioJob[]>`
         UPDATE studio.studio_jobs SET status='running', attempts=1, lease_owner=${hostId}, lease_token=${randomUUID()}::uuid,
@@ -490,9 +566,11 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       return job;
     };
     const collectionRows = () => client.$queryRaw<{ id: string; payload: Record<string, unknown> }[]>`
-      SELECT id,payload FROM studio.studio_jobs WHERE location_id=${loc} AND kind='studio.knowledge_repository' ORDER BY created_at`;
+      SELECT id,payload FROM studio.studio_jobs WHERE location_id=${loc} AND kind='studio.knowledge_repository'
+        AND payload->>'watchId'=${watch} ORDER BY created_at`;
     const agentRows = () => client.$queryRaw<{ id: string; status: string }[]>`
-      SELECT id,status FROM studio.studio_jobs WHERE location_id=${loc} AND kind='studio.knowledge_agent'`;
+      SELECT id,status FROM studio.studio_jobs WHERE location_id=${loc} AND kind='studio.knowledge_agent'
+        AND payload->>'watchId'=${watch}`;
     const watchState = async () => (await client.$queryRaw<{
       state: { items?: Record<string, string>; frontier?: unknown[]; failures: number; cursor?: string };
       last_error: string | null; last_fingerprint: string | null; backoff: boolean;
@@ -510,9 +588,9 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       },
     });
     const checks: StudioJob[] = [];
-    const start = async (continuation = false) => {
-      const job = await scheduledCheck(continuation);
-      checks.push(job);
+    const start = async (continuation = false, sourceWatch = watch) => {
+      const job = await scheduledCheck(continuation, sourceWatch);
+      if (sourceWatch === watch) checks.push(job);
       await assert.rejects(() => run(job), waiting);
       const [collection] = await claim();
       assert.equal(collection.kind, "studio.knowledge_repository");
@@ -527,7 +605,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       const [agent] = await claim();
       assert.ok(agent);
       assert.equal(agent.kind, "studio.knowledge_agent");
-      assert.equal(agent.payload.sourceKind, "watch");
+      assert.equal(agent.payload.sourceKind, scoped?.kind ?? "watch");
       assert.equal(agent.payload.collectionId, collection.id);
       const route = agent.route as { candidates: { kind: string; deviceId: string }[] };
       assert.deepEqual(route.candidates.map(({ kind, deviceId }) => ({ kind, deviceId })), [{ kind: "device_codex", deviceId: device }]);
@@ -663,6 +741,9 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       SELECT pilot_change#>>'{input,evidenceRefs,0,quote}' AS quote
       FROM studio.studio_knowledge_updates WHERE location_id=${loc} AND subject_id=${subject}::uuid`;
     assert.deepEqual(await savedProposals(), [{ quote: firstQuote }]);
+    assert.deepEqual(await client.$queryRaw`
+      SELECT status,result->>'reason' AS reason FROM studio.studio_knowledge_changes
+      WHERE location_id=${loc} AND idempotency_key=${askReceipt}`, [{ status: "pending", reason: "ask_first" }]);
     const completed = await watchState();
     assert.equal(completed.state.cursor, "");
 
@@ -717,6 +798,25 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       JOIN studio.studio_knowledge_agent_intakes i ON i.job_id=j.id WHERE j.id=${overLimitAgent.id}::uuid`,
       [{ status: "failed", last_error_code: "knowledge_token_limit", final_request: null }]);
     await assertStopped(tokenStop.job, "knowledge_watch_collection", /stopped before finishing/);
+    const approval = (trustAutoApply: boolean) => db.call("studio_knowledge_watch_command", {
+      p_location: loc, p_app: app, p_user: actor, p_request: randomUUID(), p_action: "approval",
+      p_input: { id: watch, subjectId: subject, trustAutoApply },
+    });
+    const setLearningMode = (sourceId: string | null, mode: string) => db.call("studio_set_knowledge_learning_mode", {
+      p_location: loc, p_app: app, p_user: actor, p_subject: subject, p_source: sourceId, p_mode: mode,
+    });
+    const [{ watchSource, earlierSource }] = await client.$queryRaw<{ watchSource: string; earlierSource: string }[]>`
+      SELECT max(id::text) FILTER (WHERE watch_id=${watch}::uuid) AS "watchSource",
+        max(id::text) FILTER (WHERE name='Earlier conversation') AS "earlierSource"
+      FROM studio.studio_knowledge_subject_sources WHERE (location_id,subject_id)=(${loc},${subject}::uuid)`;
+    const learningMode = (sources: string[]) => client.$queryRaw<{ mode: string }[]>`
+      SELECT studio.studio_knowledge_conversation_learning_mode(${loc},${subject}::uuid,${sources}::uuid[])->>'mode' AS mode`;
+    assert.deepEqual(await learningMode([watchSource]), [{ mode: "ask" }], "Legacy false overrides the default");
+    await setLearningMode(null, "ask");
+    await approval(true);
+    assert.deepEqual(await learningMode([watchSource]), [{ mode: "auto" }], "The saved watch choice overrides the subject default");
+    await setLearningMode(earlierSource, "ask");
+    assert.deepEqual(await learningMode([watchSource, earlierSource]), [{ mode: "ask" }]);
     const revisionStop = await start();
     await runMac(revisionStop.collection);
     tryV2Revision = true;
@@ -724,14 +824,14 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     const rejectedRevision = await compare(revisionStop.job, revisionStop.collection);
     tryV2Revision = false;
     staleAtFinalization = false;
-    assert.equal(completionError?.code, "KA002", "Completion rechecks the staged target revision");
+    assert.equal(completionError?.code, "KA002", completionError?.message ?? "Completion rechecks the staged target revision");
     assert.deepEqual(await client.$queryRaw`SELECT status FROM studio.studio_jobs WHERE id=${rejectedRevision.id}::uuid`, [{ status: "failed" }]);
     assert.deepEqual(await savedProposals(), [{ quote: firstQuote }]);
     assert.deepEqual(await client.$queryRaw`
-      SELECT count(*)::int AS changes FROM studio.studio_knowledge_changes WHERE location_id=${loc}`, [{ changes: 0 }]);
+      SELECT count(*)::int AS changes FROM studio.studio_knowledge_changes WHERE location_id=${loc}`, [{ changes: 1 }]);
     assert.deepEqual(await client.$queryRaw`
       SELECT count(*)::int AS quotes FROM studio.studio_knowledge_excerpts WHERE location_id=${loc}
-        AND meta->>'origin'='knowledge_agent_conversation'`, [{ quotes: 0 }]);
+        AND meta->>'origin'='knowledge_agent_conversation'`, [{ quotes: 1 }]);
     assert.deepEqual(await client.$queryRaw`
       SELECT completion_hash FROM studio.studio_knowledge_run_usage WHERE job_id=${rejectedRevision.id}::uuid`, [{ completion_hash: null }]);
     await assertStopped(revisionStop.job, "knowledge_watch_collection", /stopped before finishing/);
@@ -744,7 +844,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     tryV2Revision = false;
     assert.equal(completionError, undefined);
     assert.deepEqual(await client.$queryRaw`SELECT status,result->>'proposed' AS proposed FROM studio.studio_jobs WHERE id=${revised.id}::uuid`,
-      [{ status: "succeeded", proposed: "7" }]);
+      [{ status: "succeeded", proposed: "9" }]);
     assert.ok(revisionCompletion);
     assert.equal(await command("complete", revisionCompletion), true);
     compared.push(revised.id);
@@ -782,6 +882,39 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       [{ kind: "revise", status: "pending", actor_app: app, actor_clerk_user_id: actor, target: target.id,
         topic: target.topicId, before: target.text }]);
     const decision = { p_location: loc, p_app: app, p_user: actor, p_update: revisionReceipt };
+    assert.deepEqual(await client.$queryRaw`
+      SELECT kind,mode,status,result->>'reason' AS reason FROM studio.studio_knowledge_changes
+      WHERE location_id=${loc} AND idempotency_key=ANY(${protectedReceipts}::text[]) ORDER BY kind`,
+    [
+      { kind: "merge", mode: "auto", status: "pending", reason: "conflict" },
+      { kind: "revise", mode: "auto", status: "pending", reason: "conflict" },
+      { kind: "revise", mode: "auto", status: "pending", reason: "conflict" },
+    ]);
+    assert.deepEqual(await client.$queryRaw`
+      SELECT count(*)::int AS effects FROM studio.studio_knowledge_change_effects f
+      JOIN studio.studio_knowledge_changes c ON (c.location_id,c.id)=(f.location_id,f.change_id)
+      WHERE c.location_id=${loc} AND c.idempotency_key=ANY(${protectedReceipts}::text[])`, [{ effects: 0 }]);
+    const autoEvidence = await client.$queryRaw<{ mode: string; status: string; quote: string;
+      proof: { positionStatus: string; position: Record<string, unknown> } }[]>`
+      SELECT c.mode,c.status,e.payload->>'quote' AS quote,
+        studio.studio_knowledge_resolve_evidence(${loc},${app},${actor},e.statement_id,e.revision_no,e.evidence_id) AS proof
+      FROM studio.studio_knowledge_changes c
+      JOIN studio.studio_knowledge_change_effects f ON (f.location_id,f.change_id)=(c.location_id,c.id)
+      JOIN studio.studio_knowledge_statement_evidence e
+        ON (e.location_id,e.statement_id,e.revision_no)=(f.location_id,f.statement_id,f.new_revision)
+      WHERE c.location_id=${loc} AND c.idempotency_key=${autoReceipt}
+      ORDER BY e.payload->>'quote'<> ${insertText}`;
+    assert.deepEqual(autoEvidence.map(item => [item.mode,item.status,item.quote,item.proof.positionStatus]), [
+      ["auto","applied",insertText,"verified_native"],
+      ["auto","applied",crossTurnQuote,"verified_native"],
+    ]);
+    assert.equal(autoEvidence[0].proof.position.role, "user");
+    const crossTurn = autoEvidence[1].proof.position;
+    assert.equal(crossTurn.role, undefined);
+    assert.equal(crossTurn.messageFrom, row(appended[0], 35).timestamp);
+    assert.equal(crossTurn.messageTo, row(appended[1], 36).timestamp);
+    assert.equal(crossTurn.conversationFrom, conversation);
+    assert.equal(crossTurn.conversationTo, conversation);
     const kept = await db.call<{ outcome: string }>("studio_apply_knowledge_update", {
       ...decision, p_request: randomUUID(), p_mode: "owner",
     });
@@ -823,6 +956,10 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     assert.deepEqual(learned.proof.position.readHead, completedBatches.at(-1)?.readHead);
     assert.equal(Number(learned.proof.position.endChar) - Number(learned.proof.position.startChar), revisionQuote.length);
 
+    const autoUndo = await db.call<{ outcome: string }>("studio_undo_knowledge_update", {
+      ...decision, p_update: autoReceipt, p_request: randomUUID(),
+    });
+    assert.equal(autoUndo.outcome, "undone");
     const undone = await db.call<{ outcome: string }>("studio_undo_knowledge_update", { ...decision, p_request: randomUUID() });
     assert.equal(undone.outcome, "undone");
     const undoneHistory = await history();
@@ -842,13 +979,14 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       SELECT kind,status,conflict,count(*)::int AS count FROM studio.studio_knowledge_changes
       WHERE location_id=${loc} GROUP BY kind,status,conflict ORDER BY kind,status`,
       [
+        { kind: "add", status: "applied", conflict: false, count: 1 },
         { kind: "add", status: "pending", conflict: false, count: 1 },
         { kind: "confirm", status: "pending", conflict: false, count: 1 },
         { kind: "link", status: "pending", conflict: false, count: 1 },
-        { kind: "merge", status: "pending", conflict: false, count: 1 },
+        { kind: "merge", status: "pending", conflict: true, count: 1 },
         { kind: "revise", status: "applied", conflict: false, count: 1 },
-        { kind: "revise", status: "pending", conflict: true, count: 1 },
-        { kind: "undo", status: "applied", conflict: false, count: 1 },
+        { kind: "revise", status: "pending", conflict: true, count: 3 },
+        { kind: "undo", status: "applied", conflict: false, count: 2 },
       ]);
 
     // An exchange above the hard limit fails at collection with no comparison or cursor move.
@@ -868,6 +1006,48 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     assert.deepEqual(await client.$queryRaw`
       SELECT count(*)::int AS metered FROM studio.studio_knowledge_run_usage WHERE location_id=${loc}
         AND token_allowance=96000 AND input_tokens=18000 AND output_tokens=500`, [{ metered: compared.length }]);
+
+    const thread = randomUUID();
+    // The existing Ask AI fixture covers authorization of a named-thread
+    // request. Seed its watch here and run both batches through normal leases.
+    await client.$executeRaw`
+      INSERT INTO studio.studio_knowledge_watches(location_id,id,subject_id,source_type,target,authority,cadence_hours,trust_auto_apply)
+      SELECT location_id,${thread}::uuid,subject_id,source_type,
+        (target-'_watch')||jsonb_build_object('_learning',jsonb_build_object('kind','thread','ref','fixture'),
+          '_watch',jsonb_build_object('app',${app}::text,'actor',${actor}::text,'threadPositions','{}'::jsonb)),
+        authority,cadence_hours,false
+      FROM studio.studio_knowledge_watches WHERE id=${watch}::uuid`;
+    const topic = await db.call<string>("studio_request_conversation_learning", {
+      p_location: loc, p_app: app, p_actor: actor, p_subject: subject,
+      p_request: randomUUID(), p_topic: target.topicId, p_ref: null,
+    });
+    const scopedBatch = async (sourceWatch: string, index: number, more: boolean, continuation: boolean) => {
+      const batch = await start(continuation, sourceWatch);
+      assert.equal(await command("complete", {
+        jobId: batch.collection.id, leaseToken: batch.collection.lease_token,
+        result: { turns: result.turns.slice(index,index+2), positions: { [conversation]: index+2 }, more, redactions: 0 },
+      }), true);
+      const agent = await compare(batch.job, batch.collection);
+      assert.deepEqual(await client.$queryRaw`SELECT status FROM studio.studio_jobs WHERE id=${agent.id}::uuid`, [{ status: "succeeded" }]);
+      assert.ok(scoped?.receipt);
+      await finish(batch.job, true, more);
+      return scoped.receipt;
+    };
+    const scopedChanges = (sourceWatch: string) => client.$queryRaw`
+      SELECT idempotency_key AS receipt,status,kind FROM studio.studio_knowledge_changes
+      WHERE location_id=${loc} AND receipt->>'conversationWatchId'=${sourceWatch}`;
+    scoped = { kind: "thread", target: target.id, quote: firstQuote };
+    const provisional = await scopedBatch(thread, 0, true, false);
+    assert.deepEqual(await scopedChanges(thread), []);
+    scoped = { kind: "thread", target: target.id, quote: "Orchard growing conditions, observation 4.", supersedes: provisional };
+    const threadReceipt = await scopedBatch(thread, 3, false, true);
+    assert.deepEqual(await scopedChanges(thread), [{ receipt: threadReceipt, status: "pending", kind: "revise" }]);
+    scoped = { kind: "topic", target: target.id, quote: firstQuote };
+    const topicReceipt = await scopedBatch(topic, 0, false, false);
+    assert.deepEqual(await scopedChanges(topic), [{ receipt: topicReceipt, status: "pending", kind: "revise" }]);
+    assert.deepEqual(await db.call<string[]>("studio_read_knowledge_pending_quotes", { ...review, p_receipt: topicReceipt }), [firstQuote]);
+    assert.deepEqual(await db.call<string[]>("studio_read_knowledge_pending_quotes", { ...review, p_receipt: threadReceipt }), ["Orchard growing conditions, observation 4."]);
+    scoped = undefined;
 
     await client.$executeRaw`DELETE FROM studio.studio_knowledge_agent_locations WHERE location_id=${loc}`;
     const disabled = await scheduledCheck();

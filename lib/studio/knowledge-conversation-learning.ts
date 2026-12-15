@@ -38,9 +38,15 @@ export async function readConversationLearning(access: StudioAccess, requests: s
       u.proposed,u.first,w.target#>'{_watch,threadRead}' AS thread_read
     FROM studio.studio_knowledge_watches w
     CROSS JOIN LATERAL (
-      SELECT count(*)::int AS proposed, min(x.id::text) AS first FROM studio.studio_knowledge_updates x
-      WHERE x.location_id=w.location_id AND x.subject_id=w.subject_id AND x.status='proposed'
-        AND x.evidence_refs @> jsonb_build_array(jsonb_build_object('watchId',w.id))
+      SELECT count(*)::int AS proposed, min(receipt_id) AS first FROM (
+        SELECT x.id::text AS receipt_id FROM studio.studio_knowledge_updates x
+        WHERE x.location_id=w.location_id AND x.subject_id=w.subject_id AND x.status='proposed'
+          AND x.evidence_refs @> jsonb_build_array(jsonb_build_object('watchId',w.id))
+        UNION ALL
+        SELECT c.idempotency_key FROM studio.studio_knowledge_changes c
+        WHERE c.location_id=w.location_id AND c.subject_id=w.subject_id AND c.status='pending'
+          AND c.receipt->>'conversationWatchId'=w.id::text
+      ) receipts
     ) u
     WHERE w.location_id=${access.locationId} AND w.id=ANY(${requests}::uuid[]) AND w.target ? '_learning'
       AND w.target#>>'{_watch,actor}'=${access.userId} AND w.target#>>'{_watch,app}'=${access.app}`);

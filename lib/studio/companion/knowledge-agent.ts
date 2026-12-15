@@ -466,7 +466,9 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
           ...(input.data.sourceIntakeVersion === 1 ? {
             sourceChanges: "Use insert, revise, merge, corroborate or flag_conflict. Cite exact text from the current source, within one slide when citing OCR. Read every part and record a reason for each uncovered part.",
           } : {}),
-          review: input.data.sourceIntakeVersion === 1 ? "Studio applies the saved source and subject approval settings." : project ? "Studio applies the saved source and subject approval settings and enforces evidence authority." : "Owner review required" }) });
+          review: input.data.sourceIntakeVersion === 1 ? "Studio applies the saved source and subject approval settings."
+            : sourceKind === "watch" && conversationOnly ? "Studio applies eligible changes according to the saved approval settings. Conflicts and protected facts require review."
+            : project ? "Studio applies the saved source and subject approval settings and enforces evidence authority." : "Owner review required" }) });
         if (comparison && !comparison.chargePrompt(prompt)) {
           throw new StudioJobError("knowledge_context_limit", "The Knowledge prompt and completion reserve leave too little room to read the conversation.", false);
         }
