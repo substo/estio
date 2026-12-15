@@ -332,6 +332,8 @@ The clean canonical checkout matched the remote tip. Both standalone checks and 
 
 **[2.7 and 3.4 production audit](2026-12-15/knowledge-v2-position-and-usage-audit.md).** At `756223ab`, all 431 snapshots matched their anchors. All 429 retained units matched the exact byte ranges and hashes. The other two referred to one deleted test submission. All 16 saved answer references matched. Test commit `472cc0e6` reproduced the token refusal and recovered 33 turns on disposable data. The live retry remains pending. The failed lease exhausted its allowance but lost the native usage report before publication. Keep the limit in force and record actual usage separately when available.
 
+**[3.7 and 6.4 consent audit](2026-12-15/knowledge-v2-maintenance-consent-audit.md).** At `756223ab` the saved-paste permission also supplies scheduled outline authorization. Three subjects met the change and device conditions. No current grant or scheduled outline run existed. Separate these permissions before enabling scheduled maintenance. Leave the existing conversation watch and its retry schedule unchanged.
+
 ## Decision log
 
 | Date | Decision | Source |
