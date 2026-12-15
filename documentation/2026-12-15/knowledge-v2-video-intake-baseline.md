@@ -19,3 +19,22 @@ Both summaries were already ready. Use the current captures. Combining every his
 ## Verification after rollout
 
 Compare the saved capture digests after correction. Retain the original ASR, check exact corrected quotes and verify per-correction Undo with disposable data. Verify that only affected units rerun after a late correction. Account for all segments, all slide occurrences and empty OCR outcomes. Report accepted additions and updates separately from pending changes or skips. Check an unchanged replay for duplicate effects. Do not start a workspace-wide backfill during the two-record test.
+
+## The retry had no allowance
+
+After the 4.6 section tests, a read-only check of the approved 19-minute record found a second failure. Both direct Library jobs shared the same import allowance. These are native token counts and internal budget debits. They do not represent money.
+
+| Attempt | Tokens available at start | Lease limit | Reported input + output | Recorded debit | Result |
+|---|---:|---:|---:|---:|---|
+| First | 12,000,000 | 96,000 | 123,148 + 434 | 12,000,000 | knowledge_token_limit |
+| Retry | 0 | 0 | Unreported | No remaining tokens | knowledge_context_limit |
+
+Both jobs had zero paid allowance. The first turn exceeded its lease ceiling. The metering trigger conservatively debited the entire remaining run on token failure. The following retry inherited zero through the import continuation key. It could not read even a small section. This evidence does not establish that the retry's source text alone exceeded the model context.
+
+The [4.6 tests](knowledge-v2-library-sections.md) exercised a split with remaining allowance. They used 1,225 tokens and five milliseconds per scripted completion. They did not exercise these two historical receipts. Before the live retry, verify the following on disposable data.
+
+1. Reproduce this sequence across separate jobs for the same record, including the zero allowance. Show an exhausted allowance in Library before model dispatch. Prevent splitting or requeuing a zero-budget section.
+2. Keep the prior receipts and all user limits intact. Offer an explicit, authorized new allowance for this import. Retain prior completed sections. A retry, re-import, correction, app restart or change of subject must never grant a new allowance by itself.
+3. Enforce one shared allowance for transcript and slide work within the authorized run. Check membership, source, destination, job version and outstanding leases. Reject stale or duplicate requests. Preserve zero paid funding. Verify that other kinds of Knowledge jobs retain their existing accounting.
+4. Distinguish a single turn over its lease limit from exhausted total allowance. Bound repeat attempts. Respect conservative accounting for missing usage. Confirm no oversized result publishes and no attempt duplicates effects.
+5. The current two synthetic plans use 72 and 61 sections across transcript and slides. Assess the cost of starting a native session for each section. Group adjacent evidence within safe limits where possible. Retain exact section coverage, bounded retries and durable progress.
