@@ -391,6 +391,8 @@ The clean canonical checkout matched the remote tip. Both standalone checks and 
 
 [Disposable verification](2026-12-15/knowledge-subject-owned-files-verification.md) covers verified evidence files, legacy findings and outlines, resumable expiry, and restore after an independent Library purge.
 
+[Subject work history verification](2026-12-15/knowledge-subject-work-history-verification.md) covers normal setup, summary runs, decisions, receipts, and recovery after paste purge.
+
 ## Decision log
 
 | Date | Decision | Source |

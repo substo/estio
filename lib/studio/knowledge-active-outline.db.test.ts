@@ -330,3 +330,32 @@ test("a saved topic selection survives a merge chain in its subject and appears 
     ["Water supply", "Irrigation", "You"],
   ]);
 });
+
+test("subject removal archives a setup receipt and restores it without restarting the job", async () => {
+  const owner = { p_location: "kb-active-readers", p_app: "substo", p_user: "kb-active-owner" };
+  const { topicId: subjectId } = await db.call<{ topicId: string }>("studio_create_knowledge_subject", {
+    ...owner, p_request: crypto.randomUUID(), p_name: "Synthetic work receipt", p_template: "blank", p_lenses: [],
+  });
+  const setup = { ...owner, p_request: crypto.randomUUID(), p_subject: subjectId, p_note: "Collect the opening hours." };
+  const started = await db.call<{ outcome: string; jobId: string }>("studio_start_knowledge_setup", setup);
+  assert.equal(started.outcome, "queued");
+
+  const bin = { ...owner, p_subject: subjectId, p_action: "bin" };
+  const preview = await db.call<{ stamp: string; blockers: string[]; counts: Record<string, number> }>(
+    "studio_preview_knowledge_subject_bin", bin);
+  assert.deepEqual(preview.blockers, []);
+  assert.equal(preview.counts.receipts, 2);
+  assert.equal(preview.counts.jobs, 1);
+  assert.deepEqual(await db.call("studio_change_knowledge_subject_bin", { ...bin, p_stamp: preview.stamp }), { outcome: "ok" });
+  assert.equal(await db.one(Prisma.sql`SELECT id FROM studio.studio_jobs WHERE id=${started.jobId}::uuid`), null);
+  assert.equal(await db.call("studio_restore_knowledge_subject_bin", { ...owner, p_subject: subjectId }), true);
+  assert.deepEqual(await db.call("studio_start_knowledge_setup", setup), { ...started, reused: true });
+  assert.deepEqual(await db.one(Prisma.sql`SELECT status FROM studio.studio_jobs WHERE id=${started.jobId}::uuid`),
+    { status: "cancelled" });
+
+  const remove = { ...bin, p_action: "forever" };
+  const permanent = await db.call<{ stamp: string; blockers: string[] }>("studio_preview_knowledge_subject_bin", remove);
+  assert.deepEqual(permanent.blockers, []);
+  assert.deepEqual(await db.call("studio_change_knowledge_subject_bin", { ...remove, p_stamp: permanent.stamp }), { outcome: "ok" });
+  assert.equal(await db.call("studio_restore_knowledge_subject_bin", { ...owner, p_subject: subjectId }), false);
+});

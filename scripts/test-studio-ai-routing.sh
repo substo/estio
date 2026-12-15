@@ -238,7 +238,10 @@ done
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction --file=prisma/migrations/20261219273000_knowledge_topic_and_library_controls/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction --file=prisma/migrations/20261219274000_knowledge_subject_owned_files/migration.sql \
   2>&1 | sed -E 's#postgres(ql)?://[^ ]+#[redacted]#g'
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction --file=prisma/migrations/20261219275000_knowledge_subject_work_history/migration.sql \
+  2>&1 | sed -E 's#postgres(ql)?://[^ ]+#[redacted]#g'
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-subject-bin-assertions.sql \
+  --file=studio/tests/knowledge-subject-work-history-assertions.sql \
   --file=studio/tests/knowledge-topic-and-library-assertions.sql \
   2>&1 | sed -E 's#postgres(ql)?://[^ ]+#[redacted]#g'
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_erasure_storage?host=$routing_test_dir/socket" \
