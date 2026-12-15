@@ -376,6 +376,8 @@ The clean canonical checkout matched the remote tip. Both standalone checks and 
 
 **[Companion 92 rollout](2026-12-15/knowledge-v2-companion-92-live.md).** The release branch and canonical checkout advanced to `a023f872`. The idle Mac restarted with the same pairing. E5, Setup 14, both startup checks and 16 handlers passed. The previous comparison position and stop guard survived. No paid usage was recorded. Green passed the hosted checks. All 431 quotes matched. The scheduled collection succeeded, but the comparison exceeded its 96,000-token allowance. No proposals were saved. The existing read-only follow-up moved to 16 December at 02:23 UTC.
 
+**[Companion 93 release checks](2026-12-15/knowledge-v2-companion-93-release.md).** Mac-only change `d2a664df` grouped full reads with searches and shortened scheduled Codex instructions. The scripted replay estimated 86,087 tokens. After correcting the outdated feature-card assertion in `53fb5d00`, all 114 release tests passed. The full build, both startup tests, strict TypeScript and the disposable database suite passed. Verify the next scheduled watch without forcing it.
+
 ## Decision log
 
 | Date | Decision | Source |
