@@ -364,6 +364,8 @@ The clean canonical checkout matched the remote tip. Both standalone checks and 
 
 **[3.5 selected Research model notifications](2026-12-15/knowledge-v2-selected-model-notifications.md).** Local `661a686c` preserves model check results for the current pairing. Every new companion process still requires its own admission. The independent run passed 83 focused tests, nine disposable notification tests and two startup tests. The candidate selected one missing CLI version recovery in a read-only comparison. Delivery and the coordinated server and Companion 91 update remain open.
 
+**[Reader and Companion 91 release checks](2026-12-15/knowledge-v2-companion-91-release.md).** Clean `5d32bf28` built 110 pages as `hwVBjp3XZz85hwLy_VSCz`. The combined PostgreSQL suite passed 137 tests including the independent marker check. All 431 saved citations and 33 rollout checksums matched. No migrations are pending. The hosted release and idle Mac upgrade are separate from these checks.
+
 ## Decision log
 
 | Date | Decision | Source |
