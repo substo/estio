@@ -476,3 +476,65 @@ async function contextFixture(provider: LocalProvider, fixture: {
     assert.deepEqual(calls, fixture.discussion ? ["read_section"] : ["search_knowledge", "read_section"]);
   }
 }
+
+test("Library receipts commit only after the native turn and every tool result fits the lease", async () => {
+  for (const mode of ["success", "before-launch", "large-read", "native-limit", "token-limit"] as const) {
+    const calls: string[] = [];
+    const unitTokens = mode === "before-launch" ? 1 : 96_000;
+    const run = createKnowledgeAgentHandler({
+      ...base,
+      fetcher: async (_url, init) => {
+        const { tool } = JSON.parse(String(init?.body));
+        calls.push(tool);
+        assert.equal(tool, "read_thread");
+        return Response.json({ ok: true, data: { parts: [{ partId: id, text: mode === "large-read" ? "𐐀".repeat(18_000) : "Seed trays have a serial plate." }],
+          related: [{ frameIndex: 1, text: "Serial plate dimensions" }], coverage: "complete", nextCursor: null } });
+      },
+      adapter: () => ({
+        provider: "codex",
+        readiness: async () => ({ installed: true, authenticated: true, ready: true, loginMethod: "chatgpt", models: [] }),
+        generate: async request => {
+          assert.notEqual(mode, "before-launch");
+          assert.match(request.prompt, /current Library video section/);
+          assert.match(request.prompt, /related speech or slide OCR is timed context/);
+          assert.ok(JSON.parse(request.prompt).budget.contextBytes < 64_000);
+          const socket = createConnection(request.knowledgeAgent!.args.at(-1)!);
+          try {
+            const call = async (name: string, args: object) => {
+              const response = once(socket, "data");
+              socket.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) + "\n");
+              const [bytes] = await response;
+              return JSON.parse(JSON.parse(String(bytes)).result.content[0].text);
+            };
+            assert.equal((await call("complete_intake", skip)).error, "incomplete_coverage");
+            const read = await call("read_thread", {});
+            if (mode === "large-read") {
+              assert.equal(read.error, "knowledge_context_limit");
+              assert.equal(read.parts, undefined);
+              throw new InvalidProviderResult("turn_failed");
+            }
+            assert.deepEqual(read.related, [{ frameIndex: 1, text: "Serial plate dimensions" }]);
+            assert.equal((await call("complete_intake", skip)).completionPending, true);
+            assert.deepEqual(calls, ["read_thread"]);
+            if (mode === "native-limit") throw new InvalidProviderResult("context_limit");
+            request.onUsage?.({ input: mode === "token-limit" ? 96_000 : 1100, cached: 0, output: 100 });
+            return request.validate("Finished the saved section.");
+          } finally {
+            socket.destroy();
+          }
+        },
+      }),
+    });
+    const result = run({ ...job, payload: { subjectId: id, topicId: id, sourceRevisionId: id, capability: id,
+      update: true, sourceKind: "watch", promptVersion: knowledgeAgentVersion, sourceIntakeVersion: 1, sourceSectionsVersion: 1,
+      runBudget: { deadline: new Date(Date.now() + 10_000).toISOString(),
+        remainingMs: 10_000, remainingTokens: unitTokens, unitMs: 10_000, unitTokens, paidMicros: 0 } } }, context);
+    if (mode === "success") {
+      const receipt = knowledgeAgentCompletion.parse(await result);
+      assert.ok("sourceCheckpoint" in receipt);
+      assert.deepEqual(receipt.sourceCheckpoint, skip);
+      assert.deepEqual(receipt.usage, { input: 1100, cached: 0, output: 100 });
+    } else await assert.rejects(result, { code: mode === "token-limit" ? "knowledge_token_limit" : "knowledge_context_limit" });
+    assert.deepEqual(calls, mode === "before-launch" ? [] : ["read_thread"]);
+  }
+});

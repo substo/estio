@@ -14,7 +14,10 @@ const importResultRuns = (reader: ImportResultReader, recordId: string) => Prism
 
 const importResultScope = (reader: ImportResultReader, recordId: string, scope?: ImportResultScope) => Prisma.sql`
   SELECT r.subject_id,r.binding_id,array_agg(r.job_id ORDER BY r.part) AS jobs,
-    bool_or(r.status IN ('queued','running')) AS active,bool_or(r.status='succeeded') AS completed
+    bool_or(r.status IN ('queued','running')) AS active,bool_or(r.status='succeeded') AS completed,
+    bool_or(r.status IN ('failed','cancelled','dead') AND coalesce(r.source_outcome ? 'progress',false)) AS failed,
+    coalesce(jsonb_agg((r.source_outcome->'progress')||jsonb_build_object('part',r.part) ORDER BY r.part)
+      FILTER (WHERE r.source_outcome ? 'progress'),'[]') AS progress
   FROM ${importResultRuns(reader, recordId)} r
   ${scope ? Prisma.sql`WHERE r.subject_id=${scope.subjectId}::uuid AND r.binding_id IS NOT DISTINCT FROM ${scope.bindingId ?? null}::uuid
     ${scope.jobIds ? Prisma.sql`AND r.job_id=ANY(${scope.jobIds}::uuid[])` : Prisma.empty}
@@ -24,7 +27,7 @@ const importResultScope = (reader: ImportResultReader, recordId: string, scope?:
 
 export const importResultsQuery = (reader: ImportResultReader, recordId: string, scope?: ImportResultScope) => Prisma.sql`
   SELECT grouped.subject_id AS "subjectId",t.payload->>'name' AS subject,grouped.binding_id AS "bindingId",
-    grouped.jobs AS "jobIds",grouped.active,grouped.completed,
+    grouped.jobs AS "jobIds",grouped.active,grouped.completed,grouped.failed,grouped.progress,
     studio.studio_import_result_summary(${reader.locationId},${recordId}::uuid,grouped.subject_id,grouped.jobs) AS taught
   FROM (${importResultScope(reader, recordId, scope)}) grouped
   JOIN studio.studio_knowledge_topics t ON (t.location_id,t.id,t.subject_id)=(${reader.locationId},grouped.subject_id,grouped.subject_id)

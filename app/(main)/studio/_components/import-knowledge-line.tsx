@@ -11,7 +11,11 @@ const link = "font-medium text-primary underline underline-offset-2";
 
 export function ImportResultLine({ recordId, result }: { recordId: string; result: ImportResult }) {
   const { taught, subjectId, bindingId, jobIds } = result;
-  const accepted = acceptedImportText(taught);
+  const finalSections = result.progress?.length && result.completed && !result.active && !result.failed;
+  const accepted = finalSections && (taught.added || taught.updated)
+    ? [`Added ${taught.added}`, `Updated ${taught.updated}`, acceptedImportText({ confirmed: taught.confirmed, linked: taught.linked })]
+      .filter(Boolean).join(" · ")
+    : acceptedImportText(taught);
   const scope = { sourceId: recordId, bindingId: bindingId ?? undefined, jobIds };
   const notes = importDecisionText({ ...taught, skips: [] });
   return <div className="min-w-0 space-y-1 break-words rounded-lg border bg-card px-3 py-2 text-sm">
@@ -20,9 +24,13 @@ export function ImportResultLine({ recordId, result }: { recordId: string; resul
       {bindingId && <> · <span className="text-muted-foreground">Channel watch</span></>}
       {accepted && <> · <Link href={subjectUpdatesHref(subjectId, { ...scope, applied: true })} className={link}>{accepted}</Link></>}
       {taught.review > 0 && <> · <Link href={subjectUpdatesHref(subjectId, scope)} className={link}>Review {taught.review}</Link></>}
-      {result.completed && !accepted && !taught.review && " · No accepted changes"}
+      {result.completed && !result.active && !result.failed && !accepted && !taught.review && " · No accepted changes"}
       {notes && <> · {notes}</>}
-      {result.active && " · Learning in progress"}
+      {result.active && !result.progress?.length && " · Learning in progress"}
+      {result.failed && bindingId && " · Learning stopped"}
+      {result.progress?.map(({ part, done, total }) => <span key={part}>
+        {" · "}{part === "body" ? "Transcript" : "Slides"} {done} of {total} sections saved
+      </span>)}
     </p>
     {!!taught.skips?.length && <details>
       <summary className="w-fit cursor-pointer py-1 font-medium">Skipped source material</summary>

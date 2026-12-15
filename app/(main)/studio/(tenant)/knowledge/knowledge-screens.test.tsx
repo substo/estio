@@ -1067,3 +1067,24 @@ test("topic history shows attribution, retained links, pins, and available Undo 
   assert.match(html, /Newer changes/);
   assert.match(html, /Older changes/);
 });
+
+test("Library section results show durable progress, a stopped pass, and final counts", async () => {
+  const { ImportResultLine } = await import("../../_components/import-knowledge-line");
+  const result = {
+    subjectId: id, subject: "Storage", bindingId: evidenceId, jobIds: [statementId, evidenceId],
+    active: true, completed: true, taught: { added: 2, updated: 0, review: 1, skips: ["No OCR text was saved for this slide."] },
+    progress: [{ part: "body" as const, done: 16, total: 16 }, { part: "slides" as const, done: 3, total: 10 }],
+  };
+  const working = renderToStaticMarkup(<ImportResultLine recordId={sourceId} result={result} />);
+  assert.match(working, /Transcript 16 of 16 sections saved/);
+  assert.match(working, /Slides 3 of 10 sections saved/);
+  assert.match(working, /Added 2.*Review 1/);
+  assert.doesNotMatch(working, /No accepted changes/);
+  const stopped = renderToStaticMarkup(<ImportResultLine recordId={sourceId} result={{ ...result, active: false, failed: true }} />);
+  assert.match(stopped, /Learning stopped.*Slides 3 of 10 sections saved/);
+  const completed = renderToStaticMarkup(<ImportResultLine recordId={sourceId} result={{ ...result, active: false,
+    progress: result.progress.map(part => ({ ...part, done: part.total })) }} />);
+  assert.match(completed, /Added 2 · Updated 0.*Review 1/);
+  assert.match(completed, /Slides 10 of 10 sections saved/);
+  assert.match(completed, /<summary[^>]*>Skipped source material<\/summary>.*No OCR text/);
+});

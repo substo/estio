@@ -421,6 +421,8 @@ Codex can emit a completed error item outside its turn for a startup or configur
 
 Library intake preserves the original owner, source and subject when it waits for a Mac or subscription. The existing five-minute Studio schedule retries recoverable waits with backoff. An expired Knowledge lease is fenced out before a replacement starts. A failed video lease can resume with a slides-only pass when the transcript was already saved.
 
+Long, timed Library sources use Companion 97 and `knowledgeLibrarySectionsVersion: 1`. The current lease reads one timeline section with overlapping speech or slide OCR. It submits a section receipt after a successful native turn. Studio settles usage, saves the proposal outcomes and advances the cursor in one transaction. A context or per-lease limit can split the unfinished section. The following lease opens a fresh session on an admitted subscription. Library shows saved sections, accepted changes and pending Review.
+
 The single ephemeral session gets the versioned Knowledge skill and six tools from the shared registry. The Mac broker holds the device credential and the short-lived capability issued at claim. Studio fences tool calls by the device, lease, authorizing Account, Location, subject and pinned Library revision. It stages receipts during the run, then publishes them to Updates in the transaction that completes the leased job. Keep and Edit use the existing review controls and reading-level cascade. Skipped or duplicate evidence records its intake outcome. [Pilot results and CLI flags](2026-12-04-knowledge-agent-pilot.md)
 
 ## Subject maintenance

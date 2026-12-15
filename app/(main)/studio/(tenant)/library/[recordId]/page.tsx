@@ -184,7 +184,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   const subjectOptions = (subjects ?? []).map(({ id, name }) => ({ id, name }));
   const hasEvidence = hasTranscript || Boolean(value("description").trim());
   const canAddToSubject = active && !session.actor && hasEvidence;
-  const visibleImportResults = importResults.filter(result => result.completed || result.active);
+  const visibleImportResults = importResults.filter(result => result.completed || result.active || result.failed);
   const importSummary = <>
     <ImportKnowledgeLine knowledge={importKnowledge} hasResult={visibleImportResults.some(result => !result.bindingId)}
       retry={canAddToSubject && importKnowledge ? <SourceSubjectIntake locationId={locationId} recordId={recordId}

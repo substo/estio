@@ -248,6 +248,10 @@ done
 "${routing_psql[@]}" --dbname=knowledge_erasure_storage \
   --file=prisma/migrations/20261219276000_studio_pending_summary_claim/migration.sql \
   --file=studio/tests/library-summary-scheduled-claim-assertions.sql
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --single-transaction \
+  --file=prisma/migrations/20261218610000_studio_slide_occurrences/migration.sql \
+  --file=prisma/migrations/20261219277000_knowledge_v2_library_sections/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_erasure_storage --file=studio/tests/knowledge-library-sections-assertions.sql
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_erasure_storage?host=$routing_test_dir/socket" \
   npx tsx --experimental-test-module-mocks --test lib/studio/knowledge-home-search.db.test.ts \
   2>&1 | sed -E 's#postgres(ql)?://[^ ]+#[redacted]#g'

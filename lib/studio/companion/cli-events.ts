@@ -3,7 +3,7 @@ import { z } from "zod";
 export const cliEventObject = z.record(z.unknown());
 type CliEvent = z.infer<typeof cliEventObject>;
 type ResultReason = "malformed_event" | "turn_failed" | "harness_error" | "in_turn_error" | "invalid_turn_order"
-  | "missing_completion" | "multiple_results" | "result_failed" | "unexpected_tool" | "invalid_tool_inventory"
+  | "context_limit" | "missing_completion" | "multiple_results" | "result_failed" | "unexpected_tool" | "invalid_tool_inventory"
   | "missing_final_result" | "invalid_final_result" | "missing_answer_receipt" | "result_too_large" | "cli_failed" | "cli_timeout" | "cli_output_limit";
 
 export class InvalidProviderResult extends Error {
@@ -53,13 +53,19 @@ export function summarizeCliEvents(events: Array<CliEvent | null>): CliEventTrac
   return { count: events.length, events: sample };
 }
 
+function contextFailure(value: unknown): boolean {
+  if (typeof value === "string") return /\b(?:context_length_exceeded|context_window_exceeded|contextWindowExceeded|prompt is too long|context window (?:is full|exceeded))\b/i.test(value);
+  const object = cliEventObject.safeParse(value).data;
+  return !!object && [object.code, object.message, object.type, object.codexErrorInfo].some(value => typeof value === "string" && contextFailure(value));
+}
+
 export function codexKnowledgeResult(events: CliEvent[], tools: readonly string[]): unknown {
   let phase: "startup" | "turn" | "after_turn" = "startup";
   let text: unknown;
   for (const event of events) {
     switch (event.type) {
-      case "turn.failed": throw new InvalidProviderResult("turn_failed");
-      case "error": throw new InvalidProviderResult("harness_error");
+      case "turn.failed": throw new InvalidProviderResult(contextFailure(event.error) ? "context_limit" : "turn_failed");
+      case "error": throw new InvalidProviderResult(contextFailure(event.error) || contextFailure(event.message) ? "context_limit" : "harness_error");
       case "turn.started":
         if (phase !== "startup") throw new InvalidProviderResult("invalid_turn_order");
         phase = "turn";
@@ -76,7 +82,7 @@ export function codexKnowledgeResult(events: CliEvent[], tools: readonly string[
         // Codex emits both configuration warnings and turn errors as error items.
         // Only a completed diagnostic item outside the turn can be ignored.
         if (item.type === "error") {
-          if (phase === "turn" || event.type !== "item.completed") throw new InvalidProviderResult("in_turn_error");
+          if (phase === "turn" || event.type !== "item.completed") throw new InvalidProviderResult(contextFailure(item.message) ? "context_limit" : "in_turn_error");
           break;
         }
         if (phase !== "turn") throw new InvalidProviderResult("invalid_turn_order");
@@ -97,7 +103,10 @@ export function claudeResult(events: CliEvent[], tools?: readonly string[]): Cli
   if (results.length === 0) throw new InvalidProviderResult("missing_completion");
   if (results.length !== 1) throw new InvalidProviderResult("multiple_results");
   const [result] = results;
-  if (result.is_error !== false || result.subtype !== "success") throw new InvalidProviderResult("result_failed");
+  if (result.is_error !== false || result.subtype !== "success") {
+    throw new InvalidProviderResult(tools && (contextFailure(result.result) || Array.isArray(result.errors) && result.errors.some(contextFailure))
+      ? "context_limit" : "result_failed");
+  }
   if (tools) {
     const init = events.find(event => event.type === "system" && event.subtype === "init");
     const expected = tools.map(name => `mcp__knowledge__${name}`).sort();

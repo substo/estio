@@ -11,7 +11,7 @@ import { KnowledgeAgentToolInventoryError, withKnowledgeAgentMcp } from "../know
 import { knowledgeAgentAnswerVersion, knowledgeAnswerResult, knowledgeAnswerScope, knowledgeAnswerSubmission, prepareKnowledgeAnswer, type KnowledgeAnswerResult } from "../knowledge-agent/answer";
 import { aiWorkflowInstructions, knowledgeEditorialPreferenceGuide } from "../../ai/workflow-capabilities";
 import { redactEvidenceSecrets } from "./knowledge-conversation-redaction";
-import { knowledgeAnswerTools, knowledgeAgentPrompt, knowledgeAgentTools, knowledgeAgentSetupOutlineVersion, knowledgeAgentToolsFor, knowledgeAgentVersion, knowledgeProjectOllamaVersion, scheduledComparisonTools, type KnowledgeAgentTool } from "../knowledge-agent/tools";
+import { knowledgeAnswerTools, knowledgeAgentPrompt, knowledgeAgentTools, knowledgeAgentSetupOutlineVersion, knowledgeAgentToolsFor, knowledgeAgentVersion, knowledgeLibraryCheckpoint, knowledgeLibrarySectionsVersion, knowledgeProjectOllamaVersion, scheduledComparisonTools, type KnowledgeAgentTool } from "../knowledge-agent/tools";
 import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
 import { InvalidProviderResult, type CliEventTrace } from "./cli-events";
 import type { DeviceCredentials } from "./config";
@@ -34,7 +34,7 @@ const payload = z.object({
   projectTopic: projectTopicScope.optional(),
   projectRunCommit: projectOid.optional(),
   localOnly: z.boolean().optional(), requiredDeviceId: z.string().uuid().optional(),
-  sourceIntakeVersion: z.literal(1).optional(), pasteSubmissionId: z.string().uuid().optional(), pasteProposalVersion: z.literal(1).optional(),
+  sourceIntakeVersion: z.literal(1).optional(), sourceSectionsVersion: z.literal(knowledgeLibrarySectionsVersion).optional(), pasteSubmissionId: z.string().uuid().optional(), pasteProposalVersion: z.literal(1).optional(),
   answerVersion: z.union([z.literal(1), z.literal(knowledgeAgentAnswerVersion)]).optional(), discussionId: z.string().uuid().nullish(), question: z.string().max(2000).nullish(),
   answerScope: knowledgeAnswerScope.nullish(),
   setupOutlineVersion: z.literal(knowledgeAgentSetupOutlineVersion).optional(),
@@ -82,6 +82,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     const input = payload.safeParse(job.payload);
     if (!input.success) throw new StudioJobError("invalid_job_payload", "Invalid Knowledge comparison job.", false);
     const { subjectId, topicId, sourceRevisionId, capability, sourceKind, discussUpdateId, answerOnly, setup, learn, update, part, projectAccess: project, projectTopic, pasteSubmissionId, setupOutlineVersion, subjectInstructions } = input.data;
+    const librarySection = input.data.sourceSectionsVersion === knowledgeLibrarySectionsVersion;
     const projectLocal = project?.policy.localOnly === true;
     const localOnly = projectLocal || input.data.localOnly === true;
     const supplied = job.route ?? job.payload.route;
@@ -91,6 +92,9 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     const route = candidatePlan ? null : localRoute(job, { deviceId: deps.deviceId });
     if ((!route && !candidatePlan?.success) || input.data.localOnly && (!pasteSubmissionId || input.data.requiredDeviceId !== deps.deviceId)) {
       throw new StudioJobError("invalid_job_payload", "Invalid Knowledge comparison route.", false);
+    }
+    if (librarySection && (!update || sourceKind !== "watch" || input.data.sourceIntakeVersion !== 1 || !budget || route?.serverNext)) {
+      throw new StudioJobError("invalid_job_payload", "Invalid Library section lease.", false);
     }
     const candidates = candidatePlan?.success ? candidatePlan.data.candidates : [];
     const localProjectRoute = projectLocal && candidatePlan?.success
@@ -238,6 +242,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     let stagedIntake: unknown;
     let setupProposed = false;
     let pasteCheckpoint: unknown;
+    let sourceCheckpoint: unknown;
     let pasteToolError: string | undefined;
     const calls: Array<{ tool: string; operation?: string; error?: string }> = [];
     let cli: CliEventTrace | undefined;
@@ -252,7 +257,8 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       // The broker uses one serialized byte per allowance unit as a conservative
       // admission estimate. It does not convert bytes into measured model tokens.
       // Keep native overhead separate and validate native usage before publication.
-      let remainingContext = budget ? budget.unitTokens - Buffer.byteLength(skill)
+      const sourceContext = librarySection ? 64_000 : Infinity;
+      let remainingContext = budget ? Math.min(budget.unitTokens, sourceContext) - Buffer.byteLength(skill)
         - (conversationOnly ? 0 : editorialBytes) - (local ? 0 : 8_000) : Infinity;
       const checkContext = (text: string, operation: string) => {
         const bytes = Buffer.byteLength(text);
@@ -277,6 +283,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       let readProjectExchange = false;
       const topicReadBudget = "adapter" in choice && exchanges ? topicContext.get(choice.step.provider) ?? 64_000 : undefined;
       let projectToolError: string | undefined;
+      let libraryPartId: string | undefined;
       const shownSpans = new Map<string, Array<{ from: number; to: number }>>();
       let stagedAnswer: KnowledgeAnswerResult | undefined;
       const readClaims: unknown[] = [];
@@ -342,7 +349,17 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
           }
           // SQL checkpoints the section and can apply its proposals immediately.
           // Wait for the provider's final outcome before sending this request.
-          if (pasteSection) pasteCheckpoint = args;
+          if (librarySection) {
+            const { supersededProposalIds, ...section } = knowledgeAgentTools.complete_intake.input.parse(args);
+            const parsed = knowledgeLibraryCheckpoint.safeParse(section);
+            if (supersededProposalIds?.length || !parsed.success) return { error: "invalid_input", message: "Use one section ID and a reason free of private contact or credential details." };
+            const receipt = parsed.data;
+            if (!libraryPartId || receipt.processedPartIds[0] !== libraryPartId
+              || (!receipt.proposalIds.length && !receipt.skipReasons?.[libraryPartId] && !receipt.skipReason)) {
+              return { error: "incomplete_coverage", message: "Read this section and supply its part ID, with proposal IDs or a reason for skipping it." };
+            }
+            sourceCheckpoint = receipt;
+          } else if (pasteSection) pasteCheckpoint = args;
           else stagedIntake = args;
           calls.push({ tool });
           return { completionPending: true };
@@ -428,6 +445,10 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
           && "sourceRevisionId" in args && args.sourceRevisionId === sourceRevisionId && !("cursor" in args)
           && (!("chunkId" in args) || args.chunkId === pasteSection.partId)
           ? pasteSection : await runTool(tool, args, projectBlobs, projectTurns);
+        if (librarySection && tool === "read_thread" && Array.isArray(response.parts)
+          && typeof response.parts[0]?.partId === "string") {
+          libraryPartId = response.parts[0].partId;
+        }
         if (tool === "search_knowledge" && !response.error) searchedKnowledge = true;
         if (contextAnswer && tool === "read_section" && !response.error) {
           if (discussionId) {
@@ -469,6 +490,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
             : "This is an earlier setup job. Follow the earlier setup steps."
           : answerOnly ? "Answer the question from approved Knowledge only. Complete intake with no proposals. Finish with a short plain answer."
           : discussUpdateId ? "Answer the owner's message about the pending update described in the source. Finish with a short plain answer."
+          : librarySection ? "Read the current Library video section with read_thread once. Read and compare every passage in parts. The related speech or slide OCR is timed context. Cite exact text only from parts using its partId. Blank slide text means no OCR. Review the supplied pending comparison leads before proposing. Search and read approved Knowledge as usual. Call complete_intake for this part only. Include the accepted proposal IDs, or give a specific reason if this section supports no change. The queue opens the next section in a fresh session."
           : update && part === "slides" ? "Read this source update: it is only the on-screen slide text of a talk whose speech an earlier run already read. Follow the Read a source update steps and the slide text rule, propose only what the slides add, then finish with a short plain answer."
           : update ? "Read this source update: follow the Read a source update steps, propose the smallest durable changes that its content supports, then finish with a short plain answer."
           : comparison ? (sourceKind === "topic" ? "Learn durable information only about the focused topic." : "Learn durable changes from this conversation batch.") + " "
@@ -539,7 +561,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
             if (setupOutlineVersion && !setupProposed) {
               throw new StudioJobError("knowledge_comparison_incomplete", "The run did not save a subject setup proposal.", false);
             }
-            if (pasteSection ? !pasteCheckpoint : !completed && !stagedIntake) {
+            if (librarySection ? !sourceCheckpoint : pasteSection ? !pasteCheckpoint : !completed && !stagedIntake) {
               throw new StudioJobError("knowledge_comparison_incomplete", "The run did not complete source coverage.", Boolean(pasteSubmissionId));
             }
             return text;
@@ -550,6 +572,9 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
         });
       }, [...sessionTools], error => {
         if (pasteSection && pasteToolErrors.has(error)) pasteToolError ??= error;
+        if (librarySection && (error === "transport_limit" || error === "budget_exhausted")) {
+          contextLimit ??= "This Library section exceeded its tool allowance.";
+        }
         if (overview && pasteToolErrors.has(error)) projectToolError ??= error;
         if (comparison && error === "transport_limit" && !stagedIntake) {
           contextLimit ??= "The comparison exhausted its tool transport allowance before recording coverage.";
@@ -586,6 +611,10 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       if (budget && (timeLeft() <= 0 || error instanceof InvalidProviderResult && error.reason === "cli_timeout")) throw timeLimit();
       contextLimit ??= readComparison?.blocker;
       if (contextLimit) throw new StudioJobError("knowledge_context_limit", contextLimit, false);
+      if (librarySection && error instanceof InvalidProviderResult
+        && (error.reason === "context_limit" || error.reason === "cli_output_limit")) {
+        throw new StudioJobError("knowledge_context_limit", "The model could not hold this Library section.", false);
+      }
       if (error instanceof InvalidProviderResult) {
         failure = `invalid_provider_result: ${error.reason}`;
         throw new StudioJobError("invalid_provider_result", failure, Boolean(pasteSubmissionId));
@@ -665,7 +694,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     if (!result) throw localUnavailable ?? new StudioJobError("subscription_capacity", "No admitted subscription was ready for Knowledge comparison.", false);
     if (snapshot) reply = redactEvidenceSecrets(reply);
     return { knowledgeAgent: true, capability, ...(snapshot && { projectPass: true }), provider: result.provider, model: result.model ?? "native-default",
-      ...(budget ? { actualModel: attempt?.actualModel ?? null, ...(pasteCheckpoint ? { pasteCheckpoint } : {}) } : {}),
+      ...(budget ? { actualModel: attempt?.actualModel ?? null, ...(pasteCheckpoint ? { pasteCheckpoint } : {}), ...(sourceCheckpoint ? { sourceCheckpoint } : {}) } : {}),
       usage: result.value, wallMs: Date.now() - started,
       ...(answer ? { answer } : (discussUpdateId || answerOnly) && reply.trim() ? { reply: reply.trim().slice(0, 3000) } : {}) };
   };
