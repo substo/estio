@@ -10,7 +10,7 @@ Out of scope for every group: Knowledge pages (`studio/(tenant)/knowledge/**`), 
 
 | # | Group | Pages (under `app/(main)`) | Status |
 | --- | --- | --- | --- |
-| 1 | App shell | Sidebars, top bar and navigation for both brands (`components/app-shell/`, `admin/_components/admin-navigation.tsx`), `select-location`, `dashboard`, `studio/select`, the `(main)` root (`page.tsx`) | done (5893dd9f) |
+| 1 | App shell | Sidebars, top bar and navigation for both brands (`components/app-shell/`, `admin/_components/admin-navigation.tsx`), `select-location`, `dashboard`, `studio/select`, the `(main)` root (`page.tsx`) | done (b3d2828c) |
 | 2 | Studio Library | `studio/(tenant)/library`, `library/[recordId]`, `library/[recordId]/template` | todo |
 | 3 | Studio Content | `studio/(tenant)/content/**` (create, idea-reviews, script-briefs, templates, `[recordId]`, shoot) | todo |
 | 4 | Studio other | Studio home (`studio/(tenant)/page.tsx`), `youtube`, `schedules/**`, `jobs/**`, `bin`, `brand-profile`, `onboarding`, `related-history`, `records/**`, `studio/invite/[token]` | todo |
@@ -48,4 +48,4 @@ Not in any group (skipped): `studio/(tenant)/knowledge/**` (Knowledge v2 thread)
 
 ### Task 1: App shell (2026-12-15)
 
-Commit: 5893dd9f. Not deployed (deploy follows Task 2).
+Commit: b3d2828c. Not deployed (deploy follows Task 2).
