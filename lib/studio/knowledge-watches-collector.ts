@@ -229,10 +229,12 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
         const device = await companion(null, null);
         if (!device) pending = true;
         else {
+          if (device.payload?.conversationAgent !== true) {
+            throw unavailable("This coding conversation check requires the Knowledge agent. The saved position did not advance.");
+          }
           const result = conversationResult.parse(device.result);
           const target = readConversationTarget(watch.target);
-          const useAgent = device.payload?.conversationAgent === true;
-          if (useAgent && target.agents.includes("t3_code") && result.t3 === "unavailable" && result.resolution?.status !== "matched") {
+          if (target.agents.includes("t3_code") && result.t3 === "unavailable" && result.resolution?.status !== "matched") {
             throw unavailable("T3 Code could not be read. The saved position did not advance.");
           }
           if ((result.resolution || result.heads?.length) &&
@@ -259,11 +261,10 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
             // A conversation larger than one call is split between exchanges, never inside a message. Later parts say so.
             const continued = earlier[conversation] !== undefined;
             const title = `${source} conversation · ${conversation.slice(0, 8)} · ${turns[0].timestamp.slice(0, 10)}${continued ? " · continued" : ""}`;
-            const lead = continued && !useAgent ? "[This continues an earlier part of the same conversation. Earlier exchanges were analysed in the previous part.]" : "";
             let offset = 0;
-            const passages = turns.map((turn, index) => {
+            const passages = turns.map(turn => {
               const header = `[${source} · ${turn.conversation.slice(0, 8)} · ${turn.timestamp} · ${turn.role === "user" ? "User" : turn.role === "assistant" ? "Assistant final" : "Tool summary"}]`;
-              const entry = `${index === 0 && lead ? lead + "\n" : ""}${header}\n${turn.text}`;
+              const entry = `${header}\n${turn.text}`;
               const end = offset + [...entry].length;
               const span = { timestamp: turn.timestamp, role: turn.role, start: offset, end, ...(turn.branch ? { branch: turn.branch } : {}) };
               offset = end + 2;
@@ -278,23 +279,16 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
               importEvidence: { method: "knowledge_watch", sourceType: "agent_conversations", agent, conversation,
                 ...(learning?.topicId ? { subjectId: watch.subject_id, topicId: learning.topicId } : {}),
                 conversationTurns: passages.map(({ span }) => span),
-                ...(useAgent ? { conversationReadHead: Object.fromEntries([...new Set(turns.map(turn => turn.conversation))]
-                  .map(id => [id, { from: earlier[id] ?? null, through: result.positions[id] ?? null }])) } : {}) },
-
+                conversationReadHead: Object.fromEntries([...new Set(turns.map(turn => turn.conversation))]
+                  .map(id => [id, { from: earlier[id] ?? null, through: result.positions[id] ?? null }])) },
             });
-            let done: boolean;
-            if (useAgent) {
-              const agent = await call<{ id: string; status: string } | null>("studio_queue_knowledge_thread_agent", {
-                p_collection: device.id, p_source: record.id,
-              });
-              if (agent && !["queued", "running", "succeeded"].includes(agent.status)) {
-                throw unavailable("The Knowledge agent stopped before finishing this conversation. The saved position did not advance.");
-              }
-              done = agent?.status === "succeeded";
-            } else {
-              throw unavailable("Coding conversations are read by the Knowledge agent, which is not enabled for this Location.");
+            const learningJob = await call<{ id: string; status: string } | null>("studio_queue_knowledge_thread_agent", {
+              p_collection: device.id, p_source: record.id,
+            });
+            if (learningJob && !["queued", "running", "succeeded"].includes(learningJob.status)) {
+              throw unavailable("The Knowledge agent stopped before finishing this conversation. The saved position did not advance.");
             }
-            if (!done) {
+            if (learningJob?.status !== "succeeded") {
               pending = true;
               break;
             }
@@ -321,7 +315,7 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
               frontier = [positions, read ? { exchanges: (previous?.exchanges ?? 0) + read.exchanges,
                 subagents: read.subagents, skipped: (previous?.skipped ?? 0) + read.skipped } : previous ?? null];
             } else {
-              frontier = useAgent && learning?.kind === "topic" ? [positions, progress ?? null, result.matchedThreads ?? []]
+              frontier = learning?.kind === "topic" ? [positions, progress ?? null, result.matchedThreads ?? []]
                 : [positions, ...(progress ? [progress] : [])];
             }
             cursor = result.more ? "more" : "";
@@ -372,14 +366,17 @@ export function createKnowledgeWatchHandler(db: StudioDb, deps = {
     } catch (error) {
       if (context.signal.aborted || error instanceof StudioJobError && error.retryable) throw error;
       const code = error instanceof StudioDbError ? error.code : "";
+      const needsMac = code === "KW004" || code === "SD001";
       const message = error instanceof StudioJobError ? error.message
         : code === "42501" ? "The account that configured this source no longer has access."
         : code === "KW005" ? "Connect YouTube in the configuring account’s profile."
         : code === "KW001" ? "This channel is no longer approved in the Location."
         : code === "KW003" ? "A Library record for this source is archived."
-        : code === "KW004" || code === "SD001" ? "A ready paired Mac is required to collect this source."
+        : code === "KW010" ? "The Knowledge agent is disabled for this Location."
+        : needsMac ? "A ready paired Mac is required to collect this source."
         : "The source couldn’t be checked. Studio will retry automatically.";
       await finish(null, message);
+      if (needsMac) throw new StudioJobError("knowledge_watch_mac_unavailable", message, false);
       throw unavailable(message);
     }
   };
