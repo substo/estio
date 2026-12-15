@@ -10,6 +10,8 @@ The [outline renderer](../../app/(main)/studio/(tenant)/knowledge/subjects/[subj
 
 Across the paired Location, 83 bullet references on 27 approved Statements pointed to 35 distinct IDs. All 83 matched evidence for their exact Statement and revision. None matched Statement IDs. This aggregate describes Statement bullets. Topic summaries have a separate contract.
 
+The five Harbour Library briefs contained 15 references to six distinct Statements. All 15 matched approved Statements in the same subject. The separate topic reading levels had no numbered references to test. Preserve the Statement destinations for brief links. Use the saved Statement, revision and evidence ID together for evidence links.
+
 ## Full text, Ask AI and History
 
 - Full text exposed six distinct saved-evidence links with the same six evidence IDs. Each opened its expected revision and a lantern or reading-room quote at 390 px without horizontal overflow.
