@@ -84,7 +84,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
   const collect = async (job: StudioJob) => conversationResult.parse(await collectOnMac(job, { workerId, signal: new AbortController().signal }));
   const related = randomUUID();
   const firstQuote = "Orchard growing conditions, observation 1.";
-  const completedBatches: { readHead: unknown; parts: string[]; outlineBytes: number; remaining: number }[] = [];
+  const completedBatches: { readHead: unknown; parts: string[]; outlineBytes: number; remaining: number; fanout: boolean }[] = [];
   let mcpFailure: unknown;
   const adapter = createLocalTextAdapter("codex", async ({ args, input }) => {
     const reply = (stdout: string) => ({ stdout, stderr: "" });
@@ -95,6 +95,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     assert.equal(prompt.sourceKind, "watch");
     assert.equal(prompt.budget.unitTokens, 96_000);
     assert.equal(prompt.budget.paidMicros, 0);
+    assert.match(prompt.goal, /smaller limit/);
     const setting = (key: string) => JSON.parse(args.find(arg => arg.startsWith(key + "="))!.slice(key.length + 1));
     const skill = setting("developer_instructions");
     assert.match(skill, /Read every part of the selected source/);
@@ -115,30 +116,84 @@ test("scheduled conversations compare and resume at whole exchanges under the re
       const first = await rpc("read_thread");
       assert.equal(first.error, undefined, first.message);
       const parts = [...first.parts];
-      let remaining = first.runBudgetRemaining.contextBytes;
+      let budgetLeft = first.runBudgetRemaining;
       for (let cursor = first.nextCursor; cursor;) {
         const page = await rpc("read_thread", { cursor });
         assert.equal(page.error, undefined, page.message);
-        assert.deepEqual(page.readHead, legacyThreadPages ? first.readHead : undefined);
+        assert.equal(page.readHead, undefined);
         const { runBudgetRemaining, ...content } = page;
-        assert.equal(remaining - runBudgetRemaining.contextBytes,
+        assert.ok(budgetLeft.contextBytes - runBudgetRemaining.contextBytes >
           Buffer.byteLength(JSON.stringify(content)) + Buffer.byteLength(JSON.stringify({ cursor })));
-        remaining = runBudgetRemaining.contextBytes;
+        budgetLeft = runBudgetRemaining;
         parts.push(...page.parts);
         cursor = page.nextCursor;
       }
       assert.equal(new Set(parts.map(part => part.partId)).size, parts.length);
-      const search = await rpc("search_knowledge", { query: "Orchard growing conditions", limit: 3 });
-      assert.ok(Array.isArray(search.items));
+      // The giant exchange consumes more of its allowance. Follow the same
+      // read-budget guidance a model receives and keep that comparison focused.
+      const fanout = budgetLeft.readBytes >= 22_000;
+      t.diagnostic(`Source read complete. ${parts.length} parts, ${budgetLeft.readBytes} read bytes, ${fanout ? "dense" : "focused"} comparison.`);
+      const outline = await rpc("list_outline", { depth: 1 });
+      assert.equal(outline.error, undefined, outline.message);
+      const outlineItems = [...outline.items];
+      let outlineCursor = outline.nextCursor;
+      let outlinePages = 1;
+      let outlineBytes = Buffer.byteLength(JSON.stringify(outline));
+      while (fanout && outlineCursor) {
+        const page = await rpc("list_outline", { depth: 1, cursor: outlineCursor });
+        assert.equal(page.error, undefined, page.message);
+        outlineItems.push(...page.items);
+        outlineCursor = page.nextCursor;
+        outlineBytes += Buffer.byteLength(JSON.stringify(page));
+        assert.ok(++outlinePages <= 5, "The fixture has five outline pages");
+      }
+      if (fanout) {
+        assert.equal(new Set(outlineItems.map(item => item.id)).size, 50);
+        const repeatedOutline = await rpc("list_outline", { depth: 1 });
+        assert.ok(repeatedOutline.items.every((item: { previouslyShown?: boolean }) => item.previouslyShown));
+      }
+
+      const seen = new Set<string>();
+      let reused = 0;
+      let statementId: string | undefined;
+      const terms = fanout ? ["orchard", "vents", "soil", "wind", "south", "bed", "orchard vents", "orchard soil", "soil moisture", "wind shield", "growing conditions"] : ["orchard"];
+      for (const [index, term] of terms.entries()) {
+        const limit = fanout && index % 2 === 0 ? 15 : 4;
+        const hits = await rpc("search_knowledge", { query: term, limit });
+        assert.equal(hits.error, undefined, `${term}: ${hits.message}`);
+        assert.equal(hits.items.length, Math.min(4, limit));
+        for (const hit of hits.items) {
+          if (hit.previouslyShown) { assert.ok(seen.has(hit.id)); reused++; }
+          seen.add(hit.id);
+          statementId ??= hit.id;
+        }
+        if (fanout && index === 0) {
+          const next = await rpc("search_knowledge", { query: term, limit, cursor: hits.nextCursor });
+          assert.equal(next.error, undefined, next.message);
+          assert.equal(next.items.length, 4);
+          for (const hit of next.items) {
+            assert.ok(!seen.has(hit.id));
+            seen.add(hit.id);
+          }
+        }
+      }
+      if (fanout) {
+        assert.ok(reused > 0 && seen.size > 8, `Expected distinct and overlapping hits, saw ${seen.size} distinct and ${reused} repeated`);
+      }
+      const statement = await rpc("read_section", { id: statementId });
+      assert.equal(statement.error, undefined, statement.message);
+      assert.match(statement.text, /^Orchard record /);
+      assert.ok(statement.evidenceRefs.length > 0);
+      assert.equal((await rpc("read_section", { id: statementId })).previouslyShown, true);
       const section = await rpc("read_section", { id: related });
       if (section.error === "knowledge_context_limit") {
         assert.match(section.message, /The complete read_section needs/);
+        const refused = await rpc("complete_intake", { processedPartIds: parts.map(part => part.partId),
+          proposalIds: [], skipReason: "No new facts." });
+        assert.equal(refused.error, "knowledge_context_limit");
       } else {
         assert.equal(section.id, related);
         assert.match(section.text, /south bed/);
-        const outline = await rpc("list_outline");
-        assert.equal(outline.error, undefined, outline.message);
-        const { runBudgetRemaining, ...content } = outline;
         const proposalIds = [];
         const anchor = parts.find(part => part.text.includes(firstQuote));
         if (anchor) {
@@ -157,7 +212,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
         assert.equal(decision.completionPending, true, decision.message ?? "The metered agent must stage completion");
         assert.ok(decision.runBudgetRemaining.contextBytes >= 4000, "Comparison retains room for other related reads");
         completedBatches.push({ readHead: first.readHead, parts: parts.map(part => part.text),
-          outlineBytes: Buffer.byteLength(JSON.stringify(content)), remaining: decision.runBudgetRemaining.contextBytes });
+          outlineBytes, remaining: decision.runBudgetRemaining.contextBytes, fanout });
       }
     } catch (error) {
       mcpFailure = error;
@@ -168,12 +223,16 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     return reply(events.map(event => JSON.stringify(event)).join("\n"));
   }, () => true);
   try {
+    const [vector] = await client.$queryRaw<{ extversion: string }[]>`SELECT extversion FROM pg_extension WHERE extname='vector'`;
+    assert.ok(vector, "The disposable database has pgvector");
+    t.diagnostic(`pgvector ${vector.extversion}`);
     await mkdir(repoPath);
     execFileSync("/usr/bin/git", ["-C", repoPath, "init", "-q"]);
     const file = join(home, ".codex/archived_sessions", "rollout-2026-12-15T07-00-00-00000000-0000-4000-8000-000000000001.jsonl");
     await mkdir(dirname(file), { recursive: true });
     const sizes = [1040, 5351, ...Array(30).fill(1390), 1464, 1500, 43_500];
-    const isUser = (index: number) => index % 3 === 0 && index < 27 || index === 29 || index === 33 || index === 35 || index === 37;
+    const userTurns = new Set([0, 3, 6, 9, 12, 15, 18, 21, 24, 29, 33]);
+    const isUser = (index: number) => userTurns.has(index);
     const turnText = (index: number, size: number) => {
       const heading = `Orchard growing conditions, observation ${index + 1}.\n`;
       const line = '{"section":"orchard","sample":"south bed","note":"wind shield and soil moisture"}\n'
@@ -205,13 +264,39 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     await client.$executeRaw`
       INSERT INTO studio.studio_knowledge_topics(location_id,id,subject_id,parent_id,depth,payload)
       SELECT ${loc},CASE WHEN n=1 THEN ${related}::uuid ELSE gen_random_uuid() END,${subject}::uuid,${subject}::uuid,1,
-        jsonb_build_object('name','Orchard growing conditions '||n)
-      FROM generate_series(1,9) n`;
+        jsonb_build_object('name','Orchard growing conditions and south bed ventilation observations '||n)
+      FROM generate_series(1,49) n`;
     await client.$executeRaw`
       INSERT INTO studio.studio_knowledge_briefs(location_id,topic_id,headline,summary,brief,model)
       SELECT ${loc},id,'The wind shield protects south beds during growing season and keeps orchard vents clear.', '',
         'The grower checks the south bed before opening the orchard vents. The first check is a visual inspection of the soil.', ':owner-pinned'
       FROM studio.studio_knowledge_topics WHERE location_id=${loc} AND parent_id=${subject}::uuid`;
+    await client.$executeRaw`
+      WITH inserted AS (
+        INSERT INTO studio.studio_knowledge_statements(location_id,subject_id,topic_id,status,authority,head_revision)
+        SELECT ${loc},${subject}::uuid,id,'approved','internal',1
+        FROM studio.studio_knowledge_topics WHERE location_id=${loc} AND parent_id=${subject}::uuid
+        RETURNING id
+      ), statement_text AS MATERIALIZED (
+        SELECT id, gen_random_uuid() AS evidence_id,
+          'Orchard record '|| row_number() OVER (ORDER BY id) ||': '||
+          repeat(CASE WHEN row_number() OVER (ORDER BY id) % 2 = 0
+            THEN 'The orchard vents keep soil moisture stable in the south bed. '
+            ELSE 'The orchard wind shield protects the south bed through the growing conditions. ' END, 12) AS full_text
+        FROM inserted
+      ), revisions AS (
+        INSERT INTO studio.studio_knowledge_statement_revisions(
+          location_id,statement_id,revision_no,full_text,levels,level_state,reason,original_status)
+        SELECT ${loc},id,1,full_text,
+          studio.studio_validate_revision_reading_levels(full_text,studio.studio_knowledge_edit_levels(full_text),
+            ARRAY[evidence_id],true,ARRAY[evidence_id]),'current','Synthetic comparison fixture','approved'
+        FROM statement_text
+        RETURNING statement_id
+      )
+      INSERT INTO studio.studio_knowledge_statement_evidence(
+        location_id,statement_id,revision_no,evidence_id,payload,authority)
+      SELECT ${loc},r.statement_id,1,s.evidence_id,jsonb_build_object('quote',s.full_text),'internal'
+      FROM revisions r JOIN statement_text s ON s.id=r.statement_id`;
     await client.$executeRaw`INSERT INTO studio.studio_knowledge_agent_locations VALUES (${loc})`;
     await heartbeat({ ...report, unknownFixtureField: "discard me" });
     const [{ storedReport }] = await client.$queryRaw<{ storedReport: typeof report }[]>`
@@ -332,7 +417,7 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     assert.equal((await watchState()).state.frontier, undefined);
     assert.deepEqual((await watchState()).state.items ?? {}, {});
 
-    const updatedReport = { ...report, version: "studio-companion-85" };
+    const updatedReport = { ...report, version: "studio-companion-86" };
     await heartbeat(updatedReport);
     const job = await scheduledCheck();
     await assert.rejects(() => run(job), waiting);
@@ -403,12 +488,15 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     assert.equal(completedBatches.length, 3);
     const comparedText = completedBatches.flatMap(batch => batch.parts).join("").replaceAll(/\[Codex[^\n]*\]\n/g, "").replaceAll(/\s/g, "");
     assert.equal(comparedText, texts.join("").replaceAll(/\s/g, ""));
-    assert.ok(completedBatches.every(batch => batch.outlineBytes > 3000));
+    const denseBatches = completedBatches.filter(batch => batch.fanout);
+    assert.ok(denseBatches.length >= 2, "More than one comparison exercises high read fan-out");
+    assert.ok(denseBatches.every(batch => batch.outlineBytes > 3000));
     t.diagnostic(`Turns per batch: ${batchSizes.join(", ")}. Context bytes left after comparison: ${completedBatches.map(batch => batch.remaining).join(", ")}.`);
     legacyThreadPages = false;
-    const savedProposals = () => client.$queryRaw<{ status: string }[]>`
-      SELECT status FROM studio.studio_knowledge_updates WHERE location_id=${loc} AND subject_id=${subject}::uuid`;
-    assert.equal((await savedProposals()).length, 1);
+    const savedProposals = () => client.$queryRaw<{ quote: string }[]>`
+      SELECT pilot_change#>>'{input,evidenceRefs,0,quote}' AS quote
+      FROM studio.studio_knowledge_updates WHERE location_id=${loc} AND subject_id=${subject}::uuid`;
+    assert.deepEqual(await savedProposals(), [{ quote: firstQuote }]);
     const completed = await watchState();
     assert.equal(completed.state.cursor, "");
 
@@ -426,7 +514,13 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     assert.equal((await savedProposals()).length, 1);
 
     // Force a real broker refusal with a full related section that exceeds the remaining context.
-    texts.push(turnText(35, 700), turnText(36, 1000));
+    const appended = [2659, ...Array(21).fill(1000), 1292].map((size, index) => {
+      const turn = texts.length + index;
+      if (index % 3 === 0) userTurns.add(turn);
+      return turnText(turn, size);
+    });
+    assert.equal(appended.reduce((total, turn) => total + Buffer.byteLength(turn), 0), 24_951);
+    texts.push(...appended);
     await writeFile(file, source());
     await client.$executeRaw`UPDATE studio.studio_knowledge_briefs SET brief=repeat('Orchard soil. ', 7000)
       WHERE location_id=${loc} AND topic_id=${related}::uuid`;
@@ -451,10 +545,14 @@ test("scheduled conversations compare and resume at whole exchanges under the re
     compared.push((await compare(retry.job, retry.collection)).id);
     await finish(retry.job, true);
     last = await collect(retry.collection);
+    assert.deepEqual(last.turns.map(turn => turn.text), appended);
+    assert.equal(last.turns.filter(turn => turn.role === "user").length, 8);
+    assert.equal(Math.max(...last.turns.map(turn => Buffer.byteLength(turn.text))), 2659);
     assert.deepEqual((await watchState()).state.frontier?.[0], last.positions);
 
     // An exchange above the hard limit fails at collection with no comparison or cursor move.
-    texts.push(turnText(37, 700), turnText(38, 55_000));
+    userTurns.add(texts.length);
+    texts.push(turnText(texts.length, 700), turnText(texts.length + 1, 55_000));
     await writeFile(file, source());
     const oversized = await start();
     await assert.rejects(() => collect(oversized.collection), { code: "knowledge_exchange_too_large" });

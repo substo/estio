@@ -1,3 +1,4 @@
+import { conversationComparison, conversationComparisonGuide } from "./knowledge-conversation-comparison";
 import { createKnowledgeMaintenanceHandler } from "./knowledge-maintenance";
 import { projectAccessGrant, projectOid, projectTopicScope, type projectTurnAnchor } from "../knowledge-agent/project-policy";
 import { knowledgeEmbedding } from "../../ai/knowledge-embedding";
@@ -8,7 +9,7 @@ import { KnowledgeAgentToolInventoryError, withKnowledgeAgentMcp } from "../know
 import { knowledgeAgentAnswerVersion, knowledgeAnswerResult, knowledgeAnswerScope, knowledgeAnswerSubmission, prepareKnowledgeAnswer, type KnowledgeAnswerResult } from "../knowledge-agent/answer";
 import { aiWorkflowInstructions, knowledgeEditorialPreferenceGuide } from "../../ai/workflow-capabilities";
 import { redactEvidenceSecrets } from "./knowledge-conversation-redaction";
-import { knowledgeAnswerTools, knowledgeAgentPrompt, knowledgeAgentTools, knowledgeAgentSetupOutlineVersion, knowledgeAgentToolsFor, knowledgeAgentVersion, knowledgeProjectOllamaVersion } from "../knowledge-agent/tools";
+import { knowledgeAnswerTools, knowledgeAgentPrompt, knowledgeAgentTools, knowledgeAgentSetupOutlineVersion, knowledgeAgentToolsFor, knowledgeAgentVersion, knowledgeProjectOllamaVersion, type KnowledgeAgentTool } from "../knowledge-agent/tools";
 import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
 import { InvalidProviderResult, type CliEventTrace } from "./cli-events";
 import type { DeviceCredentials } from "./config";
@@ -105,6 +106,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     if (discussionId && !contextAnswer) throw new StudioJobError("invalid_job_payload", "Invalid Knowledge discussion job.", false);
     const legacyAnswer = answerOnly && !setup && !learn;
     const conversationOnly = Boolean(sourceKind && !update);
+    const meteredConversation = conversationOnly && budget !== undefined;
     if (structuredAnswer && (!legacyAnswer || !input.data.question || !input.data.answerScope)) {
       throw new StudioJobError("invalid_job_payload", "Invalid Knowledge answer job.", false);
     }
@@ -117,7 +119,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       ? [...knowledgeAnswerTools, "list_outline", "read_source_chunk", "complete_intake"] as const
       : knowledgeAgentToolsFor(Boolean(sourceKind || update), Boolean(setup), Boolean(project), input.data.pasteProposalVersion === 1, Boolean(setupOutlineVersion), Boolean(projectTopic));
     const nativeSkill = async () => knowledgeAgentPrompt(structuredAnswer ? aiWorkflowInstructions(contextAnswer ? "knowledge_answer_context" : "knowledge_answer")
-      : `${aiWorkflowInstructions("knowledge_agent")}\n\n${await readFile(new URL("../knowledge-agent/skill.md", import.meta.url), "utf8")}`, [...tools], conversationOnly);
+      : `${aiWorkflowInstructions("knowledge_agent")}\n\n${await readFile(new URL("../knowledge-agent/skill.md", import.meta.url), "utf8")}`, [...tools], conversationOnly, meteredConversation);
     const localTools = pasteSubmissionId ? tools.filter(tool => tool !== "read_source_chunk") : tools;
     const localSkill = () => ollamaKnowledgeSkill(pasteSubmissionId ? "paste" : projectTopic ? "topic" : "overview", localTools);
     const ollamaRoute = (candidate: Record<string, unknown>) => {
@@ -216,6 +218,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     if (timeLeft() <= 0) throw timeLimit();
     let completed = false;
     let contextLimit: string | undefined;
+    let readComparison: ReturnType<typeof conversationComparison> | undefined;
     let actualModel: string | null = null;
     let stagedIntake: unknown;
     let setupProposed = false;
@@ -262,7 +265,9 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       const readClaims: unknown[] = [];
       const readQuotes = new Set<unknown>();
       let readDiscussion = false;
-      reply = await withKnowledgeAgentMcp(async (tool, args) => {
+      const comparison = !local && meteredConversation ? conversationComparison(remainingContext, timeLeft) : undefined;
+      readComparison = comparison;
+      const dispatch = async (tool: KnowledgeAgentTool, args: unknown): Promise<Record<string, unknown>> => {
         signal.throwIfAborted();
         if (tool === "submit_answer") {
           // The broker validates tool arguments. This receipt never goes through a write tool.
@@ -418,7 +423,9 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
         const operation = args && typeof args === "object" && "operation" in args ? args.operation : undefined;
         calls.push({ tool, ...(typeof operation === "string" ? { operation } : {}), ...(typeof response.error === "string" ? { error: response.error } : {}) });
         return response;
-      }, async (connection, invoke) => {
+      };
+      const invokeTool = comparison ? (tool: KnowledgeAgentTool, args: unknown) => comparison.invoke(tool, args, dispatch) : dispatch;
+      reply = await withKnowledgeAgentMcp(invokeTool, async (connection, invoke) => {
         const prompt = JSON.stringify(local ? {
           task: pasteSection ? "Compare this stored paste section" : projectTopic ? "Learn this project topic" : "Learn the project overview",
           subjectId, focusTopicId: topicId, sourceRevisionId, ...editorial,
@@ -445,6 +452,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
           : discussUpdateId ? "Answer the owner's message about the pending update described in the source. Finish with a short plain answer."
           : update && part === "slides" ? "Read this source update: it is only the on-screen slide text of a talk whose speech an earlier run already read. Follow the Read a source update steps and the slide text rule, propose only what the slides add, then finish with a short plain answer."
           : update ? "Read this source update: follow the Read a source update steps, propose the smallest durable changes that its content supports, then finish with a short plain answer."
+          : comparison ? (sourceKind === "topic" ? "Learn durable information only about the focused topic." : "Learn durable changes from this conversation batch.") + " " + conversationComparisonGuide
           : sourceKind === "topic" ? "Learn only durable information about the focused topic from its selected new conversation material."
           : sourceKind ? "Learn durable changes from this conversation batch. Follow each nextCursor once in order. Use the outline and focused searches to find related Knowledge. Read the full relevant results before proposing changes."
             : "Compare this pasted source with approved Knowledge and propose the smallest durable changes.",
@@ -459,9 +467,8 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
             sourceChanges: "Use insert, revise, merge, corroborate or flag_conflict. Cite exact text from the current source, within one slide when citing OCR. Read every part and record a reason for each uncovered part.",
           } : {}),
           review: input.data.sourceIntakeVersion === 1 ? "Studio applies the saved source and subject approval settings." : project ? "Studio applies the saved source and subject approval settings and enforces evidence authority." : "Owner review required" }) });
-        if (!local && conversationOnly && budget) {
-          const blocker = checkContext(prompt, "Knowledge prompt");
-          if (blocker) throw new StudioJobError("knowledge_context_limit", blocker.message, false);
+        if (comparison && !comparison.chargePrompt(prompt)) {
+          throw new StudioJobError("knowledge_context_limit", "The Knowledge prompt and completion reserve leave too little room to read the conversation.", false);
         }
         if ("ollama" in choice) {
           if (!budget || !pasteSection && !snapshot) throw new StudioJobError("invalid_job_payload", "Invalid local Knowledge job.", false);
@@ -519,11 +526,12 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       }, [...sessionTools], error => {
         if (pasteSection && pasteToolErrors.has(error)) pasteToolError ??= error;
         if (overview && pasteToolErrors.has(error)) projectToolError ??= error;
-        if (error === "knowledge_context_limit") contextLimit ??= "A whole unit exceeds the available context. Review the Research model and run limits.";
-      }, budget && !local ? checkContext : undefined, budget && !local ? () => ({
+        if (!comparison && error === "knowledge_context_limit") contextLimit ??= "A whole unit exceeds the available context. Review the Research model and run limits.";
+      }, budget && !local && !comparison ? checkContext : undefined, budget && !local && !comparison ? () => ({
         contextBytes: Math.max(0, remainingContext), timeMs: Math.max(0, Math.floor(timeLeft())), paidMicros: 0,
       }) : undefined, "ollama" in choice, topicReadBudget === undefined ? undefined : topicReadBudget + 48_000);
       if (sessionTimer?.aborted || timeLeft() <= 0) throw timeLimit();
+      contextLimit ??= comparison?.blocker;
       if (contextLimit) throw new StudioJobError("knowledge_context_limit", contextLimit, false);
       const reported = usage as NativeUsage | null;
       if (budget && reported && reported.input + reported.output > budget.unitTokens) {
@@ -550,6 +558,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     const onStarted = (error: unknown): never => {
       context.signal.throwIfAborted();
       if (budget && (timeLeft() <= 0 || error instanceof InvalidProviderResult && error.reason === "cli_timeout")) throw timeLimit();
+      contextLimit ??= readComparison?.blocker;
       if (contextLimit) throw new StudioJobError("knowledge_context_limit", contextLimit, false);
       if (error instanceof InvalidProviderResult) {
         failure = `invalid_provider_result: ${error.reason}`;
