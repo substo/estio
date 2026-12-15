@@ -35,6 +35,7 @@ export async function restoreFromBin(locationId: string, kind: BinKind, id: stri
       if (error instanceof StudioDbError) {
         if (error.code === "42501") throw new StudioCommandError("Use your own Location admin account to restore a subject.");
         if (error.code === "23505") throw new StudioCommandError("An existing subject conflicts with this one. Check its name and Our business setting.");
+        if (error.code === "KW010") throw new StudioCommandError("A privacy erasure affects this subject. Ask your Studio administrator to review it.");
         if (error.code === "23503") throw new StudioCommandError("A linked record is unavailable. Studio kept the subject in the Bin.");
       }
       throw error;
@@ -70,7 +71,7 @@ export function requireBinPurgeStore() {
 
 export async function purgeClaimedBinItem(item: PurgePlanItem, store: PurgeStore): Promise<void> {
   try {
-    await finishStudioBinPurge(item, { db: studioDb, store });
+    if (!await finishStudioBinPurge(item, { db: studioDb, store })) throw new Error("The purge did not finalize.");
   } catch (error) {
     console.error("[studio-bin] Permanent deletion needs a retry", { kind: item.kind, id: item.id, code: error instanceof StudioDbError ? error.code : undefined });
     throw new StudioCommandError("Permanent deletion started but could not finish. You can retry from the Bin.");

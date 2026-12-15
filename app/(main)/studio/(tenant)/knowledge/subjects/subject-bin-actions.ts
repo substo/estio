@@ -2,6 +2,7 @@
 
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
+import type { PurgePlanItem } from "@/lib/studio/bin-policy";
 import { isKnowledgeId } from "@/lib/studio/knowledge-policy";
 import type { SubjectBinAction, SubjectBinPreview, SubjectBinResult } from "./subject-bin-policy";
 
@@ -23,10 +24,22 @@ async function run(locationId: string, subjectId: string, action: SubjectBinActi
       return preview ? { preview } : { error: "Subject unavailable." };
     }
     if (!/^[0-9a-f]{64}$/.test(stamp)) return { error: "Open a new removal preview." };
-    const result = await studioDb.call<{ outcome: string; preview?: SubjectBinPreview }>("studio_change_knowledge_subject_bin", {
-      ...args, p_stamp: stamp,
+    const media = action === "bin" ? null : await import("@/lib/studio/media-r2");
+    const config = media?.readStudioR2Config();
+    const result = await studioDb.call<{ outcome: string; preview?: SubjectBinPreview; plan?: PurgePlanItem }>("studio_change_knowledge_subject_bin", {
+      ...args, p_stamp: stamp, p_bucket: config?.bucket ?? null,
     });
-    if (result.outcome === "ok") {
+    if (result.outcome === "purge") {
+      revalidatePath("/studio", "layout");
+      try {
+        if (!result.plan || !config || !media) throw new Error("Missing subject purge plan.");
+        const { purgeClaimedBinItem } = await import("@/lib/studio/bin");
+        await purgeClaimedBinItem(result.plan, media.createStudioR2Store(config));
+      } catch {
+        return { purgePending: true, error: "Permanent deletion started. Retry it from the Studio Bin." };
+      }
+    }
+    if (result.outcome === "ok" || result.outcome === "purge") {
       revalidatePath("/studio", "layout");
       return { ok: true };
     }
@@ -35,6 +48,8 @@ async function run(locationId: string, subjectId: string, action: SubjectBinActi
     return { error: "Subject unavailable." };
   } catch (error) {
     if (error instanceof StudioDbError) {
+      if (error.code === "BN004") return { error: "Studio cannot reach the attachment’s storage bucket. Ask your Studio administrator to check storage settings." };
+      if (error.code === "BN005") return { error: "A file still has a registered reference. Ask your Studio administrator to check the file before you retry." };
       if (error.code === "42501") return { error: "Use your own Location admin account to remove a subject." };
       if (["55P03", "40001", "40P01"].includes(error.code ?? "")) {
         return { error: "Knowledge changed during this request. Refresh the preview and try again." };

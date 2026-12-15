@@ -15,7 +15,7 @@ export const readBinKind = (value: unknown): BinKind | null => binKinds.find(kin
 export interface PurgePlanItem {
   kind: BinKind; locationId: string; id: string;
   removedObjectDigests?: string[];
-  objects: Array<{ bucket: string | null; key: string }>;
+  objects: Array<{ bucket: string | null; key: string; legacyPrefix?: string }>;
   jobs: Array<{ id: string; userId: string | null; files: unknown }>;
 }
 

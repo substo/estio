@@ -17,6 +17,11 @@ mock.module(new URL("./access.ts", import.meta.url).href, { namedExports: {
   getStudioAccess: async (locationId: string) => ({ locationId, ...outlineActor }),
 } });
 
+mock.module(new URL("./media-r2.ts", import.meta.url).href, { namedExports: {
+  readStudioR2Config: () => ({ bucket: "test-media" }),
+  createStudioR2Store: () => ({ presignRead: async () => "https://synthetic-store.invalid/private-frame" }),
+} });
+
 test("the home reads the latest changes and counts, and the review reads the statement headline and topic", async () => {
   const { listLatestChanges, getV2Change } = await import("./knowledge-v2-review");
   const { listSubjects } = await import("./knowledge-base");
@@ -100,15 +105,16 @@ test("shared readers page through only authorized evidence and reopen exact hist
     INSERT INTO studio.studio_knowledge_removed_library(location_id,record_id,restricted)
     VALUES (${locationId},${removedSource}::uuid,false)`;
   const frameObject = crypto.randomUUID();
+  const frameKey = `${locationId}/legacy-knowledge/evidence/${restricted}/${"1".repeat(64)}`;
   await client.$executeRaw`
     INSERT INTO studio.studio_media_objects(id,location_id,bucket_id,object_key,original_filename)
-    VALUES (${frameObject}::uuid,${locationId},'test-media',${locationId} || '/fixture/frame.png','frame.png')`;
+    VALUES (${frameObject}::uuid,${locationId},'test-media',${frameKey},'frame.png')`;
   await client.$executeRaw`
     INSERT INTO studio.studio_knowledge_media_links(location_id,ref_kind,ref_id,frame_file,knowledge_source_digest,
       media_source_digest,bucket_id,sha256,byte_size,content_type,object_key,status,media_object_id,
       reserved_by_clerk_user_id,verified_by_clerk_user_id,verified_at)
     VALUES (${locationId},'evidence',${restricted}::uuid,'private-frame.png',repeat('1',64),repeat('1',64),
-      'test-media',repeat('1',64),1,'image/png',${locationId} || '/legacy-knowledge/evidence/' || ${restricted} || '/' || repeat('1',64),
+      'test-media',repeat('1',64),1,'image/png',${frameKey},
       'verified',${frameObject}::uuid,${owner.p_user},${owner.p_user},now())`;
   async function saveRevision(revision: number, quote: string) {
     const citations = revision === 1 ? [old] : [restricted, later];
@@ -172,6 +178,11 @@ test("shared readers page through only authorized evidence and reopen exact hist
   assert.equal(ownerDetail?.evidence[0]?.payload.quote, `${currentQuote} ${marker}`);
   assert.equal(ownerDetail?.record?.title, privateMetadata);
   assert.equal(ownerDetail?.verifiedFrames.evidence.has(restricted), true);
+  const { studioKnowledgeMediaRedirectResponse } = await import("./media-download");
+  const ownerFrame = await studioKnowledgeMediaRedirectResponse(locationId, "evidence", restricted);
+  assert.equal(ownerFrame.status, 302);
+  assert.equal(ownerFrame.headers.get("location"), "https://synthetic-store.invalid/private-frame");
+  assert.equal((await studioKnowledgeMediaRedirectResponse("another-location", "evidence", restricted)).status, 404);
   const open = (revision: number, id: string, userId = owner.p_user) => db.call<{ status: string; historical?: boolean; quote?: string; source?: { removed: boolean } }>(
     "studio_knowledge_resolve_evidence", { ...owner, p_user: userId, p_statement: statementId, p_revision: revision, p_evidence: id });
   const historical = await open(1, old);
@@ -192,6 +203,7 @@ test("shared readers page through only authorized evidence and reopen exact hist
   outlineActor = { role: "ADMIN", userId, app: "substo" };
   try {
     assert.equal((await open(2, restricted, userId)).status, "unavailable");
+    assert.equal((await studioKnowledgeMediaRedirectResponse(locationId, "evidence", restricted)).status, 404);
     assert.equal((await open(1, old, userId)).quote, oldQuote);
     const member = await readOutline();
     assert.equal(member?.statement, currentQuote);
@@ -242,6 +254,42 @@ test("shared readers page through only authorized evidence and reopen exact hist
   } finally {
     outlineActor = previousActor;
   }
+
+  const args = { ...owner, p_subject: subjectId, p_action: "bin" };
+  const impact = await db.call<{ stamp: string; blockers: string[]; counts: Record<string, number> }>(
+    "studio_preview_knowledge_subject_bin", args);
+  assert.deepEqual(impact.blockers, []);
+  assert.equal(impact.counts.files, 1);
+  assert.deepEqual(await db.call("studio_change_knowledge_subject_bin", { ...args, p_stamp: impact.stamp }), { outcome: "ok" });
+  assert.equal((await studioKnowledgeMediaRedirectResponse(locationId, "evidence", restricted)).status, 404);
+  assert.equal((await open(2, restricted)).status, "unavailable");
+  assert.equal(await db.call("studio_restore_knowledge_subject_bin", { ...owner, p_subject: subjectId }), true);
+  assert.equal((await studioKnowledgeMediaRedirectResponse(locationId, "evidence", restricted)).status, 302);
+
+  const again = await db.call<{ stamp: string }>("studio_preview_knowledge_subject_bin", args);
+  assert.deepEqual(await db.call("studio_change_knowledge_subject_bin", { ...args, p_stamp: again.stamp }), { outcome: "ok" });
+  await client.$executeRaw`UPDATE studio.studio_knowledge_subject_bin SET deleted_at=clock_timestamp()-interval '31 days'
+    WHERE (location_id,subject_id)=(${locationId},${subjectId}::uuid)`;
+  const { runStudioBinPurge } = await import("./bin-purge");
+  const storage = new Set([frameKey]);
+  let interrupted = true;
+  const store = { bucket: "test-media", async deleteObject(key: string) {
+    assert.equal(key, frameKey);
+    if (interrupted) throw new Error("Synthetic storage interruption");
+    storage.delete(key);
+  } };
+  const subjectPurgeDb = { call<T>(fn: string, params?: Record<string, unknown>) {
+    if (fn === "studio_bin_purge_candidates") return Promise.resolve([] as T);
+    return db.call<T>(fn, params);
+  } };
+  assert.deepEqual(await runStudioBinPurge({ db: subjectPurgeDb, store }), { purged: 0, failed: 1, objectsDeleted: 0 });
+  assert.equal(await db.call("studio_restore_knowledge_subject_bin", { ...owner, p_subject: subjectId }), false);
+  assert.equal(storage.has(frameKey), true);
+  interrupted = false;
+  assert.deepEqual(await runStudioBinPurge({ db: subjectPurgeDb, store }), { purged: 1, failed: 0, objectsDeleted: 1 });
+  assert.equal(storage.size, 0);
+  assert.equal(await db.call("studio_preview_knowledge_subject_bin", { ...args, p_action: "bin_forever" }), null);
+
 });
 
 test("a saved topic selection survives a merge chain in its subject and appears in topic history", async () => {

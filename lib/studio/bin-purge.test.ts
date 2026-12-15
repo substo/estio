@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { binCutoff, BIN_RETENTION_DAYS, purgeKeys, type PurgePlanItem } from "./bin-policy";
-import { runStudioBinPurge } from "./bin-purge";
+import { finishStudioBinPurge, runStudioBinPurge } from "./bin-purge";
 import { characterSheetKey } from "./character-profile";
 
 const LOC = "loc_1";
@@ -30,6 +30,7 @@ function harness(plan: PurgePlanItem[], failKey?: string) {
   const calls: string[] = [], deleted: string[] = [];
   const db = { async call<T>(fn: string, args?: Record<string, unknown>) {
     if (fn === "studio_expire_knowledge_subject_bin") return 0 as T;
+    if (fn === "studio_subject_bin_purge_candidates") return [] as T;
     if (fn === "studio_bin_purge_candidates") { calls.push(`plan ${args?.p_cutoff}`); return plan as T; }
     if (fn === "studio_bin_claim_purge") return (plan.find(i => i.id === args?.p_id) ?? null) as T;
     calls.push(`finish ${args?.p_kind} ${args?.p_id}`); return true as T;
@@ -78,6 +79,7 @@ test("resuming a Library purge skips acknowledged objects and finishes the claim
   let finished = false;
   const db = { async call<T>(fn: string, args?: Record<string, unknown>) {
     if (fn === "studio_expire_knowledge_subject_bin") return 0 as T;
+    if (fn === "studio_subject_bin_purge_candidates") return [] as T;
     if (fn === "studio_bin_purge_candidates") return [item] as T;
     if (fn === "studio_bin_claim_purge") return { ...item, removedObjectDigests: [...receipts] } as T;
     if (fn === "studio_ack_library_bin_object") receipts.push(String(args?.p_digest));
@@ -105,6 +107,7 @@ test("an expired paste uses the database-only original purge", async () => {
       assert.deepEqual(args, { p_limit: 50, p_cutoff: "2026-12-01T00:00:00.000Z" });
       return 2 as T;
     }
+    if (fn === "studio_subject_bin_purge_candidates") return [] as T;
     if (fn === "studio_bin_paste_purge_candidates") return [{ kind: "knowledge_paste", locationId: LOC, id: piece.id }] as T;
     assert.equal(fn, "studio_expire_knowledge_paste");
     assert.deepEqual(args, { p_location: LOC, p_id: piece.id, p_cutoff: "2026-12-01T00:00:00.000Z" });
@@ -112,5 +115,108 @@ test("an expired paste uses the database-only original purge", async () => {
   } };
   const result = await runStudioBinPurge({ db, store: null, now: new Date("2026-12-31T00:00:00Z") });
   assert.deepEqual(result, { purged: 3, failed: 0, objectsDeleted: 0 });
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
+});
+
+const frameKey = (tail: string) => `${LOC}/legacy-knowledge/evidence/11111111-1111-1111-1111-111111111111/${tail.repeat(64)}`;
+const subject: PurgePlanItem = {
+  kind: "knowledge_subject", locationId: LOC, id: piece.id, jobs: [],
+  objects: [{ bucket: "bkt", key: frameKey("a") }, { bucket: "bkt", key: frameKey("b") }],
+};
+
+test("a subject purge resumes after a storage interruption and removes every owned byte", async () => {
+  const storage = new Set(subject.objects.map(object => object.key));
+  const acknowledged = new Set<string>();
+  const deleted: string[] = [];
+  let interrupted = true;
+  let finalized = false;
+  const db = { async call<T>(fn: string, args?: Record<string, unknown>) {
+    if (fn === "studio_bin_purge_candidates") return [] as T;
+    if (fn === "studio_expire_knowledge_subject_bin") return 0 as T;
+    if (fn === "studio_subject_bin_purge_candidates") return [subject] as T;
+    if (fn === "studio_claim_expired_subject_bin") {
+      assert.equal(args?.p_bucket, "bkt");
+      return { ...subject, objects: subject.objects.filter(object => !acknowledged.has(object.key)) } as T;
+    }
+    if (fn === "studio_ack_subject_bin_object") {
+      assert.equal(args?.p_location, LOC);
+      assert.equal(args?.p_subject, subject.id);
+      assert.equal(args?.p_bucket, "bkt");
+      assert.ok(!storage.has(String(args?.p_key)));
+      acknowledged.add(String(args?.p_key));
+      return true as T;
+    }
+    assert.equal(fn, "studio_subject_bin_finish");
+    assert.equal(acknowledged.size, 2);
+    finalized = true;
+    return true as T;
+  } };
+  const store = { bucket: "bkt", async deleteObject(key: string) {
+    if (interrupted && key === frameKey("b")) throw new Error("interrupted");
+    storage.delete(key);
+    deleted.push(key);
+  } };
+  assert.deepEqual(await runStudioBinPurge({ db, store }), { purged: 0, failed: 1, objectsDeleted: 1 });
+  assert.equal(finalized, false);
+  assert.deepEqual([...storage], [frameKey("b")]);
+  interrupted = false;
+  assert.deepEqual(await runStudioBinPurge({ db, store }), { purged: 1, failed: 0, objectsDeleted: 1 });
+  assert.deepEqual(deleted, subject.objects.map(object => object.key));
+  assert.equal(storage.size, 0);
+});
+
+test("a subject purge rejects the entire plan for an unknown bucket or malformed key", async () => {
+  const db = { async call<T>(): Promise<T> { assert.fail("Invalid plan reached the database"); } };
+  const store = { bucket: "bkt", async deleteObject() { assert.fail("Invalid plan reached storage"); } };
+  for (const object of [
+    { bucket: null, key: frameKey("b") },
+    { bucket: "unknown", key: frameKey("b") },
+    { bucket: "bkt", key: `${LOC}/legacy-knowledge/evidence/../foreign` },
+    { bucket: "bkt", key: frameKey("b").replace(LOC, "another-location") },
+  ]) {
+    await assert.rejects(finishStudioBinPurge({ ...subject, objects: [subject.objects[0], object] }, { db, store }),
+      /unverified storage address/);
+  }
+});
+
+test("a manual subject purge needs an acknowledgement and a successful finalization", async () => {
+  const item = { ...subject, objects: [subject.objects[0]] };
+  const store = { bucket: "bkt", async deleteObject(key: string) { assert.equal(key, frameKey("a")); } };
+  const calls: string[] = [];
+  let ack = false;
+  const db = { async call<T>(fn: string) {
+    calls.push(fn);
+    return (fn === "studio_ack_subject_bin_object" && ack) as T;
+  } };
+  assert.equal(await finishStudioBinPurge(item, { db, store }), false);
+  assert.deepEqual(calls, ["studio_ack_subject_bin_object"]);
+  ack = true;
+  assert.equal(await finishStudioBinPurge(item, { db, store }), false);
+  assert.deepEqual(calls.slice(1), ["studio_ack_subject_bin_object", "studio_subject_bin_finish"]);
+});
+
+
+test("expiry reports unfinished subject files when storage is unavailable", async () => {
+  const db = { async call<T>(fn: string) {
+    if (fn === "studio_bin_paste_purge_candidates") return [] as T;
+    if (fn === "studio_expire_knowledge_subject_bin") return 0 as T;
+    assert.equal(fn, "studio_subject_bin_purge_candidates");
+    return [subject] as T;
+  } };
+  assert.deepEqual(await runStudioBinPurge({ db, store: null }), { purged: 0, failed: 1, objectsDeleted: 0 });
+});
+
+test("a mapped legacy prefix keeps the same physical address for deletion and acknowledgement", async () => {
+  const prefix = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const key = frameKey("a").replace(LOC, prefix);
+  const object = { bucket: "bkt", key, legacyPrefix: prefix };
+  const deleted: string[] = [];
+  const store = { bucket: "bkt", async deleteObject(address: string) { deleted.push(address); } };
+  const db = { async call<T>(fn: string, args?: Record<string, unknown>) {
+    if (fn === "studio_ack_subject_bin_object") assert.equal(args?.p_key, key);
+    else assert.equal(fn, "studio_subject_bin_finish");
+    return true as T;
+  } };
+  assert.equal(await finishStudioBinPurge({ ...subject, objects: [object] }, { db, store }), true);
+  assert.deepEqual(deleted, [key]);
 });

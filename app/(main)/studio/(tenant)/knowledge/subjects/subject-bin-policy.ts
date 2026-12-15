@@ -1,6 +1,6 @@
 export type SubjectBinAction = "bin" | "forever" | "bin_forever";
 
-export type SubjectBinBlocker = "publication" | "grant" | "collection" | "history" | "material" | "jobs" | "external" | "dependencies";
+export type SubjectBinBlocker = "publication" | "grant" | "collection" | "history" | "material" | "jobs" | "external" | "dependencies" | "files";
 
 export interface SubjectBinPreview {
   name: string;
@@ -11,4 +11,4 @@ export interface SubjectBinPreview {
   stamp: string;
 }
 
-export type SubjectBinResult = { ok?: boolean; preview?: SubjectBinPreview; error?: string };
+export type SubjectBinResult = { ok?: boolean; purgePending?: boolean; preview?: SubjectBinPreview; error?: string };

@@ -9,6 +9,7 @@ create table public."Location" (
   id text primary key,
   "authRealm" public."AuthRealm" not null default 'estio',
   name text,
+  "studioWorkspaceId" text unique,
   "createdAt" timestamp(3) not null default current_timestamp,
   "updatedAt" timestamp(3) not null default current_timestamp
 );
