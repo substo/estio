@@ -149,6 +149,21 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE='PT001';
   EXCEPTION WHEN SQLSTATE 'PT001' THEN NULL; END;
   BEGIN
+    -- The only reference in this unrelated job is a typed citation in text.
+    UPDATE studio.studio_jobs SET result=jsonb_build_object('content',repeat('Unrelated text. ',400)
+      ||'[t:invalid] [t:'||fact||'] [t:invalid]') WHERE id=other_job;
+    ASSERT studio.studio_preview_knowledge_subject_bin(loc,'substo',actor,subject,'bin')->'blockers' ? 'jobs';
+    RAISE EXCEPTION USING ERRCODE='PT001';
+  EXCEPTION WHEN SQLSTATE 'PT001' THEN NULL; END;
+  BEGIN
+    -- A recoverable archive can contain a dependency only in a nested map key.
+    INSERT INTO studio.studio_knowledge_subject_bin(location_id,subject_id,name,archive)
+      VALUES(loc,gen_random_uuid(),'Hidden synthetic dependency',jsonb_build_object('stamps',
+        jsonb_build_array(jsonb_build_object('f:'||fact,0))));
+    ASSERT studio.studio_preview_knowledge_subject_bin(loc,'substo',actor,subject,'bin')->'blockers' ? 'dependencies';
+    RAISE EXCEPTION USING ERRCODE='PT001';
+  EXCEPTION WHEN SQLSTATE 'PT001' THEN NULL; END;
+  BEGIN
     PERFORM studio.studio_ask_knowledge(loc,'substo',actor,gen_random_uuid(),subject,NULL,'Compare all subjects.', 'all',NULL,2);
     ASSERT studio.studio_preview_knowledge_subject_bin(loc,'substo',actor,subject,'bin')->'blockers' ?& ARRAY['dependencies','jobs','material'];
     RAISE EXCEPTION USING ERRCODE='PT001';
