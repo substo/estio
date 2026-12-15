@@ -354,6 +354,10 @@ The clean canonical checkout matched the remote tip. Both standalone checks and 
 
 **[3.5 same-version CLI transitions](2026-12-15/knowledge-v2-cli-notification-transitions.md).** Local `10ba18a6` passed eight disposable database and 62 focused tests. Independent read-only selection returned the one missing recovery notice. A selected model's recovery still needs an explicit heartbeat result. No notification was sent.
 
+**[2.7 numbered links](2026-12-15/knowledge-v2-statement-bullet-citations.md).** Local `ed2f71b8` resolves Statement evidence at the saved revision. Its disposable tests covered the 21st citation and Back focus. Local `e392181b` aligned the synthesis test with current authorization. All 18 routing and synthesis checks passed.
+
+**[2.7 member evidence check](2026-12-15/knowledge-v2-evidence-access-check.md).** A disposable member could read a restricted quote in Full text and Statement detail data. The viewer and numbered links withheld it. Release integration waits for consistent access checks and a repeat of the marker test. No production disclosure was tested or observed.
+
 ## Decision log
 
 | Date | Decision | Source |
