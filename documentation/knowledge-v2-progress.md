@@ -4,7 +4,7 @@ Source of truth for the Knowledge v2 build. Scope: [knowledge-v2-architecture.md
 
 The main orchestrator thread owns this file. Update it after every slice merges, deploys or fails.
 
-**Current release, 15 December 2026.** Blue serves `6841c700`, build `F4o8_Nkub3tX2j7Fca6y6`. The [production checks](2026-12-15/knowledge-v2-companion-91-live.md) verified Companion 91, six exact citation destinations, narrow Review and one recovery notice. The automatic sweep on Companion 90 stopped at the native token limit. No comparison committed. [Nested Back focus](2026-12-15/knowledge-v2-nested-evidence-focus.md) is fixed locally at `f557d4e8` and awaits release. [Combined acceptance](2026-12-14/knowledge-v2-release-acceptance.md) remains open. Production erasure stays off by owner decision.
+**Current release, 15 December 2026.** The [verified Companion 92 update](2026-12-15/knowledge-v2-companion-92-live.md) used `a023f872`. The hosted deployment from blue `6841c700` started at 15:14 UTC. Verify the served build, nested Back focus and the scheduled comparison. [Combined acceptance](2026-12-14/knowledge-v2-release-acceptance.md) remains open. Production erasure stays off by owner decision.
 
 ## How to update
 
@@ -373,6 +373,8 @@ The clean canonical checkout matched the remote tip. Both standalone checks and 
 **[Release and acceptance on 6841c700](2026-12-15/knowledge-v2-companion-91-live.md).** The deployment passed with no migrations. The Mac updated only after the comparison ended. One exchange reported 555,089 tokens against 96,000 and left all 33 turns outstanding. The automatic check moved to 16 December at 03:42 Cyprus time. No forced replay, paid calls or new sources. The signed-in reader passed all six quote checks. Back in Loans focused the section instead of the citation. The proposal and notice stayed untouched.
 
 **[Companion 92 release checks](2026-12-15/knowledge-v2-companion-92-release.md).** Clean `07e67176` includes the [scheduled comparison changes](2026-12-15/knowledge-v2-companion-92-scheduled-comparison.md) and nested citation focus. The grouped disposable replay saved four cited proposals under the unchanged allowance. The full build, 116 combined tests, two startup checks and changed-entry TypeScript passed. The PostgreSQL run passed 136 tests. Live comparison and hosted Back focus remain open.
+
+**[Companion 92 rollout](2026-12-15/knowledge-v2-companion-92-live.md).** The release branch and canonical checkout advanced to `a023f872`. The idle Mac restarted with the same pairing. E5, Setup 14, both startup checks and 16 handlers passed. The previous comparison position and stop guard survived. No paid usage was recorded.
 
 ## Decision log
 
