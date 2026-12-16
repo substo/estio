@@ -265,4 +265,148 @@ BEGIN
   ASSERT (SELECT result IS NULL FROM studio.studio_jobs WHERE id=(j->>'id')::uuid);
   RAISE NOTICE 'Video synthesis in-flight revision, Bin, restoration, and membership fences passed';
 END $$;
+
+CREATE FUNCTION pg_temp.synthesis_heartbeat(token text, report jsonb) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT studio.studio_priority_device_command(token,'substo','heartbeat',jsonb_build_object(
+    'workerId','synthesis-fixture','release','103','startedAt',transaction_timestamp(),
+    'report',report,'configAck','{"version":2,"status":"applied"}'::jsonb),NULL,NULL)
+$$;
+
+CREATE TEMP TABLE synthesis_handoff_device(token text, device uuid, report jsonb);
+
+DO $$
+DECLARE loc text:='video-synthesis-handoff'; actor text:='video-synthesis-handoff-owner';
+  device_token text:=encode(sha256(uuid_send(gen_random_uuid())),'hex'); device uuid; ready_report jsonb;
+BEGIN
+  PERFORM studio.studio_create_substo_location(loc,'Video synthesis handoff',actor);
+  device:=public.test_knowledge_agent_pair(loc,actor,'VKSHNDFR',device_token);
+  SELECT d.report||'{"videoSynthesisVersion":1,"deviceAiRouteVersion":1,"textRouteVersion":1,
+    "knowledgeOutlineVersion":2,"knowledgeEvidenceVersion":2,"knowledgeCurationVersion":1}'
+    INTO ready_report FROM studio.studio_devices d WHERE d.id=device;
+  INSERT INTO public.settings_documents(scope_type,scope_id,domain,payload) VALUES (
+    'LOCATION',loc,'location.ai','{"aiRouting":{"chain":[{"kind":"device_codex"}]}}');
+  INSERT INTO synthesis_handoff_device VALUES (device_token,device,ready_report);
+  PERFORM pg_temp.synthesis_heartbeat(device_token,ready_report);
+END $$;
+
+CREATE FUNCTION pg_temp.synthesis_handoff(wait_for_route boolean) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE loc text:='video-synthesis-handoff'; actor text:='video-synthesis-handoff-owner';
+  mac synthesis_handoff_device; source uuid:=gen_random_uuid(); outline uuid;
+  transcript text; segments jsonb; cmd jsonb;
+  receipt jsonb; retry_cmd jsonb; retry_receipt jsonb; j jsonb; first_job jsonb; second_job jsonb;
+  read_view jsonb; cursor_state jsonb; stage_input jsonb; first_note jsonb; second_note jsonb;
+  first_ref text; second_ref text; first_quote text; second_quote text; result jsonb;
+BEGIN
+  SELECT * INTO STRICT mac FROM synthesis_handoff_device;
+
+  SELECT string_agg(passage,' ' ORDER BY i),
+    jsonb_agg(jsonb_build_object('start',(i-1)*4,'end',i*4,'text',passage) ORDER BY i)
+  INTO transcript,segments FROM generate_series(1,100) i
+  CROSS JOIN LATERAL (
+    SELECT 'Segment '||i||' '||repeat('The orchard observations describe rainfall, watering and local conditions. ',4) AS passage
+  ) evidence;
+
+  PERFORM studio.studio_save_record(loc,source,'reference','Rain timing',jsonb_build_object(
+    'format','video','transcript',transcript,'transcriptEvidence',
+    jsonb_build_object('textSha256',encode(sha256(convert_to(transcript,'UTF8')),'hex'),'segments',segments)),0,actor);
+  cmd:=jsonb_build_object('action','enqueueOutline','sourceId',source,'requestId',gen_random_uuid(),'expectedVersion',1,
+    'mode','record_text','inputId','transcript','curationVersion',1,'provider','location_order','confirmRoute',true,
+    'confirmSubscription',true,'route',jsonb_build_object('candidates',
+      jsonb_build_array(jsonb_build_object('kind','device_codex','model',null,'deviceId',mac.device))));
+  outline:=(studio.studio_enqueue_knowledge_outline(loc,'substo',actor,cmd)->>'outlineId')::uuid;
+  LOOP
+    j:=pg_temp.synthesis_claim(mac.token);
+    EXIT WHEN j IS NULL;
+    ASSERT j#>>'{payload,workflow}'='knowledge_extract';
+    ASSERT pg_temp.synthesis_complete(mac.token,j,pg_temp.synthesis_extract(j))='true';
+  END LOOP;
+  read_view:=studio.studio_get_knowledge_outline(loc,'substo',actor,outline);
+  ASSERT NOT read_view ? 'synthesis', 'opening the completed read started synthesis';
+  ASSERT jsonb_array_length(studio.studio_video_synthesis_groups(read_view))=2, 'expected two finding groups';
+  cmd:=jsonb_build_object('action','synthesizeVideo','outlineId',outline,'requestId',gen_random_uuid(),
+    'provider','subscription','confirmSubscription',true);
+  receipt:=studio.studio_start_video_synthesis(loc,'substo',actor,cmd);
+  first_job:=pg_temp.synthesis_claim(mac.token);
+  ASSERT first_job->>'id'=receipt->>'jobId' AND first_job#>>'{route,actual,kind}'='device_codex';
+  ASSERT first_job#>>'{payload,snapshot,stage}'='digest' AND first_job->>'attempts'='1';
+  stage_input:=first_job#>'{payload,snapshot,sections,0,0}';
+  first_ref:=stage_input->>'ref';
+  first_quote:=stage_input->>'quote';
+  first_note:=jsonb_build_object('title','Rain timing','text','Check the soil after rain.','refs',jsonb_build_array(first_ref));
+
+  -- Model the time order when Complete starts before a heartbeat that refreshes the
+  -- device row. The real heartbeat writes clock_timestamp(), later than this statement.
+  PERFORM pg_temp.synthesis_heartbeat(mac.token,CASE WHEN wait_for_route
+    THEN jsonb_set(mac.report,'{capacity,codex}','false') ELSE mac.report END);
+  ASSERT (SELECT seen_at>statement_timestamp() FROM studio.studio_devices WHERE id=mac.device);
+  result:=jsonb_build_object('notes',jsonb_build_array(first_note));
+  ASSERT pg_temp.synthesis_complete(mac.token,first_job,result)='true';
+  ASSERT pg_temp.synthesis_complete(mac.token,first_job,result)='false';
+  SELECT video_synthesis INTO STRICT cursor_state FROM studio.studio_knowledge_outlines WHERE id=outline;
+  ASSERT cursor_state->>'stage'='digest' AND cursor_state->>'completed'='1' AND cursor_state->>'total'='3';
+  ASSERT jsonb_array_length(cursor_state->'pending')=1 AND cursor_state#>'{digests,0,0}'=first_note;
+  ASSERT (SELECT status='succeeded' AND attempts=1 FROM studio.studio_jobs WHERE id=(first_job->>'id')::uuid);
+  IF wait_for_route THEN
+    ASSERT cursor_state->>'jobId' IS NULL AND pg_temp.synthesis_claim(mac.token) IS NULL;
+    ASSERT studio.studio_get_knowledge_outline(loc,'substo',actor,outline)#>>'{synthesis,status}'='failed';
+    retry_cmd:=cmd||jsonb_build_object('requestId',gen_random_uuid());
+    BEGIN
+      PERFORM studio.studio_start_video_synthesis(loc,'substo',actor,retry_cmd);
+      RAISE EXCEPTION 'No-capacity retry admitted';
+    EXCEPTION WHEN SQLSTATE 'P2020' THEN NULL; END;
+    ASSERT (SELECT video_synthesis=cursor_state FROM studio.studio_knowledge_outlines WHERE id=outline);
+    PERFORM pg_temp.synthesis_heartbeat(mac.token,mac.report);
+    ASSERT studio.studio_start_video_synthesis(loc,'substo',actor,cmd)=receipt;
+    ASSERT pg_temp.synthesis_claim(mac.token) IS NULL, 'route recovery or receipt replay restarted the stopped run';
+    BEGIN
+      PERFORM studio.studio_start_video_synthesis(loc,'substo',actor,retry_cmd-'confirmSubscription');
+      RAISE EXCEPTION 'Missing retry consent admitted';
+    EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+    retry_receipt:=studio.studio_start_video_synthesis(loc,'substo',actor,retry_cmd);
+    ASSERT studio.studio_start_video_synthesis(loc,'substo',actor,retry_cmd)=retry_receipt;
+    ASSERT retry_receipt->>'jobId'<>receipt->>'jobId';
+  ELSE
+    read_view:=studio.studio_get_knowledge_outline(loc,'substo',actor,outline);
+    ASSERT read_view#>>'{synthesis,status}'='queued' AND cursor_state->>'jobId' IS NOT NULL,
+      format('the ready Mac did not get the next stage (status %s, successor set %s)',
+        read_view#>>'{synthesis,status}',cursor_state->>'jobId' IS NOT NULL);
+  END IF;
+
+  second_job:=pg_temp.synthesis_claim(mac.token);
+  ASSERT second_job#>>'{payload,snapshot,stage}'='digest' AND second_job#>>'{route,actual,kind}'='device_codex';
+  ASSERT second_job#>'{payload,snapshot,sections}'=cursor_state#>'{pending,0}';
+  stage_input:=second_job#>'{payload,snapshot,sections,0,0}';
+  second_ref:=stage_input->>'ref';
+  second_quote:=stage_input->>'quote';
+  ASSERT first_ref<>second_ref AND first_quote<>second_quote;
+  second_note:=jsonb_build_object('title','Moisture check','text','Vary the interval with the moisture.',
+    'refs',jsonb_build_array(second_ref));
+  ASSERT pg_temp.synthesis_complete(mac.token,second_job,jsonb_build_object('notes',jsonb_build_array(second_note)))='true';
+  j:=pg_temp.synthesis_claim(mac.token);
+  ASSERT j#>>'{payload,snapshot,stage}'='final' AND j#>>'{route,actual,kind}'='device_codex';
+  ASSERT j#>'{payload,snapshot,sections}'=jsonb_build_array(jsonb_build_array(first_note),jsonb_build_array(second_note));
+  result:=jsonb_build_object('overview',jsonb_build_object('title','Rain timing','text','Check moisture after rain.',
+    'refs',jsonb_build_array(first_ref,second_ref)), 'concepts',jsonb_build_array(
+    jsonb_build_object('title','Moisture check','kind','idea','text','Vary the interval with the moisture.',
+      'details','[]'::jsonb,'steps','[]'::jsonb,'refs',jsonb_build_array(first_ref,second_ref))), 'ideas','[]'::jsonb);
+  ASSERT pg_temp.synthesis_complete(mac.token,j,result)='true';
+  ASSERT pg_temp.synthesis_claim(mac.token) IS NULL;
+  read_view:=studio.studio_get_knowledge_outline(loc,'substo',actor,outline);
+  ASSERT read_view#>>'{synthesis,status}'='ready' AND read_view#>>'{synthesis,completed}'='3';
+  ASSERT read_view#>'{synthesis,result}'=result;
+  ASSERT (SELECT jsonb_object_agg('finding:'||(b->>'reviewId')||':'||(n-1), f->'quote')
+    FROM jsonb_array_elements(read_view->'batches') AS batch(b)
+    CROSS JOIN LATERAL jsonb_array_elements(b#>'{result,findings}') WITH ORDINALITY AS finding(f,n))
+    @> jsonb_build_object(first_ref,first_quote,second_ref,second_quote);
+  ASSERT (SELECT count(*)=3 AND bool_and(status='succeeded' AND attempts=1 AND execution_target='device'
+    AND device_id=mac.device AND created_by_clerk_user_id=actor AND route#>>'{actual,kind}'='device_codex')
+    FROM studio.studio_jobs WHERE location_id=loc AND payload->>'outlineId'=outline::text AND payload->>'workflow'='video_synthesis');
+  ASSERT NOT EXISTS (SELECT FROM studio.studio_ai_attempts WHERE location_id=loc);
+  ASSERT NOT EXISTS (SELECT FROM studio.studio_ai_usage WHERE location_id=loc);
+  ASSERT NOT EXISTS (SELECT FROM studio.studio_knowledge_subject_sources WHERE location_id=loc);
+  RAISE NOTICE 'Video synthesis handoff passed (explicit resume: %)',wait_for_route;
+END $$;
+
+SELECT pg_temp.synthesis_handoff(false);
+SELECT pg_temp.synthesis_handoff(true);
 ROLLBACK;
