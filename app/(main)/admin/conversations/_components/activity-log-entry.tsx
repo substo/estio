@@ -526,7 +526,7 @@ function ActivityLogEntryComponent({ item, contactName, surfaceTheme, onActivity
             <div className="flex items-center w-full justify-center opacity-50 relative">
                 <div className={cn("flex-1 border-t", resolvedSurfaceTheme.activityDividerClassName)}></div>
                 <div className="px-2 min-w-0 max-w-full">
-                    <div className={cn("flex flex-wrap sm:flex-nowrap items-center gap-1.5 px-2.5 py-0.5 rounded-full border shadow-sm transition-all hover:shadow min-w-0 max-w-full overflow-hidden", resolvedSurfaceTheme.activityPillClassName, resolvedSurfaceTheme.activityPillHoverClassName)} onClick={() => hasChanges ? setExpanded(!expanded) : null} style={{ cursor: hasChanges ? 'pointer' : 'default' }}>
+                    <div className={cn("flex flex-wrap sm:flex-nowrap items-center gap-1.5 px-2.5 py-0.5 rounded-full border transition-all min-w-0 max-w-full overflow-hidden", resolvedSurfaceTheme.activityPillClassName, resolvedSurfaceTheme.activityPillHoverClassName)} onClick={() => hasChanges ? setExpanded(!expanded) : null} style={{ cursor: hasChanges ? 'pointer' : 'default' }}>
                         <div className={cn("flex items-center justify-center p-0.5 rounded-full", iconColor)}>
                             <Icon className="w-3 h-3" />
                         </div>
@@ -551,7 +551,7 @@ function ActivityLogEntryComponent({ item, contactName, surfaceTheme, onActivity
 
             {/* Content Payload (If any) */}
             {(description || expanded || hasSessionPreview) && (
-                <div className={cn("mt-1.5 max-w-[80%] mx-auto relative z-10 w-full animate-in fade-in slide-in-from-top-2 duration-200 text-sm border shadow-sm rounded-lg px-2.5 py-1.5", resolvedSurfaceTheme.activityContentClassName)}>
+                <div className={cn("mt-1.5 max-w-[80%] mx-auto relative z-10 w-full animate-in fade-in slide-in-from-top-2 duration-200 text-sm border rounded-lg px-2.5 py-1.5", resolvedSurfaceTheme.activityContentClassName)}>
                     {description && isManualEntry && (
                         <div className="flex items-start gap-2">
                             <div className="min-w-0 flex-1 text-form-body text-xs whitespace-pre-wrap leading-snug">

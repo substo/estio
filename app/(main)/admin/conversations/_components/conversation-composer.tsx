@@ -811,7 +811,7 @@ export function ConversationComposer({
                 {whatsAppCallState && (
                     <div
                         className={cn(
-                            "mb-2 flex items-start gap-2 rounded-lg border px-2.5 py-2 text-xs shadow-sm",
+                            "mb-2 flex items-start gap-2 rounded-lg border px-2.5 py-2 text-xs",
                             whatsAppCallState.phase === "failed"
                                 ? "border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg text-form-danger"
                                 : whatsAppCallState.phase === "accepted" || whatsAppCallState.phase === "ringing"
@@ -885,7 +885,7 @@ export function ConversationComposer({
                     onChange={handleMediaSelected}
                 />
 
-                <div className={cn("relative rounded-xl shadow-sm transition-all min-w-0", isNoteMode ? noteModeShellClassName : resolvedSurfaceTheme.composerShellClassName)}>
+                <div className={cn("relative rounded-xl transition-all min-w-0", isNoteMode ? noteModeShellClassName : resolvedSurfaceTheme.composerShellClassName)}>
                     <Textarea
                         ref={composerTextareaRef}
                         value={textareaValue}
@@ -1259,10 +1259,10 @@ export function ConversationComposer({
                                     <PopoverTrigger asChild>
                                         <Button
                                             type="button"
-                                            variant="ghost"
+                                            variant="secondary"
                                             size="sm"
                                             className={cn(
-                                                "h-10 min-w-[104px] gap-1.5 rounded-xl border border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-form-surface px-3 text-xs font-semibold text-form-added-text shadow-sm hover:bg-form-added-bg hover:text-form-added-text sm:h-7 sm:w-7 sm:min-w-0 sm:gap-0 sm:rounded-md sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none sm:hover:bg-transparent",
+                                                "h-10 min-w-[104px] gap-1.5 rounded-xl px-3 text-xs font-semibold text-form-added-text sm:h-7 sm:w-7 sm:min-w-0 sm:gap-0 sm:rounded-md sm:bg-transparent sm:p-0",
                                                 resolvedSurfaceTheme.composerIconButtonClassName
                                             )}
                                             disabled={isSendUnavailable || sending || isRecording || scheduling || !draft.trim()}

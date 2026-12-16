@@ -498,7 +498,7 @@ export function ChatWindow({
             className={cn("h-full min-h-0 flex flex-col min-w-0 overflow-hidden", surfaceTheme.rootClassName)}
         >
             {/* Header */}
-            <div className="h-12 border-b flex items-center px-3 sm:h-16 sm:px-6 shrink-0 justify-between bg-form-surface z-10 shadow-sm gap-2">
+            <div className="h-12 border-b flex items-center px-3 sm:h-16 sm:px-6 shrink-0 justify-between bg-form-surface z-10 gap-2">
                 <div className="flex items-center gap-2 min-w-0 flex-1">
                     {onBack && (
                         <Button
@@ -1070,7 +1070,7 @@ export function ChatWindow({
                     </button>
 
                     {scheduledMessagesOpen && (
-                        <div className="mt-2 max-h-72 space-y-2 overflow-y-auto rounded-md border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-form-surface p-2 shadow-sm">
+                        <div className="mt-2 max-h-72 space-y-2 overflow-y-auto rounded-md bg-form-soft p-2">
                             {scheduledMessagesLoading ? (
                                 <div className="flex items-center gap-2 px-2 py-3 text-xs text-form-muted">
                                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
