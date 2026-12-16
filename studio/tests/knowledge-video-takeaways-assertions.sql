@@ -3,7 +3,7 @@ DO $$
 DECLARE
  loc text:='video-takeaways-fixture';
  actor text:='video-takeaways-owner';
- token text:=repeat('b',64);
+ token text:=encode(sha256(convert_to(gen_random_uuid()::text,'UTF8')),'hex');
  source uuid:=gen_random_uuid();
  device uuid;
  outline uuid;
