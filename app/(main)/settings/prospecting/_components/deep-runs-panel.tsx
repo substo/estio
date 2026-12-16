@@ -96,49 +96,49 @@ function StatusBadge({ status }: { status: string }) {
     switch (status) {
         case 'queued':
             return (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-form-soft text-form-muted">
+                <span className="inline-flex items-center gap-1 fm-tag fm-tag--info">
                     <Clock3 className="w-3 h-3" /> Queued
                 </span>
             );
         case 'starting':
             return (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-cyan-500/15 text-cyan-600 dark:text-cyan-400">
+                <span className="inline-flex items-center gap-1 fm-tag fm-tag--info">
                     <Loader2 className="w-3 h-3 animate-spin" /> Starting
                 </span>
             );
         case 'running':
             return (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-form-soft text-form-accent">
+                <span className="inline-flex items-center gap-1 fm-tag fm-tag--info">
                     <Loader2 className="w-3 h-3 animate-spin" /> Running
                 </span>
             );
         case 'completed':
             return (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-form-added-bg text-form-added-text">
+                <span className="inline-flex items-center gap-1 fm-tag fm-tag--ok">
                     <CheckCircle2 className="w-3 h-3" /> Completed
                 </span>
             );
         case 'partial':
             return (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-form-notice-bg text-form-notice">
+                <span className="inline-flex items-center gap-1 fm-tag fm-tag--notice">
                     <AlertTriangle className="w-3 h-3" /> Partial
                 </span>
             );
         case 'failed':
             return (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-form-removed-bg text-form-danger">
+                <span className="inline-flex items-center gap-1 fm-tag fm-tag--warn">
                     <XCircle className="w-3 h-3" /> Failed
                 </span>
             );
         case 'cancelled':
             return (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-form-notice-bg text-form-notice">
+                <span className="inline-flex items-center gap-1 fm-tag">
                     <MinusCircle className="w-3 h-3" /> Cancelled
                 </span>
             );
         default:
             return (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-muted text-muted-foreground">
+                <span className="inline-flex items-center gap-1 fm-tag">
                     {status}
                 </span>
             );
@@ -391,7 +391,7 @@ export function DeepRunsPanel({
                         End-to-end strategic orchestration history (manual-first flow).
                     </p>
                 </div>
-                <div className="flex items-center gap-2 text-[11px]">
+                <div className="flex items-center gap-2 text-xs">
                     <span className={sseConnected ? 'text-form-added-text ' : 'text-form-notice '}>
                         {sseConnected ? 'Realtime connected' : 'Polling fallback'}
                     </span>
@@ -400,19 +400,19 @@ export function DeepRunsPanel({
             </div>
 
             {sseFallbackMessage && (
-                <div className="mb-3 rounded border border-form-line bg-form-notice-bg px-3 py-2 text-[11px] text-form-notice">
+                <div className="mb-3 rounded border border-form-line bg-form-notice-bg px-3 py-2 text-xs text-form-notice">
                     {sseFallbackMessage}
                 </div>
             )}
 
             {triggerWarningMessage && (
-                <div className="mb-3 rounded border border-form-line bg-form-notice-bg px-3 py-2 text-[11px] text-form-notice">
+                <div className="mb-3 rounded border border-form-line bg-form-notice-bg px-3 py-2 text-xs text-form-notice">
                     {triggerWarningMessage}
                 </div>
             )}
 
             {runActionMessage && (
-                <div className={`mb-3 rounded border px-3 py-2 text-[11px] ${
+                <div className={`mb-3 rounded border px-3 py-2 text-xs ${
                     runActionMessage.tone === 'success'
                         ? 'border-form-line bg-form-added-bg text-form-added-text '
                         : runActionMessage.tone === 'error'
@@ -424,7 +424,7 @@ export function DeepRunsPanel({
             )}
 
             {showWorkerUnavailableWarning && (
-                <div className="mb-3 rounded border border-form-line bg-form-removed-bg px-3 py-2 text-[11px] text-form-danger flex items-start gap-2">
+                <div className="mb-3 rounded border border-form-line bg-form-removed-bg px-3 py-2 text-xs text-form-danger flex items-start gap-2">
                     <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
                     <span>
                         Worker unavailable: {staleQueuedCount} queued run(s) older than 60s. Check diagnostics and worker process health.
@@ -434,33 +434,33 @@ export function DeepRunsPanel({
 
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-6 mb-4">
                 <div className="rounded border bg-background p-2">
-                    <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Runs (24h)</p>
+                    <p className="text-xs font-medium text-form-muted">Runs (24h)</p>
                     <p className="text-sm font-semibold mt-1">{overview.totalRuns}</p>
                 </div>
                 <div className="rounded border bg-background p-2">
-                    <p className="text-[10px] uppercase tracking-wide text-muted-foreground">In Flight</p>
+                    <p className="text-xs font-medium text-form-muted">In flight</p>
                     <p className="text-sm font-semibold mt-1">{inFlightCount}</p>
-                    <p className="text-[10px] text-muted-foreground mt-1">queued/running</p>
+                    <p className="text-xs text-muted-foreground mt-1">queued/running</p>
                 </div>
                 <div className="rounded border bg-background p-2">
-                    <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Success</p>
+                    <p className="text-xs font-medium text-form-muted">Success</p>
                     <p className="text-sm font-semibold mt-1">{overview.successRate}%</p>
                 </div>
                 <div className="rounded border bg-background p-2">
-                    <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Seeds Found</p>
+                    <p className="text-xs font-medium text-form-muted">Seeds found</p>
                     <p className="text-sm font-semibold mt-1">{overview.totals.seedListingsFound}</p>
                 </div>
                 <div className="rounded border bg-background p-2">
-                    <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Deep Portfolio</p>
+                    <p className="text-xs font-medium text-form-muted">Deep portfolio</p>
                     <p className="text-sm font-semibold mt-1">{overview.totals.portfolioListingsDeepScraped}</p>
                 </div>
                 <div className="rounded border bg-background p-2">
-                    <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Errors</p>
+                    <p className="text-xs font-medium text-form-muted">Errors</p>
                     <p className="text-sm font-semibold mt-1">{overview.totals.errorsTotal}</p>
                 </div>
             </div>
 
-            <div className="mb-4 grid gap-2 sm:grid-cols-3 lg:grid-cols-6 text-[11px]">
+            <div className="mb-4 grid gap-2 sm:grid-cols-3 lg:grid-cols-6 text-xs">
                 <div className="rounded border bg-background px-2 py-1.5">
                     <span className="text-muted-foreground">Worker</span>
                     <div className={diagnostics.workerReady ? 'text-form-added-text ' : 'text-form-danger '}>
@@ -510,11 +510,11 @@ export function DeepRunsPanel({
                                         <span className="text-muted-foreground">
                                             ({formatRunDuration(run.createdAt, run.completedAt, { useNowWhenMissingEnd: true })})
                                         </span>
-                                        <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                        <span className="fm-tag">
                                             {toPrettySource(run.triggeredBy)}
                                         </span>
                                         {run.queueJobId && (
-                                            <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                            <span className="fm-tag">
                                                 job:{run.queueJobId}
                                             </span>
                                         )}
@@ -525,7 +525,7 @@ export function DeepRunsPanel({
                                                 type="button"
                                                 onClick={() => requestCancelRun(run)}
                                                 disabled={Boolean(cancellingRunId)}
-                                                className="inline-flex items-center gap-1 rounded border border-form-line bg-form-removed-bg px-2 py-1 text-[11px] text-form-danger hover:bg-form-removed-bg disabled:opacity-60"
+                                                className="inline-flex items-center gap-1 rounded border border-form-line bg-form-removed-bg px-2 py-1 text-xs text-form-danger hover:bg-form-removed-bg disabled:opacity-60"
                                             >
                                                 {cancellingRunId === run.id ? (
                                                     <Loader2 className="w-3 h-3 animate-spin" />
@@ -566,7 +566,7 @@ export function DeepRunsPanel({
                                 {isExpanded && (
                                     <div className="mt-2 space-y-2">
                                         {run.errorLog && (
-                                            <pre className="rounded bg-form-removed-bg text-form-danger p-2 text-[10px] whitespace-pre-wrap overflow-x-auto">
+                                            <pre className="rounded bg-form-removed-bg text-form-danger p-2 text-xs whitespace-pre-wrap overflow-x-auto">
                                                 {run.errorLog}
                                             </pre>
                                         )}
@@ -575,12 +575,12 @@ export function DeepRunsPanel({
                                             <button
                                                 type="button"
                                                 onClick={() => setExpandedStageRunId(showStages ? null : run.id)}
-                                                className="text-[11px] text-muted-foreground hover:text-foreground underline"
+                                                className="text-xs text-muted-foreground hover:text-foreground underline"
                                             >
                                                 {showStages ? 'Hide stage logs' : `Show stage logs (${run.stages?.length || 0})`}
                                             </button>
                                             {loadingDetailsRunId === run.id && (
-                                                <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground">
+                                                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                                                     <Loader2 className="w-3 h-3 animate-spin" />
                                                     Loading latest stage logs
                                                 </span>
@@ -595,27 +595,27 @@ export function DeepRunsPanel({
                                                             <div className="flex items-center gap-2 flex-wrap">
                                                                 <span className="font-medium">{stage.stage}</span>
                                                                 <span className="text-muted-foreground">{formatRunTime(stage.createdAt)}</span>
-                                                                <span className="rounded bg-background px-1 py-0.5 text-[10px] text-muted-foreground">{stage.status}</span>
+                                                                <span className="fm-tag">{stage.status}</span>
                                                                 {stage.taskId && (
-                                                                    <span className="rounded bg-background px-1 py-0.5 text-[10px] text-muted-foreground">
+                                                                    <span className="fm-tag">
                                                                         task:{stage.taskId.slice(0, 8)}
                                                                     </span>
                                                                 )}
                                                                 {stage.reasonCode && (
-                                                                    <span className="rounded bg-form-notice-bg px-1 py-0.5 text-[10px] text-form-notice">
+                                                                    <span className="fm-tag fm-tag--notice">
                                                                         {stage.reasonCode}
                                                                     </span>
                                                                 )}
                                                             </div>
                                                         </div>
-                                                        {stage.message && <p className="mt-1 text-[11px] text-muted-foreground">{stage.message}</p>}
+                                                        {stage.message && <p className="mt-1 text-xs text-muted-foreground">{stage.message}</p>}
                                                         {stage.counters && (
-                                                            <pre className="mt-1 rounded bg-background p-1.5 text-[10px] text-muted-foreground overflow-x-auto whitespace-pre-wrap">
+                                                            <pre className="mt-1 rounded bg-background p-1.5 text-xs text-muted-foreground overflow-x-auto whitespace-pre-wrap">
                                                                 {JSON.stringify(stage.counters, null, 2)}
                                                             </pre>
                                                         )}
                                                         {stage.metadata && (
-                                                            <pre className="mt-1 rounded bg-background p-1.5 text-[10px] text-muted-foreground overflow-x-auto whitespace-pre-wrap">
+                                                            <pre className="mt-1 rounded bg-background p-1.5 text-xs text-muted-foreground overflow-x-auto whitespace-pre-wrap">
                                                                 {JSON.stringify(stage.metadata, null, 2)}
                                                             </pre>
                                                         )}
