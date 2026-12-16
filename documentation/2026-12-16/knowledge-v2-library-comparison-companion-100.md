@@ -59,3 +59,9 @@ At 07:00 UTC, the shorter video stopped on speech segment 76 after saving 18 sec
 The owner unlinked the shorter record at 07:37:29 UTC. The binding had a revocation timestamp. Do not restore that link or resume this job. The original source and previous Knowledge remain available by design.
 
 A signed-in, read-only browser check reproduced two stale rows. Subject settings listed the item under Accepted sources with “Unlinked · 16 excerpts” and a Relink button. The heading said “Knowledge settings”. The Library page showed the previous destination with “Learning stopped” and a separate “Extract takeaways” control. No buttons were activated.
+
+### Longer video at 08:01 UTC
+
+The Mac missed its lease deadline during section 27. The longer job stopped with `worker_lease_expired`. It had 26 distinct committed sections over speech segments 1–175 of 311. Eighteen sections had effects. Eight recorded a reason for no change. All 74 proposals remained pending in Ask first. The 99 citations matched both their stored excerpts and their exact speech ranges. No slide intake had started.
+
+The 26 closed attempts with reported usage consumed 1,272,568 tokens in total. The expired attempt had no reported usage. The paid ledger showed zero reservations during these tests. The retry did not change the original transcripts. Both test jobs had stopped. The original AI order was restored at version 71. A subsequent read confirmed an exact match to the prior settings after two connection timeouts.
