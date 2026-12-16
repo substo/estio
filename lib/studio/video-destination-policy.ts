@@ -23,8 +23,8 @@ export type VideoDestination = { id: string; subjectId: string; path: string; na
 export type VideoAllowance = { jobId: string; version: string | null; maxTokens: number; maxMs: number };
 
 export type VideoDestinationLink = {
-  id: string; subjectId: string; topicId: string; path: string; current: boolean; stopped: boolean; canStop: boolean;
-  status: string | null; wait: string | null; errorCode?: string | null; allowance?: VideoAllowance | null;
+  id: string; confirmationId: string; subjectId: string; topicId: string; path: string; current: boolean; canUnlink: boolean;
+  status: string | null; retryJobId?: string | null; wait: string | null; errorCode?: string | null; allowance?: VideoAllowance | null;
 };
 
 export function isLibraryVideo(url: string | null, payload: Record<string, unknown> = {}) {

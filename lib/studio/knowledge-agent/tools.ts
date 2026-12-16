@@ -200,9 +200,9 @@ const comparisonWrite = z.discriminatedUnion("tool", [
 
 export const scheduledComparisonTools = ["open_comparison", "read_comparison_context", "stage_comparison"] as const;
 export const libraryComparisonTools = ["open_library_section", "read_library_context", "stage_library_section"] as const;
-export const knowledgeLibraryComparisonVersion = "studio.knowledge-library-comparison.v1";
-const librarySearch = searchKnowledge.input.omit({ asOf: true });
-const libraryRead = readSection.input.omit({ asOf: true, level: true });
+export const knowledgeLibraryComparisonVersion = "studio.knowledge-library-comparison.v2";
+const librarySearch = searchKnowledge.input.omit({ asOf: true }).extend({ limit: z.number().int().min(1).max(4).optional() });
+const libraryRead = readSection.input.pick({ id: true, revision: true });
 const libraryChange = deviceTools.propose_change.input.innerType().omit({ structure: true, projectClaim: true, conflict: true })
   .extend({
     operation: z.enum(["insert", "revise", "merge", "corroborate", "flag_conflict"]),
@@ -219,13 +219,13 @@ export const knowledgeAgentTools = {
     coverage: deviceTools.complete_intake.input.omit({ supersededProposalIds: true })
       .extend({ proposalIds: z.array(id).max(20).optional() }).optional(),
   }),
-  open_library_section: tool("Read the entire current video section, timed context, pending leads and initial outline.", {}),
-  read_library_context: tool("Batch current searches, exact full revisions and outline pages. Results follow request order. The first error stops the batch.", {
+  open_library_section: tool("Open the whole current video section, timed context, pending leads and the destination summary.", {}),
+  read_library_context: tool("Batch ranked lead searches, selected full Statement revisions and focused outline pages. Results follow request order. The first error stops the batch.", {
     reads: z.array(z.discriminatedUnion("tool", [
-      z.object({ tool: z.literal("search_knowledge"), input: librarySearch, includeFull: z.boolean().optional() }).strict(),
+      z.object({ tool: z.literal("search_knowledge"), input: librarySearch }).strict(),
       z.object({ tool: z.literal("read_section"), input: libraryRead }).strict(),
       z.object({ tool: z.literal("list_outline"), input: deviceTools.list_outline.input }).strict(),
-    ])).min(1).max(16),
+    ])).min(1).max(24),
   }),
   stage_library_section: tool("Stage exact cited changes and request this section's checkpoint. Studio checks native usage and the lease before saving.", {
     changes: z.array(libraryChange).max(20),

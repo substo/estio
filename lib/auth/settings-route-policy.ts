@@ -10,6 +10,7 @@ const SUBSTO_SETTINGS_PAGES = new Set([
   "/settings/computer",
   "/settings/voices",
   "/settings/general",
+  "/settings/knowledge",
   "/settings/notifications",
   "/settings/team",
 ]);

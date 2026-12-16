@@ -100,3 +100,13 @@ export function resolvedCurrentEvidence(access: StudioAccess) {
     WHERE (e.location_id,e.statement_id,e.revision_no)=(h.location_id,h.id,h.version)
       AND saved.citation->>'status'='ok'`;
 }
+
+/** Active Library sources need a live record. A video also needs a confirmed destination visible to this reader. */
+export const liveLibrarySource = Prisma.sql`
+  (s.kind<>'library_item' OR (r.id IS NOT NULL AND NOT r.archived AND r.deleted_at IS NULL
+    AND (NOT studio.studio_knowledge_is_library_video(r) OR EXISTS (
+      SELECT FROM studio.studio_knowledge_imports i
+      WHERE (i.location_id,i.subject_id,i.record_id)=(s.location_id,s.subject_id,r.id)
+        AND studio.studio_video_destination_current(i)
+        AND (reader."canReadPrivate" OR studio.studio_knowledge_topic_scope(i.location_id,i.subject_id,i.destination_id)=0)
+    ))))`;

@@ -9,7 +9,7 @@ import { changeLibraryLink, checkEmptyTopic, checkLibraryLink, removeEmptyTopic 
 type TopicImpact = NonNullable<Awaited<ReturnType<typeof checkEmptyTopic>>["impact"]>;
 type LibraryImpact = NonNullable<Awaited<ReturnType<typeof checkLibraryLink>>["impact"]>;
 
-export function KnowledgeDependencyDialog({ kind, locationId, subjectId, id, name, open, onOpen, onSaved, onCloseFocus, trigger, relink }: {
+export function KnowledgeDependencyDialog({ kind, locationId, subjectId, id, name, open, onOpen, onSaved, onCloseFocus, trigger, relink = false }: {
   kind: "topic" | "library"; locationId: string; subjectId: string; id: string; name: string;
   open: boolean; onOpen: (open: boolean) => void; onSaved: (parentId?: string) => void;
   onCloseFocus?: () => void; trigger?: ReactElement; relink?: boolean;
@@ -42,7 +42,7 @@ export function KnowledgeDependencyDialog({ kind, locationId, subjectId, id, nam
       try {
         const result = kind === "topic"
           ? await removeEmptyTopic(locationId, subjectId, id, impact.stamp)
-          : await changeLibraryLink(locationId, subjectId, id, impact.stamp, !!relink);
+          : await changeLibraryLink(locationId, subjectId, id, impact.stamp, relink);
         if (!result.ok) {
           setImpact(result.impact);
           setError(result.error ?? "");
@@ -77,9 +77,8 @@ export function KnowledgeDependencyDialog({ kind, locationId, subjectId, id, nam
         : blocked
           ? <p className="text-sm">This Library link is unavailable for that change.</p>
           : <div className="space-y-2 text-sm">
-            <p>{relink ? "Allow future learning from this Library item. Start learning separately when needed."
-              : "Stop learning from this Library item in this subject. The original, other subjects, and saved citations stay."}</p>
-            {!relink && <p>Studio keeps {impact.citations} saved citations and stops {impact.jobs} active jobs.</p>}
+            <p>{relink ? "Allow future learning from this item in the subject. Start learning separately when needed."
+              : "This stops learning from this item in the subject. Your Library item, accepted Knowledge and citations stay."}</p>
           </div>)}
       <AlertDialogFooter>
         <AlertDialogCancel className="min-h-11" disabled={pending}>Cancel</AlertDialogCancel>

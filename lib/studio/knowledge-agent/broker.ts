@@ -12,10 +12,14 @@ const toolList = (names: KnowledgeAgentTool[]) => ({ tools: knowledgeAgentMcpToo
 export class KnowledgeAgentToolInventoryError extends Error {}
 
 type Dispatch = (name: KnowledgeAgentTool, input: unknown) => Promise<Record<string, unknown>>;
+type ToolRoundBudget = {
+  before: (params: unknown) => Record<string, unknown> | undefined;
+  after: (result: Record<string, unknown>) => Record<string, unknown> | undefined;
+};
 
 export async function withKnowledgeAgentMcp<T>(dispatch: Dispatch, run: (connection: { command: string; args: string[] }, invoke: (line: string) => ReturnType<typeof mcpReply>) => Promise<T>, names = knowledgeAgentToolsFor(false),
   onToolError?: (code: string) => void, checkBudget?: (value: string, operation: string) => Record<string, unknown> | undefined,
-  remainingBudget?: () => Record<string, number>, direct = false, projectReadBudget?: number): Promise<T> {
+  remainingBudget?: () => Record<string, number>, direct = false, projectReadBudget?: number, rounds?: ToolRoundBudget): Promise<T> {
   if (!ListToolsResultSchema.safeParse(toolList(names)).success) throw new KnowledgeAgentToolInventoryError();
   let budget = 60;
   let responseBytes = 0;
@@ -48,7 +52,7 @@ export async function withKnowledgeAgentMcp<T>(dispatch: Dispatch, run: (connect
       responseBytes += bytes;
     }
     return remainingBudget && !result.error ? { ...result, runBudgetRemaining: remainingBudget() } : result;
-  }, onToolError);
+  }, onToolError, rounds);
   if (direct) return run({ command: "", args: [] }, async line => takeCall(line) ? invoke(line) : undefined);
   // The shim carries only a private Unix socket path. The device and run credentials stay in this process.
   const root = await mkdtemp(join(tmpdir(), "kb-"));
@@ -91,7 +95,7 @@ export async function withKnowledgeAgentMcp<T>(dispatch: Dispatch, run: (connect
 }
 
 const rpc = z.object({ jsonrpc: z.literal("2.0"), id: z.union([z.string(), z.number()]).optional(), method: z.string(), params: z.record(z.unknown()).optional() });
-export async function mcpReply(line: string, names: KnowledgeAgentTool[], dispatch: Dispatch, onToolError?: (code: string) => void) {
+export async function mcpReply(line: string, names: KnowledgeAgentTool[], dispatch: Dispatch, onToolError?: (code: string) => void, rounds?: ToolRoundBudget) {
   const request = rpc.safeParse(JSON.parse(line));
   if (!request.success) return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid request" } };
   const { id, method, params } = request.data;
@@ -107,13 +111,16 @@ export async function mcpReply(line: string, names: KnowledgeAgentTool[], dispat
   if (method !== "tools/call") return { ...envelope, error: { code: -32601, message: "Method unavailable" } };
   const name = params?.name as KnowledgeAgentTool;
   const parsed = names.includes(name) ? knowledgeAgentTools[name].input.safeParse(params?.arguments ?? {}) : null;
+  const limit = rounds?.before(params ?? {});
   let result: Record<string, unknown>;
-  if (!parsed) result = { error: "unknown_tool", message: "Use a tool listed by this server." };
+  if (limit) result = limit;
+  else if (!parsed) result = { error: "unknown_tool", message: "Use a tool listed by this server." };
   else if (!parsed.success) result = { error: "invalid_input", message: parsed.error.issues.map(issue => issue.path.join(".") + ": " + (issue.code === "custom" ? issue.message : issue.code)).join("; ") };
   else {
     try { result = await dispatch(name, parsed.data); }
     catch { result = { error: "unavailable", message: "Studio could not process this call. Retry within this run." }; }
   }
+  if (!limit) result = rounds?.after(result) ?? result;
   if (typeof result.error === "string") onToolError?.(result.error);
   if (name === "propose_paste_change" && typeof result.error !== "string") result = { ...result, next: "This proposal covers one sentence. Before complete_intake, check that every other fact-stating sentence of the paste, including an unrelated new fact, has its own proposal or a reasoned Skip. Then call the complete_intake tool listing every proposal ID. Your reply is a tool error unless that call happens first, and the reply is then only the status word." };
   return { ...envelope, result: { isError: Boolean(result.error), content: [{ type: "text", text: JSON.stringify(result) }] } };

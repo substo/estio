@@ -2,13 +2,37 @@
 
 **16 December 2026 · Live for internal use · Final acceptance open**
 
-All seven phases are live for internal use. **Two imports remain blocked.** [Video learning](2026-12-16/knowledge-v2-video-rollout.md#final-result-on-companion-99) stopped on the first segment of each video. [Phase 5](2026-12-16/knowledge-v2-natural-conversation-check.md) also remains open. The automatic import saved zero of 33 conversation turns. The saved position is intact. Paste, Ask AI, correction, Undo and saved citations passed earlier live tests. Keep public launch and unattended conversation learning open.
+All seven phases are live for internal use. **Video learning is partially verified.** [The two Library tests](2026-12-16/knowledge-v2-library-comparison-companion-100.md#unlink-and-retry) have saved changes and citations. [Phase 5](2026-12-16/knowledge-v2-natural-conversation-check.md) also remains open. The automatic import saved zero of 33 conversation turns. The saved position is intact. Paste, Ask AI, correction, Undo and saved citations passed earlier live tests. Keep public launch and unattended conversation learning open.
 
 [Open Studio → Knowledge](https://substo.com/studio/knowledge) · [Detailed tracker](knowledge-v2-progress.md) · [Original acceptance tests](knowledge-v2-architecture.md#phase-1--prove-the-learning-loop)
 
+## Settings and unlink update
+
+The [combined fixes](2026-12-16/knowledge-v2-settings-unlink-integration.md#shared-controls) passed local tests. Production rollout and signed-in checks remain open.
+
+| Task | Where to go | What it changes |
+|---|---|---|
+| Set review rules for the Location | Settings → Knowledge or Knowledge home → Knowledge settings | Admins can change shared rules. Members can read them. |
+| Manage one subject | Open the subject → Subject settings | The heading names the subject. Sources, schedules, approvals and reading levels apply there. |
+| Save notes on a video | Library → Video takeaways | Extract from selected saved text, including the whole transcript when selected. The results stay on the video. |
+| Share evidence | Library → Add to Knowledge | Search for a subject or topic, or create one. Confirm the destination to compare the transcript and slides. |
+| Resume a failed comparison | Library → Retry comparison | Requires an active link. A spent allowance requires explicit renewal. |
+| End learning | Unlink the destination and confirm | Remove the active row and stop linked work. Keep accepted Knowledge, citations and video takeaways. Linking again requires a new selection. |
+
 ## Library video update
 
-**[The video release and Companion 99 are live](2026-12-16/knowledge-v2-video-rollout.md#later-release-and-mac-verification).** [Live Codex checks](2026-12-16/knowledge-v2-video-rollout.md#live-video-acceptance) corrected eight passages on the 19-minute video, including both “Maubin” mentions. The 40-minute check made no corrections. Both tests exceeded the 96,000-token limit even on one speech segment. **Each saved zero additions, zero updates and zero proposals.** The original AI order was restored and verified. Paid calls were zero. The browser required sign-in.
+**Companion 100 is live.** [Transcript correction](2026-12-16/knowledge-v2-video-rollout.md#live-video-acceptance) changed eight passages on the 19-minute video, including both “Maubin” mentions. The 40-minute check made no corrections. Both original transcripts and slide sets stayed intact.
+
+| Live test | Added | Updated | Confirmed | Pending | Exact citations |
+|---|---:|---:|---:|---:|---:|
+| 19 minutes · Automatic | 7 | 1 | 2 | 0 | 16 of 16 |
+| 40 minutes · Ask first | 0 | 0 | 0 | 215 | 273 of 273 |
+
+[The short recording](2026-12-16/knowledge-v2-library-comparison-companion-100.md#unlink-and-retry) stopped at segment 76. The owner unlinked it. Leave it unlinked. The signed-in browser showed an inactive row on both pages. [The combined page fixes](2026-12-16/knowledge-v2-settings-unlink-integration.md) passed local integration. Signed-in release checks remain open.
+
+[The longer recording finished](2026-12-16/knowledge-v2-library-comparison-companion-100.md#longer-video-completed). After a lease expired, the job resumed at segment 176. It covered all 311 speech segments and 35 slides. Three pairs of proposals used identical wording with different evidence. Keep the evidence together when reviewing repeats. No paid API reservations were recorded. The original AI order was restored and verified.
+
+[Companion 101](2026-12-16/knowledge-v2-library-comparison-companion-101.md) targets the excessive searches on the shorter video. It has only local test evidence. The original destination stays revoked.
 
 ## Reader and cleanup update
 
@@ -23,8 +47,8 @@ All seven phases are live for internal use. **Two imports remain blocked.** [Vid
 
 - **Earlier signed-in checks.** Search opened the exact sixteen-day Statement and its revision 2 evidence. Back restored the query. All takeaways selected All findings. Some result snippets showed literal `**` formatting marks.
 - **Production.** The [green deployment](2026-12-16/knowledge-v2-natural-conversation-check.md#production-checks) matched the clean canonical release, public HTML and version endpoint. Health, the web process and both workers passed.
-- **Mac.** Substo [updated to Companion 99](2026-12-16/knowledge-v2-video-rollout.md#later-release-and-mac-verification) with Setup 14 and E5. Processing was enabled. Estio had no paired Mac.
-- **Evidence.** [Earlier citation checks](2026-12-15/knowledge-v2-subject-release-checks.md) verified exact saved quotes. This import produced no new evidence for review.
+- **Mac.** Substo [updated to Companion 100](2026-12-16/knowledge-v2-library-comparison-companion-100.md#live-retry) with Setup 14 and E5. Processing was enabled. Estio had no paired Mac.
+- **Evidence.** [Earlier citation checks](2026-12-15/knowledge-v2-subject-release-checks.md) verified exact saved quotes. The video tests verified 289 exact quotes. The separate automatic conversation import produced no new evidence for Review.
 
 ## Results against the seven goals
 
@@ -35,7 +59,7 @@ Earlier live results identify the actual workflows tested. Disposable tests used
 | 1. Learn and revise facts · `59418892` | [Live gate passed](2026-12-13/knowledge-v2-phase1-acceptance-run-4.md). Ten facts stayed ten after a repeat and a paraphrase. Two new facts raised the count to twelve. Correction, Undo, conflict review and Ask first passed. | The core gate is closed. Broader screen checks are tracked below. |
 | 2. Read, ask and review · `da9a59c1` | [Six live questions](2026-12-14/knowledge-v2-phase2-acceptance-run-3.md) followed the correction from twelve to sixteen days. The affected summaries updated. The old citation survived removal of its original. [Signed-in Back navigation](2026-12-15/knowledge-v2-companion-92-live.md#signed-in-citation-return) passed all six desktop and mobile cases. | Verify multi-item Review, multiple categories and dark mode together while signed in. Cross-Location isolation passed with disposable accounts. |
 | 3. Run reliably and control spending · `d8b977ff` | Live device startup and budget enforcement worked. [Recovery tests](2026-12-14/knowledge-v2-phase3-recovery-verification.md) recovered all 14 sections from 3,300 numbered records without duplicate changes. | Verify a physical sleep, disconnect and restart during work. Live local-model generation and provider reordering remain unverified. |
-| 4. Learn from Library and websites · `cbd5aa7d` | [Disposable imports](2026-12-14/knowledge-v2-phase4-external-sources.md) handled repeated videos, new items, feed changes and timestamp citations. | [Both correction checks completed](2026-12-16/knowledge-v2-video-rollout.md#live-video-acceptance). Verify section completion and saved citations after reducing repeated model input. No live channel was tested. |
+| 4. Learn from Library and websites · `cbd5aa7d` | [Disposable imports](2026-12-14/knowledge-v2-phase4-external-sources.md) handled repeated videos, new items, feed changes and timestamp citations. | [Both correction checks completed](2026-12-16/knowledge-v2-video-rollout.md#live-video-acceptance). The 40-minute video finished with exact speech and slide citations. The 19-minute comparison stopped before the owner unlinked it. No live channel was tested. |
 | 5. Learn software projects · `7448ae80` | [Disposable project tests](2026-12-15/knowledge-v2-final-source-readers.md) ranked the expected Statement first for all five searches. Code and conversation evidence reopened at the saved revisions. | **[Live acceptance blocked](2026-12-16/knowledge-v2-natural-conversation-check.md).** No batch committed. Verify all 33 turns in order and inspect the pending evidence. Real repository learning was excluded by the agreed disposable-source scope. |
 | 6. Maintain subjects · `9812e357` | [Overlap tests](2026-12-14/knowledge-v2-phase6-overlap.md) covered 120 pastes and 60 Statements. [Large-outline tests](2026-12-14/knowledge-v2-phase6-maintenance-sections.md) covered 78 topics. | Observe organization, saved links, preferences and reversals over several days. Independently score the [quality cases](2026-12-14/knowledge-v2-phase6-quality.md). |
 | 7. Use Knowledge across the product · `c90703db` | Disposable tests covered [video outlines](2026-12-14/knowledge-v2-phase7-subject-creation.md), [staff CRM lookup](2026-12-14/knowledge-v2-phase7-crm-lookup.md) and [approved Website snapshots](2026-12-14/knowledge-v2-phase7-website-publication.md). Private edits left the approved page unchanged. | Live draft creation and signed-in CRM use still need acceptance. No Knowledge page was published in production. |
@@ -48,8 +72,8 @@ The [live Codex comparison](2026-12-16/knowledge-v2-natural-conversation-check.m
 
 ## What will close acceptance
 
-1. **Reduce repeated video input.** Test the single-segment failure and the full comparison before retrying. Check both destinations and real section receipts.
-2. **Resolve the first exchange.** Reproduce the 47 reads on disposable evidence. Verify the next natural comparison after a tested change. The 12:48 UTC eligibility on 16 December is a retry delay. No continuation is queued. Check all 33 turns, exact quotes, Ask first and duplicate prevention before closing Phase 5.
+1. **Reduce repeated video input.** Populated [disposable comparisons](2026-12-16/knowledge-v2-library-comparison-companion-101.md) passed. Live model usage remains unverified. Keep the unlinked recording out of any retry.
+2. **Resolve the first exchange.** Reproduce the 47 reads on disposable evidence. Verify the next natural comparison after a tested change. At 08:58 UTC, the next eligible check was 19:35 UTC on 16 December. Eligibility does not guarantee completion. Check all 33 turns, exact quotes, Ask first and duplicate prevention before closing Phase 5.
 3. **Close the remaining acceptance checks** in the table under the [agreed test scope](2026-12-14/knowledge-v2-release-acceptance.md). The [quality targets](knowledge-v2-architecture.md#17-how-i-would-measure-quality) for duplicate detection, claim support and planned versus implemented features remain unproven across the full evaluation set.
 4. **Keep privacy erasure off** until separate approval and [recovery verification](knowledge-erasure-recovery.md). Ordinary source removal preserves citations. It does not erase every copy.
 

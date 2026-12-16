@@ -50,7 +50,7 @@ import { IdeaPanel } from "../../../_components/idea-panel";
 import { SourceTemplatePanel } from "../../../_components/source-template-panel";
 import { InfoTip } from "../../../_components/info-tip";
 import { importKnowledgeActive } from "@/lib/studio/import-knowledge-policy";
-import { AddVideoToKnowledge, VideoDestinationLinks } from "../../../_components/source-video-destinations";
+import { VideoDestinationLinks } from "../../../_components/source-video-destinations";
 import { isLibraryVideo } from "@/lib/studio/video-destination-policy";
 import { listVideoDestinations } from "@/lib/studio/video-destinations";
 import { getKnowledgeExtractionInputs, getLatestKnowledgeOutline, getKnowledgeOutline } from "@/lib/studio/knowledge-extraction";
@@ -202,11 +202,13 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   const canAddVideoToKnowledge = active && video && !session.actor && !["private", "restricted"].includes(value("visibility"));
   const canAddToSubject = active && !video && !session.actor && hasEvidence;
   const visibleImportResults = importResults.filter(result => result.completed || result.active || result.failed);
+  const watchImportResults = visibleImportResults.filter(result => result.bindingId && !result.destinationId);
+  const sourceImportResults = video ? watchImportResults : visibleImportResults;
   const importSummary = <>
     <ImportKnowledgeLine knowledge={video ? null : importKnowledge} hasResult={visibleImportResults.some(result => !result.bindingId)}
       retry={canAddToSubject && importKnowledge ? <SourceSubjectIntake locationId={locationId} recordId={recordId}
         subjects={subjectOptions} retrySubjectId={importKnowledge.subjectId} /> : null} />
-    {visibleImportResults.map(result => <ImportResultLine key={result.bindingId ?? result.subjectId} recordId={recordId} result={result} />)}
+    {sourceImportResults.map(result => <ImportResultLine key={result.bindingId ?? result.subjectId} recordId={recordId} result={result} />)}
   </>;
   const sourcePanel = <div className="space-y-4">
     <JumpBar items={[{ id: "summary", label: "Summary" }, { id: "details", label: "Details" }, { id: "comments", label: "Comments" },
@@ -217,7 +219,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     </div>
     <div id="import-status" className="scroll-mt-24 space-y-4 empty:hidden">
       {transcriptionCard}
-      {importKnowledge || visibleImportResults.length ? <div id="knowledge-import" className="scroll-mt-24 space-y-2 empty:hidden">{importSummary}</div> : null}
+      {((!video && importKnowledge) || sourceImportResults.length > 0) ? <div id="knowledge-import" className="scroll-mt-24 space-y-2 empty:hidden">{importSummary}</div> : null}
     </div>
     {query.knowledgeSetup === "no_subject" ? <p role="status" className="rounded-lg border px-3 py-2 text-sm">Create a subject first, then use Add to subject.</p> : null}
     {query.knowledgeSetup === "unavailable" ? <p role="status" className="rounded-lg border px-3 py-2 text-sm">Knowledge could not start for this import. Use Add to subject to try again.</p> : null}
@@ -251,8 +253,8 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   const outlinePending = outline?.batches.some(batch => ["queued", "running"].includes(batch.status)) ?? false;
   const extractionStopped = outline?.batches.some(batch => ["failed", "cancelled", "dead"].includes(batch.status)) ?? false;
   const knowledgePending = outlinePending || (!video && importKnowledgeActive(importKnowledge))
-    || importResults.some(result => result.bindingId && result.active
-      && !videoDestinations.some(link => link.id === result.bindingId && link.allowance));
+    || watchImportResults.some(result => result.active)
+    || videoDestinations.some(link => link.current && !link.allowance && ["queued", "running"].includes(link.status ?? ""));
   const addToSubject = canAddToSubject
     ? <SourceSubjectIntake locationId={locationId} recordId={recordId} subjects={subjectOptions} /> : null;
   const knowledgePanel = <div className="space-y-3">
@@ -261,14 +263,19 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
         <h2 className="text-lg font-semibold">Knowledge</h2>
         <p className="break-words text-sm text-muted-foreground">{record.title}{view.creator ? ` · ${view.creator}` : ""}</p>
       </div>
-      {canAddVideoToKnowledge ? <AddVideoToKnowledge locationId={locationId} recordId={recordId} /> : addToSubject}
+      {addToSubject}
     </header>
     {video ? <>
       <VideoDestinationLinks locationId={locationId} recordId={recordId} links={videoDestinations}
-        results={visibleImportResults.filter(result => result.destinationId)} canMutate={!session.actor} />
+        results={importResults.filter(result => result.destinationId || !result.bindingId)} canMutate={!session.actor}
+        canAdd={canAddVideoToKnowledge} />
       <section className="space-y-3 rounded-lg border p-3">
-        <h3 className="font-medium">Findings from this video</h3>
-        {outline?.stale ? <p className="text-sm text-muted-foreground">These findings use an earlier version of the saved evidence.</p> : null}
+        <h3 className="font-medium">Video takeaways</h3>
+        <p className="text-sm text-muted-foreground">Studio reads the selected saved text, such as the full transcript. It skips the summary and slide text.</p>
+        <p className="text-sm text-muted-foreground">Studio saves takeaways on this Library item.</p>
+        {!session.actor ? <SourceKnowledgeActions evidence={extraction} auto={null} outlinePending={outlinePending}
+          allowExtract={Boolean(extraction?.inputs.length)} setupFailed={false} rerun={Boolean(outline)} stopped={extractionStopped && !outline?.stale} sourceOnly /> : null}
+        {outline?.stale ? <p className="text-sm text-muted-foreground">These takeaways use an earlier version of the saved evidence.</p> : null}
         {sourceFindings.length ? <ul className="space-y-2 break-words text-sm">{sourceFindings.map(finding =>
           <li key={finding.key}><details>
             <summary className="cursor-pointer font-medium">{finding.statement}{finding.unverified ? " · Unverified claim" : ""}</summary>
@@ -284,12 +291,9 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
           <p className="mt-2 whitespace-pre-wrap break-words">{summary.text}</p>
           {summary.basis ? <p className="mt-1 text-muted-foreground">{summary.basis}</p> : null}
         </details> : null}
-        {!session.actor ? <SourceKnowledgeActions evidence={extraction} auto={null} outlinePending={outlinePending}
-          allowExtract={Boolean(extraction?.inputs.length)} setupFailed={false} rerun={Boolean(outline)} sourceOnly /> : null}
       </section>
     </> : null}
-    {video ? visibleImportResults.filter(result => !result.destinationId)
-      .map(result => <ImportResultLine key={result.bindingId ?? result.subjectId} recordId={recordId} result={result} />) : importSummary}
+    {video ? watchImportResults.map(result => <ImportResultLine key={result.bindingId} recordId={recordId} result={result} />) : importSummary}
     {findings.length ? <details open className="space-y-2"><summary className="cursor-pointer font-medium">Saved knowledge ({findings.length}{hasMoreFindings ? "+" : ""})</summary>
       <ul className="space-y-2 break-words text-sm">{findings.map(finding => <li key={finding.id}><Link href={`/studio/knowledge/${finding.id}`} className="text-primary hover:underline">{presentKnowledgeStatement(finding.statement)}</Link> <span className="text-muted-foreground">({finding.status})</span></li>)}</ul>
       {hasMoreFindings ? <Link href="/studio/knowledge?status=all" className="text-sm text-primary hover:underline">Browse more</Link> : null}

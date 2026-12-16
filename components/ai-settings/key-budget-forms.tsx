@@ -59,7 +59,7 @@ export function BudgetForm({ locationId, budget }: { locationId: string; budget:
     </label>
     <p id={`${id}-fallback`} className="text-xs text-muted-foreground">Applies to API keys in the Location order. Knowledge agents on your Mac have a $0 API budget.</p>
     <fieldset className="grid gap-3 sm:grid-cols-2" aria-describedby={`${id}-knowledge-help`}>
-      <legend className="mb-2 text-sm font-medium">Knowledge limits per run</legend>
+      <legend id="knowledge-run-limits" className="mb-2 scroll-mt-20 text-sm font-medium">Knowledge limits per run</legend>
       {[
         { name: "knowledgeTokens", label: "Maximum tokens", value: budget.knowledge?.tokens, mode: "numeric" },
         { name: "knowledgeSeconds", label: "Maximum active seconds", value: budget.knowledge?.seconds, mode: "numeric" },

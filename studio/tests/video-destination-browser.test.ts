@@ -11,30 +11,78 @@ const path = "Seed library / Warehouse / Cabinets";
 const otherPath = "Seed library / Shop / Cabinets";
 const longPath = "Seed library / " + "LongPath".repeat(20);
 
-test("the Library picker and allowance renewal require confirmation at desktop and phone widths", async () => {
+test("the Library links, retries and allowance renewal work at desktop and phone widths", async () => {
   const bundle = await build({
     stdin: {
       resolveDir: process.cwd(), loader: "tsx", contents: `
       import { createRoot } from "react-dom/client";
       import { LibraryAddDialog } from "./app/(main)/studio/_components/library-add-dialog";
-      import { AddVideoToKnowledge, VideoDestinationLinks } from "./app/(main)/studio/_components/source-video-destinations";
-      const destination = { id: "fixture-binding", subjectId: "subject", topicId: "topic",
-        path: "Seed library / Warehouse / " + "LongPath".repeat(20), current: true, stopped: false, canStop: false,
+      import { VideoDestinationLinks } from "./app/(main)/studio/_components/source-video-destinations";
+      import { SourceKnowledgeActions } from "./app/(main)/studio/_components/source-knowledge-actions";
+      import { StudioTenantProvider } from "./app/(main)/studio/_components/studio-tenant-context";
+      import { SourcesView } from "./app/(main)/studio/(tenant)/knowledge/subjects/[subjectId]/settings/sources-view";
+      import { KnowledgeSettingsView } from "./app/(main)/settings/knowledge/view";
+      const source = { id: "subject-link", kind: "library_item", name: "Subject video",
+        enabled: true, watchId: null, libraryRecordId: "fixture-video", excerptCount: 0, lastExcerptAt: null, lastReadAt: null };
+      const earlier = { bindingId: "unlinked-binding", destinationId: "unlinked-topic", subjectId: "earlier-subject",
+        subject: "Unlinked video subject", active: false, failed: true, completed: false, jobIds: ["earlier-job"],
+        progress: [{ part: "body", done: 16, total: 40 }], taught: { added: 2, updated: 0, confirmed: 0, review: 0 } };
+      const destination = { id: "fixture-binding", confirmationId: "opened-confirmation", subjectId: "subject", topicId: "topic",
+        path: "Seed library / Warehouse / " + "LongPath".repeat(20), current: true, canUnlink: false,
         status: "failed", wait: null,
         allowance: { jobId: "fixture-job", version: "a".repeat(64), maxTokens: 500000, maxMs: 600000 } };
-      createRoot(document.querySelector("main")).render(<><AddVideoToKnowledge locationId="fixture" recordId="fixture-video" />
-        <LibraryAddDialog locationId="fixture" />
-        <VideoDestinationLinks locationId="fixture" recordId="fixture-video" links={[destination]} results={[]} canMutate={true} />
-        <VideoDestinationLinks locationId="fixture" recordId="other-video" links={[destination]} results={[]} canMutate={false} /></>);
+      const retryable = { ...destination, id: "retry-binding", path: "Retry subject", allowance: null,
+        retryJobId: "retry-job", canUnlink: true };
+      const readOnly = new URLSearchParams(location.search).has("member");
+      const preferences = { rules: [{ id: "rule-id", text: "Prefer dated evidence." }], version: 1 };
+      const save = async (_, rules) => ({ ok: true, rules });
+      createRoot(document.querySelector("#root")).render(<StudioTenantProvider locationId="fixture">
+        {location.pathname === "/settings/knowledge" ? <KnowledgeSettingsView app={readOnly ? "substo" : "estio"}
+          locationId="fixture" locationName="Fixture team" preferences={preferences} save={readOnly ? undefined : save} />
+        : <><LibraryAddDialog locationId="fixture" />
+        <VideoDestinationLinks locationId="fixture" recordId="fixture-video" links={[destination, retryable]} results={[]} canMutate={true} canAdd={true} />
+        <VideoDestinationLinks locationId="fixture" recordId="other-video" links={[destination]} results={[]} canMutate={false} />
+        <VideoDestinationLinks locationId="fixture" recordId="sole-video" links={[{ ...retryable, id: "sole", path: "Sole subject",
+          retryJobId: null, status: "succeeded" }]} results={[earlier]} canMutate={true} />
+        <SourceKnowledgeActions evidence={{ source: { id: "fixture-video", version: 1, title: "Video" }, inputs: [
+          { mode: "record_text", inputId: "transcript", label: "Saved transcript", totalUnits: 10 },
+          { mode: "record_text", inputId: "description", label: "Saved description", totalUnits: 1 },
+        ] }} auto={null} outlinePending={false} allowExtract setupFailed={false} sourceOnly />
+        <SourcesView locationId="fixture" subjectId="subject" subjectName="Seed library" watches={[]} labels={{}} canEdit subjectSources={[source]} /></>}
+      </StudioTenantProvider>);
     `,
     },
     bundle: true, write: false, jsx: "automatic", platform: "browser",
+    define: { "process.env": "{}", "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [{
       name: "video-destination-actions",
       setup(plugin) {
         const mocks: Record<string, string> = {
           "next/navigation": "export const useRouter = () => ({ refresh() {}, push() {} });",
           "next/link": 'import { createElement } from "react"; export default props => createElement("a", props);',
+          "./source-controls": "export const SourceButtons = () => null, SourceDialog = () => null, SourceTypeIcon = () => null;",
+          "./source-lifecycle": "export const SourceLifecycleButton = () => null;",
+          "./suggested-sources": "export const SuggestedSources = () => null;",
+          "./triage-actions": "export const autoTriageAction = () => {}, describePreferencesAction = () => {}, savePreferencesAction = () => {}, triageStatusAction = () => {};",
+          "../../../../../_components/knowledge-erasure-control": "export const KnowledgeErasureControl = () => null;",
+          "../(tenant)/jobs/actions": `
+            globalThis.retries = [];
+            export async function jobAction(...args) {
+              retries.push(args);
+              return retries.length === 1 ? { error: "This job already changed." } : { saved: "Queued again." };
+            }
+          `,
+          "./removal-controls-actions": `
+            const impact = { name: "Subject video", linked: true, stamp: "preview" };
+            export const checkEmptyTopic = async () => ({});
+            export const removeEmptyTopic = async () => ({});
+            export const checkLibraryLink = async () => ({ impact });
+            globalThis.subjectUnlinks = [];
+            export async function changeLibraryLink(...args) {
+              subjectUnlinks.push(args);
+              return subjectUnlinks.length === 1 ? { impact, error: "The impact changed. Review it again before you confirm." } : { ok: true };
+            }
+          `,
           "./video-destination-actions": `
             const id = "aaffe3ca-f0b3-4f90-b2d0-999a9a9a9aaa";
             const nested = { id, subjectId: id, path: ${JSON.stringify(path)}, name: "Cabinets", mode: "ask" };
@@ -49,9 +97,13 @@ test("the Library picker and allowance renewal require confirmation at desktop a
             }
             export async function saveVideoDestination(location, record, confirmation) {
               confirmations.push({ location, record, confirmation });
-              return { ok: true, data: { state: "started", path: nested.path } };
+              return { ok: true, data: { state: "started", path: nested.path, bindingId: "retry-binding" } };
             }
-            export const removeVideoDestination = async () => ({ ok: true });
+            globalThis.videoUnlinks = [];
+            export async function removeVideoDestination(...args) {
+              videoUnlinks.push(args);
+              return videoUnlinks.length === 1 ? { ok:false, error: "Comparison is settling. Try again." } : { ok:true };
+            }
             globalThis.renewals = [];
             export async function renewVideoAllowance(...args) {
               renewals.push(args);
@@ -69,7 +121,7 @@ test("the Library picker and allowance renewal require confirmation at desktop a
   const formCss = await readFile("components/form/form.css", "utf8");
   const browser = await chromium.launch({ channel: "chrome" });
   try {
-    for (const viewport of [{ width: 1280, height: 800 }, { width: 375, height: 667 }]) {
+    for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 667 }]) {
       const page = await browser.newPage({ viewport });
       const errors: string[] = [];
       const imports: unknown[] = [];
@@ -81,12 +133,13 @@ test("the Library picker and allowance renewal require confirmation at desktop a
           imports.push(route.request().postDataJSON());
           return route.fulfill({ json: { recordId: "aaffe3ca-f0b3-4f90-b2d0-999a9a9a9aaa" } });
         }
-        if (route.request().url() !== origin + "/") return route.abort();
-        return route.fulfill({ contentType: "text/html", body: '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"><main class="p-5 space-y-3"></main><script src="/fixture.js"></script>' });
+        if (new URL(route.request().url()).origin !== origin ||
+          !["/", "/settings/knowledge"].includes(new URL(route.request().url()).pathname)) return route.abort();
+        return route.fulfill({ contentType: "text/html", body: '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"><div id="root" class="p-5 space-y-3"></div><script src="/fixture.js"></script>' });
       });
       await page.goto(origin);
       const add = page.getByRole("button", { name: "Add to Knowledge", exact: true });
-      await add.focus();
+      await add.focus({ timeout: 5000 }).catch(error => assert.fail([error.message, ...errors].join("\n")));
       await page.keyboard.press("Enter");
       const dialog = page.getByRole("dialog");
       const search = dialog.getByRole("searchbox", { name: "Search subjects and topics" });
@@ -192,7 +245,80 @@ test("the Library picker and allowance renewal require confirmation at desktop a
       const [first, retry] = await page.evaluate(() => (globalThis as any).renewals);
       assert.deepEqual(first, retry);
       assert.deepEqual(first.slice(0, 4), ["fixture", "fixture-video", "fixture-binding", "a".repeat(64)]);
+      const retryComparison = page.getByRole("button", { name: "Retry comparison", exact: true });
+      await retryComparison.focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("alert").getByText("This job already changed.").waitFor();
+      await retryComparison.click();
+      await page.getByText("Comparison queued again.").waitFor();
+      assert.equal(await retryComparison.count(), 0);
+
+      const unlink = page.getByRole("button", { name: "Unlink Retry subject" });
+      const unlinkPrompt = page.getByRole("alertdialog", { name: "Unlink from Knowledge?" });
+      await unlink.focus();
+      await page.keyboard.press("Enter");
+      await unlinkPrompt.waitFor();
+      assert.equal(await unlinkPrompt.getByRole("button", { name: "Cancel" }).evaluate(el => el === document.activeElement), true);
+      await page.keyboard.press("Escape");
+      await unlinkPrompt.waitFor({ state: "hidden" });
+      assert.equal(await unlink.evaluate(el => el === document.activeElement), true);
+      assert.equal(await page.evaluate(() => (globalThis as any).videoUnlinks.length), 0);
+      await unlink.click();
+      await unlinkPrompt.getByRole("button", { name: "Unlink", exact: true }).click();
+      await unlinkPrompt.getByRole("alert").getByText("Comparison is settling. Try again.").waitFor();
+      await unlinkPrompt.getByRole("button", { name: "Unlink", exact: true }).click();
+      await page.getByText("Knowledge destination unlinked.").waitFor();
+      assert.deepEqual(await page.evaluate(() => (globalThis as any).videoUnlinks[1]),
+        ["fixture", "fixture-video", "retry-binding", "opened-confirmation"]);
+      assert.equal(await unlink.count(), 0);
+      assert.equal(await page.getByText("Run allowance exhausted. Completed sections are saved.").count(), 2);
+      await add.click();
+      await search.fill("warehouse");
+      await result.click();
+      await confirm.click();
+      await dialog.waitFor({ state: "hidden" });
+      await unlink.waitFor();
+
+      await page.getByRole("button", { name: "Unlink Sole subject" }).click();
+      await unlinkPrompt.getByRole("button", { name: "Unlink", exact: true }).click();
+      await page.getByText("No Knowledge destinations linked.").waitFor();
+      assert.equal(await page.getByRole("button", { name: "Unlink Sole subject" }).count(), 0);
+      await page.getByText("Earlier Knowledge results").click();
+      await page.getByText("Transcript 16 of 40 sections saved", { exact: false }).waitFor();
+      assert.equal(await page.getByText("Learning stopped", { exact: false }).count(), 0);
+      assert.equal(await page.getByRole("button", { name: "Extract takeaways" }).isEnabled(), true);
+      assert.deepEqual(await page.getByLabel("Evidence to extract").locator("option").allTextContents(),
+        ["Full saved transcript", "Saved description"]);
+
+      const subjectUnlink = page.getByRole("button", { name: "Unlink Subject video" });
+      await page.getByRole("heading", { name: "Subject settings" }).waitFor();
+      const subjectPrompt = page.getByRole("alertdialog", { name: "Unlink Library item?" });
+      await subjectUnlink.focus();
+      await page.keyboard.press("Enter");
+      const confirmSubject = subjectPrompt.getByRole("button", { name: "Unlink Library item", exact: true });
+      await confirmSubject.click();
+      await subjectPrompt.getByRole("alert").getByText("The impact changed.", { exact: false }).waitFor();
+      await confirmSubject.focus();
+      await page.keyboard.press("Enter");
+      await page.getByText("This subject has no accepted sources yet.").waitFor();
+      await subjectPrompt.waitFor({ state: "hidden" });
+      assert.equal(await subjectUnlink.count(), 0);
+      assert.equal(await page.getByRole("heading", { name: "Accepted sources" }).evaluate(el => el === document.activeElement), true);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
       assert.equal(imports.length, 2);
+      await page.getByRole("link", { name: "Knowledge settings", exact: true }).click();
+      await page.getByRole("heading", { name: "Knowledge settings" }).waitFor();
+      await page.getByText("Review preferences (1)").focus();
+      await page.keyboard.press("Enter");
+      const preference = page.getByLabel("New preference");
+      await preference.fill("Use dated examples.");
+      await preference.press("Enter");
+      await page.getByText("Preference saved.").waitFor();
+      assert.equal(await preference.evaluate(el => el === document.activeElement), true);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
+      await page.goto(origin + "/settings/knowledge?member");
+      await page.getByText("Only a signed-in brand admin can change these preferences.").waitFor();
+      assert.equal(await page.getByLabel("New preference").count(), 0);
       assert.deepEqual(errors, []);
       await page.close();
     }

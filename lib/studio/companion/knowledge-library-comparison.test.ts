@@ -11,6 +11,8 @@ import {
 } from "../knowledge-agent/tools";
 import { StudioJobError } from "../worker/handlers";
 import { createKnowledgeAgentHandler } from "./knowledge-agent";
+import { conversationComparison } from "./knowledge-conversation-comparison";
+import { libraryContextBudget } from "./knowledge-library-context";
 import { createLocalTextAdapter, type LocalProvider } from "./providers";
 
 const uuid = (n: number) => `ac000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
@@ -60,6 +62,13 @@ type Reply = Record<string, unknown>;
 type Traffic = [request: unknown, response: unknown][];
 const skipReason = "The section repeats context and adds no durable finding in this scope.";
 
+const populatedShapes = [
+  { searches: 8, reads: 12, observed: 116_679, proposals: 1, slides: false },
+  { searches: 7, reads: 20, observed: 171_896, proposals: 0, slides: false },
+  { searches: 10, reads: 19, observed: undefined, proposals: 4, slides: true },
+];
+type PopulatedShape = typeof populatedShapes[number];
+
 function libraryFixture(pattern: Pattern) {
   const section = {
     coverage: "complete", nextCursor: null, section: 1, totalSections: pattern.minutes === 19 ? 32 : 40,
@@ -70,7 +79,7 @@ function libraryFixture(pattern: Pattern) {
         `Example ${index + 1} describes how to move the trays while watering and check the labels after transport.`).join("\n")
         : "Check the tray at the start of the demonstration.",
       positions: Array.from({ length: pattern.segments }, (_, index) => ({
-        type: "transcript", segment: index + 1, start_sec: index * 3.76 + 0.25, end_sec: (index + 1) * 3.76,
+        type: "speech", transcriptionId: record, chunkIndex: 0, segment: index + 1, start_sec: index * 3.76 + 0.25, end_sec: (index + 1) * 3.76,
         ...(index === 0 && { correctionRevisionId: uuid(12) }),
       })),
     }],
@@ -90,6 +99,44 @@ function libraryFixture(pattern: Pattern) {
     eligibleCount: outline.approvedCount, mode: "fts_trigram", hasMore: false, nextCursor: null,
   });
   return { section, outline, search };
+}
+
+function populatedLibrary(shape: PopulatedShape) {
+  const distinctReads = shape.reads - 2;
+  const statements = [targetRevision, ...Array.from({ length: distinctReads + 1 }, (_, index) => {
+    const equipment = ["tray", "rack", "shelf", "cabinet"][index % 4];
+    const station = ["receiving bay", "packing bench", "propagation room"][index % 3];
+    const text = [
+      `Station ${index + 1} stores the ${equipment} in the ${station} after the final inventory check.`,
+      `The ${equipment} uses a removable label and an inspection card to record the station, storage location, and last wash.`,
+      "The label remains attached during transport between the workshop and the growing area. Inspect the label after the equipment dries.",
+      "Operators count the seed trays on each rack before returning equipment from the growing area. They record any replacement on the inventory card.",
+      "The tray drains above the waterline in the propagation room. The cover protects the label from washing water.",
+      "Keep a separate inspection record for equipment used in a different growing area. Check the station code against the record before moving a spare rack.",
+    ].join(" ");
+    return {
+      id: uuid(120 + index), revision: 1 + index % 4, level: "full", text,
+      metadata: { authority: index % 2 ? "owner" : "expert", validFrom: "2025-01-10", topicId: uuid(20 + index % 6) },
+      evidenceRefs: Array.from({ length: 5 }, (_, evidence) => uuid(400 + index * 5 + evidence)),
+      linkedSectionIds: [target], hasMore: false,
+    };
+  })];
+  const path = [{ id: topic, name: "Orchard equipment" }, { id: uuid(20), name: "Operations and equipment maintenance" }];
+  const terms = ["brass label", "storage rack", "tray drainage", "workshop return", "planting shelf",
+    "label transport", "rain cover", "waterline clearance", "wash record", "station inventory"];
+  const ranked = terms.slice(0, shape.searches).map((query, index) => {
+    const relevant = statements.slice(0, distinctReads).filter((_, statement) => statement % shape.searches === index);
+    const other = statements[distinctReads + index % 2];
+    const repeated = [other, targetRevision, ...statements].filter(candidate => !relevant.includes(candidate));
+    const hits = [...relevant, ...new Set(repeated)].slice(0, 4);
+    return { query, page: { hasMore: true, nextCursor: `1_${String(index).padStart(64, "0")}`, eligibleCount: 31,
+      mode: "fts_trigram", items: hits.map(statement => ({
+        id: statement.id, revision: statement.revision, topicId: statement.metadata.topicId, path,
+        snippet: statement.text.slice(0, 420), evidenceRefs: statement.evidenceRefs, validFrom: statement.metadata.validFrom,
+      })) } };
+  });
+  const sections = [...statements.slice(0, distinctReads), statements[1], statements[2]];
+  return { ranked, sections, distinctReads };
 }
 
 function estimateInput(base: unknown[], traffic: Traffic, unobservedPerRound: number) {
@@ -131,9 +178,25 @@ async function legacyEnvelope(pattern: Pattern) {
   return { base, traffic };
 }
 
-async function nativeFixture(pattern: Pattern, options: { provider?: LocalProvider; overage?: boolean; recovery?: boolean } = {}) {
+async function nativeFixture(pattern: Pattern, options: {
+  provider?: LocalProvider; overage?: boolean; recovery?: boolean; boundary?: boolean; populated?: PopulatedShape;
+} = {}) {
   const provider = options.provider ?? "codex";
   const { section, outline, search } = libraryFixture(pattern);
+  const populated = options.populated && populatedLibrary(options.populated);
+  const expectedChanges = changes.slice(0, options.populated?.proposals ?? (pattern.dense ? changes.length : 0));
+  if (options.populated?.proposals === 1) section.parts[0].text = quotes[0];
+  if (options.populated?.slides) {
+    const slideText = Array.from({ length: 10 }, (_, index) =>
+      `Tray handling slide ${index + 1}\n${index === 0 ? quotes.join("\n") + "\n" : ""}Rack placement and workshop inventory\nRepeat the tray inspection after moving equipment.\n`);
+    section.parts[0].text = slideText.join("\n");
+    Object.assign(section.parts[0], { positions: slideText.map((_, index) => ({
+      type: "ocr", transcriptionId: record, frameIndex: index, slide: index + 1, start_sec: index * 3.76,
+      occurrences: [{ start: index * 3.76, end: (index + 1) * 3.76 }],
+    })) });
+    Object.assign(section, { related: [{ transcriptionId: record, chunkIndex: 0, segment: 1,
+      start_sec: 0, end_sec: 3.76, text: "The speaker introduces the equipment handling demonstration." }] });
+  }
   const traffic: Traffic = [];
   const deviceCalls: string[] = [];
   const staged = new Map<string, string>();
@@ -184,9 +247,45 @@ async function nativeFixture(pattern: Pattern, options: { provider?: LocalProvid
       const opened = await call("open_library_section", {});
       assert.deepEqual(opened.section, section, "Deliver the whole selected section, positions, timed text and pending leads");
       assert.equal(opened.outline.approvedCount, outline.approvedCount);
-      const reads = queries.map((query, index) => ({ tool: "search_knowledge", input: { query, limit: 1 },
-        ...(pattern.dense && index === 0 && { includeFull: true }) }));
-      const compared = await call("read_library_context", { reads });
+      const reads = populated ? populated.ranked.map(({ query }) => ({ tool: "search_knowledge", input: { query, limit: 4 } }))
+        : queries.map(query => ({ tool: "search_knowledge", input: { query, limit: 1 } }));
+      const compared = await call("read_library_context", { reads: populated ? [...reads, reads[0]] : reads });
+      if (populated) {
+        assert.deepEqual(opened.outline.items.map((item: Reply) => item.id), [topic]);
+        const previews = new Map<string, string>();
+        for (const [index, { page }] of populated.ranked.entries()) {
+          const result = compared.results[index];
+          assert.equal(result.nextCursor, page.nextCursor);
+          assert.deepEqual(result.items.map(({ id, revision }: Reply) => [id, revision]), page.items.map(({ id, revision }) => [id, revision]));
+          for (const [hitIndex, hit] of result.items.entries()) {
+            const expected = page.items[hitIndex];
+            assert.equal(hit.evidenceRefs, undefined);
+            assert.equal(hit.path, undefined);
+            if (hit.previouslyShown) assert.equal(previews.get(hit.id), expected.snippet);
+            else {
+              assert.equal(hit.snippet, expected.snippet);
+              previews.set(hit.id, hit.snippet);
+            }
+          }
+        }
+        assert.deepEqual(compared.results.at(-1), { sameAs: 0 });
+        const full = await call("read_library_context", { reads: populated.sections.map(({ id, revision }) =>
+          ({ tool: "read_section", input: { id, revision } })) });
+        assert.equal(full.error, undefined);
+        for (const [index, expected] of populated.sections.entries()) {
+          const shown = full.results[index];
+          if (index >= populated.distinctReads) {
+            assert.deepEqual(shown, { id: expected.id, revision: expected.revision, previouslyShown: true });
+            continue;
+          }
+          const { textFromSearch, ...revision } = shown;
+          assert.deepEqual({ ...revision, text: textFromSearch ? previews.get(expected.id) : revision.text }, expected);
+        }
+      } else if (pattern.dense) {
+        const full = await call("read_library_context", { reads: [{ tool: "read_section", input: { id: target, revision: 3 } }] });
+        const { text: _text, ...metadata } = targetRevision;
+        if (!options.recovery) assert.deepEqual(full.results, [{ ...metadata, textFromSearch: true }]);
+      }
       if (options.recovery) {
         assert.equal(compared.error, "unavailable");
         assert.equal((await call("stage_library_section", { changes: [], coverage: { partId, skipReason } })).error, "incomplete_coverage");
@@ -195,12 +294,11 @@ async function nativeFixture(pattern: Pattern, options: { provider?: LocalProvid
           ...changes[0], baseVersions: { [target]: 2 },
         }] })).error, "stale_revision");
       } else assert.equal(compared.error, undefined);
-      if (pattern.dense) assert.deepEqual(compared.results[0].sections, [targetRevision]);
-      const requested = { changes: pattern.dense ? changes : [],
-        coverage: { partId, ...(pattern.dense ? {} : { skipReason }) } };
+      const requested = { changes: expectedChanges,
+        coverage: { partId, ...(expectedChanges.length ? {} : { skipReason }) } };
       const result = await call("stage_library_section", requested);
       assert.equal(result.completionPending, true, JSON.stringify(result));
-      assert.equal(staged.size, pattern.dense ? 4 : 0);
+      assert.equal(staged.size, expectedChanges.length);
       assert.ok(!deviceCalls.includes("complete_intake"));
 
       const legacy = await legacyEnvelope(pattern);
@@ -211,8 +309,8 @@ async function nativeFixture(pattern: Pattern, options: { provider?: LocalProvid
       // a nonzero overhead. Use a quarter of the smaller measured uncached input.
       const overhead = Math.max(Math.ceil((96_451 - 84_773) / 4),
         Math.ceil((pattern.input - baseline) / (legacy.traffic.length + 1)));
-      estimate = estimateInput([skill, shortSystem, input, inventory.tools], traffic, overhead);
-      const admittedInput = options.overage ? cap - pattern.output + 1 : estimate;
+      estimate = estimateInput([skill, shortSystem, input, inventory.tools], traffic, populated ? 6_000 : overhead);
+      const admittedInput = options.overage || options.boundary ? cap - pattern.output + Number(Boolean(options.overage)) : estimate;
       const cached = Math.floor(admittedInput * 0.8);
       return reply((provider === "codex" ? [
         { type: "turn.started" },
@@ -242,18 +340,27 @@ async function nativeFixture(pattern: Pattern, options: { provider?: LocalProvid
       const data = await (async () => {
         switch (body.tool) {
           case "read_thread": return section;
-          case "list_outline": return outline;
+          case "list_outline":
+            assert.deepEqual(body.input, { depth: 0 });
+            return populated ? { ...outline, items: outline.items.slice(0, 1) } : outline;
           case "search_knowledge":
+            if (populated) return populated.ranked.find(entry => entry.query === body.input.query)!.page;
             if (options.recovery && body.input.query === queries[1] && !failedRead) {
               failedRead = true;
               return { error: "unavailable" };
             }
             return search(body.input.query);
           case "read_section":
+            if (populated) {
+              const statement = populated.sections.find(entry => entry.id === body.input.id);
+              assert.ok(statement);
+              assert.equal(body.input.revision, statement.revision);
+              return statement;
+            }
             assert.deepEqual(body.input, { id: target, revision: 3 });
             return targetRevision;
           case "propose_change": {
-            const index = changes.findIndex(change => change.requestKey === body.input.requestKey);
+            const index = expectedChanges.findIndex(change => change.requestKey === body.input.requestKey);
             assert.ok(index >= 0);
             assert.deepEqual(body.input.evidenceRefs, [{ chunkId: partId, quote: quotes[index] }]);
             assert.ok(section.parts[0].text.includes(quotes[index]));
@@ -272,6 +379,7 @@ async function nativeFixture(pattern: Pattern, options: { provider?: LocalProvid
     route: { candidates: [{ kind: `device_${provider}` }] },
     payload: { subjectId: subject, topicId: topic, sourceRevisionId: record, capability, update: true,
       sourceKind: "watch", videoDestinationId: topic, promptVersion: knowledgeAgentVersion, sourceIntakeVersion: 1,
+      ...(options.populated?.slides && { part: "slides" }),
       sourceSectionsVersion: knowledgeLibrarySectionsVersion, runBudget: { deadline: new Date(Date.now() + 30_000).toISOString(),
         remainingMs: 30_000, remainingTokens: cap, unitMs: 30_000, unitTokens: cap, paidMicros: 0 } },
   }, { workerId: "fixture-worker", signal: new AbortController().signal });
@@ -291,8 +399,8 @@ for (const pattern of patterns) {
   test(`Library native comparison: ${pattern.name}`, async t => {
     const { result, estimate, modelCalls, deviceCalls } = await nativeFixture(pattern);
     const legacy = await legacyEnvelope(pattern);
-    t.diagnostic(`Companion 99 reference: ${legacy.traffic.length} scripted tools, ${pattern.input} observed input or upper bound. Companion 100 fixture: ${modelCalls} tools, ${estimate} estimated cumulative input, ${pattern.output} fixture output.`);
-    assert.equal(modelCalls, 3);
+    t.diagnostic(`Companion 99 reference: ${legacy.traffic.length} scripted tools, ${pattern.input} observed input or upper bound. Companion 101 fixture: ${modelCalls} tools, ${estimate} estimated cumulative input, ${pattern.output} fixture output.`);
+    assert.equal(modelCalls, pattern.dense ? 4 : 3);
     assert.ok(estimate + pattern.output < 80_000, "Leave headroom below the original 96,000-token lease");
     assert.ok(result && "sourceCheckpoint" in result);
     assert.deepEqual(result.sourceCheckpoint, {
@@ -317,4 +425,96 @@ test("Library overage fails after staging, then a later attempt can compare the 
 test("Library uses the same restricted MCP scope and counts cached input once on Claude", async () => {
   const run = await nativeFixture(patterns[1], { provider: "claude" });
   assert.ok(run.result && "usage" in run.result && run.result.usage?.input === run.estimate);
+});
+
+for (const shape of populatedShapes) {
+  test(`Populated Library comparison with ${shape.searches} searches and ${shape.reads} full read requests`, async t => {
+    const pattern = { ...patterns[shape.proposals ? 2 : 0], segments: shape.slides ? 10 : 1, output: shape.proposals === 1 ? 1006 : 400 };
+    const { result, estimate, modelCalls, deviceCalls } = await nativeFixture(pattern, { populated: shape });
+    t.diagnostic(`Companion 100 measured total: ${shape.observed ?? "unavailable"}. Companion 101 replay: ${estimate} estimated input, ${pattern.output} fixture output.`);
+    assert.equal(modelCalls, 4);
+    assert.ok(estimate + pattern.output < 90_000);
+    assert.equal(deviceCalls.filter(tool => tool === "search_knowledge").length, shape.searches);
+    assert.equal(deviceCalls.filter(tool => tool === "read_section").length, shape.reads - 2);
+    assert.ok(result && "sourceCheckpoint" in result);
+    assert.deepEqual(result.sourceCheckpoint, {
+      processedPartIds: [partId], proposalIds: Array.from({ length: shape.proposals }, (_, index) => uuid(90 + index)),
+      ...(!shape.proposals && { skipReason }),
+    });
+  });
+}
+
+test("A populated comparison accepts the exact native limit and refuses one token more", async () => {
+  const options = { populated: populatedShapes[0] };
+  const exact = await nativeFixture(patterns[2], { ...options, boundary: true });
+  assert.ok(exact.result && "sourceCheckpoint" in exact.result && exact.result.usage);
+  assert.equal(exact.result.usage.input + exact.result.usage.output, cap);
+  const overage = await nativeFixture(patterns[2], { ...options, overage: true });
+  assert.equal(overage.result, undefined);
+  assert.equal(overage.deviceCalls.filter(tool => tool === "propose_change").length, options.populated.proposals);
+  assert.ok(!overage.deviceCalls.includes("complete_intake"));
+});
+
+test("Library rechecks search across rounds and uses the latest exact target revision", async () => {
+  const comparison = conversationComparison(56_000, () => 30_000, false, true);
+  let head = 3;
+  let searches = 0;
+  const fetched: number[] = [];
+  const invoke = async (tool: Parameters<typeof comparison.invoke>[0], input: unknown) =>
+    comparison.invoke(tool, input, async (operation, args) => {
+      switch (operation) {
+        case "read_thread": return libraryFixture(patterns[2]).section;
+        case "list_outline": return { approvedCount: 2, items: [] };
+        case "search_knowledge":
+          searches++;
+          return { items: [
+            { ...searchHit, revision: head, snippet: head === 3 ? targetRevision.text : "The updated plate lists the station." },
+            { ...searchHit, id: uuid(91), snippet: "Earlier rack catalogue." },
+          ] };
+        case "read_section": {
+          const revision = (args as { revision: number }).revision;
+          fetched.push(revision);
+          return revision === head ? { ...targetRevision, revision, text: head === 3 ? targetRevision.text : "The updated plate lists the station." }
+            : { error: "stale_revision" };
+        }
+        case "propose_change":
+          assert.deepEqual((args as Reply).baseVersions, { [target]: 4 });
+          return { proposalId: uuid(93) };
+        case "complete_intake": return { completionPending: true };
+        default: assert.fail(operation);
+      }
+    });
+  const query = { tool: "search_knowledge", input: { query: "brass plate" } };
+  const read = (revision: number) => ({ tool: "read_section", input: { id: target, revision } });
+  assert.equal((await invoke("open_library_section", {})).error, undefined);
+  assert.equal((await invoke("read_library_context", { reads: [query, read(3)] })).error, undefined);
+  const repeated = await invoke("read_library_context", { reads: [read(3)] });
+  assert.deepEqual(repeated.results, [{ id: target, revision: 3, previouslyShown: true }]);
+  head = 4;
+  const refreshed = await invoke("read_library_context", { reads: [query] });
+  const [result] = refreshed.results as { items: Reply[] }[];
+  assert.equal(result.items[0].revision, 4);
+  assert.equal(result.items[0].snippet, "The updated plate lists the station.");
+  assert.deepEqual(result.items[1], { id: uuid(91), revision: 3, previouslyShown: true });
+  assert.equal((await invoke("stage_library_section", { changes: [changes[0]] })).error, "stale_revision");
+  assert.equal((await invoke("read_library_context", { reads: [read(4)] })).error, undefined);
+  assert.equal((await invoke("stage_library_section", {
+    changes: [{ ...changes[0], baseVersions: { [target]: 4 } }], coverage: { partId },
+  })).completionPending, true);
+  assert.equal(searches, 2);
+  assert.deepEqual(fetched, [3, 4]);
+});
+
+test("The Library context guard charges prior results again on each round", () => {
+  const guard = libraryContextBudget(cap);
+  assert.equal(guard.start("skill", "prompt", []), true);
+  const result = { text: "a".repeat(18_000) };
+  for (let index = 0; index < 3; index++) {
+    assert.equal(guard.before({ index }), undefined);
+    assert.equal(guard.after(result), undefined);
+  }
+  assert.equal(guard.before({ index: 3 }), undefined);
+  assert.equal(guard.after({ text: "small response" })?.error, "knowledge_context_limit");
+  assert.equal(guard.before({ index: 4 })?.error, "knowledge_context_limit");
+  assert.match(guard.blocker ?? "", /cumulative/);
 });

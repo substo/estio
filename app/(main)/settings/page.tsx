@@ -10,6 +10,7 @@ const GROUPS: { label: string; hrefs: string[] }[] = [
   { label: "You", hrefs: ["/account/connections", "/settings/notifications"] },
   { label: "Brand", hrefs: ["/settings/general", "/settings/team", "/settings/integrations"] },
   { label: "AI, voices and devices", hrefs: ["/settings/ai", "/settings/voices", "/settings/computer"] },
+  { label: "Studio", hrefs: ["/settings/knowledge"] },
   { label: "Estio CRM features", hrefs: ["/settings/conversations", "/settings/contacts", "/settings/live-assist", "/settings/property-media", "/settings/prospecting"] },
   { label: "Data and storage", hrefs: ["/settings/media", "/settings/location-data"] },
 ];

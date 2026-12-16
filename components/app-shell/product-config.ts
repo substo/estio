@@ -58,6 +58,7 @@ const settingsIcons: Record<string, typeof Settings> = {
   "/settings": LayoutDashboard,
   "/account/connections": PlugZap,
   "/settings/ai": Sparkles,
+  "/settings/knowledge": BookOpenText,
   "/settings/computer": Laptop,
   "/settings/voices": Mic,
   "/settings/team": UsersRound,

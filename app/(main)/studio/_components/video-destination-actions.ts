@@ -1,12 +1,13 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { resolveTenantContext } from "@/lib/auth/tenant-context";
 import { studioRouteParams } from "@/lib/studio/route-context";
 import { StudioCommandError } from "@/lib/studio/command-error";
 import { screenActionResult } from "@/lib/studio/knowledge-screen-mutations";
 import { videoDestinationConfirmation, type VideoDestinationConfirmation } from "@/lib/studio/video-destination-policy";
-import { authorizeVideoAllowance, confirmVideoDestination, searchVideoDestinations, stopVideoDestination } from "@/lib/studio/video-destinations";
+import { authorizeVideoAllowance, confirmVideoDestination, searchVideoDestinations, unlinkVideoDestination } from "@/lib/studio/video-destinations";
 
 async function activeLocation(expected: string) {
   const { locationId } = await studioRouteParams(Promise.resolve({}));
@@ -26,13 +27,21 @@ export async function findVideoDestinations(location: string, query: string, sou
 }
 
 export async function saveVideoDestination(location: string, sourceId: string, input: VideoDestinationConfirmation) {
-  return screenActionResult(async () =>
-    confirmVideoDestination(await activeLocation(location), record.parse(sourceId), videoDestinationConfirmation.parse(input)));
+  return screenActionResult(async () => {
+    const result = await confirmVideoDestination(await activeLocation(location), record.parse(sourceId), videoDestinationConfirmation.parse(input));
+    revalidatePath("/studio/knowledge", "layout");
+    return result;
+  });
 }
 
-export async function removeVideoDestination(location: string, sourceId: string, bindingId: string) {
-  return screenActionResult(async () =>
-    stopVideoDestination(await activeLocation(location), record.parse(sourceId), record.parse(bindingId)));
+export async function removeVideoDestination(location: string, sourceId: string, bindingId: string, confirmationId: string) {
+  return screenActionResult(async () => {
+    const result = await unlinkVideoDestination(await activeLocation(location), record.parse(sourceId),
+      record.parse(bindingId), record.parse(confirmationId));
+    revalidatePath("/studio/knowledge", "layout");
+    revalidatePath(`/studio/library/${sourceId}`);
+    return result;
+  });
 }
 
 export async function renewVideoAllowance(location: string, sourceId: string, bindingId: string, version: string, requestId: string) {

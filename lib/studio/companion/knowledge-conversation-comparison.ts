@@ -101,6 +101,7 @@ export function conversationComparison(available: number, timeLeft: () => number
   let librarySearched = false;
   const sourceParts = new Set<string>();
   const fullSections = new Map<string, number>();
+  const searchPreviews = new Map<string, string>();
   const proposals = new Map<string, string[]>();
   const shown = new Map<string, string>();
   const blocked = new Map<string, string>();
@@ -175,7 +176,7 @@ export function conversationComparison(available: number, timeLeft: () => number
     }
 
     const search = tool === "search_knowledge" ? knowledgeAgentTools.search_knowledge.input.parse(input) : undefined;
-    const limit = search ? Math.min(search.limit ?? (batched ? 2 : searchDefault), searchMax) : undefined;
+    const limit = search ? Math.min(search.limit ?? (library ? searchMax : batched ? 2 : searchDefault), searchMax) : undefined;
     const outline = tool === "list_outline" ? knowledgeAgentTools.list_outline.input.parse(input) : undefined;
     const section = tool === "read_section" ? knowledgeAgentTools.read_section.input.parse(input) : undefined;
     const level = section?.level ?? "full";
@@ -188,7 +189,13 @@ export function conversationComparison(available: number, timeLeft: () => number
     const usable = remaining - (tool === "complete_intake" ? 0 : reserve() + (writing ? 0 : writeReserve));
     if (usable < minimumResultBytes) return budgetError(key, minimumResultBytes, usable, smallerSearch);
 
-    // Every read, including a repeat, reaches the device authorization and revision fences.
+    // An exact repeat can acknowledge a full revision already delivered this lease.
+    // Fresh reads and all writes still go through the device fences.
+    if (library && section?.revision !== undefined && fullSections.get(section.id) === section.revision) {
+      blocked.delete(key);
+      pendingReads.delete(key);
+      return respond({ id: section.id, revision: section.revision, previouslyShown: true });
+    }
     const result = await dispatch(tool, deviceInput).catch((error): Result => {
       if (!batched) throw error;
       return { error: "unavailable", message: "Studio could not process this call. Retry within this run." };
@@ -218,7 +225,18 @@ export function conversationComparison(available: number, timeLeft: () => number
 
     let content = result;
     if (library && search) {
-      content = { ...result, pageSize: limit };
+      content = {
+        ...select(result, ["hasMore", "nextCursor", "coverage", "mode", "eligibleCount"]), pageSize: limit,
+        items: items(result.items).map(hit => {
+          const seenRevision = fullSections.get(hit.id as string);
+          if (seenRevision !== undefined && seenRevision !== hit.revision) fullSections.delete(hit.id as string);
+          const reference = select(hit, ["id", "revision"]);
+          return show({
+            ...reference, ...select(hit, ["topicId", "snippet", "validFrom", "validUntil", "authority", "expanded"]),
+            topicName: items(hit.path).at(-1)?.name,
+          }, tool, reference);
+        }),
+      };
     } else if (search) {
       content = {
         ...select(result, ["hasMore", "nextCursor", "coverage", "mode", "eligibleCount"]), pageSize: limit,
@@ -231,7 +249,12 @@ export function conversationComparison(available: number, timeLeft: () => number
             topicName: path.at(-1)?.name, snippet }, tool, reference);
         }),
       };
-    } else if (outline && !library) {
+    } else if (outline && library) {
+      content = {
+        ...select(result, ["rootId", "path", "approvedCount", "topicCount", "categories", "hasMore", "nextCursor", "coverage"]),
+        items: items(result.items).map(topic => select(topic, ["id", "parent_id", "name", "version", "directCount"])),
+      };
+    } else if (outline) {
       content = compactOutlineNames({
         ...select(result, ["rootId", "path", "approvedCount", "topicCount", "categories", "hasMore", "nextCursor", "coverage"]),
         items: items(result.items).map(topic => show({
@@ -239,6 +262,12 @@ export function conversationComparison(available: number, timeLeft: () => number
           parentId: topic.parent_id === result.rootId ? undefined : topic.parent_id,
         }, tool, select(topic, ["id", "version"]))),
       });
+    } else if (library && section) {
+      const { id, revision, text, ...metadata } = result;
+      const preview = searchPreviews.get(JSON.stringify([id, revision]));
+      // The exact approved text can reuse an identical preview. A partial or
+      // changed preview never substitutes for the full text or its qualifiers.
+      content = { id, revision, ...metadata, ...(preview === text ? { textFromSearch: true } : { text }) };
     } else if (section) {
       content = show(result, tool, { id: section.id, revision: result.revision, asOf: section.asOf, level });
     } else if (tool === "read_thread" && !library) {
@@ -264,6 +293,11 @@ export function conversationComparison(available: number, timeLeft: () => number
     // A server-side read may already have returned successfully. Only delivered
     // results can satisfy the companion's evidence and coverage checks.
     for (const [id, value] of observed) shown.set(id, value);
+    if (library && search) {
+      for (const hit of items(content.items)) {
+        if (typeof hit.snippet === "string") searchPreviews.set(JSON.stringify([hit.id, hit.revision]), hit.snippet);
+      }
+    }
     blocked.delete(key);
     pendingReads.delete(key);
     if (library && search) librarySearched = true;
@@ -316,9 +350,10 @@ export function conversationComparison(available: number, timeLeft: () => number
         if (threadComplete || !nextCursor) break;
       }
       if (!error && threadComplete) {
-        const result = await run("list_outline", {});
+        const request = library ? { depth: 0 } : {};
+        const result = await run("list_outline", request);
         if (typeof result.error === "string") {
-          pendingReads.add(comparisonReadKey("list_outline", {}));
+          pendingReads.add(comparisonReadKey("list_outline", request));
           error = result;
         } else outline = result;
       }
@@ -332,7 +367,19 @@ export function conversationComparison(available: number, timeLeft: () => number
       const { reads } = library ? knowledgeAgentTools.read_library_context.input.parse(input)
         : knowledgeAgentTools.read_comparison_context.input.parse(input);
       const results: Result[] = [];
+      const searches = new Map<string, number>();
       for (const [index, read] of reads.entries()) {
+        if (library && read.tool === "search_knowledge") {
+          const key = JSON.stringify({ ...read.input, limit: read.input.limit ?? searchMax });
+          const previous = searches.get(key);
+          if (previous !== undefined) {
+            const reference = { sameAs: previous };
+            remaining -= bytes(reference) + 1;
+            results.push(reference);
+            continue;
+          }
+          searches.set(key, index);
+        }
         const result = await run(read.tool, read.input);
         results.push(result);
         const fail = (failure: Result, firstUnserved: number, failedSectionId?: string) => {
@@ -340,7 +387,7 @@ export function conversationComparison(available: number, timeLeft: () => number
           return budgeted({ results, error: failure.error, message: failure.message, failedIndex: index, failedSectionId });
         };
         if (typeof result.error === "string") return fail(result, index);
-        if (read.tool === "search_knowledge" && read.includeFull) {
+        if (read.tool === "search_knowledge" && "includeFull" in read && read.includeFull) {
           const sections: Result[] = [];
           remaining -= bytes({ sections }) - 1;
           result.sections = sections;

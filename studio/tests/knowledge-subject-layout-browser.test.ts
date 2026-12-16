@@ -82,7 +82,7 @@ async function assets() {
                 toolbar={<SubjectCrumbs subjectName={tree.name} subjectHref="/" />}
                 subjectActions={<SubjectTabs tabs={tabs}
                   maintenance={<SubjectMaintenance locationId="fixture" subjectId={id} status={{ due: [], canDecide: true }} />}
-                  more={<a className="studio-action" href="?view=subject">Knowledge settings</a>} />}
+                  more={<a className="studio-action" href="?view=subject">Subject settings</a>} />}
                 chat={<SubjectKnowledgeChat locationId="fixture" subjectId={id} draftScope="fixture" setup={null} canLearn />}>
                 <div className="knowledge-subject-grid">
                   <ReadingLevelProvider><div className="knowledge-subject-body">
@@ -111,7 +111,7 @@ async function assets() {
       createRoot(document.querySelector("#root")).render(<Fixture />);
     ` },
     bundle: true, write: false, jsx: "automatic", platform: "browser", logLevel: "silent",
-    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    define: { "process.env": "{}", "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [{
       name: "fixture-boundaries",
       setup(plugin) {
@@ -142,6 +142,7 @@ async function assets() {
           "../../../../_components/knowledge-erasure-browser": "export const useKnowledgeDraftsReady = () => true;",
           "../maintenance-actions": "export const maintainSubject = forbidden;",
           "../topic-structure-actions": "export const loadSplitStatements = forbidden, previewSubjectTopicChange = forbidden, submitSubjectTopicChange = forbidden;",
+          "./removal-controls-actions": "export const checkEmptyTopic = forbidden, removeEmptyTopic = forbidden, checkLibraryLink = forbidden, changeLibraryLink = forbidden;",
           "../actions": "export const submitChangeCommand = forbidden, submitSubjectCommand = forbidden;",
           "../../_review/actions": "export const openBulkBatch = forbidden, sealBulkBatch = forbidden, submitUpdateCommand = forbidden;",
           "../../_review/discussion-actions": `export const readKnowledgeConversation = async () => ({ ok: true, data: [] });
@@ -204,7 +205,7 @@ test("subject actions and a pending topic fit without widening the document", { 
           await page.goto(`${origin}/?view=${state}${suffix}`);
           const more = page.getByRole("button", { name: "More", exact: true });
           const ask = page.getByRole("button", { name: "Ask AI", exact: true });
-          await more.waitFor();
+          await more.waitFor().catch(error => assert.fail([error.message, ...errors.map(item => item.message)].join("\n")));
           await assertPageWidth(page, width);
           await assertReachable(ask, width);
           const maintenance = page.getByRole("button", { name: "Maintenance", exact: true });
@@ -212,7 +213,7 @@ test("subject actions and a pending topic fit without widening the document", { 
           await assertReachable(more, width);
           await more.focus();
           await page.keyboard.press("Enter");
-          const settings = page.getByRole("link", { name: "Knowledge settings", exact: true });
+          const settings = page.getByRole("link", { name: "Subject settings", exact: true });
           await assertReachable(settings, width);
           await assertPageWidth(page, width);
           await page.keyboard.press("Tab");

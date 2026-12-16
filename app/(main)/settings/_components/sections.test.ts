@@ -4,7 +4,7 @@ import test from "node:test";
 import { classifySubstoRoute } from "@/lib/auth/host-routing-policy";
 import { visibleSettingsSections } from "./sections";
 
-const locationRoutesInBothApps = ["general", "ai", "computer", "team", "notifications"];
+const locationRoutesInBothApps = ["general", "ai", "computer", "team", "notifications", "knowledge"];
 const estioSections = ["integrations", "conversations", "contacts", "live-assist", "property-media", "prospecting", "media", "location-data"];
 const integrationPages = [
   "google", "microsoft", "sms-relay", "provider-sync", "ghl", "old-crm", "gemini", "openai-api",
@@ -40,6 +40,17 @@ test("shared Settings and retained integrations agree with their realm-specific 
     assert.equal(classifySubstoRoute(route), "crm", route);
     assert.ok(!estio.includes(route) && !substo.includes(route), route);
   }
+});
+
+test("Knowledge settings is available to signed-in Studio members on the two first-party hosts", () => {
+  const route = "/settings/knowledge";
+  for (const app of ["estio", "substo"] as const) {
+    assert.ok(menu(app, "MEMBER", false).includes(route));
+    assert.ok(!menu(app, "ADMIN", true).includes(route));
+    assert.ok(!menu(app, null, false).includes(route));
+  }
+  assert.equal(classifySubstoRoute("/settings/knowledge/subject"), "blocked");
+  assert.equal(existsSync(new URL("../../studio/(tenant)/knowledge/settings/page.tsx", import.meta.url)), false);
 });
 
 test("personal connections are in Settings independently of the selected Location or role", () => {

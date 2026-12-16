@@ -56,7 +56,7 @@ const PaidBadge = () => <Badge variant="outline" className="border-form-line tex
 function Section({ id, title, description, children }: { id: string; title: string; description?: string; children: React.ReactNode }) {
   return <section aria-labelledby={`${id}-title`} className="fm-set-card">
     <div className="space-y-1">
-      <h2 id={`${id}-title`} className="fm-set-title">{title}</h2>
+      <h2 id={`${id}-title`} className="fm-set-title scroll-mt-20">{title}</h2>
       {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
     </div>
     {children}
@@ -183,8 +183,8 @@ export function LocationAiSettingsView({ locationId, routing: initial, openAiKey
     <div className="space-y-6" inert={saving}>
       <ModelsSection chain={chain} taskDefaults={taskDefaults} kinds={kinds} canManage={canManage} onChange={edit(setTaskDefaults)} />
       <OrderSection chain={chain} saved={routing.saved || dirty} kinds={kinds} canManage={canManage} capMicros={routing.budget.capMicros} paidFallbackEnabled={routing.budget.limits?.paidFallbackEnabled} onChange={edit(setChain)} announce={setAnnouncement} />
-      <section className="space-y-2">
-        <h2 className="text-sm font-semibold">Knowledge embeddings</h2>
+      <section aria-labelledby="knowledge-embeddings" className="space-y-2">
+        <h2 id="knowledge-embeddings" className="scroll-mt-20 text-sm font-semibold">Knowledge embeddings</h2>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={embeddings} disabled={!canManage} onChange={event => edit(setEmbeddings)(event.target.checked)} />
           Use Multilingual E5 Small on a paired Mac
