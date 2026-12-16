@@ -59,3 +59,9 @@ The first full routing run passed the extraction and synthesis fixtures. The sub
 ## Remember one concept
 
 Keep the existing whole-video destination separate. The concept action must show the precise idea and destination before confirmation. Use saved, source-backed material with the original references. Exclude the user's brief, private notes and creative suggestions. A repeated action cannot add the idea twice. Revoked or stale evidence must stop the action. Verify the destination workflow on disposable data only.
+
+## Integrated database rerun
+
+On `bfd2d763` the full `scripts/test-studio-ai-routing.sh` run passed against disposable PostgreSQL 17.10 and pgvector. All SQL assertions and 148 Node tests passed with no skips or cancellations. The live flags were disabled and default database environment variables were unset. All 18 Assistant cases passed. The new synthesis assertions reported 31 extraction batches and 15 saved digest stages. The scoped strict TypeScript check passed for 25 changed entries and their imports.
+
+This result covers the merged server and reader, including consent on new reads. It predates the subsequent creation and single-concept changes. The model outputs in this check were synthetic.
