@@ -109,3 +109,9 @@ The database rerun on the code in `90aaa7f8` passed all 150 Node tests and all S
 The canonical and upstream commit at rehearsal was `54124a50`. The hosted blue manifest, HTML, version endpoint and local build agreed on `KmKMCgxWN1IGT3lqj7HYF`. The web, Studio and scrape workers were online. Substo had one paired Companion 102, and Estio had none. Neither edition showed a paid hold or a recent settlement. There were no active jobs or leased embeddings. The three older queued repository jobs had no current watch token.
 
 The production rehearsal ran migrations `20261219287000`, `20261219288000` and `20261219289000` in order in one bounded transaction. The function, trigger, column and privilege checks passed. The transaction explicitly rolled back after 1,462 ms. A new connection matched the original schema, grants, migration ledger, 102 Knowledge tables and all 366 exact saved citations. No extraction, Studio message or shared Knowledge change ran.
+
+### Mac contention and release order
+
+The clean prebuild of `10f0afa2` started at 16:07:27 UTC with 24,267,517,952 free bytes. It overlapped a separate checkout's TypeScript work. The monitor recorded a minimum of 17,783,205,888 free bytes. At the owner's request the coordinator gave priority to the other release and stopped this prebuild. The launcher exited at 16:21:26 UTC. The follow-up process check found that npm and Next.js remained in the original group. After verifying the group, executable and working directory, the coordinator stopped the remaining Next.js process. The group was empty at 16:22:54 UTC. The other checkout was untouched. This partial build cannot be pushed or deployed.
+
+Before resuming, check active local processes and wait for the other rollout. Fetch the new release tip. Preserve both changes to the Library page and the source Assistant. Recheck the exact candidate before the full build and release. A server lease alone does not guard this local compilation step.
