@@ -6,7 +6,7 @@ Video outline extraction asks for self-contained ideas and methods. It keeps exa
 
 The worker and paired Mac use the same video guidance. They retain the existing `studio.knowledge-extract.v4` and `studio.knowledge-extract.v5` schemas, validators and prompt IDs. An eligible queued batch can use the updated guidance on an updated executor. Previous executors can still finish the same batch contract.
 
-The guidance uses the video's saved URL, OCR, or correction provenance in the existing outline snapshot. The ordinary outline prompt still serves snapshots that carry only undifferentiated transcript text. A URL-less video batch with no OCR or correction provenance falls into that group. Notes, scripts and dedicated Code or Conversation paths retain their existing prompt selection.
+The first implementation used the saved URL, OCR or correction provenance. Review found that speech-only parts of an upload could miss the new guidance. A selected record transcript, an uploaded transcript and a source-unit batch with speech now qualify directly, even without a URL. Notes, ordinary text, scripts and dedicated Code or Conversation paths retain their existing prompt selection. The video prompt preserves attribution and cautions against inventing a consensus, an opposing view or a required procedure from discussion order.
 
 The opt-in Library comparison uses `studio.knowledge-library-comparison.v3`. It searches approved Knowledge for related ideas and methods, reads the current matching Statements, and treats equivalent coverage as support. It uses the current section's exact quotes and maps each applicable sentence and bullet to its supporting passages. The same receipt, revision, approval and usage checks apply. The model still sees one section at a time.
 
@@ -33,3 +33,7 @@ The fixtures check prompt delivery, receipts and validation behavior. Model outp
 ## Handoff
 
 The web and companion versions can roll out independently because the queue and evidence contracts are compatible. Upgrade the paired Mac to Studio Companion 102 before testing the new paired-Mac prompts. After the approved companion update, check its heartbeat and run acceptance with an authorized video. Inspect a supported method, a non-tutorial discussion, a repeated idea and a saved quote. Existing findings remain available with their original evidence. No work starts on those results automatically.
+
+## Coordinator review
+
+The updated routing check covers transcripts without URLs on the curated and uncurated paths. A plain text control retains the original guidance. The 59 focused tests passed again after the fix. Strict TypeScript passed for the eight changed TypeScript entries and their imports. This verifies selection and output validation. It does not measure live model quality.

@@ -105,11 +105,18 @@ test("hosted video extraction preserves different viewpoints and retains the out
  ].map(finding => ({ ...finding, suggestedTopic: "Winter room access", topicPath: ["Winter room access"],
    evidenceRole: "explanation", endQuote: null, endUnitId: null })) };
  const spec = knowledgeExtractionSpecFor(outline);
- const plain = { ...outline, source: snapshot.source };
+ const plain = { ...outline, source: { ...snapshot.source, url: null } };
  const notes = { ...outline, evidenceInputId: "notes" };
  assert.equal(spec.promptVersion, "studio.knowledge-extract.v5");
  assert.deepEqual(spec.schema, knowledgeExtractionSpecFor(plain).schema);
- assert.doesNotMatch(knowledgeExtractionSpecFor(plain).instructions, /Match the form to the evidence/);
+ for (const evidenceMode of ["record_text", "upload_transcript", "source_units"] as const) {
+   const transcript = { ...plain, evidenceMode, evidenceInputId: evidenceMode === "record_text" ? "transcript" : "fixture" };
+   assert.equal(knowledgeExtractionSpecFor(transcript).instructions, spec.instructions);
+   assert.equal(knowledgeExtractionSpecFor({ ...transcript, curationVersion: 1 }).instructions,
+     knowledgeExtractionSpecFor({ ...outline, curationVersion: 1 }).instructions);
+ }
+ assert.doesNotMatch(knowledgeExtractionSpecFor({ ...plain, evidenceMode: "source_units",
+   units: plain.units.map(unit => ({ ...unit, evidenceType: "text" })) }).instructions, /Match the form to the evidence/);
  assert.doesNotMatch(knowledgeExtractionSpecFor(notes).instructions, /Match the form to the evidence/);
  assert.equal(knowledgeExtractionSpecFor({ ...outline, evidenceVersion: undefined }).promptVersion, "studio.knowledge-extract.v2");
  const corrected = { ...plain, units: outline.units.map(unit => ({ ...unit, correctionRevisionId: source })) };
@@ -118,6 +125,8 @@ test("hosted video extraction preserves different viewpoints and retains the out
    const request = JSON.parse(String(init?.body));
    assert.match(request.instructions, /concept, viewpoint, argument, open question, story or method/);
    assert.match(request.instructions, /Preserve who holds each viewpoint, uncertainty and disagreements/);
+   assert.match(request.instructions, /Do not invent a speaker, a consensus, an opposing view/);
+   assert.match(request.instructions, /order of discussion alone does not establish a procedure/);
    assert.match(request.instructions, /only where supported, even for advice/);
    assert.doesNotMatch(request.instructions, /Sell the outcome|Write the opening/);
    assert.deepEqual(request.tools, []);

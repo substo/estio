@@ -58,12 +58,14 @@ export function knowledgeExtractionSpecFor(snapshot: unknown): TextRunSpec<Knowl
   if (knowledgeDocsHint) return docsHintSpec;
   if (knowledgeConversationsVersion === 1 && curationVersion === 1 && evidenceVersion === 2) return conversationSpec;
   if (evidenceVersion === 2) {
-    // The pinned outline already identifies video through its URL, verified frames or correction provenance.
-    // Plain transcripts alone also serve other source types.
-    const usesVideoEvidence = evidenceMode !== "record_text" || evidenceInputId === "transcript";
-    const video = usesVideoEvidence && (isLibraryVideo(source?.url ?? null) ||
-      units?.some(unit => unit.evidenceType === "ocr" || "correctionRevisionId" in unit));
-    if (video) return curationVersion === 1 ? videoCuratedSpec : videoOutlineSpec;
+    // The selected transcript is sufficient, even in a speech-only part of a URL-less upload.
+    // A video's notes and description still use the ordinary text contract.
+    const transcript = evidenceMode === "upload_transcript" ||
+      (evidenceMode === "record_text" && evidenceInputId === "transcript");
+    const mediaUnits = evidenceMode !== "record_text" && (isLibraryVideo(source?.url ?? null) ||
+      units?.some(unit => unit.evidenceType === "ocr" || "correctionRevisionId" in unit ||
+        (evidenceMode === "source_units" && unit.evidenceType === "speech")));
+    if (transcript || mediaUnits) return curationVersion === 1 ? videoCuratedSpec : videoOutlineSpec;
     return curationVersion === 1 ? evidenceCuratedSpec : evidenceOutlineSpec;
   }
   return curationVersion === 1 ? curatedSpec : outlineSpec;
