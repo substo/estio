@@ -17,6 +17,8 @@ import { searchKnowledgeHome } from "@/lib/studio/knowledge-home-search";
 
 export const dynamic = "force-dynamic";
 
+const knowledgeSettings = <Link href="/settings/knowledge?from=studio" className="studio-action">Knowledge settings</Link>;
+
 export default async function StudioKnowledgePage({ params, searchParams }: {
   params: Promise<{  }>;
   searchParams: Promise<{ setup?: string; view?: string | string[]; status?: string | string[]; topic?: string | string[]; page?: string | string[]; q?: string | string[]; removed?: string }>;
@@ -66,7 +68,9 @@ export default async function StudioKnowledgePage({ params, searchParams }: {
       topicName: change.topicName, when: relativeTime(change.at, now), waiting: change.state === "pending",
     }));
     if (!subjects.length) return <main className="knowledge-form kf-home studio-visual">
-      <header className="kf-home-head"><h1 id="knowledge-home-title" tabIndex={-1}>Knowledge</h1>{bin}</header>
+      <header className="kf-home-head"><h1 id="knowledge-home-title" tabIndex={-1}>Knowledge</h1>
+        <div className="kf-home-actions">{knowledgeSettings}{bin}</div>
+      </header>
       {notice}
       <section className="kf-empty" aria-label="No subjects yet">
         <h2>No subjects yet</h2>
@@ -75,7 +79,7 @@ export default async function StudioKnowledgePage({ params, searchParams }: {
       </section>
     </main>;
     return <KnowledgeHome subjects={subjects} changes={changes} create={create} removalLocationId={removalLocationId} notice={notice}
-      extra={<><Link href="/studio/knowledge?view=takeaways" className="studio-action">All takeaways</Link>{bin}</>} />;
+      extra={<><Link href="/studio/knowledge?view=takeaways" className="studio-action">All takeaways</Link>{knowledgeSettings}{bin}</>} />;
   }
   const status = knowledgeStatus(query.status);
   const topicId = knowledgeTopic(query.topic);

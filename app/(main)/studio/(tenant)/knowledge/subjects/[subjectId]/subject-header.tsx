@@ -20,7 +20,7 @@ export type SubjectTab = { key: "review" | "sources" | "history"; label: string;
 export function SubjectTabs({ tabs, more, maintenance }: { tabs: SubjectTab[]; more?: ReactNode; maintenance?: ReactNode }) {
   return <div className="kf-header-end">
     <nav aria-label="Subject" className="kf-tabs">
-      {tabs.map(tab => <Link key={tab.key} href={tab.href} scroll={false} className="kf-tab" aria-current={tab.current ? "page" : undefined}>
+      {tabs.map(tab => <Link key={tab.key} href={tab.href} scroll={tab.key === "sources"} className="kf-tab" aria-current={tab.current ? "page" : undefined}>
         {tab.label}{tab.count ? <><span aria-hidden="true">·</span><span className="studio-count">{tab.count}</span><span className="sr-only"> waiting</span></> : null}
       </Link>)}
       {maintenance}

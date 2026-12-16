@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { SubjectSettingsHeading } from "./subject-settings-heading";
 import { Button } from "@/components/ui/button";
 import { subjectUpdatesHref } from "@/lib/studio/knowledge-update-review-policy";
 import type { getKnowledgeDiscovery } from "@/lib/studio/knowledge-discovery";
@@ -63,13 +64,8 @@ export function SourcesView({ locationId, subjectId, subjectName, watches, label
   const otherProjects = projectPaths.filter(path => !monitoredProjects.has(path));
   const references = discovery?.references ?? [];
   const unwatchedSources = subjectSources.filter(source => source.watchId === null);
-  return <main className="mx-auto w-full min-w-0 max-w-5xl space-y-4 p-4 sm:p-6 md:p-8">
-    <nav aria-label="Breadcrumb" className="flex flex-wrap gap-2 text-sm text-muted-foreground">
-      <Link href="/studio/knowledge" className="hover:underline">Knowledge</Link>
-      <span aria-hidden>/</span>
-      <Link href={`/studio/knowledge/subjects/${subjectId}`} className="min-w-0 [overflow-wrap:anywhere] hover:underline">{subjectName}</Link>
-    </nav>
-    <h1 className="text-2xl font-semibold tracking-tight">Knowledge settings</h1>
+  return <main className="knowledge-form studio-visual mx-auto w-full min-w-0 max-w-5xl space-y-4 p-4 sm:p-6 md:p-8">
+    <SubjectSettingsHeading subjectId={subjectId} subjectName={subjectName} />
     <section aria-labelledby="accepted-sources" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="accepted-sources" tabIndex={-1} className="font-semibold">Accepted sources</h2>

@@ -14,6 +14,7 @@ export async function savePreferencesAction(locationId: string, subjectId: strin
     if (!parsed.success) throw new StudioCommandError("Use up to 20 short preferences.");
     await saveTriagePreferences(locationId, requestId, subjectId, parsed.data);
     revalidatePath("/studio/knowledge", "layout");
+    if (subjectId === null) revalidatePath("/settings/knowledge");
     return { ok: true, rules: parsed.data };
   } catch (error) {
     return { ok: false, error: error instanceof StudioCommandError ? error.message : "The preferences could not be saved. Try again." };
