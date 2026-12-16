@@ -97,7 +97,7 @@ export function SummarySection({ locationId, recordId, view, failure, evidence }
     {view.text ? <><p className="break-words text-sm leading-relaxed">{splitSentences(view.text).map((sentence, i) => <span key={i}>{sentence}<StarButton kind="summary" id={textKey(sentence)} excerpt={sentence} label="this summary sentence" />{" "}</span>)}</p>
       {view.basis ? <p className="text-xs text-muted-foreground">{view.basis}</p> : null}</> : null}
     {busy ? <p role="status" className="flex items-start gap-2 text-sm text-muted-foreground"><Loader2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 motion-safe:animate-spin" />{pending && view.state !== "generating" ? "Asking your Mac for a summary…" : generating[view.status] ?? "Writing the summary…"}</p> : null}
-    {reason && !busy ? <div role="alert" className="flex flex-wrap items-start gap-2 rounded-md border border-destructive/40 p-3 text-sm"><TriangleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+    {reason && !busy ? <div role="alert" className="flex flex-wrap items-start gap-2 rounded-form-field bg-form-notice-bg text-form-notice p-3 text-sm"><TriangleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
       <p className="min-w-0 flex-1 break-words">The summary could not be made: {reason.replace(/\.+$/, "")}.</p><Button type="button" size="sm" variant="outline" onClick={() => void request(true)}>Retry</Button></div> : null}
     {!view.text && !busy && !reason ? <p className="text-sm text-muted-foreground">{view.state === "none" && !view.request ? "A summary is written automatically once this source has a transcript or description." : "No summary yet."}</p> : null}
   </Section>;
