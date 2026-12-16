@@ -100,6 +100,7 @@ function BridgeContent() {
                 {sdkReady ? "Continue with Facebook" : "Loading Facebook…"}
             </FormButton>
             {status === "error" && problem ? <p role="alert" className="fm-note text-center">{problem}</p> : null}
+            {status === "success" ? <p role="status" className="fm-note text-center">Connected. You can close this window.</p> : null}
             <FacebookSDKScript appId={process.env.NEXT_PUBLIC_META_APP_ID || ""} onReady={() => setSdkReady(true)} />
         </FormPage>
     );
