@@ -151,3 +151,19 @@ The deployment started at 17:38 UTC. The clean backup check required no working-
 The three forward migrations applied. The production ledger matched all 290 migration files with no unfinished migrations. All 366 saved citations matched their quotes. Caddy switched to blue. The script exited successfully at 17:58 UTC after the soak and worker checks. The manifest, public HTML, version endpoint and canonical build agreed on `rYDM9ed1UiFKbdPr4Oxws`. Health passed. PM2 reported the blue web app, Studio worker, scraper and viewing relay online. The previous green slot was scheduled to drain. No rollback ran.
 
 The automatic schedule sweep left one current repository job and a watch check. Both cleared before the Mac restart. The other three queued entries have no current watch token. The browser preview reached sign-in. Studio's authenticated outline function confirmed 16 completed parts, 62 usable points, no synthesis, zero active destinations and zero attached sources. Its membership check takes a shared row lock. A database session restricted to read-only transactions cannot take that lock. The coordinator therefore used the normal Studio read function in an ordinary transaction, with the paired owner and Location verified.
+
+### Companion 103 and first live synthesis
+
+The launch agent restarted at 18:04:16 UTC after a fresh check found zero active jobs, current queued work or leased embeddings. The previous companion reported zero running jobs at shutdown. Companion 103 registered the synthesis capability. Memory pressure deferred its probes. The Mac then reported Setup 14, E5, processing enabled and both subscription startup checks admitted. Estio had no paired device.
+
+The owner authorized one synthesis on the existing read. The coordinator used the same Studio command validator, subscription consent and database entry point as the Library action. The verified owner, paired device, current 16-part input, 62 usable findings and zero active destinations all matched. The settings audit and single dispatch committed together. The saved order changed from version 73 to 74. The synthesis route allowed only the paired Codex subscription.
+
+| Live check | Observed result |
+| --- | --- |
+| First digest | One attempt succeeded at 18:08:20 UTC. The input held 36 points. Three notes referenced eight distinct saved findings. All eight references matched the input. |
+| Second digest | No successor job was created. Studio saved one digest, one pending group and a null next job ID. The next group contained the remaining 26 points. |
+| Final synthesis | The reader returned failed at 1 of 3 stages. No final overview, concepts or Brainstorm suggestions were available to evaluate. |
+| Settings | The audit still matched version 74. Restore returned version 75. Two independent reads confirmed the original payload, with zero current jobs. |
+| Scope and spend | The one recorded job ran on the paired device using Codex. The paid attempt count was zero. No paid reservation or settlement was recorded for the run. The video stayed unlinked with no new extraction, shared Knowledge write, message or script edit. |
+
+A later read found an eligible route. This does not establish route eligibility at the instant of completion. The next check is a disposable replay of the actual completion transaction, including the device report, with only one allowed subscription. Preserve the existing first digest. Do not retry the live video under the spent authorization.

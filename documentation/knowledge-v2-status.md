@@ -8,7 +8,9 @@ All seven phases are live for internal use. **Video learning is partially verifi
 
 ## Live web release · Library synthesis and reuse
 
-The [new reader and creation workflow](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#creation-handoff) combine related points across a video. A short overview leads to concepts, methods and attributed views. Brainstorm suggests new directions. The creator edits a brief and decides when to send it to the source Assistant. Applying the script requires another action. No video has been linked or reprocessed for this work.
+**[The first live synthesis stopped at stage 1 of 3](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#companion-103-and-first-live-synthesis).** Companion 103 saved three notes from 36 points. Studio did not queue the remaining 26 points. The existing map is still available. The final overview and Brainstorm suggestions remain unverified. The original AI order is restored. The single Codex run used no paid API.
+
+The [new reader and creation workflow](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#creation-handoff) combine related points across a video. A short overview leads to concepts, methods and attributed views. Brainstorm suggests new directions. The creator edits a brief and decides when to send it to the source Assistant. Applying the script requires another action. The video remains unlinked. The test used the existing read.
 
 The [concurrent Send fix](2026-12-16/knowledge-v2-video-send-concurrency.md) reproduced the original database deadlock. Two identical submissions now returned the same turn and one job in the disposable test. The new reader and single-concept Review are deployed. Signed-in acceptance remains open.
 
@@ -64,8 +66,8 @@ The saved points support playback order. They do not establish mandatory steps. 
 ## Production checks on 16 December
 
 - **Earlier signed-in checks.** Search opened the exact sixteen-day Statement and its revision 2 evidence. Back restored the query. All takeaways selected All findings. Some result snippets showed literal `**` formatting marks.
-- **Production.** The [blue deployment of 54124a50](2026-12-16/knowledge-v2-video-map-acceptance.md#production-verification) matched the clean canonical release, public HTML and version endpoint. Health, the web process and both workers passed.
-- **Mac.** Substo [updated to Companion 102](2026-12-16/knowledge-v2-video-map-acceptance.md#production-verification) with Setup 14 and E5. Processing was enabled. Estio had no paired Mac.
+- **Production.** The [blue deployment of 7d98c9bb](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#production-rollout) matched the clean canonical release, public HTML and version endpoint. Health, the web process and both workers passed.
+- **Mac.** Substo [updated to Companion 103](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#companion-103-and-first-live-synthesis) with Setup 14 and E5. Processing was enabled. Estio had no paired Mac.
 - **Evidence.** [Earlier citation checks](2026-12-15/knowledge-v2-subject-release-checks.md) verified exact saved quotes. The video tests verified 289 exact quotes. The separate automatic conversation import produced no new evidence for Review.
 
 ## Results against the seven goals
