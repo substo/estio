@@ -561,7 +561,7 @@ export function MenuBuilder({
                         </p>
                     </div>
 
-                    <Button onClick={handleSave} disabled={saving} className="bg-black text-white hover:bg-form-ink shadow-sm">
+                    <Button onClick={handleSave} disabled={saving}>
                         {saving ? "Saving..." : <><Save className="w-4 h-4 mr-2" /> Save Changes</>}
                     </Button>
                 </div>
@@ -595,7 +595,7 @@ export function MenuBuilder({
                     <Button variant="outline" className="border-dashed h-10" onClick={() => addLink()}>
                         <Plus className="w-4 h-4 mr-2" /> Add Simple Link
                     </Button>
-                    <Button variant="outline" className="border-dashed bg-form-notice-bg hover:bg-form-notice-bg border-form-line text-form-notice h-10" onClick={addCategory}>
+                    <Button variant="outline" className="border-dashed h-10" onClick={addCategory}>
                         <Folder className="w-4 h-4 mr-2" /> Add Category
                     </Button>
                 </div>
