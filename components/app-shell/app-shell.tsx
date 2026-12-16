@@ -9,6 +9,7 @@ import { CrmRealmProvider } from "@/app/(main)/admin/_components/crm-realm"
 import { AdminNavigationGroups } from "@/app/(main)/admin/_components/admin-navigation"
 import { AdminLayoutPolicyProvider, useResolvedAdminLayoutPolicy } from "@/app/(main)/admin/_components/admin-layout-policy"
 import { ImpersonationBanner } from "@/app/(main)/admin/_components/impersonation-banner"
+import { PlatformAccessBanner } from "@/app/(main)/admin/_components/platform-access-banner"
 import { StudioTenantProvider } from "@/app/(main)/studio/_components/studio-tenant-context"
 import { TenantSessionGuard } from "@/app/(main)/studio/_components/tenant-session-guard"
 import { AppHeader } from "./app-header"
@@ -43,6 +44,7 @@ export function AppShell({ product, children, settingsSections, ...shell }: AppS
       <FormScope className="min-h-dvh">
       <SidebarPreferenceScript />
       {shell.impersonation ? <ImpersonationBanner context={shell.impersonation} /> : null}
+      {shell.platformAccess ? <PlatformAccessBanner context={shell.platformAccess} /> : null}
       <div
         data-app-shell={appSurface ? "app-surface" : "default"}
         className={cn(

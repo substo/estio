@@ -3,7 +3,8 @@ import test from "node:test";
 import { NextRequest } from "next/server";
 import middleware from "@/middleware";
 import { classifySubstoRoute } from "@/lib/auth/host-routing-policy";
-import { isSubstoSitePath, siteSlug, siteLink, websiteSettings } from "./policy";
+import { SUBSTO_PLATFORM_SITE_SLUG, isPlatformSiteDirectPath, isSubstoSitePath, siteSlug, siteLink, sitePath, websiteSettings } from "./policy";
+import { saveWebsiteSettings, type SiteDatabase } from "./service";
 
 test("public website paths are an exact read-only surface with no auth, properties or operational nesting", () => {
   for (const path of ["/sites/my-brand", "/sites/my-brand/about", "/sites/my-brand/blog", "/sites/my-brand/blog/post-one", "/sites/my-brand/sitemap.xml"]) {
@@ -48,4 +49,35 @@ test("authored root links stay inside the brand website and active schemes are d
   assert.equal(siteLink("/../admin", "my-brand"), "/sites/my-brand/admin");
   for (const link of ["javascript:alert(1)", "data:text/html,x", "//other.example", "\\other.example", "java\nscript:alert(1)"]) assert.equal(siteLink(link, "my-brand"), null);
   assert.equal(siteLink("mailto:team@example.com", "my-brand"), "mailto:team@example.com");
+});
+
+test("the reserved platform slug is the root of substo.com: its base path is empty and home links fall back to /", () => {
+  assert.equal(SUBSTO_PLATFORM_SITE_SLUG, "substo");
+  assert.equal(sitePath("substo"), "");
+  assert.equal(sitePath("substo") || "/", "/");
+  assert.equal(sitePath("my-brand"), "/sites/my-brand");
+  assert.equal(sitePath("substo-two"), "/sites/substo-two");
+  assert.equal(siteLink("/", "substo"), "/");
+  assert.equal(siteLink("/studio", "substo"), "/studio");
+  assert.equal(siteLink("/blog/news", "substo"), "/blog/news");
+  assert.equal(siteLink("/", "my-brand"), "/sites/my-brand");
+  assert.equal(isPlatformSiteDirectPath("/sites/substo"), true);
+  assert.equal(isPlatformSiteDirectPath("/sites/substo/about"), true);
+  assert.equal(isPlatformSiteDirectPath("/sites/substo-two"), false);
+});
+
+test("only the substo platform Location may take the reserved website address", async () => {
+  const updates: unknown[] = [];
+  const stub = (isPlatformMaster: boolean) => ({
+    location: { findFirst: async () => ({ name: "Brand", websiteSlug: null, isPlatformMaster }), update: async (args: unknown) => { updates.push(args); return {}; } },
+  }) as unknown as SiteDatabase;
+  const actor = { userId: "u", locationId: "l", role: "ADMIN" };
+  const input = { slug: "substo", published: true, settings: {} };
+  const refused = await saveWebsiteSettings(stub(false), actor, input);
+  assert.match((refused as { error: string }).error, /reserved/);
+  assert.equal(updates.length, 0);
+  const accepted = await saveWebsiteSettings(stub(true), actor, input);
+  assert.equal("error" in accepted, false);
+  assert.equal(updates.length, 1);
+  assert.equal("error" in await saveWebsiteSettings(stub(false), actor, { ...input, slug: "substo-two" }), false);
 });

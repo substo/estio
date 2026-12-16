@@ -28,11 +28,11 @@ export default async function PostsListPage() {
     ]);
     const timeZone = location?.timeZone ?? null;
 
-    const substoBase = siteConfig?.substoSitePublished && siteConfig.substoSiteSlug ? sitePath(siteConfig.substoSiteSlug) : null;
+    const substoBase = siteConfig?.substoSitePublished && siteConfig.substoSiteSlug ? sitePath(siteConfig.substoSiteSlug) : null; // "" is the platform site (root of substo.com)
     const base = liveBase(siteConfig?.domain || "your-domain.com");
     const liveHref = (post: { slug: string; published: boolean }) => !post.published ? undefined
         : realm === "estio" ? `${base}/blog/${post.slug}`
-        : substoBase ? `${substoBase}/blog/${encodeURIComponent(post.slug)}` : undefined;
+        : substoBase !== null ? `${substoBase}/blog/${encodeURIComponent(post.slug)}` : undefined;
 
     const cover = (post: { coverImage: string | null; title: string }) => post.coverImage
         ? <div className="fm-thumb" style={{ position: "relative", width: "3rem", height: "3rem", flex: "none", overflow: "hidden" }}>

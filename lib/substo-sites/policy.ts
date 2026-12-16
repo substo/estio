@@ -7,7 +7,15 @@ export function siteSlug(value: unknown): string | null {
   const slug = value.trim().toLowerCase();
   return slug.length >= 3 && slug.length <= 63 && new RegExp(`^${SEGMENT}$`).test(slug) ? slug : null;
 }
-export const sitePath = (slug: string) => `/sites/${encodeURIComponent(slug)}`;
+/** The one platform site (substo.com itself) is reserved: it is served from the root of substo.com. */
+export const SUBSTO_PLATFORM_SITE_SLUG = "substo";
+/** Internal route of the platform site. Requests to it directly are refused so each page has one URL. */
+export const SUBSTO_PLATFORM_SITE_INTERNAL_PATH = `/sites/${SUBSTO_PLATFORM_SITE_SLUG}`;
+/** Base URL path of a site. It is "" for the platform site: join with `sitePath(slug) || "/"` for a home link. */
+export const sitePath = (slug: string) => slug === SUBSTO_PLATFORM_SITE_SLUG ? "" : `/sites/${encodeURIComponent(slug)}`;
+export function isPlatformSiteDirectPath(path: string): boolean {
+  return path === SUBSTO_PLATFORM_SITE_INTERNAL_PATH || path.startsWith(`${SUBSTO_PLATFORM_SITE_INTERNAL_PATH}/`);
+}
 
 export type WebsiteSettings = { title: string; description: string; email: string; accent: string; logoUrl: string };
 export function websiteSettings(value: unknown, fallbackName = "Our brand"): WebsiteSettings {
@@ -32,7 +40,7 @@ export function siteLink(value: unknown, slug: string): string | null {
   if (value.startsWith("/") && !value.startsWith("//")) {
     const url = new URL(value, "https://site.invalid");
     // Rebase editor-authored root links into this website, including dot segments.
-    return `${sitePath(slug)}${url.pathname === "/" ? "" : url.pathname}${url.search}${url.hash}`;
+    return `${sitePath(slug)}${url.pathname === "/" ? "" : url.pathname}${url.search}${url.hash}` || "/";
   }
   try {
     const url = new URL(value);

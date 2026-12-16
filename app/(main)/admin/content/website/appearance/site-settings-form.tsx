@@ -123,7 +123,7 @@ export function SiteSettingsForm({
 
     // --- PREVIEW COMPONENT ---
     const ThemePreview = () => (
-        <div className="border rounded-xl overflow-hidden shadow-sm mt-6">
+        <div className="border rounded-xl overflow-hidden mt-6">
             <div className="bg-form-soft border-b px-4 py-2 text-xs font-medium text-form-muted flex justify-between items-center">
                 <span>Theme preview</span>
                 <span className="bg-form-surface px-2 py-0.5 rounded border text-xs">Live updates</span>
@@ -217,7 +217,6 @@ export function SiteSettingsForm({
                             <Button
                                 onClick={handleAiThemeGenerate}
                                 disabled={isGeneratingTheme}
-                                className="bg-form-accent hover:bg-form-accent text-white min-w-[140px]"
                             >
                                 {isGeneratingTheme ? (
                                     <>
@@ -743,7 +742,7 @@ export function SiteSettingsForm({
                             <select
                                 id="headerStyle"
                                 name="headerStyle"
-                                className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                                className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                                 value={headerStyle}
                                 onChange={(e) => setHeaderStyle(e.target.value)}
                             >

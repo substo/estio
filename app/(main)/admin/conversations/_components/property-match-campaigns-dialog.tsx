@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { Check, ChevronDown, Database, Link2, List, Loader2, Megaphone, Pencil, Plus, Search, Send, StopCircle, Trash2, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/components/form";
 import { Badge } from "@/components/ui/badge";
 import { AiModelSelect } from "@/components/ai/ai-model-select";
 import { useAiModelCatalog } from "@/components/ai/use-ai-model-catalog";
@@ -1323,25 +1324,16 @@ export function PropertyMatchCampaignsDialog({
                         </div>
 
                         {createCampaignOpen ? (
-                            <div className="max-h-[65%] shrink-0 overflow-y-auto rounded-md border bg-form-surface p-3 shadow-sm">
-                                <div className="grid grid-cols-2 rounded-md bg-form-soft p-1">
-                                    <button
-                                        type="button"
-                                        onClick={() => setCampaignCreationSource("database")}
-                                        className={`flex h-8 items-center justify-center rounded text-xs font-medium ${campaignCreationSource === "database" ? "bg-form-surface text-form-ink shadow-sm" : "text-form-muted"}`}
-                                    >
-                                        <Database className="mr-1.5 h-3.5 w-3.5" />
-                                        Database property
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => setCampaignCreationSource("website")}
-                                        className={`flex h-8 items-center justify-center rounded text-xs font-medium ${campaignCreationSource === "website" ? "bg-form-surface text-form-ink shadow-sm" : "text-form-muted"}`}
-                                    >
-                                        <Link2 className="mr-1.5 h-3.5 w-3.5" />
-                                        URL or text
-                                    </button>
-                                </div>
+                            <div className="max-h-[65%] shrink-0 overflow-y-auto rounded-[var(--form-radius-block)] bg-form-soft p-3">
+                                <SegmentedControl
+                                    label="Campaign source"
+                                    value={campaignCreationSource}
+                                    onChange={setCampaignCreationSource}
+                                    options={[
+                                        { value: "database", label: <><Database className="mr-1.5 h-3.5 w-3.5" />Database property</> },
+                                        { value: "website", label: <><Link2 className="mr-1.5 h-3.5 w-3.5" />URL or text</> },
+                                    ]}
+                                />
 
                                 {campaignCreationSource === "database" ? (
                                     <>

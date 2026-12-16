@@ -43,7 +43,7 @@ export function MessageImageGroup({ group, contactName }: MessageImageGroupProps
                 type="button"
                 onClick={() => setGroupOpen(true)}
                 className={cn(
-                    "group relative w-full overflow-hidden rounded-2xl p-2 text-left text-sm shadow-sm transition-all hover:shadow-md",
+                    "group relative w-full overflow-hidden rounded-2xl p-2 text-left text-sm transition-all",
                     theme.bubbleClassName
                 )}
                 aria-label={`Open image group with ${group.items.length} images`}

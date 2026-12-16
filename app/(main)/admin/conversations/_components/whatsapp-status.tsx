@@ -370,7 +370,7 @@ export function WhatsAppStatus() {
                             </div>
 
                             {qrCode ? (
-                                <div className="border-4 border-white shadow-lg rounded-lg overflow-hidden relative">
+                                <div className="rounded-[var(--form-radius-block)] bg-white p-2 overflow-hidden relative">
                                     {/* eslint-disable-next-line @next/next/no-img-element */}
                                     <img
                                         src={qrCode.startsWith('data:') ? qrCode : `data:image/png;base64,${qrCode}`}

@@ -54,7 +54,7 @@ const BlockStyleControls = ({ styles, onChange, siteConfig, blockType }: { style
 
     const ColorSwatch = ({ color, onClick }: { color: string, onClick: () => void }) => (
         <div
-            className="w-6 h-6 rounded-full border border-form-line cursor-pointer shadow-sm hover:scale-110 transition-transform"
+            className="w-6 h-6 rounded-full border border-form-line cursor-pointer hover:scale-110 transition-transform"
             style={{ backgroundColor: color }}
             onClick={onClick}
             title="Use site colour"
@@ -76,7 +76,7 @@ const BlockStyleControls = ({ styles, onChange, siteConfig, blockType }: { style
                         </div>}
                     </div>
                     <div className="flex gap-2 items-center">
-                        <div className="relative w-8 h-8 rounded-md overflow-hidden border shadow-sm">
+                        <div className="relative w-8 h-8 rounded-md overflow-hidden border">
                             <input
                                 type="color"
                                 className="absolute inset-[-4px] w-[200%] h-[200%] cursor-pointer p-0 m-0 border-none"
@@ -95,7 +95,7 @@ const BlockStyleControls = ({ styles, onChange, siteConfig, blockType }: { style
                 <div className="space-y-1.5">
                     <Label className="text-xs text-form-muted">Text colour</Label>
                     <div className="flex gap-2 items-center">
-                        <div className="relative w-8 h-8 rounded-md overflow-hidden border shadow-sm">
+                        <div className="relative w-8 h-8 rounded-md overflow-hidden border">
                             <input
                                 type="color"
                                 className="absolute inset-[-4px] w-[200%] h-[200%] cursor-pointer p-0 m-0 border-none"
@@ -115,7 +115,7 @@ const BlockStyleControls = ({ styles, onChange, siteConfig, blockType }: { style
                 <div className="space-y-1.5">
                     <Label className="text-xs text-form-muted">Button colour</Label>
                     <div className="flex gap-2 items-center">
-                        <div className="relative w-8 h-8 rounded-md overflow-hidden border shadow-sm">
+                        <div className="relative w-8 h-8 rounded-md overflow-hidden border">
                             <input
                                 type="color"
                                 className="absolute inset-[-4px] w-[200%] h-[200%] cursor-pointer p-0 m-0 border-none"
@@ -134,7 +134,7 @@ const BlockStyleControls = ({ styles, onChange, siteConfig, blockType }: { style
                 <div className="space-y-1.5">
                     <Label className="text-xs text-form-muted">Button text colour</Label>
                     <div className="flex gap-2 items-center">
-                        <div className="relative w-8 h-8 rounded-md overflow-hidden border shadow-sm">
+                        <div className="relative w-8 h-8 rounded-md overflow-hidden border">
                             <input
                                 type="color"
                                 className="absolute inset-[-4px] w-[200%] h-[200%] cursor-pointer p-0 m-0 border-none"
@@ -156,7 +156,7 @@ const BlockStyleControls = ({ styles, onChange, siteConfig, blockType }: { style
                     <div className="space-y-1.5 border-t border-form-line pt-3 mt-1 col-span-1 md:col-span-2">
                         <Label className="text-xs text-form-muted">Container background</Label>
                         <div className="flex gap-2 items-center">
-                            <div className="relative w-8 h-8 rounded-md overflow-hidden border shadow-sm">
+                            <div className="relative w-8 h-8 rounded-md overflow-hidden border">
                                 <input
                                     type="color"
                                     className="absolute inset-[-4px] w-[200%] h-[200%] cursor-pointer p-0 m-0 border-none"
@@ -535,9 +535,9 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                     <Dialog open={isRedesignConfirmOpen} onOpenChange={setIsRedesignConfirmOpen}>
                         <DialogTrigger asChild>
                             <Button
-                                variant="default"
+                                variant="secondary"
                                 size="sm"
-                                className="bg-form-accent hover:bg-form-accent text-white gap-2 shadow-sm"
+                                className="gap-2"
                                 disabled={isRegeneratingDesign || blocks.length === 0}
                             >
                                 {isRegeneratingDesign ? (
@@ -559,7 +559,7 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                                 <div className="space-y-1 mt-4">
                                     <Label className="text-xs font-medium text-form-muted">Design model</Label>
                                     <select
-                                        className="flex h-9 w-full rounded-md border border-input bg-form-surface px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                                        className="flex h-9 w-full rounded-md border border-input bg-form-surface px-3 py-1 text-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                                         value={designModel}
                                         onChange={(e) => handleDesignModelChange(e.target.value)}
                                     >
@@ -582,7 +582,7 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                             </DialogHeader>
                             <DialogFooter>
                                 <Button variant="outline" onClick={() => setIsRedesignConfirmOpen(false)}>Cancel</Button>
-                                <Button onClick={performRedesign} className="bg-form-accent hover:bg-form-accent text-white">
+                                <Button onClick={performRedesign}>
                                     <Sparkles className="w-4 h-4 mr-2" />
                                     Confirm Redesign
                                 </Button>
@@ -595,7 +595,7 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                         variant="secondary"
                         size="sm"
                         type="button"
-                        className="bg-form-surface shadow-sm cursor-default"
+                        className="bg-form-surface cursor-default"
                     >
                         <Edit3 className="w-4 h-4 mr-2" /> Edit
                     </Button>
@@ -641,7 +641,6 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                         <Button
                             size="sm"
                             onClick={handleApplyRawJson}
-                            className="bg-form-notice hover:bg-form-notice text-white"
                         >
                             Apply Changes
                         </Button>
@@ -709,7 +708,8 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                                                         />
                                                         <Button
                                                             size="sm"
-                                                            className="w-full bg-form-accent hover:bg-form-accent text-white"
+                                                            variant="secondary"
+                                                            className="w-full"
                                                             disabled={refiningState[index] || !instructions[index]}
                                                             onClick={() => handleRefine(index)}
                                                         >
@@ -1661,7 +1661,6 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                         <Button
                             onClick={handleGenerateSection}
                             disabled={isGeneratingSection || !aiSectionPrompt}
-                            className="bg-form-accent hover:bg-form-accent text-white"
                         >
                             {isGeneratingSection ? (
                                 <>

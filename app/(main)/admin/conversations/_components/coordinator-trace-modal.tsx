@@ -136,7 +136,7 @@ export function CoordinatorTraceModal({
 
                         {rawTrace && (
                             <div className="flex-1 space-y-4 overflow-y-auto bg-[color:color-mix(in_srgb,var(--form-soft)_50%,var(--form-surface))] p-4 sm:p-6">
-                                <div className="flex flex-col gap-3 rounded-lg border bg-form-surface p-4 shadow-sm sm:flex-row sm:items-start sm:justify-between">
+                                <div className="flex flex-col gap-3 rounded-lg bg-form-soft p-4 sm:flex-row sm:items-start sm:justify-between">
                                     <div className="min-w-0">
                                         <div className="mb-1 flex flex-wrap items-center gap-2">
                                             <h2 className="min-w-0 break-words text-base font-bold text-form-ink sm:text-lg">{rawTrace.taskTitle || "Unnamed Task"}</h2>
@@ -165,7 +165,7 @@ export function CoordinatorTraceModal({
                                 </div>
 
                                 {hasPromptResponsePreview && (
-                                    <Card className="border-form-line shadow-sm">
+                                    <Card>
                                         <CardHeader className="border-b bg-[color:color-mix(in_srgb,var(--form-soft)_50%,var(--form-surface))] px-4 py-3">
                                             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                                                 <CardTitle className="flex items-center gap-2 text-sm font-semibold">
@@ -226,7 +226,7 @@ export function CoordinatorTraceModal({
                                 </div>
 
                                 {!loadingTraceDetails && traceTree && (
-                                    <Card className="border-form-line shadow-sm">
+                                    <Card>
                                         <CardHeader className="border-b bg-[color:color-mix(in_srgb,var(--form-soft)_50%,var(--form-surface))] px-4 py-3">
                                             <CardTitle className="flex items-center gap-2 text-sm font-semibold">
                                                 <Layers className="h-4 w-4 text-form-accent" />
@@ -240,7 +240,7 @@ export function CoordinatorTraceModal({
                                 )}
 
                                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                                    <Card className="h-full border-form-line shadow-sm">
+                                    <Card className="h-full">
                                         <CardHeader className="border-b bg-[color:color-mix(in_srgb,var(--form-soft)_50%,var(--form-surface))] px-4 py-3">
                                             <CardTitle className="flex items-center gap-2 text-sm font-semibold">
                                                 <Database className="h-4 w-4 text-form-notice" />
@@ -265,7 +265,7 @@ export function CoordinatorTraceModal({
                                     </Card>
 
                                     <div className="space-y-4">
-                                        <Card className="border-form-line shadow-sm">
+                                        <Card>
                                             <CardHeader className="border-b bg-[color:color-mix(in_srgb,var(--form-soft)_50%,var(--form-surface))] px-4 py-3">
                                                 <CardTitle className="flex items-center gap-2 text-sm font-semibold">
                                                     <Brain className="h-4 w-4 text-form-accent" />
@@ -281,7 +281,7 @@ export function CoordinatorTraceModal({
                                             </CardContent>
                                         </Card>
 
-                                        <Card className="border-form-line shadow-sm">
+                                        <Card>
                                             <CardHeader className="border-b bg-[color:color-mix(in_srgb,var(--form-soft)_50%,var(--form-surface))] px-4 py-3">
                                                 <CardTitle className="flex items-center gap-2 text-sm font-semibold">
                                                     <Wrench className="h-4 w-4 text-form-muted" />

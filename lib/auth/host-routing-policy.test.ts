@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
 import middleware, { config } from "../../middleware";
-import { classifySubstoRoute, safeAuthRedirect, signedInHandoff, SIGNED_IN_HANDOFF_WINDOW_MS, skipsLegacyEstioMiddleware } from "./host-routing-policy";
+import { classifySubstoRoute, safeAuthRedirect, signedInHandoff, SIGNED_IN_HANDOFF_WINDOW_MS, skipsLegacyEstioMiddleware, substoPlatformSiteRewrite } from "./host-routing-policy";
 
 test("API and application paths with file suffixes still run the brand firewall", () => {
   for (const pathname of [
@@ -87,6 +87,19 @@ test("signed-out Estio Studio pages redirect to login while tenant /studio remai
       assert.equal(response.status, 307);
       assert.equal(new URL(response.headers.get("location")).pathname, "/sign-in");
     }
+    // estio.co public pages are the platform Location's builder site; app paths stay native.
+    for (const [pathname, expected] of [["/", "/estio.co/"], ["/sim-relay", "/estio.co/sim-relay"], ["/support", "/estio.co/support"], ["/privacy-policy", "/estio.co/privacy-policy"], ["/sitemap.xml", "/estio.co/sitemap.xml"]]) {
+      const page = await middleware(new NextRequest("https://estio.co" + pathname, { headers: { host: "estio.co", accept: "text/html" } }), undefined);
+      assert.equal(new URL(page.headers.get("x-middleware-rewrite")).pathname, expected);
+    }
+    for (const pathname of ["/settings", "/robots.txt", "/sso/handshake"]) {
+      const app = await middleware(new NextRequest("https://estio.co" + pathname, { headers: { host: "estio.co", accept: "text/html" } }), undefined);
+      const rewrite = app.headers.get("x-middleware-rewrite");
+      assert.ok(!rewrite || !new URL(rewrite).pathname.startsWith("/estio.co"), pathname);
+    }
+    const post = await middleware(new NextRequest("https://estio.co/support", { method: "POST", headers: { host: "estio.co" } }), undefined);
+    const postRewrite = post.headers.get("x-middleware-rewrite");
+    assert.ok(!postRewrite || !new URL(postRewrite).pathname.startsWith("/estio.co"));
     globalThis.fetch = async (value) => {
       assert.equal(new URL(value).pathname, "/api/public-site-domains/resolve");
       return Response.json({ redirect: false });
@@ -188,4 +201,58 @@ test("Substo reaches the shared /settings pages and may return to them after sig
     assert.equal(safeAuthRedirect(path, "substo"), path);
   }
   assert.equal(safeAuthRedirect("/settings/ai?from=studio", "substo"), "/settings/ai?from=studio");
+});
+
+test("substo.com serves the platform site at the root: only GET/HEAD site paths that are not app routes are rewritten", () => {
+  assert.equal(substoPlatformSiteRewrite("GET", "/"), "/sites/substo");
+  assert.equal(substoPlatformSiteRewrite("HEAD", "/"), "/sites/substo");
+  assert.equal(substoPlatformSiteRewrite("GET", "/about"), "/sites/substo/about");
+  assert.equal(substoPlatformSiteRewrite("GET", "/blog"), "/sites/substo/blog");
+  assert.equal(substoPlatformSiteRewrite("GET", "/blog/first-post"), "/sites/substo/blog/first-post");
+  assert.equal(substoPlatformSiteRewrite("GET", "/sitemap.xml"), "/sites/substo/sitemap.xml");
+  // Writes are never rewritten.
+  for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+    assert.equal(substoPlatformSiteRewrite(method, "/"), null, method);
+    assert.equal(substoPlatformSiteRewrite(method, "/about"), null, method);
+  }
+});
+
+test("app routes, APIs and non-site shapes are never rewritten to the platform site", () => {
+  for (const pathname of [
+    "/studio", "/studio/workspace/id/library", "/settings", "/settings/ai", "/sign-in", "/sign-in/factor-one", "/sign-up", "/account/connections",
+    "/select-location", "/api/studio/workspaces/id/records/export.csv", "/api/webhooks/clerk-profile", "/api/health",
+    "/blog/a/b", "/about/team", "/robots.txt", "/_next/static/x.js", "/a.json", "/sites", "/sites/other-brand", "/sites/other-brand/about", "/sites/substo/sites",
+  ]) assert.equal(substoPlatformSiteRewrite("GET", pathname), null, pathname);
+});
+
+test("the internal platform site route is a 404, so each page has one URL", () => {
+  for (const pathname of ["/sites/substo", "/sites/substo/about", "/sites/substo/blog", "/sites/substo/blog/post", "/sites/substo/sitemap.xml"]) {
+    assert.equal(classifySubstoRoute(pathname), "blocked", pathname);
+    assert.equal(substoPlatformSiteRewrite("GET", pathname), null, pathname);
+  }
+  // Other brands keep /sites/<slug>.
+  assert.equal(classifySubstoRoute("/sites/substo-two"), "site");
+  assert.equal(classifySubstoRoute("/sites/my-brand/about"), "site");
+});
+
+test("middleware rewrites substo.com root pages to the platform site with the public-site headers and 404s the internal route", async () => {
+  const before = process.env.SUBSTO_APP_HOSTS;
+  process.env.SUBSTO_APP_HOSTS = "substo.example.com";
+  try {
+    const call = (method: string, path: string) => middleware(new NextRequest(`https://substo.example.com${path}`, { method, headers: { host: "substo.example.com" } }), undefined);
+    for (const [path, target] of [["/", "/sites/substo"], ["/about", "/sites/substo/about"], ["/blog/post-one?x=1", "/sites/substo/blog/post-one?x=1"], ["/sitemap.xml", "/sites/substo/sitemap.xml"]] as const) {
+      const result = await call("GET", path);
+      assert.equal(result?.status, 200, path);
+      assert.equal(new URL(result?.headers.get("x-middleware-rewrite") || "https://none.invalid").pathname + new URL(result?.headers.get("x-middleware-rewrite") || "https://none.invalid").search, target, path);
+      assert.equal(result?.headers.get("cache-control"), "no-store");
+      assert.match(result?.headers.get("content-security-policy") || "", /script-src 'self' 'unsafe-inline'/);
+      assert.equal(result?.headers.get("x-content-type-options"), "nosniff");
+    }
+    for (const path of ["/sites/substo", "/sites/substo/about", "/sites/substo/blog"]) assert.equal((await call("GET", path))?.status, 404, path);
+    assert.equal((await call("POST", "/about"))?.status, 404);
+    // Other brands are still served at /sites/<slug>, not rewritten.
+    const other = await call("GET", "/sites/my-brand/about");
+    assert.equal(other?.status, 200);
+    assert.equal(other?.headers.get("x-middleware-rewrite"), null);
+  } finally { if (before === undefined) delete process.env.SUBSTO_APP_HOSTS; else process.env.SUBSTO_APP_HOSTS = before; }
 });

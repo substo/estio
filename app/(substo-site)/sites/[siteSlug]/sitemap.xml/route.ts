@@ -14,7 +14,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ sit
     listWebsitePages(db, site), listWebsitePosts(db, site), listKnowledgeWebsitePages(site.locationId, "substo", site.slug),
   ]);
   const base = sitePath(site.slug);
-  const paths = [base, `${base}/blog`, ...[...pages, ...knowledgePages].filter((page) => page.slug !== "home").map((page) => `${base}/${encodeURIComponent(page.slug)}`), ...posts.map((post) => `${base}/blog/${encodeURIComponent(post.slug)}`)];
+  const paths = [base || "/", `${base}/blog`, ...[...pages, ...knowledgePages].filter((page) => page.slug !== "home").map((page) => `${base}/${encodeURIComponent(page.slug)}`), ...posts.map((post) => `${base}/blog/${encodeURIComponent(post.slug)}`)];
   const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
   return new Response(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${paths.map((path) => `<url><loc>${escape(origin + path)}</loc></url>`).join("")}</urlset>`, { headers: { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "no-store" } });
 }

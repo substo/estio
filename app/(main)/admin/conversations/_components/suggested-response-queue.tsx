@@ -127,9 +127,9 @@ export function SuggestedResponseQueue({
                 {onCollapsedChange && (
                     <Button
                         type="button"
-                        variant="ghost"
+                        variant="secondary"
                         size="sm"
-                        className="h-7 gap-1 px-2 text-xs text-form-body hover:bg-white/70"
+                        className="h-7 gap-1 px-2 text-xs"
                         onClick={() => onCollapsedChange(true)}
                         title="Minimize AI suggestions"
                     >
@@ -140,7 +140,7 @@ export function SuggestedResponseQueue({
             </div>
 
             {visibleItems.map((item) => (
-                <div key={item.id} className="rounded-md border bg-form-surface p-2.5 space-y-2 shadow-sm">
+                <div key={item.id} className="rounded-md bg-form-soft p-2.5 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                         <div className="text-xs text-form-muted truncate">{formatSourceLabel(item.source)}</div>
                         <div className="text-xs text-form-muted shrink-0">{formatCreatedLabel(item.createdAt)}</div>

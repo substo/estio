@@ -406,11 +406,11 @@ export function MessageBubble({
         >
             <div
                 className={cn(
-                    "group relative rounded-2xl text-sm shadow-sm overflow-hidden w-full transition-all duration-200",
+                    "group relative rounded-2xl text-sm overflow-hidden w-full transition-all duration-200",
                     isEmail ? "p-0" : "px-3 py-2",
                     theme.bubbleClassName,
                     isEmail && "border-l-4 border-l-form-notice overflow-hidden", // Email styling distinction
-                    isEmail && !isExpanded && "cursor-pointer hover:shadow-md hover:border-l-form-notice" // Clickable indication
+                    isEmail && !isExpanded && "cursor-pointer hover:border-l-form-notice" // Clickable indication
                 )}
                 onClick={() => {
                     if (isEmail && !isExpanded) {

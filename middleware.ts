@@ -5,9 +5,10 @@ import { getHostBrandConfig, resolveHostBrand } from "@/lib/auth/host-brand";
 import { getClerkBrandKeys, getSubstoClerkConfigConflicts, hasClerkEncryptionKey } from "@/lib/auth/clerk-runtime";
 import { hasStudioDatabaseConfig } from "@/lib/studio/config";
 import { isSubstoSitePath } from "@/lib/substo-sites/policy";
-import { CLERK_PROFILE_WEBHOOK_PATH, classifySubstoRoute, skipsLegacyEstioMiddleware } from "@/lib/auth/host-routing-policy";
+import { CLERK_PROFILE_WEBHOOK_PATH, classifySubstoRoute, skipsLegacyEstioMiddleware, substoPlatformSiteRewrite } from "@/lib/auth/host-routing-policy";
 
 import { isSettingsPath } from "@/lib/auth/settings-route-policy";
+import { isEstioPublicSiteRequest } from "@/lib/auth/estio-public-site-policy";
 
 const isProtectedRoute = createRouteMatcher(["/dashboard(.*)", "/forum(.*)", "/studio(.*)", "/settings", "/settings/(.*)", "/account/connections(.*)"]);
 const getRequestBrand = (req: NextRequest) =>
@@ -73,6 +74,10 @@ const clerkHandler = clerkMiddleware(async (auth, req: NextRequest) => {
 
   // 1. System/Admin Domain Logic (estio.co, localhost)
   if (getRequestBrand(req) === "estio" || SYSTEM_DOMAINS.includes(hostname || "") || hostname === "clerk.estio.co") {
+    // estio.co public pages are the platform Location's builder site; app paths are listed in the policy module.
+    if (hostname === APP_DOMAIN && isEstioPublicSiteRequest(req.method, url.pathname)) {
+      return createInternalRewrite(`/${APP_DOMAIN}${path}`);
+    }
     if (isProtectedRoute(req)) {
       await auth.protect();
     }
@@ -191,6 +196,15 @@ const clerkHandler = clerkMiddleware(async (auth, req: NextRequest) => {
   } : {};
 });
 
+/** Headers of every public Substo website response: read-only, uncached, strict CSP. */
+function withPublicSiteHeaders(response: NextResponse) {
+  response.headers.set("Cache-Control", "no-store");
+  response.headers.set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+  response.headers.set("X-Content-Type-Options", "nosniff");
+  response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  return response;
+}
+
 // Standard Middleware for Production (Live Keys)
 // With Live Keys, Clerk handles domain logic natively.
 export default async function middleware(req: NextRequest, evt: any) {
@@ -214,12 +228,12 @@ export default async function middleware(req: NextRequest, evt: any) {
     // Public websites are read-only and independent of Clerk/Studio readiness.
     if (classifySubstoRoute(req.nextUrl.pathname) === "site") {
       if (!["GET", "HEAD"].includes(req.method)) return new NextResponse("Method Not Allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
-      const response = NextResponse.next();
-      response.headers.set("Cache-Control", "no-store");
-      response.headers.set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
-      response.headers.set("X-Content-Type-Options", "nosniff");
-      response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
-      return response;
+      return withPublicSiteHeaders(NextResponse.next());
+    }
+    // substo.com's own pages are the platform Location's website, served from the root of the host.
+    const platformSite = substoPlatformSiteRewrite(req.method, req.nextUrl.pathname);
+    if (platformSite) {
+      return withPublicSiteHeaders(NextResponse.rewrite(new URL(`${platformSite}${req.nextUrl.search}`, req.url)));
     }
     if (classifySubstoRoute(req.nextUrl.pathname) === "blocked") {
       return new NextResponse("Not Found", { status: 404 });

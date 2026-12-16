@@ -11,6 +11,7 @@ import { verifyUserHasAccessToLocation } from "@/lib/auth/permissions";
 import { CLERK_DEV_FAPI } from "@/lib/auth/clerk-config";
 import { AnalyticsTracker } from "@/components/analytics/analytics-tracker";
 import { Suspense } from "react";
+import { APP_DOMAIN } from "@/lib/app-config";
 
 // Force dynamic rendering as domains vary
 export const dynamic = "force-dynamic";
@@ -62,7 +63,9 @@ export default async function PublicSiteLayout(props: Props) {
     // 4. Fail-Safe: Ensure Contact Exists (Public User)
     // If user is logged in via OAuth/Google, metadata might be missing.
     // This check ensures they are created as a Contact on valid access.
-    if (config.locationId) {
+    // The app domain (estio.co) renders through this layout too: its signed-in visitors are app users,
+    // not contacts of the platform Location.
+    if (config.locationId && params.domain.toLowerCase() !== APP_DOMAIN.toLowerCase()) {
         // Run in background (don't await to avoid blocking render completely, 
         // OR await if proper session setup is critical for children)
         // Since it's server component, awaiting is safer to ensure consistency

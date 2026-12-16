@@ -1776,6 +1776,8 @@ async function resolveLocationActorContext(locationId: string): Promise<Location
         where: { clerkId: clerkUserId },
         select: {
             id: true,
+            authRealm: true,
+            platformRole: true,
             locations: {
                 where: { id: locationId },
                 select: { id: true },
@@ -1791,6 +1793,14 @@ async function resolveLocationActorContext(locationId: string): Promise<Location
             hasAccess: false,
             roleSource: "unknown",
         };
+    }
+
+    // A platform administrator acts as ADMIN in every Estio Location (no membership row).
+    if (user.platformRole === "PLATFORM_ADMIN" && user.authRealm === "estio" && !user.locations?.length) {
+        const location = await db.location.findUnique({ where: { id: locationId }, select: { authRealm: true } });
+        if (location?.authRealm === "estio") {
+            return { clerkUserId, userId: user.id, isAdmin: true, hasAccess: true, roleSource: "location_role" };
+        }
     }
 
     if (!user.locations?.length) {

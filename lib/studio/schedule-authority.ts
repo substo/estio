@@ -1,5 +1,5 @@
 import { isPlatformProfileDeleted } from "../platform/profile-lifecycle";
-import { intersectAuthorizedLocations, scopeDirectLocationsForSession } from "../auth/active-location-policy";
+import { intersectAuthorizedLocations, sessionLocationsFor } from "../auth/active-location-policy";
 import { Prisma } from "@prisma/client";
 import type { StudioDb } from "./db";
 export type ScheduleRest = <T>(path: string, init?: RequestInit) => Promise<T>;
@@ -11,7 +11,9 @@ export async function currentEstioScheduleAuthority(userId: string, locationId: 
     locations: { select: { id: true, name: true, isPlatformMaster: true } },
     locationRoles: { select: { locationId: true, role: true, contactAccessScope: true } } } });
   if (!user || user.clerkId !== userId) return false;
-  return scopeDirectLocationsForSession(intersectAuthorizedLocations({ connectedLocations: user.locations, roles: user.locationRoles }),
+  const allRealmLocations = user.platformRole === "PLATFORM_ADMIN"
+    ? await db.location.findMany({ where: { authRealm: "estio" }, select: { id: true, name: true, isPlatformMaster: true } }) : [];
+  return sessionLocationsFor(intersectAuthorizedLocations({ connectedLocations: user.locations, roles: user.locationRoles }), allRealmLocations,
     { platformRole: user.platformRole, isImpersonating: false }).some(location => location.id === locationId && (!requiredRole || location.role === requiredRole));
 }
 export async function authorizeEstioSchedule(db: StudioDb, locationId: string, userId: string,

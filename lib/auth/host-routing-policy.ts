@@ -1,4 +1,4 @@
-import { isSubstoSitePath } from "@/lib/substo-sites/policy";
+import { SUBSTO_PLATFORM_SITE_INTERNAL_PATH, isPlatformSiteDirectPath, isSubstoSitePath } from "@/lib/substo-sites/policy";
 import { isSubstoCrmPage, isSubstoCrmApi } from "./substo-crm-policy";
 import { isSubstoSettingsPage } from "./settings-route-policy";
 import type { HostBrand } from "./host-brand";
@@ -13,6 +13,8 @@ export type SubstoRouteKind = "root" | "auth" | "studio" | "settings" | "studio-
 
 /** Substo reaches reviewed application routes and never the tenant-site resolver. */
 export function classifySubstoRoute(pathname: string): SubstoRouteKind {
+  // The platform site has one URL: its root-level path. Its internal route is refused.
+  if (isPlatformSiteDirectPath(pathname)) return "blocked";
   if (isSubstoSitePath(pathname)) return "site";
   if (pathname === CLERK_PROFILE_WEBHOOK_PATH) return "webhook";
   if (pathname === "/") return "root";
@@ -24,6 +26,19 @@ export function classifySubstoRoute(pathname: string): SubstoRouteKind {
   if (isSubstoCrmApi(pathname)) return "crm-api";
   if (isPathOrNested(pathname, "/api/studio")) return "studio-api";
   return "blocked";
+}
+
+/**
+ * substo.com itself is the platform Location's builder site. A GET/HEAD request for `/` or for a site path
+ * (a single page slug, `/blog`, `/blog/<slug>`, `/sitemap.xml`) that is not an app route is served from the
+ * internal route `/sites/substo`. Returns that internal path, or null when the request is not a platform site page.
+ */
+export function substoPlatformSiteRewrite(method: string, pathname: string): string | null {
+  if (method !== "GET" && method !== "HEAD") return null;
+  if (pathname === "/") return SUBSTO_PLATFORM_SITE_INTERNAL_PATH;
+  if (classifySubstoRoute(pathname) !== "blocked" || pathname.split("/")[1] === "sites") return null;
+  const internal = `${SUBSTO_PLATFORM_SITE_INTERNAL_PATH}${pathname}`;
+  return isSubstoSitePath(internal) ? internal : null;
 }
 
 /** Retain the existing Estio static/health bypass after enforcing Substo's boundary. */

@@ -58,7 +58,7 @@ export function CoordinatorMissionControl({
         <>
             {/* COORDINATOR SECTION */}
             {plan.length === 0 ? (
-                <div className="space-y-2 p-3 bg-card border rounded-md shadow-sm">
+                <div className="space-y-2 p-3 rounded-[var(--form-radius-block)] bg-form-soft">
                     <div className="flex items-center gap-2 mb-1 text-form-accent font-semibold text-sm">
                         <Sparkles className="w-4 h-4" />
                         Next Best Action
@@ -101,7 +101,7 @@ export function CoordinatorMissionControl({
                     <Button
                         onClick={handleGeneratePlan}
                         disabled={planning}
-                        className="w-full bg-form-accent hover:bg-form-accent text-primary-foreground"
+                        className="w-full"
                     >
                         {planning ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
                         Create Follow-up Plan
@@ -110,7 +110,8 @@ export function CoordinatorMissionControl({
                     <Button
                         onClick={handleOrchestrate}
                         disabled={orchestrating}
-                        className="w-full bg-form-accent hover:bg-form-accent text-white"
+                        variant="secondary"
+                        className="w-full"
                     >
                         {orchestrating ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Brain className="w-4 h-4 mr-2" />}
                         Suggest Next Step
@@ -126,7 +127,7 @@ export function CoordinatorMissionControl({
                     </Button>
                 </div>
             ) : (
-                <div className="space-y-2 bg-card border rounded-md shadow-sm overflow-hidden flex flex-col max-h-[400px]">
+                <div className="space-y-2 rounded-[var(--form-radius-block)] bg-form-soft overflow-hidden flex flex-col max-h-[400px]">
                     <div className="p-2 px-3 bg-[color:color-mix(in_srgb,var(--form-soft)_50%,var(--form-surface))] border-b flex justify-between items-center shrink-0">
                         <span className="text-xs font-medium text-form-accent">Follow-up Plan</span>
                         <Button variant="ghost" size="sm" className="h-5 p-0 text-xs text-muted-foreground hover:text-destructive" onClick={() => setPlan([])}>Reset</Button>

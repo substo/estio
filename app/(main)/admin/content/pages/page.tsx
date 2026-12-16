@@ -47,7 +47,7 @@ export default async function PagesListPage() {
     ]);
     const timeZone = location?.timeZone ?? null;
 
-    const substoBase = siteConfig?.substoSitePublished && siteConfig.substoSiteSlug ? sitePath(siteConfig.substoSiteSlug) : null;
+    const substoBase = siteConfig?.substoSitePublished && siteConfig.substoSiteSlug ? sitePath(siteConfig.substoSiteSlug) : null; // "" is the platform site (root of substo.com)
     const base = liveBase(siteConfig?.domain || "your-domain.com");
 
     const rows: Row[] = [
@@ -55,7 +55,7 @@ export default async function PagesListPage() {
         ...pages.map((page): Row => {
             if (isKnowledgeWebsiteReservation(page.id)) return { key: page.id, name: "Knowledge publication", path: `/${page.slug}`, kind: "knowledge", published: true };
             const liveHref = realm === "estio" && page.published ? `${base}/${page.slug}`
-                : realm === "substo" && substoBase && page.published ? substoBase + (page.slug === "home" ? "" : `/${encodeURIComponent(page.slug)}`)
+                : realm === "substo" && substoBase !== null && page.published ? (substoBase + (page.slug === "home" ? "" : `/${encodeURIComponent(page.slug)}`)) || "/"
                 : undefined;
             return { key: page.id, name: page.title, path: `/${page.slug}`, kind: "page", published: page.published, updatedAt: page.updatedAt, editHref: `/admin/content/pages/${page.id}`, liveHref, pageId: page.id };
         }),

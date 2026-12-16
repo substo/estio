@@ -44,7 +44,7 @@ async function main() {
       take: 2,
     }),
     (await clerkClient()).users.getUserList({ emailAddress: [email], limit: 2 }),
-    db.location.findMany({ where: { isPlatformMaster: true }, select: { id: true, name: true }, take: 2 }),
+    db.location.findMany({ where: { isPlatformMaster: true, authRealm: "estio" }, select: { id: true, name: true }, take: 2 }),
   ]);
   const resolved = resolvePlatformAdminBootstrap({
     email,
@@ -73,7 +73,7 @@ async function main() {
   }
 
   const masterLocation = masterLocations[0] || await db.location.create({
-    data: { name: "Estio", isPlatformMaster: true, timeZone: "Asia/Nicosia" },
+    data: { name: "Estio", isPlatformMaster: true, authRealm: "estio", timeZone: "Asia/Nicosia" },
     select: { id: true, name: true },
   });
   await db.$transaction([

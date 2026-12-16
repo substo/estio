@@ -47,7 +47,7 @@ export default async function WebsiteSettingsPage() {
   return <FormPage width="form" frame={false}>
     <ContentHead title="Website publishing" lead="Choose your public website address and control when the site is live."
       actions={row.substoSitePublished && row.substoSiteSlug
-        ? <FormButtonLink href={sitePath(row.substoSiteSlug)} target="_blank" rel="noopener noreferrer" variant="surface" icon={<ExternalLink aria-hidden="true" />}>View website<span className="fm-sr"> (opens in a new tab)</span></FormButtonLink>
+        ? <FormButtonLink href={sitePath(row.substoSiteSlug) || "/"} target="_blank" rel="noopener noreferrer" variant="surface" icon={<ExternalLink aria-hidden="true" />}>View website<span className="fm-sr"> (opens in a new tab)</span></FormButtonLink>
         : undefined} />
     {actor.role === "ADMIN"
       ? <WebsiteForm key={`${actor.locationId}:${row.substoSiteSlug}:${row.substoSitePublished}`} origin={origin}
