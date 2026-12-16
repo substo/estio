@@ -135,3 +135,9 @@ The owner extended standing approval to the specific Form server compiler cache 
 The canonical and remote release tips both read `1dd96eba`. Companion 102 reported E5, Setup 14 and both CLI admissions. Neither edition had active work, a paid hold or a recent settlement. The three old repository entries still had no current tokens.
 
 The clean candidate `0e1ee0ca` completed `npm run build` at 17:24:18 UTC. Build `b6IumGP29HF4QXJ8gagYP` generated 101 static pages. Free space measured 24,005,799,936 bytes before, 16,674,996,224 at the lowest sample and 17,037,848,576 at exit. The build repeated the existing protobufjs warning and skipped its built-in type validation. The separate scoped strict check passed. A whole-project TypeScript check remains outside this run. The next Form typecheck acquired the shared gate after this build finished. No deployment, live synthesis, source link, script edit or paid call ran during the prebuild.
+
+### Release handoff
+
+The coordinator verified a fast-forward from `1dd96eba` to `7d98c9bb2af786d11c337ef573834298c838c13a` on the remote release branch and in the canonical checkout. Only verification documents changed after the prebuild. The earlier green release remained live. The three merged implementation checkouts were marked for retirement. The coordinator checkout remains active.
+
+The post-push space preflight found 20.26 GB free. The local gate protected the cleanup of four idle compiler packs in the completed task build. The task build ID remained intact. Free space rose to 23,391,764,480 bytes. Recheck both the shared gate and available space before releasing.

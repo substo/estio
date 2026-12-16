@@ -12,7 +12,7 @@ The [new reader and creation workflow](2026-12-16/knowledge-v2-video-synthesis-a
 
 The [concurrent Send fix](2026-12-16/knowledge-v2-video-send-concurrency.md) reproduced the original database deadlock. Two identical submissions now returned the same turn and one job in the disposable test. The new reader and single-concept Review remain in integration.
 
-The [release checks](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#mac-contention-and-release-order) now use one shared Mac gate for builds, full typechecks and deployments. An older checkout can still start work independently. [The combined build passed](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#integrated-prebuild), with 150 database tests and 57 focused checks. Live synthesis quality remains unverified.
+The [release checks](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#mac-contention-and-release-order) now use one shared Mac gate for builds, full typechecks and deployments. An older checkout can still start work independently. [The combined build passed](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#integrated-prebuild), with 150 database tests and 57 focused checks. Release `7d98c9bb` is staged. Production still serves `1dd96eba`. Live synthesis quality remains unverified.
 
 ## Library key points
 
