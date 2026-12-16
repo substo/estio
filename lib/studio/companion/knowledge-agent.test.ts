@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createConnection } from "node:net";
+import { createInterface } from "node:readline";
 import test from "node:test";
 import { knowledgeAgentCompletion, knowledgeAgentVersion } from "../knowledge-agent/tools";
 import { StudioJobError } from "../worker/handlers";
@@ -478,16 +479,18 @@ async function contextFixture(provider: LocalProvider, fixture: {
 }
 
 test("Library receipts require complete evidence and measured native usage within the lease", async () => {
-  for (const mode of ["success", "before-launch", "large-read", "native-limit", "token-limit", "missing-usage"] as const) {
+  for (const mode of ["success", "before-launch", "large-read", "native-limit", "cumulative-limit", "token-limit", "missing-usage"] as const) {
     const calls: string[] = [];
     const unitTokens = mode === "before-launch" ? 1 : 96_000;
+    const source = mode === "large-read" ? "𐐀".repeat(18_000) : mode === "cumulative-limit"
+      ? "The seed tray has a serial plate for the storage rack. ".repeat(500) : "Seed trays have a serial plate.";
     const run = createKnowledgeAgentHandler({
       ...base,
       fetcher: async (_url, init) => {
         const { tool } = JSON.parse(String(init?.body));
         calls.push(tool);
         const data = tool === "read_thread" ? {
-          parts: [{ partId: id, text: mode === "large-read" ? "𐐀".repeat(18_000) : "Seed trays have a serial plate." }],
+          parts: [{ partId: id, text: source }],
           related: [{ frameIndex: 1, text: "Serial plate dimensions" }], coverage: "complete", nextCursor: null,
         } : tool === "list_outline" ? { items: [], approvedCount: 0 } : { items: [] };
         assert.ok(["read_thread", "list_outline", "search_knowledge"].includes(tool));
@@ -500,14 +503,30 @@ test("Library receipts require complete evidence and measured native usage withi
           assert.notEqual(mode, "before-launch");
           assert.match(request.knowledgeAgent!.skill, /Related speech or slide OCR is timed context only/);
           const socket = createConnection(request.knowledgeAgent!.args.at(-1)!);
+          const lines = createInterface({ input: socket });
           try {
             const call = async (name: string, args: object) => {
-              const response = once(socket, "data");
+              const response = once(lines, "line");
               socket.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) + "\n");
               const [bytes] = await response;
               return JSON.parse(JSON.parse(String(bytes)).result.content[0].text);
             };
             const checkpoint = { changes: [], coverage: { partId: id, skipReason: skip.skipReason } };
+            if (mode === "cumulative-limit") {
+              const opened = await call("open_library_section", {});
+              assert.equal(opened.section.parts[0].text, source);
+              let error: string | undefined;
+              for (let index = 0; index < 5 && !error; index++) {
+                const result = await call("read_library_context", { reads: [
+                  { tool: "search_knowledge", input: { query: `rack section ${index}` } },
+                ] });
+                error = result.error;
+              }
+              assert.equal(error, "knowledge_context_limit");
+              assert.equal((await call("stage_library_section", checkpoint)).error, "knowledge_context_limit");
+              request.onUsage?.({ input: 1100, cached: 0, output: 100 });
+              return request.validate("Finished the saved section.");
+            }
             assert.equal((await call("read_source_chunk", { sourceRevisionId: id })).error, "unknown_tool");
             assert.equal((await call("stage_library_section", checkpoint)).error, "incomplete_coverage");
             const read = await call("open_library_section", {});
@@ -525,6 +544,7 @@ test("Library receipts require complete evidence and measured native usage withi
             if (mode !== "missing-usage") request.onUsage?.({ input: mode === "token-limit" ? 96_000 : 1100, cached: 0, output: 100 });
             return request.validate("Finished the saved section.");
           } finally {
+            lines.close();
             socket.destroy();
           }
         },
@@ -541,8 +561,13 @@ test("Library receipts require complete evidence and measured native usage withi
       assert.deepEqual(receipt.usage, { input: 1100, cached: 0, output: 100 });
     } else await assert.rejects(result, { code: mode === "token-limit" ? "knowledge_token_limit"
       : mode === "missing-usage" ? "knowledge_usage_missing" : "knowledge_context_limit" });
-    assert.deepEqual(calls, mode === "before-launch" ? [] : mode === "large-read" ? ["read_thread"]
-      : ["read_thread", "list_outline", "search_knowledge"]);
+    if (mode === "cumulative-limit") {
+      assert.deepEqual(calls.slice(0, 2), ["read_thread", "list_outline"]);
+      assert.ok(calls.length > 3 && calls.slice(2).every(tool => tool === "search_knowledge"));
+    } else {
+      assert.deepEqual(calls, mode === "before-launch" ? [] : mode === "large-read" ? ["read_thread"]
+        : ["read_thread", "list_outline", "search_knowledge"]);
+    }
   }
 });
 

@@ -1,6 +1,7 @@
 import { readKnowledgeFailureUsage } from "../knowledge-failure-usage";
 import type { ConversationRecovery } from "./knowledge-conversation-recovery";
 import { conversationComparison, conversationComparisonGuide, scheduledComparisonGuide, scheduledComparisonInstructions } from "./knowledge-conversation-comparison";
+import { libraryContextBudget } from "./knowledge-library-context";
 import { createKnowledgeMaintenanceHandler } from "./knowledge-maintenance";
 import { projectAccessGrant, projectOid, projectTopicScope, type projectTurnAnchor } from "../knowledge-agent/project-policy";
 import { knowledgeEmbedding } from "../../ai/knowledge-embedding";
@@ -11,7 +12,7 @@ import { KnowledgeAgentToolInventoryError, withKnowledgeAgentMcp } from "../know
 import { knowledgeAgentAnswerVersion, knowledgeAnswerResult, knowledgeAnswerScope, knowledgeAnswerSubmission, prepareKnowledgeAnswer, type KnowledgeAnswerResult } from "../knowledge-agent/answer";
 import { aiWorkflowInstructions, knowledgeEditorialPreferenceGuide } from "../../ai/workflow-capabilities";
 import { redactEvidenceSecrets } from "./knowledge-conversation-redaction";
-import { knowledgeAnswerTools, knowledgeAgentPrompt, knowledgeAgentTools, knowledgeAgentSetupOutlineVersion, knowledgeAgentToolsFor, knowledgeAgentVersion, knowledgeLibraryCheckpoint, knowledgeLibraryComparisonVersion, knowledgeLibrarySectionsVersion, knowledgeProjectOllamaVersion, libraryComparisonTools, scheduledComparisonTools, type KnowledgeAgentTool } from "../knowledge-agent/tools";
+import { knowledgeAnswerTools, knowledgeAgentPrompt, knowledgeAgentTools, knowledgeAgentSetupOutlineVersion, knowledgeAgentToolsFor, knowledgeAgentVersion, knowledgeLibraryCheckpoint, knowledgeAgentMcpTools, knowledgeLibraryComparisonVersion, knowledgeLibrarySectionsVersion, knowledgeProjectOllamaVersion, libraryComparisonTools, scheduledComparisonTools, type KnowledgeAgentTool } from "../knowledge-agent/tools";
 import { StudioJobError, type StudioJobHandler } from "../worker/handlers";
 import { InvalidProviderResult, type CliEventTrace } from "./cli-events";
 import type { DeviceCredentials } from "./config";
@@ -296,6 +297,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       const comparison = !local && (meteredConversation || librarySection)
         ? conversationComparison(remainingContext, timeLeft, meteredConversation && sourceKind === "watch" && Boolean(deps.conversationRecovery), librarySection)
         : undefined;
+      const rounds = librarySection ? libraryContextBudget(budget!.unitTokens) : undefined;
       readComparison = comparison;
       const dispatch = async (tool: KnowledgeAgentTool, args: unknown): Promise<Record<string, unknown>> => {
         signal.throwIfAborted();
@@ -515,6 +517,9 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
           review: input.data.sourceIntakeVersion === 1 ? "Studio applies the saved source and subject approval settings."
             : sourceKind === "watch" && conversationOnly ? "Studio applies eligible changes according to the saved approval settings. Conflicts and protected facts require review."
             : project ? "Studio applies the saved source and subject approval settings and enforces evidence authority." : "Owner review required" }) });
+        if (rounds && !rounds.start(skill, prompt, knowledgeAgentMcpTools.filter(tool => libraryComparisonTools.some(name => name === tool.name)))) {
+          throw new StudioJobError("knowledge_context_limit", "The allowance cannot hold the required Library comparison rounds.", false);
+        }
         if (comparison && !comparison.chargePrompt(prompt)) {
           throw new StudioJobError("knowledge_context_limit", "The Knowledge prompt and completion reserve leave too little room to read the source.", false);
         }
@@ -575,6 +580,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
         });
       }, [...sessionTools], error => {
         if (pasteSection && pasteToolErrors.has(error)) pasteToolError ??= error;
+        contextLimit ??= rounds?.blocker;
         if (librarySection && (error === "transport_limit" || error === "budget_exhausted")) {
           contextLimit ??= "This Library section exceeded its tool allowance.";
         }
@@ -585,7 +591,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
         if (!comparison && error === "knowledge_context_limit") contextLimit ??= "A whole unit exceeds the available context. Review the Research model and run limits.";
       }, budget && !local && !comparison ? checkContext : undefined, budget && !local && !comparison ? () => ({
         contextBytes: Math.max(0, remainingContext), timeMs: Math.max(0, Math.floor(timeLeft())), paidMicros: 0,
-      }) : undefined, "ollama" in choice, topicReadBudget === undefined ? undefined : topicReadBudget + 48_000);
+      }) : undefined, "ollama" in choice, topicReadBudget === undefined ? undefined : topicReadBudget + 48_000, rounds);
       if (sessionTimer?.aborted || timeLeft() <= 0) throw timeLimit();
       contextLimit ??= comparison?.blocker;
       if (contextLimit) throw new StudioJobError("knowledge_context_limit", contextLimit, false);
