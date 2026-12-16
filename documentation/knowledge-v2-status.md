@@ -6,33 +6,39 @@ All seven phases are live for internal use. **Video learning is partially verifi
 
 [Open Studio → Knowledge](https://substo.com/studio/knowledge) · [Detailed tracker](knowledge-v2-progress.md) · [Original acceptance tests](knowledge-v2-architecture.md#phase-1--prove-the-learning-loop)
 
+## Library key points
+
+**Video finished.** [The existing request](2026-12-16/knowledge-v2-video-takeaway-progress.md#completed-library-request) saved 62 key points and 62 quotes across all 16 parts. The video remained unlinked. The original page could show progress before the Mac started reading. [The progress and retry controls are live](2026-12-16/knowledge-v2-video-takeaway-progress.md#production-verification) on green `4c4d12e1`. The released component displayed all 62 points in a local read-only check. Browser sign-in remains open. Work continues on a map for connected methods, examples and adaptations. The first browser error remains unidentified.
+
 ## Settings and unlink update
 
-The [combined fixes](2026-12-16/knowledge-v2-settings-unlink-integration.md#shared-controls) passed local tests. Production rollout and signed-in checks remain open.
+**Live and verified.** [The shared rollout](2026-12-16/knowledge-v2-settings-unlink-integration.md#signed-in-release-checks) shipped `a4244145` in `94780d8b`. Green build `igPzZtktk-A1Me84t7EU4` passed health and version checks. All five signed-in Substo pages passed. The shorter video says “No Knowledge destinations linked.” Its former row is absent from Accepted sources. The seven additions and one update made before unlinking remain in the subject.
+
+[Knowledge home](https://substo.com/studio/knowledge) · [General Knowledge settings](https://substo.com/settings/knowledge)
 
 | Task | Where to go | What it changes |
 |---|---|---|
 | Set review rules for the Location | Settings → Knowledge or Knowledge home → Knowledge settings | Admins can change shared rules. Members can read them. |
 | Manage one subject | Open the subject → Subject settings | The heading names the subject. Sources, schedules, approvals and reading levels apply there. |
-| Save notes on a video | Library → Video takeaways | Extract from selected saved text, including the whole transcript when selected. The results stay on the video. |
+| Save notes on a video | Library → Video takeaways | The transcript includes [available slide text](2026-12-16/knowledge-v2-video-takeaway-progress.md). The summary is separate. Points stay on the video. |
 | Share evidence | Library → Add to Knowledge | Search for a subject or topic, or create one. Confirm the destination to compare the transcript and slides. |
 | Resume a failed comparison | Library → Retry comparison | Requires an active link. A spent allowance requires explicit renewal. |
 | End learning | Unlink the destination and confirm | Remove the active row and stop linked work. Keep accepted Knowledge, citations and video takeaways. Linking again requires a new selection. |
 
 ## Library video update
 
-**Companion 100 is live.** [Transcript correction](2026-12-16/knowledge-v2-video-rollout.md#live-video-acceptance) changed eight passages on the 19-minute video, including both “Maubin” mentions. The 40-minute check made no corrections. Both original transcripts and slide sets stayed intact.
+**The two video tests ran on Companion 100.** [Transcript correction](2026-12-16/knowledge-v2-video-rollout.md#live-video-acceptance) changed eight passages on the 19-minute video, including both “Maubin” mentions. The 40-minute check made no corrections. Both original transcripts and slide sets stayed intact.
 
 | Live test | Added | Updated | Confirmed | Pending | Exact citations |
 |---|---:|---:|---:|---:|---:|
 | 19 minutes · Automatic | 7 | 1 | 2 | 0 | 16 of 16 |
 | 40 minutes · Ask first | 0 | 0 | 0 | 215 | 273 of 273 |
 
-[The short recording](2026-12-16/knowledge-v2-library-comparison-companion-100.md#unlink-and-retry) stopped at segment 76. The owner unlinked it. Leave it unlinked. The signed-in browser showed an inactive row on both pages. [The combined page fixes](2026-12-16/knowledge-v2-settings-unlink-integration.md) passed local integration. Signed-in release checks remain open.
+[The short recording](2026-12-16/knowledge-v2-library-comparison-companion-100.md#unlink-and-retry) stopped at segment 76. The owner unlinked it. Leave it unlinked. The old interface showed a revoked link as a stopped comparison. The signed-in checks confirmed its removal from both pages.
 
 [The longer recording finished](2026-12-16/knowledge-v2-library-comparison-companion-100.md#longer-video-completed). After a lease expired, the job resumed at segment 176. It covered all 311 speech segments and 35 slides. Three pairs of proposals used identical wording with different evidence. Keep the evidence together when reviewing repeats. No paid API reservations were recorded. The original AI order was restored and verified.
 
-[Companion 101](2026-12-16/knowledge-v2-library-comparison-companion-101.md) targets the excessive searches on the shorter video. It has only local test evidence. The original destination stays revoked.
+[Companion 101](2026-12-16/knowledge-v2-library-comparison-companion-101.md) targets the excessive searches on the shorter video. It is online. The comparison improvement has only disposable test evidence. The original destination stays revoked.
 
 ## Reader and cleanup update
 
@@ -46,8 +52,8 @@ The [combined fixes](2026-12-16/knowledge-v2-settings-unlink-integration.md#shar
 ## Production checks on 16 December
 
 - **Earlier signed-in checks.** Search opened the exact sixteen-day Statement and its revision 2 evidence. Back restored the query. All takeaways selected All findings. Some result snippets showed literal `**` formatting marks.
-- **Production.** The [green deployment](2026-12-16/knowledge-v2-natural-conversation-check.md#production-checks) matched the clean canonical release, public HTML and version endpoint. Health, the web process and both workers passed.
-- **Mac.** Substo [updated to Companion 100](2026-12-16/knowledge-v2-library-comparison-companion-100.md#live-retry) with Setup 14 and E5. Processing was enabled. Estio had no paired Mac.
+- **Production.** The [green deployment](2026-12-16/knowledge-v2-settings-unlink-integration.md#signed-in-release-checks) matched the clean canonical release, public HTML and version endpoint. Health, the web process and both workers passed.
+- **Mac.** Substo [updated to Companion 101](2026-12-16/knowledge-v2-settings-unlink-integration.md#companion-101) with Setup 14 and E5. Processing was enabled. Estio had no paired Mac.
 - **Evidence.** [Earlier citation checks](2026-12-15/knowledge-v2-subject-release-checks.md) verified exact saved quotes. The video tests verified 289 exact quotes. The separate automatic conversation import produced no new evidence for Review.
 
 ## Results against the seven goals
@@ -64,6 +70,12 @@ Earlier live results identify the actual workflows tested. Disposable tests used
 | 6. Maintain subjects · `9812e357` | [Overlap tests](2026-12-14/knowledge-v2-phase6-overlap.md) covered 120 pastes and 60 Statements. [Large-outline tests](2026-12-14/knowledge-v2-phase6-maintenance-sections.md) covered 78 topics. | Observe organization, saved links, preferences and reversals over several days. Independently score the [quality cases](2026-12-14/knowledge-v2-phase6-quality.md). |
 | 7. Use Knowledge across the product · `c90703db` | Disposable tests covered [video outlines](2026-12-14/knowledge-v2-phase7-subject-creation.md), [staff CRM lookup](2026-12-14/knowledge-v2-phase7-crm-lookup.md) and [approved Website snapshots](2026-12-14/knowledge-v2-phase7-website-publication.md). Private edits left the approved page unchanged. | Live draft creation and signed-in CRM use still need acceptance. No Knowledge page was published in production. |
 
+## Remaining usability issues
+
+- Three pairs of proposed additions have identical text and different evidence. Grouping by text could save review time if all citations remain available.
+- Three queued repository checks have outdated watch tokens. They inflate the queue count even though the device cannot claim them. They have no leases.
+- Some search snippets display literal Markdown formatting.
+
 ## Why the releases repeated
 
 The [initial combined rollout](2026-12-15/knowledge-v2-production-rollout.md) exposed a worker startup issue. The live watch then exposed separate problems with device compatibility, saving revisions and cumulative model usage. Signed-in tests also found broken links and mobile layout issues. Individual release reports obscured the overall result.
@@ -73,7 +85,7 @@ The [live Codex comparison](2026-12-16/knowledge-v2-natural-conversation-check.m
 ## What will close acceptance
 
 1. **Reduce repeated video input.** Populated [disposable comparisons](2026-12-16/knowledge-v2-library-comparison-companion-101.md) passed. Live model usage remains unverified. Keep the unlinked recording out of any retry.
-2. **Resolve the first exchange.** Reproduce the 47 reads on disposable evidence. Verify the next natural comparison after a tested change. At 08:58 UTC, the next eligible check was 19:35 UTC on 16 December. Eligibility does not guarantee completion. Check all 33 turns, exact quotes, Ask first and duplicate prevention before closing Phase 5.
+2. **Resolve the first exchange.** The [offline 47-read test](2026-12-16/knowledge-v2-conversation-round-budget.md) passed with synthetic receipts. The live watch still holds its original position. Verify a natural comparison after a separately reviewed Mac change. At 08:58 UTC, the next eligible check was 19:35 UTC on 16 December. Eligibility does not guarantee completion. Check all 33 turns, exact quotes, Ask first and duplicate prevention before closing Phase 5.
 3. **Close the remaining acceptance checks** in the table under the [agreed test scope](2026-12-14/knowledge-v2-release-acceptance.md). The [quality targets](knowledge-v2-architecture.md#17-how-i-would-measure-quality) for duplicate detection, claim support and planned versus implemented features remain unproven across the full evaluation set.
 4. **Keep privacy erasure off** until separate approval and [recovery verification](knowledge-erasure-recovery.md). Ordinary source removal preserves citations. It does not erase every copy.
 

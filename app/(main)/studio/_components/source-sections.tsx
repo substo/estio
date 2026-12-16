@@ -7,7 +7,7 @@ import { highlightId, highlightLabel, splitParagraphs, splitSentences, textKey, 
 import { sourceDetailsCount, type SourceDetailsRow, type SourceDetailsState } from "@/lib/studio/source-details-policy";
 import type { SourceComment, SourceMeta } from "@/lib/studio/youtube-source-meta";
 import { useBackoffRefresh } from "./auto-refresh";
-import { OPEN_TAB_EVENT } from "./source-tabs";
+import { OPEN_TAB_EVENT, useSourceTabActive } from "./source-tabs";
 
 const OPEN_SECTION_EVENT = "studio:open-section";
 const clock = (s: number) => { const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return `${h ? `${h}:${String(m).padStart(2, "0")}` : m}:${String(Math.floor(s % 60)).padStart(2, "0")}`; };
@@ -78,7 +78,10 @@ export function JumpBar({ items }: { items: Array<{ id: string; label: string; t
 
 /* ---------- Summary: made on the owner's Mac from the transcript, without a button. ---------- */
 const generating: Record<string, string> = { queued: "Writing the summary on your Mac…", waiting_for_device: "Waiting for your Mac to pick this up. It needs to be online with Text work on in Mac Setup.", waiting_for_capacity: "Waiting for a signed-in subscription on your Mac with capacity." };
-export function SummarySection({ locationId, recordId, view, failure, evidence }: { locationId: string; recordId: string; view: SummaryView; failure: string | null; evidence: string }) {
+export function SummarySection({ locationId, recordId, view, failure, evidence, deferWhenHidden = false }: {
+  locationId: string; recordId: string; view: SummaryView; failure: string | null; evidence: string; deferWhenHidden?: boolean;
+}) {
+  const active = useSourceTabActive();
   const router = useRouter(); const asked = useRef(""); const [pending, setPending] = useState(false); const [error, setError] = useState("");
   const request = useCallback(async (retry: boolean) => {
     setPending(true); setError("");
@@ -89,7 +92,14 @@ export function SummarySection({ locationId, recordId, view, failure, evidence }
     } catch (e) { setError(e instanceof Error ? e.message : "Could not connect. Retry."); } finally { setPending(false); }
   }, [locationId, recordId, router]);
   // Once per change of evidence (a transcript arriving, a description): ask for the summary. A failed one is never re-asked by itself.
-  useEffect(() => { const signature = `${view.request}:${evidence}`; if (!view.request || asked.current === signature) return; asked.current = signature; void request(view.request === "retry"); }, [view.request, evidence, request]);
+  useEffect(() => {
+    // The Source panel stays mounted. A Knowledge link can select its tab after hydration.
+    if (deferWhenHidden && (!active || window.location.hash === "#knowledge")) return;
+    const signature = `${view.request}:${evidence}`;
+    if (!view.request || asked.current === signature) return;
+    asked.current = signature;
+    void request(view.request === "retry");
+  }, [active, deferWhenHidden, view.request, evidence, request]);
   useBackoffRefresh(view.state === "generating", 5000);
   const busy = pending || view.state === "generating";
   const reason = error || (view.state === "failed" ? failure || "The summary could not be made on your Mac." : "");

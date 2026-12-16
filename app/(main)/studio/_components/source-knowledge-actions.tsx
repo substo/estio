@@ -1,88 +1,213 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { recordLinkId } from "@/lib/studio/record-link-policy";
 import { studioTextConsent } from "@/lib/studio/text-provider";
 import type { ExtractionInputs } from "@/lib/studio/knowledge-extraction";
-import { OPEN_TAB_EVENT } from "./source-tabs";
+import type { SummaryView } from "@/lib/studio/source-highlights";
 import { useStudioCommand } from "./use-studio-command";
 import { useBackoffRefresh } from "./auto-refresh";
+import { VideoKnowledgeMap, VideoSavedSummary } from "./video-knowledge-reading";
+import type { VideoTakeawaysView } from "./video-takeaways-view";
 
-function takeawayEvidenceLabel(input: ExtractionInputs["inputs"][number]) {
-  if (input.mode === "record_text" && input.inputId === "transcript") return "Full saved transcript";
-  return input.label;
+type Input = ExtractionInputs["inputs"][number];
+const inputKey = (input: Pick<Input, "mode" | "inputId">) => `${input.mode}:${input.inputId}`;
+
+function inputLabel(mode: Input["mode"] | undefined, id: string | undefined) {
+  if (mode === "upload_transcript") return "Uploaded transcript";
+  if (mode === "source_units") return "Imported video text";
+  switch (id) {
+    case "transcript": return "Transcript";
+    case "description": return "Video description";
+    case "notes": return "Saved notes";
+    case "script": return "Saved script";
+    default: return "Saved text";
+  }
 }
 
-export function SourceKnowledgeActions({ evidence, auto, outlinePending, allowExtract, setupFailed, rerun = false, stopped = false, openKnowledge = false, sourceOnly = false }: {
-  evidence: ExtractionInputs | null; auto: { status: string; error: string | null } | null;
-  outlinePending: boolean; allowExtract: boolean; setupFailed: boolean; rerun?: boolean; stopped?: boolean; openKnowledge?: boolean; sourceOnly?: boolean;
+function readDescription(input: Input) {
+  if (input.mode === "record_text" && input.inputId === "transcript") {
+    return "Reads the transcript and any saved slide text.";
+  }
+  if (input.mode === "source_units") return "Reads the text from this video import.";
+  return `Reads the ${inputLabel(input.mode, input.inputId).toLowerCase()}.`;
+}
+
+function waitDetail(reason: string | undefined) {
+  switch (reason) {
+    case "memory_pressure": return "Your Mac will continue automatically when more memory is free.";
+    case "cpu_pressure": return "Your Mac is busy. Reading will continue automatically.";
+    case "resource_check": return "Your Mac is checking when it can start.";
+    case "offline": return "Keep Studio Companion open on your Mac so it can reconnect.";
+    case "paused": return "Resume work in Studio Companion on your Mac.";
+    case "capacity": return "Waiting for your AI subscription to become available.";
+    case "busy": return "Your Mac will continue when it finishes other work.";
+    default: return "Studio will check for updates. You can come back to this page.";
+  }
+}
+
+function readStatus(view: VideoTakeawaysView | null) {
+  if (!view) return null;
+  if (view.reading) return view.usesMac ? "Reading on your Mac" : "Reading saved text";
+  if (view.queued) return view.usesMac ? "Waiting for your Mac" : "Waiting to read the saved text";
+  if (view.stopped || !view.total) return view.saved ? "Some parts could not be read" : "Reading stopped";
+  if (view.stale) return "The saved text has changed";
+  if (!view.pointCount) return "Finished. No key points found.";
+  return "Finished reading";
+}
+
+type AcknowledgedRead = { outlineId: string; reviewId?: string };
+
+export function SourceKnowledgeActions({ evidence, view, readError = false, canStart, canShare = false, videoId, summary }: {
+  evidence: ExtractionInputs | null; view: VideoTakeawaysView | null; readError?: boolean;
+  canStart: boolean; canShare?: boolean; videoId?: string; summary?: Pick<SummaryView, "text" | "basis" | "status">;
 }) {
   const router = useRouter();
-  const [choice, setChoice] = useState(0);
-  const [waitingForOutline, setWaitingForOutline] = useState(false);
-  const command = useStudioCommand("/studio/knowledge/extractions/api");
-  const input = evidence?.inputs[choice] ?? evidence?.inputs[0];
-  const autoPending = auto?.status === "queued" || auto?.status === "running";
-  const waiting = autoPending || waitingForOutline;
-  const busy = waiting || outlinePending || command.pending;
-  const failure = auto && ["failed", "cancelled", "dead"].includes(auto.status)
-    ? auto.error || "Automatic extraction stopped. You can start it here."
-    : null;
+  const headingId = useId();
+  const consentId = useId();
+  const actionRef = useRef<HTMLButtonElement>(null);
+  const [choice, setChoice] = useState<string>();
+  const [acknowledged, setAcknowledged] = useState<AcknowledgedRead | null>(null);
+  const [slow, setSlow] = useState(false);
+  const [submittedFrom, setSubmittedFrom] = useState<string>();
+  const { run, pending, retry, error, reset } = useStudioCommand("/studio/knowledge/extractions/api");
+
+  // Keep the last readable view through a refresh error. Keep its points when a replacement starts.
+  const [last, setLast] = useState(view);
+  const [earlier, setEarlier] = useState<VideoTakeawaysView | null>(null);
+  if (!readError && view !== last) {
+    if (view?.id !== last?.id && last?.pointCount) setEarlier(last);
+    setLast(view);
+  }
+  const current = readError ? last : view;
+  const reading = Boolean(current?.reading);
+  const active = reading || Boolean(current?.queued);
+  const waiting = acknowledged !== null && (acknowledged.outlineId !== current?.id ||
+    Boolean(acknowledged.reviewId && !current?.reviewIds.includes(acknowledged.reviewId)));
+  const busy = pending || waiting || active;
+  const fast = reading || (active && Boolean(current?.saved) && !current?.waitReason);
+  useBackoffRefresh(active || waiting, fast || waiting ? 3000 : 5000,
+    fast || (waiting && !slow) ? 5000 : 30_000);
 
   useEffect(() => {
-    if (outlinePending) setWaitingForOutline(false);
-  }, [outlinePending]);
-  useBackoffRefresh(waiting, 4000);
-  useEffect(() => {
-    if (!waitingForOutline) return;
-    const timer = setTimeout(() => setWaitingForOutline(false), 15_000);
+    if (!acknowledged) return;
+    if (!waiting) {
+      setAcknowledged(null);
+      setSlow(false);
+      return;
+    }
+    const timer = setTimeout(() => setSlow(true), 15_000);
     return () => clearTimeout(timer);
-  }, [waitingForOutline]);
+  }, [acknowledged, waiting]);
 
-  async function extract() {
-    if (!evidence || !input || busy) return;
-    const result = await command.run({ action: "enqueueOutline", requestId: crypto.randomUUID(),
-      sourceId: evidence.source.id, expectedVersion: Number(evidence.source.version), inputId: input.inputId,
-      mode: input.mode, ...studioTextConsent("subscription", true) });
+  const scope = `${current?.id ?? ""}:${current?.reviewIds.join(",") ?? ""}`;
+  useEffect(() => {
+    if (!pending && submittedFrom !== undefined && (submittedFrom !== scope || active)) {
+      reset();
+      setSubmittedFrom(undefined);
+    }
+  }, [active, pending, reset, scope, submittedFrom]);
+
+  const inputs = evidence?.inputs ?? [];
+  const previousInput = inputs.find(item => item.mode === current?.mode && item.inputId === current?.inputId);
+  const input = inputs.find(item => inputKey(item) === choice) ?? previousInput ?? inputs[0];
+  const retryPart = previousInput === input ? current?.retry : null;
+  const sameRequest = retry && error !== null && submittedFrom === scope;
+  const action = sameRequest ? "Retry request" : retryPart ? `Retry part ${retryPart.part}`
+    : current ? "Find key points again" : "Find key points";
+  const requestError = !busy && submittedFrom === scope ? error : null;
+  const status = pending ? "Sending request…"
+    : waiting ? slow ? "Still checking for your request" : "Request received. Checking progress…"
+    : readError ? "Studio could not check the latest progress" : readStatus(current);
+  const showEarlier = Boolean(earlier?.pointCount && current && !current.pointCount
+    && (busy || current.stopped || !current.total));
+  const map = current?.pointCount ? current : showEarlier ? earlier : null;
+
+  async function findPoints(restart = false) {
+    if (!canStart || !evidence || !input || busy || readError) return;
+    setSubmittedFrom(scope);
+    const consent = studioTextConsent("subscription", true);
+    const requestId = crypto.randomUUID();
+    const result = await run(!restart && retryPart && current ? {
+      action: "retryBatch", requestId, outlineId: current.id, reviewId: retryPart.reviewId, ...consent,
+    } : {
+      action: "enqueueOutline", requestId, sourceId: evidence.source.id, expectedVersion: Number(evidence.source.version),
+      inputId: input.inputId, mode: input.mode, ...consent,
+    });
     if (result?.ok) {
-      setWaitingForOutline(true);
-      if (openKnowledge) window.dispatchEvent(new CustomEvent(OPEN_TAB_EVENT, { detail: "knowledge" }));
-      const url = new URL(window.location.href);
-      const outlineId = result.data?.outlineId;
-      if (url.searchParams.has("knowledgeReview") && typeof outlineId === "string" && recordLinkId(outlineId)) {
-        url.searchParams.set("knowledgeReview", outlineId);
-        router.replace(`${url.pathname}${url.search}#knowledge`, { scroll: false });
-      } else router.refresh();
+      const { outlineId, reviewId } = result.data ?? {};
+      if (typeof outlineId === "string" && recordLinkId(outlineId)) {
+        setAcknowledged({ outlineId, reviewId: typeof reviewId === "string" ? reviewId : undefined });
+      }
+      router.refresh();
     } else if (result?.status === 409) router.refresh();
   }
 
-  const status = busy && !outlinePending
-    ? autoPending ? auto.error || "Preparing knowledge extraction…"
-      : sourceOnly ? "Starting takeaway extraction…" : "Starting knowledge extraction…"
-    : null;
-  return <div className="space-y-2 empty:hidden">
-    {status ? <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-      <Loader2 aria-hidden="true" className="size-4 shrink-0 motion-safe:animate-spin" />{status}
+  const progress = <div role="status" aria-atomic="true" className={status ? "space-y-1 rounded-md bg-form-soft p-3 text-sm" : "sr-only"}>
+      {status ? <p className="font-medium">{status}</p> : null}
+      {!pending && !waiting && !readError && current ? <>
+        {current.total > 0 ? <p className="text-muted-foreground">
+          {inputLabel(current.mode, current.inputId)}{current.hasSlideText && current.inputId === "transcript" ? " and slide text" : ""}
+          {" · "}{current.saved} of {current.total} {current.total === 1 ? "part" : "parts"} read
+          {current.reading ? ` · ${current.reading} reading` : ""}
+          {current.queued ? ` · ${current.queued} waiting` : ""}
+          {current.stopped ? ` · ${current.stopped} stopped` : ""}
+        </p> : null}
+        {current.total > 0 && (active || current.stopped > 0) ? <div role="progressbar" aria-label="Video parts read"
+          aria-valuemin={0} aria-valuemax={current.total} aria-valuenow={current.saved}
+          aria-valuetext={`${current.saved} of ${current.total} parts read`}
+          className="h-1.5 overflow-hidden rounded-full bg-muted">
+          <div className="h-full rounded-full bg-primary motion-safe:transition-[width]"
+            style={{ width: `${current.saved * 100 / current.total}%` }} />
+        </div> : null}
+        {current.readingTime ? <p>Reading {current.readingTime}</p> : null}
+        {current.usesMac && current.queued > 0 && !reading ? <p className="text-muted-foreground">{waitDetail(current.waitReason)}</p> : null}
+        {current.pointCount > 0 ? <p className="text-muted-foreground">
+          {current.pointCount} {current.pointCount === 1 ? "key point" : "key points"} found{active ? " so far" : ""}
+        </p> : null}
+        {current.stale ? <p className="text-muted-foreground">These results use an earlier version of the saved text.</p> : null}
+      </> : null}
+    </div>;
+
+  const attention = busy || readError || Boolean(current?.stale || current?.stopped);
+  return <section aria-labelledby={headingId} className="min-w-0 space-y-3">
+    <h3 id={headingId} className="sr-only">Video takeaways</h3>
+    {summary ? <VideoSavedSummary summary={summary} /> : null}
+    {attention ? progress : null}
+    {showEarlier ? <h4 className="text-sm font-medium">Key points from the previous read</h4> : null}
+    {map ? <VideoKnowledgeMap key={map.id} view={map} videoId={videoId} /> : null}
+    {attention ? null : progress}
+    {requestError ? <p role="alert" className="break-words text-sm text-destructive">
+      {sameRequest ? "Studio could not confirm the request. Retry to check the same request." : requestError}
     </p> : null}
-    {command.error || failure || (setupFailed && !auto && allowExtract) ? <p role="alert" className="text-sm text-destructive">
-      {command.error || failure || "Automatic extraction couldn’t start. You can start it here."}
-    </p> : null}
-    {allowExtract && !outlinePending && !waiting ? input ? <div className="flex flex-wrap items-center gap-2">
-      <Button type="button" size="sm" variant={rerun ? "outline" : "default"} className="min-h-11" disabled={command.pending} onClick={() => void extract()}>
-        {command.pending ? "Queuing…" : command.retry ? "Retry request"
-          : sourceOnly ? stopped ? "Retry extraction" : rerun ? "Re-extract takeaways" : "Extract takeaways"
-          : rerun ? "Re-extract knowledge" : "Extract knowledge"}
-      </Button>
-      {evidence && evidence.inputs.length > 1 ? <select aria-label="Evidence to extract" value={choice} disabled={command.pending || command.retry}
-        onChange={event => setChoice(Number(event.target.value))} className="min-h-11 w-full min-w-0 rounded-md border bg-background px-2 text-sm sm:w-auto sm:max-w-full">
-        {evidence.inputs.map((item, index) => <option key={`${item.mode}:${item.inputId}`} value={index}>
-          {sourceOnly ? takeawayEvidenceLabel(item) : item.label}
-        </option>)}
-      </select> : null}
-      <span className="text-xs text-muted-foreground">{sourceOnly && evidence?.inputs.length === 1 ? `${takeawayEvidenceLabel(input)} · ` : ""}Uses your paired Mac subscription</span>
-    </div> : !failure ? <p className="text-sm text-muted-foreground">Knowledge needs a saved transcript or description.</p> : null : null}
-  </div>;
+    {canStart && input ? <div className="space-y-1">
+      <div className="flex flex-wrap items-center gap-2">
+        {inputs.length > 1 ? <label className="flex w-full min-w-0 flex-wrap items-center gap-2 text-sm sm:w-auto">
+          <span>Read from</span>
+          <select value={inputKey(input)} disabled={busy || sameRequest || readError}
+            onChange={event => setChoice(event.target.value)} className="fm-field !min-h-11 sm:!w-auto sm:max-w-64">
+            {inputs.map((item, index) => <option key={inputKey(item)} value={inputKey(item)}>
+              {item.mode === "upload_transcript" ? item.label
+                : item.mode === "source_units" && inputs.some(other => other !== item && other.mode === item.mode)
+                  ? `Imported video text ${inputs.slice(0, index + 1).filter(other => other.mode === item.mode).length}`
+                  : inputLabel(item.mode, item.inputId)}
+            </option>)}
+          </select>
+        </label> : null}
+        <Button ref={actionRef} type="button" className="min-h-11 aria-disabled:opacity-60" size="sm"
+          aria-disabled={busy || readError} aria-describedby={consentId} onClick={() => void findPoints()}>{action}</Button>
+        {requestError && retryPart && !sameRequest ? <Button type="button" variant="outline" size="sm" className="min-h-11"
+          aria-describedby={consentId} onClick={() => { actionRef.current?.focus(); void findPoints(true); }}>Read all parts again</Button> : null}
+      </div>
+      <p id={consentId} className="text-xs text-muted-foreground">
+        {readDescription(input)} Uses the AI subscription on your paired Mac.
+      </p>
+    </div> : canStart && !readError ? <p className="text-sm text-muted-foreground">Save a transcript or video description to find key points.</p> : null}
+    {readError || (waiting && slow) ? <Button type="button" variant="outline" size="sm" className="min-h-11"
+      onClick={() => router.refresh()}>Check progress</Button> : null}
+    {canShare ? <button type="button" className="fm-btn fm-btn--link !min-h-10"
+      onClick={() => document.getElementById("video-knowledge-destinations")?.focus()}>Go to sharing options</button> : null}
+  </section>;
 }

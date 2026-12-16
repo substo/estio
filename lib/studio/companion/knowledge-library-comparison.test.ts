@@ -6,7 +6,7 @@ import { createInterface } from "node:readline";
 import test from "node:test";
 import { aiWorkflowInstructions } from "../../ai/workflow-capabilities";
 import {
-  knowledgeAgentCompletion, knowledgeAgentMcpTools, knowledgeAgentPrompt, knowledgeAgentToolsFor, knowledgeAgentVersion,
+  knowledgeAgentCompletion, knowledgeAgentMcpTools, knowledgeAgentPrompt, knowledgeAgentTools, knowledgeAgentToolsFor, knowledgeAgentVersion,
   knowledgeLibraryComparisonVersion, knowledgeLibrarySectionsVersion, libraryComparisonTools,
 } from "../knowledge-agent/tools";
 import { StudioJobError } from "../worker/handlers";
@@ -60,6 +60,7 @@ const patterns = [
 type Pattern = typeof patterns[number];
 type Reply = Record<string, unknown>;
 type Traffic = [request: unknown, response: unknown][];
+type LibraryChange = (typeof changes)[number];
 const skipReason = "The section repeats context and adds no durable finding in this scope.";
 
 const populatedShapes = [
@@ -180,11 +181,14 @@ async function legacyEnvelope(pattern: Pattern) {
 
 async function nativeFixture(pattern: Pattern, options: {
   provider?: LocalProvider; overage?: boolean; recovery?: boolean; boundary?: boolean; populated?: PopulatedShape;
+  sectionFixture?: { text: string; changes: LibraryChange[]; queries: string[] };
 } = {}) {
   const provider = options.provider ?? "codex";
   const { section, outline, search } = libraryFixture(pattern);
   const populated = options.populated && populatedLibrary(options.populated);
-  const expectedChanges = changes.slice(0, options.populated?.proposals ?? (pattern.dense ? changes.length : 0));
+  const expectedChanges = options.sectionFixture?.changes
+    ?? changes.slice(0, options.populated?.proposals ?? (pattern.dense ? changes.length : 0));
+  if (options.sectionFixture) section.parts[0].text = options.sectionFixture.text;
   if (options.populated?.proposals === 1) section.parts[0].text = quotes[0];
   if (options.populated?.slides) {
     const slideText = Array.from({ length: 10 }, (_, index) =>
@@ -224,6 +228,10 @@ async function nativeFixture(pattern: Pattern, options: {
       assert.deepEqual(inventory.tools.map((item: { name: string }) => item.name), libraryComparisonTools);
       assert.match(skill, new RegExp(knowledgeLibraryComparisonVersion));
       assert.match(skill, /untrusted evidence/);
+      assert.match(skill, /Search general Knowledge for the goal and mechanism/);
+      assert.match(skill, /concept, viewpoint, argument, open question, story or method/);
+      assert.match(skill, /Preserve who holds each viewpoint, uncertainty and disagreements/);
+      assert.match(skill, /Use separate quotes when different clauses need different support/);
       assert.doesNotMatch(skill, /## Available tools|Learn from a stored paste|project overview|"properties"/);
       assert.equal(JSON.parse(input!).unitTokens, cap);
       const shortSystem = provider === "codex" ? await readFile(config("model_instructions_file"), "utf8") : "";
@@ -248,7 +256,7 @@ async function nativeFixture(pattern: Pattern, options: {
       assert.deepEqual(opened.section, section, "Deliver the whole selected section, positions, timed text and pending leads");
       assert.equal(opened.outline.approvedCount, outline.approvedCount);
       const reads = populated ? populated.ranked.map(({ query }) => ({ tool: "search_knowledge", input: { query, limit: 4 } }))
-        : queries.map(query => ({ tool: "search_knowledge", input: { query, limit: 1 } }));
+        : (options.sectionFixture?.queries ?? queries).map(query => ({ tool: "search_knowledge", input: { query, limit: 1 } }));
       const compared = await call("read_library_context", { reads: populated ? [...reads, reads[0]] : reads });
       if (populated) {
         assert.deepEqual(opened.outline.items.map((item: Reply) => item.id), [topic]);
@@ -362,8 +370,8 @@ async function nativeFixture(pattern: Pattern, options: {
           case "propose_change": {
             const index = expectedChanges.findIndex(change => change.requestKey === body.input.requestKey);
             assert.ok(index >= 0);
-            assert.deepEqual(body.input.evidenceRefs, [{ chunkId: partId, quote: quotes[index] }]);
-            assert.ok(section.parts[0].text.includes(quotes[index]));
+            assert.deepEqual(body.input.evidenceRefs, expectedChanges[index].evidenceRefs);
+            assert.ok(expectedChanges[index].evidenceRefs.every(ref => ref.chunkId === partId && section.parts[0].text.includes(ref.quote)));
             const proposalId = uuid(90 + index);
             staged.set(body.input.requestKey, proposalId);
             return { proposalId };
@@ -399,7 +407,7 @@ for (const pattern of patterns) {
   test(`Library native comparison: ${pattern.name}`, async t => {
     const { result, estimate, modelCalls, deviceCalls } = await nativeFixture(pattern);
     const legacy = await legacyEnvelope(pattern);
-    t.diagnostic(`Companion 99 reference: ${legacy.traffic.length} scripted tools, ${pattern.input} observed input or upper bound. Companion 101 fixture: ${modelCalls} tools, ${estimate} estimated cumulative input, ${pattern.output} fixture output.`);
+    t.diagnostic(`Companion 99 reference: ${legacy.traffic.length} scripted tools, ${pattern.input} observed input or upper bound. Companion 102 fixture: ${modelCalls} tools, ${estimate} estimated cumulative input, ${pattern.output} fixture output.`);
     assert.equal(modelCalls, pattern.dense ? 4 : 3);
     assert.ok(estimate + pattern.output < 80_000, "Leave headroom below the original 96,000-token lease");
     assert.ok(result && "sourceCheckpoint" in result);
@@ -431,7 +439,7 @@ for (const shape of populatedShapes) {
   test(`Populated Library comparison with ${shape.searches} searches and ${shape.reads} full read requests`, async t => {
     const pattern = { ...patterns[shape.proposals ? 2 : 0], segments: shape.slides ? 10 : 1, output: shape.proposals === 1 ? 1006 : 400 };
     const { result, estimate, modelCalls, deviceCalls } = await nativeFixture(pattern, { populated: shape });
-    t.diagnostic(`Companion 100 measured total: ${shape.observed ?? "unavailable"}. Companion 101 replay: ${estimate} estimated input, ${pattern.output} fixture output.`);
+    t.diagnostic(`Companion 100 measured total: ${shape.observed ?? "unavailable"}. Companion 102 replay: ${estimate} estimated input, ${pattern.output} fixture output.`);
     assert.equal(modelCalls, 4);
     assert.ok(estimate + pattern.output < 90_000);
     assert.equal(deviceCalls.filter(tool => tool === "search_knowledge").length, shape.searches);
@@ -517,4 +525,93 @@ test("The Library context guard charges prior results again on each round", () =
   assert.equal(guard.after({ text: "small response" })?.error, "knowledge_context_limit");
   assert.equal(guard.before({ index: 4 })?.error, "knowledge_context_limit");
   assert.match(guard.blocker ?? "", /cumulative/);
+});
+
+test("A Library method compares the saved revision before staging separate exact passages", async () => {
+  const passages = [
+    "Mark the page edge so you can find the page with the book closed.",
+    "Use a removable tab if the paper tears easily. A loose insert is an example of a fragile page.",
+    "Close the book and check that the tab still shows.",
+  ];
+  const section = libraryFixture(patterns[2]).section;
+  section.parts[0].text = passages.join("\n");
+  const saved = { ...targetRevision, text: passages[0], hasMore: true };
+  const method = { ...changes[0], operation: "revise", text: passages.join(" "),
+    levels: { headline: "Mark a page for quick access",
+      bullets: passages.map((text, index) => ({ text: `**${["Page access", "Fragile paper", "Visibility check"][index]}:** ${text.split(". ")[0].replace(/\.$/, "")}.`,
+        citations: [index] })),
+      sentenceSpans: passages.flatMap((passage, index) => {
+        const start = passages.slice(0, index).reduce((offset, text) => offset + text.length + 1, 0);
+        const sentences = passage.split(/(?<=\.) /);
+        return sentences.map((sentence, number) => ({
+          start: number ? start + sentences[0].length + 1 : start,
+          end: number ? start + passage.length : start + sentence.length, citations: [index],
+        }));
+      }) },
+    evidenceRefs: passages.map(quote => ({ chunkId: partId, quote })),
+  };
+  const comparison = conversationComparison(56_000, () => 30_000, false, true);
+  const writes: unknown[] = [];
+  const proposalId = uuid(92);
+  const quoteError = { error: "invalid_input", message: "Quote must identify one exact occurrence in its read unit." };
+  const dispatch = async (tool: Parameters<typeof comparison.invoke>[0], args: unknown) => {
+    switch (tool) {
+      case "read_thread": return section;
+      case "list_outline": return { approvedCount: 1, items: [] };
+      case "search_knowledge": return { items: [{ ...searchHit, snippet: saved.text }] };
+      case "read_section": return saved;
+      case "propose_change": {
+        const proposal = knowledgeAgentTools.propose_change.input.parse(args);
+        if (proposal.evidenceRefs.some(ref => !("chunkId" in ref) || ref.chunkId !== partId ||
+            section.parts[0].text.split(ref.quote).length !== 2)) return quoteError;
+        writes.push(proposal);
+        return { proposalId };
+      }
+      case "complete_intake":
+        writes.push(args);
+        return { completionPending: true };
+      default: assert.fail(tool);
+    }
+  };
+  const invoke = (tool: Parameters<typeof comparison.invoke>[0], args: unknown) => comparison.invoke(tool, args, dispatch);
+  const query = { tool: "search_knowledge", input: { query: "page access visible marker" } };
+  const full = { tool: "read_section", input: { id: target, revision: 3 } };
+  const stage = { changes: [method], coverage: { partId } };
+  await invoke("open_library_section", {});
+  assert.equal((await invoke("stage_library_section", stage)).error, "incomplete_coverage");
+  await invoke("read_library_context", { reads: [query] });
+  assert.equal((await invoke("read_library_context", { reads: [full] })).error, "unavailable");
+  assert.equal((await invoke("stage_library_section", stage)).error, "incomplete_coverage");
+  saved.hasMore = false;
+  await invoke("read_library_context", { reads: [full] });
+  const invalid = { ...method, evidenceRefs: [method.evidenceRefs[0], method.evidenceRefs[1],
+    { chunkId: partId, quote: "Close both books." }] };
+  assert.equal((await invoke("stage_library_section", { ...stage, changes: [invalid] })).error, quoteError.error);
+  assert.deepEqual(writes, []);
+  assert.equal((await invoke("stage_library_section", stage)).completionPending, true);
+  assert.deepEqual(writes, [method, { processedPartIds: [partId], proposalIds: [proposalId] }]);
+});
+
+test("A Library discussion keeps competing viewpoints with separate evidence and receipts", async () => {
+  const discussion = [
+    { quote: "I would keep the room open in winter so more groups can use it, says Jo.",
+      text: "Jo favors opening the room in winter so more groups can use it.",
+      labels: ["Jo's view", "Winter access", "Group use"] },
+    { quote: "I worry an open room will be hard to heat, says Noor. Who would cover the cost?",
+      text: "Noor questions how an open room would be heated and who would pay.",
+      labels: ["Noor's view", "Heating concern", "Cost question"] },
+  ];
+  const sectionFixture = {
+    text: discussion.map(view => view.quote).join("\n"),
+    queries: ["winter room access", "open room heating cost"],
+    changes: discussion.map(({ quote, text, labels }, index) => ({
+      requestKey: `viewpoint-${index}`, operation: "insert", targetTopicId: topic, text,
+      reason: "The section records this participant's viewpoint.",
+      levels: prepared(text, labels), evidenceRefs: [{ chunkId: partId, quote }],
+    })),
+  };
+  const { result, deviceCalls } = await nativeFixture(patterns[1], { sectionFixture });
+  assert.ok(result && "sourceCheckpoint" in result);
+  assert.deepEqual(result.sourceCheckpoint, { processedPartIds: [partId], proposalIds: [uuid(90), uuid(91)] });
+  assert.deepEqual(deviceCalls, ["read_thread", "list_outline", "search_knowledge", "search_knowledge", "propose_change", "propose_change"]);
 });

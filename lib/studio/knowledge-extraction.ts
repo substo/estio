@@ -2,7 +2,7 @@ import { clearAgentTriage, confirmAgentTriage, runAgentTriage } from "./knowledg
 import "server-only";
 import { resolveStudioTextCommand } from "./text-route";
 import { auth } from "@clerk/nextjs/server";
-import { getStudioAccess } from "./access";
+import { getStudioAccess, type StudioAccess } from "./access";
 import { requireOwnStudioCommandLocation } from "./paid-workspace";
 import { StudioDbError } from "./db";
 import { Prisma } from "@prisma/client";
@@ -13,6 +13,8 @@ import { StudioCommandError } from "./command-error";
 import { readKnowledgeExtractionCommand, type ExtractionMode, type KnowledgeExtractionResult,
   type KnowledgeExtractionSnapshot } from "./knowledge-extraction-policy";
 import { readKnowledgeOutlineCommand, type KnowledgeOutline } from "./knowledge-outline";
+import { libraryPresentation } from "./library-presentation";
+import { isLibraryVideo } from "./video-destination-policy";
 
 const reviewUuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export interface ExtractionInputs {source:{id:string;version:number;title:string};inputs:Array<{mode:ExtractionMode;inputId:string;label:string;totalUnits:number}>}
@@ -29,6 +31,82 @@ export function readStudioKnowledgeCommand(value: unknown) {
     return readKnowledgeOutlineCommand(value as Record<string, unknown>);
   }
   return readKnowledgeExtractionCommand(value);
+}
+
+async function isVideoTakeawaySource(access: StudioAccess, sourceId: string) {
+  const record = await studioDb.one<Parameters<typeof libraryPresentation>[0]>(Prisma.sql`
+    select source_url, null as summary, jsonb_build_object(
+      'url',payload->'url','sourceUrl',payload->'sourceUrl','source_url',payload->'source_url',
+      'format',payload->'format','mediaType',payload->'mediaType','media_type',payload->'media_type',
+      'transcriptionId',payload->'transcriptionId') as payload
+    from studio.studio_records
+    where location_id=${access.locationId} and id=${sourceId}::uuid and kind='reference' and deleted_at is null`);
+  return record !== null && isLibraryVideo(libraryPresentation(record).url, record.payload);
+}
+
+type OutlineStart = Extract<ReturnType<typeof readKnowledgeOutlineCommand>, { action: "enqueueOutline" }>;
+
+async function recoverVideoTakeawayStart(access: StudioAccess, command: OutlineStart) {
+  // Match the exact admitted subscription command, without resolving a fresh route.
+  const { requestId, ...intent } = command;
+  const request = JSON.stringify({ ...intent, provider: "location_order", confirmRoute: true, app: access.app, actor: access.userId });
+  return studioDb.one<{ outlineId: string }>(Prisma.sql`
+    select o.id as "outlineId"
+    from studio.studio_knowledge_outlines o
+    where o.location_id=${access.locationId} and o.actor_app=${access.app} and o.actor_id=${access.userId}
+      and o.source_id=${command.sourceId}::uuid and o.source_version=${command.expectedVersion}::bigint
+      and (o.request-'requestId')=${request}::jsonb
+      and exists (select from studio.studio_location_members m
+        where (m.location_id,m.location_app,m.clerk_user_id)=(o.location_id,o.actor_app,o.actor_id))
+      and (o.request_id=${requestId}::uuid or exists (
+        select from studio.studio_idea_reviews r
+        join studio.studio_jobs j on (j.location_id,j.id)=(r.location_id,r.job_id)
+        where r.location_id=o.location_id and r.workflow='knowledge_extract' and r.snapshot->>'mode'='outline'
+          and r.snapshot->>'inputId'=o.id::text and j.execution_target='device' and j.status in ('queued','running')))
+    order by (o.request_id=${requestId}::uuid) desc, o.created_at desc, o.id`);
+}
+
+async function videoTakeawayQueueState(access: StudioAccess, outline: KnowledgeOutline) {
+  if (!outline.batches.length) return null;
+  type Reason = NonNullable<KnowledgeOutline["waitReason"]>;
+  return studioDb.one<{ usesMac: boolean; waitReason: Reason | null }>(Prisma.sql`
+    with batches as (
+      select j.status, j.execution_target='device' and j.kind='studio.text_run'
+        and r.execution_provider is not distinct from 'subscription' as uses_mac, case
+        when j.status<>'queued' or j.execution_target<>'device' then null
+        when d.id is null or d.seen_at is null or d.seen_at>statement_timestamp()
+          or d.seen_at<=statement_timestamp()-interval '90 seconds' or d.report->>'draining'='true' then 'offline'
+        when d.paused then 'paused'
+        when d.report->>'knowledgeResourceVersion'='1'
+          and d.report->>'knowledgeBackgroundWait' in ('memory_pressure','cpu_pressure','resource_check')
+          then d.report->>'knowledgeBackgroundWait'
+        when d.report#>>array['capacity',j.payload->>'provider']='false'
+          or (j.last_error_code='subscription_capacity' and j.run_after>statement_timestamp()) then 'capacity'
+        when exists (
+          select from studio.studio_jobs active
+          where active.device_id=d.id and active.status='running' and active.lease_expires_at>statement_timestamp()
+        ) or exists (
+          select from studio.studio_knowledge_embedding_work work
+          where work.location_id=d.location_id and work.device_id=d.id and work.state='leased'
+            and work.lease_expires_at>statement_timestamp()
+        ) then 'busy'
+      end as reason
+      from studio.studio_knowledge_outlines o
+      join studio.studio_idea_reviews r on r.location_id=o.location_id and r.workflow='knowledge_extract'
+        and r.snapshot->>'mode'='outline' and r.snapshot->>'inputId'=o.id::text
+      join studio.studio_jobs j on (j.location_id,j.id)=(r.location_id,r.job_id)
+      left join studio.studio_devices d on (d.location_id,d.app,d.created_by,d.id)=(o.location_id,o.actor_app,o.actor_id,j.device_id)
+        and d.revoked_at is null
+      where o.location_id=${access.locationId} and o.id=${outline.id}::uuid and o.actor_app=${access.app}
+        and o.actor_id=${access.userId} and j.created_by_clerk_user_id=o.actor_id
+        and r.id in (${Prisma.join(outline.batches.map(batch => Prisma.sql`${batch.reviewId}::uuid`))})
+        and exists (select from studio.studio_location_members m
+          where (m.location_id,m.location_app,m.clerk_user_id)=(o.location_id,o.actor_app,o.actor_id))
+    )
+    select bool_and(uses_mac) as "usesMac",
+      case when bool_and(status='queued' and reason is not null) filter (where status in ('queued','running'))
+        and count(distinct reason)=1 then min(reason) end as "waitReason"
+    from batches having count(*)>0`);
 }
 
 export async function executeKnowledgeExtraction(locationId:string,command:ReturnType<typeof readStudioKnowledgeCommand>){
@@ -72,6 +150,19 @@ export async function executeKnowledgeExtraction(locationId:string,command:Retur
    try {
      return await studioDb.call(rpc, { p_location: access.locationId, p_app: access.app, p_actor: access.userId, p_command: command.action === "enqueueOutline" ? await resolveStudioTextCommand(access, "knowledge_extract", command) : command });
    } catch (error) {
+     if (command.action === "enqueueOutline" && command.provider === "subscription") {
+       const code = error instanceof StudioDbError ? error.code : undefined;
+       const macUnavailable = code === "P2011" || code === "P2020" || (error instanceof StudioCommandError && error.status === 409);
+       const uncertain = error instanceof StudioDbError && (!code || code.startsWith("08") || code === "57014");
+       if ((macUnavailable || uncertain || code === "P2012" || code === "40P01")
+         && await isVideoTakeawaySource(access, command.sourceId).catch(() => false)) {
+         const existing = await recoverVideoTakeawayStart(access, command).catch(() => null);
+         if (existing) return existing;
+         if (macUnavailable) {
+           throw new StudioCommandError("Your paired Mac is not ready. Open Studio Companion on your Mac and try again. If this keeps happening, check Text work and your AI sign-in.", 409);
+         }
+       }
+     }
      if (error instanceof StudioDbError) {
        if (error.code === "P2010") throw new StudioCommandError("This evidence exceeds the full extraction limit. Save it as shorter sources and try again.");
        if (error.code === "P2020" && command.action === "enqueueOutline" && command.provider === "subscription") {
@@ -108,7 +199,20 @@ export async function getKnowledgeOutline(locationId: string, outlineId: string)
   const outline = await studioDb.call<KnowledgeOutline | null>("studio_get_knowledge_outline", {
     p_location: access.locationId, p_app: access.app, p_actor: access.userId, p_outline: outlineId,
   });
-  return outline && (await auth()).actor ? { ...outline, triage: {}, agentTriage: {} } : outline;
+  if (!outline) return null;
+  const impersonating = Boolean((await auth()).actor);
+  const view = impersonating ? { ...outline, triage: {}, agentTriage: {} } : outline;
+  if (!await isVideoTakeawaySource(access, outline.sourceId).catch(() => false)) return view;
+  const queue = impersonating ? null : await videoTakeawayQueueState(access, outline).catch(() => null);
+  const queued = outline.batches.some(batch => batch.status === "queued") && !outline.batches.some(batch => batch.status === "running");
+  return {
+    ...view,
+    ...(queue ? { usesMac: queue.usesMac } : {}),
+    ...(queued && queue?.waitReason ? { waitReason: queue.waitReason } : {}),
+    batches: view.batches.map(batch => batch.error ? { ...batch, error: ["failed", "cancelled", "dead"].includes(batch.status)
+      ? "Takeaway extraction stopped before Studio saved this batch."
+      : null } : batch),
+  };
 }
 
 export async function getLatestKnowledgeOutline(locationId: string, sourceId: string) {

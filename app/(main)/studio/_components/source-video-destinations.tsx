@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -32,7 +32,7 @@ export function AddVideoToKnowledge({ locationId, recordId, onConfirmed }: {
       if (result.ok) {
         onConfirmed?.(result.data.bindingId);
         setNotice(result.data.state === "started" ? `Knowledge comparison requested for ${result.data.path}.`
-          : `Saved ${result.data.path}. Studio will compare the evidence when it is ready.`);
+          : `Saved ${result.data.path}. Studio will compare the video with this subject when the text is ready.`);
         setOpen(false);
         router.refresh();
       } else setError(result.error);
@@ -60,7 +60,7 @@ export function VideoDestinationLinks({ locationId, recordId, links, results, ca
   locationId: string; recordId: string; links: VideoDestinationLink[]; results: ImportResult[]; canMutate: boolean; canAdd?: boolean;
 }) {
   const router = useRouter();
-  const headingId = useId();
+  const headingId = "video-knowledge-destinations";
   const heading = useRef<HTMLHeadingElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [selected, setSelected] = useState<VideoDestinationLink>();
@@ -117,11 +117,11 @@ export function VideoDestinationLinks({ locationId, recordId, links, results, ca
         const status = !link.current ? "Destination unavailable."
           : link.allowance ? "Run allowance exhausted. Completed sections are saved."
           : stopped ? sectionLimit ?? (link.retryJobId ? "Comparison stopped. You can retry it." : "Comparison stopped.")
-          : link.wait ? BLOCKED_TEXT[link.wait] ?? "Waiting for evidence or your paired Mac."
+          : link.wait ? BLOCKED_TEXT[link.wait] ?? "Waiting for the video text or your Mac."
           : link.status === "running" || link.status === "queued" ? "Comparison in progress."
           : result ? null
           : link.status === "succeeded" ? "Comparison saved."
-          : "Waiting for saved evidence or your paired Mac.";
+          : "Waiting for the video text or your Mac.";
         return <li key={link.id} className="flex flex-wrap items-start justify-between gap-2 rounded-lg border p-3 text-sm [overflow-wrap:anywhere]">
           <div className="min-w-0 space-y-1">
             {result ? <ImportResultLine recordId={recordId} result={result} showStatus={false} />

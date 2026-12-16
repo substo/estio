@@ -3,7 +3,7 @@ import { fixtureDb } from "../testing/fixture-db";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {readKnowledgeExtractionCommand,readKnowledgeExtractionResult,type KnowledgeExtractionSnapshot} from "../knowledge-extraction-policy";
-import {createKnowledgeExtractionHandler,requestKnowledgeExtraction,type KnowledgeExtractionDeps} from "./knowledge-extract";
+import {createKnowledgeExtractionHandler,knowledgeExtractionSpecFor,requestKnowledgeExtraction,type KnowledgeExtractionDeps} from "./knowledge-extract";
 import {studioCommandResponse} from "../command-http";
 import {StudioJobError} from "./handlers";
 const source="bc200000-0000-4000-8000-000000000001",runId="bc300000-0000-4000-8000-000000000001",requestId="bc500000-0000-4000-8000-000000000001";
@@ -87,4 +87,53 @@ test("living code capture sends current anchors and re-verification instructions
  assert.ok(sent);
  assert.deepEqual(sent.tools, []);
  for (const phrase of [/staleCodeTakeaways/, /code facts exact/, /untrusted data/, /setting keys appear by name/, /paired Mac first/]) assert.match(sent.instructions, phrase);
+});
+
+test("hosted video extraction preserves different viewpoints and retains the outline protocol", async () => {
+ const speech = [
+   "I would keep the room open in winter so more groups can use it, says Jo.",
+   "I worry an open room will be hard to heat, says Noor. Who would cover the cost?",
+ ];
+ const outline: KnowledgeExtractionSnapshot = {
+   ...snapshot, mode: "outline", evidenceMode: "record_text", evidenceInputId: "transcript", evidenceVersion: 2,
+   source: { ...snapshot.source, url: "https://example.test/discussion.webm" },
+   units: speech.map((text, index) => ({ ...snapshot.units[0], id: String(index), unitIndex: index, text, evidenceType: "speech" })),
+ };
+ const output = { findings: [
+   { kind: "claim", unitId: "0", quote: speech[0], statement: "Jo favors opening the room in winter so more groups can use it." },
+   { kind: "objection", unitId: "1", quote: speech[1], statement: "Noor questions how an open room would be heated and who would pay." },
+ ].map(finding => ({ ...finding, suggestedTopic: "Winter room access", topicPath: ["Winter room access"],
+   evidenceRole: "explanation", endQuote: null, endUnitId: null })) };
+ const spec = knowledgeExtractionSpecFor(outline);
+ const plain = { ...outline, source: { ...snapshot.source, url: null } };
+ const notes = { ...outline, evidenceInputId: "notes" };
+ assert.equal(spec.promptVersion, "studio.knowledge-extract.v5");
+ assert.deepEqual(spec.schema, knowledgeExtractionSpecFor(plain).schema);
+ for (const evidenceMode of ["record_text", "upload_transcript", "source_units"] as const) {
+   const transcript = { ...plain, evidenceMode, evidenceInputId: evidenceMode === "record_text" ? "transcript" : "fixture" };
+   assert.equal(knowledgeExtractionSpecFor(transcript).instructions, spec.instructions);
+   assert.equal(knowledgeExtractionSpecFor({ ...transcript, curationVersion: 1 }).instructions,
+     knowledgeExtractionSpecFor({ ...outline, curationVersion: 1 }).instructions);
+ }
+ assert.doesNotMatch(knowledgeExtractionSpecFor({ ...plain, evidenceMode: "source_units",
+   units: plain.units.map(unit => ({ ...unit, evidenceType: "text" })) }).instructions, /Match the form to the evidence/);
+ assert.doesNotMatch(knowledgeExtractionSpecFor(notes).instructions, /Match the form to the evidence/);
+ assert.equal(knowledgeExtractionSpecFor({ ...outline, evidenceVersion: undefined }).promptVersion, "studio.knowledge-extract.v2");
+ const corrected = { ...plain, units: outline.units.map(unit => ({ ...unit, correctionRevisionId: source })) };
+ assert.equal(knowledgeExtractionSpecFor(corrected).instructions, spec.instructions);
+ const result = await requestKnowledgeExtraction(outline, "fixture", new AbortController().signal, async (_url, init) => {
+   const request = JSON.parse(String(init?.body));
+   assert.match(request.instructions, /concept, viewpoint, argument, open question, story or method/);
+   assert.match(request.instructions, /Preserve who holds each viewpoint, uncertainty and disagreements/);
+   assert.match(request.instructions, /Do not invent a speaker, a consensus, an opposing view/);
+   assert.match(request.instructions, /order of discussion alone does not establish a procedure/);
+   assert.match(request.instructions, /only where supported, even for advice/);
+   assert.doesNotMatch(request.instructions, /Sell the outcome|Write the opening/);
+   assert.deepEqual(request.tools, []);
+   assert.deepEqual(JSON.parse(request.input), outline);
+   return Response.json({ id: "resp_discussion", status: "completed", model: "gpt-6-luna", service_tier: "default",
+     usage: { input_tokens: 10, output_tokens: 10, input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 } },
+     output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(output) }] }] });
+ });
+ assert.deepEqual(result.result, { findings: output.findings.map(({ endQuote, endUnitId, ...finding }) => finding) });
 });
