@@ -8,6 +8,7 @@ import { isSubstoSitePath } from "@/lib/substo-sites/policy";
 import { CLERK_PROFILE_WEBHOOK_PATH, classifySubstoRoute, skipsLegacyEstioMiddleware } from "@/lib/auth/host-routing-policy";
 
 import { isSettingsPath } from "@/lib/auth/settings-route-policy";
+import { isEstioPublicSiteRequest } from "@/lib/auth/estio-public-site-policy";
 
 const isProtectedRoute = createRouteMatcher(["/dashboard(.*)", "/forum(.*)", "/studio(.*)", "/settings", "/settings/(.*)", "/account/connections(.*)"]);
 const getRequestBrand = (req: NextRequest) =>
@@ -73,6 +74,10 @@ const clerkHandler = clerkMiddleware(async (auth, req: NextRequest) => {
 
   // 1. System/Admin Domain Logic (estio.co, localhost)
   if (getRequestBrand(req) === "estio" || SYSTEM_DOMAINS.includes(hostname || "") || hostname === "clerk.estio.co") {
+    // estio.co public pages are the platform Location's builder site; app paths are listed in the policy module.
+    if (hostname === APP_DOMAIN && isEstioPublicSiteRequest(req.method, url.pathname)) {
+      return createInternalRewrite(`/${APP_DOMAIN}${path}`);
+    }
     if (isProtectedRoute(req)) {
       await auth.protect();
     }

@@ -87,6 +87,19 @@ test("signed-out Estio Studio pages redirect to login while tenant /studio remai
       assert.equal(response.status, 307);
       assert.equal(new URL(response.headers.get("location")).pathname, "/sign-in");
     }
+    // estio.co public pages are the platform Location's builder site; app paths stay native.
+    for (const [pathname, expected] of [["/", "/estio.co/"], ["/support", "/estio.co/support"], ["/privacy-policy", "/estio.co/privacy-policy"], ["/sitemap.xml", "/estio.co/sitemap.xml"]]) {
+      const page = await middleware(new NextRequest("https://estio.co" + pathname, { headers: { host: "estio.co", accept: "text/html" } }), undefined);
+      assert.equal(new URL(page.headers.get("x-middleware-rewrite")).pathname, expected);
+    }
+    for (const pathname of ["/sim-relay", "/robots.txt", "/sso/handshake"]) {
+      const app = await middleware(new NextRequest("https://estio.co" + pathname, { headers: { host: "estio.co", accept: "text/html" } }), undefined);
+      const rewrite = app.headers.get("x-middleware-rewrite");
+      assert.ok(!rewrite || !new URL(rewrite).pathname.startsWith("/estio.co"), pathname);
+    }
+    const post = await middleware(new NextRequest("https://estio.co/support", { method: "POST", headers: { host: "estio.co" } }), undefined);
+    const postRewrite = post.headers.get("x-middleware-rewrite");
+    assert.ok(!postRewrite || !new URL(postRewrite).pathname.startsWith("/estio.co"));
     globalThis.fetch = async (value) => {
       assert.equal(new URL(value).pathname, "/api/public-site-domains/resolve");
       return Response.json({ redirect: false });

@@ -4,8 +4,7 @@ import type { Metadata } from 'next'
 import { ThemeProvider } from "@/components/theme-provider"
 
 export const metadata: Metadata = {
-    title: 'Estio Support',
-    description: 'Get help with Estio - The AI Real Estate Engine.',
+    title: 'Estio',
 }
 
 export default function PublicLayout({

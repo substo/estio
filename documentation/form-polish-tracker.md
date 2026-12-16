@@ -297,3 +297,4 @@ All 161 `page.tsx` routes, by area. "Polished" means the page or the components 
 | Tenant public sites (`(public-site)/[domain]`, `(public)/[domain]`, `(substo-site)/sites`) | 20 | Out of scope (tenant-designed sites) |
 | Embeddable widgets (`widget/*`) | 3 | Out of scope (tenant-styled embeds) |
 | Form bridge for shadcn primitives (`components/ui/{button,card,input,textarea,select}` + `form.css` bridge block) | ~120 files | Done; scoped to `.form-scope`, tenant sites and widgets unchanged |
+| estio.co public pages (`/`, `/marketing`, `/privacy-policy`, `/terms-of-service`, `/support`) | 5 | Moved to the platform Location's builder site; hard-coded pages, `components/homepage` and `components/marketing` deleted; seed with `scripts/seed-platform-site.ts` (run `--apply` on release) |
