@@ -61,6 +61,15 @@ test("send command needs consent for the chosen route and no form fields", () =>
   assert.throws(() => readAgentSendCommand({ ...base, provider: undefined }));
 });
 
+test("a Library brief keeps source version and exact finding identities on an explicitly sent turn", () => {
+  const base = { recordId: A, turnId: B, version: 1, sourceId: null, message: "Develop this brief", provider: "location_order", confirmRoute: true };
+  const videoBrief = { outlineId: A, sourceVersion: 3, selections: [{ reviewId: B, index: 4 }] };
+  assert.deepEqual(readAgentSendCommand({ ...base, videoBrief }).videoBrief, videoBrief);
+  assert.throws(() => readAgentSendCommand({ ...base, videoBrief: { ...videoBrief, sourceVersion: 0 } }));
+  assert.throws(() => readAgentSendCommand({ ...base, videoBrief: { ...videoBrief, selections: [...videoBrief.selections, ...videoBrief.selections] } }));
+  assert.throws(() => readAgentSendCommand({ ...base, videoBrief, confirmRoute: false }));
+});
+
 import { aiWorkflowInstructions } from "../ai/workflow-capabilities";
 import { scriptBriefSpecFor } from "./worker/script-brief";
 import { agentRoundRequestId } from "./agent-request";

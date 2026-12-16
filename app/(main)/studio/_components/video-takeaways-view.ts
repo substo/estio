@@ -1,10 +1,15 @@
 import {
   buildKnowledgeOutline, evidenceTime, type KnowledgeOutline, type OutlineTakeaway, type OutlineTopic,
 } from "@/lib/studio/knowledge-outline";
+import { resolveFindingEvidence } from "@/lib/studio/knowledge-extraction-policy";
+import type { VideoSynthesisState } from "./video-reuse";
 import { youtubeCitationHref } from "@/lib/studio/citation-navigation";
 
+export type VideoCitation = OutlineTakeaway["citations"][number] & { number: number };
+export type VideoEvidence = Record<string, VideoCitation & { selection: OutlineTakeaway["selection"] }>;
+
 type VideoPoint = Pick<OutlineTakeaway, "key" | "statement" | "kind" | "unverified" | "curation" | "alternateStatements"> & {
-  citations: Array<OutlineTakeaway["citations"][number] & { number: number }>;
+  citations: VideoCitation[];
   path: string[];
 };
 
@@ -104,7 +109,7 @@ function readingStage(points: VideoPoint[], topicTitle: string) {
   };
 }
 
-function readingMap(batches: KnowledgeOutline["batches"]) {
+function readingMap(batches: KnowledgeOutline["batches"], synthesis: VideoSynthesisState["result"]) {
   const { topics, allTakeaways } = buildKnowledgeOutline(batches);
   let number = 0;
   const points = allTakeaways.map<VideoPoint>(({ key, statement, kind, unverified, curation, citations, alternateStatements }) => ({
@@ -135,7 +140,38 @@ function readingMap(batches: KnowledgeOutline["batches"]) {
       }),
     };
   });
-  return { pointCount: points.length, chapters };
+  const citations: VideoEvidence = {};
+  if (!synthesis) return { pointCount: points.length, chapters, citations };
+  const wanted = new Set([
+    ...synthesis.overview.refs,
+    ...synthesis.concepts.flatMap(concept => [concept, ...concept.details, ...concept.steps].flatMap(block => block.refs)),
+    ...synthesis.ideas.flatMap(idea => idea.refs),
+  ]);
+  // A merged point can contain several immutable findings. Resolve each ref to its own quote.
+  const numbers = new Map<string, number>();
+  const citationKey = (citation: OutlineTakeaway["citations"][number]) =>
+    JSON.stringify([citation.index, citation.quote, citation.type, citation.role, citation.start, citation.end, citation.startChar]);
+  for (const point of points) {
+    for (const citation of point.citations) {
+      const key = citationKey(citation);
+      if (!numbers.has(key)) numbers.set(key, citation.number);
+    }
+  }
+  for (const batch of batches) {
+    batch.result?.findings.forEach((finding, index) => {
+      const ref = `finding:${batch.reviewId}:${index}`;
+      if (!wanted.has(ref)) return;
+      const span = resolveFindingEvidence(finding, batch.snapshot.units);
+      if (!span || !finding.topicPath?.length) return;
+      const citation = { quote: span.quote, role: finding.evidenceRole, index: span.first.unitIndex,
+        type: span.first.evidenceType, start: span.first.startSeconds, end: span.last.endSeconds, startChar: span.first.startChar };
+      const key = citationKey(citation);
+      const citationNumber = numbers.get(key) ?? ++number;
+      numbers.set(key, citationNumber);
+      citations[ref] = { ...citation, number: citationNumber, selection: { reviewId: batch.reviewId, index } };
+    });
+  }
+  return { pointCount: points.length, chapters, citations };
 }
 
 export type VideoChapter = ReturnType<typeof readingMap>["chapters"][number];
@@ -198,7 +234,7 @@ export function videoAdaptationDraft(chapter: VideoChapter, { scope = "all", not
   ].join("\n");
 }
 
-export function videoTakeawaysView(outline: KnowledgeOutline) {
+export function videoTakeawaysView(outline: KnowledgeOutline & { synthesis?: VideoSynthesisState }) {
   const { batches } = outline;
   const saved = batches.filter(batch => batch.result !== null);
   const reading = batches.filter(batch => !batch.result && batch.status === "running").length;
@@ -206,6 +242,9 @@ export function videoTakeawaysView(outline: KnowledgeOutline) {
   const stopped = batches.length - saved.length - reading - queued;
   const snapshot = batches[0]?.snapshot;
   const stale = outline.stale || saved.some(batch => batch.stale);
+  const complete = !stale && batches.length > 0 && saved.length === batches.length;
+  const synthesis = outline.synthesis && (complete && outline.synthesis.status === "ready"
+    ? outline.synthesis : { ...outline.synthesis, result: undefined });
   const failed = batches.findIndex(batch => batch.status === "failed" && !batch.result);
   const usesMac = outline.provider === "subscription" ||
     (outline.provider === "location_order" && outline.usesMac === true);
@@ -226,7 +265,8 @@ export function videoTakeawaysView(outline: KnowledgeOutline) {
     stopped,
     stale,
     waitReason: outline.waitReason,
-    ...readingMap(saved),
+    synthesis,
+    ...readingMap(saved, synthesis?.result),
     retry: !stale && usesMac && failed >= 0
       ? { reviewId: batches[failed].reviewId, part: failed + 1 }
       : null,
@@ -235,3 +275,15 @@ export function videoTakeawaysView(outline: KnowledgeOutline) {
 }
 
 export type VideoTakeawaysView = ReturnType<typeof videoTakeawaysView>;
+
+export function videoReadComplete(view: VideoTakeawaysView | null) {
+  return Boolean(view && !view.stale && view.total > 0 && view.saved === view.total && view.pointCount > 0);
+}
+
+export function videoSynthesisReady(view: VideoTakeawaysView | null) {
+  return videoReadComplete(view) && view?.synthesis?.status === "ready" ? view.synthesis.result : undefined;
+}
+
+export function videoReuseScope(view: VideoTakeawaysView | null) {
+  return view && videoSynthesisReady(view) ? [view.id, ...view.reviewIds].join(":") : null;
+}

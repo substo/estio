@@ -19,9 +19,11 @@ import { safeStudioSourceUrl } from "./library-policy";
 import { citationClipRange, type SourceClipReference } from "./script-source-quotes";
 import { getKnowledgeSourceCitation, getSourceClipMetadata, getVerifiedQuoteTiming } from "./citation-source";
 import { highlightsForAgent } from "./source-page";
-import { stripHighlights, withHighlights } from "./source-highlights";
+import { KNOWLEDGE_FOCUS_MARK, stripHighlights, withHighlights } from "./source-highlights";
 import { getCitationTranscription } from "./video-transcription";
 import { canonicalYoutubeVideo } from "./video-transcription-policy";
+import { getKnowledgeOutline, getLatestKnowledgeOutline } from "./knowledge-extraction";
+import { resolveFindingEvidence } from "./knowledge-extraction-policy";
 import { recordLinkId } from "./record-link-policy";
 import { agentCitationHref, citedQuote, recordedTranscriptOffset, type ProposalFocus } from "./citation-navigation";
 
@@ -148,6 +150,7 @@ async function views(access: StudioAccess, turns: TurnRow[], pending: Map<string
         // Length checks and kept-original outcomes are separate from reads: they say what the server measured, not what the model looked at.
         checks: turn.rounds.filter(r => !r.tool && r.observation?.summary).map(r => r.observation!.summary!),
         context: ["Your message", "The current draft stages", "Business profile as voice context, not as the publisher",
+          ...(turn.message.includes(KNOWLEDGE_FOCUS_MARK) ? ["Selected Knowledge context"] : []),
           ...(chosen === null ? ["Earlier choices and the last six exchanges", "Linked source list (text only through reads)"] : [])] } };
   });
 }
@@ -212,6 +215,23 @@ export async function sendAgentMessage(locationId: string, command: ReturnType<t
   let row = command.version === 0 ? null : await loadRecord(access, command.recordId, true);
   if (row?.payload.knowledgeSetup) throw new StudioCommandError("Conversation unavailable.", 404);
   if (command.version > 0 && !row) throw new StudioCommandError("Creation draft unavailable.", 404);
+  if (command.videoBrief) {
+    const brief = command.videoBrief;
+    const sourceId = row ? expose(row).state.source?.id : command.sourceId;
+    const changed = () => new StudioCommandError("The saved video read changed or is unavailable. Reopen the brief in Knowledge.", 409);
+    if (!sourceId) throw changed();
+    const [source, latest, outline] = await Promise.all([
+      loadSource(access, sourceId), getLatestKnowledgeOutline(locationId, sourceId), getKnowledgeOutline(locationId, brief.outlineId),
+    ]);
+    if (source?.version !== brief.sourceVersion || latest?.id !== brief.outlineId || outline?.sourceId !== sourceId
+      || outline.stale || !outline.batches.length || outline.batches.some(batch => batch.stale || !batch.result)) throw changed();
+    const batches = new Map(outline.batches.map(batch => [batch.reviewId, batch]));
+    for (const { reviewId, index } of brief.selections) {
+      const batch = batches.get(reviewId);
+      const finding = batch?.result?.findings[index];
+      if (!batch || !finding || !resolveFindingEvidence(finding, batch.snapshot.units)) throw changed();
+    }
+  }
   if (!row) {
     // A new draft needs no form: no brief, direction or goal. It starts empty and linked to the source, if any.
     const source = command.sourceId ? await loadSource(access, command.sourceId) : null;
@@ -231,7 +251,7 @@ export async function sendAgentMessage(locationId: string, command: ReturnType<t
   }
   if (!hasCreationState(row)) row = await saveInitialCreationState(access, row, expose(row).state);
   // The duration comes from the owner's own words, read here; -1 keeps the previous target, 0 clears it.
-  const request = parseDurationRequest(command.message);
+  const request = parseDurationRequest(stripHighlights(command.message));
   const target = request?.kind === "set" ? request.seconds : request?.kind === "clear" ? 0 : -1;
   let begun: { turnId: string; seq: number };
   // What the owner highlighted on the source rides along as context for the model; it is not shown as something they typed.
