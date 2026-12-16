@@ -242,6 +242,7 @@
 .fm-rail-item--tall { min-height: 2.75rem; }
 .fm-rail-item[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
 .fm-rail-item[aria-disabled="true"]:hover { background: none; color: inherit; }
+.fm-sidebar .fm-rail-item[aria-disabled="true"]:hover { background: none; color: var(--form-muted); }
 .fm-rail-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fm-rail-stack { display: grid; min-width: 0; gap: 0.1rem; }
 .fm-rail-stack .fm-rail-aside { margin: 0; }
