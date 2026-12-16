@@ -19,7 +19,7 @@ export default async function StudioScriptTemplatesPage() {
       <Crumbs items={[{ label: "Content pipeline", href: "/studio/content" }, { label: "Script templates" }]} />
       <div className="fm-page-head">
         <h1 className="fm-title fm-title--compact">Script templates</h1>
-        {create}
+        {result.templates.length ? create : null}
       </div>
       <p className="fm-meta">A template lists the beats of a script, in order. An approved template appears in the script editor.</p>
     </header>
