@@ -746,7 +746,7 @@ export default function SmsRelaySettingsPage() {
             if (!response.ok) throw new Error(result?.error || "Failed to configure STO Secure Delivery");
             reload();
         } catch (error: any) {
-            window.alert(error?.message || "Failed to configure STO Secure Delivery");
+            setReconnectFeedback(error?.message || "Failed to configure STO Secure Delivery");
         } finally {
             setEgressBusy(false);
         }
@@ -821,7 +821,7 @@ export default function SmsRelaySettingsPage() {
                                     <span style={{ ...styles.pulseDotAnim, background: headerStatus.dotColor, width: 6, height: 6, top: "50%", left: "50%", marginTop: -3, marginLeft: -3 }} />
                                 )}
                                 <span style={{ ...styles.dot.online, background: headerStatus.dotColor, width: 6, height: 6 }} />
-                                <span style={{ fontSize: 10, color: headerStatus.color, textTransform: "uppercase", fontWeight: 700, letterSpacing: "0.05em" }}>
+                                <span style={{ fontSize: 12, color: headerStatus.color, fontWeight: 600 }}>
                                     {headerStatus.label}
                                 </span>
                             </span>
@@ -1208,7 +1208,7 @@ const styles = {
         border: "1px solid var(--form-line)",
         minWidth: 0,
     } as React.CSSProperties,
-    proofLabel: { fontSize: 11, color: "var(--form-muted)", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em" } as React.CSSProperties,
+    proofLabel: { fontSize: 12, color: "var(--form-muted)", fontWeight: 500 } as React.CSSProperties,
     proofValue: { fontSize: 13, color: "var(--form-ink)", fontWeight: 650, overflowWrap: "anywhere" } as React.CSSProperties,
     proofHint: { fontSize: 11, color: "var(--form-muted)" } as React.CSSProperties,
 
@@ -1292,10 +1292,8 @@ const styles = {
         color: "var(--form-muted)",
         padding: "2px 6px",
         borderRadius: 6,
-        fontSize: 11,
+        fontSize: 12,
         fontWeight: 600,
-        textTransform: "uppercase",
-        letterSpacing: "0.05em",
     } as React.CSSProperties,
     phoneBadgeContainer: {
         display: "inline-flex",

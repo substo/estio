@@ -21,7 +21,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Loader2, Copy, Check, Facebook, CheckCircle2, XCircle, AlertCircle, ChevronDown, Settings, RefreshCw, AlertTriangle, Sparkles, Send, Save, Wand2 } from "lucide-react";
 import { useToast } from "@/components/ui/use-toast";
@@ -829,7 +828,7 @@ export default function MetaSettingsClient() {
                                             <div className="flex items-center gap-2 font-medium">
                                                 <span className="truncate">{channel.displayPhoneNumber || channel.phoneNumberId}</span>
                                                 {channel.isDefaultOutbound && (
-                                                    <span className="rounded border px-1.5 py-0.5 text-[10px] uppercase text-muted-foreground">Default</span>
+                                                    <span className="fm-tag">Default</span>
                                                 )}
                                             </div>
                                             <div className="truncate text-xs text-muted-foreground">{channel.phoneNumberId}</div>
@@ -936,7 +935,7 @@ export default function MetaSettingsClient() {
                                                         <span className="block truncate font-medium">{template.name}</span>
                                                         <span className="block truncate text-xs text-muted-foreground">{template.language}</span>
                                                     </span>
-                                                    <span><Badge variant="outline">{template.category}</Badge></span>
+                                                    <span><span className="fm-tag">{template.category}</span></span>
                                                     <span className="truncate">{template.localStatus || template.status}</span>
                                                     <span className="truncate text-xs text-muted-foreground">{template.metaTemplateId || "local"}</span>
                                                 </button>
@@ -980,7 +979,7 @@ export default function MetaSettingsClient() {
                                                     >
                                                         <div className="flex items-center justify-between gap-2">
                                                             <span className="font-medium">{variant.name}</span>
-                                                            <Badge variant="outline">{variant.category}</Badge>
+                                                            <span className="fm-tag">{variant.category}</span>
                                                         </div>
                                                         <div className="mt-2 whitespace-pre-wrap text-muted-foreground">{variant.previewText || variant.bodyText}</div>
                                                         {variant.riskNotes?.length > 0 && <div className="mt-2 text-xs text-form-notice">{variant.riskNotes.join(" ")}</div>}
@@ -1126,9 +1125,9 @@ export default function MetaSettingsClient() {
                                         Official WABA calling path. WebBridge remains the free-text chat and consent-request transport.
                                     </div>
                                 </div>
-                                <Badge variant={callingReadiness?.ready ? "default" : "outline"}>
+                                <span className={callingReadiness?.ready ? "fm-tag fm-tag--ok" : "fm-tag"}>
                                     {callingReadiness?.ready ? "Calling ready" : settings.whatsappCallingConfig.status || "not configured"}
-                                </Badge>
+                                </span>
                             </div>
 
                             {settings.whatsappChannels.length === 0 && (

@@ -64,7 +64,7 @@ const BlockStyleControls = ({ styles, onChange, siteConfig, blockType }: { style
         <div className="space-y-3 pt-4 mt-4 border-t border-form-line">
             <div className="flex items-center gap-2">
                 <Edit3 className="w-3 h-3 text-form-muted" />
-                <h4 className="text-xs font-semibold text-form-muted uppercase tracking-wider">Appearance (Manual Overrides)</h4>
+                <h4 className="text-xs font-medium text-form-muted">Appearance (manual overrides)</h4>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
@@ -180,7 +180,7 @@ const BlockStyleControls = ({ styles, onChange, siteConfig, blockType }: { style
                         type="button"
                         variant="ghost"
                         size="sm"
-                        className="h-6 text-[10px] text-form-danger hover:text-form-danger hover:bg-form-removed-bg"
+                        className="h-6 text-xs text-form-danger hover:text-form-danger hover:bg-form-removed-bg"
                         onClick={() => onChange({})}
                     >
                         Reset Styles
@@ -557,7 +557,7 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                                     Your text content will be preserved, but layouts, colors, and styles will be updated.
                                 </DialogDescription>
                                 <div className="space-y-1 mt-4">
-                                    <Label className="text-xs uppercase text-muted-foreground">Design Model</Label>
+                                    <Label className="text-xs font-medium text-form-muted">Design model</Label>
                                     <select
                                         className="flex h-9 w-full rounded-md border border-input bg-form-surface px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                                         value={designModel}
@@ -571,7 +571,7 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                                     </select>
                                 </div>
                                 <div className="space-y-1 mt-3">
-                                    <Label className="text-xs uppercase text-muted-foreground">Custom Instructions (Optional)</Label>
+                                    <Label className="text-xs font-medium text-form-muted">Custom instructions (optional)</Label>
                                     <Textarea
                                         placeholder="e.g. Make it dark mode, use more emojis, focus on luxury..."
                                         className="h-20 resize-none text-sm bg-form-surface"
@@ -1088,7 +1088,7 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                                                 {block.items?.map((item: any, i: number) => (
                                                     <div key={i} className="flex gap-2 items-start border p-2 rounded bg-form-soft">
                                                         <div className="space-y-2 w-24 shrink-0">
-                                                            <Label className="text-[10px] text-muted-foreground">Icon (Lucide)</Label>
+                                                            <Label className="text-xs text-muted-foreground">Icon (Lucide)</Label>
                                                             <Input
                                                                 placeholder="Icon"
                                                                 value={item.icon || ""}
@@ -1097,7 +1097,7 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                                                             />
                                                         </div>
                                                         <div className="space-y-2 flex-1">
-                                                            <Label className="text-[10px] text-muted-foreground">Content</Label>
+                                                            <Label className="text-xs text-muted-foreground">Content</Label>
                                                             <HtmlInput
                                                                 placeholder="Title"
                                                                 value={item.title || ""}
@@ -1638,14 +1638,14 @@ export function BlockEditor({ blocks, onChange, onPreview, siteConfig }: BlockEd
                                 onPaste={handlePaste}
                                 className="min-h-[100px]"
                             />
-                            <p className="text-[10px] text-muted-foreground w-full text-right">
+                            <p className="text-xs text-muted-foreground w-full text-right">
                                 Tip: You can paste (Cmd+V) images directly here.
                             </p>
                         </div>
 
                         <div className="space-y-2">
                             <Label>Reference Image (Optional)</Label>
-                            <p className="text-[10px] text-muted-foreground mb-2">Upload a screenshot or design reference for the AI to analyze.</p>
+                            <p className="text-xs text-muted-foreground mb-2">Upload a screenshot or design reference for the AI to analyze.</p>
                             <div onPaste={handlePaste} tabIndex={0} className="outline-none focus:ring-1 focus:ring-form-line rounded p-1">
                                 <ImageField
                                     value={aiSectionImage}

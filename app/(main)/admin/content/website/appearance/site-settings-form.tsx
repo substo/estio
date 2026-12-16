@@ -126,7 +126,7 @@ export function SiteSettingsForm({
         <div className="border rounded-xl overflow-hidden shadow-sm mt-6">
             <div className="bg-form-soft border-b px-4 py-2 text-xs font-medium text-form-muted flex justify-between items-center">
                 <span>Theme Preview</span>
-                <span className="bg-form-surface px-2 py-0.5 rounded border text-[10px]">Live Updates</span>
+                <span className="bg-form-surface px-2 py-0.5 rounded border text-xs">Live Updates</span>
             </div>
             {/* Mock Header */}
             <div className="border-b px-6 py-4 flex justify-between items-center" style={{ backgroundColor: backgroundColor }}>

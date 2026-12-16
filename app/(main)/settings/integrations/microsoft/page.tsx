@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CheckCircle2, XCircle, Loader2, AlertTriangle, Eye, EyeOff, Activity, Clock, ShieldCheck } from "lucide-react";
 import Link from "next/link";
+import { formButtonClass } from "@/components/form/button";
 import { useSearchParams } from "next/navigation";
 import { formatDistanceToNow } from "date-fns";
 import {
@@ -370,7 +371,7 @@ export default function MicrosoftIntegrationPage() {
                                 </div>
 
                                 <div className="flex items-center gap-3 p-3 bg-muted/40 rounded-lg">
-                                    <ShieldCheck className="h-5 w-5 text-purple-500" />
+                                    <ShieldCheck className="h-5 w-5 text-form-accent" />
                                     <div>
                                         <p className="text-sm font-medium">Session Status</p>
                                         <p className="text-xs text-muted-foreground">
@@ -558,7 +559,7 @@ export default function MicrosoftIntegrationPage() {
                         <AlertDialogCancel>Cancel</AlertDialogCancel>
                         <AlertDialogAction
                             onClick={confirmDisconnect}
-                            className="bg-form-removed-bg hover:bg-form-removed-bg focus:ring-red-600"
+                            className={formButtonClass({ variant: "danger" })}
                         >
                             Disconnect
                         </AlertDialogAction>
