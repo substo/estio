@@ -1,4 +1,5 @@
 import db from "@/lib/db";
+import type { Prisma } from "@prisma/client";
 import { calculateRunCost } from "@/lib/ai/pricing";
 import { GEMINI_FLASH_LITE_LATEST_ALIAS, GEMINI_FLASH_STABLE_FALLBACK } from "@/lib/ai/models";
 import { securelyRecordAiUsage } from "@/lib/ai/usage-metering";
@@ -803,7 +804,9 @@ function structuredCandidateData(args: {
     aiReviewLockedBy: null,
     reviewerStatus: "pending",
     score: structuredNeedsConversationReview ? Math.max(structured.score, -0.5) : structured.score,
-    confidence: effectiveNeedsAi ? 0.5 : effectiveVerdict === "yes" ? 0.9 : 0.85,
+    // Without an eligibility blocker the candidate always goes to AI (0.5). Only a
+    // blocked candidate ("no") skips AI, so a "yes" verdict cannot occur here.
+    confidence: effectiveNeedsAi ? 0.5 : 0.85,
     evidence: {
       ...evidenceForStructuredMatch({
         ...structured,
@@ -1796,7 +1799,6 @@ async function collectPropertyMatchCandidatesBatch(args: {
   const propertyInput = propertyMatchInput(propertySnapshotForCampaign);
   const marketContext = await getLocationMarketContext(args.locationId);
   const candidateContacts = contacts as AnyRecord[];
-  const blockerData: AnyRecord[] = [];
   logPropertyMatchCampaignTiming("collection_contacts", {
     locationId: args.locationId,
     campaignId: args.campaign.id,
@@ -1865,12 +1867,6 @@ async function collectPropertyMatchCandidatesBatch(args: {
       skipDuplicates: true,
     });
   }
-  if (blockerData.length > 0) {
-    await db.propertyMatchCandidate.createMany({
-      data: blockerData,
-      skipDuplicates: true,
-    });
-  }
   if (priorShareEvidence.size > 0) {
     const existingSharedCandidates = await db.propertyMatchCandidate.findMany({
       where: {
@@ -1935,10 +1931,10 @@ async function collectPropertyMatchCandidatesBatch(args: {
     },
   });
   if (finished.count === 0) {
-    return { collected: candidateData.length + blockerData.length, done: true, stopped: true };
+    return { collected: candidateData.length, done: true, stopped: true };
   }
 
-  return { collected: candidateData.length + blockerData.length, done };
+  return { collected: candidateData.length, done, stopped: false };
 }
 
 async function isPropertyMatchCampaignStopRequested(args: {
@@ -2105,7 +2101,8 @@ ${decisionContext.propertySummary}`;
   const attemptedModels: string[] = [];
   const attemptErrors: string[] = [];
   let result: Awaited<ReturnType<typeof callLLMWithMetadata>> | null = null;
-  let normalized: ReturnType<typeof normalizeAiMatchAssessment> | null = null;
+  // Evidence gains `aiRun` below, so widen the evidence type from the base assessment.
+  let normalized: (Omit<ReturnType<typeof normalizeAiMatchAssessment>, "evidence"> & { evidence: AnyRecord }) | null = null;
   for (const modelName of buildPropertyMatchModelAttempts(primaryModel, fallbackPolicy)) {
     attemptedModels.push(modelName);
     try {
@@ -2304,7 +2301,7 @@ export async function processPropertyMatchCampaignBatch(args: {
   });
 
   const collection = pendingAiBeforeCollection
-    ? { collected: 0, done: campaignForProcessing.collectionStatus === "done" }
+    ? { collected: 0, done: campaignForProcessing.collectionStatus === "done", stopped: false }
     : await collectPropertyMatchCandidatesBatch({
       locationId: args.locationId,
       campaign: campaignForProcessing,
@@ -2633,7 +2630,7 @@ export async function getPropertyMatchCampaignProgress(args: {
     },
   });
   if (!campaign) return null;
-  const [campaignWithCounts] = await withPropertyMatchQueueCounts(args.locationId, [campaign as any]);
+  const [campaignWithCounts] = await withPropertyMatchQueueCounts(args.locationId, [campaign]);
   const queueCounts = campaignWithCounts?.queueCounts || summarizePropertyMatchCandidateQueues([]);
   return {
     ...(campaignWithCounts || campaign),
@@ -2742,9 +2739,17 @@ export async function listContactPropertyRecommendations(args: {
   });
 }
 
-async function withPropertyMatchQueueCounts(locationId: string, campaigns: AnyRecord[]) {
-  const campaignIds = campaigns.map((campaign) => campaign.id).filter(Boolean);
-  if (campaignIds.length === 0) return campaigns;
+async function withPropertyMatchQueueCounts<T extends { id?: string | null }>(
+  locationId: string,
+  campaigns: T[],
+) {
+  const campaignIds = campaigns.map((campaign) => campaign.id).filter((id): id is string => Boolean(id));
+  if (campaignIds.length === 0) {
+    return campaigns.map((campaign) => ({
+      ...campaign,
+      queueCounts: summarizePropertyMatchCandidateQueues([]),
+    }));
+  }
   const candidates = await db.propertyMatchCandidate.findMany({
     where: { locationId, campaignId: { in: campaignIds } },
     select: {
@@ -2764,7 +2769,7 @@ async function withPropertyMatchQueueCounts(locationId: string, campaigns: AnyRe
   }
   return campaigns.map((campaign) => ({
     ...campaign,
-    queueCounts: summarizePropertyMatchCandidateQueues(byCampaign.get(campaign.id) || []),
+    queueCounts: summarizePropertyMatchCandidateQueues((campaign.id && byCampaign.get(campaign.id)) || []),
   }));
 }
 
@@ -2887,11 +2892,11 @@ export async function getPropertyMatchCampaignDetail(args: {
     take: 100,
   });
 
-  const [campaignWithCounts] = await withPropertyMatchQueueCounts(args.locationId, [campaign as any]);
+  const [campaignWithCounts] = await withPropertyMatchQueueCounts(args.locationId, [campaign]);
   return { campaign: campaignWithCounts || campaign, candidates };
 }
 
-function propertyMatchCandidateWhereForQueue(queue: PropertyMatchCampaignQueue) {
+function propertyMatchCandidateWhereForQueue(queue: PropertyMatchCampaignQueue): Prisma.PropertyMatchCandidateWhereInput {
   if (queue === "all") return {};
   if (queue === "review") {
     return {
