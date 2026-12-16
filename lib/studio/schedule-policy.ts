@@ -1,3 +1,14 @@
+import { validTimeZone } from "./format-time";
+
+/** Last resort when a Location has no valid time zone. */
+export const SCHEDULE_FALLBACK_TIME_ZONE = "Asia/Nicosia";
+
+/** The zone a schedule saves with: the Location's own zone, or the fallback when it has none or an invalid one. */
+export function scheduleTimeZone(locationTimeZone: string | null | undefined): string {
+  const zone = locationTimeZone?.trim();
+  return validTimeZone(zone) ? zone : SCHEDULE_FALLBACK_TIME_ZONE;
+}
+
 export const schedulePresets = {
   "youtube-discovery": "YouTube discovery",
   "idea-review": "Idea review",
