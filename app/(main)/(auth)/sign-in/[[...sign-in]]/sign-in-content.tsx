@@ -1,12 +1,13 @@
 "use client"
-import PageWrapper from "@/components/wrapper/page-wrapper";
+import { AuthFrame } from "@/components/wrapper/auth-frame";
 import config from "@/config";
 import { SignIn, useAuth, useClerk, useSignIn } from "@clerk/nextjs";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { FormScope } from "@/components/form";
 import { FormButtonLink } from "@/components/form/button";
-import { formClerkAppearance } from "@/lib/auth/clerk-appearance";
+import { formClerkAppearanceFor } from "@/lib/auth/clerk-appearance";
+import { useTheme } from "next-themes";
 import { useBrandExperience } from "@/components/wrapper/brand-experience";
 import { safeAuthRedirect, signedInHandoff } from "@/lib/auth/host-routing-policy";
 
@@ -14,6 +15,7 @@ const HANDOFF_STORAGE_KEY = "substo-signed-in-handoff-at";
 
 export function SignInContent() {
     const brand = useBrandExperience();
+    const { resolvedTheme } = useTheme();
     const router = useRouter();
     const clerk = useClerk();
     const { isLoaded: authLoaded, isSignedIn } = useAuth();
@@ -92,7 +94,7 @@ export function SignInContent() {
 
     return (
         <FormScope>
-            <PageWrapper>
+            <AuthFrame>
                 <div className="flex min-h-[60vh] w-full flex-col items-center justify-center gap-4 px-4 py-16">
                     {ticketError ? (
                         <div role="alert" className="fm-panel fm-panel--danger max-w-md">
@@ -110,12 +112,12 @@ export function SignInContent() {
                     ) : isProcessingTicket ? (
                         <Busy>Switching user…</Busy>
                     ) : isMounted ? (
-                        <SignIn appearance={formClerkAppearance} {...(brand === "substo" ? { forceRedirectUrl: returnTo } : {})} />
+                        <SignIn appearance={formClerkAppearanceFor(resolvedTheme, brand)} {...(brand === "substo" ? { forceRedirectUrl: returnTo } : {})} />
                     ) : (
                         <span className="fm-spinner" role="status" aria-label="Loading" />
                     )}
                 </div>
-            </PageWrapper>
+            </AuthFrame>
         </FormScope>
     );
 }

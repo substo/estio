@@ -9,7 +9,7 @@
 /** First path segments owned by the application: top-level routes, static roots and system paths. */
 export const ESTIO_APP_PATH_ROOTS = [
   // Routes under app/(main) and app/(main)/(auth)
-  "account", "admin", "dashboard", "oauth", "print-preview", "select-location", "settings", "sim-relay", "sso",
+  "account", "admin", "dashboard", "oauth", "print-preview", "select-location", "settings", "sso",
   "studio", "support-access-invalid", "whatsapp-bridge", "widget", "sign-in", "sign-up", "user-profile",
   // Other top-level folders of app/ (API, server actions, bundled fonts) and framework / Clerk paths
   "api", "actions", "fonts", "_next", "v1", ".well-known",

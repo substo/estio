@@ -1,4 +1,4 @@
-import PageWrapper from "@/components/wrapper/page-wrapper";
+import { AuthFrame } from "@/components/wrapper/auth-frame";
 import { FormScope } from "@/components/form";
 import { FormButtonLink } from "@/components/form/button";
 import { ArrowRight } from "lucide-react";
@@ -28,7 +28,7 @@ export default async function OAuthAuthorizePage({
 
     return (
         <FormScope>
-            <PageWrapper>
+            <AuthFrame>
                 <div className="fm-page fm-width-form gap-6 py-10">
                     <header className="grid gap-2">
                         <h1 className="fm-title fm-title--compact">Connect your GoHighLevel account</h1>
@@ -56,7 +56,7 @@ export default async function OAuthAuthorizePage({
                         <p className="fm-meta">It opens in a new tab. When you finish, close that tab and refresh this page.</p>
                     </div>
                 </div>
-            </PageWrapper>
+            </AuthFrame>
         </FormScope>
     );
 }

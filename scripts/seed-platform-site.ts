@@ -176,6 +176,64 @@ ${effective}
 <h2>Send SMS from your own phone</h2>
 <p>Estio can send and receive SMS through an Android phone and SIM card that you own. <a href="/sim-relay">Read about SIM Relay</a>.</p>`,
     },
+    {
+        slug: "sim-relay",
+        title: "SIM Relay",
+        metaTitle: "SIM Relay | Estio",
+        metaDescription: "Send and receive CRM SMS through your own Android SIM card instead of paying per-message gateway fees.",
+        html: `<h1>SIM Relay</h1>
+<p>Use a real Android phone and SIM card as your Estio SMS channel. Send and receive texts from your CRM without per-message gateway fees.</p>
+<p><a href="/settings/integrations/sms-relay">Set up SIM Relay</a></p>
+<h2>Why teams use it</h2>
+<h3>Lower gateway costs</h3>
+<p>Your carrier or SIM plan sends the SMS, instead of a gateway that charges for every message.</p>
+<h3>A number clients know</h3>
+<p>Replies come from the real phone number your clients already recognise.</p>
+<h3>Works inside Conversations</h3>
+<p>Agents choose Android SMS, send replies and see incoming texts in the same Estio thread.</p>
+<h3>Built to avoid lost messages</h3>
+<p>An outbox queue, delivery updates and device status help you see what was sent.</p>
+<h3>See the real SMS count</h3>
+<p>Long messages, emoji and curly quotes can split one text into several billable parts. Estio shows the count before you send.</p>
+<h2>When it saves money</h2>
+<p>Gateway prices differ by country, carrier and number type. SIM Relay fits teams with steady local SMS volume, where a carrier bundle or unlimited SMS plan costs less than gateway billing. Compare the prices that apply to you.</p>
+<p>A text can look like one message to a client but count as several billable parts. In Android SMS mode Estio previews the part count before sending, such as 1 SMS part or 2 SMS parts. Long messages still send as normal, and the full text stays as one message in the conversation.</p>
+<h2>How to set it up</h2>
+<p><a href="/settings/integrations/sms-relay">Open the settings page</a></p>
+<ol>
+<li><strong>Sign in to Estio.</strong> Open Estio and choose your Location.</li>
+<li><strong>Open SIM Relay settings.</strong> Go to Settings, then Integrations, then SIM Relay.</li>
+<li><strong>Download the Android app.</strong> Download the Estio SIM Relay app from that settings page. It is only available after you sign in.</li>
+<li><strong>Prepare the phone.</strong> Use a physical Android phone with an active SIM, an SMS allowance, mobile signal and an internet connection.</li>
+<li><strong>Pair the phone.</strong> Choose Pair device. Scan the QR code, or type the pairing code in the Android app.</li>
+<li><strong>Allow SMS.</strong> Allow the app to send and receive SMS, and keep its foreground service running.</li>
+<li><strong>Turn on SIM Relay.</strong> Turn on SIM Relay for the Location once the phone shows as connected.</li>
+<li><strong>Send a test.</strong> Open a conversation, choose Android SMS, send a test message and check that the reply appears in Estio.</li>
+</ol>
+<h2>Safety and compliance</h2>
+<ul>
+<li><strong>Pairing codes expire.</strong> Each phone is linked with a short-lived QR or manual code.</li>
+<li><strong>Device token after pairing.</strong> The Android app gets its device token only after pairing succeeds.</li>
+<li><strong>Signed incoming messages.</strong> Incoming SMS webhooks can be checked with the relay secret you set.</li>
+<li><strong>Offline-safe queue.</strong> If the phone is offline, messages stay pending. They do not disappear.</li>
+</ul>
+<p>You stay responsible for consent, opt-out handling, carrier rules and local SMS law. SIM Relay changes the sending path. It does not remove these duties.</p>
+<h2>Questions</h2>
+<h3>Does SIM Relay replace an SMS gateway?</h3>
+<p>For supported SMS workflows in Estio, yes. You send through your own Android SIM instead of a gateway number.</p>
+<h3>Can I use an iPhone?</h3>
+<p>No. SIM Relay uses the Estio Android app and needs an Android phone.</p>
+<h3>Can I use an emulator?</h3>
+<p>No. The relay needs a physical phone with a real SIM, because an emulator cannot send carrier SMS.</p>
+<h3>What happens if the phone is offline?</h3>
+<p>Estio keeps outgoing messages queued or pending, and shows the phone's connection status on the settings page.</p>
+<h3>Can I use more than one phone?</h3>
+<p>SIM Relay lets you manage paired devices. Check the settings page for what your account supports.</p>
+<h3>Is it good for bulk marketing?</h3>
+<p>It suits local follow-up and steady agency messaging, not mass sending. Consent, opt-out, carrier rules and local SMS law still apply.</p>
+<h3>Why does Estio show SMS parts?</h3>
+<p>Carriers often charge per part. Long texts and special characters add parts. Estio shows the estimate before you send, so you can shorten the text when cost matters.</p>`,
+    },
 ];
 
 const HERO_HEADLINE = "The CRM built for real estate teams";

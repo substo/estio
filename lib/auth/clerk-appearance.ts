@@ -6,6 +6,18 @@
 const ink = "var(--form-ink, #101114)";
 const canvas = "var(--form-canvas, #fff)";
 
+/** Same images the app header uses (`AppLogo`): the dark-text logo on light, the white-text logo on dark. */
+const LOGO_LIGHT = "/images/estio logo/estio logo light mode 1K.png";
+const LOGO_DARK = "/images/estio logo/estio logo dark mode 1K.png";
+
+/** Form appearance for the resolved theme. Clerk's card logo is an image, so it needs the matching variant. */
+export function formClerkAppearanceFor(theme: string | undefined, brand: string = "estio") {
+  return {
+    ...formClerkAppearance,
+    layout: brand === "substo" ? {} : { logoImageUrl: theme === "dark" ? LOGO_DARK : LOGO_LIGHT },
+  } as const;
+}
+
 export const formClerkAppearance = {
   variables: {
     colorPrimary: ink,
