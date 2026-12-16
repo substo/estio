@@ -1,6 +1,7 @@
 import { studioRouteParams } from "@/lib/studio/route-context";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { getStudioAccess } from "@/lib/studio/access";
 import { listStudioTranscriptionReviews } from "@/lib/studio/transcription-reconciliation";
 import { Crumbs, EmptyState, FormPage } from "@/components/form/content";
 import { StudioTime } from "../../../_components/studio-time";
@@ -16,7 +17,7 @@ export default async function TranscriptionReconciliationPage({ params, searchPa
   const page = Number.isSafeInteger(raw) && raw > 0 ? Math.min(1000, raw) : 0;
   const result = await listStudioTranscriptionReviews(locationId, page);
   if (!result) notFound();
-  const timeZone = (result as { access?: { timeZone?: string | null } }).access?.timeZone;
+  const timeZone = (await getStudioAccess(locationId))?.timeZone;
   return <FormPage width="form">
     <header style={{ display: "grid", gap: "0.6rem" }}>
       <Crumbs items={[{ label: "Jobs", href: "/studio/jobs" }, { label: "Review AI charges" }]} />
