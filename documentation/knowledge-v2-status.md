@@ -16,7 +16,7 @@ All seven phases are live for internal use. **Video learning is partially verifi
 |---|---|---|
 | Set review rules for the Location | Settings → Knowledge or Knowledge home → Knowledge settings | Admins can change shared rules. Members can read them. |
 | Manage one subject | Open the subject → Subject settings | The heading names the subject. Sources, schedules, approvals and reading levels apply there. |
-| Save notes on a video | Library → Video takeaways | Extract from selected saved text, including the whole transcript when selected. The results stay on the video. |
+| Save notes on a video | Library → Video takeaways | The transcript includes [available slide text](2026-12-16/knowledge-v2-video-takeaway-progress.md). The summary is separate. Points stay on the video. |
 | Share evidence | Library → Add to Knowledge | Search for a subject or topic, or create one. Confirm the destination to compare the transcript and slides. |
 | Resume a failed comparison | Library → Retry comparison | Requires an active link. A spent allowance requires explicit renewal. |
 | End learning | Unlink the destination and confirm | Remove the active row and stop linked work. Keep accepted Knowledge, citations and video takeaways. Linking again requires a new selection. |

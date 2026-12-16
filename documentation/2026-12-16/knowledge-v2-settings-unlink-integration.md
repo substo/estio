@@ -4,7 +4,7 @@ The local merge retains parents `1cc370b6` and `7815b4a8`. Subject settings reta
 
 The reader fixture includes a previously revoked video destination, a legacy import row and an enabled subject registration. The Library and Accepted sources omit that destination, and the subject source count excludes it. Unlink keeps the Library item, saved Knowledge and citations. A fresh picker confirmation can link the video again. Replays of the old confirmation or an old Unlink dialog cannot restore or revoke the new link. Admins can still relink detached non-video items from the collapsed list below Accepted sources.
 
-Video takeaways use the selected saved text, including the full saved transcript when selected. The summary and slide text are outside this extraction. Takeaways stay on the Library item. Add to Knowledge compares saved transcript and slide text with shared Knowledge.
+Video takeaways use the selected saved text, including the full saved transcript when selected. The old page said it excluded summary and slide text. [Later inspection of the saved inputs](knowledge-v2-video-takeaway-progress.md) confirmed that a transcript can include slide text. The summary is separate. Takeaways stay on the Library item. Add to Knowledge compares saved transcript and slide text with shared Knowledge.
 
 ## Verification
 

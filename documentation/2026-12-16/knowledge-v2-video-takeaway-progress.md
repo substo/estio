@@ -16,3 +16,15 @@ At 11:34 UTC on 16 December, Studio accepted one transcript request for the repo
 ## Acceptance checks
 
 Check a first click, a repeated click after a slow response, waiting for the Mac, a partial result and completion. Reload the page during the request. Verify the count and saved text survive. Include a completed part with no points, completion out of order, an interrupted part and an old result. A new Library request must not relink the video to a subject. Test keyboard operation and a narrow phone layout.
+
+## Natural recovery
+
+The original request resumed without intervention. The first part finished at 11:47:27 UTC. It saved three points. Four completed parts yielded 14 displayable points. Six completed parts yielded 23, then the Mac paused again. It reported memory and CPU pressure at different times. Two later heartbeat timeouts briefly made the device appear offline. The same process reconnected and the seventh part finished at 12:00:07 UTC. No second outline, restart or forced retry was necessary. The first claim error near the request was a device-side 503 after enqueue. That cannot establish which error the browser saw.
+
+The first verification used the outline reader in a read-only transaction. Its source check takes a share lock, which PostgreSQL refused. The second verification selected the same saved review results and unit positions without locks. The production outline presenter processed them in memory. Only counts were retained.
+
+## Integrated changes
+
+[The Library panel](knowledge-v2-video-takeaways-ui.md) entered the task at `9166a981`. The [queue and request checks](knowledge-v2-video-takeaways-server.md) entered at `c16cc0ff`. The stored provider preference is `location_order`. Actual jobs use the paired Mac. The UI now takes the server's device flag into account. A progress bar counts saved parts, including parts with zero points. The active time range comes from the current part. Checked text appears before the full read finishes. The action and the result are separate from sharing a video with a subject.
+
+The review also checked the served Library input path. It reads corrected speech alongside available slide text. It does not derive points from the saved summary. The earlier settings report described the old page copy. That description was incorrect for the transcript selection. The unrelated Phase 5 comparison candidate stays on its own branch. This release requires no Mac restart.

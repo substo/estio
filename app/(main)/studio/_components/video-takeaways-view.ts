@@ -1,6 +1,6 @@
 import { buildKnowledgeOutline, evidenceTime, type KnowledgeOutline } from "@/lib/studio/knowledge-outline";
 
-export function videoTakeawaysView(outline: KnowledgeOutline & { waitReason?: string; usesMac?: boolean }) {
+export function videoTakeawaysView(outline: KnowledgeOutline) {
   const { batches } = outline;
   const saved = batches.filter(batch => batch.result !== null);
   const reading = batches.filter(batch => !batch.result && batch.status === "running").length;

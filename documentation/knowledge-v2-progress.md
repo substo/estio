@@ -185,6 +185,8 @@ The post-build cleanup check deferred this active checkout and cleared zero byte
 
 ## Phase 4 — Library and external sources
 
+16 December. Integrated Library progress from `96a27216`, `e02465a3` and `7fd8a518` at `c16cc0ff`. The [real request](2026-12-16/knowledge-v2-video-takeaway-progress.md#natural-recovery) resumed after two waits. The release base moved to `1ea7033b`. Merge `b0fb6215` retained its changes. The independent experimental Mac code remains on its own branch.
+
 [Plan](knowledge-v2-phase4-plan.md) and [baseline](2026-12-14/knowledge-v2-phase4-baseline.md). Continue on the shared checkout. Test one integrated candidate before pushing. The watch test wrapper invokes the routing suite. Avoid running it twice.
 
 | # | Item | Status | Owner model | Evidence |

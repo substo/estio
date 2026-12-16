@@ -159,7 +159,7 @@ export async function executeKnowledgeExtraction(locationId:string,command:Retur
          const existing = await recoverVideoTakeawayStart(access, command).catch(() => null);
          if (existing) return existing;
          if (macUnavailable) {
-           throw new StudioCommandError("Your paired Mac is not ready to extract takeaways. Check that Studio Companion is online and up to date. Turn on Text work and check your subscription sign-in.", 409);
+           throw new StudioCommandError("Your paired Mac is not ready. Open Studio Companion on your Mac and try again. If this keeps happening, check Text work and your AI sign-in.", 409);
          }
        }
      }
