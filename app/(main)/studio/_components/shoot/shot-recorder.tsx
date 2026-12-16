@@ -1,4 +1,5 @@
 "use client";
+import { formButtonClass } from "@/components/form/button";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
@@ -57,7 +58,7 @@ export function ShotRecorder({ open, onOpenChange, shot, line, note, onTake }: {
   };
   const stop = () => { if (timer.current) window.clearInterval(timer.current); timer.current = null; recorder.current?.stop(); };
   const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-  const btn = "inline-flex min-h-11 items-center justify-center rounded-md px-4 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2";
+  const btn = (variant: "primary" | "danger" | "surface") => formButtonClass({ variant });
 
   return (
     <Dialog open={open} onOpenChange={next => { if (phase === "recording" && !next) return; onOpenChange(next); }}>
@@ -65,19 +66,19 @@ export function ShotRecorder({ open, onOpenChange, shot, line, note, onTake }: {
         <DialogHeader><DialogTitle>Record shot {shot}</DialogTitle>
           <DialogDescription>Read the line below to your camera. Nothing is saved until you press Use this take.</DialogDescription></DialogHeader>
         {note ? <p className="rounded-md bg-muted p-2 text-xs text-muted-foreground"><span className="font-medium">Scene:</span> {note}</p> : null}
-        <p className="rounded-md border p-3 text-base leading-relaxed" data-testid="teleprompter">{line}</p>
+        <p className="rounded-[var(--form-radius-field)] bg-[var(--form-soft)] p-3 text-base leading-relaxed" data-testid="teleprompter">{line}</p>
         {phase === "review" && take ? <video key={take.url} src={take.url} controls playsInline className="aspect-video w-full rounded-lg bg-black" aria-label="Your take" />
           : phase === "camera" || phase === "recording" ? <video ref={live} muted playsInline autoPlay className="aspect-video w-full -scale-x-100 rounded-lg bg-black" aria-label="Camera preview" />
           : <div className="flex aspect-video w-full items-center justify-center rounded-lg bg-muted text-sm text-muted-foreground">Camera is off</div>}
-        {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+        {error ? <p role="alert" className="fm-note">{error}</p> : null}
         <div className="flex flex-wrap items-center gap-2">
-          {phase === "idle" ? <button type="button" onClick={() => void startCamera()} className={`${btn} bg-primary text-primary-foreground`}>Turn on camera</button> : null}
-          {phase === "camera" ? <button type="button" onClick={start} className={`${btn} bg-destructive text-destructive-foreground`}>Start recording</button> : null}
-          {phase === "recording" ? <><button type="button" onClick={stop} className={`${btn} bg-destructive text-destructive-foreground`}>Stop</button><span role="timer" aria-live="off" className="text-sm tabular-nums text-destructive">● {clock}</span></> : null}
+          {phase === "idle" ? <button type="button" onClick={() => void startCamera()} className={btn("primary")}>Turn on camera</button> : null}
+          {phase === "camera" ? <button type="button" onClick={start} className={btn("danger")}>Start recording</button> : null}
+          {phase === "recording" ? <><button type="button" onClick={stop} className={btn("danger")}>Stop</button><span role="timer" aria-live="off" className="text-sm tabular-nums text-form-danger">● {clock}</span></> : null}
           {phase === "review" && take ? <>
-            <button type="button" onClick={() => { onTake(take.blob, take.extension); onOpenChange(false); }} className={`${btn} bg-primary text-primary-foreground`}>Use this take</button>
-            <button type="button" onClick={() => { discard(); setPhase("idle"); void startCamera(); }} className={`${btn} border hover:bg-accent`}>Record again</button></> : null}
-          {phase !== "recording" ? <button type="button" onClick={() => onOpenChange(false)} className={`${btn} border hover:bg-accent`}>Cancel</button> : null}
+            <button type="button" onClick={() => { onTake(take.blob, take.extension); onOpenChange(false); }} className={btn("primary")}>Use this take</button>
+            <button type="button" onClick={() => { discard(); setPhase("idle"); void startCamera(); }} className={btn("surface")}>Record again</button></> : null}
+          {phase !== "recording" ? <button type="button" onClick={() => onOpenChange(false)} className={btn("surface")}>Cancel</button> : null}
         </div>
       </DialogContent>
     </Dialog>

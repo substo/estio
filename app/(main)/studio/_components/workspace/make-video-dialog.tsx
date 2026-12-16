@@ -1,7 +1,7 @@
 "use client";
 import { InternetResearchToggle, useInternetResearch } from "../internet-research-toggle";
 import Link from "next/link";
-import { FormButton } from "@/components/form/button";
+import { FormButton, formButtonClass } from "@/components/form/button";
 import { useActionState, useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { makeVideoAction } from "../../(tenant)/content/actions";
@@ -47,21 +47,21 @@ export function MakeVideoDialog({ locationId, recordId, voices, availability, so
           {voiceover ? <div className="pl-6"><VoicePicker locationId={locationId} voices={voices} availability={avail} value={voiceId} onChange={setVoiceId} /></div> : null}
           <label className="flex min-h-11 items-center gap-2"><input type="checkbox" name="music" checked={music} onChange={e => setMusic(e.target.checked)} /> Add a music bed and sound effects</label>
           {music && soundSources ? <p className="pl-6 text-xs text-muted-foreground">{soundSources.music}. {soundSources.effects}. <Link href="/settings/ai/audio" className="underline underline-offset-2">Change</Link></p> : null}
-          <fieldset className="space-y-2 rounded-md border p-3">
+          <fieldset className="space-y-2 rounded-lg bg-form-soft p-3">
             <legend className="px-1 text-xs font-medium text-muted-foreground">Look of titles and callouts</legend>
             <div className="flex flex-wrap items-center gap-2">
               <label className="sr-only" htmlFor="motion-style">Style</label>
-              <select id="motion-style" name="motionStyle" value={style} onChange={e => { const next = e.target.value as MotionStyleId; setStyle(next); if (!accentChosen) setAccent(MOTION_STYLES[next].accent); }} className="min-h-11 rounded-md border bg-background px-2">
+              <select id="motion-style" name="motionStyle" value={style} onChange={e => { const next = e.target.value as MotionStyleId; setStyle(next); if (!accentChosen) setAccent(MOTION_STYLES[next].accent); }} className="fm-field">
                 {MOTION_STYLE_IDS.map(id => <option key={id} value={id}>{MOTION_STYLES[id].label}</option>)}
               </select>
-              <label className="flex min-h-11 items-center gap-2 text-xs">Accent <input type="color" name="motionAccent" value={accent} onChange={e => { setAccent(e.target.value); setAccentChosen(true); }} className="h-9 w-11 rounded border" /></label>
+              <label className="flex min-h-11 items-center gap-2 text-xs">Accent <input type="color" name="motionAccent" value={accent} onChange={e => { setAccent(e.target.value); setAccentChosen(true); }} className="h-9 w-11 rounded" /></label>
             </div>
             <p className="text-xs">{MOTION_STYLES[style].summary}</p>
             <ul className="list-disc space-y-0.5 pl-5 text-xs text-muted-foreground">{describeMotionStyle({ style, accent }).map(line => <li key={line}>{line}</li>)}</ul>
             <label className="block text-xs">Your notes on the look (optional)
-              <textarea name="motionNotes" value={notes} onChange={e => setNotes(e.target.value)} maxLength={300} rows={2} placeholder="e.g. Use our brand blue, keep titles short, no all-caps" className="mt-1 w-full rounded-md border bg-background p-2 text-sm" /></label>
+              <textarea name="motionNotes" value={notes} onChange={e => setNotes(e.target.value)} maxLength={300} rows={2} placeholder="e.g. Use our brand blue, keep titles short, no all-caps" className="fm-field mt-1 w-full" /></label>
           </fieldset>
-          <details className="rounded-md border p-3" data-testid="model-options">
+          <details className="rounded-lg bg-form-soft p-3" data-testid="model-options">
             <summary className="min-h-11 cursor-pointer text-xs font-medium leading-[2.75rem] text-muted-foreground">Options · Models <span className="font-normal">(Mac subscription; nothing here is paid)</span></summary>
             <div className="space-y-2 pt-1">
               {JOB_TYPES.map(type => {
@@ -70,7 +70,7 @@ export function MakeVideoDialog({ locationId, recordId, voices, availability, so
                 return (
                   <div key={type} className="text-xs">
                     <label className="block font-medium" htmlFor={`model-${type}`}>{JOB_TYPE_LABELS[type].label} <span className="font-normal text-muted-foreground">· {JOB_TYPE_LABELS[type].hint}</span></label>
-                    <select id={`model-${type}`} name={`model_${type}`} value={value} onChange={e => setPicks(p => ({ ...p, [type]: e.target.value }))} className="mt-1 min-h-11 w-full rounded-md border bg-background px-2 text-sm">
+                    <select id={`model-${type}`} name={`model_${type}`} value={value} onChange={e => setPicks(p => ({ ...p, [type]: e.target.value }))} className="fm-field mt-1 w-full">
                       <option value="default">Mac default (recommended)</option>
                       {modelChoices(type).map(m => <option key={`${m.provider}:${m.id}`} value={`${m.provider}:${m.id}`}>{m.provider === "codex" ? "Codex" : "Claude"} · {m.label}</option>)}
                     </select>
@@ -84,8 +84,8 @@ export function MakeVideoDialog({ locationId, recordId, voices, availability, so
           </details>
           <label className="flex min-h-11 items-center gap-2"><input type="checkbox" name="portrait" /> Force vertical (9:16); otherwise match the footage</label>
           <InternetResearchToggle ready={webReady} disabled={pending} name="internetResearch" />
-          <button type="submit" disabled={pending || (voiceover && !voices.some(v => v.id === voiceId && voiceStatus(v, avail).usable))} className="inline-flex min-h-11 items-center rounded-md bg-primary px-4 font-medium text-primary-foreground disabled:opacity-60">{pending ? (voiceover ? "Preparing narration…" : "Sending…") : "Make video"}</button>
-          {state.error ? <p role="alert" className="text-destructive">{state.error}</p> : null}
+          <button type="submit" disabled={pending || (voiceover && !voices.some(v => v.id === voiceId && voiceStatus(v, avail).usable))} className={formButtonClass({ variant: "primary" })}>{pending ? (voiceover ? "Preparing narration…" : "Sending…") : "Make video"}</button>
+          {state.error ? <p role="alert" className="fm-note">{state.error}</p> : null}
           {state.notice ? <p role="status">{state.notice}</p> : null}
         </form>
       </DialogContent>

@@ -63,6 +63,6 @@ export function StoryboardDrawingStatus({ run, sending, error }: { run: Storyboa
       {currentElapsed !== null ? `this shot ${storyboardTime(currentElapsed)} · ` : ""}
       {remaining ? estimate > 0 ? `about ${Math.max(1, Math.ceil(estimate / 60))} min ${run.status === "queued" ? "once started" : "remaining"} at ~${storyboardTime(average)} per preview` : "taking longer than estimated" : "finishing up"}
     </p> : finalElapsed !== null && Number.isFinite(finalElapsed) ? <p className="text-muted-foreground">Took {storyboardTime(finalElapsed)}</p> : null}
-    {error ? <p role="alert" className="text-destructive">{error}</p> : null}
+    {error ? <p role="alert" className="fm-note">{error}</p> : null}
   </section>;
 }
