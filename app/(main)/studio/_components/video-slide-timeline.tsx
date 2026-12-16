@@ -44,8 +44,8 @@ export function VideoSlideTimeline({ transcriptionId, frames, duration, transcri
         onClick={() => setActive({ slide, appearance })}
         className={`absolute top-0 h-full min-w-px rounded-sm ${slide === active.slide ? "bg-primary" : "bg-primary/35 hover:bg-primary/70"}`}
         style={{ left: `${(range.start / length) * 100}%`, width: `${((range.end - range.start) / length) * 100}%` }} />))}
-      <span className="absolute -bottom-4 left-0 text-[10px] text-muted-foreground">0:00</span>
-      <span className="absolute -bottom-4 right-0 text-[10px] text-muted-foreground">{clock(length)}</span>
+      <span className="absolute -bottom-4 left-0 text-xs text-muted-foreground">0:00</span>
+      <span className="absolute -bottom-4 right-0 text-xs text-muted-foreground">{clock(length)}</span>
     </div>
     <div className="mt-6 flex snap-x gap-2 overflow-x-auto pb-2" role="group" aria-label="Slide previews">
       {frames.map((f, slide) => <button key={f.frame_index} id={`slide-${f.frame_index}`} type="button" aria-pressed={slide === active.slide}
@@ -54,10 +54,10 @@ export function VideoSlideTimeline({ transcriptionId, frames, duration, transcri
         className={`group relative aspect-video w-36 shrink-0 snap-start overflow-hidden rounded-md border bg-muted text-left outline-none ${slide === active.slide ? "ring-2 ring-primary" : "opacity-80 hover:opacity-100 focus-visible:ring-2 focus-visible:ring-primary"}`}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={src(f)} alt="" loading="lazy" decoding="async" className="h-full w-full object-contain" />
-        <span className="absolute bottom-0 left-0 rounded-tr bg-black/70 px-1.5 py-0.5 text-[10px] font-medium text-white tabular-nums">{clock(ranges(f)[0].start)}</span>
+        <span className="absolute bottom-0 left-0 rounded-tr bg-black/70 px-1.5 py-0.5 text-xs font-medium text-white tabular-nums">{clock(ranges(f)[0].start)}</span>
       </button>)}
     </div>
-    <div className="grid gap-3 rounded-lg border bg-card p-3 sm:grid-cols-[minmax(0,16rem)_1fr]">
+    <div className="grid gap-3 rounded-lg bg-form-soft p-3 sm:grid-cols-[minmax(0,16rem)_1fr]">
       <a href={src(current)} target="_blank" rel="noopener noreferrer" className="block overflow-hidden rounded-md bg-muted" aria-label={`Open the slide at ${clock(shownAt)} full size`}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={src(current)} alt={`Slide at ${clock(shownAt)}`} className="aspect-video w-full object-contain" />

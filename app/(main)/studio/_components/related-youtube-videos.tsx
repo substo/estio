@@ -193,13 +193,13 @@ export function RelatedYoutubeVideos({ anchorId, draftResearch }: { anchorId: st
         {result?.alternateQuery && <button type="button" className="text-left text-sm text-primary underline disabled:opacity-50" disabled={loading} onClick={() => void search(true, result.alternateQuery ?? undefined)}>Try “{result.alternateQuery}”</button>}
       </form>}
       {loading ? <p role="status" className="text-sm text-muted-foreground">{slow ? "Waiting for your Mac… It must be on with the Studio companion running." : ranking ? "Your Mac is planning the search and checking each video’s relevance…" : "Searching YouTube…"}</p> : null}
-      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-      {saveError ? <p role="alert" className="text-sm text-destructive">{saveError}</p> : null}
+      {error ? <p role="alert" className="text-sm text-form-danger">{error}</p> : null}
+      {saveError ? <p role="alert" className="text-sm text-form-danger">{saveError}</p> : null}
       {result && <p className="text-xs text-muted-foreground">YouTube results for “{result.query}”{viaDevice ? " · searched through your connected phone’s network" : ""}</p>}
       {result && !videos.length && !loading ? <p className="text-sm text-muted-foreground">
         {result.videos.length ? "You skipped all results for this search." : "No other public videos found. Try a different search."}
       </p> : null}
-      {draftResearch && preview ? <section ref={draftPreview} tabIndex={-1} aria-label="Video preview" className="space-y-2 rounded-lg border p-3">
+      {draftResearch && preview ? <section ref={draftPreview} tabIndex={-1} aria-label="Video preview" className="space-y-2 rounded-lg bg-form-soft p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="break-words font-medium">{preview.title}</h3>
           <button type="button" className="min-h-10 text-sm text-primary underline"
@@ -211,7 +211,7 @@ export function RelatedYoutubeVideos({ anchorId, draftResearch }: { anchorId: st
         {relevant.length ? grid(relevant) : !loading ? <p className="text-sm text-muted-foreground">No videos scored as relevant to this source. Try Explore more or a different search.</p> : null}
         {less.length > 0 && <details className="space-y-3"><summary className="cursor-pointer text-sm text-muted-foreground">Less relevant ({less.length})</summary>{grid(less)}</details>}
       </> : unchecked.length > 0 ? <div className="space-y-3">
-        <p role="note" className="text-sm text-amber-700 dark:text-amber-400">Not checked for relevance{result?.note ? `. ${result.note.replace(/^Not checked for relevance: /, "")}` : "."}</p>
+        <p role="note" className="text-sm text-form-notice">Not checked for relevance{result?.note ? `. ${result.note.replace(/^Not checked for relevance: /, "")}` : "."}</p>
         <details className="space-y-3"><summary className="cursor-pointer text-sm text-muted-foreground">Show {unchecked.length} unchecked results anyway</summary>{grid(unchecked)}</details>
       </div> : null}
       {result?.runId ? <p className="text-xs"><Link className="text-primary underline" href={`/studio/related-history/${anchorId}`}>How these were chosen</Link></p> : null}

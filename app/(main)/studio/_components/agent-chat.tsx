@@ -277,7 +277,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
       <RelatedYoutubeVideos anchorId={recordId} draftResearch={{ phrase: researchPhrase, onChooseEvidence: chooseResearchEvidence }} />
     </div> : null}
     <div hidden={researchOpen} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3" role="log" aria-live="polite" aria-label="Conversation">
-      {resume && !resumeDismissed && turns.length === 0 && !record ? <div className="mr-6 space-y-2 rounded-lg border border-primary/40 bg-background p-3" role="group" aria-label="Earlier draft from this source">
+      {resume && !resumeDismissed && turns.length === 0 && !record ? <div className="mr-6 space-y-2 rounded-lg bg-form-soft p-3" role="group" aria-label="Earlier draft from this source">
         <p><strong>You already started a draft from this source:</strong> {resume.title}. {resume.turns ? `${resume.turns} earlier ${resume.turns === 1 ? "exchange" : "exchanges"}. ` : ""}Last changed {new Date(resume.updatedAt).toLocaleDateString()}.</p>
         <div className="flex flex-wrap gap-2"><Button asChild className="min-h-10"><Link href={resume.href}>Resume that draft</Link></Button>
           <Button type="button" variant="outline" className="min-h-10" onClick={() => { setResumeDismissed(true); const url = new URL(window.location.href); url.searchParams.set("new", "1"); window.history.replaceState(null, "", url); field.current?.focus(); }}>Start new</Button></div>
@@ -301,7 +301,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
         </div>
         {turn.status === "running" ? status(turn) : null}
         {turn.status === "failed" ? <div role="alert" className="mr-6 space-y-2 rounded-lg bg-muted p-3">
-          <p className="flex items-start gap-2 text-destructive"><AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />{turn.error ?? "The assistant stopped."}</p>
+          <p className="flex items-start gap-2 text-form-danger"><AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />{turn.error ?? "The assistant stopped."}</p>
           <p className="text-xs text-muted-foreground">Nothing was changed. {turn.id === last?.id ? "Send it again if you still want it." : ""}</p>
           {turn.id === last?.id ? <Button type="button" variant="outline" className="min-h-9 text-xs" disabled={sending} onClick={() => void send(turn.message, turn.selection)}>Send again</Button> : null}
         </div> : null}
@@ -323,7 +323,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
             const compared = comparison?.turnId === turn.id ? comparison.indices : [];
             const shortlisted = concept?.shortlist.includes(proposal.text) ?? false;
             return <div key={index} id={anchor} tabIndex={-1}
-              className="space-y-2 rounded-md border bg-background p-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+              className="space-y-2 rounded-lg bg-form-soft p-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{proposal.replaces ? `Proposed edit to your ${proposal.stage}` : `Proposed ${proposal.stage}`}</p>
               {proposal.replaces ? <p className="whitespace-pre-wrap break-words rounded bg-muted/60 p-2 text-xs text-muted-foreground line-through decoration-muted-foreground/60" data-patch-before>{proposal.replaces}</p> : null}
               {idea ? <div className="space-y-2 break-words text-sm">
@@ -339,7 +339,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
               {proposal.length ? <div className="space-y-1.5 text-xs" data-length-check>
                 <p className="text-muted-foreground">Estimated about {formatClock(proposal.length.estimatedSeconds)} spoken · {proposal.length.spokenWords} spoken words{proposal.length.cueWords ? ` (+${proposal.length.cueWords} cue words not counted)` : ""}{proposal.length.targetSeconds ? ` · requested about ${formatClock(proposal.length.targetSeconds)}` : ""}</p>
                 <SectionFit text={proposal.text} target={proposal.length.targetSeconds} />
-                {proposal.length.fit ? <p className={proposal.length.fit.state === "match" ? "font-medium text-emerald-700" : "font-medium text-amber-700"}>{proposal.length.fit.beyondSupported ? "That runtime is longer than one script can hold, so this is a part; ask for the next part when you are ready."
+                {proposal.length.fit ? <p className={proposal.length.fit.state === "match" ? "font-medium text-form-added-text" : "font-medium text-form-notice"}>{proposal.length.fit.beyondSupported ? "That runtime is longer than one script can hold, so this is a part; ask for the next part when you are ready."
                   : proposal.length.fit.state === "match" ? "Close to the request." : `${proposal.length.fit.percent}% ${proposal.length.fit.state} of the request${proposal.length.fit.meaningful ? " — it did not reach the length you asked for." : "."}`}</p> : null}
                 {proposal.length.fit && proposal.length.fit.state !== "match" && !proposal.length.fit.beyondSupported && proposal.length.targetSeconds ? <Button type="button" variant="outline" className="min-h-9 text-xs" disabled={sending || Boolean(running)}
                   onClick={() => void send(`${proposal.length!.fit!.state === "short" ? "Expand" : "Tighten"} the script to about ${proposal.length!.targetSeconds! <= 180 ? `${proposal.length!.targetSeconds} seconds` : `${Math.round(proposal.length!.targetSeconds! / 6) / 10} minutes`}`)}>{proposal.length.fit.state === "short" ? "Expand it" : "Tighten it"} to about {formatClock(proposal.length.targetSeconds)}</Button> : null}
@@ -355,7 +355,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
                     className="ml-2 inline-flex min-h-9 items-center font-medium text-primary hover:underline">Plan supporting clip</Link> : null}
                 </li>;
               })}</ul> : null}
-              {proposal.verify.length ? <ul className="list-disc space-y-0.5 pl-5 text-xs text-amber-700 dark:text-amber-400">{proposal.verify.map((item, i) => <li key={i}>Check before filming: {item}</li>)}</ul> : null}
+              {proposal.verify.length ? <ul className="list-disc space-y-0.5 pl-5 text-xs text-form-notice">{proposal.verify.map((item, i) => <li key={i}>Check before filming: {item}</li>)}</ul> : null}
               {proposal.replaces ? <p className="text-xs text-muted-foreground" data-patch-note>{patchable && after ? <>Only the selected words change; the rest stays exactly as saved. {proposal.stage === "Script" ? <>After applying, the whole script is about {formatClock(after.seconds)} spoken ({after.spokenWords} words).</> : null} <strong>{scriptEditor ? "Undo last script change" : "Undo last change"}</strong> restores it.</> : "The selected words changed since this edit was written, so it can't be applied. Select them again."}</p> : null}
               {replaces ? <p className="text-xs text-muted-foreground">This replaces your saved {proposal.stage}. {scriptEditor ? <><strong>Undo last script change</strong> restores it.</> : <><strong>Undo last change</strong> in the Draft panel restores it.</>}</p> : null}
               <div className="flex flex-wrap gap-2">
@@ -372,7 +372,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
           {comparison?.turnId === turn.id && comparison.indices.length === 2 ?
             <Button type="button" variant="outline" className="min-h-10" disabled={Boolean(running) || sending}
               onClick={() => prepareCreativeMessage(ideaComparisonPrompt(comparison.indices.map(index => turn.result!.proposals[index].text)))}>Compare these two ideas</Button> : null}
-          {turn.result.research ? <div className="space-y-1.5 rounded-md border border-dashed p-3 text-xs" data-research-suggestion>
+          {turn.result.research ? <div className="space-y-1.5 rounded-lg bg-form-soft p-3 text-xs text-form-muted" data-research-suggestion>
             <p><strong>Worth looking for:</strong> “{turn.result.research.query}” — {turn.result.research.reason}</p>
             <p className="text-muted-foreground">Save a result to this draft, then review its transcript and approve findings before choosing passages.</p>
             {record || source ? <Button type="button" variant="outline" className="min-h-9 text-xs" onClick={event => openRelated(turn.result!.research!.query, event.currentTarget)}><Search aria-hidden="true" className="mr-1.5 h-3.5 w-3.5" />Search related videos for this</Button> : null}
@@ -393,7 +393,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
             </div></details>
         </div> : null}
       </div>)}
-      {error ? <p role="alert" className="mr-6 rounded-lg bg-muted p-3 text-destructive">{error}</p> : null}
+      {error ? <p role="alert" className="mr-6 rounded-lg bg-muted p-3 text-form-danger">{error}</p> : null}
       <div ref={endRef} />
     </div>
     <div hidden={researchOpen} className="space-y-2 border-t p-3">
@@ -457,7 +457,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
         {newDraftHref && (turns.length || record) ? <Button asChild variant="ghost" className="min-h-9 px-2 text-xs"><Link href={newDraftHref}>Start a new draft</Link></Button> : null}
       </div>
       <StudioTextProviderChoice studioAgent compact provider={provider} onChange={chooseRoute} />
-      {routeNote ? <p role="status" className="text-xs text-amber-700 dark:text-amber-400">{routeNote}</p> : null}
+      {routeNote ? <p role="status" className="text-xs text-form-notice">{routeNote}</p> : null}
       {<p className="text-xs text-muted-foreground">Each message may use up to four model calls on this route. Saved source text is read only when needed.</p>}
       <p role="status" className="text-xs text-muted-foreground">{dictation.listening ? "Listening…" : dictation.note}</p>
     </div>
