@@ -185,6 +185,8 @@ The post-build cleanup check deferred this active checkout and cleared zero byte
 
 ## Phase 4 — Library and external sources
 
+16 December. [General map acceptance](2026-12-16/knowledge-v2-video-map-acceptance.md) applies across subjects, languages, brands and users. Use a procedure only when supported. Preserve attribution and separate interpretations, conflicting claims and independent ideas.
+
 16 December. [Production check](2026-12-16/knowledge-v2-video-takeaway-progress.md#production-verification) confirmed green release `4c4d12e1`, build `iz59ItcZsKh7-0eFqhZPO`. One read, 62 quoted points and no active link. Both preview attempts reached sign-in. The owner requested a connected video map after seeing the flat list.
 
 16 December. [Key point progress and Mac waiting reasons](2026-12-16/knowledge-v2-video-takeaway-progress.md#release-candidate) passed the full build at `4c4d12e1`. The remote and canonical release match. Production verification remains open.

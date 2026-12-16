@@ -1,0 +1,31 @@
+# A map for any video
+
+The first question is “What can I understand or use here?” A tutorial is one possible answer. The source determines the structure. A brand, user profile or topic name does not determine it.
+
+## Reading principles
+
+- Lead with a short summary. Make it clear when only the description was available or the summary covers limited text.
+- Give related points a meaningful heading. Keep the idea, its reasons, qualifications and examples accessible together. A long source can need several levels.
+- Show a procedure only when the material connects actions to an outcome. Preserve the difference between sequence in the recording and sequence required by the method.
+- Keep speakers and their claims together. Preserve uncertainty, exceptions, rebuttals and open questions. A frequently repeated view is still a view. Do not infer the viewer's beliefs or a brand's position.
+- Put exact quotes and timestamps behind unobtrusive references. Support touch and keyboard use. Opening a citation must preserve the reading position.
+- Make proposed applications distinguishable from the source. Keep a reusable group intact when drafting an adaptation. Sharing still requires a destination and consent.
+
+## What to check
+
+These examples are tests for the same principles. They are not categories to hard-code in a prompt.
+
+| Source shape | Useful first view | Failure to reject |
+| --- | --- | --- |
+| Demonstration | Outcome and connected steps, then examples and constraints | Forty labels for one method, or an example tool presented as essential |
+| Interview with incompatible viewpoints | One shared question, each speaker's explanation and its limits | A merged conclusion that neither speaker made |
+| Talk interpreting a text | The interpretation, supporting passage and alternative readings where present | An interpretation promoted to fact or attributed to the viewer |
+| Discussion of a public proposal | The proposal, reasons for and against, conditions and unanswered questions | A prediction presented as a verified outcome or an invented opposing side |
+| Independent suggestions | Ideas grouped by purpose with examples | Numbers that imply the suggestions must be followed in order |
+| Incomplete read | Saved parts, progress and an explicit gap | A complete conclusion inferred from partial input |
+
+## Existing recording check
+
+A read-only check on 16 December found 62 saved findings across 16 parts. They use 40 distinct leaf paths and 46 different editorial use labels. One top-level topic contains 56 of the findings. The saved summary is available. The [example adaptation](knowledge-v2-video-map-example.md) illustrates one possible use.
+
+The initial development presenter kept 62 distinct keys and 62 numbered references. It exposed three groups and ten timed sections. This only tests coverage. It does not show that the section titles explain the material or that every step belongs to one method. The final review must also check unrelated advice and opposing claims.
