@@ -64,10 +64,10 @@ interface SkillRuntimeSettingsProps {
 
 const OBJECTIVE_OPTIONS = [
     { value: "nurture", label: "Nurture" },
-    { value: "book_viewing", label: "Book Viewing" },
+    { value: "book_viewing", label: "Book viewing" },
     { value: "revive", label: "Revive" },
-    { value: "listing_alert", label: "Listing Alert" },
-    { value: "deal_progress", label: "Deal Progress" },
+    { value: "listing_alert", label: "Listing alert" },
+    { value: "deal_progress", label: "Deal progress" },
 ];
 
 const AGGRESSIVENESS_OPTIONS = [
@@ -410,7 +410,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
     return (
         <div className="space-y-4">
             <div className="space-y-1">
-                <h3 className="text-lg font-medium">Skill Runtime Hub</h3>
+                <h3 className="text-lg font-medium">Skill runtime hub</h3>
                 <p className="text-sm text-muted-foreground">
                     Unified policy-driven runtime for manual drafts, semi-auto, mission orchestration, and cron follow-ups.
                 </p>
@@ -442,7 +442,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
             <div className="flex items-center gap-2">
                 <Button type="button" onClick={runRuntimeNow} disabled={running}>
                     {running ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <PlayCircle className="mr-2 h-4 w-4" />}
-                    Run Runtime Now
+                    Run runtime now
                 </Button>
                 <Button type="button" variant="outline" onClick={refreshRuntimeData} disabled={refreshing}>
                     {refreshing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
@@ -499,7 +499,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                         </div>
                     </div>
                     <div className="grid gap-2">
-                        <Label className="text-xs text-muted-foreground">Learning Content</Label>
+                        <Label className="text-xs text-muted-foreground">Learning content</Label>
                         <Textarea
                             className="min-h-28 text-xs"
                             value={learningDraft.content}
@@ -509,7 +509,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                         <div className="flex justify-end">
                             <Button type="button" onClick={submitLearningProposal} disabled={submittingLearning}>
                                 {submittingLearning ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
-                                Submit Learning
+                                Submit learning
                             </Button>
                         </div>
                     </div>
@@ -560,7 +560,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
 
             <div className="space-y-3 rounded-lg border p-4">
                 <div className="flex items-center justify-between">
-                    <p className="text-sm font-medium">Skill Policies</p>
+                    <p className="text-sm font-medium">Skill policies</p>
                     <p className="text-xs text-muted-foreground">Global baseline: US+EU safe, human approval only</p>
                 </div>
 
@@ -617,7 +617,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                                         </select>
                                     </div>
                                     <div className="grid gap-1">
-                                        <Label className="text-xs text-muted-foreground">Min Score</Label>
+                                        <Label className="text-xs text-muted-foreground">Min score</Label>
                                         <Input
                                             type="number"
                                             min={0}
@@ -651,7 +651,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
 
                                 <div className="grid gap-3 md:grid-cols-3">
                                     <div className="grid gap-1">
-                                        <Label className="text-xs text-muted-foreground">Style Profile</Label>
+                                        <Label className="text-xs text-muted-foreground">Style profile</Label>
                                         <Input
                                             value={policy.stylePolicy.profile}
                                             onChange={(event) => updatePolicy(policy.id, {
@@ -675,7 +675,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                                         />
                                     </div>
                                     <div className="grid gap-1">
-                                        <Label className="text-xs text-muted-foreground">Research Depth Budget</Label>
+                                        <Label className="text-xs text-muted-foreground">Research depth budget</Label>
                                         <Input
                                             type="number"
                                             min={1}
@@ -693,7 +693,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
 
                                 <div className="grid gap-2">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <Label className="text-xs text-muted-foreground">Custom Prompt</Label>
+                                        <Label className="text-xs text-muted-foreground">Custom prompt</Label>
                                         <div className="flex flex-wrap items-center gap-2">
                                             {promptVersions
                                                 .filter((version) => version.skillId === policy.skillId)
@@ -713,7 +713,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                                                 {learningBusyId === `revert:${policy.skillId}:default`
                                                     ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                                                     : <RotateCcw className="mr-2 h-4 w-4" />}
-                                                Revert Default
+                                                Revert default
                                             </Button>
                                         </div>
                                     </div>
@@ -737,7 +737,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                                         disabled={busyPolicyId === policy.id}
                                     >
                                         {busyPolicyId === policy.id ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                                        Save Policy
+                                        Save policy
                                     </Button>
                                 </div>
                             </div>
@@ -749,7 +749,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
             <div className="space-y-3 rounded-lg border p-4">
                 <div className="flex items-center gap-2">
                     <Sparkles className="h-4 w-4 text-form-accent" />
-                    <p className="text-sm font-medium">Decision Simulator</p>
+                    <p className="text-sm font-medium">Decision simulator</p>
                 </div>
                 <div className="grid gap-3 md:grid-cols-3">
                     <div className="grid gap-1">
@@ -778,7 +778,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                 <div className="flex items-center justify-between gap-2">
                     <Button type="button" variant="outline" onClick={simulateDecision} disabled={simulating}>
                         {simulating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
-                        Simulate Decision
+                        Simulate decision
                     </Button>
                     {simulationResult?.selected && (
                         <p className="text-xs text-form-added-text">
@@ -794,7 +794,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                                     <th className="px-2 py-1 text-left font-medium">Skill</th>
                                     <th className="px-2 py-1 text-left font-medium">Objective</th>
                                     <th className="px-2 py-1 text-left font-medium">Score</th>
-                                    <th className="px-2 py-1 text-left font-medium">Hold Reason</th>
+                                    <th className="px-2 py-1 text-left font-medium">Hold reason</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -814,7 +814,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
 
             <div className="grid gap-3 md:grid-cols-2">
                 <div className="space-y-2 rounded-lg border p-3">
-                    <p className="text-sm font-medium">Recent Decisions</p>
+                    <p className="text-sm font-medium">Recent decisions</p>
                     {decisions.length === 0 ? (
                         <p className="text-xs text-muted-foreground">No recent decisions yet.</p>
                     ) : (
@@ -843,7 +843,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                     )}
                 </div>
                 <div className="space-y-2 rounded-lg border p-3">
-                    <p className="text-sm font-medium">Recent Runtime Jobs</p>
+                    <p className="text-sm font-medium">Recent runtime jobs</p>
                     {jobs.length === 0 ? (
                         <p className="text-xs text-muted-foreground">No recent runtime jobs yet.</p>
                     ) : (

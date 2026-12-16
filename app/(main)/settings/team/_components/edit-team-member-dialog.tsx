@@ -64,7 +64,7 @@ export function EditTeamMemberDialog({ user }: EditTeamMemberDialogProps) {
             </DialogTrigger>
             <DialogContent className="sm:max-w-[425px]">
                 <DialogHeader>
-                    <DialogTitle>Edit Team Member</DialogTitle>
+                    <DialogTitle>Edit team member</DialogTitle>
                     <DialogDescription>
                         Update profile details for {user.email}.
                     </DialogDescription>
@@ -72,7 +72,7 @@ export function EditTeamMemberDialog({ user }: EditTeamMemberDialogProps) {
                 <form onSubmit={handleSubmit} className="grid gap-4 py-4">
                     <div className="grid grid-cols-2 gap-4">
                         <div className="grid gap-2">
-                            <Label htmlFor="firstName">First Name</Label>
+                            <Label htmlFor="firstName">First name</Label>
                             <Input
                                 id="firstName"
                                 name="firstName"
@@ -81,7 +81,7 @@ export function EditTeamMemberDialog({ user }: EditTeamMemberDialogProps) {
                             />
                         </div>
                         <div className="grid gap-2">
-                            <Label htmlFor="lastName">Last Name</Label>
+                            <Label htmlFor="lastName">Last name</Label>
                             <Input
                                 id="lastName"
                                 name="lastName"
@@ -91,7 +91,7 @@ export function EditTeamMemberDialog({ user }: EditTeamMemberDialogProps) {
                         </div>
                     </div>
                     <div className="grid gap-2">
-                        <Label htmlFor="phone">Phone Number</Label>
+                        <Label htmlFor="phone">Phone number</Label>
                         <Input
                             id="phone"
                             name="phone"
@@ -105,7 +105,7 @@ export function EditTeamMemberDialog({ user }: EditTeamMemberDialogProps) {
                         </Button>
                         <Button type="submit" disabled={isPending}>
                             {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                            Save Changes
+                            Save changes
                         </Button>
                     </DialogFooter>
                 </form>
