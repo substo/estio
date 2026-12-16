@@ -27,6 +27,7 @@ import { SourcesView } from "./sources-view";
 import { SubjectRemoval } from "../../subject-removal";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Subject settings" };
 
 const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "long", timeZone: "UTC" });
 
@@ -82,7 +83,6 @@ export default async function KnowledgeSubjectSettingsPage({ params, searchParam
     </section>
     {preferences?.subject && <ReviewPreferences locationId={locationId} scopes={[
       { id: subjectId, label: subject.name, prefs: preferences.subject },
-      { id: null, label: "Whole Location", prefs: preferences.location },
     ]} />}
     {canEdit && <SubjectRemoval locationId={locationId} subjectId={subjectId} name={subject.name} />}
   </SourcesView>;

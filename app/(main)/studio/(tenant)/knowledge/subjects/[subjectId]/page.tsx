@@ -167,7 +167,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   const tabs: SubjectTab[] = [
     ...editable && (waiting > 0 || review.open && !review.recent)
       ? [{ key: "review" as const, label: "Review", href: subjectUpdatesHref(subjectId), count: waiting, current: review.open && !review.recent && !review.applied }] : [],
-    { key: "sources", label: "Sources", href: `/studio/knowledge/subjects/${subjectId}/settings` },
+    { key: "sources", label: "Sources", href: `/studio/knowledge/subjects/${subjectId}/settings#accepted-sources` },
     ...editable && (hasRecent || topicHistory.items.length > 0 || review.recent)
       ? [{ key: "history" as const, label: "History", href: subjectRecentChangesHref(subjectId), current: review.recent || review.applied }] : [],
   ];
@@ -177,7 +177,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
       : subject.subject.is_our_business && <span className="studio-chip"><Check aria-hidden className="size-4 text-emerald-600 dark:text-emerald-400" />Our business</span>}
     {canLearn && <LearnProjectControl checkoutState={checkoutState ?? undefined} saved={checkoutState?.projectScopes} initiallyOpen={query.learn === "1"} />}
     {canDecide && <Link href={`/studio/knowledge/subjects/${subjectId}/publication`} className="studio-action">Website publication</Link>}
-    <Link href={`/studio/knowledge/subjects/${subjectId}/settings`} className="studio-action">Knowledge settings</Link>
+    <Link href={`/studio/knowledge/subjects/${subjectId}/settings`} className="studio-action">Subject settings</Link>
     {editable && isAdmin && <SubjectRemoval locationId={locationId} subjectId={subjectId} name={subject.name} />}
   </>;
   const actions = <SubjectTabs tabs={tabs} more={more} maintenance={maintenance && <SubjectMaintenance locationId={locationId} subjectId={subjectId} status={maintenance} />} />;

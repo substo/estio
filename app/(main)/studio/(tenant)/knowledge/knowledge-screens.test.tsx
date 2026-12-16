@@ -577,15 +577,26 @@ test("the subject header shows breadcrumb and only the tabs that have something 
   assert.match(topic, /<a[^>]*href="\/s"[^>]*>Estio<\/a>[^]*aria-current="page">Locations/);
   const tabs = renderToStaticMarkup(<SubjectTabs tabs={[
     { key: "review", label: "Review", href: "/r", count: 6, current: true }, { key: "sources", label: "Sources", href: "/x" },
-  ]} more={<a href="/m">Knowledge settings</a>} />);
+  ]} more={<a href="/m">Subject settings</a>} />);
   assert.match(tabs, /aria-current="page"[^>]*>Review<span[^>]*>·<\/span><span class="studio-count">6<\/span>/);
   assert.match(tabs, />Sources</);
   assert.doesNotMatch(tabs, /Publish|History/);
   // The ··· disclosure is a real button that starts closed.
   assert.match(tabs, /<button[^>]*aria-expanded="false"[^>]*aria-label="More"/);
   assert.match(tabs, /class="kf-more-panel" hidden=""/);
+  assert.match(tabs, />Subject settings<\/a>/);
   const bare = renderToStaticMarkup(<SubjectTabs tabs={[{ key: "sources", label: "Sources", href: "/x" }]} />);
   assert.doesNotMatch(bare, /aria-label="More"|Review/);
+});
+
+test("the Subject settings heading names the subject and links to the two parent scopes", async () => {
+  const { SubjectSettingsHeading } = await import("./subjects/[subjectId]/settings/subject-settings-heading");
+  const html = renderToStaticMarkup(<SubjectSettingsHeading subjectId={id} subjectName="Platform research" />);
+  assert.match(html, /href="\/studio\/knowledge"[^>]*>Knowledge<\/a>/);
+  assert.match(html, new RegExp(`href="/studio/knowledge/subjects/${id}"[^>]*>Platform research</a>`));
+  assert.match(html, /aria-current="page">Subject settings<\/span>/);
+  assert.match(html, /<h1[^>]*>Subject settings<\/h1><p[^>]*>Platform research<\/p>/);
+  assert.match(html, /href="\/settings\/knowledge\?from=studio"[^>]*>Knowledge settings<\/a>/);
 });
 
 test("the rail marks the topic a change waits in", async () => {
@@ -740,7 +751,7 @@ test("the setup review shows a nested outline and one acceptance separate from s
 });
 
 
-test("Knowledge settings shows the subject learning mode and restricts editing", () => {
+test("Subject settings shows the subject learning mode and restricts editing", () => {
   const save = async () => ({ mode: "auto" as const });
   const automatic = renderToStaticMarkup(<SubjectLearningMode mode="auto" save={save} />);
   const ask = renderToStaticMarkup(<SubjectLearningMode mode="ask" save={save} />);
