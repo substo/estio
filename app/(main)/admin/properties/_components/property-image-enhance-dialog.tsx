@@ -2400,7 +2400,7 @@ export function PropertyImageEnhanceDialog({
                                 defaultExpanded
                                 hideWhenEmpty={false}
                                 title="Property AI Usage"
-                                className="shadow-sm xl:col-span-2"
+                                className="xl:col-span-2"
                                 currency={usageCurrencyCode}
                                 showSummaryHeader={false}
                             />

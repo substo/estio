@@ -386,7 +386,7 @@ export function ContactDetailPanel({ prospect, onAccept, onReject, isPending, lo
                       params.delete('q');
                       router.push(`?${params.toString()}`);
                     }}
-                    className={`rounded-lg border bg-background overflow-hidden transition-all cursor-pointer hover:ring-2 hover:ring-primary/30 hover:shadow-md ${(!isListingNew || listing.isExpired) ? 'opacity-60' : ''}`}
+                    className={`rounded-lg border bg-background overflow-hidden transition-all cursor-pointer hover:ring-2 hover:ring-primary/30 ${(!isListingNew || listing.isExpired) ? 'opacity-60' : ''}`}
                   >
                     {thumb ? (
                       <div className="h-32 bg-muted">
