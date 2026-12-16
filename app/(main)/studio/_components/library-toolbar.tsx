@@ -38,8 +38,8 @@ export function LibraryToolbar({ request, view, platform }: { request: SearchReq
       <label className="fm-body flex min-h-8 items-center gap-2"><input type="checkbox" name="archived" value="1" defaultChecked={request.archived} className="size-4 accent-[var(--form-ink)]" /> Show archived items</label>
     </div>
     <div className="flex items-center justify-between gap-2 pt-1">
-      <Link href="/studio/bin" className={formButtonClass({ variant: "ghost", size: "sm" })}><Trash2 aria-hidden="true" /> Bin</Link>
-      <FormButton type="submit" variant="primary" size="sm">Apply filters</FormButton>
+      <Link href="/studio/bin" className={formButtonClass({ variant: "ghost" })}><Trash2 aria-hidden="true" /> Bin</Link>
+      <FormButton type="submit" variant="primary">Apply filters</FormButton>
     </div>
   </form>;
 
@@ -51,22 +51,28 @@ export function LibraryToolbar({ request, view, platform }: { request: SearchReq
       event.preventDefault();
       router.push(searchHref({ ...request, q: query.trim(), view, platform }));
     }} className="flex h-full min-w-0 flex-1 items-center gap-1">
-      <FormButton type="submit" variant="ghost" size="icon-sm" aria-label="Search" icon={<Search aria-hidden="true" />} />
+      <FormButton type="submit" variant="ghost" size="icon" aria-label="Search" icon={<Search aria-hidden="true" />} />
       <input type="search" aria-label="Search the library" value={query} onChange={event => setQuery(event.target.value)} minLength={MIN_QUERY} maxLength={MAX_QUERY} placeholder="Search library…" />
     </form>
     <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
-      <PopoverTrigger asChild>
-        <FormButton variant={filtered ? "primary" : "surface"} size="sm" aria-label={filterLabel} className="hidden max-w-[55%] sm:inline-flex" icon={filterIcon}>
-          <span className="truncate">{[request.scope !== "all" ? scope : null, platformLabels[platform as keyof typeof platformLabels]].filter(Boolean).join(" · ") || "Filters"}</span>
-        </FormButton>
-      </PopoverTrigger>
-      <PopoverContent align="end" aria-label="Search filters" className="max-h-[var(--radix-popover-content-available-height)] w-80 overflow-y-auto rounded-form-block border-0 p-4 shadow-[var(--form-shadow-floating)]">{filters}</PopoverContent>
+      <div className="hidden max-w-[55%] sm:block">
+        <PopoverTrigger asChild>
+          <FormButton variant={filtered ? "secondary" : "ghost"} aria-label={filterLabel} className="max-w-full" icon={filterIcon}>
+            <span className="truncate">{[request.scope !== "all" ? scope : null, platformLabels[platform as keyof typeof platformLabels]].filter(Boolean).join(" · ") || (filtered ? "Filters applied" : "Filters")}</span>
+          </FormButton>
+        </PopoverTrigger>
+      </div>
+      <PopoverContent align="end" aria-label="Search filters" className="max-h-[var(--radix-popover-content-available-height)] w-80 overflow-y-auto rounded-form-block border-0 p-4 shadow-[var(--form-shadow-floating)] motion-reduce:!animate-none">{filters}</PopoverContent>
     </Popover>
     <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
-      <SheetTrigger asChild>
-        <FormButton variant={filtered ? "primary" : "surface"} size="icon-sm" aria-label={filterLabel} className="sm:hidden" icon={filterIcon} />
-      </SheetTrigger>
-      <SheetContent side="bottom" aria-describedby={undefined} className="max-h-[85dvh] space-y-4 overflow-y-auto rounded-t-[22px] border-0 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+      <div className="sm:hidden">
+        <SheetTrigger asChild>
+          <FormButton variant="ghost" size="icon" aria-label={filterLabel}
+            icon={<>{filterIcon}{filtered ? <span aria-hidden="true" className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-form-ink" /> : null}</>}
+            className="relative" />
+        </SheetTrigger>
+      </div>
+      <SheetContent side="bottom" aria-describedby={undefined} className="max-h-[85dvh] space-y-4 overflow-y-auto rounded-t-[22px] border-0 pb-[max(1.5rem,env(safe-area-inset-bottom))] motion-reduce:!animate-none">
         <SheetTitle className="fm-h3">Search filters</SheetTitle>
         {filters}
       </SheetContent>
