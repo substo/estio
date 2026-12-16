@@ -498,3 +498,14 @@ select.fm-field { width: auto; padding-right: 1.5rem; }
 .fm-legal ul { padding-inline-start: 1.25rem; display: grid; gap: 0.5rem; }
 .fm-legal code { padding: 0.05rem 0.35rem; border-radius: 6px; background: var(--form-soft); font-size: 0.9em; }
 .fm-legal strong { color: var(--form-ink); }
+
+/* Bridge: shadcn primitives inside Form */
+.form-scope [data-ui="button"].rounded-md { border-radius: 9999px; }
+.form-scope [data-ui="button"][data-variant="outline"].border { border-color: transparent; background: var(--form-soft); }
+.form-scope [data-ui="button"][data-variant="outline"].border:hover { background: var(--form-soft-hover); }
+.form-scope [data-ui="card"].shadow-sm { box-shadow: none; }
+.form-scope [data-ui="card"].border.bg-card { border-color: transparent; background: var(--form-soft); border-radius: var(--form-radius-block); }
+.form-scope [data-ui="field"].border-input { border-color: transparent; background: var(--form-soft); }
+.form-scope [data-ui="card"].bg-card [data-ui="field"].border-input { background: var(--form-surface); }
+/* One ring only: fields keep their own ring, so drop the scope outline. */
+.form-scope [data-ui="field"]:focus-visible { outline: none; }
