@@ -6,13 +6,13 @@ All seven phases are live for internal use. **Video learning is partially verifi
 
 [Open Studio → Knowledge](https://substo.com/studio/knowledge) · [Detailed tracker](knowledge-v2-progress.md) · [Original acceptance tests](knowledge-v2-architecture.md#phase-1--prove-the-learning-loop)
 
-## In integration · Library synthesis and reuse
+## Live web release · Library synthesis and reuse
 
 The [new reader and creation workflow](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#creation-handoff) combine related points across a video. A short overview leads to concepts, methods and attributed views. Brainstorm suggests new directions. The creator edits a brief and decides when to send it to the source Assistant. Applying the script requires another action. No video has been linked or reprocessed for this work.
 
-The [concurrent Send fix](2026-12-16/knowledge-v2-video-send-concurrency.md) reproduced the original database deadlock. Two identical submissions now returned the same turn and one job in the disposable test. The new reader and single-concept Review remain in integration.
+The [concurrent Send fix](2026-12-16/knowledge-v2-video-send-concurrency.md) reproduced the original database deadlock. Two identical submissions now returned the same turn and one job in the disposable test. The new reader and single-concept Review are deployed. Signed-in acceptance remains open.
 
-The [release checks](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#mac-contention-and-release-order) now use one shared Mac gate for builds, full typechecks and deployments. An older checkout can still start work independently. [The combined build passed](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#integrated-prebuild), with 150 database tests and 57 focused checks. Release `7d98c9bb` is staged. Production still serves `1dd96eba`. Live synthesis quality remains unverified.
+The [release checks](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#mac-contention-and-release-order) now use one shared Mac gate for builds, full typechecks and deployments. An older checkout can still start work independently. [The combined build passed](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#integrated-prebuild), with 150 database tests and 57 focused checks. [Production verification](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#production-rollout) confirmed blue release `7d98c9bb`, build `rYDM9ed1UiFKbdPr4Oxws`. The browser preview reached sign-in.
 
 ## Library key points
 
