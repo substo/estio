@@ -10,6 +10,8 @@ All seven phases are live for internal use. **Video learning is partially verifi
 
 The [new reader and creation workflow](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#creation-handoff) combine related points across a video. A short overview leads to concepts, methods and attributed views. Brainstorm suggests new directions. The creator edits a brief and decides when to send it to the source Assistant. Applying the script requires another action. No video has been linked or reprocessed for this work.
 
+**Release hold.** The [concurrent Send test](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#concurrent-send-release-gate) exposed a database deadlock when two requests submit the same brief. The new reader and single-concept Review remain in integration.
+
 ## Library key points
 
 **[The map is live](2026-12-16/knowledge-v2-video-map-acceptance.md#production-verification).** Open the Library video and select Knowledge. Start at the summary. Choose a topic and expand a section. Hover, focus or tap a number for the quote.

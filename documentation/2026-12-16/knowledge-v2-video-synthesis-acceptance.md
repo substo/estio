@@ -89,3 +89,11 @@ Merge `e514eeea` combines [Remember](knowledge-v2-video-remember-verification.md
 All 57 focused tests passed, including three offline browser fixtures. The 43-entry scoped strict TypeScript check passed. The first combined routing run stopped before the new SQL assertions. A Knowledge-only fixture worker claimed a synthetic diagnostic and failed with `unknown_job_kind`. A light diagnostic can run before Ask AI starts. The fixture now queues that diagnostic inside the active Ask lease and retains the second worker's claim, completion and exclusion checks. No production scheduling code changed.
 
 The next run passed the 3,300-record recovery case with 14 receipts and no paid charges. Synthesis and Remember passed their database assertions. The older end-to-end video test expected the original ready response. The actual result included the new selection identifier. The test now checks that this identifier matches the final completed synthesis job, including after a simulated provider retry.
+
+### Concurrent Send release gate
+
+On `fec92ea8` the real device-path retry test passed with the exact Remember job ID. Remember and synthesis passed the SQL assertions, and all 44 scoped strict TypeScript entries and both standalone starts passed. The routing run then stopped at the concurrent first Send case in `lib/studio/agent.db.test.ts`. PostgreSQL raised `40P01` while the first caller queued round 1. This run completed 136 of the first 137 tests successfully. The suite stopped before the remaining cases. The earlier creation check passed once, so a single green rerun would be insufficient.
+
+Keep the concurrent calls. Require one saved turn, one model job, matching responses, no false failure and unchanged checks for stale or altered input. Repeat the race on the final disposable schema. Complete all release checks on the fixed candidate. Production remains on the earlier release. No Library link, model invocation or change to the owner's draft was part of these tests.
+
+The other build released its own cache. The Knowledge coordinator did not clear another Form cache during this check. Recheck storage before building.
