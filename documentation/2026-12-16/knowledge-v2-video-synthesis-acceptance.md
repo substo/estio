@@ -97,3 +97,7 @@ On `fec92ea8` the real device-path retry test passed with the exact Remember job
 Keep the concurrent calls. Require one saved turn, one model job, matching responses, no false failure and unchanged checks for stale or altered input. Repeat the race on the final disposable schema. Complete all release checks on the fixed candidate. Production remains on the earlier release. No Library link, model invocation or change to the owner's draft was part of these tests.
 
 The other build released its own cache. The Knowledge coordinator did not clear another Form cache during this check. Recheck storage before building.
+
+### Concurrent Send fix
+
+[Commit 90aaa7f8](knowledge-v2-video-send-concurrency.md) reproduces the original lock cycle with controlled concurrent requests. The admission checks retain the current Location and manager role. The failure command checks for the exact first-round job before changing a turn's status. The combined reader checks passed all 57 tests, including phone, keyboard and desktop fixtures for both reuse and Remember. The 44-entry strict TypeScript check and both standalone starts passed.

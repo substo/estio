@@ -10,7 +10,7 @@ All seven phases are live for internal use. **Video learning is partially verifi
 
 The [new reader and creation workflow](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#creation-handoff) combine related points across a video. A short overview leads to concepts, methods and attributed views. Brainstorm suggests new directions. The creator edits a brief and decides when to send it to the source Assistant. Applying the script requires another action. No video has been linked or reprocessed for this work.
 
-**Release hold.** The [concurrent Send test](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#concurrent-send-release-gate) exposed a database deadlock when two requests submit the same brief. The new reader and single-concept Review remain in integration.
+The [concurrent Send fix](2026-12-16/knowledge-v2-video-send-concurrency.md) reproduced the original database deadlock. Two identical submissions now returned the same turn and one job in the disposable test. The new reader and single-concept Review remain in integration.
 
 ## Library key points
 
