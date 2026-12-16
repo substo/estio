@@ -6,7 +6,7 @@ import { createStudioDb } from "./db";
 import { createSubscriptionTextRunHandler } from "./companion/text-run";
 import { createLocalTextAdapter } from "./companion/providers";
 import { defaultDeviceConfig } from "./devices-policy";
-import { videoCreationEvidence, videoCreationMaterial, videoMaterialRevision, type VideoBriefCommand, type VideoSynthesisRead } from "./video-creation-context";
+import { videoCreationEvidence, videoCreationMaterial, videoMaterialRevision, type VideoBriefCommand } from "./video-creation-context";
 
 
 // Runs only from scripts/test-studio-ai-routing.sh (needs --experimental-test-module-mocks) against its disposable cluster.
@@ -42,7 +42,6 @@ const source = "e1a90000-0000-4000-8000-0000000000a1", draft = "e1a90000-0000-40
 const sql = (text: string, ...values: unknown[]) => client.$queryRawUnsafe<Array<Record<string, any>>>(text, ...values);
 let agent: typeof import("./agent");
 let policy: typeof import("./agent-policy");
-const synthesisFixtures = new Map<string, VideoSynthesisRead>();
 
 /** Deterministic stand-in for the Mac model: claims the queued round, reads its snapshot, answers by script. */
 async function model(script: (snapshot: any) => unknown) {
@@ -83,14 +82,6 @@ before(async () => {
         report='{"handlers":["studio.text_run"],"studioAgentVersion":4,"codex":{"ready":true,"authenticated":true,"loginMethod":"chatgpt"},"capacity":{"codex":true}}' where id=d; return d; end $$`);
   await sql(`select public.test_pair_device($1,$2,'AGENTBBB',$3)`, loc, user, token);
   await db.call("studio_create_substo_location", { p_location_id: "e1a90000-0000-4000-8000-000000000002", p_name: "Agent other", p_clerk_user_id: "other-user" });
-  const extraction = await import("./knowledge-extraction");
-  mock.module(here("./knowledge-extraction.ts"), { namedExports: { ...extraction,
-    getKnowledgeOutline: async (locationId: string, outlineId: string) => {
-      const outline = await extraction.getKnowledgeOutline(locationId, outlineId);
-      const synthesis = synthesisFixtures.get(outlineId);
-      return outline && synthesis ? { ...outline, synthesis } : outline;
-    },
-  } });
   agent = await import("./agent");
   policy = await import("./agent-policy");
 });
@@ -882,17 +873,17 @@ test("the selected Library video reaches the claimed model prompt, keeps exact e
   const transcript = saved.map(passage => passage.quote).join("\n");
   await sql(`INSERT INTO studio.studio_records(location_id,id,kind,title,payload)
     VALUES($1,$2::uuid,'reference','Watering after rain',$3::jsonb)`,
-    loc, video, JSON.stringify({ transcript, url: "https://www.youtube.com/watch?v=fixture0001", notes: "PRIVATE_NOTE_ONLY" }));
+    loc, video, JSON.stringify({ transcript, format: "video", url: "https://www.youtube.com/watch?v=fixture0001", notes: "PRIVATE_NOTE_ONLY" }));
   const [basis] = await sql(`SELECT studio.studio_outline_input($1,$2::uuid,1,'record_text','transcript') AS input`, loc, video);
   await sql(`INSERT INTO studio.studio_knowledge_outlines(location_id,id,request_id,actor_app,actor_id,source_id,source_version,source_snapshot,input_mode,input_id,fingerprint,request,plan)
-    VALUES($1,$2::uuid,gen_random_uuid(),'substo',$3,$4::uuid,1,'{}','record_text','transcript',$5,'{"provider":"subscription"}','{}')`, loc, outlineId, user, video, basis.input.fingerprint);
+    VALUES($1,$2::uuid,gen_random_uuid(),'substo',$3,$4::uuid,1,'{}','record_text','transcript',$5,'{"provider":"subscription"}','[{"start":0,"count":5}]')`, loc, outlineId, user, video, basis.input.fingerprint);
   const jobId = crypto.randomUUID();
   await sql(`INSERT INTO studio.studio_jobs(id,location_id,kind,status,finished_at) VALUES($1::uuid,$2,'studio.text_run','succeeded',now())`, jobId, loc);
   const units = saved.map(({ quote: text, evidenceType }, index) => ({ id: `u${index}`, unitIndex: index, text, evidenceType,
     startChar: null, endChar: null, startSeconds: index * 30 + .25, endSeconds: index * 30 + 8.5 }));
   const findings = saved.map(({ kind, statement, quote }, index) => ({ kind, statement, quote, unitId: units[index].id,
     evidenceRole: "proof" as const, suggestedTopic: "Watering", topicPath: ["Watering"] }));
-  const snapshot = { mode: "outline", inputId: outlineId, startUnit: 0, evidenceMode: "record_text", evidenceInputId: "transcript",
+  const snapshot = { mode: "outline", inputId: outlineId, startUnit: 0, unitCount: units.length, evidenceMode: "record_text", evidenceInputId: "transcript",
     units, source: { id: video, version: 1, title: "Watering after rain" } };
   await sql(`INSERT INTO studio.studio_idea_reviews(id,location_id,request_id,created_by_clerk_user_id,actor_app,request,snapshot,job_id,result,workflow,stale_at_completion)
     VALUES($1::uuid,$2,gen_random_uuid(),$3,'substo','{}',$4::jsonb,$5::uuid,$6::jsonb,'knowledge_extract',false)`,
@@ -916,7 +907,18 @@ test("the selected Library video reaches the claimed model prompt, keeps exact e
     ideas: [{ title: "Make a moisture comparison", angle: "Compare two pots after rain.", hook: "Do the pots need more water?",
       payoff: "Show what the separate measurements reveal.", refs: [ref(0), ref(2)] }],
   };
-  synthesisFixtures.set(outlineId, { status: "ready", result });
+  // Use the deployed read path for the handoff. Only the model output is synthetic.
+  const finalJob = crypto.randomUUID();
+  await sql(`INSERT INTO studio.studio_jobs(id,location_id,kind,status,finished_at,result)
+    VALUES($1::uuid,$2,'studio.text_run','succeeded',now(),$3::jsonb)`, finalJob, loc, JSON.stringify({ output: result }));
+  const [stamp] = await sql(`SELECT studio.studio_video_synthesis_stamp(o,
+    studio.studio_get_knowledge_outline(o.location_id,o.actor_app,o.actor_id,o.id)) AS value
+    FROM studio.studio_knowledge_outlines o WHERE o.id=$1::uuid`, outlineId);
+  assert.ok(stamp.value, "the current extraction is complete");
+  await sql(`UPDATE studio.studio_knowledge_outlines SET video_synthesis=$2::jsonb WHERE id=$1::uuid`,
+    outlineId, JSON.stringify({ stamp: stamp.value, stage: "ready", jobId: finalJob, completed: 1, total: 1 }));
+  const { getKnowledgeOutline } = await import("./knowledge-extraction");
+  assert.deepEqual((await getKnowledgeOutline(loc, outlineId))?.synthesis?.result, result);
   const evidence = Object.fromEntries(findings.map((item, index) => [ref(index), videoCreationEvidence(item, units)!]));
   const creative = { goal: "Teach viewers how to decide when to water", audience: "First-time gardeners",
     direction: "Propose a new comparison with my two pots", constraints: "Use a wooden dowel", example: "" };
@@ -1033,9 +1035,9 @@ test("the selected Library video reaches the claimed model prompt, keeps exact e
 
   const unchanged = await command({ kind: "idea", index: 0 });
   const changed = { ...result, ideas: [{ ...result.ideas[0], hook: "Changed after the brief opened" }] };
-  synthesisFixtures.set(outlineId, { status: "ready", result: changed });
+  await sql(`UPDATE studio.studio_jobs SET result=$2::jsonb WHERE id=$1::uuid`, finalJob, JSON.stringify({ output: changed }));
   await assert.rejects(submit(unchanged), /saved video read changed/);
-  synthesisFixtures.set(outlineId, { status: "ready", result });
+  await sql(`UPDATE studio.studio_jobs SET result=$2::jsonb WHERE id=$1::uuid`, finalJob, JSON.stringify({ output: result }));
   actingAs = { ...access, userId: "former-member" };
   try { await assert.rejects(submit(unchanged), /42501/); } finally { actingAs = access; }
   await sql(`DELETE FROM studio.studio_record_links WHERE location_id=$1 AND source_id=$2::uuid AND target_id=$3::uuid`, loc, recordId, video);

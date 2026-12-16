@@ -3,20 +3,13 @@ import type { KnowledgeOutline, OutlineBatch } from "./knowledge-outline";
 import { resolveFindingEvidence } from "./knowledge-extraction-policy";
 import type { AgentItem, AgentObservation } from "./agent-policy";
 
-// Structural read contract for saved video synthesis.
-export type SynthesisBlock = { title: string; text: string; refs: string[] };
-export type SynthesisConcept = SynthesisBlock & {
-  kind: "method" | "idea" | "viewpoint" | "question";
-  details: SynthesisBlock[];
-  steps: SynthesisBlock[];
-};
-export type SynthesisIdea = { title: string; angle: string; hook: string; payoff: string; refs: string[] };
-export type VideoSynthesisRead = {
-  status: "queued" | "running" | "ready" | "failed" | "stale" | "unavailable";
-  result?: { overview: SynthesisBlock; concepts: SynthesisConcept[]; ideas: SynthesisIdea[] };
-  completed?: number;
-  total?: number;
-};
+import type {
+  VideoSynthesisBlock as SynthesisBlock,
+  VideoSynthesisConcept as SynthesisConcept,
+  VideoSynthesisState as VideoSynthesisRead,
+} from "./video-synthesis";
+
+export type { SynthesisBlock, SynthesisConcept, VideoSynthesisRead };
 
 export type VideoCreationChoice = { kind: "concept" | "idea"; index: number };
 export const VIDEO_BRIEF_FIELD_LIMITS = { goal: 300, audience: 300, direction: 2800, constraints: 350, example: 250 };
@@ -46,7 +39,7 @@ export function readVideoBriefCommand(value: unknown): VideoBriefCommand {
   } };
 }
 
-export function readyVideoSynthesis(outline: KnowledgeOutline & { synthesis?: VideoSynthesisRead }) {
+export function readyVideoSynthesis(outline: KnowledgeOutline) {
   if (outline.stale || !outline.batches.length || outline.batches.some(batch => batch.stale || !batch.result)
     || outline.synthesis?.status !== "ready") return undefined;
   return outline.synthesis.result;

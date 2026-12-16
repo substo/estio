@@ -6,6 +6,10 @@ All seven phases are live for internal use. **Video learning is partially verifi
 
 [Open Studio → Knowledge](https://substo.com/studio/knowledge) · [Detailed tracker](knowledge-v2-progress.md) · [Original acceptance tests](knowledge-v2-architecture.md#phase-1--prove-the-learning-loop)
 
+## In integration · Library synthesis and reuse
+
+The [new reader and creation workflow](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#creation-handoff) combine related points across a video. A short overview leads to concepts, methods and attributed views. Brainstorm suggests new directions. The creator edits a brief and decides when to send it to the source Assistant. Applying the script requires another action. No video has been linked or reprocessed for this work.
+
 ## Library key points
 
 **[The map is live](2026-12-16/knowledge-v2-video-map-acceptance.md#production-verification).** Open the Library video and select Knowledge. Start at the summary. Choose a topic and expand a section. Hover, focus or tap a number for the quote.

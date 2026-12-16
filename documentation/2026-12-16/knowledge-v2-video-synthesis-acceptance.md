@@ -65,3 +65,19 @@ Keep the existing whole-video destination separate. The concept action must show
 On `bfd2d763` the full `scripts/test-studio-ai-routing.sh` run passed against disposable PostgreSQL 17.10 and pgvector. All SQL assertions and 148 Node tests passed with no skips or cancellations. The live flags were disabled and default database environment variables were unset. All 18 Assistant cases passed. The new synthesis assertions reported 31 extraction batches and 15 saved digest stages. The scoped strict TypeScript check passed for 25 changed entries and their imports.
 
 This result covers the merged server and reader, including consent on new reads. It predates the subsequent creation and single-concept changes. The model outputs in this check were synthetic.
+
+## Creation handoff
+
+The coordinator merged [4.17](knowledge-v2-video-creation-handoff.md) in `c11f332f`. The two branches shared a test database binding. The merge kept one binding and its explanation. The combined routing runner applies the creation migration immediately after synthesis. It runs the Assistant cases on that upgraded disposable database. The legacy fixture switch only applies to that database.
+
+The 56 focused checks passed with two Chromium fixtures. Scoped strict TypeScript passed for 29 changed entries and their imports. The prompt assertions check the user's exact creative direction, the selected method and the qualifying rain condition. They reject the unrelated sponsor and private note. The proposed script still needs an explicit action.
+
+The initial handoff fixture injected the ready result at the outline reader. The integrated fixture instead saves synthetic model output in a completed job. It uses the official input stamp and reads the result through the application service. The reader and creation code share the server's synthesis types. This keeps future changes to the saved format visible to both consumers.
+
+### Integrated creation result
+
+All 149 Node tests and SQL assertions passed on disposable PostgreSQL 17.10 with pgvector. None were skipped or cancelled. The integrated case read a completed synthetic result from PostgreSQL, captured the actual Codex adapter input with a fake transport and checked the script proposal and explicit approval. It rejected a changed idea and a forged citation. It preserved distinct viewpoints and excluded the fixture's sponsor message and private note. The separate long-read case used 31 extraction batches and 15 saved digest stages. Both standalone entry points passed with isolated settings. The 29-entry strict TypeScript check passed again after switching to the database read.
+
+At 15:12 UTC the hosted manifest, API, HTML and canonical build agreed on blue `54124a50`, build `KmKMCgxWN1IGT3lqj7HYF`. Health passed. The web, Studio and scrape workers were online. Substo reported one paired Companion 102 and Estio had none. Both showed zero paid holds and zero recent settlements. There were no active jobs or leased embeddings. Three queued repository records had no current watch token. The check did not change them.
+
+After the database suite exited, the shared volume still needed 675 MB for the build reserve. The owner approved this specific exception. The coordinator verified the clean canonical checkout, unchanged preview, running processes, open files, ownership and four regular single-link compiler packs. Clearing only those server production packs increased free space from 22,209,753,088 to 25,327,398,912 bytes. The preview ID remained unchanged.
