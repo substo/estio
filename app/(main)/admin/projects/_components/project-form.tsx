@@ -77,7 +77,7 @@ export default function ProjectForm({ project, locationId }: { project?: Project
                     <TabsContent value="details" className="space-y-4 py-4 data-[state=inactive]:hidden" forceMount={true}>
                         <div className="grid grid-cols-2 gap-4">
                             <div className="space-y-2 col-span-2">
-                                <Label htmlFor="name">Project Name</Label>
+                                <Label htmlFor="name">Project name</Label>
                                 <Input id="name" name="name" defaultValue={project?.name} required placeholder={realm === "estio" ? "e.g. Sunrise Apartments" : "e.g. Product launch"} />
                             </div>
 
@@ -111,7 +111,7 @@ export default function ProjectForm({ project, locationId }: { project?: Project
                             </div>
 
                             {realm === "estio" ? <div className="space-y-2">
-                                <Label htmlFor="totalUnits">Total Units</Label>
+                                <Label htmlFor="totalUnits">Total units</Label>
                                 <Input type="number" id="totalUnits" name="totalUnits" defaultValue={project?.totalUnits?.toString()} />
                             </div> : null}
                         </div>

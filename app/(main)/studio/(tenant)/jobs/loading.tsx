@@ -1,2 +1,2 @@
 import { StudioPageLoading } from "../../_components/page-loading";
-export default function Loading() { return <StudioPageLoading label="Loading Jobs" />; }
+export default function Loading() { return <StudioPageLoading label="Loading jobs" />; }

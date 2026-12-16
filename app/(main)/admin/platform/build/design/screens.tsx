@@ -68,7 +68,7 @@ export function HomeScreen() {
       <FormButton icon={<Plus aria-hidden="true" />}>Add subject</FormButton>
     </div>
     <div className="fm-toolbar">
-      <SearchField label="Search Knowledge" placeholder="Search Knowledge" showHint />
+      <SearchField label="Search knowledge" placeholder="Search knowledge" showHint />
       <FormButton size="icon" aria-label="List view" icon={<ListFilter aria-hidden="true" />} />
       <FormButton size="icon" aria-label="Filters" icon={<SlidersHorizontal aria-hidden="true" />} />
     </div>

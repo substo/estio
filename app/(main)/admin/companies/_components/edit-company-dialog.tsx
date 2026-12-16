@@ -137,7 +137,7 @@ function EditCompanyForm({ company, onSuccess }: { company: CompanyData; onSucce
                     {/* Display Roles (Read-only for now in this iteration, matching plan) */}
                     {(company.propertyRoles?.length || 0) > 0 && (
                         <div className="border-t pt-4 mt-2">
-                            <Label className="mb-2 block">Linked Properties</Label>
+                            <Label className="mb-2 block">Linked properties</Label>
                             <div className="space-y-2">
                                 {company.propertyRoles?.map((role) => (
                                     <div key={role.id} className="text-sm flex justify-between items-center fm-panel">
@@ -151,7 +151,7 @@ function EditCompanyForm({ company, onSuccess }: { company: CompanyData; onSucce
                     )}
                     {(company.contactRoles?.length || 0) > 0 && (
                         <div className="border-t pt-4 mt-2">
-                            <Label className="mb-2 block">Linked Contacts</Label>
+                            <Label className="mb-2 block">Linked contacts</Label>
                             <div className="space-y-2">
                                 {company.contactRoles?.map((role) => (
                                     <div key={role.id} className="text-sm flex justify-between items-center fm-panel">

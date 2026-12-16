@@ -470,7 +470,7 @@ export default function MicrosoftIntegrationPage() {
 
                                     <form onSubmit={handleBrowserLogin} className="space-y-4">
                                         <div className="space-y-2">
-                                            <Label htmlFor="email">Microsoft Email</Label>
+                                            <Label htmlFor="email">Microsoft email</Label>
                                             <Input
                                                 id="email"
                                                 type="email"

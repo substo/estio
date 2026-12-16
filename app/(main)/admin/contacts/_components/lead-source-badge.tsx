@@ -43,7 +43,7 @@ export function LeadSourceBadge({ source, size = 'default' }: LeadSourceBadgePro
     const category = LEAD_SOURCE_CATEGORIES[categoryKey];
 
     const sizeClasses = {
-        xs: 'text-[10px] px-1.5 py-0 h-4',
+        xs: 'text-xs px-1.5 py-0 h-4',
         sm: 'text-xs px-2 py-0.5',
         default: 'text-xs',
     };

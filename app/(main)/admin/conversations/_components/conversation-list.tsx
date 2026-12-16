@@ -172,7 +172,7 @@ export function ConversationList({
                         >
                             <div className="flex justify-between items-start">
                                 <h4 className="font-semibold text-sm truncate text-form-accent">{d.title}</h4>
-                                <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${d.stage === 'ACTIVE' ? 'bg-form-added-bg text-form-added-text' : 'bg-form-soft text-form-body'}`}>
+                                <span className={`text-xs px-1.5 py-0.5 rounded-full ${d.stage === 'ACTIVE' ? 'bg-form-added-bg text-form-added-text' : 'bg-form-soft text-form-body'}`}>
                                     {d.stage}
                                 </span>
                             </div>

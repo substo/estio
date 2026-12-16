@@ -383,7 +383,7 @@ export function FeedWizard({ companyId, onSuccess, onCancel }: FeedWizardProps) 
 
                             <div className="space-y-3 overflow-y-auto flex-1 pr-2">
                                 <div className="p-3 border rounded-md bg-white dark:bg-black mb-4">
-                                    <Label htmlFor="company-feed-root-path" className="mb-1 block text-xs font-semibold">Root Path (Item Container)</Label>
+                                    <Label htmlFor="company-feed-root-path" className="mb-1 block text-xs font-semibold">Root path (item container)</Label>
                                     <Input
                                         id="company-feed-root-path"
                                         value={mapping.rootPath || ''}

@@ -37,7 +37,7 @@ export function MessageImageAttachments({
                             loading="lazy"
                             className="block max-h-80 w-auto max-w-full object-contain bg-form-surface"
                         />
-                        <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-md bg-black/65 px-2 py-1 text-[11px] font-medium text-white shadow">
+                        <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-md bg-black/65 px-2 py-1 text-xs font-medium text-white shadow">
                             <Maximize2 className="h-3 w-3" />
                             View
                         </span>

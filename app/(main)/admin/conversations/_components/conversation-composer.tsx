@@ -1192,8 +1192,8 @@ export function ConversationComposer({
                                         size="sm"
                                         className={cn(MOBILE_TOOLBAR_ICON_BUTTON_CLASS, resolvedSurfaceTheme.composerIconButtonClassName)}
                                         onClick={() => void handleRequestWhatsAppCall()}
-                                        title="Start WhatsApp Call"
-                                        aria-label="Start WhatsApp Call"
+                                        title="Start WhatsApp call"
+                                        aria-label="Start WhatsApp call"
                                         disabled={isUnavailable || sending || isRecording || requestingWhatsAppCall}
                                     >
                                         {requestingWhatsAppCall ? (

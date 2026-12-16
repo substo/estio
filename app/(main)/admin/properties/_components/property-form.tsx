@@ -1819,7 +1819,7 @@ export default function PropertyForm({
                             <h3 className="text-sm font-semibold text-form-ink">Project or development</h3>
                             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                                 <div className="space-y-2">
-                                    <Label htmlFor="projectName">Project Name</Label>
+                                    <Label htmlFor="projectName">Project name</Label>
                                     <div className="flex flex-col gap-2 sm:flex-row">
                                         <div className="flex-1">
                                             <SearchableSelect
@@ -1878,7 +1878,7 @@ export default function PropertyForm({
                                     <Input id="unitNumber" name="unitNumber" defaultValue={property?.unitNumber || ""} />
                                 </div>
                                 <div className="space-y-2">
-                                    <Label htmlFor="managementCompany">Management Company</Label>
+                                    <Label htmlFor="managementCompany">Management company</Label>
                                     <div className="flex flex-col gap-2 sm:flex-row">
                                         <SearchableSelect
                                             name="managementCompanyId"

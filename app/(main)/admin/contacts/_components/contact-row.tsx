@@ -207,7 +207,7 @@ export function ContactRow({ contact, leadSources, allContacts, currentIndex, is
                                             <>
                                                 <MessageCircle className="h-4 w-4" />
                                                 {!!conversation?.unreadCount && conversation.unreadCount > 0 && (
-                                                    <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-1 rounded-full bg-[var(--form-accent)] text-[var(--form-on-accent)] text-[10px] leading-[14px] text-center">
+                                                    <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-1 rounded-full bg-[var(--form-accent)] text-[var(--form-on-accent)] text-xs leading-[14px] text-center">
                                                         {conversation.unreadCount > 9 ? "9+" : conversation.unreadCount}
                                                     </span>
                                                 )}

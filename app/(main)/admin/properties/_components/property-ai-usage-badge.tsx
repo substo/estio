@@ -141,7 +141,7 @@ export function PropertyAiUsageBadge({
                 aria-controls={detailsId}
             >
                 <div className="flex items-center gap-2 text-sm font-medium">
-                    <Sparkles className="h-4 w-4 text-amber-500" aria-hidden="true" />
+                    <Sparkles className="h-4 w-4 text-form-notice" aria-hidden="true" />
                     <span>{title}</span>
                 </div>
                 <div className="flex items-center gap-4 text-xs text-muted-foreground">

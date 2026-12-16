@@ -97,7 +97,7 @@ export function CloudflareImageUploader({
 
     return (
         <div className={`relative ${className}`}>
-            {error && <p className="text-sm text-red-500 mb-2">{error}</p>}
+            {error && <p className="text-sm text-form-danger mb-2">{error}</p>}
 
             <div className="flex items-center gap-2">
                 <Button

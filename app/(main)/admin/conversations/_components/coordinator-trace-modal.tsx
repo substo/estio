@@ -294,13 +294,13 @@ export function CoordinatorTraceModal({
                                                 {transcriptUsage.totalTokens > 0 && (
                                                     <>
                                                         <UsageStat
-                                                            label="Transcript Tokens"
+                                                            label="Transcript tokens"
                                                             value={transcriptUsage.totalTokens.toLocaleString()}
                                                             description={`${transcriptUsage.transcriptCount} files, ${transcriptUsage.extractionCount} extractions`}
                                                             icon={<Mic className="h-3 w-3" />}
                                                         />
                                                         <UsageStat
-                                                            label="Transcript Cost"
+                                                            label="Transcript cost"
                                                             value={`$${transcriptUsage.totalCost.toFixed(5)}`}
                                                             valueClassName="text-form-notice"
                                                             icon={<Mic className="h-3 w-3" />}

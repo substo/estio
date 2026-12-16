@@ -82,7 +82,7 @@ export function InviteUserDialog({
 
                 <form onSubmit={handleSubmit} className="space-y-4">
                     <div className="space-y-2">
-                        <Label htmlFor="email">Email Address</Label>
+                        <Label htmlFor="email">Email address</Label>
                         <Input
                             id="email"
                             name="email"

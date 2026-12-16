@@ -179,7 +179,7 @@ function ChangedFiles({ job, files }: { job: Job; files: NonNullable<Checkpoint[
   return <div className="space-y-1">
     <p className="font-medium text-foreground">Changed files · {files.length}</p>
     <div className="flex flex-wrap gap-1.5">{files.map(f => <button key={f.path} onClick={() => void show(f.path)} className={`rounded-md px-2 py-0.5 text-left ${open === f.path ? "bg-form-soft-hover" : "bg-form-soft hover:bg-form-soft-hover"}`}><span className="text-muted-foreground">{mark[f.change]}</span> {f.path}</button>)}</div>
-    {open && <div className="max-h-[28rem] overflow-auto rounded-md bg-form-surface p-2 font-mono text-[11px] leading-relaxed text-foreground">
+    {open && <div className="max-h-[28rem] overflow-auto rounded-md bg-form-surface p-2 font-mono text-xs leading-relaxed text-foreground">
       {error ? <p className="text-form-danger">{error}</p> : text === null ? <p>Loading…</p> : files.find(f => f.path === open)?.change === "added"
         ? <pre className="whitespace-pre-wrap">{text}</pre>
         : text.split("\n").map((line, i) => <div key={i} className={`whitespace-pre-wrap ${line.startsWith("+") ? "bg-form-added-bg" : line.startsWith("-") ? "bg-form-removed-bg" : line.startsWith("@@") ? "text-muted-foreground" : ""}`}>{line || " "}</div>)}

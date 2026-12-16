@@ -5,7 +5,7 @@ import { btn } from "./ui";
 
 /**
  * A Build button that asks first when `ask` is set. The dialog names what will happen. With `ask` unset it runs at once.
- * It replaces `window.confirm`, which the app does not use.
+ * It is the app's confirm dialog.
  */
 export function ConfirmButton({ label, ask, title, description, confirmLabel, disabled, className = btn, onConfirm }: {
   label: ReactNode; ask: boolean; title: string; description: ReactNode; confirmLabel: string; disabled?: boolean; className?: string; onConfirm: () => void;

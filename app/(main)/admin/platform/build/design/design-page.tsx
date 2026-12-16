@@ -258,7 +258,7 @@ function Components() {
   return <div className="dp-components">
     {variants.map(([v, label]) => <Matrix key={v} title={`Button · ${v}`} loading render={c =>
       <FormButton variant={v} forceState={c.force} disabled={c.disabled} loading={c.loading} icon={v === "secondary" ? <Plus aria-hidden="true" /> : undefined}>{label}</FormButton>} />)}
-    <Matrix title="Search field with / hint" render={c => <SearchField label="Search Knowledge" placeholder="Search" showHint forceState={c.force === "focus" ? "focus" : undefined} disabled={c.disabled} className="dp-search" />} />
+    <Matrix title="Search field with / hint" render={c => <SearchField label="Search knowledge" placeholder="Search" showHint forceState={c.force === "focus" ? "focus" : undefined} disabled={c.disabled} className="dp-search" />} />
     <Matrix title="Chip" render={c => <div className="fm-chips"><Chip selected forceState={c.force} disabled={c.disabled}>All</Chip><Chip selected={false} forceState={c.force} disabled={c.disabled}>Decisions</Chip></div>} />
     <Matrix title="Segmented control" render={c => <SegmentedControl label={`Reading level, ${c.label}`} value={level} onChange={setLevel}
       forceState={c.force ? { value: "full", state: c.force } : undefined}
