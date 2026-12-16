@@ -77,7 +77,7 @@ export function FeedInboxFilters({ feeds }: { feeds: FeedInboxFeedOption[] }) {
     const filterCount = ['feedId', 'missing', 'status', 'publicationStatus'].filter((k) => searchParams.get(k) && !(k === 'publicationStatus' && isNeedsReview)).length;
     const hasAny = Boolean(urlQuery) || filterCount > 0 || !isNeedsReview;
     const clearAll = () => { setQuery(''); startTransition(() => router.push(pathname)); };
-    const trigger = (active: boolean, extra?: string) => cn('h-9 text-xs', !active && 'text-muted-foreground', extra);
+    const trigger = (active: boolean, extra?: string) => cn('h-10 text-xs', !active && 'text-muted-foreground', extra);
 
     const selects = (full?: boolean) => (
         <>

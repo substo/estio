@@ -285,7 +285,7 @@ export function PropertyTable({
                 }
             >
                 <p className="fm-body">
-                    This removes the property, its photos, its links to contacts and companies, and its viewings. The contacts and companies are not deleted. You cannot undo this.
+                    This removes the property, its photos, its links to contacts and companies, its viewings, and the viewing sessions that start from it. The contacts and companies are not deleted. You cannot undo this.
                 </p>
                 {deleteError && <p className="fm-panel fm-panel--danger" role="alert">{deleteError}</p>}
             </FormDialog>

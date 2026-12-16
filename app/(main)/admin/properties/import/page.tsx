@@ -360,7 +360,7 @@ export default function ImportPropertyPage() {
                         <Field label="Page address" hint="Works with Notion pages and most listing sites.">
                             <input id="notionUrl" name="notionUrl" type="url" required className="fm-field" placeholder="https://example.com/property/..." />
                         </Field>
-                        <div><FormButton type="submit" variant="primary" loading={isLoading}>Read the page</FormButton></div>
+                        <div><FormButton type="submit" variant={previewData ? "surface" : "primary"} loading={isLoading}>Read the page</FormButton></div>
                     </form>
                 ) : (
                     <div className="grid gap-4">
@@ -413,7 +413,7 @@ export default function ImportPropertyPage() {
                             </div>
                         </div>
 
-                        <div><FormButton variant="primary" loading={isLoading} onClick={onPasteSubmit}>Analyse text and files</FormButton></div>
+                        <div><FormButton variant={previewData ? "surface" : "primary"} loading={isLoading} onClick={onPasteSubmit}>Analyse text and files</FormButton></div>
                         <p className="fm-meta">The AI combines the text with the details it finds in your source files to build one listing.</p>
                     </div>
                 )}
