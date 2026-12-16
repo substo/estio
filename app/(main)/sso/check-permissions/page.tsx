@@ -2,8 +2,8 @@
 
 import { useEffect, useState, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Loader2, ShieldAlert } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { FormButton } from '@/components/form';
+import { SsoStatus } from '../_components/sso-status';
 
 function CheckPermissionsContent() {
     const searchParams = useSearchParams();
@@ -102,86 +102,53 @@ function CheckPermissionsContent() {
 
     if (status === 'checking') {
         return (
-            <div className="flex flex-col items-center justify-center min-h-screen bg-gray-50 p-4">
-                <Loader2 className="h-12 w-12 text-blue-600 animate-spin mb-4" />
-                <h1 className="text-xl font-semibold text-gray-900">Verifying Permissions...</h1>
-                <p className="text-gray-500 mt-2">Checking if you are authorized to install this app.</p>
-                <div className="mt-8 p-4 bg-gray-100 rounded text-xs font-mono text-gray-600 max-w-md w-full overflow-auto max-h-40">
-                    {debugInfo.map((line, i) => <div key={i}>{line}</div>)}
-                </div>
-            </div>
+            <SsoStatus
+                tone="waiting"
+                title="Checking permissions…"
+                body="Checking that you can install this app."
+                debugInfo={debugInfo}
+            />
         );
     }
 
     if (status === 'authorized') {
-        return (
-            <div className="flex flex-col items-center justify-center min-h-screen bg-gray-50 p-4">
-                <Loader2 className="h-12 w-12 text-green-600 animate-spin mb-4" />
-                <h1 className="text-xl font-semibold text-gray-900">Authorized!</h1>
-                <p className="text-gray-500 mt-2">Redirecting to installation...</p>
-            </div>
-        );
+        return <SsoStatus tone="success" title="Authorised" body="Opening the installer…" />;
     }
 
     return (
-        <div className="flex flex-col items-center justify-center min-h-screen bg-gray-50 p-4">
-            <div className="bg-white p-8 rounded-xl shadow-lg max-w-md w-full text-center">
-                <div className="mx-auto flex items-center justify-center h-16 w-16 rounded-full bg-red-100 mb-6">
-                    <ShieldAlert className="h-8 w-8 text-red-600" />
-                </div>
-                <h1 className="text-2xl font-bold text-gray-900 mb-2">Access Denied</h1>
-                <p className="text-gray-600 mb-6">
+        <SsoStatus
+            tone="error"
+            title="Access denied"
+            body={
+                <>
                     This application has not been installed for this location yet.
-                    Only <strong>Admins</strong> can perform the initial setup.
-                </p>
-
-                <div className="bg-gray-100 p-4 rounded-lg text-left text-sm font-mono text-gray-700 mb-6 overflow-auto max-h-60">
-                    <p className="font-bold text-xs text-gray-500 uppercase mb-1">Debug Info:</p>
-                    {debugInfo.map((line, i) => <div key={i} className="border-b border-gray-200 last:border-0 py-1">{line}</div>)}
-                </div>
-
-                <div className="flex flex-col gap-2 w-full">
-                    <Button
-                        variant="outline"
-                        onClick={() => window.location.reload()}
-                        className="w-full"
-                    >
-                        Retry Verification
-                    </Button>
-
-                    <div className="relative my-2">
-                        <div className="absolute inset-0 flex items-center">
-                            <span className="w-full border-t" />
-                        </div>
-                        <div className="relative flex justify-center text-xs uppercase">
-                            <span className="bg-white px-2 text-gray-500">Or</span>
-                        </div>
-                    </div>
-
-                    <Button
-                        variant="default"
+                    Only <strong>admins</strong> can perform the initial setup.
+                </>
+            }
+            actions={
+                <>
+                    <FormButton variant="primary" onClick={() => window.location.reload()}>
+                        Try again
+                    </FormButton>
+                    <FormButton
+                        variant="ghost"
                         onClick={() => window.location.href = `/api/oauth/start?locationId=${locationId}`}
-                        className="w-full"
                     >
-                        I am an Admin (Continue Setup)
-                    </Button>
-                    <p className="text-xs text-gray-500 mt-2">
-                        Warning: If you are not an admin, the setup will fail at the next step.
+                        I am an admin (continue setup)
+                    </FormButton>
+                    <p className="fm-meta">
+                        If you are not an admin, the setup will fail at the next step.
                     </p>
-                </div>
-            </div>
-        </div>
+                </>
+            }
+            debugInfo={debugInfo}
+        />
     );
 }
 
 export default function CheckPermissionsPage() {
     return (
-        <Suspense fallback={
-            <div className="flex flex-col items-center justify-center min-h-screen bg-gray-50 p-4">
-                <Loader2 className="h-12 w-12 text-blue-600 animate-spin mb-4" />
-                <h1 className="text-xl font-semibold text-gray-900">Loading...</h1>
-            </div>
-        }>
+        <Suspense fallback={<SsoStatus tone="waiting" title="Loading…" />}>
             <CheckPermissionsContent />
         </Suspense>
     );

@@ -2,8 +2,9 @@
 
 import { useEffect, useState, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Loader2, ExternalLink, ShieldCheck, CheckCircle, ArrowRight } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { ExternalLink, ShieldCheck, ArrowRight } from 'lucide-react';
+import { FormButton } from '@/components/form';
+import { SsoStatus } from '../_components/sso-status';
 
 
 
@@ -123,105 +124,57 @@ function SSOInitContent() {
 
     if (!userId || !locationId || !userEmail) {
         return (
-            <div className="flex flex-col items-center justify-center min-h-screen bg-gray-50 p-4">
-                <h1 className="text-xl font-semibold text-red-600">Configuration Error</h1>
-                <p className="text-gray-500 mt-2">Missing required parameters.</p>
-                <div className="mt-4 p-2 bg-gray-100 rounded text-xs">
-                    {debugInfo.map((line, i) => <div key={i}>{line}</div>)}
-                </div>
-            </div>
-        )
+            <SsoStatus
+                tone="error"
+                title="Configuration error"
+                body="Required details are missing from the link."
+                debugInfo={debugInfo}
+            />
+        );
     }
 
     if (status === 'redirecting') {
-        return (
-            <div className="flex flex-col items-center justify-center min-h-screen bg-gray-50 p-4">
-                <Loader2 className="h-12 w-12 text-blue-600 animate-spin mb-4" />
-                <h1 className="text-xl font-semibold text-gray-900">Connecting...</h1>
-            </div>
-        );
+        return <SsoStatus tone="waiting" title="Connecting…" />;
     }
 
     if (status === 'success-waiting') {
         return (
-            <div className="flex flex-col items-center justify-center min-h-screen bg-gray-50 p-4 font-sans">
-                <div className="bg-white p-8 rounded-xl shadow-lg max-w-sm w-full text-center">
-                    <div className="mx-auto flex items-center justify-center h-16 w-16 rounded-full bg-green-100 mb-6">
-                        <CheckCircle className="h-8 w-8 text-green-600" />
-                    </div>
-                    <h1 className="text-2xl font-bold text-gray-900 mb-2">Connection Verified</h1>
-                    <p className="text-gray-600 mb-8 text-sm">
-                        Your account has been securely connected. Click below to continue.
-                    </p>
-
-                    <Button
-                        onClick={handleContinue}
-                        className="w-full flex items-center justify-center gap-2 bg-green-600 hover:bg-green-700"
-                        size="lg"
-                    >
-                        Continue to Dashboard <ArrowRight className="h-4 w-4" />
-                    </Button>
-
-                    <div className="mt-4 p-2 bg-gray-50 rounded text-xs text-left text-gray-400 overflow-hidden">
-                        <p className="font-semibold mb-1">Debug:</p>
-                        {debugInfo.map((line, i) => <div key={i}>{line}</div>)}
-                    </div>
-                </div>
-            </div>
+            <SsoStatus
+                tone="success"
+                title="Connection verified"
+                body="Your account has been securely connected. Select the button below to continue."
+                actions={
+                    <FormButton variant="primary" onClick={handleContinue} icon={<ArrowRight className="h-4 w-4" aria-hidden="true" />}>
+                        Continue to dashboard
+                    </FormButton>
+                }
+                debugInfo={debugInfo}
+            />
         );
     }
 
     if (status === 'needs-popup') {
         return (
-            <div className="flex flex-col items-center justify-center min-h-screen bg-gray-50 p-4 font-sans">
-                <div className="bg-white p-8 rounded-xl shadow-lg max-w-sm w-full text-center">
-                    <div className="mx-auto flex items-center justify-center h-16 w-16 rounded-full bg-blue-100 mb-6">
-                        <ShieldCheck className="h-8 w-8 text-blue-600" />
-                    </div>
-                    <h1 className="text-2xl font-bold text-gray-900 mb-2">Connect Account</h1>
-                    <p className="text-gray-600 mb-8 text-sm">
-                        For security reasons, we need to open a secure window to verify your identity.
-                    </p>
-
-                    <Button
-                        onClick={handleConnect}
-                        className="w-full flex items-center justify-center gap-2"
-                        size="lg"
-                    >
-                        Connect Securely <ExternalLink className="h-4 w-4" />
-                    </Button>
-
-                    <p className="text-xs text-gray-400 mt-4">
-                        This will open a popup window. Please ensure popups are allowed.
-                    </p>
-
-                    <div className="mt-4 p-2 bg-gray-50 rounded text-xs text-left text-gray-400 overflow-hidden">
-                        <p className="font-semibold mb-1">Debug:</p>
-                        {debugInfo.map((line, i) => <div key={i}>{line}</div>)}
-                    </div>
-                </div>
-            </div>
+            <SsoStatus
+                icon={<ShieldCheck className="h-8 w-8 text-form-ink" aria-hidden="true" />}
+                title="Connect your account"
+                body="For security reasons, we need to open a secure window to verify your identity. This opens a popup window, so make sure popups are allowed."
+                actions={
+                    <FormButton variant="primary" onClick={handleConnect} icon={<ExternalLink className="h-4 w-4" aria-hidden="true" />}>
+                        Connect securely
+                    </FormButton>
+                }
+                debugInfo={debugInfo}
+            />
         );
     }
 
-    return (
-        <div className="flex flex-col items-center justify-center min-h-screen bg-gray-50 p-4">
-            <Loader2 className="h-12 w-12 text-blue-600 animate-spin mb-4" />
-            <h1 className="text-xl font-semibold text-gray-900">Initializing...</h1>
-            <div className="mt-4 p-2 bg-gray-100 rounded text-xs text-center max-w-sm">
-                {debugInfo.map((line, i) => <div key={i}>{line}</div>)}
-            </div>
-        </div>
-    );
+    return <SsoStatus tone="waiting" title="Setting up…" debugInfo={debugInfo} />;
 }
 
 export default function SSOInitPage() {
     return (
-        <Suspense fallback={
-            <div className="flex flex-col items-center justify-center min-h-screen bg-gray-50 p-4">
-                <Loader2 className="h-12 w-12 text-blue-600 animate-spin mb-4" />
-            </div>
-        }>
+        <Suspense fallback={<SsoStatus tone="waiting" title="Loading…" />}>
             <SSOInitContent />
         </Suspense>
     );
