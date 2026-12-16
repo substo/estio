@@ -205,7 +205,7 @@ The post-build cleanup check deferred this active checkout and cleared zero byte
 
 ### Phase 4 video integration on 16 December
 
-The clean candidate `a4244145` reached the release branch in one fast-forward from `fa998663`. The remote tip and clean canonical checkout matched. The owner approved this candidate. The guarded deployment started at 10:00 UTC. Both Library jobs were inactive. The paired device reported three older queued repository checks. None had a current watch token or lease. No job was cancelled or restarted.
+The clean candidate `a4244145` reached the release branch in one fast-forward from `fa998663`. The remote tip and clean canonical checkout matched. The owner approved this candidate. The [guarded deployment](2026-12-16/knowledge-v2-settings-unlink-integration.md#release-coordination) started at 10:00 UTC. It stopped before the build after the canonical tip moved to `94780d8b`. This newer merge includes `a4244145`. Verify the other rollout before any further action. Both Library jobs were inactive. The paired device reported three older queued repository checks. None had a current watch token or lease. No job was cancelled or restarted.
 
 The second full build passed at `d48cdc9f`. Merge `6394d2b7` adds the shared Form styling from `fa998663`. The Form attributes exposed an attribute-order assumption in a Review test. The assertion now checks whether Skip is enabled. [Combined release checks](2026-12-16/knowledge-v2-settings-unlink-integration.md#shared-controls) passed. Keep the shorter video unlinked.
 
