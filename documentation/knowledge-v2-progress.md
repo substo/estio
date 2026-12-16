@@ -215,7 +215,7 @@ The post-build cleanup check deferred this active checkout and cleared zero byte
 | 4.11 | Explain Library key points and show partial results | done | Sol | Live in 4c4d12e1. Browser sign-in pending. [Reported behavior and acceptance checks](2026-12-16/knowledge-v2-video-takeaway-progress.md). One status for each stage. Show completed parts and verified text as it arrives. Explain which inputs are read. |
 | 4.12 | Explain Mac delays and make a repeated start safe | done | Sol | Live in 4c4d12e1. Browser sign-in pending. [Read-only diagnosis](2026-12-16/knowledge-v2-video-takeaway-progress.md#read-only-production-check). One accepted request. All 16 parts initially waited with zero attempts. The original error message remains unknown. |
 | 4.13 | Present existing video results as a navigable map | doing | Sol | [Map acceptance](2026-12-16/knowledge-v2-video-takeaway-progress.md#video-map-acceptance). Summary, concepts, connected method, adaptation, quiet citation previews and preserved progress. |
-| 4.14 | Preserve complete methods in extraction and authorized transfer | doing | Sol | Ground reusable steps and related examples in the source. Keep uncertainty, opt-in and historical references. |
+| 4.14 | Preserve complete methods in extraction and authorized transfer | doing | Sol | Local [4e2b622c and 2cab34a0](2026-12-16/knowledge-v2-video-map-acceptance.md#transcript-guidance-review) passed 59 focused tests and strict TypeScript. Companion 102 and live quality checks are pending. Ground reusable steps and related examples in the source. Keep uncertainty, opt-in and historical references. |
 
 ### Phase 4 video integration on 16 December
 

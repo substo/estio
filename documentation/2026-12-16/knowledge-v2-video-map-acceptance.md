@@ -29,3 +29,11 @@ These examples are tests for the same principles. They are not categories to har
 A read-only check on 16 December found 62 saved findings across 16 parts. They use 40 distinct leaf paths and 46 different editorial use labels. One top-level topic contains 56 of the findings. The saved summary is available. The [example adaptation](knowledge-v2-video-map-example.md) illustrates one possible use.
 
 The initial development presenter kept 62 distinct keys and 62 numbered references. It exposed three groups and ten timed sections. This only tests coverage. It does not show that the section titles explain the material or that every step belongs to one method. The final review must also check unrelated advice and opposing claims.
+
+## Transcript guidance review
+
+Commit `4e2b622c` adds guidance for video extraction and optional Knowledge comparison. Review found that the first implementation could change guidance from one part to the next when the source had no URL. Commit `2cab34a0` uses the selected transcript, uploaded transcript or saved speech units as sufficient context. It also removes a blanket rule against leading with attribution from the media prompt. The model must preserve qualifications and avoid inventing a consensus, another side or a sequence.
+
+The [59 focused tests and strict compilation](knowledge-v2-video-method-generation.md#coordinator-review) passed. This is a local implementation. A live model run was not part of this check.
+
+After the ordering safeguard, the same saved read still had 62 distinct keys and 62 numbered references. All ten sections had time ranges. Twelve examples matched a method in the same section. Eleven points retained their claim warning. Every point appeared in its topic draft. The presenter did not infer a mandatory procedure from 28 method labels. It kept the recording order and topic groups instead. The longest topic draft contained 56 points and 9,093 characters. It is suitable as full source context. It would be too long for a quick explanation.
