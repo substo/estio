@@ -9,10 +9,10 @@ import { changeLibraryLink, checkEmptyTopic, checkLibraryLink, removeEmptyTopic 
 type TopicImpact = NonNullable<Awaited<ReturnType<typeof checkEmptyTopic>>["impact"]>;
 type LibraryImpact = NonNullable<Awaited<ReturnType<typeof checkLibraryLink>>["impact"]>;
 
-export function KnowledgeDependencyDialog({ kind, locationId, subjectId, id, name, open, onOpen, onSaved, onCloseFocus, trigger, relink }: {
+export function KnowledgeDependencyDialog({ kind, locationId, subjectId, id, name, open, onOpen, onSaved, onCloseFocus, trigger }: {
   kind: "topic" | "library"; locationId: string; subjectId: string; id: string; name: string;
   open: boolean; onOpen: (open: boolean) => void; onSaved: (parentId?: string) => void;
-  onCloseFocus?: () => void; trigger?: ReactElement; relink?: boolean;
+  onCloseFocus?: () => void; trigger?: ReactElement;
 }) {
   const [impact, setImpact] = useState<TopicImpact | LibraryImpact>();
   const [error, setError] = useState("");
@@ -32,8 +32,8 @@ export function KnowledgeDependencyDialog({ kind, locationId, subjectId, id, nam
     return () => { active = false; };
   }, [open, refresh, kind, locationId, subjectId, id]);
 
-  const caption = kind === "topic" ? "Remove empty topic" : relink ? "Relink Library item" : "Unlink Library item";
-  const blocked = impact && ("blocked" in impact ? impact.blocked : relink ? !impact.canRelink || impact.linked : !impact.linked);
+  const caption = kind === "topic" ? "Remove empty topic" : "Unlink Library item";
+  const blocked = impact && ("blocked" in impact ? impact.blocked : !impact.linked);
 
   function confirm() {
     if (!impact || blocked) return;
@@ -42,7 +42,7 @@ export function KnowledgeDependencyDialog({ kind, locationId, subjectId, id, nam
       try {
         const result = kind === "topic"
           ? await removeEmptyTopic(locationId, subjectId, id, impact.stamp)
-          : await changeLibraryLink(locationId, subjectId, id, impact.stamp, !!relink);
+          : await changeLibraryLink(locationId, subjectId, id, impact.stamp);
         if (!result.ok) {
           setImpact(result.impact);
           setError(result.error ?? "");
@@ -77,14 +77,12 @@ export function KnowledgeDependencyDialog({ kind, locationId, subjectId, id, nam
         : blocked
           ? <p className="text-sm">This Library link is unavailable for that change.</p>
           : <div className="space-y-2 text-sm">
-            <p>{relink ? "Allow future learning from this Library item. Start learning separately when needed."
-              : "Stop learning from this Library item in this subject. The original, other subjects, and saved citations stay."}</p>
-            {!relink && <p>Studio keeps {impact.citations} saved citations and stops {impact.jobs} active jobs.</p>}
+            <p>This stops learning from this item in the subject. Your Library item, accepted Knowledge and citations stay.</p>
           </div>)}
       <AlertDialogFooter>
         <AlertDialogCancel className="min-h-11" disabled={pending}>Cancel</AlertDialogCancel>
         {error && !impact && <Button className="min-h-11" onClick={() => setRefresh(previous => previous + 1)}>Refresh preview</Button>}
-        {impact && !blocked && <Button className="min-h-11" variant={relink ? "default" : "destructive"} disabled={pending} onClick={confirm}>
+        {impact && !blocked && <Button className="min-h-11" variant="destructive" disabled={pending} onClick={confirm}>
           {pending ? "Saving…" : caption}
         </Button>}
       </AlertDialogFooter>

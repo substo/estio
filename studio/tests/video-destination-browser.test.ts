@@ -11,21 +11,36 @@ const path = "Seed library / Warehouse / Cabinets";
 const otherPath = "Seed library / Shop / Cabinets";
 const longPath = "Seed library / " + "LongPath".repeat(20);
 
-test("the Library picker and allowance renewal require confirmation at desktop and phone widths", async () => {
+test("the Library links, retries and allowance renewal work at desktop and phone widths", async () => {
   const bundle = await build({
     stdin: {
       resolveDir: process.cwd(), loader: "tsx", contents: `
       import { createRoot } from "react-dom/client";
+      import { useState } from "react";
       import { LibraryAddDialog } from "./app/(main)/studio/_components/library-add-dialog";
-      import { AddVideoToKnowledge, VideoDestinationLinks } from "./app/(main)/studio/_components/source-video-destinations";
+      import { VideoDestinationLinks } from "./app/(main)/studio/_components/source-video-destinations";
+      import { SubjectSourcesList } from "./app/(main)/studio/(tenant)/knowledge/subjects/[subjectId]/settings/subject-sources-list";
+      function SubjectSources() {
+        const [linked, setLinked] = useState(true);
+        return <section aria-label="Subject sources"><h2 id="accepted-sources" tabIndex={-1}>Accepted sources</h2>
+          {linked ? <SubjectSourcesList sources={[{ id: "subject-link", kind: "library_item", name: "Subject video",
+            enabled: true, watchId: null, libraryRecordId: "fixture-video", excerptCount: 0, lastExcerptAt: null, lastReadAt: null }]}
+            controls={{ locationId: "fixture", subjectId: "subject", onUnlinked: () => setLinked(false) }} />
+            : <p>No accepted sources.</p>}
+        </section>;
+      }
       const destination = { id: "fixture-binding", subjectId: "subject", topicId: "topic",
-        path: "Seed library / Warehouse / " + "LongPath".repeat(20), current: true, stopped: false, canStop: false,
+        path: "Seed library / Warehouse / " + "LongPath".repeat(20), current: true, canUnlink: false,
         status: "failed", wait: null,
         allowance: { jobId: "fixture-job", version: "a".repeat(64), maxTokens: 500000, maxMs: 600000 } };
-      createRoot(document.querySelector("main")).render(<><AddVideoToKnowledge locationId="fixture" recordId="fixture-video" />
-        <LibraryAddDialog locationId="fixture" />
-        <VideoDestinationLinks locationId="fixture" recordId="fixture-video" links={[destination]} results={[]} canMutate={true} />
-        <VideoDestinationLinks locationId="fixture" recordId="other-video" links={[destination]} results={[]} canMutate={false} /></>);
+      const retryable = { ...destination, id: "retry-binding", path: "Retry subject", allowance: null,
+        retryJobId: "retry-job", canUnlink: true };
+      createRoot(document.querySelector("main")).render(<><LibraryAddDialog locationId="fixture" />
+        <VideoDestinationLinks locationId="fixture" recordId="fixture-video" links={[destination, retryable]} results={[]} canMutate={true} canAdd={true} />
+        <VideoDestinationLinks locationId="fixture" recordId="other-video" links={[destination]} results={[]} canMutate={false} />
+        <VideoDestinationLinks locationId="fixture" recordId="sole-video" links={[{ ...retryable, id: "sole", path: "Sole subject",
+          retryJobId: null, status: "succeeded" }]} results={[]} canMutate={true} />
+        <SubjectSources /></>);
     `,
     },
     bundle: true, write: false, jsx: "automatic", platform: "browser",
@@ -35,6 +50,24 @@ test("the Library picker and allowance renewal require confirmation at desktop a
         const mocks: Record<string, string> = {
           "next/navigation": "export const useRouter = () => ({ refresh() {}, push() {} });",
           "next/link": 'import { createElement } from "react"; export default props => createElement("a", props);',
+          "../(tenant)/jobs/actions": `
+            globalThis.retries = [];
+            export async function jobAction(...args) {
+              retries.push(args);
+              return retries.length === 1 ? { error: "This job already changed." } : { saved: "Queued again." };
+            }
+          `,
+          "./removal-controls-actions": `
+            const impact = { name: "Subject video", linked: true, stamp: "preview" };
+            export const checkEmptyTopic = async () => ({});
+            export const removeEmptyTopic = async () => ({});
+            export const checkLibraryLink = async () => ({ impact });
+            globalThis.subjectUnlinks = [];
+            export async function changeLibraryLink(...args) {
+              subjectUnlinks.push(args);
+              return subjectUnlinks.length === 1 ? { impact, error: "The impact changed. Review it again before you confirm." } : { ok: true };
+            }
+          `,
           "./video-destination-actions": `
             const id = "aaffe3ca-f0b3-4f90-b2d0-999a9a9a9aaa";
             const nested = { id, subjectId: id, path: ${JSON.stringify(path)}, name: "Cabinets", mode: "ask" };
@@ -49,9 +82,13 @@ test("the Library picker and allowance renewal require confirmation at desktop a
             }
             export async function saveVideoDestination(location, record, confirmation) {
               confirmations.push({ location, record, confirmation });
-              return { ok: true, data: { state: "started", path: nested.path } };
+              return { ok: true, data: { state: "started", path: nested.path, bindingId: "retry-binding" } };
             }
-            export const removeVideoDestination = async () => ({ ok: true });
+            globalThis.videoUnlinks = [];
+            export async function removeVideoDestination(...args) {
+              videoUnlinks.push(args);
+              return videoUnlinks.length === 1 ? { ok:false, error: "Comparison is settling. Try again." } : { ok:true };
+            }
             globalThis.renewals = [];
             export async function renewVideoAllowance(...args) {
               renewals.push(args);
@@ -69,7 +106,7 @@ test("the Library picker and allowance renewal require confirmation at desktop a
   const formCss = await readFile("components/form/form.css", "utf8");
   const browser = await chromium.launch({ channel: "chrome" });
   try {
-    for (const viewport of [{ width: 1280, height: 800 }, { width: 375, height: 667 }]) {
+    for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 667 }]) {
       const page = await browser.newPage({ viewport });
       const errors: string[] = [];
       const imports: unknown[] = [];
@@ -192,6 +229,57 @@ test("the Library picker and allowance renewal require confirmation at desktop a
       const [first, retry] = await page.evaluate(() => (globalThis as any).renewals);
       assert.deepEqual(first, retry);
       assert.deepEqual(first.slice(0, 4), ["fixture", "fixture-video", "fixture-binding", "a".repeat(64)]);
+      const retryComparison = page.getByRole("button", { name: "Retry comparison", exact: true });
+      await retryComparison.focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("alert").getByText("This job already changed.").waitFor();
+      await retryComparison.click();
+      await page.getByText("Comparison queued again.").waitFor();
+      assert.equal(await retryComparison.count(), 0);
+
+      const unlink = page.getByRole("button", { name: "Unlink Retry subject" });
+      const unlinkPrompt = page.getByRole("alertdialog", { name: "Unlink from Knowledge?" });
+      await unlink.focus();
+      await page.keyboard.press("Enter");
+      await unlinkPrompt.waitFor();
+      assert.equal(await unlinkPrompt.getByRole("button", { name: "Cancel" }).evaluate(el => el === document.activeElement), true);
+      await page.keyboard.press("Escape");
+      await unlinkPrompt.waitFor({ state: "hidden" });
+      assert.equal(await unlink.evaluate(el => el === document.activeElement), true);
+      assert.equal(await page.evaluate(() => (globalThis as any).videoUnlinks.length), 0);
+      await unlink.click();
+      await unlinkPrompt.getByRole("button", { name: "Unlink", exact: true }).click();
+      await unlinkPrompt.getByRole("alert").getByText("Comparison is settling. Try again.").waitFor();
+      await unlinkPrompt.getByRole("button", { name: "Unlink", exact: true }).click();
+      await page.getByText("Knowledge destination unlinked.").waitFor();
+      assert.equal(await unlink.count(), 0);
+      assert.equal(await page.getByText("Run allowance exhausted. Completed sections are saved.").count(), 2);
+      await add.click();
+      await search.fill("warehouse");
+      await result.click();
+      await confirm.click();
+      await dialog.waitFor({ state: "hidden" });
+      await unlink.waitFor();
+
+      await page.getByRole("button", { name: "Unlink Sole subject" }).click();
+      await unlinkPrompt.getByRole("button", { name: "Unlink", exact: true }).click();
+      await page.getByText("No Knowledge destinations linked.").waitFor();
+      assert.equal(await page.getByRole("button", { name: "Unlink Sole subject" }).count(), 0);
+
+      const subjectUnlink = page.getByRole("button", { name: "Unlink Subject video" });
+      const subjectPrompt = page.getByRole("alertdialog", { name: "Unlink Library item?" });
+      await subjectUnlink.focus();
+      await page.keyboard.press("Enter");
+      const confirmSubject = subjectPrompt.getByRole("button", { name: "Unlink Library item", exact: true });
+      await confirmSubject.click();
+      await subjectPrompt.getByRole("alert").getByText("The impact changed.", { exact: false }).waitFor();
+      await confirmSubject.focus();
+      await page.keyboard.press("Enter");
+      await page.getByText("No accepted sources.").waitFor();
+      await subjectPrompt.waitFor({ state: "hidden" });
+      assert.equal(await subjectUnlink.count(), 0);
+      assert.equal(await page.getByRole("heading", { name: "Accepted sources" }).evaluate(el => el === document.activeElement), true);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
       assert.equal(imports.length, 2);
       assert.deepEqual(errors, []);
       await page.close();

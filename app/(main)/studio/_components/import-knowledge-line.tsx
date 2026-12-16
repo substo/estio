@@ -9,7 +9,7 @@ import { subjectUpdatesHref } from "@/lib/studio/knowledge-update-review-policy"
 
 const link = "font-medium text-primary underline underline-offset-2";
 
-export function ImportResultLine({ recordId, result, paused }: { recordId: string; result: ImportResult; paused?: boolean }) {
+export function ImportResultLine({ recordId, result, showStatus = true }: { recordId: string; result: ImportResult; showStatus?: boolean }) {
   const { taught, subjectId, bindingId, jobIds } = result;
   const finalSections = result.progress?.length && result.completed && !result.active && !result.failed;
   const accepted = finalSections && (taught.added || taught.updated)
@@ -26,8 +26,8 @@ export function ImportResultLine({ recordId, result, paused }: { recordId: strin
       {taught.review > 0 && <> · <Link href={subjectUpdatesHref(subjectId, scope)} className={link}>Review {taught.review}</Link></>}
       {result.completed && !result.active && !result.failed && !accepted && !taught.review && " · No accepted changes"}
       {notes && <> · {notes}</>}
-      {result.active && !paused && !result.progress?.length && " · Learning in progress"}
-      {result.failed && bindingId && " · Learning stopped"}
+      {showStatus && result.active && !result.progress?.length && " · Learning in progress"}
+      {showStatus && result.failed && bindingId && " · Learning stopped"}
       {result.progress?.map(({ part, done, total }) => <span key={part}>
         {" · "}{part === "body" ? "Transcript" : "Slides"} {done} of {total} sections saved
       </span>)}
