@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { Button } from '@/components/ui/button';
+import { FormButton } from '@/components/form/button';
 import {
     Dialog,
     DialogContent,
@@ -13,7 +13,6 @@ import {
 import { EditContactForm } from './edit-contact-dialog';
 import { useEffect, useRef, useState } from 'react';
 import { getContactDetails } from '../actions';
-import { Loader2 } from 'lucide-react';
 import ContactView from './contact-view';
 
 interface ContactModalProps {
@@ -36,6 +35,8 @@ export default function ContactModal({ contactId, mode }: ContactModalProps) {
         canManage: boolean
     } | null>(null);
     const [loading, setLoading] = useState(true);
+    const [failed, setFailed] = useState(false);
+    const [attempt, setAttempt] = useState(0);
 
     useEffect(() => {
         const requestSeq = requestSeqRef.current + 1;
@@ -44,6 +45,7 @@ export default function ContactModal({ contactId, mode }: ContactModalProps) {
 
         const fetch = async () => {
             setLoading(true);
+            setFailed(false);
             setData(null);
             try {
                 const res = await getContactDetails(contactId);
@@ -53,14 +55,15 @@ export default function ContactModal({ contactId, mode }: ContactModalProps) {
                 if (res) {
                     setData(res);
                 } else {
-                    // Handle not found or error (maybe close modal?)
-                    setOpen(false);
+                    // Not found or not visible to this user: show it in the dialog, with a way out.
+                    setFailed(true);
                 }
             } catch (error) {
                 if (cancelled || requestSeqRef.current !== requestSeq) {
                     return;
                 }
                 console.error("Failed to load contact details", error);
+                setFailed(true);
             } finally {
                 if (!cancelled && requestSeqRef.current === requestSeq) {
                     setLoading(false);
@@ -72,7 +75,7 @@ export default function ContactModal({ contactId, mode }: ContactModalProps) {
         return () => {
             cancelled = true;
         };
-    }, [contactId]);
+    }, [contactId, attempt]);
 
     const handleOpenChange = (val: boolean) => {
         setOpen(val);
@@ -91,14 +94,15 @@ export default function ContactModal({ contactId, mode }: ContactModalProps) {
     return (
         <Dialog open={open} onOpenChange={handleOpenChange}>
             <DialogContent className={`${mode === 'edit' ? 'sm:max-w-[700px]' : 'sm:max-w-[1000px]'} flex max-h-[calc(100dvh-1rem)] min-h-0 w-[calc(100vw-1rem)] flex-col overflow-hidden p-4 sm:max-h-[85vh] sm:p-6`}>
-                <DialogHeader className={mode === 'view' ? 'hidden' : 'shrink-0 pr-8'}>
-                    <DialogTitle>{mode === 'edit' ? 'Edit Contact' : 'Contact Details'}</DialogTitle>
-                    {mode === 'edit' && <DialogDescription>Update contact information.</DialogDescription>}
+                <DialogHeader className={mode === 'view' ? 'sr-only' : 'shrink-0 pr-8'}>
+                    <DialogTitle>{mode === 'edit' ? 'Edit contact' : 'Contact details'}</DialogTitle>
+                    <DialogDescription className={mode === 'view' ? undefined : undefined}>{mode === 'edit' ? 'Update the contact\'s details, then save.' : 'Details, tasks and history for this contact.'}</DialogDescription>
                 </DialogHeader>
 
                 {loading ? (
-                    <div className="flex justify-center py-8">
-                        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+                    <div className="flex items-center justify-center gap-2 py-8 fm-meta" role="status">
+                        <span className="fm-spinner" aria-hidden="true" />
+                        Loading contact…
                     </div>
                 ) : data ? (
                     <div className="pt-4 flex-1 min-h-0 flex flex-col">
@@ -124,8 +128,12 @@ export default function ContactModal({ contactId, mode }: ContactModalProps) {
                         />}
                     </div>
                 ) : (
-                    <div className="text-center py-8 text-muted-foreground">
-                        Contact not found or failed to load.
+                    <div className="grid justify-items-center gap-3 py-8 text-center" role="alert">
+                        <p className="fm-lead">{failed ? "This contact could not be opened. It may have been deleted, or you may not have access." : "No contact to show."}</p>
+                        <div className="flex gap-2">
+                            <FormButton variant="surface" onClick={() => setAttempt((n) => n + 1)}>Try again</FormButton>
+                            <FormButton variant="primary" onClick={() => handleOpenChange(false)}>Close</FormButton>
+                        </div>
                     </div>
                 )}
             </DialogContent>

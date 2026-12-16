@@ -7,7 +7,7 @@ import { Trash2 } from 'lucide-react';
 
 import { deleteCompany, type DeleteCompanyState } from '../actions';
 import { useToast } from '@/components/ui/use-toast';
-import { Button } from '@/components/ui/button';
+import { FormButton } from '@/components/form/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -44,9 +44,9 @@ function DeleteButton({ disabled }: { disabled: boolean }) {
     const { pending } = useFormStatus();
 
     return (
-        <Button type="submit" variant="destructive" disabled={disabled || pending}>
-            {pending ? 'Deleting...' : 'Delete company'}
-        </Button>
+        <FormButton type="submit" variant="danger" disabled={disabled} loading={pending}>
+            Delete company
+        </FormButton>
     );
 }
 
@@ -111,30 +111,25 @@ export function DeleteCompanyDialog({
         >
             <AlertDialogTrigger asChild>
                 {triggerVariant === 'button' ? (
-                    <Button variant="destructive" size="sm">
-                        <Trash2 className="mr-2 h-4 w-4" />
-                        Delete Company
-                    </Button>
+                    <FormButton variant="danger" icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}>
+                        Delete company
+                    </FormButton>
                 ) : (
-                    <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-10 w-10 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-                    >
-                        <Trash2 className="h-4 w-4" />
-                        <span className="sr-only">Delete {company.name}</span>
-                    </Button>
+                    <FormButton variant="ghost" size="icon-sm" title={`Delete ${company.name}`}>
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        <span className="fm-sr">Delete {company.name}</span>
+                    </FormButton>
                 )}
             </AlertDialogTrigger>
             <AlertDialogContent>
                 <AlertDialogHeader>
-                    <AlertDialogTitle>Delete company?</AlertDialogTitle>
+                    <AlertDialogTitle>Delete this company?</AlertDialogTitle>
                     <AlertDialogDescription className="space-y-3">
                         <span className="block">
                             This permanently deletes <span className="font-medium text-foreground">{company.name}</span>.
                             Related properties and contacts will stay in the system, but their links to this company will be removed.
                         </span>
-                        <span className="block rounded-md border border-destructive/20 bg-destructive/5 p-3 text-sm text-foreground">
+                        <span className="fm-panel fm-panel--danger block">
                             {dependencySummary.map((item) => (
                                 <span key={item.label} className="block">
                                     {item.count} {item.label}
@@ -164,7 +159,7 @@ export function DeleteCompanyDialog({
 
                     <AlertDialogFooter>
                         <AlertDialogCancel asChild>
-                            <Button type="button" variant="outline">Cancel</Button>
+                            <FormButton variant="surface">Cancel</FormButton>
                         </AlertDialogCancel>
                         <DeleteButton disabled={!canDelete} />
                     </AlertDialogFooter>

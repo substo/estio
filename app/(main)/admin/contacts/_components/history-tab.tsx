@@ -8,6 +8,20 @@ import { Input } from '@/components/ui/input';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { format } from 'date-fns';
+import { StudioTime } from '@/app/(main)/studio/_components/studio-time';
+
+const ACTION_LABELS: Record<string, string> = {
+    CREATED: 'Created',
+    UPDATED: 'Updated',
+    MANUAL_ENTRY: 'Note',
+    STAGE_CHANGED: 'Stage changed',
+    SCORE_UPDATED: 'Score updated',
+    VIEWING_ADDED: 'Viewing added',
+    VIEWING_UPDATED: 'Viewing updated',
+    REQUIREMENTS_UPDATED: 'Requirements updated',
+    MERGED_SOURCE_HISTORY_PRESERVED: 'Merged from another contact',
+};
+const actionLabel = (action: string) => ACTION_LABELS[action] || action.toLowerCase().replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 import { CalendarIcon, Check, Pencil, Plus, Trash2, Wand2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { addContactHistoryEntry, deleteManualActivityEntry, updateManualActivityEntry } from '../actions';
@@ -163,23 +177,23 @@ export function HistoryTab({ history, loading, contact }: HistoryTabProps) {
     };
 
     if (loading) {
-        return <div className="p-4 text-sm text-muted-foreground">Loading history...</div>;
+        return <div className="p-4 text-sm text-muted-foreground">Loading history…</div>;
     }
 
     return (
         <div className="flex flex-col h-[600px]">
             <div className="flex justify-between items-center mb-4">
-                <h3 className="text-sm font-medium">Activity Log</h3>
+                <h3 className="fm-h4">Activity log</h3>
                 <Popover open={isAddingNote} onOpenChange={setIsAddingNote}>
                     <PopoverTrigger asChild>
                         <Button variant="outline" size="sm" className="h-8 gap-1">
                             <Plus className="h-3.5 w-3.5" />
-                            Add History Entry
+                            Add note
                         </Button>
                     </PopoverTrigger>
                     <PopoverContent className="w-80 p-3" align="end">
                         <div className="space-y-3">
-                            <h4 className="font-medium text-xs leading-none">Add History Entry</h4>
+                            <h4 className="font-medium text-xs leading-none">Add a note</h4>
                             <div className="space-y-2">
                                 <Popover>
                                     <PopoverTrigger asChild>
@@ -238,7 +252,7 @@ export function HistoryTab({ history, loading, contact }: HistoryTabProps) {
             <div className="flex-1 pr-4 overflow-y-auto custom-scrollbar">
                 <div className="space-y-4">
                     {localHistory.length === 0 && (
-                        <div className="p-4 text-sm text-muted-foreground">No history recorded yet.</div>
+                        <div className="p-4 text-sm text-muted-foreground">Nothing recorded yet. Notes, stage changes and viewings appear here.</div>
                     )}
                     {localHistory.map((item) => {
                         const changes = parseHistoryChanges(item.changes, item.action) as Change[];
@@ -247,18 +261,18 @@ export function HistoryTab({ history, loading, contact }: HistoryTabProps) {
                         const isEditing = editingId === item.id;
 
                         return (
-                            <div key={item.id} className="flex flex-col gap-2 p-3 border rounded-lg bg-card text-card-foreground shadow-sm">
+                            <div key={item.id} className="fm-panel">
                                 <div className="flex justify-between items-start">
                                     <div className="flex gap-2 items-center">
-                                        <Badge variant="outline" className="font-mono text-xs">
-                                            {isRequirementsUpdate ? "REQUIREMENTS_UPDATED" : item.action}
-                                        </Badge>
+                                        <span className="fm-tag">
+                                            {actionLabel(isRequirementsUpdate ? "REQUIREMENTS_UPDATED" : item.action)}
+                                        </span>
                                         <span className="text-xs text-muted-foreground">
                                             by {item.user?.name || item.user?.email || 'System'}
                                         </span>
                                     </div>
                                     <span className="text-xs text-muted-foreground whitespace-nowrap">
-                                        {format(new Date(item.createdAt), 'PP pp')}
+                                        <StudioTime value={item.createdAt} />
                                     </span>
                                 </div>
 
@@ -266,19 +280,19 @@ export function HistoryTab({ history, loading, contact }: HistoryTabProps) {
                                     <div className="flex justify-end gap-1">
                                         {isEditing ? (
                                             <>
-                                                <Button type="button" variant="ghost" size="icon" className="h-7 w-7" onClick={cancelEdit} disabled={isPending} title="Cancel edit">
+                                                <Button type="button" variant="ghost" size="icon" className="h-7 w-7" onClick={cancelEdit} disabled={isPending} title="Cancel edit" aria-label="Cancel edit">
                                                     <X className="h-3.5 w-3.5" />
                                                 </Button>
-                                                <Button type="button" variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleSaveEdit(item)} disabled={isPending || !editText.trim() || !editDate} title="Save edit">
+                                                <Button type="button" variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleSaveEdit(item)} disabled={isPending || !editText.trim() || !editDate} title="Save edit" aria-label="Save edit">
                                                     <Check className="h-3.5 w-3.5" />
                                                 </Button>
                                             </>
                                         ) : (
                                             <>
-                                                <Button type="button" variant="ghost" size="icon" className="h-7 w-7" onClick={() => openEdit(item, changes)} disabled={isPending} title="Edit entry">
+                                                <Button type="button" variant="ghost" size="icon" className="h-7 w-7" onClick={() => openEdit(item, changes)} disabled={isPending} title="Edit entry" aria-label="Edit entry">
                                                     <Pencil className="h-3.5 w-3.5" />
                                                 </Button>
-                                                <Button type="button" variant="ghost" size="icon" className="h-7 w-7 text-red-600 hover:text-red-700" onClick={() => handleDeleteEntry(item)} disabled={isPending} title="Delete entry">
+                                                <Button type="button" variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => handleDeleteEntry(item)} disabled={isPending} title="Delete entry" aria-label="Delete entry">
                                                     <Trash2 className="h-3.5 w-3.5" />
                                                 </Button>
                                             </>
@@ -330,7 +344,7 @@ export function HistoryTab({ history, loading, contact }: HistoryTabProps) {
                                                                 ? (
                                                                     <div className="flex flex-col gap-1 ml-2">
                                                                         {change.field === 'property' && <span className="text-foreground font-medium">{formatHistoryValue(change.new)}</span>}
-                                                                        {change.field === 'date' && <span className="text-xs">{new Date(String(change.new)).toLocaleString()}</span>}
+                                                                        {change.field === 'date' && <span className="text-xs"><StudioTime value={String(change.new)} /></span>}
                                                                         {change.field === 'notes' && change.new && <span className="italic text-xs">"{formatHistoryValue(change.new)}"</span>}
                                                                         {!['property', 'date', 'notes'].includes(change.field) && formatHistoryValue(change.new)}
                                                                     </div>
@@ -381,19 +395,19 @@ export function HistoryTab({ history, loading, contact }: HistoryTabProps) {
             </div>
 
             {/* Publishing Info Footer */}
-            <div className="mt-4 pt-4 border-t grid grid-cols-2 gap-4 text-xs text-muted-foreground bg-muted/20 p-3 rounded-lg">
+            <div className="fm-panel mt-4 grid grid-cols-2 gap-4 text-xs text-muted-foreground">
                 <div>
                     <span className="font-medium text-foreground block mb-1">Created by</span>
                     <div className="flex flex-col">
                         <span>{createdBy}</span>
-                        <span>{createdAt ? format(createdAt, 'PP pp') : '-'}</span>
+                        <span>{createdAt ? <StudioTime value={createdAt} /> : 'Unknown'}</span>
                     </div>
                 </div>
                 <div>
                     <span className="font-medium text-foreground block mb-1">Updated by</span>
                     <div className="flex flex-col">
                         <span>{updatedBy}</span>
-                        <span>{updatedAt ? format(updatedAt, 'PP pp') : '-'}</span>
+                        <span>{updatedAt ? <StudioTime value={updatedAt} /> : 'Unknown'}</span>
                     </div>
                 </div>
             </div>

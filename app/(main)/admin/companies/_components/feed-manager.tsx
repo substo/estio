@@ -203,15 +203,15 @@ export function FeedManager({ companyId, initialFeeds }: { companyId: string; in
                         return (
                             <li
                                 key={feed.id}
-                                className={`flex flex-col gap-3 rounded-md border p-3 text-sm sm:flex-row sm:items-center sm:justify-between ${
-                                    feed.isActive ? 'bg-slate-50 dark:bg-slate-900' : 'bg-slate-100 opacity-75 dark:bg-slate-800'
+                                className={`flex flex-col gap-3 rounded-[var(--form-radius-field)] p-3 text-sm sm:flex-row sm:items-center sm:justify-between ${
+                                    feed.isActive ? 'bg-[var(--form-surface)]' : 'bg-[var(--form-surface)] opacity-75'
                                 }`}
                             >
                                 <div className="min-w-0">
                                     <div className="flex items-center gap-2">
                                         <span
                                             aria-hidden="true"
-                                            className={`h-2 w-2 shrink-0 rounded-full ${feed.isActive ? 'bg-green-500' : 'bg-slate-400'}`}
+                                            className={`h-2 w-2 shrink-0 rounded-full ${feed.isActive ? 'bg-[var(--form-accent)]' : 'bg-[var(--form-muted)]'}`}
                                         />
                                         <span className="truncate font-medium" title={feed.url}>{feed.url}</span>
                                     </div>
@@ -237,7 +237,7 @@ export function FeedManager({ companyId, initialFeeds }: { companyId: string; in
                                         type="button"
                                         variant="ghost"
                                         size="icon"
-                                        className="h-10 w-10 text-red-500 hover:text-red-700"
+                                        className="h-10 w-10 text-[var(--form-danger)]"
                                         onClick={() => setFeedToDelete(feed)}
                                         disabled={isPending}
                                         aria-label={`Delete feed ${feed.url}`}

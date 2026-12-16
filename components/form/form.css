@@ -418,3 +418,20 @@ select.fm-field { width: auto; padding-right: 1.5rem; }
   .fm-spinner { animation-duration: 2.4s; }
 }
 .form-reduce-motion .fm-spinner { animation-duration: 2.4s; }
+
+/* ---------- Data table (CRM lists) ---------- */
+.fm-table-wrap { min-width: 0; overflow-x: auto; border-radius: var(--form-radius-tile); background: var(--form-soft); }
+.fm-table { width: 100%; border-collapse: collapse; text-align: left; font: var(--form-weight-text) var(--form-text-control) / 1.4 var(--form-font); color: var(--form-ink); }
+.fm-table th { padding: 0.75rem 1rem; font: var(--form-weight-heading) var(--form-text-small) / 1.3 var(--form-font); color: var(--form-muted); white-space: nowrap; }
+.fm-table td { padding: 0.875rem 1rem; vertical-align: top; border-top: 1px solid color-mix(in srgb, var(--form-ink) 8%, transparent); }
+.fm-table tbody tr:hover { background: color-mix(in srgb, var(--form-ink) 4%, transparent); }
+.fm-table .fm-sticky { position: sticky; z-index: 1; background: var(--form-soft); }
+.fm-table .fm-sticky-edge { box-shadow: -1px 0 0 0 color-mix(in srgb, var(--form-ink) 8%, transparent); }
+.fm-table a.fm-link-strong { color: var(--form-ink); font-weight: var(--form-weight-heading); text-decoration: none; }
+.fm-table a.fm-link-strong:hover { text-decoration: underline; text-underline-offset: 3px; }
+.fm-tag--ok { background: color-mix(in srgb, var(--form-accent) 14%, var(--form-surface)); }
+.fm-tag--warn { background: color-mix(in srgb, var(--form-danger) 12%, var(--form-surface)); color: var(--form-danger); }
+.fm-kv { display: grid; gap: 0.2rem; min-width: 0; }
+.fm-kv dt { font: var(--form-weight-heading) var(--form-text-small) / 1.3 var(--form-font); color: var(--form-muted); }
+.fm-kv dd { margin: 0; overflow-wrap: anywhere; }
+.fm-kv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 1rem 1.5rem; margin: 0; }

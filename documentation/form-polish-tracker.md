@@ -14,7 +14,7 @@ Out of scope for every group: Knowledge pages (`studio/(tenant)/knowledge/**`), 
 | 2 | Studio Library | `studio/(tenant)/library`, `library/[recordId]`, `library/[recordId]/template` | done (9b841824) |
 | 3 | Studio Content | `studio/(tenant)/content/**` (create, idea-reviews, script-briefs, templates, `[recordId]`, shoot) | done (see Task 3 log) |
 | 4 | Studio other | Studio home (`studio/(tenant)/page.tsx`), `youtube`, `schedules/**`, `jobs/**`, `bin`, `brand-profile`, `onboarding`, `related-history`, `records/**`, `studio/invite/[token]` | done (f5b80c73) |
-| 5 | CRM Contacts and Companies | `admin/contacts/**` (list, view, edit, modal routes), `admin/companies/**` | todo |
+| 5 | CRM Contacts and Companies | `admin/contacts/**` (list, view, edit, modal routes), `admin/companies/**` | done (see Task 5 log) |
 | 6 | Conversations, Live Assist, Viewings | `admin/conversations` (+ `import`), `admin/live-assist` (+ `sessions/[id]`), `admin/viewings/sessions` (+ `[id]`) | todo |
 | 7 | Properties and Prospecting | `admin/properties` (list, `[id]`, `[id]/view`, `import`, `feed-inbox`), `admin/prospecting`, `print-preview` | todo |
 | 8 | Admin content, website and misc | `admin/content/**` (home, pages, posts, favorites, search, submissions, website, appearance, navigation), `marketing`, `admin/projects`, `admin/analytics`, `admin/page.tsx` (admin home), `admin/onboarding`, `setup`, `sim-relay` | todo |
@@ -51,6 +51,13 @@ Not in any group (skipped): `studio/(tenant)/knowledge/**` (Knowledge v2 thread)
 | 2026-12-16 | `StudioPageLoading` plus `loading.tsx` for jobs, schedules, bin and youtube. The Studio `error.tsx` and `StudioUnavailable` are Form. | There were no loading states and the error page used the old styles. |
 | 2026-12-16 | `OnboardingScreen` (shared with CRM `admin/onboarding`) is Form: Form buttons, fields, tabs, panels and tags. Its logic is unchanged. | The Studio onboarding page is in Group 4. The CRM page picks up the same screen. |
 | 2026-12-16 | `/studio/brand-profile` stays a re-export of `/studio/onboarding` (the sidebar links to it). It is not a redirect. | A nav entry points to it. Removing it needs a nav change. |
+
+| 2026-12-16 | Added `fm-table-wrap` / `fm-table` (soft panel, no borders), `fm-kv` / `fm-kv-grid` (label and value pairs), `fm-tag--ok` / `fm-tag--warn`, `fm-link-strong`. CRM lists and detail pages use them. | Every CRM list needs a table and every detail page needs label/value pairs. |
+| 2026-12-16 | CRM pages reuse `StudioTime` (Location zone when saved, else the browser's) for created, updated, follow-up and history times. The contact list, contact view, history timeline, pipeline card and company pages no longer use `date-fns` `format` for display. | One time helper. `format` renders in the server zone first and can mismatch on hydration. |
+| 2026-12-16 | Contact list: search, view switch, scope, category, type, priority, sort and "More filters" sit on one row. Phones get a Filters sheet. The sort default now matches the server (`created_desc`; the filter used `updated_desc`, so the label was wrong). | One-row filters, content first. |
+| 2026-12-16 | Pipeline cards have a "Move to" select, so a stage can change without dragging. A failed move shows an error and the card returns to its old stage. | Drag and drop was mouse only, and a failed save was silent. |
+| 2026-12-16 | Company names in the list link to the company page (there was no link). Company not found shows an empty state, not a bare 404. | The company page was unreachable from the list. |
+| 2026-12-16 | `ContactModal` shows a failure state with Try again and Close when the contact cannot load. | A missing contact closed the dialog but left the `@modal` URL in place. |
 
 ## Follow-ups for later groups
 
@@ -97,3 +104,15 @@ Fixed: schedule and discovery runs showed the raw job status; the home page hid 
 Not changed: Knowledge parts inside the bin (see follow-ups); the schedule zone (see decision log); the Library-card renderer (done in Task 2).
 
 Verified: `tsc` shows no errors in touched files; tests for time formatting, schedule policy, reconciliation page markup, route context and Form tokens pass. Not verified: pages in a browser (populated, empty, phone, keyboard). The pages need a signed-in Studio session and database. Time zone display needs a check on a Location with a saved zone.
+
+### Task 5: CRM Contacts and Companies (2026-12-16)
+
+Commit: see `git log` (subject "Polish CRM Contacts and Companies to Form"). Not deployed.
+
+Pages: contacts list (table and pipeline), contact view and edit pages, the `@modal` view and edit routes, companies list, company page. Parts: filters, row, view, history timeline, pipeline board and card, add/edit/delete company dialogs, feed list rows, loading and error pages for both areas.
+
+Fixed: five TypeScript errors in `admin/contacts` (`contact-form.tsx` x2, `actions.ts` x3, plus `lib/contacts/merge.ts`; types only). The `saveSharedContact` error path used `access` and `location.id` outside their scope. A race on a duplicate phone would have thrown a ReferenceError. It now recovers as the code intended. Also fixed: wrong sort label, dead company link, silent pipeline failure, mouse-only pipeline, duplicate Status field and `undefined - undefined` price on the contact view, raw action codes in the history timeline, and no empty, loading or error states.
+
+Not changed: `ContactForm` fields (shadcn parts that follow the bridge), Google and Outlook sync managers, merge dialogs, `contact-types.ts` stage colours, and the XML feed wizard. The contact page has no message timeline (WhatsApp messages live in Conversations, Group 6). The list is a table with horizontal scroll on phones, not a card list.
+
+Verified: `tsc` shows no errors in touched files (the only `admin/contacts` hit is the stray `tmp/test_check_contacts.ts`). Form token tests pass. `npm run build` compiles, lints and collects page data. It stops at static export of `/sso/handshake` because this worktree has no Clerk keys (`.env` is absent, a placeholder `DATABASE_URL` was used). `lib/contacts/contact-page-contract.test.ts` had two failures at HEAD ("All location" copy and the Team page test). Both remain. Not verified: pages in a browser (populated, empty, phone, keyboard).

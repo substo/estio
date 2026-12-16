@@ -299,7 +299,7 @@ export function prepareContactMergeFillData(
         if (!hasMergeValue(source[field])) continue;
 
         if (!hasMergeValue(target[field]) || (fieldChoices[field] === 'source' && !mergeValuesEqual(source[field], target[field]))) {
-            fillData[field] = source[field];
+            (fillData as Record<string, unknown>)[field] = source[field];
         }
     }
 
@@ -489,7 +489,7 @@ export function buildPreservedSourceHistoryRows(args: {
             originalSourceContactEmail: args.source.email,
             originalAction: historyItem.action,
             originalCreatedAt: historyItem.createdAt.toISOString(),
-            originalChanges: parseContactHistoryChanges(historyItem.changes),
+            originalChanges: parseContactHistoryChanges(historyItem.changes) as Prisma.InputJsonValue,
         },
     }));
 }

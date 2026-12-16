@@ -854,7 +854,7 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
             'lastName',
             'dateOfBirth',
             'tags',
-            'message',
+            'message' as keyof ContactData,
             'address1',
             'city',
             'state',
@@ -893,7 +893,7 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
 
             startTransition(async () => {
                 try {
-                    const result = await updateContactIdentityAction(contact.id, optimisticPatch);
+                    const result = await updateContactIdentityAction(contact.id, optimisticPatch as Parameters<typeof updateContactIdentityAction>[1]);
                     if (!result.success) {
                         if (rollbackPatch) {
                             setContactPatch((prev) => ({ ...prev, ...rollbackPatch }));
@@ -1004,7 +1004,7 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
 
                 {/* SYNC ERROR BANNER */}
                 {contact?.error && (
-                    <div className="mb-4 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded relative" role="alert">
+                    <div className="fm-panel fm-panel--danger mb-4" role="alert">
                         <strong className="font-bold block">Sync Issue Detected</strong>
                         <span className="block sm:inline text-sm">{contact.error}</span>
                         <p className="text-xs mt-1">Please try saving this contact to re-attempt synchronization.</p>
@@ -1063,17 +1063,17 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                             <RenderField label="Full Name" value={contact?.name} isEditing={isEditing} fieldId="name">
                                 <Input id="name" name="name" required placeholder="Full Name" defaultValue={contact?.name || ''} />
-                                {state.errors?.name && <p className="text-sm text-red-500">{state.errors.name.join(', ')}</p>}
+                                {state.errors?.name && <p className="fm-note">{state.errors.name.join(', ')}</p>}
                             </RenderField>
                             <RenderField label="Email" value={contact?.email} isEditing={isEditing} fieldId="email">
                                 <Input id="email" name="email" type="email" placeholder="email@example.com" defaultValue={contact?.email || ''} />
-                                {state.errors?.email && <p className="text-sm text-red-500">{state.errors.email.join(', ')}</p>}
+                                {state.errors?.email && <p className="fm-note">{state.errors.email.join(', ')}</p>}
                             </RenderField>
                             <RenderField label="Phone" value={contact?.phone} isEditing={isEditing} fieldId="phone">
                                 <Input id="phone" name="phone" type="tel" placeholder="+123..." defaultValue={contact?.phone || ''} />
-                                {state.errors?.phone && <p className="text-sm text-red-500">{state.errors.phone.join(', ')}</p>}
+                                {state.errors?.phone && <p className="fm-note">{state.errors.phone.join(', ')}</p>}
                                 {state.duplicateContact && state.errors?.phone && (
-                                    <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                                    <div className="fm-panel mt-2">
                                         <p>
                                             This phone is already used by{' '}
                                             <span className="font-medium">
@@ -1264,7 +1264,7 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                                 ) : (
                                     <div className="space-y-2">
                                         {contact.propertyRoles?.map((role) => (
-                                            <div key={role.id} className="text-sm flex justify-between items-center bg-gray-50 dark:bg-gray-900 p-2 rounded">
+                                            <div key={role.id} className="text-sm flex justify-between items-center fm-panel">
                                                 <span><span className="font-medium">{role.role}</span> at {role.property.reference || role.property.title}</span>
                                                 {isEditing && (
                                                     <Button type="button" variant="ghost" size="icon" className="h-9 w-9 hover:text-destructive" onClick={() => handleDeleteRole(role.id, 'property')} aria-label={`Remove ${role.role} property association`}>
@@ -1274,7 +1274,7 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                                             </div>
                                         ))}
                                         {contact.companyRoles?.map((role) => (
-                                            <div key={role.id} className="text-sm flex justify-between items-center bg-gray-50 dark:bg-gray-900 p-2 rounded">
+                                            <div key={role.id} className="text-sm flex justify-between items-center fm-panel">
                                                 <span><span className="font-medium">{role.role}</span> at {role.company.name}</span>
                                                 {isEditing && (
                                                     <Button type="button" variant="ghost" size="icon" className="h-9 w-9 hover:text-destructive" onClick={() => handleDeleteRole(role.id, 'company')} aria-label={`Remove ${role.role} company association`}>
@@ -1293,10 +1293,10 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                             <div className="border-t pt-4 mt-2 space-y-4">
                                 <Label className="text-sm font-medium">
                                     {currentConfig.entityLabel || 'Assign to'}
-                                    {currentConfig.entityRequired && <span className="text-red-500 ml-1">*</span>}
+                                    {currentConfig.entityRequired && <span className="text-[var(--form-danger)] ml-1" aria-hidden="true">*</span>}
                                 </Label>
                                 {entityError && (
-                                    <p className="text-sm text-red-500">{entityError}</p>
+                                    <p className="fm-note">{entityError}</p>
                                 )}
 
                                 {/* Hidden inputs for form submission */}
@@ -1658,7 +1658,7 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                                             )}
                                         </Button>
                                         {conversationError ? (
-                                            <p className="text-xs text-red-600">{conversationError}</p>
+                                            <p className="fm-note" role="alert">{conversationError}</p>
                                         ) : !hasConversation && !canStartConversation ? (
                                             <p className="text-xs text-muted-foreground">No phone or email to start a conversation</p>
                                         ) : null}
