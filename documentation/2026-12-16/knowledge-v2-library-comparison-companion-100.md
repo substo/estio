@@ -29,3 +29,17 @@ The disposable PostgreSQL fixture rejected a single-segment overage and charged 
 ## Recovery
 
 With a compatible Mac and remaining allowance, the authorized admin can use **Studio → Jobs → Retry** on the failed comparison. Retry keeps the existing destination and starts at its first unfinished section. If the run allowance is exhausted, the original requester can use **Renew allowance** for that binding. This is a separate authorization with zero paid funding. [Allowance contract](../2026-12-15/knowledge-v2-video-allowance-renewal.md)
+
+## Integration on 16 December
+
+The clean task checkout merged release `6fe95c99` and the Knowledge changes at `6eca3384`. Product commit `af0b0888` keeps the existing device protocol. The incoming release did not change the Companion, the routing contract or the migrations. This update needs no new database migration or web cutover.
+
+The integrated code passed 46 repeat tests for the agent, tool contracts, conversation comparisons and Library comparisons. The full `npm run build` passed and generated 108 static pages. Task build `cRJdmdOdHc-u95wr1fY_d` retained the existing protobufjs warning. This identifier belongs to the test build. The release guard and public HTML identify the serving build separately.
+
+| Shared volume | Free bytes |
+|---|---:|
+| Before build | 28,539,244,544 |
+| Lowest sample | 19,908,263,936 |
+| At build exit | 21,498,966,016 |
+
+The idle task compiler cache released 3,659,931,648 bytes. The task build and previous preview remain available. Companion 99 checked in before and after the build with the same pairing, both admitted CLIs, local E5 and zero active leases. The read-only retry check found exactly two current destinations. Both jobs were still at the original first segment and had zero paid funding.
