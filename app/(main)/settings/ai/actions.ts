@@ -1,5 +1,5 @@
 "use server";
-import { VoiceSettingsError } from "@/lib/studio/voices/keys";
+import { requireVoiceManager, VoiceSettingsError } from "@/lib/studio/voices/keys";
 import { StudioAiSettingsError } from "@/lib/studio/ai-settings";
 import { CONNECTION_IDS, CONNECTIONS, CAPABILITIES, type Capability, type ConnectionId } from "@/lib/studio/ai/connections";
 import { checkConnection, removeConnectionKey, saveConnectionKey, setConnectionPrefs } from "@/lib/studio/ai/connections-store";
@@ -47,7 +47,8 @@ export async function testImageAction(locationId: string, platform: string, mode
 }
 export async function discoverImageModelsAction(locationId: string, platform: string): Promise<string[]> {
   if (platform !== "openai" && platform !== "google") return [];
-  return discoverImageModels(locationId, platform).catch(() => []);
+  // Uses the stored key of this Location, so only its managers may ask.
+  return requireVoiceManager(locationId).then(() => discoverImageModels(locationId, platform)).catch(() => []);
 }
 
 // ---- Connections: every platform's key, what it is used for, and which of its models are allowed --------------------------------------------

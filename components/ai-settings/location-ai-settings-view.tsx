@@ -41,8 +41,8 @@ export type LocationAiSettingsSlots = { keyForm?: React.ReactNode; geminiKeyForm
 
 const DEFAULT_MODEL = "__default";
 const statusClass: Record<AiConnectionStatus, string> = {
-  ready: "border-transparent bg-form-added-bg text-white hover:bg-form-added-bg",
-  limit_reached: "border-transparent bg-form-notice-bg text-black hover:bg-form-notice-bg",
+  ready: "border-transparent bg-form-added-bg text-form-added-text hover:bg-form-added-bg",
+  limit_reached: "border-transparent bg-form-notice-bg text-form-notice hover:bg-form-notice-bg",
   unavailable: "border-transparent bg-secondary text-secondary-foreground hover:bg-secondary",
   offline: "border-transparent bg-secondary text-secondary-foreground hover:bg-secondary",
   not_connected: "text-muted-foreground",
