@@ -1,4 +1,4 @@
-import { readFindingReferences } from "./knowledge-outline";
+import { readVideoBriefCommand, type VideoBriefObservation } from "./video-creation-context";
 import { ResultValidationError } from "./result-validation";
 import { isKnowledgeLens, KNOWLEDGE_LENSES } from "./knowledge-base-policy";
 import { readResearchScope, type ResearchScope } from "./knowledge-consumer-policy";
@@ -76,7 +76,7 @@ export type AgentSnapshot = {
   /** The approved script template pinned to this draft, if any: structure only. */
   template?: { name: string; purpose: string; version: number; beats: unknown } | null;
   sources: AgentSourceInfo[]; profile: { version: number; context: Record<string, unknown>; unconfirmedFields?: string[] } | null;
-  observations: Array<{ round: number; tool: AgentToolCall | null; result: AgentObservation }>;
+  observations: Array<{ round: number; tool: AgentToolCall | null; result: AgentObservation | VideoBriefObservation }>;
   ideas: Array<{ id: string; version: number; title: string }>;
 };
 export function isAgentSnapshot(value: unknown): value is AgentSnapshot {
@@ -119,14 +119,9 @@ export function readAgentSendCommand(value: unknown) {
     evidenceIds = ids as string[];
   }
   const researchScope = readResearchScope(input.researchScope);
-  let videoBrief: (ReturnType<typeof readFindingReferences> & { sourceVersion: number }) | undefined;
-  if (input.videoBrief !== undefined) {
-    const references = readFindingReferences(input.videoBrief);
-    const briefVersion = (input.videoBrief as Record<string, unknown>).sourceVersion;
-    if (typeof briefVersion !== "number" || !Number.isSafeInteger(briefVersion) || briefVersion < 1) {
-      throw new StudioCommandError("Reload the video brief and try again.");
-    }
-    videoBrief = { ...references, sourceVersion: briefVersion };
+  const videoBrief = input.videoBrief === undefined ? undefined : readVideoBriefCommand(input.videoBrief);
+  if (videoBrief && (evidenceIds !== null || selection || researchScope !== "internal")) {
+    throw new StudioCommandError("Remove the video brief before changing the evidence or editing a script selection.");
   }
   return { ...(videoBrief ? { videoBrief } : {}), recordId, turnId, version, evidenceIds, researchScope, sourceId, sourceVersion: sourceId ? sourceVersion as number : null, message: input.message.trim(), provider, selection,
     confirmPaid: provider === "openai", confirmSubscription: provider === "subscription", confirmRoute: provider === "location_order" };

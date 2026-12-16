@@ -289,6 +289,7 @@ STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_vid
   --file=prisma/migrations/20261219286000_studio_transcript_takeaway_claim/migration.sql
 "${routing_psql[@]}" --dbname=knowledge_video_allowance \
   --file=prisma/migrations/20261219287000_studio_video_synthesis/migration.sql \
+  --file=prisma/migrations/20261219288000_studio_video_creation_context/migration.sql \
   --file=studio/tests/knowledge-video-takeaways-assertions.sql \
   --file=studio/tests/video-synthesis-assertions.sql
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_video_allowance?host=$routing_test_dir/socket" \
@@ -322,8 +323,8 @@ STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_era
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_erasure_storage?host=$routing_test_dir/socket" \
   npx tsx --experimental-test-module-mocks --test studio/tests/knowledge-subject-review.test.ts
 # The agent suite seeds legacy Insights and copies them into Statements on the disposable database.
-"${routing_psql[@]}" --dbname=knowledge_erasure_storage --command="CREATE OR REPLACE FUNCTION studio.studio_knowledge_v2_reader_enabled() RETURNS boolean LANGUAGE sql STABLE SET search_path='' AS 'SELECT false';"
-STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_erasure_storage?host=$routing_test_dir/socket" \
+"${routing_psql[@]}" --dbname=knowledge_video_allowance --command="CREATE OR REPLACE FUNCTION studio.studio_knowledge_v2_reader_enabled() RETURNS boolean LANGUAGE sql STABLE SET search_path='' AS 'SELECT false';"
+STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_video_allowance?host=$routing_test_dir/socket" \
   npx tsx --experimental-test-module-mocks --test lib/studio/agent.db.test.ts
 npx tsx --test lib/studio/subject-creation.test.ts lib/crm/knowledge-lookup.test.ts lib/website/knowledge-publication.test.tsx
 echo 'Studio AI routing disposable database tests passed.'

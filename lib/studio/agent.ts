@@ -22,13 +22,13 @@ import { highlightsForAgent } from "./source-page";
 import { KNOWLEDGE_FOCUS_MARK, stripHighlights, withHighlights } from "./source-highlights";
 import { getCitationTranscription } from "./video-transcription";
 import { canonicalYoutubeVideo } from "./video-transcription-policy";
-import { getKnowledgeOutline, getLatestKnowledgeOutline } from "./knowledge-extraction";
-import { resolveFindingEvidence } from "./knowledge-extraction-policy";
+import { resolveVideoCreationSource, VIDEO_BRIEF_CHANGED } from "./video-creation-source";
+import { VIDEO_BRIEF_TOO_LARGE, type PinnedVideoBrief, type VideoBriefEvidenceItem, type VideoBriefFields } from "./video-creation-context";
 import { recordLinkId } from "./record-link-policy";
 import { agentCitationHref, citedQuote, recordedTranscriptOffset, type ProposalFocus } from "./citation-navigation";
 
 type TurnRow = { id: string; location_id: string; record_id: string; seq: number; message: string; provider: string; status: "running" | "done" | "failed";
-  rounds: Array<{ round: number; reviewId: string; tool: AgentToolCall | null; observation: AgentObservation | null }>; result: AgentFinal | null; error: string | null; created_by_clerk_user_id: string; created_at: string; target_seconds: number | null; selection: AgentSelection | null; evidence_choice: AgentItem[] | null; research_scope: ResearchScope };
+  rounds: Array<{ round: number; reviewId: string; tool: AgentToolCall | null; observation: AgentObservation | null }>; result: AgentFinal | null; error: string | null; created_by_clerk_user_id: string; created_at: string; target_seconds: number | null; selection: AgentSelection | null; evidence_choice: AgentItem[] | null; research_scope: ResearchScope; video_brief: PinnedVideoBrief | null };
 export type AgentTurnView = {
   id: string; seq: number; message: string; provider: "location_order" | "subscription" | "openai"; status: "running" | "done" | "failed"; error: string | null;
   /** Real activity only: what the assistant actually read, in order. */
@@ -39,7 +39,7 @@ export type AgentTurnView = {
   selection: AgentSelection | null;
   result: (Omit<AgentFinal, "proposals"> & { proposals: Array<AgentProposal & { length?: { spokenWords: number; cueWords: number; estimatedSeconds: number; targetSeconds: number | null; fit: LengthFit | null }; evidence: Array<{ id: string; label: string; quote: string; sourceId: string | null; at: number | null }> }> }) | null;
   webSources?: WebResearchSource[];
-  inputs: { reads: Array<{ tool: string; items: string[] }>; checks: string[]; context: string[] };
+  inputs: { reads: Array<{ tool: string; items: string[] }>; checks: string[]; context: string[]; videoBrief?: VideoBriefFields };
 };
 
 const q = (value: string) => `“${value.length > 60 ? value.slice(0, 57) + "…" : value}”`;
@@ -60,12 +60,13 @@ export function describeAgentStep(tool: AgentToolCall, observation: AgentObserva
 
 async function loadTurn(access: StudioAccess, id: string) {
   return studioDb.one<TurnRow>(Prisma.sql`
-    SELECT id,location_id,record_id,seq,message,provider,status,rounds,result,error,created_by_clerk_user_id,created_at,target_seconds,selection,evidence_choice,research_scope
+    SELECT id,location_id,record_id,seq,message,provider,status,rounds,result,error,created_by_clerk_user_id,created_at,target_seconds,selection,evidence_choice,research_scope,video_brief
     FROM studio.studio_agent_turns WHERE id=${id}::uuid AND location_id=${access.locationId} AND created_by_clerk_user_id=${access.userId} AND actor_app=${access.app}`);
 }
 
 function turnEvidence(turn: TurnRow) {
   const items = new Map<string, AgentItem>((turn.evidence_choice ?? []).map(item => [item.id, item]));
+  for (const item of turn.video_brief?.observation.items ?? []) items.set(item.id, item);
   for (const round of turn.rounds) for (const item of round.observation?.items ?? []) items.set(item.id, item);
   return items;
 }
@@ -81,7 +82,8 @@ export async function getAgentSourceCitation(locationId: string, sourceId: strin
   if (!quote.trim()) return null;
   const evidenceId = item.id.startsWith("f:") ? item.id.slice(2) : null;
   const evidence = evidenceId && recordLinkId(evidenceId) ? await getKnowledgeSourceCitation(access, sourceId, evidenceId) : null;
-  return { quote, onScreen: evidence?.onScreen ?? false, offset: recordedTranscriptOffset(sourceId, item.id), recordId: turn.record_id, focus };
+  const video = (item as Partial<VideoBriefEvidenceItem>).video;
+  return { quote, onScreen: video?.type === "ocr" || Boolean(evidence?.onScreen), offset: recordedTranscriptOffset(sourceId, item.id), recordId: turn.record_id, focus };
 }
 
 /** Plan an optional clip from evidence the agent actually cited in this draft's Script proposal. */
@@ -97,11 +99,14 @@ export async function getAgentSourceClipReference(locationId: string, recordId: 
   if (!metadata) return null;
   const url = safeStudioSourceUrl(metadata.url);
   const quote = citedQuote(item.id, item.text);
-  const savedRange = citationClipRange(metadata.at, metadata.until, metadata.onScreen);
+  const selectedVideo = (item as Partial<VideoBriefEvidenceItem>).video;
+  if (selectedVideo && (await loadSource(access, sourceId))?.version !== turn.video_brief?.command.sourceVersion) return null;
+  const onScreen = selectedVideo ? selectedVideo.type === "ocr" : metadata.onScreen;
+  const savedRange = selectedVideo ? citationClipRange(item.at, selectedVideo.until, onScreen) : citationClipRange(metadata.at, metadata.until, onScreen);
   let range = savedRange;
   let timing: SourceClipReference["timing"];
   const video = canonicalYoutubeVideo(url);
-  if (range.end === null && !metadata.onScreen && video && video.videoId === canonicalYoutubeVideo(metadata.sourceUrl)?.videoId) {
+  if (range.end === null && !onScreen && video && video.videoId === canonicalYoutubeVideo(metadata.sourceUrl)?.videoId) {
     const transcript = await getCitationTranscription(access.locationId, sourceId, video.videoId);
     const status = transcript?.status;
     if (transcript && (status === "ready" || status === "partial")) {
@@ -114,7 +119,7 @@ export async function getAgentSourceClipReference(locationId: string, recordId: 
   }
   return { key: `${turn.id}:${focus.index}:${itemId}`, title: metadata.title, quote,
     url: url?.startsWith("https://") && url.length <= 500 ? url : null, passageHref: agentCitationHref(sourceId, focus, itemId),
-    ...range, timing, onScreen: metadata.onScreen, frameHref: metadata.frame ? `/studio/knowledge-media/evidence/${evidenceId}` : null };
+    ...range, timing, onScreen, frameHref: metadata.frame ? `/studio/knowledge-media/evidence/${evidenceId}` : null };
 }
 
 function measure(text: string, target: number | null) {
@@ -132,6 +137,7 @@ async function views(access: StudioAccess, turns: TurnRow[], pending: Map<string
   const model = new Map(models.flatMap(m => [[m.id, m], [m.request_id, m]] as const));
   return turns.map(turn => {
     const chosen = turn.evidence_choice ?? null;
+    const videoBrief = turn.video_brief?.observation;
     const items = turnEvidence(turn);
     const last = turn.rounds.at(-1);
     const run = (turn.status === "running" ? model.get(agentRoundRequestId(turn.id, turn.rounds.length + 1)) : undefined) ?? (last ? model.get(last.reviewId) : undefined);
@@ -143,7 +149,8 @@ async function views(access: StudioAccess, turns: TurnRow[], pending: Map<string
       webSources: turn.rounds.flatMap(round => model.get(round.reviewId)?.web_sources ?? []),
       result: turn.result && { ...turn.result, plan: turn.result.plan ?? [], proposals: turn.result.proposals.map(p => ({ ...p, ...(p.stage === "Script" && !p.replaces ? { length: measure(p.text, turn.target_seconds) } : {}),
         evidence: p.evidenceIds.flatMap(id => { const item = items.get(id); return item ? [{ id, label: item.label, quote: item.text, sourceId: item.sourceId ?? null, at: item.at ?? null }] : []; }) })) },
-      inputs: { reads: [
+      inputs: { videoBrief: videoBrief?.videoReuse.creative, reads: [
+        ...(videoBrief ? [{ tool: `Video brief · ${videoBrief.videoReuse.title}`, items: videoBrief.items.map(item => item.label) }] : []),
         ...(chosen === null ? [] : [{ tool: chosen.length ? "Selected source evidence" : "No source evidence", items: chosen.map(item => item.label) }]),
         ...turn.rounds.filter(r => r.tool).map(r => ({ tool: describeAgentStep(r.tool!, r.observation), items: (r.observation?.items ?? []).map(i => i.label) })),
       ],
@@ -151,7 +158,8 @@ async function views(access: StudioAccess, turns: TurnRow[], pending: Map<string
         checks: turn.rounds.filter(r => !r.tool && r.observation?.summary).map(r => r.observation!.summary!),
         context: ["Your message", "The current draft stages", "Business profile as voice context, not as the publisher",
           ...(turn.message.includes(KNOWLEDGE_FOCUS_MARK) ? ["Selected Knowledge context"] : []),
-          ...(chosen === null ? ["Earlier choices and the last six exchanges", "Linked source list (text only through reads)"] : [])] } };
+          ...(videoBrief ? ["Your edited goal and proposed direction", "Selected context and video quotes", "Prior exchange when it used this same brief"] : []),
+          ...(chosen === null && !videoBrief ? ["Earlier choices and the last six exchanges", "Linked source list (text only through reads)"] : [])] } };
   });
 }
 
@@ -172,7 +180,7 @@ export async function getAgentEvidenceChoices(locationId: string, recordId: stri
 export async function getAgentConversation(locationId: string, recordId: string, focusedTurnId?: string) {
   const access = await requireCreationWriter(locationId);
   const rows = await studioDb.rows<TurnRow>(Prisma.sql`
-    SELECT id,location_id,record_id,seq,message,provider,status,rounds,result,error,created_by_clerk_user_id,created_at,target_seconds,selection,evidence_choice,research_scope FROM (
+    SELECT id,location_id,record_id,seq,message,provider,status,rounds,result,error,created_by_clerk_user_id,created_at,target_seconds,selection,evidence_choice,research_scope,video_brief FROM (
       SELECT * FROM studio.studio_agent_turns WHERE location_id=${access.locationId} AND record_id=${recordId}::uuid
         AND actor_app=${access.app} AND created_by_clerk_user_id=${access.userId} ORDER BY seq DESC LIMIT 40) t ORDER BY seq`);
   if (focusedTurnId && !rows.some(row => row.id === focusedTurnId)) {
@@ -184,12 +192,15 @@ export async function getAgentConversation(locationId: string, recordId: string,
   return { turns, plan, target: turns.at(-1)?.target ?? null };
 }
 
-async function enqueueRound(access: StudioAccess, turn: TurnRow, round: number) {
+async function enqueueRound(access: StudioAccess, turn: TurnRow, round: number, videoValidated = false) {
   const requestId = agentRoundRequestId(turn.id, round);
   const existing = await studioDb.one<{ id: string }>(Prisma.sql`SELECT id FROM studio.studio_idea_reviews WHERE location_id=${access.locationId} AND request_id=${requestId}::uuid`);
   if (existing) return;
   const record = await loadRecord(access, turn.record_id);
   if (!record) throw new StudioCommandError("Creation draft unavailable.", 404);
+  if (turn.video_brief && !videoValidated) {
+    await resolveVideoCreationSource(access, record.id, turn.video_brief.sourceId, turn.video_brief.command);
+  }
   const provider = turn.provider as "location_order" | "subscription" | "openai";
   try {
     await studioDb.call("studio_enqueue_routed_text_run", {
@@ -198,6 +209,8 @@ async function enqueueRound(access: StudioAccess, turn: TurnRow, round: number) 
         confirmRoute: provider === "location_order", researchScope: turn.research_scope, focus: "", ideas: [{ id: record.id, version: record.version, agent: { turnId: turn.id, round } }] }),
     });
   } catch (error) {
+    if (error instanceof StudioDbError && error.code === "SV001") throw new StudioCommandError(VIDEO_BRIEF_CHANGED, 409);
+    if (error instanceof StudioDbError && error.code === "SV002") throw new StudioCommandError(VIDEO_BRIEF_TOO_LARGE, 422);
     if (error instanceof StudioDbError && error.code === "KW006") throw new StudioCommandError(WEB_RESEARCH_UNAVAILABLE, 409);
     if (error instanceof StudioDbError && (error.code === "SC001" || error.code === "P2017")) throw new StudioCommandError("Update your paired Mac companion and check Text work, sign-in and capacity.");
     throw error;
@@ -215,23 +228,9 @@ export async function sendAgentMessage(locationId: string, command: ReturnType<t
   let row = command.version === 0 ? null : await loadRecord(access, command.recordId, true);
   if (row?.payload.knowledgeSetup) throw new StudioCommandError("Conversation unavailable.", 404);
   if (command.version > 0 && !row) throw new StudioCommandError("Creation draft unavailable.", 404);
-  if (command.videoBrief) {
-    const brief = command.videoBrief;
-    const sourceId = row ? expose(row).state.source?.id : command.sourceId;
-    const changed = () => new StudioCommandError("The saved video read changed or is unavailable. Reopen the brief in Knowledge.", 409);
-    if (!sourceId) throw changed();
-    const [source, latest, outline] = await Promise.all([
-      loadSource(access, sourceId), getLatestKnowledgeOutline(locationId, sourceId), getKnowledgeOutline(locationId, brief.outlineId),
-    ]);
-    if (source?.version !== brief.sourceVersion || latest?.id !== brief.outlineId || outline?.sourceId !== sourceId
-      || outline.stale || !outline.batches.length || outline.batches.some(batch => batch.stale || !batch.result)) throw changed();
-    const batches = new Map(outline.batches.map(batch => [batch.reviewId, batch]));
-    for (const { reviewId, index } of brief.selections) {
-      const batch = batches.get(reviewId);
-      const finding = batch?.result?.findings[index];
-      if (!batch || !finding || !resolveFindingEvidence(finding, batch.snapshot.units)) throw changed();
-    }
-  }
+  const videoBrief = command.videoBrief
+    ? await resolveVideoCreationSource(access, row?.id ?? null, row ? expose(row).state.source?.id ?? null : command.sourceId, command.videoBrief)
+    : null;
   if (!row) {
     // A new draft needs no form: no brief, direction or goal. It starts empty and linked to the source, if any.
     const source = command.sourceId ? await loadSource(access, command.sourceId) : null;
@@ -255,11 +254,12 @@ export async function sendAgentMessage(locationId: string, command: ReturnType<t
   const target = request?.kind === "set" ? request.seconds : request?.kind === "clear" ? 0 : -1;
   let begun: { turnId: string; seq: number };
   // What the owner highlighted on the source rides along as context for the model; it is not shown as something they typed.
-  const highlighted = withHighlights(command.message, await highlightsForAgent(access.locationId, command.sourceId ?? expose(row).state.source?.id ?? null), AGENT_MESSAGE_LIMIT);
+  const highlighted = videoBrief ? command.message : withHighlights(command.message, await highlightsForAgent(access.locationId, command.sourceId ?? expose(row).state.source?.id ?? null), AGENT_MESSAGE_LIMIT);
   try {
-    begun = await studioDb.call("studio_agent_begin_scoped_turn", { p_location: access.locationId, p_app: access.app, p_actor: access.userId,
-      p_record: row.id, p_turn: command.turnId, p_message: highlighted, p_provider: command.provider, p_target: target, p_selection: command.selection, p_evidence: command.evidenceIds, p_scope: command.researchScope });
+    begun = await studioDb.call("studio_agent_begin_video_turn", { p_location: access.locationId, p_app: access.app, p_actor: access.userId,
+      p_record: row.id, p_turn: command.turnId, p_message: highlighted, p_provider: command.provider, p_target: target, p_selection: command.selection, p_evidence: command.evidenceIds, p_scope: command.researchScope, p_video_brief: videoBrief });
   } catch (error) {
+    if (error instanceof StudioDbError && error.code === "SV001") throw new StudioCommandError(VIDEO_BRIEF_CHANGED, 409);
     if (error instanceof StudioDbError && error.code === "P2018") throw new StudioCommandError("Some selected passages changed or are no longer available. Refresh the evidence choices and try again.", 409);
     if (error instanceof StudioDbError && error.code === "23505") throw new StudioCommandError("That message was already sent with different inputs. Refresh the conversation before retrying.", 409);
     if (error instanceof StudioDbError && error.code === "P2015") throw new StudioCommandError("The assistant is still answering your last message.", 409);
@@ -269,7 +269,7 @@ export async function sendAgentMessage(locationId: string, command: ReturnType<t
   if (!turn) throw new StudioCommandError("Message unavailable.", 404);
   if (turn.status === "running" && turn.rounds.length === 0) {
     try {
-      await enqueueRound(access, turn, 1);
+      await enqueueRound(access, turn, 1, Boolean(videoBrief));
     }
     catch (error) {
       // Admission refused before any model call: close the turn so the owner can fix the route and resend.
@@ -357,6 +357,8 @@ async function advanceStep(locationId: string, turnId: string): Promise<AgentTur
     const state = expose(record).state;
     const repeat = turn.rounds.some(r => r.tool && JSON.stringify(r.tool) === JSON.stringify(step.tool));
     observation = repeat ? { items: [], error: "Already read in this message.", untrusted: true }
+      : turn.video_brief && !["read_stage", "load_skill"].includes(step.tool.name)
+        ? { items: [], error: "Use the selected video context already supplied.", untrusted: true }
       : turn.evidence_choice != null && (["search_source", "read_source", "list_findings", "search_library"].includes(step.tool.name) || (!isLayeredAgent(review.prompt_version) && step.tool.name === "search_knowledge"))
         ? { items: [], error: "The owner restricted source evidence for this message. Use the passages already supplied, if any.", untrusted: true }
       : await runAgentTool(access, turn.record_id, step.tool, stage => stageDraft(state, stage as CreationStage).text, review.prompt_version).catch(() => ({ items: [], error: "That read failed. Continue without it.", untrusted: true as const }));

@@ -3,6 +3,11 @@ import test, { after, before, mock } from "node:test";
 import { createRequire } from "node:module";
 import { PrismaClient } from "@prisma/client";
 import { createStudioDb } from "./db";
+import { createSubscriptionTextRunHandler } from "./companion/text-run";
+import { createLocalTextAdapter } from "./companion/providers";
+import { defaultDeviceConfig } from "./devices-policy";
+import { videoCreationEvidence, videoCreationMaterial, videoMaterialRevision, type VideoBriefCommand, type VideoSynthesisRead } from "./video-creation-context";
+
 
 // Runs only from scripts/test-studio-ai-routing.sh (needs --experimental-test-module-mocks) against its disposable cluster.
 // The real agent service, tools, SQL queue and stage-apply path run; only auth, route resolution and the Mac model are stubbed.
@@ -37,6 +42,7 @@ const source = "e1a90000-0000-4000-8000-0000000000a1", draft = "e1a90000-0000-40
 const sql = (text: string, ...values: unknown[]) => client.$queryRawUnsafe<Array<Record<string, any>>>(text, ...values);
 let agent: typeof import("./agent");
 let policy: typeof import("./agent-policy");
+const synthesisFixtures = new Map<string, VideoSynthesisRead>();
 
 /** Deterministic stand-in for the Mac model: claims the queued round, reads its snapshot, answers by script. */
 async function model(script: (snapshot: any) => unknown) {
@@ -77,6 +83,14 @@ before(async () => {
         report='{"handlers":["studio.text_run"],"studioAgentVersion":4,"codex":{"ready":true,"authenticated":true,"loginMethod":"chatgpt"},"capacity":{"codex":true}}' where id=d; return d; end $$`);
   await sql(`select public.test_pair_device($1,$2,'AGENTBBB',$3)`, loc, user, token);
   await db.call("studio_create_substo_location", { p_location_id: "e1a90000-0000-4000-8000-000000000002", p_name: "Agent other", p_clerk_user_id: "other-user" });
+  const extraction = await import("./knowledge-extraction");
+  mock.module(here("./knowledge-extraction.ts"), { namedExports: { ...extraction,
+    getKnowledgeOutline: async (locationId: string, outlineId: string) => {
+      const outline = await extraction.getKnowledgeOutline(locationId, outlineId);
+      const synthesis = synthesisFixtures.get(outlineId);
+      return outline && synthesis ? { ...outline, synthesis } : outline;
+    },
+  } });
   agent = await import("./agent");
   policy = await import("./agent-policy");
 });
@@ -853,3 +867,180 @@ test("clip timing queues once, rejoins active work and reuses the resulting time
   assert.deepEqual(await ensureCitationTranscription(loc, recordId, true), { status: "skipped_existing" });
 });
 
+
+test("the selected Library video reaches the claimed model prompt, keeps exact evidence and fences changed input", async () => {
+  const video = crypto.randomUUID(), outlineId = crypto.randomUUID(), batchId = crypto.randomUUID(), recordId = crypto.randomUUID();
+  const turns = () => sql("select id from studio.studio_agent_turns where record_id=$1::uuid", recordId);
+  const quote = "Alba checks the soil before opening the valve. " + "The dry surface can hide moisture at the roots. ".repeat(9).trim();
+  const saved = [
+    { kind: "method", statement: "Alba tests the soil before watering.", quote, evidenceType: "speech" },
+    { kind: "example", statement: "SPONSOR_MESSAGE_ONLY", quote: "Thanks to the sponsor.", evidenceType: "speech" },
+    { kind: "method", statement: "Change the watering schedule to match moisture.", quote: "Use the moisture test to set the next watering interval.", evidenceType: "speech" },
+    { kind: "objection", statement: "Ren qualifies the recommendation after rain.", quote: "After rain, wait until the ground drains.", evidenceType: "ocr" },
+    { kind: "claim", statement: "Ren uses a different rule for containers.", quote: "For pots I wait for the top layer to dry.", evidenceType: "speech" },
+  ] as const;
+  const transcript = saved.map(passage => passage.quote).join("\n");
+  await sql(`INSERT INTO studio.studio_records(location_id,id,kind,title,payload)
+    VALUES($1,$2::uuid,'reference','Watering after rain',$3::jsonb)`,
+    loc, video, JSON.stringify({ transcript, url: "https://www.youtube.com/watch?v=fixture0001", notes: "PRIVATE_NOTE_ONLY" }));
+  const [basis] = await sql(`SELECT studio.studio_outline_input($1,$2::uuid,1,'record_text','transcript') AS input`, loc, video);
+  await sql(`INSERT INTO studio.studio_knowledge_outlines(location_id,id,request_id,actor_app,actor_id,source_id,source_version,source_snapshot,input_mode,input_id,fingerprint,request,plan)
+    VALUES($1,$2::uuid,gen_random_uuid(),'substo',$3,$4::uuid,1,'{}','record_text','transcript',$5,'{"provider":"subscription"}','{}')`, loc, outlineId, user, video, basis.input.fingerprint);
+  const jobId = crypto.randomUUID();
+  await sql(`INSERT INTO studio.studio_jobs(id,location_id,kind,status,finished_at) VALUES($1::uuid,$2,'studio.text_run','succeeded',now())`, jobId, loc);
+  const units = saved.map(({ quote: text, evidenceType }, index) => ({ id: `u${index}`, unitIndex: index, text, evidenceType,
+    startChar: null, endChar: null, startSeconds: index * 30 + .25, endSeconds: index * 30 + 8.5 }));
+  const findings = saved.map(({ kind, statement, quote }, index) => ({ kind, statement, quote, unitId: units[index].id,
+    evidenceRole: "proof" as const, suggestedTopic: "Watering", topicPath: ["Watering"] }));
+  const snapshot = { mode: "outline", inputId: outlineId, startUnit: 0, evidenceMode: "record_text", evidenceInputId: "transcript",
+    units, source: { id: video, version: 1, title: "Watering after rain" } };
+  await sql(`INSERT INTO studio.studio_idea_reviews(id,location_id,request_id,created_by_clerk_user_id,actor_app,request,snapshot,job_id,result,workflow,stale_at_completion)
+    VALUES($1::uuid,$2,gen_random_uuid(),$3,'substo','{}',$4::jsonb,$5::uuid,$6::jsonb,'knowledge_extract',false)`,
+    batchId, loc, user, JSON.stringify(snapshot), jobId, JSON.stringify({ findings }));
+
+  const ref = (index: number) => `finding:${batchId}:${index}`;
+  const block = (title: string, text: string, ...refs: string[]) => ({ title, text, refs });
+  const steps = [
+    block("Test the root zone", "Alba starts by checking moisture at the roots because the surface can mislead. " + "Keep the inspection depth consistent. ".repeat(12), ref(0)),
+    block("Adjust the interval", "Set the interval from the moisture reading to keep the soil from staying wet. " + "Use the reading for the same plants. ".repeat(11), ref(2)),
+    block("Check the rain exception", "Recheck the drainage before opening the valve. " + "The interval still depends on the moisture reading. ".repeat(9), ref(3)),
+  ];
+  const details = [block("Rain exception", "Check drainage before watering after rain.", ref(3))];
+  const result = {
+    overview: block("Unrelated overview", "SPONSOR_MESSAGE_ONLY", ref(1)),
+    concepts: [
+      { ...block("Water by soil condition", "Alba links the soil test to the next watering interval.", ref(0), ref(2)), kind: "method" as const, steps, details },
+      { ...block("Competing rules", "Alba and Ren describe different practices.", ref(0), ref(4)), kind: "viewpoint" as const, steps: [],
+        details: [block("Alba", "Alba tests at the roots.", ref(0)), block("Ren", "Ren says his rule applies to pots.", ref(4))] },
+    ],
+    ideas: [{ title: "Make a moisture comparison", angle: "Compare two pots after rain.", hook: "Do the pots need more water?",
+      payoff: "Show what the separate measurements reveal.", refs: [ref(0), ref(2)] }],
+  };
+  synthesisFixtures.set(outlineId, { status: "ready", result });
+  const evidence = Object.fromEntries(findings.map((item, index) => [ref(index), videoCreationEvidence(item, units)!]));
+  const creative = { goal: "Teach viewers how to decide when to water", audience: "First-time gardeners",
+    direction: "Propose a new comparison with my two pots", constraints: "Use a wooden dowel", example: "" };
+  const makeBrief = async (choice: Pick<VideoBriefCommand, "kind" | "index">): Promise<VideoBriefCommand> => ({
+    ...choice, outlineId, sourceVersion: 1, creative, revision: await videoMaterialRevision(videoCreationMaterial(result, choice)!, evidence),
+  });
+  const command = async (choice: Pick<VideoBriefCommand, "kind" | "index">, first = false) => ({
+    recordId, turnId: crypto.randomUUID(), version: first ? 0 : 1, sourceId: first ? video : null, sourceVersion: first ? 1 : null,
+    message: "Write a script for this direction.", videoBrief: await makeBrief(choice), provider: "subscription", confirmSubscription: true,
+  });
+  const submit = (body: Awaited<ReturnType<typeof command>>) => agent.sendAgentMessage(loc, policy.readAgentSendCommand(body));
+  const first = await command({ kind: "concept", index: 0 }, true);
+  await assert.rejects(submit({ ...first, videoBrief: { ...first.videoBrief, revision: "f".repeat(64) } }), /saved video read changed/);
+  assert.equal((await turns()).length, 0);
+  assert.equal((await sql("select id from studio.studio_records where id=$1::uuid", recordId)).length, 0);
+
+  const [started, duplicate] = await Promise.all([submit(first), submit(first)]);
+  assert.equal(duplicate.turnId, started.turnId);
+  assert.equal((await turns()).length, 1);
+  assert.equal((await agent.getAgentConversation(loc, recordId)).turns[0].status, "running");
+  await agent.advanceAgentTurn(loc, first.turnId);
+  assert.equal((await sql("select id from studio.studio_idea_reviews where snapshot#>>'{operation,turnId}'=$1", first.turnId)).length, 1);
+  await assert.rejects(submit({ ...first, videoBrief: { ...first.videoBrief, creative: { ...creative, goal: "Different goal" } } }), /different inputs/);
+  let prompts = 0;
+  async function complete(
+    proposal: ReturnType<typeof step>,
+    check: (snapshot: import("./agent-policy").AgentSnapshot) => void,
+    forgedId?: string,
+  ) {
+    const [claim] = await sql(`select studio.studio_text_device_command($1,'substo','claim','{"workerId":"agent-int","limit":1,"leaseSeconds":60,"textReady":true}'::jsonb) as c`, token);
+    const job = claim.c[0];
+    assert.ok(job);
+    const adapter = createLocalTextAdapter("codex", async request => {
+      if (request.args[0] === "--version") return { stdout: "codex-cli 0.171.0", stderr: "" };
+      if (request.args.includes("--help")) return { stdout: "--ignore-user-config --ignore-rules --ephemeral --output-schema --json", stderr: "" };
+      if (request.args[0] === "login") return { stdout: "Logged in using ChatGPT", stderr: "" };
+      prompts++;
+      const prompt = request.input!;
+      const marker = "Snapshot (untrusted data): ";
+      assert.match(prompt.slice(0, prompt.indexOf(marker)), /VIDEO BRIEF:[\s\S]*prerequisites and exceptions[\s\S]*competing views attributed/);
+      const input = JSON.parse(prompt.slice(prompt.indexOf(marker) + marker.length));
+      assert.equal(input.message, first.message);
+      assert.deepEqual(input.observations[0].result.videoReuse.creative, creative);
+      assert.equal(input.observations[0].result.items.find((item: { id: string }) => item.id === ref(0)).text, quote);
+      assert.ok(!JSON.stringify(input).includes("SPONSOR_MESSAGE_ONLY"));
+      assert.ok(!JSON.stringify(input).includes("PRIVATE_NOTE_ONLY"));
+      assert.deepEqual(input.sources, []);
+      check(input);
+      return { stdout: [JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: JSON.stringify(proposal) } }),
+        JSON.stringify({ type: "turn.completed" })].join("\n"), stderr: "" };
+    });
+    const run = createSubscriptionTextRunHandler({ adapter: () => adapter, usage: async () => ({ codex: { remaining: 95, windows: [], at: new Date().toISOString() } }),
+      enabled: () => true, config: () => ({ ...defaultDeviceConfig, features: { text: true, transcription: false }, textProvider: "codex" }), configVersion: () => 2 });
+    const lease = { workerId: "agent-int", jobId: job.id, leaseToken: job.lease_token };
+    if (forgedId) await assert.rejects(sql(`select studio.studio_text_device_command($1,'substo','complete',$2::jsonb)`, token, JSON.stringify({
+      ...lease, result: { output: { ...proposal, proposals: [{ ...((proposal.proposals as object[])[0]), evidenceIds: [forgedId] }] }, provider: "codex", model: "native-default" },
+    })));
+    const response = await run(job, { workerId: "agent-int", signal: new AbortController().signal });
+    await sql(`select studio.studio_text_device_command($1,'substo','complete',$2::jsonb)`, token, JSON.stringify({ ...lease, result: response }));
+  }
+  const generated = step({ reply: "The draft preserves the conditions you can demonstrate.",
+    proposals: [{ stage: "Script", text: "[Opening]\nDoes this soil need water?\n[Development]\nCheck the roots first. Wait after rain.\n[Payoff]\nCompare your pots.", rationale: "Follows the saved method.", evidenceIds: [ref(0), ref(3)], verify: [] }] });
+  await complete(generated, input => {
+    const observation = input.observations[0].result;
+    assert.ok("videoReuse" in observation);
+    assert.deepEqual(observation.videoReuse.concepts[0].steps, steps);
+    assert.deepEqual(observation.videoReuse.concepts[0].details, details);
+    assert.ok(JSON.stringify(observation).length > 2600);
+  }, ref(1));
+  assert.equal(prompts, 1);
+  const view = await agent.advanceAgentTurn(loc, first.turnId);
+  assert.equal(view?.turn.result?.proposals[0].evidence[0].quote, quote);
+  assert.equal(view?.record?.state.stages.Script, undefined);
+  const reloaded = await agent.getAgentConversation(loc, recordId);
+  assert.equal(reloaded.turns[0].inputs.videoBrief?.constraints, creative.constraints);
+  const citation = await agent.getAgentSourceCitation(loc, video, { turnId: first.turnId, index: 0 }, ref(3));
+  assert.equal(citation?.onScreen, true);
+  assert.equal(citation?.quote, saved[3].quote);
+  const applied = await agent.applyAgentProposal(loc, policy.readAgentApplyCommand({ recordId, version: view!.record!.version, turnId: first.turnId, index: 0, baseText: "" }));
+  assert.match(applied.record.state.stages.Script!.text, /Wait after rain/);
+  assert.equal((await sql("select payload->>'script' as script from studio.studio_records where id=$1::uuid", recordId))[0].script, applied.record.state.stages.Script!.text);
+
+  const idea = await command({ kind: "idea", index: 0 });
+  await submit(idea);
+  await complete(generated, input => {
+    const selected = input.observations[0].result;
+    assert.ok("videoReuse" in selected);
+    assert.equal(selected.videoReuse.title, "Make a moisture comparison");
+    assert.deepEqual(selected.videoReuse.concepts.map(concept => concept.title), ["Water by soil condition"]);
+    assert.deepEqual(selected.videoReuse.concepts[0].details, details);
+    assert.deepEqual(selected.items.map(item => item.id), [ref(0), ref(2), ref(3)]);
+    assert.deepEqual(input.conversation, []);
+    assert.deepEqual(input.draft.stages.Script.text, applied.record.state.stages.Script!.text);
+  });
+  await agent.advanceAgentTurn(loc, idea.turnId);
+  const followup = await command({ kind: "idea", index: 0 });
+  await submit(followup);
+  await complete(step({ reply: "The next draft can keep that comparison." }), input => {
+    assert.equal(input.conversation.length, 1);
+    assert.equal(input.conversation[0].assistant, generated.reply);
+    assert.deepEqual(input.conversation[0].proposed, []);
+  });
+  await agent.advanceAgentTurn(loc, followup.turnId);
+
+  const viewpoints = await command({ kind: "concept", index: 1 });
+  await submit(viewpoints);
+  await complete(step({ reply: "Here are two speakers and their distinct conditions." }), input => {
+    const selected = input.observations[0].result;
+    assert.ok("videoReuse" in selected);
+    assert.deepEqual(selected.videoReuse.concepts[0].steps, []);
+    assert.deepEqual(selected.videoReuse.concepts[0].details.map(detail => detail.title), ["Alba", "Ren"]);
+  });
+  await agent.advanceAgentTurn(loc, viewpoints.turnId);
+
+  const unchanged = await command({ kind: "idea", index: 0 });
+  const changed = { ...result, ideas: [{ ...result.ideas[0], hook: "Changed after the brief opened" }] };
+  synthesisFixtures.set(outlineId, { status: "ready", result: changed });
+  await assert.rejects(submit(unchanged), /saved video read changed/);
+  synthesisFixtures.set(outlineId, { status: "ready", result });
+  actingAs = { ...access, userId: "former-member" };
+  try { await assert.rejects(submit(unchanged), /42501/); } finally { actingAs = access; }
+  await sql(`DELETE FROM studio.studio_record_links WHERE location_id=$1 AND source_id=$2::uuid AND target_id=$3::uuid`, loc, recordId, video);
+  await assert.rejects(submit(unchanged), /saved video read changed/);
+  await assert.rejects(submit({ ...unchanged, version: 0, recordId: crypto.randomUUID(), sourceId: source, sourceVersion: 1 }), /saved video read changed/);
+  assert.equal((await turns()).length, 4);
+  assert.equal(prompts, 4);
+});

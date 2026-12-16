@@ -1,8 +1,7 @@
 import {
   buildKnowledgeOutline, evidenceTime, type KnowledgeOutline, type OutlineTakeaway, type OutlineTopic,
 } from "@/lib/studio/knowledge-outline";
-import { resolveFindingEvidence } from "@/lib/studio/knowledge-extraction-policy";
-import type { VideoSynthesisState } from "./video-reuse";
+import { readyVideoSynthesis, videoCreationEvidence, type VideoCreationEvidence, type VideoSynthesisRead } from "@/lib/studio/video-creation-context";
 import { youtubeCitationHref } from "@/lib/studio/citation-navigation";
 
 export type VideoCitation = OutlineTakeaway["citations"][number] & { number: number };
@@ -109,7 +108,7 @@ function readingStage(points: VideoPoint[], topicTitle: string) {
   };
 }
 
-function readingMap(batches: KnowledgeOutline["batches"], synthesis: VideoSynthesisState["result"]) {
+function readingMap(batches: KnowledgeOutline["batches"], synthesis: VideoSynthesisRead["result"]) {
   const { topics, allTakeaways } = buildKnowledgeOutline(batches);
   let number = 0;
   const points = allTakeaways.map<VideoPoint>(({ key, statement, kind, unverified, curation, citations, alternateStatements }) => ({
@@ -141,7 +140,8 @@ function readingMap(batches: KnowledgeOutline["batches"], synthesis: VideoSynthe
     };
   });
   const citations: VideoEvidence = {};
-  if (!synthesis) return { pointCount: points.length, chapters, citations };
+  const findings: Record<string, VideoCreationEvidence> = {};
+  if (!synthesis) return { pointCount: points.length, chapters, citations, findings };
   const wanted = new Set([
     ...synthesis.overview.refs,
     ...synthesis.concepts.flatMap(concept => [concept, ...concept.details, ...concept.steps].flatMap(block => block.refs)),
@@ -161,17 +161,18 @@ function readingMap(batches: KnowledgeOutline["batches"], synthesis: VideoSynthe
     batch.result?.findings.forEach((finding, index) => {
       const ref = `finding:${batch.reviewId}:${index}`;
       if (!wanted.has(ref)) return;
-      const span = resolveFindingEvidence(finding, batch.snapshot.units);
-      if (!span || !finding.topicPath?.length) return;
-      const citation = { quote: span.quote, role: finding.evidenceRole, index: span.first.unitIndex,
-        type: span.first.evidenceType, start: span.first.startSeconds, end: span.last.endSeconds, startChar: span.first.startChar };
+      const item = videoCreationEvidence(finding, batch.snapshot.units);
+      if (!item) return;
+      findings[ref] = item;
+      const citation = { quote: item.quote, role: item.role ?? undefined, index: item.unitIndex,
+        type: item.type, start: item.at, end: item.until, startChar: item.startChar };
       const key = citationKey(citation);
       const citationNumber = numbers.get(key) ?? ++number;
       numbers.set(key, citationNumber);
       citations[ref] = { ...citation, number: citationNumber, selection: { reviewId: batch.reviewId, index } };
     });
   }
-  return { pointCount: points.length, chapters, citations };
+  return { pointCount: points.length, chapters, citations, findings };
 }
 
 export type VideoChapter = ReturnType<typeof readingMap>["chapters"][number];
@@ -234,7 +235,7 @@ export function videoAdaptationDraft(chapter: VideoChapter, { scope = "all", not
   ].join("\n");
 }
 
-export function videoTakeawaysView(outline: KnowledgeOutline & { synthesis?: VideoSynthesisState }) {
+export function videoTakeawaysView(outline: KnowledgeOutline & { synthesis?: VideoSynthesisRead }) {
   const { batches } = outline;
   const saved = batches.filter(batch => batch.result !== null);
   const reading = batches.filter(batch => !batch.result && batch.status === "running").length;
@@ -242,9 +243,7 @@ export function videoTakeawaysView(outline: KnowledgeOutline & { synthesis?: Vid
   const stopped = batches.length - saved.length - reading - queued;
   const snapshot = batches[0]?.snapshot;
   const stale = outline.stale || saved.some(batch => batch.stale);
-  const complete = !stale && batches.length > 0 && saved.length === batches.length;
-  const synthesis = outline.synthesis && (complete && outline.synthesis.status === "ready"
-    ? outline.synthesis : { ...outline.synthesis, result: undefined });
+  const synthesis = outline.synthesis && { ...outline.synthesis, result: readyVideoSynthesis(outline) };
   const failed = batches.findIndex(batch => batch.status === "failed" && !batch.result);
   const usesMac = outline.provider === "subscription" ||
     (outline.provider === "location_order" && outline.usesMac === true);

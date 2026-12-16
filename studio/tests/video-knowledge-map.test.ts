@@ -1,6 +1,7 @@
+import type { VideoSynthesisRead } from "../../lib/studio/video-creation-context";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { resolveVideoRefs, type VideoSynthesisState } from "../../app/(main)/studio/_components/video-reuse";
+import { resolveVideoRefs } from "../../app/(main)/studio/_components/video-reuse";
 import { videoAdaptationDraft, videoSynthesisReady, videoTakeawaysView } from "../../app/(main)/studio/_components/video-takeaways-view";
 import { discussionVideoOutline, orderedVideoOutline, skewedVideoOutline } from "./video-knowledge-fixtures";
 
@@ -104,7 +105,7 @@ test("synthesis refs resolve the exact quote of each saved alias, and stale resu
   const firstRef = `finding:${early.reviewId}:1`;
   const lateRef = `finding:${late.reviewId}:1`;
   const refs = [lateRef, lateRef, "finding:missing:0"];
-  const synthesis: VideoSynthesisState = { status: "ready", result: { concepts: [], ideas: [],
+  const synthesis: VideoSynthesisRead = { status: "ready", result: { concepts: [], ideas: [],
     overview: { title: "Test", text: "Compare before choosing.", refs: [firstRef, ...refs] } } };
   const view = videoTakeawaysView({ ...outline, synthesis });
   assert.equal(view.pointCount, 61);
