@@ -14,5 +14,5 @@ test("STO indicator provides progressive disclosure and a connected-device actio
     assert.match(source, /If the device disconnects, messages wait safely/);
     assert.match(source, /Last relay heartbeat/);
     assert.match(source, /View STO settings and device/);
-    assert.match(source, /\/admin\/settings\/integrations\/sms-relay#sto-secure-delivery/);
+    assert.match(source, /\"\/settings\/integrations\/sms-relay#sto-secure-delivery\"/);
 });

@@ -47,7 +47,7 @@ export function UndoToast({ message, onUndo, onDismiss, duration = 5000 }: UndoT
 
     return (
         <div className="fixed bottom-6 left-1/2 transform -translate-x-1/2 z-50 animate-in slide-in-from-bottom-2">
-            <div className="bg-form-ink text-white px-5 py-4 rounded-lg shadow-2xl border border-form-line min-w-[360px] max-w-md">
+            <div className="bg-form-ink text-form-canvas px-5 py-4 rounded-lg shadow-2xl min-w-[360px] max-w-md">
                 <div className="flex items-center justify-between gap-4">
                     <span className="text-sm font-medium flex-1">{message}</span>
 
@@ -56,7 +56,7 @@ export function UndoToast({ message, onUndo, onDismiss, duration = 5000 }: UndoT
                             variant="ghost"
                             size="sm"
                             onClick={handleUndo}
-                            className="text-white hover:bg-form-ink h-8 px-3"
+                            className="text-form-canvas hover:bg-form-canvas/15 hover:text-form-canvas h-8 px-3"
                         >
                             <Undo2 className="w-4 h-4 mr-1.5" />
                             Undo
@@ -65,7 +65,7 @@ export function UndoToast({ message, onUndo, onDismiss, duration = 5000 }: UndoT
                             variant="ghost"
                             size="sm"
                             onClick={handleDismiss}
-                            className="text-form-muted hover:bg-form-ink hover:text-white h-8 w-8 p-0"
+                            className="text-form-canvas/60 hover:bg-form-canvas/15 hover:text-form-canvas h-8 w-8 p-0"
                         >
                             <X className="w-4 h-4" />
                         </Button>
@@ -73,7 +73,7 @@ export function UndoToast({ message, onUndo, onDismiss, duration = 5000 }: UndoT
                 </div>
 
                 {/* Progress bar */}
-                <div className="mt-3 h-1 bg-form-ink rounded-full overflow-hidden">
+                <div className="mt-3 h-1 bg-form-canvas/20 rounded-full overflow-hidden">
                     <div
                         className="h-full bg-form-accent transition-all duration-50 ease-linear"
                         style={{ width: `${progress}%` }}

@@ -82,7 +82,7 @@ export function MessageImageGroup({ group, contactName }: MessageImageGroupProps
             </div>
 
             <Dialog open={groupOpen} onOpenChange={closeGroup}>
-                <DialogContent className="max-w-[96vw] w-[min(96vw,980px)] max-h-[92vh] p-0 gap-0 overflow-hidden border-form-line bg-form-ink text-white">
+                <DialogContent className="max-w-[96vw] w-[min(96vw,980px)] max-h-[92vh] p-0 gap-0 overflow-hidden border-white/10 bg-black text-white">
                     <DialogTitle className="sr-only">
                         {selectedItem ? getImageLabel(group, selectedImageIndex || 0) : `${group.items.length} grouped images`}
                     </DialogTitle>
@@ -90,12 +90,12 @@ export function MessageImageGroup({ group, contactName }: MessageImageGroupProps
                         Browse grouped WhatsApp images and open an individual image preview.
                     </DialogDescription>
 
-                    <div className="flex items-center justify-between gap-2 border-b border-form-line px-4 py-3 pr-14">
+                    <div className="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3 pr-14">
                         <div className="min-w-0">
                             <p className="truncate text-sm font-medium">
                                 {selectedItem ? getImageLabel(group, selectedImageIndex || 0) : `${group.items.length} images`}
                             </p>
-                            <p className="text-xs text-form-muted">
+                            <p className="text-xs text-white/60">
                                 {selectedItem ? "Viewing image" : "Click an image to enlarge"}
                             </p>
                         </div>
@@ -104,7 +104,7 @@ export function MessageImageGroup({ group, contactName }: MessageImageGroupProps
                                 <button
                                     type="button"
                                     onClick={() => setSelectedImageIndex(null)}
-                                    className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-form-line bg-form-ink text-form-canvas hover:bg-form-ink focus:outline-none focus:ring-2 focus:ring-white/30"
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-md bg-white/10 text-white hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
                                     aria-label="Back to grouped images"
                                 >
                                     <ArrowLeft className="h-4 w-4" />
@@ -112,7 +112,7 @@ export function MessageImageGroup({ group, contactName }: MessageImageGroupProps
                                 <a
                                     href={deriveAttachmentDownloadUrl(selectedItem.image.url)}
                                     download={selectedItem.image.fileName || "attachment"}
-                                    className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-form-line bg-form-ink text-form-canvas hover:bg-form-ink focus:outline-none focus:ring-2 focus:ring-white/30"
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-md bg-white/10 text-white hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
                                     aria-label="Download image"
                                 >
                                     <Download className="h-3.5 w-3.5" />
@@ -121,7 +121,7 @@ export function MessageImageGroup({ group, contactName }: MessageImageGroupProps
                                     href={selectedItem.image.url}
                                     target="_blank"
                                     rel="noreferrer"
-                                    className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-form-line bg-form-ink text-form-canvas hover:bg-form-ink focus:outline-none focus:ring-2 focus:ring-white/30"
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-md bg-white/10 text-white hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
                                     aria-label="Open image in new tab"
                                 >
                                     <ExternalLink className="h-3.5 w-3.5" />
@@ -139,7 +139,7 @@ export function MessageImageGroup({ group, contactName }: MessageImageGroupProps
                             />
                         </div>
                     ) : (
-                        <div className="max-h-[calc(92vh-4rem)] overflow-y-auto bg-form-ink p-3 sm:p-4">
+                        <div className="max-h-[calc(92vh-4rem)] overflow-y-auto bg-black p-3 sm:p-4">
                             <div className="space-y-3">
                                 {group.items.map((item, index) => (
                                     <button
@@ -147,7 +147,7 @@ export function MessageImageGroup({ group, contactName }: MessageImageGroupProps
                                         type="button"
                                         onClick={() => setSelectedImageIndex(index)}
                                         className={cn(
-                                            "flex w-full gap-3 rounded-lg border border-form-line bg-[color:color-mix(in_srgb,var(--form-ink)_70%,var(--form-surface))] p-2 text-left transition-colors hover:bg-form-ink",
+                                            "flex w-full gap-3 rounded-lg bg-white/10 p-2 text-left transition-colors hover:bg-white/20",
                                             item.message.direction === "outbound" ? "ml-auto" : "mr-auto"
                                         )}
                                     >
@@ -160,8 +160,8 @@ export function MessageImageGroup({ group, contactName }: MessageImageGroupProps
                                             />
                                         </div>
                                         <div className="min-w-0 flex-1 self-center">
-                                            <p className="truncate text-sm font-medium text-form-canvas">{getImageLabel(group, index)}</p>
-                                            <p className="mt-1 text-xs text-form-muted">
+                                            <p className="truncate text-sm font-medium text-white">{getImageLabel(group, index)}</p>
+                                            <p className="mt-1 text-xs text-white/60">
                                                 <StudioTime value={item.message.dateAdded} />
                                             </p>
                                         </div>

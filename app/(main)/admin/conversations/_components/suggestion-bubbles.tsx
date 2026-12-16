@@ -59,7 +59,7 @@ export function SuggestionBubbles({ suggestions, onSelect, className }: Suggesti
                             <button
                                 key={index}
                                 onClick={() => onSelect(suggestion)}
-                                className="max-w-[180px] shrink-0 rounded-full border border-[color:color-mix(in_srgb,var(--form-accent)_60%,transparent)] bg-white/80 px-2.5 py-1 text-xs text-form-body transition-colors hover:border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] hover:bg-form-soft"
+                                className="max-w-[180px] shrink-0 rounded-full border border-[color:color-mix(in_srgb,var(--form-accent)_60%,transparent)] bg-form-surface px-2.5 py-1 text-xs text-form-body transition-colors hover:border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] hover:bg-form-soft"
                             >
                                 <span className="block truncate">{suggestion}</span>
                             </button>

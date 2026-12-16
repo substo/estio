@@ -444,7 +444,7 @@ export function MessageBubble({
                 {shouldRenderMessageBody && (
                     <div className={cn(
                         "w-full max-w-full overflow-x-hidden transition-all duration-300 ease-in-out relative break-words [overflow-wrap:anywhere]",
-                        isEmail ? "bg-form-surface text-black" : "", // Force white background for emails
+                        isEmail ? "bg-white text-black" : "", // Force white background for emails
                         isEmail && "p-4",
                         !isEmail && "whitespace-pre-wrap [word-break:break-word]"
                     )}
