@@ -197,7 +197,7 @@ export function SourceKnowledgeActions({ evidence, view, readError = false, canS
       action: "retryBatch", requestId, outlineId: current.id, reviewId: retryPart.reviewId, ...consent,
     } : {
       action: "enqueueOutline", requestId, sourceId: evidence.source.id, expectedVersion: Number(evidence.source.version),
-      inputId: input.inputId, mode: input.mode, ...consent,
+      inputId: input.inputId, mode: input.mode, synthesizeVideo: true, ...consent,
     }).finally(() => { posting.current = false; });
     if (result?.ok) {
       const { outlineId, reviewId } = result.data ?? {};
@@ -287,7 +287,7 @@ export function SourceKnowledgeActions({ evidence, view, readError = false, canS
           aria-describedby={consentId} onClick={() => { actionRef.current?.focus(); void findPoints(true); }}>Read all parts again</Button> : null}
       </div>
       <p id={consentId} className="text-xs text-muted-foreground">
-        {readDescription(input)} Uses the AI subscription on your paired Mac.
+        {readDescription(input)} New reads use the AI subscription on your paired Mac to find key points, organize them and suggest content ideas.
       </p>
     </div> : canStart && !readError ? <p className="text-sm text-muted-foreground">Save a transcript or video description to find key points.</p> : null}
     {readError || (waiting && slow) || (organizeWaiting && organizeSlow) || blockedScope === scope ? <Button type="button" variant="outline" size="sm" className="min-h-11"

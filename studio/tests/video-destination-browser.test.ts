@@ -449,6 +449,7 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     const action = panel.getByRole("button", { name: "Find key points", exact: true });
     const input = panel.getByLabel("Read from");
     await panel.getByText("Reads the transcript and any saved slide text.", { exact: false }).waitFor();
+    await panel.getByText("organize them and suggest content ideas", { exact: false }).waitFor();
     await input.selectOption("record_text:description");
     await panel.getByText("Reads the video description.", { exact: false }).waitFor();
     await input.selectOption("record_text:transcript");
@@ -470,7 +471,9 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     await status.getByText("Request received. Checking progress…").waitFor();
     assert.deepEqual(requests[1], requests[2]);
     assert.deepEqual(Object.keys(requests[2]).sort(),
-      ["action", "confirmPaid", "confirmRoute", "confirmSubscription", "expectedVersion", "inputId", "mode", "provider", "requestId", "sourceId"]);
+      ["action", "confirmPaid", "confirmRoute", "confirmSubscription", "expectedVersion", "inputId", "mode", "provider", "requestId", "sourceId", "synthesizeVideo"]);
+    assert.equal(requests[2].synthesizeVideo, true);
+    assert.equal(requests[2].confirmSubscription, true);
     assert.equal(requests[2].inputId, "transcript");
     assert.equal(requests[2].provider, "subscription");
     assert.equal(requests[2].confirmPaid, false);
