@@ -220,6 +220,9 @@ async function enqueueRound(access: StudioAccess, turn: TurnRow, round: number, 
 const failTurn = (access: StudioAccess, turnId: string, message: string) => studioDb.call<TurnRow>("studio_agent_fail_turn",
   { p_location: access.locationId, p_app: access.app, p_actor: access.userId, p_turn: turnId, p_error: message });
 
+const failUnqueuedTurn = (access: StudioAccess, turnId: string, message: string) => studioDb.call<TurnRow | null>("studio_agent_fail_unqueued_turn",
+  { p_location: access.locationId, p_app: access.app, p_actor: access.userId, p_turn: turnId, p_request: agentRoundRequestId(turnId, 1), p_error: message });
+
 export async function sendAgentMessage(locationId: string, command: ReturnType<typeof readAgentSendCommand>) {
   const access = await requireCreationWriter(locationId);
   if (command.researchScope === "internal_and_web") {
@@ -272,8 +275,8 @@ export async function sendAgentMessage(locationId: string, command: ReturnType<t
       await enqueueRound(access, turn, 1, Boolean(videoBrief));
     }
     catch (error) {
-      // Admission refused before any model call: close the turn so the owner can fix the route and resend.
-      await failTurn(access, turn.id, error instanceof StudioCommandError ? error.message : "The assistant could not start. Nothing was sent to a model.");
+      // Another sender can commit the first round while this sender is handling an admission error.
+      await failUnqueuedTurn(access, turn.id, error instanceof StudioCommandError ? error.message : "The assistant could not start. Nothing was sent to a model.");
       throw error;
     }
   }
@@ -309,8 +312,13 @@ async function advanceStep(locationId: string, turnId: string): Promise<AgentTur
   };
   if (!review) {
     try { await enqueueRound(access, turn, round); } catch (error) {
+      const message = error instanceof StudioCommandError ? error.message : "The next step could not be queued. Nothing was changed; send your message again.";
+      if (round === 1) {
+        const stopped = await failUnqueuedTurn(access, turn.id, message);
+        return stopped ? done(stopped) : null;
+      }
       if (revision) return keepOriginal("Asked once for a closer length, but the correction could not be started; kept the first version", round, revision.reviewId);
-      return fail(error instanceof StudioCommandError ? error.message : "The next step could not be queued. Nothing was changed; send your message again.");
+      return fail(message);
     }
     return done(turn, "queued");
   }

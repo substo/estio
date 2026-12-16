@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test, { after, before, mock } from "node:test";
 import { createRequire } from "node:module";
+import { setTimeout as wait } from "node:timers/promises";
 import { PrismaClient } from "@prisma/client";
-import { createStudioDb } from "./db";
+import { createStudioDb, StudioDbError } from "./db";
 import { createSubscriptionTextRunHandler } from "./companion/text-run";
 import { createLocalTextAdapter } from "./companion/providers";
 import { defaultDeviceConfig } from "./devices-policy";
@@ -68,6 +69,29 @@ async function drive(turnId: string, script: (snapshot: any) => unknown, rounds:
 /** Same shape the chat sends: the first message creates the draft from the source, later ones just continue it. */
 const send = (turnId: string, message: string, first = false) => agent.sendAgentMessage(loc, policy.readAgentSendCommand({
   recordId: draft, turnId, version: first ? 0 : 1, sourceId: first ? source : null, sourceVersion: first ? 1 : null, message, provider: "subscription", confirmSubscription: true }));
+
+async function sendTogether<T>(submit: () => Promise<T>) {
+  const { sends } = await client.$transaction(async tx => {
+    const [{ pid }] = await tx.$queryRaw<Array<{ pid: number }>>`
+      SELECT pg_backend_pid() AS pid FROM pg_advisory_xact_lock(hashtextextended('idea-review:' || ${loc}, 0))`;
+    const sends = Promise.allSettled([submit(), submit()]);
+    // Both calls must pass the optimistic review lookup and wait inside the real SQL queue.
+    const deadline = Date.now() + 5_000;
+    do {
+      const [{ waiting }] = await tx.$queryRaw<Array<{ waiting: number }>>`
+        SELECT count(*)::int AS waiting FROM pg_locks waiter JOIN pg_locks holder
+          USING (locktype,database,classid,objid,objsubid)
+        WHERE holder.pid=${pid} AND holder.granted AND holder.locktype='advisory' AND NOT waiter.granted`;
+      if (waiting === 2) return { sends };
+      await wait(10);
+    } while (Date.now() < deadline);
+    assert.fail("Both sends must reach the review lock");
+  }, { timeout: 10_000 });
+  return (await sends).map(result => {
+    if (result.status === "rejected") throw result.reason;
+    return result.value;
+  });
+}
 
 before(async () => {
   await db.call("studio_create_substo_location", { p_location_id: loc, p_name: "Agent integration", p_clerk_user_id: user });
@@ -859,6 +883,58 @@ test("clip timing queues once, rejoins active work and reuses the resulting time
 });
 
 
+test("duplicate non-video sends through the Location order share one review and a late error leaves it running", async (t) => {
+  const recordId = crypto.randomUUID();
+  routeSubjectChat.add(recordId);
+  t.after(() => { routeSubjectChat.delete(recordId); });
+  const first = { recordId, turnId: crypto.randomUUID(), version: 0, message: "Give me a draft direction.",
+    provider: "location_order", confirmRoute: true };
+  const submit = (body: typeof first) => agent.sendAgentMessage(loc, policy.readAgentSendCommand(body));
+  const [sent, duplicate] = await sendTogether(() => submit(first));
+  assert.deepEqual(sent, duplicate);
+  assert.equal((await sql("SELECT id FROM studio.studio_idea_reviews WHERE snapshot#>>'{operation,turnId}'=$1", first.turnId)).length, 1);
+  await drive(sent.turnId, () => step({ reply: "Try a short comparison." }), 1);
+
+  const next = { ...first, turnId: crypto.randomUUID(), version: sent.version, message: "Give me a comparison." };
+  const reachedEnqueue = Promise.withResolvers<void>();
+  const releaseError = Promise.withResolvers<void>();
+  const originalCall = db.call;
+  let delayed = false;
+  const intercepted = t.mock.method(db, "call", async (fn: string, args?: Record<string, unknown>) => {
+    if (fn === "studio_enqueue_routed_text_run" && !delayed) {
+      delayed = true;
+      reachedEnqueue.resolve();
+      await releaseError.promise;
+      throw new StudioDbError(503);
+    }
+    return originalCall(fn, args);
+  });
+  const rejected = assert.rejects(submit(next), /database request failed \(503\)/);
+  try {
+    await Promise.race([reachedEnqueue.promise, rejected.then(() => assert.fail("The first send must reach the queue"))]);
+    assert.equal((await submit(next)).turnId, next.turnId);
+  } finally {
+    releaseError.resolve();
+    await rejected;
+    intercepted.mock.restore();
+  }
+  const [state] = await sql(`SELECT t.status,t.error,count(r.id)::int AS reviews,count(j.id)::int AS jobs
+    FROM studio.studio_agent_turns t LEFT JOIN studio.studio_idea_reviews r ON r.snapshot#>>'{operation,turnId}'=t.id::text
+    LEFT JOIN studio.studio_jobs j ON j.id=r.job_id WHERE t.id=$1::uuid GROUP BY t.id`, next.turnId);
+  assert.deepEqual(state, { status: "running", error: null, reviews: 1, jobs: 1 });
+  assert.equal((await drive(next.turnId, () => step({ reply: "Compare two approaches." }), 1)).turn.status, "done");
+
+  const [device] = await sql("UPDATE studio.studio_devices SET processing_enabled=false WHERE location_id=$1 AND created_by=$2 RETURNING id", loc, user);
+  const refused = { ...next, turnId: crypto.randomUUID(), message: "Give me another comparison." };
+  try {
+    await assert.rejects(submit(refused), /P2020/);
+    assert.equal((await agent.readAgentTurn(loc, refused.turnId))?.status, "failed");
+    assert.equal((await sql("SELECT id FROM studio.studio_idea_reviews WHERE snapshot#>>'{operation,turnId}'=$1", refused.turnId)).length, 0);
+  } finally {
+    await sql("UPDATE studio.studio_devices SET processing_enabled=true WHERE id=$1::uuid", device.id);
+  }
+});
+
 test("the selected Library video reaches the claimed model prompt, keeps exact evidence and fences changed input", async () => {
   const video = crypto.randomUUID(), outlineId = crypto.randomUUID(), batchId = crypto.randomUUID(), recordId = crypto.randomUUID();
   const turns = () => sql("select id from studio.studio_agent_turns where record_id=$1::uuid", recordId);
@@ -935,13 +1011,20 @@ test("the selected Library video reaches the claimed model prompt, keeps exact e
   assert.equal((await turns()).length, 0);
   assert.equal((await sql("select id from studio.studio_records where id=$1::uuid", recordId)).length, 0);
 
-  const [started, duplicate] = await Promise.all([submit(first), submit(first)]);
-  assert.equal(duplicate.turnId, started.turnId);
+  const [started, duplicate] = await sendTogether(() => submit(first));
+  assert.deepEqual(duplicate, started);
+  assert.deepEqual(await submit(first), started);
   assert.equal((await turns()).length, 1);
   assert.equal((await agent.getAgentConversation(loc, recordId)).turns[0].status, "running");
   await agent.advanceAgentTurn(loc, first.turnId);
-  assert.equal((await sql("select id from studio.studio_idea_reviews where snapshot#>>'{operation,turnId}'=$1", first.turnId)).length, 1);
+  const round = await sql(`SELECT j.status,j.execution_target
+    FROM studio.studio_idea_reviews r JOIN studio.studio_jobs j ON j.id=r.job_id WHERE r.snapshot#>>'{operation,turnId}'=$1`, first.turnId);
+  assert.deepEqual(round, [{ status: "queued", execution_target: "device" }]);
+  assert.deepEqual(await sql("SELECT count(*)::int AS charges FROM studio.studio_ai_usage WHERE location_id=$1", loc), [{ charges: 0 }]);
   await assert.rejects(submit({ ...first, videoBrief: { ...first.videoBrief, creative: { ...creative, goal: "Different goal" } } }), /different inputs/);
+  await assert.rejects(submit({ ...first, message: "Different message" }), /different inputs/);
+  actingAs = { ...access, userId: "former-member" };
+  try { await assert.rejects(submit(first), /42501/); } finally { actingAs = access; }
   let prompts = 0;
   async function complete(
     proposal: ReturnType<typeof step>,
