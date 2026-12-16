@@ -165,7 +165,7 @@ export function ContactRow({ contact, leadSources, allContacts, currentIndex, is
                 <td className="w-[120px]">
                     <div className="flex items-center gap-2 whitespace-nowrap">
                         <span className={hasError ? "fm-tag fm-tag--warn" : contact.status === 'success' ? "fm-tag fm-tag--ok" : "fm-tag"}>
-                            {contact.status ? contact.status.charAt(0).toUpperCase() + contact.status.slice(1) : 'Unknown'}
+                            {hasError ? 'Sync error' : contact.status ? contact.status.charAt(0).toUpperCase() + contact.status.slice(1) : 'Unknown'}
                         </span>
 
                         {/* Google Sync Status Icon */}

@@ -33,35 +33,35 @@ const BUSINESS_TYPES = ['Agent', 'Partner', 'Owner', 'Associate', 'Maintenance',
 const PRIORITIES = ['Low', 'Medium', 'High'] as const;
 
 const QUICK_FILTERS = [
-    { value: 'needs_follow_up', label: 'Needs Follow Up' },
-    { value: 'created_7d', label: 'Created Last 7 Days' },
-    { value: 'created_1m', label: 'Created Last 1 Month' },
-    { value: 'created_3m', label: 'Created Last 3 Months' },
-    { value: 'created_6m', label: 'Created Last 6 Months' },
-    { value: 'not_updated_1m', label: 'Not Updated For 1 Month' },
-    { value: 'not_updated_3m', label: 'Not Updated For 3 Months' },
-    { value: 'not_updated_6m', label: 'Not Updated For 6 Months' },
-    { value: 'not_assigned', label: 'Not Assigned To An Agent' },
-    { value: 'has_manual_matches', label: 'Has Matched Properties To Manually Email' },
+    { value: 'needs_follow_up', label: 'Needs follow-up' },
+    { value: 'created_7d', label: 'Created in the last 7 days' },
+    { value: 'created_1m', label: 'Created in the last month' },
+    { value: 'created_3m', label: 'Created in the last 3 months' },
+    { value: 'created_6m', label: 'Created in the last 6 months' },
+    { value: 'not_updated_1m', label: 'Not updated for 1 month' },
+    { value: 'not_updated_3m', label: 'Not updated for 3 months' },
+    { value: 'not_updated_6m', label: 'Not updated for 6 months' },
+    { value: 'not_assigned', label: 'Not assigned to an agent' },
+    { value: 'has_manual_matches', label: 'Has matched properties to email manually' },
 ] as const;
 
 const SORT_OPTIONS = [
-    { value: 'updated_desc', label: 'Update: Newest' },
-    { value: 'updated_asc', label: 'Update: Oldest' },
-    { value: 'created_desc', label: 'Created: Newest' },
-    { value: 'created_asc', label: 'Created: Oldest' },
-    { value: 'score_desc', label: 'Score: Highest' },
-    { value: 'score_asc', label: 'Score: Lowest' },
+    { value: 'updated_desc', label: 'Updated: newest' },
+    { value: 'updated_asc', label: 'Updated: oldest' },
+    { value: 'created_desc', label: 'Created: newest' },
+    { value: 'created_asc', label: 'Created: oldest' },
+    { value: 'score_desc', label: 'Score: highest' },
+    { value: 'score_asc', label: 'Score: lowest' },
 ] as const;
 
 const DATE_PRESETS = [
     { value: 'today', label: 'Today' },
     { value: 'yesterday', label: 'Yesterday' },
-    { value: 'last_7d', label: 'Last 7 Days' },
-    { value: 'last_30d', label: 'Last 30 Days' },
-    { value: 'this_month', label: 'This Month' },
-    { value: 'last_month', label: 'Last Month' },
-    { value: 'last_3m', label: 'Last 3 Months' },
+    { value: 'last_7d', label: 'Last 7 days' },
+    { value: 'last_30d', label: 'Last 30 days' },
+    { value: 'this_month', label: 'This month' },
+    { value: 'last_month', label: 'Last month' },
+    { value: 'last_3m', label: 'Last 3 months' },
 ] as const;
 
 const DISTRICTS = [
@@ -185,7 +185,7 @@ export function ContactFilters({ leadSources = [], agents = [], view = 'table', 
     // Core Row Filters
     const renderCategorySelect = (className?: string) => (
         <Select value={activeCategory} onValueChange={(v) => updateParams({ category: v, type: null, priority: null, filter: null })}>
-            <SelectTrigger className={cn("w-[140px] h-9 text-xs font-medium", className)}>
+            <SelectTrigger className={cn("w-[140px] h-10 text-xs font-medium", className)}>
                 <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -198,7 +198,7 @@ export function ContactFilters({ leadSources = [], agents = [], view = 'table', 
 
     const renderTypeSelect = (className?: string) => (
         <Select value={urlState.type || 'all'} onValueChange={(v) => updateParams({ type: v === 'all' ? null : v })}>
-            <SelectTrigger className={cn("w-[130px] h-9 text-xs", !urlState.type && "text-muted-foreground", className)}>
+            <SelectTrigger className={cn("w-[130px] h-10 text-xs", !urlState.type && "text-muted-foreground", className)}>
                 <SelectValue placeholder="All types" />
             </SelectTrigger>
             <SelectContent>
@@ -214,11 +214,11 @@ export function ContactFilters({ leadSources = [], agents = [], view = 'table', 
         if (!isRealEstateOrAll) return null;
         return (
             <Select value={urlState.priority || 'all'} onValueChange={(v) => updateParams({ priority: v === 'all' ? null : v })}>
-                <SelectTrigger className={cn("w-[110px] h-9 text-xs", !urlState.priority && "text-muted-foreground", className)}>
+                <SelectTrigger className={cn("w-[110px] h-10 text-xs", !urlState.priority && "text-muted-foreground", className)}>
                     <SelectValue placeholder="Priority" />
                 </SelectTrigger>
                 <SelectContent>
-                    <SelectItem value="all">Any Priority</SelectItem>
+                    <SelectItem value="all">Any priority</SelectItem>
                     {PRIORITIES.map((p) => (
                         <SelectItem key={p} value={p}>{p}</SelectItem>
                     ))}
@@ -229,7 +229,7 @@ export function ContactFilters({ leadSources = [], agents = [], view = 'table', 
 
     const renderSortSelect = (className?: string) => (
         <Select value={urlState.sort} onValueChange={(v) => updateParams({ sort: v })}>
-            <SelectTrigger className={cn("w-[130px] h-9 text-xs", className)}>
+            <SelectTrigger className={cn("w-[130px] h-10 text-xs", className)}>
                 <SelectValue placeholder="Sort by" />
             </SelectTrigger>
             <SelectContent>
@@ -245,7 +245,7 @@ export function ContactFilters({ leadSources = [], agents = [], view = 'table', 
             value={scope}
             onValueChange={(value) => updateParams({ scope: value === 'location' ? 'location' : null, agent: null })}
         >
-            <SelectTrigger className={cn("w-[170px] h-9 text-xs", className)} aria-label="Whose contacts to show">
+            <SelectTrigger className={cn("w-[170px] h-10 text-xs", className)} aria-label="Whose contacts to show">
                 <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -259,8 +259,8 @@ export function ContactFilters({ leadSources = [], agents = [], view = 'table', 
     const renderAdvancedFilters = () => (
         <>
             <Select value={urlState.filter || 'all'} onValueChange={(v) => updateParams({ filter: v === 'all' ? null : v })}>
-                <SelectTrigger className={cn("h-9 text-xs w-full", !urlState.filter && "text-muted-foreground")}>
-                    <SelectValue placeholder="Quick Filter" />
+                <SelectTrigger className={cn("h-10 text-xs w-full", !urlState.filter && "text-muted-foreground")}>
+                    <SelectValue placeholder="Quick filter" />
                 </SelectTrigger>
                 <SelectContent>
                     <SelectItem value="all">Any quick filter</SelectItem>
@@ -271,7 +271,7 @@ export function ContactFilters({ leadSources = [], agents = [], view = 'table', 
             </Select>
 
             <Select value={urlState.source || 'all'} onValueChange={(v) => updateParams({ source: v === 'all' ? null : v })}>
-                <SelectTrigger className={cn("h-9 text-xs w-full", !urlState.source && "text-muted-foreground")}>
+                <SelectTrigger className={cn("h-10 text-xs w-full", !urlState.source && "text-muted-foreground")}>
                     <SelectValue placeholder="Source" />
                 </SelectTrigger>
                 <SelectContent>
@@ -283,7 +283,7 @@ export function ContactFilters({ leadSources = [], agents = [], view = 'table', 
             </Select>
 
             <Select value={urlState.agent || 'all'} onValueChange={(v) => updateParams({ agent: v === 'all' ? null : v })}>
-                <SelectTrigger className={cn("h-9 text-xs w-full", !urlState.agent && "text-muted-foreground")}>
+                <SelectTrigger className={cn("h-10 text-xs w-full", !urlState.agent && "text-muted-foreground")}>
                     <SelectValue placeholder={vocabulary.person} />
                 </SelectTrigger>
                 <SelectContent>
@@ -295,7 +295,7 @@ export function ContactFilters({ leadSources = [], agents = [], view = 'table', 
             </Select>
 
             <Select value={urlState.goal || 'all'} onValueChange={(v) => updateParams({ goal: v === 'all' ? null : v })}>
-                <SelectTrigger className={cn("h-9 text-xs w-full", !urlState.goal && "text-muted-foreground")}>
+                <SelectTrigger className={cn("h-10 text-xs w-full", !urlState.goal && "text-muted-foreground")}>
                     <SelectValue placeholder="Goal" />
                 </SelectTrigger>
                 <SelectContent>
@@ -307,7 +307,7 @@ export function ContactFilters({ leadSources = [], agents = [], view = 'table', 
             </Select>
 
             <Select value={urlState.stage || 'all'} onValueChange={(v) => updateParams({ stage: v === 'all' ? null : v })}>
-                <SelectTrigger className={cn("h-9 text-xs w-full", !urlState.stage && "text-muted-foreground")}>
+                <SelectTrigger className={cn("h-10 text-xs w-full", !urlState.stage && "text-muted-foreground")}>
                     <SelectValue placeholder="Stage" />
                 </SelectTrigger>
                 <SelectContent>
@@ -319,7 +319,7 @@ export function ContactFilters({ leadSources = [], agents = [], view = 'table', 
             </Select>
 
             {realm === "estio" ? <Select value={urlState.district || 'all'} onValueChange={(v) => updateParams({ district: v === 'all' ? null : v })}>
-                <SelectTrigger className={cn("h-9 text-xs w-full", !urlState.district && "text-muted-foreground")}>
+                <SelectTrigger className={cn("h-10 text-xs w-full", !urlState.district && "text-muted-foreground")}>
                     <SelectValue placeholder="District" />
                 </SelectTrigger>
                 <SelectContent>
@@ -331,7 +331,7 @@ export function ContactFilters({ leadSources = [], agents = [], view = 'table', 
             </Select> : null}
 
             <Select value={urlState.createdPreset || 'all'} onValueChange={(v) => updateParams({ createdPreset: v === 'all' ? null : v })}>
-                <SelectTrigger className={cn("h-9 text-xs w-full", !urlState.createdPreset && "text-muted-foreground")}>
+                <SelectTrigger className={cn("h-10 text-xs w-full", !urlState.createdPreset && "text-muted-foreground")}>
                     <SelectValue placeholder="Created" />
                 </SelectTrigger>
                 <SelectContent>
@@ -344,7 +344,7 @@ export function ContactFilters({ leadSources = [], agents = [], view = 'table', 
 
             {realm === "estio" ? <div className="flex gap-1 w-full">
                 <Input
-                    className="h-9 text-xs min-w-0 flex-1"
+                    className="h-10 text-xs min-w-0 flex-1"
                     placeholder="Property reference" aria-label="Property reference"
                     value={localPropertyRef}
                     onChange={(e) => setLocalPropertyRef(e.target.value)}
@@ -366,7 +366,7 @@ export function ContactFilters({ leadSources = [], agents = [], view = 'table', 
     return (
         <div className="grid gap-3" aria-busy={isPending || undefined}>
             {/* --- PRIMARY ROW: search, view, core filters, more, clear --- */}
-            <div className="fm-toolbar flex-wrap md:flex-nowrap">
+            <div className="fm-toolbar flex-wrap">
                 <SearchField
                     label="Search contacts by name, email or phone"
                     placeholder="Search name, email or phone"
@@ -387,7 +387,7 @@ export function ContactFilters({ leadSources = [], agents = [], view = 'table', 
                 />
 
                 {/* DESKTOP ONLY: core filters */}
-                <div className="hidden md:flex items-center gap-2">
+                <div className="hidden md:flex flex-wrap items-center gap-2">
                     {renderScopeSelect()}
                     {renderCategorySelect()}
                     {renderTypeSelect()}
@@ -395,7 +395,7 @@ export function ContactFilters({ leadSources = [], agents = [], view = 'table', 
                     {renderSortSelect()}
 
                     <FormButton
-                        variant={activeFilterCount > 0 ? "primary" : "surface"}
+                        variant="surface"
                         aria-expanded={advancedOpen}
                         aria-controls="contact-more-filters"
                         onClick={() => setAdvancedOpen((open) => !open)}

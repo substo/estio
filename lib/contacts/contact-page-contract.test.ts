@@ -29,7 +29,7 @@ test('list scope and changed accessibility controls remain explicit', () => {
   assert.match(pageSource, /const where: any = buildContactVisibilityWhere\(access, scope\)/);
   assert.match(pageSource, /resolveContactScope\(access, scope\)/);
   assert.match(filtersSource, /My assignments/);
-  assert.match(filtersSource, /All location/);
+  assert.match(filtersSource, /vocabulary\.allContacts/);
   assert.match(filtersSource, /isAdmin \?/);
   assert.match(pageSource, /where\.AND = \[[\s\S]{0,180}propertiesInterested[\s\S]{0,180}propertiesEmailed/);
   assert.doesNotMatch(pageSource, /searchParams\.locationId \|\|/);
