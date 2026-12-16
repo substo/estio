@@ -1,11 +1,15 @@
 "use client";
 import { useStudioTenantHeaders } from "./studio-tenant-context";
-import {useRef,useState} from "react";
+import {useCallback,useRef,useState} from "react";
 /** Stable command replay after an uncertain transport/5xx outcome. */
 export function useStudioCommand(endpoint:string){
  const tenantHeaders = useStudioTenantHeaders();
  const commandRef=useRef<Record<string,unknown>|null>(null);const active=useRef(false);
  const [pending,setPending]=useState(false);const [retry,setRetry]=useState(false);const [error,setError]=useState<string|null>(null);
+ const reset=useCallback(()=>{
+  if(active.current)return;
+  commandRef.current=null;setRetry(false);setError(null);
+ },[]);
  async function run(command:Record<string,unknown>){
   if(active.current)return null;active.current=true;setPending(true);setError(null);commandRef.current??=command;setRetry(true);
   try{
@@ -16,5 +20,5 @@ export function useStudioCommand(endpoint:string){
   }catch{setError("The outcome is unconfirmed. Retry the same command or reload to check the saved state.");return null;}
   finally{active.current=false;setPending(false);}
  }
- return {run,pending,retry,error};
+ return {run,pending,retry,error,reset};
 }
