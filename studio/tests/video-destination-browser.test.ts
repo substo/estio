@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { build } from "esbuild";
-import { chromium } from "playwright";
+import { chromium, type Browser } from "playwright";
 import postcss from "postcss";
 import tailwindcss from "tailwindcss";
 
@@ -11,7 +11,7 @@ const path = "Seed library / Warehouse / Cabinets";
 const otherPath = "Seed library / Shop / Cabinets";
 const longPath = "Seed library / " + "LongPath".repeat(20);
 
-test("the Library links, retries and allowance renewal work at desktop and phone widths", async () => {
+test("Library destinations, retries and video takeaways work at desktop and phone widths", async () => {
   const bundle = await build({
     stdin: {
       resolveDir: process.cwd(), loader: "tsx", contents: `
@@ -47,7 +47,7 @@ test("the Library links, retries and allowance renewal work at desktop and phone
         <SourceKnowledgeActions evidence={{ source: { id: "fixture-video", version: 1, title: "Video" }, inputs: [
           { mode: "record_text", inputId: "transcript", label: "Saved transcript", totalUnits: 10 },
           { mode: "record_text", inputId: "description", label: "Saved description", totalUnits: 1 },
-        ] }} auto={null} outlinePending={false} allowExtract setupFailed={false} sourceOnly />
+        ] }} view={null} canStart canShare />
         <SourcesView locationId="fixture" subjectId="subject" subjectName="Seed library" watches={[]} labels={{}} canEdit subjectSources={[source]} /></>}
       </StudioTenantProvider>);
     `,
@@ -286,9 +286,9 @@ test("the Library links, retries and allowance renewal work at desktop and phone
       await page.getByText("Earlier Knowledge results").click();
       await page.getByText("Transcript 16 of 40 sections saved", { exact: false }).waitFor();
       assert.equal(await page.getByText("Learning stopped", { exact: false }).count(), 0);
-      assert.equal(await page.getByRole("button", { name: "Extract takeaways" }).isEnabled(), true);
-      assert.deepEqual(await page.getByLabel("Evidence to extract").locator("option").allTextContents(),
-        ["Full saved transcript", "Saved description"]);
+      assert.equal(await page.getByRole("button", { name: "Find key points" }).isEnabled(), true);
+      assert.deepEqual(await page.getByLabel("Read from").locator("option").allTextContents(),
+        ["Transcript", "Video description"]);
 
       const subjectUnlink = page.getByRole("button", { name: "Unlink Subject video" });
       await page.getByRole("heading", { name: "Subject settings" }).waitFor();
@@ -322,5 +322,202 @@ test("the Library links, retries and allowance renewal work at desktop and phone
       assert.deepEqual(errors, []);
       await page.close();
     }
+    await checkTakeawayProgress(browser, css.css + formCss);
   } finally { await browser.close(); }
 });
+
+async function checkTakeawayProgress(browser: Browser, css: string) {
+  const firstOutline = "3a602ae4-f9e2-449e-878b-0c1a72212c30";
+  const secondOutline = "3a602ae4-f9e2-449e-878b-0c1a72212c31";
+  const bundle = await build({
+    stdin: {
+      resolveDir: process.cwd(), loader: "tsx", contents: `
+      import { createRoot } from "react-dom/client";
+      import { SourceKnowledgeActions } from "./app/(main)/studio/_components/source-knowledge-actions";
+      import { StudioTenantProvider } from "./app/(main)/studio/_components/studio-tenant-context";
+      import { videoTakeawaysView } from "./app/(main)/studio/_components/video-takeaways-view";
+      const source = { id: "fixture-video", version: 1, title: "Video" };
+      const inputs = [
+        { mode: "record_text", inputId: "transcript", label: "Saved transcript", totalUnits: 32 },
+        { mode: "record_text", inputId: "description", label: "Saved description", totalUnits: 1 },
+      ];
+      const root = createRoot(document.querySelector("#root"));
+      function show(state) {
+        const { id, statuses = [], waitReason, stale = false, retried = false, input = "transcript", readError = false, empty = false } = state;
+        const outline = id ? { id, provider: "subscription", stale, waitReason,
+          batches: statuses.map((status, i) => {
+            const quote = "Original words from part " + (i + 1);
+            const slide = i === 9;
+            const unit = { id: "unit" + i, unitIndex: i, text: quote, evidenceType: slide ? "ocr" : "speech",
+              startChar: null, startSeconds: i * 5, endSeconds: i * 5 + 2 };
+            const point = "Point found in part " + (i + 1);
+            return { status, stale: false, applied: [], reviewId: id + ":" + i + (i === 0 && retried ? ":retry" : ""),
+              snapshot: { units: [unit], evidenceMode: "record_text", evidenceInputId: input },
+              result: status === "succeeded" ? { findings: empty ? [] : [
+                { statement: point, kind: slide ? "example" : "method", unitId: unit.id, quote, topicPath: ["Topic"] },
+                ...(slide ? [{ statement: "Uncited draft", kind: "claim", unitId: unit.id, quote: "Not in the snapshot", topicPath: ["Topic"] }] : []),
+              ] } : null,
+            };
+          }) } : null;
+        root.render(<StudioTenantProvider locationId="fixture"><SourceKnowledgeActions evidence={state.noInput ? null : { source, inputs }}
+          view={outline ? videoTakeawaysView(outline) : null} readError={readError} canStart={!state.readOnly}
+          videoId="fixture0001" canShare={!state.readOnly} /></StudioTenantProvider>);
+      }
+      globalThis.show = (state) => { sessionStorage.setItem("snapshot", JSON.stringify(state)); show(state); };
+      show(JSON.parse(sessionStorage.getItem("snapshot") || "{}"));
+      `,
+    },
+    bundle: true, write: false, jsx: "automatic", platform: "browser",
+    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    plugins: [{
+      name: "takeaways-router",
+      setup(plugin) {
+        plugin.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: "navigation", namespace: "fixture" }));
+        plugin.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({
+          contents: `globalThis.refreshes = 0;
+            const router = { refresh() { globalThis.refreshes++; } };
+            export const useRouter = () => router;`,
+        }));
+      },
+    }],
+  });
+
+  const queued = Array<string>(16).fill("queued");
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 667 }]) {
+    const page = await browser.newPage({ viewport });
+    const errors: string[] = [];
+    const requests: Record<string, unknown>[] = [];
+    let response: { status?: number; json: object } = { status: 409, json: { error: "Open Studio Companion on your Mac." } };
+    let releaseResponse: (() => void) | undefined;
+    page.on("pageerror", error => errors.push(error.message));
+    await page.route("**/*", async route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin) return route.abort();
+      if (url.pathname === "/fixture.js") return route.fulfill({ contentType: "text/javascript", body: bundle.outputFiles[0].text });
+      if (url.pathname === "/style.css") return route.fulfill({ contentType: "text/css", body: css });
+      if (url.pathname === "/studio/knowledge/extractions/api") {
+        requests.push(route.request().postDataJSON());
+        if (requests.length === 1) await new Promise<void>(resolve => { releaseResponse = resolve; });
+        return route.fulfill(response);
+      }
+      return route.fulfill({ contentType: "text/html", body: '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"><div id="root" class="max-w-2xl p-5"></div><script src="/fixture.js"></script>' });
+    });
+    const show = (state: object) => page.evaluate(snapshot => (globalThis as any).show(snapshot), state);
+    await page.goto(origin);
+    const panel = page.getByRole("region", { name: "Video takeaways" });
+    const status = panel.getByRole("status");
+    const action = panel.getByRole("button", { name: "Find key points", exact: true });
+    const input = panel.getByLabel("Read from");
+    await panel.getByText("Reads the transcript and any saved slide text.", { exact: false }).waitFor();
+    await input.selectOption("record_text:description");
+    await panel.getByText("Reads the video description.", { exact: false }).waitFor();
+    await input.selectOption("record_text:transcript");
+    await action.focus();
+    await page.keyboard.press("Enter");
+    await status.getByText("Sending request…").waitFor();
+    assert.equal(await status.count(), 1);
+    assert.equal(await action.evaluate(el => el === document.activeElement), true);
+    await page.keyboard.press("Enter");
+    assert.equal(requests.length, 1);
+    assert.ok(releaseResponse);
+    releaseResponse();
+    await panel.getByRole("alert").getByText("Open Studio Companion on your Mac.").waitFor();
+    response = { status: 503, json: { error: "Unconfirmed" } };
+    await action.click();
+    await panel.getByRole("alert").getByText("Retry to check the same request.", { exact: false }).waitFor();
+    response = { json: { outlineId: firstOutline } };
+    await panel.getByRole("button", { name: "Retry request" }).click();
+    await status.getByText("Request received. Checking progress…").waitFor();
+    assert.deepEqual(requests[1], requests[2]);
+    assert.deepEqual(Object.keys(requests[2]).sort(),
+      ["action", "confirmPaid", "confirmRoute", "confirmSubscription", "expectedVersion", "inputId", "mode", "provider", "requestId", "sourceId"]);
+    assert.equal(requests[2].inputId, "transcript");
+    assert.equal(requests[2].provider, "subscription");
+    assert.equal(requests[2].confirmPaid, false);
+    assert.equal(await panel.getByRole("alert").count(), 0);
+
+    await show({ id: firstOutline, statuses: queued, waitReason: "memory_pressure" });
+    await status.getByText("Waiting for your Mac").waitFor();
+    await status.getByText("Transcript and slide text · 0 of 16 parts read · 16 waiting").waitFor();
+    await status.getByText("Your Mac will start when more memory is free.").waitFor();
+    assert.equal(await status.getByText("Reading on your Mac").count(), 0);
+    await page.reload();
+    await status.getByText("Transcript and slide text · 0 of 16 parts read · 16 waiting").waitFor();
+    await show({ id: firstOutline, statuses: queued, waitReason: "unknown" });
+    await status.getByText("Studio will check for updates.", { exact: false }).waitFor();
+    assert.equal(await status.getByText("memory", { exact: false }).count(), 0);
+
+    await page.clock.install();
+    const active = queued.slice();
+    active[0] = "running";
+    await show({ id: firstOutline, statuses: active });
+    await status.getByText("Reading on your Mac").waitFor();
+    await status.getByText("0 of 16 parts read · 1 reading · 15 waiting", { exact: false }).waitFor();
+    const before = await page.evaluate(() => (globalThis as any).refreshes);
+    await page.clock.runFor(3500);
+    assert.ok(await page.evaluate(() => (globalThis as any).refreshes) > before);
+    active[9] = "succeeded";
+    await show({ id: firstOutline, statuses: active });
+    await status.getByText("1 of 16 parts read", { exact: false }).waitFor();
+    await panel.getByText("Point found in part 10", { exact: true }).waitFor();
+    assert.equal(await panel.getByText("Uncited draft").count(), 0);
+    await panel.getByText("Example from the source").waitFor();
+    const quote = panel.getByText("Original words from part 10", { exact: false });
+    assert.equal(await quote.isVisible(), false);
+    const disclosure = panel.getByText("Show quote", { exact: true });
+    await disclosure.focus();
+    await page.keyboard.press("Enter");
+    await quote.waitFor();
+    assert.match(await panel.getByRole("link", { name: /0:45/ }).getAttribute("href") ?? "", /&t=45$/);
+    assert.equal(await disclosure.evaluate(el => el === document.activeElement), true);
+    const failed = active.map((state, index) => index === 0 ? "failed" : state === "queued" ? "succeeded" : state);
+    await show({ id: firstOutline, statuses: failed });
+    await status.getByText("Some parts could not be read").waitFor();
+    await status.getByText("15 of 16 parts read · 1 stopped", { exact: false }).waitFor();
+    await quote.waitFor();
+    assert.equal(await quote.evaluate(el => el.closest("details")?.querySelector("summary") === document.activeElement), true);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
+    const retryPart = panel.getByRole("button", { name: "Retry part 1" });
+    response = { json: { outlineId: firstOutline, reviewId: firstOutline + ":0:retry" } };
+    await retryPart.focus();
+    await page.keyboard.press("Enter");
+    await status.getByText("Request received. Checking progress…").waitFor();
+    assert.equal(requests[3].action, "retryBatch");
+    assert.equal(requests[3].reviewId, firstOutline + ":0");
+    await show({ id: firstOutline, statuses: failed.map((state, i) => i ? state : "queued"), retried: true });
+    await status.getByText("15 of 16 parts read · 1 waiting", { exact: false }).waitFor();
+    await quote.waitFor();
+
+    await show({ id: firstOutline, statuses: failed.map(() => "succeeded"), retried: true });
+    await status.getByText("Finished reading").waitFor();
+    await status.getByText("16 of 16 parts read", { exact: false }).waitFor();
+    const finishedRefreshes = await page.evaluate(() => (globalThis as any).refreshes);
+    await page.clock.runFor(5500);
+    assert.equal(await page.evaluate(() => (globalThis as any).refreshes), finishedRefreshes);
+    await show({ id: firstOutline, statuses: failed.map(() => "succeeded"), stale: true, retried: true });
+    await status.getByText("These results use an earlier version of the saved text.").waitFor();
+    await quote.waitFor();
+    await show({ readError: true });
+    await status.getByText("Studio could not check the latest progress").waitFor();
+    await quote.waitFor();
+    await show({ id: secondOutline, statuses: ["queued"], input: "description" });
+    await status.getByText("Video description · 0 of 1 part read · 1 waiting").waitFor();
+    await panel.getByText("Key points from the previous read").waitFor();
+    await panel.getByText("Point found in part 10", { exact: true }).waitFor();
+    await show({ id: secondOutline, statuses: ["failed"], input: "description" });
+    await status.getByText("Reading stopped").waitFor();
+    await show({ id: secondOutline, statuses: ["succeeded"], input: "description", empty: true });
+    await status.getByText("Finished. No key points found.").waitFor();
+    assert.equal(await panel.getByText("Key points from the previous read").count(), 0);
+    await page.reload();
+    await status.getByText("Finished. No key points found.").waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
+    await show({ noInput: true });
+    await panel.getByText("Save a transcript or video description to find key points.").waitFor();
+    await show({ id: firstOutline, statuses: failed, readOnly: true });
+    await panel.getByText("Point found in part 10", { exact: true }).waitFor();
+    assert.equal(await panel.getByRole("button").count(), 0);
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+}

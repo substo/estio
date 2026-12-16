@@ -54,8 +54,8 @@ import { VideoDestinationLinks } from "../../../_components/source-video-destina
 import { isLibraryVideo } from "@/lib/studio/video-destination-policy";
 import { listVideoDestinations } from "@/lib/studio/video-destinations";
 import { getKnowledgeExtractionInputs, getLatestKnowledgeOutline, getKnowledgeOutline } from "@/lib/studio/knowledge-extraction";
-import { buildKnowledgeOutline, evidenceTime } from "@/lib/studio/knowledge-outline";
 import { SourceKnowledgeActions } from "../../../_components/source-knowledge-actions";
+import { videoTakeawaysView } from "../../../_components/video-takeaways-view";
 import { SourceSubjectIntake } from "../../../_components/source-subject-intake";
 import { AutoRefresh } from "../../../_components/auto-refresh";
 import { ImportKnowledgeLine, ImportResultLine } from "../../../_components/import-knowledge-line";
@@ -134,7 +134,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     active && video ? listVideoDestinations(access, recordId) : [],
     active && video ? getKnowledgeExtractionInputs(locationId, recordId).catch(() => null) : null,
     active && video ? getLatestKnowledgeOutline(locationId, recordId)
-      .then(latest => latest ? getKnowledgeOutline(locationId, latest.id) : null).catch(() => null) : null,
+      .then(latest => latest ? getKnowledgeOutline(locationId, latest.id) : null).catch(() => "unavailable" as const) : null,
   ]);
   const sessionKey = agentSessionKey(creation?.record?.id, query.new);
   const hasTranscript = Boolean(value('transcript').trim());
@@ -249,10 +249,8 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     {contentLinks.length ? <ul className="space-y-1 text-sm">{contentLinks.map(linked => <li key={linked.id}><Link className="text-primary hover:underline" href={creation && !linked.archived && linked.stagedSourceId === recordId ? `?mode=create&draft=${linked.id}` : `/studio/content/${linked.id}`}>{linked.title}</Link></li>)}</ul> : <p className="text-sm text-muted-foreground">No ideas or scripts from this source yet.</p>}
     {youtube ? <SourceTemplatePanel locationId={locationId} sourceId={recordId} /> : null}
   </div>;
-  const sourceFindings = outline ? buildKnowledgeOutline(outline.batches).allTakeaways : [];
-  const outlinePending = outline?.batches.some(batch => ["queued", "running"].includes(batch.status)) ?? false;
-  const extractionStopped = outline?.batches.some(batch => ["failed", "cancelled", "dead"].includes(batch.status)) ?? false;
-  const knowledgePending = outlinePending || (!video && importKnowledgeActive(importKnowledge))
+  const takeaways = outline && outline !== "unavailable" ? videoTakeawaysView(outline) : null;
+  const knowledgePending = (!video && importKnowledgeActive(importKnowledge))
     || watchImportResults.some(result => result.active)
     || videoDestinations.some(link => link.current && !link.allowance && ["queued", "running"].includes(link.status ?? ""));
   const addToSubject = canAddToSubject
@@ -266,32 +264,16 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
       {addToSubject}
     </header>
     {video ? <>
-      <VideoDestinationLinks locationId={locationId} recordId={recordId} links={videoDestinations}
-        results={importResults.filter(result => result.destinationId || !result.bindingId)} canMutate={!session.actor}
-        canAdd={canAddVideoToKnowledge} />
-      <section className="space-y-3 rounded-lg border p-3">
-        <h3 className="font-medium">Video takeaways</h3>
-        <p className="text-sm text-muted-foreground">Studio reads the selected saved text, such as the full transcript. It skips the summary and slide text.</p>
-        <p className="text-sm text-muted-foreground">Studio saves takeaways on this Library item.</p>
-        {!session.actor ? <SourceKnowledgeActions evidence={extraction} auto={null} outlinePending={outlinePending}
-          allowExtract={Boolean(extraction?.inputs.length)} setupFailed={false} rerun={Boolean(outline)} stopped={extractionStopped && !outline?.stale} sourceOnly /> : null}
-        {outline?.stale ? <p className="text-sm text-muted-foreground">These takeaways use an earlier version of the saved evidence.</p> : null}
-        {sourceFindings.length ? <ul className="space-y-2 break-words text-sm">{sourceFindings.map(finding =>
-          <li key={finding.key}><details>
-            <summary className="cursor-pointer font-medium">{finding.statement}{finding.unverified ? " · Unverified claim" : ""}</summary>
-            {finding.citations.length ? <ul className="mt-2 space-y-2 pl-4">{finding.citations.map((citation, index) =>
-              <li key={index}><blockquote className="border-l-2 pl-3">“{citation.quote}”</blockquote>
-                <span className="text-muted-foreground">{citation.type === "ocr" ? "Slide OCR" : citation.type === "speech" ? "Transcript" : "Source text"}
-                  {citation.start !== null ? ` · ${evidenceTime(citation.start, citation.end)}` : ""}</span></li>)}</ul>
-              : <p className="mt-1 text-muted-foreground">No supporting passage was saved.</p>}
-          </details></li>)}</ul> : <p className="text-sm text-muted-foreground">{outlinePending ? "Finding supporting evidence…"
-          : extractionStopped ? "Extraction stopped. Retry with the saved evidence."
-          : hasEvidence ? "No cited takeaways are saved for this video." : "Save a transcript or description to extract takeaways."}</p>}
+      <SourceKnowledgeActions key={recordId} evidence={extraction} view={takeaways} readError={outline === "unavailable"}
+        canStart={!session.actor} canShare={canAddVideoToKnowledge} videoId={youtube?.videoId}>
         {summary.text ? <details className="text-sm"><summary className="cursor-pointer font-medium">Saved summary</summary>
           <p className="mt-2 whitespace-pre-wrap break-words">{summary.text}</p>
           {summary.basis ? <p className="mt-1 text-muted-foreground">{summary.basis}</p> : null}
         </details> : null}
-      </section>
+      </SourceKnowledgeActions>
+      <VideoDestinationLinks locationId={locationId} recordId={recordId} links={videoDestinations}
+        results={importResults.filter(result => result.destinationId || !result.bindingId)} canMutate={!session.actor}
+        canAdd={canAddVideoToKnowledge} />
     </> : null}
     {video ? watchImportResults.map(result => <ImportResultLine key={result.bindingId} recordId={recordId} result={result} />) : importSummary}
     {findings.length ? <details open className="space-y-2"><summary className="cursor-pointer font-medium">Saved knowledge ({findings.length}{hasMoreFindings ? "+" : ""})</summary>
