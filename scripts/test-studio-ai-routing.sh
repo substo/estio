@@ -281,6 +281,13 @@ done
   --file=studio/tests/knowledge-library-sections-assertions.sql
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_video_allowance?host=$routing_test_dir/socket" \
   npx tsx --test studio/tests/knowledge-video-allowance-race.db.test.ts
+"${routing_psql[@]}" --dbname=knowledge_video_allowance --single-transaction \
+  --file=prisma/migrations/20261219284000_knowledge_library_unlink/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_video_allowance --file=studio/tests/knowledge-library-unlink-assertions.sql \
+  2>&1 | sed -E 's#postgres(ql)?://[^ ]+#[redacted]#g'
+STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_video_allowance?host=$routing_test_dir/socket" \
+  npx tsx --experimental-test-module-mocks --test studio/tests/knowledge-library-source-readers.db.test.ts \
+  2>&1 | sed -E 's#postgres(ql)?://[^ ]+#[redacted]#g'
 "${routing_psql[@]}" --command='CREATE DATABASE knowledge_correction_batches TEMPLATE knowledge_erasure_storage'
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_correction_batches?host=$routing_test_dir/socket" \
   npx tsx --test studio/tests/transcript-correction-batches.db.test.ts

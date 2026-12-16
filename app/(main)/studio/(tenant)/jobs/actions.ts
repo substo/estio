@@ -8,7 +8,7 @@ type State = { error?: string; saved?: string };
 export async function jobAction(locationId: string, jobId: string, action: "retry" | "cancel", _previous: State): Promise<State> {
   try { await studioJobAction(locationId, jobId, action); }
   catch (error) {
-    if (error instanceof StudioRestError && error.code === "40001") return { error: "This job already changed. Reload to see its current state." };
+    if (error instanceof StudioRestError && ["40001", "KA008", "KA005"].includes(error.code ?? "")) return { error: "This job already changed. Reload to see its current state." };
     return { error: "Could not update this job. Check your access and try again." };
   }
   revalidatePath(`/studio/jobs`);

@@ -19,7 +19,9 @@ const time = (value: string) => <time dateTime={value}>{dateFormat.format(new Da
  * Sources without a watch: pasted notes and Library references. Watch-backed sources are listed with their controls above.
  * Pasted notes are never polled, so they show what was saved rather than a schedule.
  */
-export function SubjectSourcesList({ sources, controls }: { sources: SubjectSource[]; controls?: { locationId: string; subjectId: string } }) {
+type SourceControls = { locationId: string; subjectId: string; onUnlinked?: (id: string) => void };
+
+export function SubjectSourcesList({ sources, controls }: { sources: SubjectSource[]; controls?: SourceControls }) {
   const unwatched = sources.filter(source => !isPollableSource(source));
   if (!unwatched.length) return null;
   return <ul aria-label="Pasted and imported sources" className="space-y-2">{unwatched.map(source => {
@@ -42,20 +44,18 @@ export function SubjectSourcesList({ sources, controls }: { sources: SubjectSour
   })}</ul>;
 }
 
-function LibraryLinkRemoval({ locationId, subjectId, source }: { locationId: string; subjectId: string; source: SubjectSource }) {
+function LibraryLinkRemoval({ locationId, subjectId, source, onUnlinked }: SourceControls & { source: SubjectSource }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [notice, setNotice] = useState("");
-  const label = source.detached ? "Relink" : "Unlink";
-  return <div className="flex flex-wrap items-center gap-2">
-    <KnowledgeDependencyDialog kind="library" locationId={locationId} subjectId={subjectId} id={source.id} name={source.name}
-      relink={source.detached} open={open} onOpen={setOpen}
-      trigger={<Button type="button" className="min-h-11" variant="outline" aria-label={`${label} ${source.name}`}>{label}</Button>}
-      onSaved={() => {
-        setNotice(source.detached ? "Library item relinked." : "Library item unlinked.");
-        setOpen(false);
-        router.refresh();
-      }} />
-    {notice && <span className="text-sm" role="status">{notice}</span>}
-  </div>;
+  const relink = Boolean(source.detached);
+  const label = relink ? "Relink" : "Unlink";
+  return <KnowledgeDependencyDialog kind="library" locationId={locationId} subjectId={subjectId} id={source.id} name={source.name}
+    relink={relink} open={open} onOpen={setOpen}
+    trigger={<Button type="button" className="min-h-11" variant="outline" aria-label={`${label} ${source.name}`}>{label}</Button>}
+    onSaved={() => {
+      setOpen(false);
+      document.getElementById("accepted-sources")?.focus();
+      if (!relink) onUnlinked?.(source.id);
+      router.refresh();
+    }} />;
 }

@@ -9,7 +9,7 @@ type LibraryLinkImpact = { name: string; linked: boolean; canRelink: boolean; ci
 type Result<T> = { impact?: T; ok?: boolean; error?: string };
 
 async function run<T>(
-  kind: "topic" | "library", locationId: string, subjectId: string, id: string, stamp?: string, link?: boolean,
+  kind: "topic" | "library", locationId: string, subjectId: string, id: string, stamp?: string, link = false,
 ): Promise<Result<T>> {
   if (!isKnowledgeId(subjectId) || !isKnowledgeId(id)) return { error: "This item is unavailable." };
   if (stamp !== undefined && !/^[a-f0-9]{64}$/.test(stamp)) return { error: "Open a fresh preview." };
@@ -30,6 +30,7 @@ async function run<T>(
       { ...args, p_stamp: stamp, ...(topic ? {} : { p_link: link }) });
     if (result.outcome === "ok") {
       revalidatePath("/studio/knowledge", "layout");
+      if (!topic) revalidatePath("/studio/library/[recordId]", "page");
       return { ok: true, impact: result.impact };
     }
     if (result.outcome === "stale") return { impact: result.impact, error: "The impact changed. Review it again before you confirm." };

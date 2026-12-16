@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { getKnowledgeErasureOwner } from "./knowledge-erasure";
 import type { KnowledgeErasureOriginal } from "./knowledge-erasure-db";
 import { getStudioAccess } from "./access";
-import { currentKnowledgeFact, knowledgeReader, resolvedCurrentEvidence } from "./knowledge-reader-sql";
+import { currentKnowledgeFact, knowledgeReader, liveLibrarySource, resolvedCurrentEvidence } from "./knowledge-reader-sql";
 import { redactEvidenceSecrets } from "./companion/knowledge-conversation-redaction";
 import { studioDb } from "./studio-db";
 import type { SubjectSource, SubjectSourceKind } from "./knowledge-subject-sources-policy";
@@ -34,6 +34,7 @@ export async function listSubjectSources(locationId: string, subjectId: string):
     WHERE s.location_id=${access.locationId} AND s.subject_id=${subjectId}::uuid AND s.retired_at IS NULL AND s.binned_at IS NULL
       AND (reader."canReadPrivate" OR s.visibility<>'restricted' AND coalesce(r.payload->>'visibility','') NOT IN ('private','restricted'))
       AND (s.detached_at IS NULL OR reader."canReadPrivate")
+      AND ${liveLibrarySource}
     ORDER BY s.enabled DESC,lower(s.name),s.id`);
   return rows.map(row => {
     const read = row.cursor?.checkedAt;

@@ -4,7 +4,7 @@ import { getStudioAccess } from "./access";
 import { StudioCommandError } from "./command-error";
 import { StudioDbError } from "./db";
 import { isKnowledgeId } from "./knowledge-policy";
-import { knowledgeReader, sharedStatement } from "./knowledge-reader-sql";
+import { knowledgeReader, liveLibrarySource, sharedStatement } from "./knowledge-reader-sql";
 import { requireOwnStudioCommandLocation } from "./paid-workspace";
 import { studioDb } from "./studio-db";
 import { legacyReviewUnshadowed, v2ReviewVisible } from "./knowledge-v2-review-filter";
@@ -199,6 +199,7 @@ export async function listSubjects(locationId: string): Promise<KnowledgeSubject
       (SELECT count(*)::int FROM studio.studio_knowledge_subject_sources s
         LEFT JOIN studio.studio_records r ON (r.location_id,r.id)=(s.location_id,s.library_record_id)
         WHERE s.location_id=t.location_id AND s.subject_id=t.id AND s.detached_at IS NULL AND s.binned_at IS NULL AND s.retired_at IS NULL
+          AND ${liveLibrarySource}
           AND (reader."canReadPrivate" OR s.visibility<>'restricted' AND coalesce(r.payload->>'visibility','') NOT IN ('private','restricted'))) AS "sourceCount"
     FROM studio.studio_knowledge_topics t
     CROSS JOIN (${knowledgeReader(access)}) reader

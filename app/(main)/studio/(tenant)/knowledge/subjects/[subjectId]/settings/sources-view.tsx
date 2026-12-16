@@ -21,6 +21,8 @@ import { KnowledgeErasureControl } from "../../../../../_components/knowledge-er
 import { SourceLifecycleButton } from "./source-lifecycle";
 import { knowledgePasteHref, type KnowledgePasteOriginal } from "@/lib/studio/knowledge-source-lifecycle-policy";
 
+const noSubjectSources: SubjectSource[] = [];
+
 type Labels = Record<KnowledgeWatch["source_type"], string>;
 
 const dateFormat = new Intl.DateTimeFormat("en", {
@@ -28,7 +30,7 @@ const dateFormat = new Intl.DateTimeFormat("en", {
 });
 const time = (value: string | null) => value ? <time dateTime={value}>{dateFormat.format(new Date(value))}</time> : "Never";
 
-export function SourcesView({ locationId, subjectId, subjectName, watches, labels, canEdit, discovery, checkouts, checkoutState, route, initialAddedId, subjectSources = [], pastes = [], projectPaths = [], githubRepos = {}, children }: {
+export function SourcesView({ locationId, subjectId, subjectName, watches, labels, canEdit, discovery, checkouts, checkoutState, route, initialAddedId, subjectSources = noSubjectSources, pastes = [], projectPaths = [], githubRepos = {}, children }: {
   locationId: string; subjectId: string; subjectName: string; watches: KnowledgeWatch[]; labels: Labels; canEdit: boolean;
   checkouts?: Array<{ path: string; t3: boolean }>; checkoutState?: KnowledgeCheckoutState; route?: AnalysisRouteSummary | null;
   initialAddedId?: string; subjectSources?: SubjectSource[]; pastes?: KnowledgePasteOriginal[];
@@ -36,6 +38,8 @@ export function SourcesView({ locationId, subjectId, subjectName, watches, label
   discovery?: NonNullable<Awaited<ReturnType<typeof getKnowledgeDiscovery>>>;
 }) {
   const router = useRouter();
+  const [unlinked, setUnlinked] = useState<string[]>([]);
+  const [unlinkNotice, setUnlinkNotice] = useState("");
   const [addedId, setAddedId] = useState(initialAddedId);
   const addedHeading = useRef<HTMLHeadingElement>(null);
   const addedWatch = watches.find(watch => watch.id === addedId);
@@ -59,11 +63,17 @@ export function SourcesView({ locationId, subjectId, subjectName, watches, label
     return () => clearInterval(timer);
   }, [router, watches]);
 
+  useEffect(() => {
+    setUnlinked(previous => previous.filter(id => subjectSources.some(source => source.id === id)));
+  }, [subjectSources]);
+
   const orderedWatches = addedWatch ? [addedWatch, ...watches.filter(watch => watch.id !== addedId)] : watches;
   const monitoredProjects = new Set(watches.filter(watch => (isLocalProjectType(watch.source_type) || watch.source_type === "repository_docs")).map(watch => watch.target.repoPath));
   const otherProjects = projectPaths.filter(path => !monitoredProjects.has(path));
   const references = discovery?.references ?? [];
-  const unwatchedSources = subjectSources.filter(source => source.watchId === null);
+  const removedLibrarySources = subjectSources.filter(source => source.kind === "library_item" && source.detached);
+  const remainingSources = subjectSources.filter(source => !unlinked.includes(source.id) && !removedLibrarySources.includes(source));
+  const unwatchedSources = remainingSources.filter(source => source.watchId === null);
   return <main className="knowledge-form studio-visual mx-auto w-full min-w-0 max-w-5xl space-y-4 p-4 sm:p-6 md:p-8">
     <SubjectSettingsHeading subjectId={subjectId} subjectName={subjectName} />
     <section aria-labelledby="accepted-sources" className="space-y-3">
@@ -78,7 +88,13 @@ export function SourcesView({ locationId, subjectId, subjectName, watches, label
         </p>
         <p className="text-sm text-muted-foreground">{LOCAL_PROJECT_LABEL} <ProjectRepository repo={githubRepos[path]} /></p>
       </li>)}</ul>}
-      <SubjectSourcesList sources={subjectSources} controls={canEdit ? { locationId, subjectId } : undefined} />
+      <SubjectSourcesList sources={remainingSources} controls={canEdit ? {
+        locationId, subjectId, onUnlinked: id => {
+          setUnlinked(previous => [...previous, id]);
+          setUnlinkNotice("Library item unlinked.");
+        },
+      } : undefined} />
+      <p role="status" className="sr-only">{unlinkNotice}</p>
       {pastes.length > 0 && <section aria-labelledby="pasted-originals" className="space-y-2">
         <h3 id="pasted-originals" className="text-sm font-medium">Pasted originals</h3>
         <ul className="space-y-2">{pastes.map(paste => <li key={paste.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4">
@@ -175,6 +191,10 @@ export function SourcesView({ locationId, subjectId, subjectName, watches, label
           })}
         </ul>}
     </section>
+    {canEdit && removedLibrarySources.length > 0 && <details className="space-y-2 text-sm">
+      <summary className="cursor-pointer font-medium">Unlinked Library items</summary>
+      <SubjectSourcesList sources={removedLibrarySources} controls={{ locationId, subjectId }} />
+    </details>}
     {children}
     <SuggestedSources locationId={locationId} subjectId={subjectId} canEdit={canEdit}
       suggestions={discovery?.suggestions ?? []} job={discovery?.job} />
