@@ -53,3 +53,9 @@ Merge `2cf98a78` combines [the server](knowledge-v2-video-synthesis-server-verif
 The 56 combined tests passed including both offline browser suites. Scoped strict TypeScript passed for 24 changed entries and their imports. This check predates the full creative context handoff.
 
 The routine inventory left the shared volume below its 22,884,901,888-byte build reserve. The Form checkout had three local commits. Under the owner's one-time exception the coordinator checked the completed session, exact revision, clean tree, idle processes and seven compiler packs twice. Only the server production cache was cleared. Free space rose from 21,418,483,712 to 24,803,962,880 bytes. The preview ID, build output and commits remained intact.
+
+The first full routing run passed the extraction and synthesis fixtures. The subsequent Assistant integration tests failed at startup. The imported outline reader loaded the application Prisma client with no default database URL. The fixture now binds that import to its existing disposable client. The rerun leaves production database settings unset.
+
+## Remember one concept
+
+Keep the existing whole-video destination separate. The concept action must show the precise idea and destination before confirmation. Use saved, source-backed material with the original references. Exclude the user's brief, private notes and creative suggestions. A repeated action cannot add the idea twice. Revoked or stale evidence must stop the action. Verify the destination workflow on disposable data only.

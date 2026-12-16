@@ -219,6 +219,7 @@ The post-build cleanup check deferred this active checkout and cleared zero byte
 | 4.15 | Synthesize connected ideas from completed Library reads | doing | Sol | [Plan and acceptance](2026-12-16/knowledge-v2-video-synthesis-plan.md). [Server 009e48c3](2026-12-16/knowledge-v2-video-synthesis-server-verification.md) passed 47 focused checks, both command fixtures, and 31 disposable extraction batches. Integrated in 2cf98a78. |
 | 4.16 | Understand, Explore, Apply and Brainstorm in Library | doing | Sol | [Reader 03b523f8](2026-12-16/knowledge-v2-video-synthesis-reader.md) passed 22 checks. [Integration 2cf98a78 and consent 5955be37](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#first-integration) passed 56 tests. Older reads need an explicit start. |
 | 4.17 | Reuse selected ideas in Studio and remember approved material | doing | Sol | [Handoff review](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#reader-integration-review) found missing method context. Check the real prompt, source access and explicit sharing. |
+| 4.18 | Remember one concept without importing the whole video | doing | Sol | Explicit selection, preview, scoped destination and in-place Review. Exclude new creative suggestions. |
 
 ### Phase 4 video integration on 16 December
 

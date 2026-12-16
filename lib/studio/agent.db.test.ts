@@ -23,6 +23,8 @@ mock.module("@clerk/nextjs/server", { namedExports: { auth: async () => ({ userI
 const nodeRequire = createRequire(import.meta.url);
 const clerkPath = nodeRequire.resolve("@clerk/nextjs/server");
 nodeRequire.cache[clerkPath] = { id: clerkPath, filename: clerkPath, loaded: true, exports: { auth: async () => ({ userId: actingAs.userId, actor: null }) } } as never;
+// The Library outline reader also imports services that use the shared Prisma client.
+mock.module(here("../db.ts"), { defaultExport: client });
 mock.module(here("./studio-db.ts"), { namedExports: { studioDb: db } });
 mock.module(here("./access.ts"), { namedExports: { getStudioAccess: async () => actingAs } });
 mock.module(here("./paid-workspace.ts"), { namedExports: { requireOwnStudioCommandLocation: async () => actingAs } });
