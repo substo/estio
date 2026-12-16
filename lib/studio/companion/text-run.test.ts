@@ -4,7 +4,7 @@ import { createSubscriptionTextRunHandler } from "./text-run";
 import { createLocalTextAdapter, type LocalProvider, type LocalTextAdapter } from "./providers";
 import { readDeviceCommand, defaultDeviceConfig } from "../devices-policy";
 import { readIdeaReviewRequest } from "../idea-review-policy";
-import { readKnowledgeExtractionCommand } from "../knowledge-extraction-policy";
+import { readKnowledgeExtractionCommand, resolveFindingEvidence, type KnowledgeExtractionResult, type KnowledgeExtractionSnapshot } from "../knowledge-extraction-policy";
 import { createLibrarySummaryHandler } from "./library-summary";
 import { aiWorkflowInstructions } from "../../ai/workflow-capabilities";
 import { CASCADE_READING_LEVELS_PROMPT, cascadeReadingLevelSchema, READING_LEVELS_PROMPT, readingLevelSchema } from "../knowledge-reading-levels-policy";
@@ -281,6 +281,44 @@ test("the paired Mac captures the direct-statement prompt and returns exact anch
  }));
  const current = { ...job, payload: { ...job.payload, workflow: "knowledge_extract", snapshot, promptVersion: "studio.knowledge-extract.v5" } };
  assert.deepEqual((await run(current, context)).output, output);
+});
+
+test("the paired Mac uses the pinned curated outline contract for a video method", async () => {
+ const video: KnowledgeExtractionSnapshot = { ...snapshot, mode: "outline", evidenceVersion: 2, curationVersion: 1,
+  evidenceMode: "record_text", evidenceInputId: "transcript", source: { ...snapshot.source, url: "https://example.test/clip.mp4" },
+  units: [
+   { ...snapshot.units[0], id: "goal", unitIndex: 0, evidenceType: "speech", startSeconds: 0, endSeconds: 10,
+    startChar: null, endChar: null, text: "To find a page quickly, mark the edge where it opens." },
+   { ...snapshot.units[0], id: "slide", unitIndex: 1, evidenceType: "ocr", startSeconds: 10, endSeconds: 11,
+    startChar: null, endChar: null, text: "Materials" },
+   { ...snapshot.units[0], id: "check", unitIndex: 2, evidenceType: "speech", startSeconds: 11, endSeconds: 25,
+    startChar: null, endChar: null, text: "Use a removable tab if the page can tear. Close the book and check that the tab still shows." },
+  ],
+ };
+ const finding: KnowledgeExtractionResult["findings"][number] = {
+  kind: "method", unitId: "goal", endUnitId: "check", quote: "To find a page quickly",
+  endQuote: "check that the tab still shows.", evidenceRole: "explanation",
+  statement: "Mark where a page opens so you can find it quickly. Use a removable tab if the page can tear. Close the book and check that the tab still shows.",
+  suggestedTopic: "Page access", topicPath: ["Page access", "Mark a page"],
+  curation: { featured: true, use: "Mark a page", equivalentPoint: "mark-page-with-visible-tab", basis: "advice" },
+ };
+ const output = { findings: [finding] };
+ let calls = 0;
+ const run = handler(() => adapter(async request => {
+  calls++;
+  assert.match(request.prompt, /goal separately from why it works/);
+  assert.match(request.prompt, /Keep examples with the idea they explain/);
+  assert.match(request.prompt, /smaller self-contained units/);
+  assert.throws(() => request.validate({ findings: [{ ...finding, endUnitId: "outside-batch" }] }), /range/);
+  assert.throws(() => request.validate({ findings: [{ ...finding, endQuote: "check that the tab still glows." }] }), /range/);
+  assert.equal(resolveFindingEvidence(finding, video.units)?.quote, video.units[0].text + "\n" + video.units[2].text);
+  return request.validate(output);
+ }));
+ const current = { ...job, payload: { ...job.payload, snapshot: video, promptVersion: "studio.knowledge-extract.v4" } };
+ assert.deepEqual((await run(current, context)).output, output);
+ await assert.rejects(run({ ...current, payload: { ...current.payload, promptVersion: "studio.knowledge-extract.v6" } }, context),
+  { code: "text_run_version_unsupported" });
+ assert.equal(calls, 1);
 });
 
 test("reading levels send their structured citation instructions and capability contract to the native CLI", async () => {

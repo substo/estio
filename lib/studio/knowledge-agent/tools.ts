@@ -200,7 +200,7 @@ const comparisonWrite = z.discriminatedUnion("tool", [
 
 export const scheduledComparisonTools = ["open_comparison", "read_comparison_context", "stage_comparison"] as const;
 export const libraryComparisonTools = ["open_library_section", "read_library_context", "stage_library_section"] as const;
-export const knowledgeLibraryComparisonVersion = "studio.knowledge-library-comparison.v2";
+export const knowledgeLibraryComparisonVersion = "studio.knowledge-library-comparison.v3";
 const librarySearch = searchKnowledge.input.omit({ asOf: true }).extend({ limit: z.number().int().min(1).max(4).optional() });
 const libraryRead = readSection.input.pick({ id: true, revision: true });
 const libraryChange = deviceTools.propose_change.input.innerType().omit({ structure: true, projectClaim: true, conflict: true })

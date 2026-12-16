@@ -4,8 +4,9 @@ import {
   KNOWLEDGE_CURATED_PROMPT, KNOWLEDGE_EVIDENCE_CURATED_PROMPT, KNOWLEDGE_EVIDENCE_OUTLINE_PROMPT,
   knowledgeCuratedBatchInstructions, knowledgeCuratedBatchSchema, knowledgeOutlineBatchInstructions, knowledgeOutlineBatchSchema,
   legacyKnowledgeCuratedBatchInstructions, legacyKnowledgeCuratedBatchSchema, legacyKnowledgeOutlineBatchInstructions,
-  legacyKnowledgeOutlineBatchSchema, readKnowledgeCuratedBatchResult,
+  legacyKnowledgeOutlineBatchSchema, readKnowledgeCuratedBatchResult, videoKnowledgeCuratedInstructions, videoKnowledgeOutlineInstructions,
 } from "../knowledge-extraction-policy";
+import { isLibraryVideo } from "../video-destination-policy";
 import { KNOWLEDGE_CURATOR_PROMPT, knowledgeCuratorInstructions, knowledgeCuratorSchema, validateKnowledgeCuratorResult, type KnowledgeCuratorResult, type KnowledgeCuratorSnapshot } from "../knowledge-curator-policy";
 import { IDEA_REVIEW_MODEL } from "../idea-review-policy";
 import { KNOWLEDGE_EXTRACTION_PROMPT,knowledgeExtractionInstructions,knowledgeExtractionSchema,readKnowledgeExtractionResult,KNOWLEDGE_OUTLINE_PROMPT,readKnowledgeOutlineBatchResult,type KnowledgeExtractionResult,type KnowledgeExtractionSnapshot } from "../knowledge-extraction-policy";
@@ -23,6 +24,8 @@ const evidenceOutlineSpec: typeof knowledgeExtractionSpec = { ...outlineSpec, pr
   instructions: knowledgeOutlineBatchInstructions, schema: knowledgeOutlineBatchSchema };
 const evidenceCuratedSpec: typeof knowledgeExtractionSpec = { ...curatedSpec, promptVersion: KNOWLEDGE_EVIDENCE_CURATED_PROMPT,
   instructions: knowledgeCuratedBatchInstructions, schema: knowledgeCuratedBatchSchema };
+const videoOutlineSpec = { ...evidenceOutlineSpec, instructions: videoKnowledgeOutlineInstructions };
+const videoCuratedSpec = { ...evidenceCuratedSpec, instructions: videoKnowledgeCuratedInstructions };
 const conversationSpec: typeof knowledgeExtractionSpec = { ...evidenceCuratedSpec,
   promptVersion: CONVERSATION_PROMPT,
   instructions: evidenceCuratedSpec.instructions + "\n" + CONVERSATION_EXTRACTION_GUIDANCE };
@@ -49,11 +52,20 @@ export function knowledgeExtractionSpecFor(snapshot: unknown): TextRunSpec<Knowl
   if (mode === "script_template") return videoTemplateSpec;
   if (mode === "source_assist") return (snapshot as { selectedOutline?: string }).selectedOutline ? selectedIdeaSpec : sourceAssistSpec;
   if (mode !== "outline") return knowledgeExtractionSpec;
-  const { curationVersion, evidenceVersion, knowledgeConversationsVersion, knowledgeCodeVersion, knowledgeDocsHint } = snapshot as KnowledgeExtractionSnapshot;
+  const { curationVersion, evidenceVersion, knowledgeConversationsVersion, knowledgeCodeVersion, knowledgeDocsHint,
+    source, units, evidenceMode, evidenceInputId } = snapshot as KnowledgeExtractionSnapshot;
   if (knowledgeCodeVersion === 1) return codeSpec;
   if (knowledgeDocsHint) return docsHintSpec;
   if (knowledgeConversationsVersion === 1 && curationVersion === 1 && evidenceVersion === 2) return conversationSpec;
-  if (evidenceVersion === 2) return curationVersion === 1 ? evidenceCuratedSpec : evidenceOutlineSpec;
+  if (evidenceVersion === 2) {
+    // The pinned outline already identifies video through its URL, verified frames or correction provenance.
+    // Plain transcripts alone also serve other source types.
+    const usesVideoEvidence = evidenceMode !== "record_text" || evidenceInputId === "transcript";
+    const video = usesVideoEvidence && (isLibraryVideo(source?.url ?? null) ||
+      units?.some(unit => unit.evidenceType === "ocr" || "correctionRevisionId" in unit));
+    if (video) return curationVersion === 1 ? videoCuratedSpec : videoOutlineSpec;
+    return curationVersion === 1 ? evidenceCuratedSpec : evidenceOutlineSpec;
+  }
   return curationVersion === 1 ? curatedSpec : outlineSpec;
 }
 
