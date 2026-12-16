@@ -249,3 +249,5 @@ Tests: `profile.contract.test.ts` updated and passing. `substo-crm-isolation.tes
 Verified: `tsc` (no errors in touched files), tests above, full build. Not verified: pages in a browser.
 
 Contact Google and Outlook sync dialogs (`admin/contacts/_components/{google-sync-manager,google-contact-import-dialog,outlook-sync-manager}.tsx`, shared `sync-notice.tsx`): done (Polish contact Google and Outlook sync dialogs to Form). Fixed dead `/admin/integrations` links, brand name per realm, unlink confirm.
+
+Contact merge dialogs (`admin/contacts/_components/{merge-contact-dialog,crm-merge-dialog}.tsx`): done (Polish contact merge dialogs to Form). Deleted unused `ai-contact-analyzer.tsx`. Not verified in a browser.
