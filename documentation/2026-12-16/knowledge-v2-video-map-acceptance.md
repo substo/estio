@@ -57,3 +57,11 @@ The read-only presenter check used the owner's original 16 completed parts in me
 - None of the topics established an explicitly numbered sequence for one shared task. This recording uses the brief action and source order. The display makes no claim that the presenter required that sequence. These checks cover saved material and structure. They do not grade each idea or measure new model output.
 
 The test did not submit another read or link any video. Before the integrated build, the paired Mac reported Companion 101, no running jobs and no leased embeddings. Three repository jobs remained queued. Both editions reported zero paid holds and recent settlements.
+
+## Release checks
+
+The clean task build on `54124a50` produced 101 static pages and build ID `jJSgU6qJ5jlrDI4N3q8k7`. The build skips general type validation. The separate scoped check passed. The wider TypeScript run reached Node's default heap limit. The build repeated the existing protobufjs warning.
+
+Free space on the shared volume measured 25,553,256,448 bytes before the build, 17,066,946,560 at its lowest and 18,744,164,352 at exit. Clearing this task's idle compiler cache released 3,657,830,400 bytes. The preview remained available.
+
+At 13:42 UTC the remote and the clean canonical checkout both matched `54124a50`. The production manifest still showed green `4c4d12e1`. The owner approved deployment with migrate-only and the idle Companion 102 update. There are no new migrations. The paired Mac had three old repository requests with no matching watch token, zero running jobs and zero leased embeddings. No work was dispatched to verify the video.
