@@ -48,3 +48,9 @@ The production rehearsal applied the one pending claim compatibility migration i
 Routine cleanup left 19,361,091,584 bytes free. The minimum was 22,884,901,888 bytes. With one-time permission, the release coordinator verified and removed only the 23 November webpack server production cache files in the shared checkout. The measured gain was 4,447,703,040 bytes. The next preflight measured 25,171,382,272 bytes free. The paired Mac reported Companion 101, no running jobs and no leased embeddings. Three repository checks remained queued. Neither edition reported a paid hold or recent settlement.
 
 The combined run passed all SQL assertions on disposable PostgreSQL 17 with pgvector. Of 147 Node tests, 146 passed on the first run past the token collision. The final Website fixture did not model the Estio platform administrator lookup introduced by `91d58afe`. Commit `91443fb9` adds that lookup and keeps separate assertions for each realm. All 12 tests in the final group passed on replay. The product permission checks did not change.
+
+## Release candidate
+
+The clean task build at `4c4d12e1` produced `9txVhxfQ9VJ7HKIhcTZn7` and 101 static pages. Free space started at 26,583,371,776 bytes, reached a low of 17,058,304,000 and ended at 19,786,366,976. Clearing the idle task compiler cache recovered 3,677,696,000 bytes. The build repeated the existing protobufjs and browser data warnings. The production build skips whole-project type validation. The separate scoped check covered the changed Library entries and imports.
+
+One fast-forward advanced the remote release from `1ea7033b` to `4c4d12e17e05989281d50af9bfa8bc3e6b01af6a`. The clean canonical checkout matched the verified remote tip. The last confirmed production manifest at this point was blue `1ea7033b`. This step did not publish the new screen.
