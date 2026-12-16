@@ -54,3 +54,28 @@ The combined run passed all SQL assertions on disposable PostgreSQL 17 with pgve
 The clean task build at `4c4d12e1` produced `9txVhxfQ9VJ7HKIhcTZn7` and 101 static pages. Free space started at 26,583,371,776 bytes, reached a low of 17,058,304,000 and ended at 19,786,366,976. Clearing the idle task compiler cache recovered 3,677,696,000 bytes. The build repeated the existing protobufjs and browser data warnings. The production build skips whole-project type validation. The separate scoped check covered the changed Library entries and imports.
 
 One fast-forward advanced the remote release from `1ea7033b` to `4c4d12e17e05989281d50af9bfa8bc3e6b01af6a`. The clean canonical checkout matched the verified remote tip. The last confirmed production manifest at this point was blue `1ea7033b`. This step did not publish the new screen.
+
+## Production verification
+
+The approved web release `4c4d12e1` went live on green on 16 December 2026. The clean canonical checkout matched the fetched release tip. The production script exited 0 at 13:10 UTC. No traffic rollback ran.
+
+- The routine space check initially left 21,137,797,120 bytes free. The companion reserve required 22,884,901,888 bytes. After the owner approved the exception, the coordinator checked the four idle production compiler packs in the canonical checkout. Clearing only that cache recovered 3,115,802,624 bytes. The old build ID and fingerprint remained intact until the owned build.
+- The release volume had 25,316,110,336 bytes free at the start, 18,480,635,904 at the lowest sample and 21,248,262,144 at exit. Post-release inventory found 21,230,825,472 bytes after routine cleanup. That was 1,654,076,416 bytes below the reserve for a new build.
+- The migrate-only deployment applied `20261219286000_studio_transcript_takeaway_claim` once. The live checksum matched the repository. The build produced 101 static pages. It repeated the browser data and protobufjs warnings.
+- Health and the post-switch checks passed. The local build ID, release manifest, public version endpoint and HTML agreed on `iz59ItcZsKh7-0eFqhZPO`. PM2 showed green, the Studio and scrape workers and the viewing relay online. The previous blue process was still online during drain.
+- Companion 101 stayed online. The settled check found no running jobs, no leased embeddings and the same three queued repository checks. Neither edition recorded a paid hold or recent settlement.
+- Read-only checks showed one original request, 16 successful parts, 16 total attempts and no active Knowledge destination. The released component rendered the saved results in memory with a test tenant and router. It showed “Finished reading”, 16 of 16 parts and 62 points with 62 quote controls. The data did not leave the check. No new read or link ran.
+- Both browser attempts reached “Sign in to Substo”. The desktop bridge had no available browser window. Signed-in acceptance, Devices and AI Settings screens remain unverified. The first transient browser error remains unidentified.
+
+The owner then reported that the 62 separate items were too fragmented. The map work below follows this release.
+
+## Video map acceptance
+
+The read contains 40 distinct paths across three top-level topics. One topic has 56 points. The other two have five and one. Of 62 items, 47 were marked important. A filter for important items alone therefore leaves most of the list. The saved transcript summary is present.
+
+1. Open a completed video. Start with a short summary and show the outcome. Make the method easy to find without reading the whole list.
+2. Follow the workflow across parts. Keep the inputs, rationale, steps, examples and checks together when supported. Leave opinions and unverified claims attributed.
+3. Open an exact quote with a pointer, keyboard or touch. Dismiss it without moving the reading position. Preserve source times.
+4. Adapt the method to another tool. Separate the proposed change from what the speaker demonstrated. Preserve the conditions and intended outcome.
+5. Check non-instructional content and a video with no summary. Avoid inventing steps. Keep earlier progress, Retry and sharing safeguards.
+6. Verify that opening a map does not read the transcript again, contact a model, or add anything to shared Knowledge. A user must choose a destination.

@@ -185,6 +185,8 @@ The post-build cleanup check deferred this active checkout and cleared zero byte
 
 ## Phase 4 — Library and external sources
 
+16 December. [Production check](2026-12-16/knowledge-v2-video-takeaway-progress.md#production-verification) confirmed green release `4c4d12e1`, build `iz59ItcZsKh7-0eFqhZPO`. One read, 62 quoted points and no active link. Both preview attempts reached sign-in. The owner requested a connected video map after seeing the flat list.
+
 16 December. [Key point progress and Mac waiting reasons](2026-12-16/knowledge-v2-video-takeaway-progress.md#release-candidate) passed the full build at `4c4d12e1`. The remote and canonical release match. Production verification remains open.
 
 16 December. [Library key points](2026-12-16/knowledge-v2-video-takeaway-progress.md#completed-library-request) finished all 16 parts and saved 62 quoted points. The video stayed unlinked. The display and safe retry changes passed focused checks. The combined run exposed two stale fixtures. Fixes `45a48fa8` and `91443fb9` passed their checks. The migration rehearsal verified 366 citations after rollback. Build and release verification remain open.
@@ -208,8 +210,10 @@ The post-build cleanup check deferred this active checkout and cleared zero byte
 | 4.8 | Keep video learning on the record until the user chooses a destination | doing | Sol + coordinator | [Owner decision, implementation and tests](2026-12-15/knowledge-v2-video-destinations.md). Local d4e3caa7. [Saved destination and consent checks](2026-12-15/knowledge-v2-video-destination-verification.md) passed 102 focused tests, disposable PostgreSQL and keyboard checks at two widths. No shared work before consent. Both live records stayed out of new comparisons until explicit confirmation. Both destinations were checked. Signed-in picker verification remains open. |
 | 4.9 | Remove unlinked items from active sources and destinations | done | Sol | [Signed-in reproduction](2026-12-16/knowledge-v2-library-comparison-companion-100.md#unlink-and-retry). Product 7815b4a8 and merge 19c04ff2 separate Library takeaways, explicit sharing and retry. [Integrated checks](2026-12-16/knowledge-v2-settings-unlink-integration.md#release-gates) passed. Preserve old citations and never restart a revoked destination. |
 | 4.10 | Separate subject and Location settings | done | Sol | Product 88ba1e8a and merge 19c04ff2 name the subject. [General settings](2026-12-16/knowledge-v2-settings-verification.md) at `/settings/knowledge` are linked from Knowledge and the Settings menu. Both menu links and scope passed signed-in checks. |
-| 4.11 | Explain Library key points and show partial results | doing | Sol | [Reported behavior and acceptance checks](2026-12-16/knowledge-v2-video-takeaway-progress.md). One status for each stage. Show completed parts and verified text as it arrives. Explain which inputs are read. |
-| 4.12 | Explain Mac delays and make a repeated start safe | doing | Sol | [Read-only diagnosis](2026-12-16/knowledge-v2-video-takeaway-progress.md#read-only-production-check). One accepted request. All 16 parts initially waited with zero attempts. The original error message remains unknown. |
+| 4.11 | Explain Library key points and show partial results | done | Sol | Live in 4c4d12e1. Browser sign-in pending. [Reported behavior and acceptance checks](2026-12-16/knowledge-v2-video-takeaway-progress.md). One status for each stage. Show completed parts and verified text as it arrives. Explain which inputs are read. |
+| 4.12 | Explain Mac delays and make a repeated start safe | done | Sol | Live in 4c4d12e1. Browser sign-in pending. [Read-only diagnosis](2026-12-16/knowledge-v2-video-takeaway-progress.md#read-only-production-check). One accepted request. All 16 parts initially waited with zero attempts. The original error message remains unknown. |
+| 4.13 | Present existing video results as a navigable map | doing | Sol | [Map acceptance](2026-12-16/knowledge-v2-video-takeaway-progress.md#video-map-acceptance). Summary, concepts, connected method, adaptation, quiet citation previews and preserved progress. |
+| 4.14 | Preserve complete methods in extraction and authorized transfer | doing | Sol | Ground reusable steps and related examples in the source. Keep uncertainty, opt-in and historical references. |
 
 ### Phase 4 video integration on 16 December
 

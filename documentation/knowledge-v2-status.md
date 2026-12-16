@@ -8,7 +8,7 @@ All seven phases are live for internal use. **Video learning is partially verifi
 
 ## Library key points
 
-**Video finished.** [The existing request](2026-12-16/knowledge-v2-video-takeaway-progress.md#completed-library-request) saved 62 key points and 62 quotes across all 16 parts. The video remained unlinked. The original page could show progress before the Mac started reading. The improved display and retry controls are in release testing. The first browser error remains unidentified.
+**Video finished.** [The existing request](2026-12-16/knowledge-v2-video-takeaway-progress.md#completed-library-request) saved 62 key points and 62 quotes across all 16 parts. The video remained unlinked. The original page could show progress before the Mac started reading. [The progress and retry controls are live](2026-12-16/knowledge-v2-video-takeaway-progress.md#production-verification) on green `4c4d12e1`. The released component displayed all 62 points in a local read-only check. Browser sign-in remains open. Work continues on a map for connected methods, examples and adaptations. The first browser error remains unidentified.
 
 ## Settings and unlink update
 
