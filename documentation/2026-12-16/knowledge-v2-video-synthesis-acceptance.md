@@ -39,3 +39,9 @@ The isolated reader in `03b523f8` passes the existing outline ID on **Organize s
 The original Apply action passed only the concept description to the copy dialog. It omitted the text of steps and conditions and disabled the in-app action. Brainstorm used the overview for every direction. With a long message the brief builder removed source context, and long quotations could leave only timestamps. The server verified selected references but did not carry them forward to the model as usable passages. Verify the repaired path on the reviewed request and the first actual Assistant input. Include a later qualification, long quotations and a source edit before Send.
 
 The existing destination picker compares the complete video. Keep the scope clear and use explicit consent. Shortlisting an idea on one device must not implicitly link it or authorize a later comparison.
+
+## Saved source size check
+
+On 16 December a read-only query applied the evidence span check to all 62 findings across the 16 saved parts. All 47 speech references and 15 on-screen references resolved. The candidate input shape measured 36,359 bytes in PostgreSQL, including field names and separators. This exceeds the ordinary 24,000-byte Mac snapshot limit.
+
+With the initial 20,000-byte grouping limit, the first 36 points measured 19,592 bytes. The next 26 measured 16,767 bytes. This predicts two intermediate passes and one combined result. It is an input calculation. No model ran and no output was accepted. Check that the combined result connects an early principle to the later feedback and revision example. Check the source links from both parts. Revisit this estimate if the contract changes.
