@@ -118,6 +118,11 @@ type Candidate = {
             provider?: string | null;
             scoredAt?: string | null;
         };
+        decisionContext?: {
+            contactSummary?: string | null;
+            propertySummary?: string | null;
+            [key: string]: unknown;
+        } | null;
     } | null;
     preferredChannel?: "SMS" | "Email" | "WhatsApp" | "SMS_RELAY" | string | null;
     draftBody?: string;
@@ -236,10 +241,10 @@ function candidateStructuredDimensions(candidate: Candidate) {
 }
 
 function dimensionStatusClass(status?: string) {
-    if (status === "yes") return "border-emerald-200 bg-emerald-50 text-emerald-800";
-    if (status === "no") return "border-red-200 bg-red-50 text-red-800";
-    if (status === "maybe") return "border-amber-200 bg-amber-50 text-amber-800";
-    return "border-slate-200 bg-white text-slate-700";
+    if (status === "yes") return "border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-form-added-bg text-form-added-text";
+    if (status === "no") return "border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg text-form-danger";
+    if (status === "maybe") return "border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg text-form-notice";
+    return "border-form-line bg-form-surface text-form-body";
 }
 
 function formatDimensionValue(value: unknown) {
@@ -584,7 +589,7 @@ export function PropertyMatchCampaignsDialog({
     }, [initialCampaignId, open, refreshDetail]);
 
     useEffect(() => {
-        if (!open || !initialCandidateId || detail?.campaign.id !== initialCampaignId) return;
+        if (!open || !initialCandidateId || !detail || detail.campaign.id !== initialCampaignId) return;
         const candidateIndex = detail.candidates.findIndex((candidate) => candidate.id === initialCandidateId);
         if (candidateIndex >= 0) setFocusedCandidateIndex(candidateIndex);
     }, [detail, initialCampaignId, initialCandidateId, open]);
@@ -1267,11 +1272,11 @@ export function PropertyMatchCampaignsDialog({
                 </DialogHeader>
 
                 <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden md:grid-cols-[360px_minmax(0,1fr)]">
-                    <aside className={`${mobileView === "campaigns" ? "flex" : "hidden"} min-h-0 flex-col gap-2 overflow-hidden border-r bg-slate-50/70 p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:flex`}>
+                    <aside className={`${mobileView === "campaigns" ? "flex" : "hidden"} min-h-0 flex-col gap-2 overflow-hidden border-r bg-[color:color-mix(in_srgb,var(--form-soft)_70%,var(--form-surface))] p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:flex`}>
                         <div className="flex items-center justify-between gap-2">
                             <div>
-                                <div className="text-sm font-semibold text-slate-900">Campaigns</div>
-                                <div className="text-[11px] text-slate-500">{campaigns.length} shown</div>
+                                <div className="text-sm font-semibold text-form-ink">Campaigns</div>
+                                <div className="text-[11px] text-form-muted">{campaigns.length} shown</div>
                             </div>
                             <Button
                                 type="button"
@@ -1285,7 +1290,7 @@ export function PropertyMatchCampaignsDialog({
                         </div>
 
                         <div className="relative">
-                            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-form-muted" />
                             <input
                                 value={campaignSearch}
                                 onChange={(event) => {
@@ -1293,16 +1298,16 @@ export function PropertyMatchCampaignsDialog({
                                     setCampaignSearch(value);
                                     if (!value.trim()) loadCampaigns("");
                                 }}
-                                className="h-9 w-full rounded-md border bg-white pl-8 pr-12 text-xs"
+                                className="h-9 w-full rounded-md border bg-form-surface pl-8 pr-12 text-xs"
                                 placeholder="Find by campaign, property, ref or area"
                                 aria-label="Search property campaigns"
                             />
                             {campaignSearch ? (
                                 <>
-                                    {campaignsLoading ? <Loader2 className="absolute right-8 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-slate-400" /> : null}
+                                    {campaignsLoading ? <Loader2 className="absolute right-8 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-form-muted" /> : null}
                                     <button
                                         type="button"
-                                        className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                                        className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-form-muted hover:bg-form-soft hover:text-form-body"
                                         onClick={() => {
                                             setCampaignSearch("");
                                             loadCampaigns("");
@@ -1313,17 +1318,17 @@ export function PropertyMatchCampaignsDialog({
                                     </button>
                                 </>
                             ) : campaignsLoading ? (
-                                <Loader2 className="absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-slate-400" />
+                                <Loader2 className="absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-form-muted" />
                             ) : null}
                         </div>
 
                         {createCampaignOpen ? (
-                            <div className="max-h-[65%] shrink-0 overflow-y-auto rounded-md border bg-white p-3 shadow-sm">
-                                <div className="grid grid-cols-2 rounded-md bg-slate-100 p-1">
+                            <div className="max-h-[65%] shrink-0 overflow-y-auto rounded-md border bg-form-surface p-3 shadow-sm">
+                                <div className="grid grid-cols-2 rounded-md bg-form-soft p-1">
                                     <button
                                         type="button"
                                         onClick={() => setCampaignCreationSource("database")}
-                                        className={`flex h-8 items-center justify-center rounded text-xs font-medium ${campaignCreationSource === "database" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}`}
+                                        className={`flex h-8 items-center justify-center rounded text-xs font-medium ${campaignCreationSource === "database" ? "bg-form-surface text-form-ink shadow-sm" : "text-form-muted"}`}
                                     >
                                         <Database className="mr-1.5 h-3.5 w-3.5" />
                                         Database property
@@ -1331,7 +1336,7 @@ export function PropertyMatchCampaignsDialog({
                                     <button
                                         type="button"
                                         onClick={() => setCampaignCreationSource("website")}
-                                        className={`flex h-8 items-center justify-center rounded text-xs font-medium ${campaignCreationSource === "website" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}`}
+                                        className={`flex h-8 items-center justify-center rounded text-xs font-medium ${campaignCreationSource === "website" ? "bg-form-surface text-form-ink shadow-sm" : "text-form-muted"}`}
                                     >
                                         <Link2 className="mr-1.5 h-3.5 w-3.5" />
                                         URL or text
@@ -1361,22 +1366,22 @@ export function PropertyMatchCampaignsDialog({
                                                     key={property.id}
                                                     type="button"
                                                     onClick={() => setSelectedPropertyId(property.id)}
-                                                    className={`w-full rounded-md border px-2 py-1.5 text-left text-xs ${selectedPropertyId === property.id ? "border-emerald-400 bg-emerald-50" : "bg-white hover:bg-slate-50"}`}
+                                                    className={`w-full rounded-md border px-2 py-1.5 text-left text-xs ${selectedPropertyId === property.id ? "border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-form-added-bg" : "bg-form-surface hover:bg-form-soft"}`}
                                                 >
                                                     <div className="flex items-center justify-between gap-2">
-                                                        <div className="truncate font-medium text-slate-900">{property.title}</div>
+                                                        <div className="truncate font-medium text-form-ink">{property.title}</div>
                                                         {property.reference ? <Badge variant="outline" className="h-5 shrink-0 px-1.5 text-[10px]">{property.reference}</Badge> : null}
                                                     </div>
-                                                    <div className="truncate text-[11px] text-slate-500">
+                                                    <div className="truncate text-[11px] text-form-muted">
                                                         {[property.type, property.bedrooms != null ? `${property.bedrooms} bed` : null, property.propertyLocation || property.city, formatMoney(property.price)].filter(Boolean).join(" · ")}
                                                     </div>
                                                 </button>
                                             ))}
                                             {!propertySearchLoading && propertyQuery.trim().length === 1 ? (
-                                                <div className="rounded-md border border-dashed px-2 py-2 text-[11px] text-slate-500">Type one more character.</div>
+                                                <div className="rounded-md border border-dashed px-2 py-2 text-[11px] text-form-muted">Type one more character.</div>
                                             ) : null}
                                             {!propertySearchLoading && propertyQuery.trim().length !== 1 && properties.length === 0 ? (
-                                                <div className="rounded-md border border-dashed px-2 py-2 text-[11px] text-slate-500">
+                                                <div className="rounded-md border border-dashed px-2 py-2 text-[11px] text-form-muted">
                                                     {propertyQuery.trim() ? "No matching database properties." : "No recent database properties found."}
                                                 </div>
                                             ) : null}
@@ -1408,17 +1413,17 @@ export function PropertyMatchCampaignsDialog({
                                     placeholder="Optional matching note"
                                 />
 
-                                <details className="mt-2 rounded-md border bg-slate-50">
-                                    <summary className="cursor-pointer px-2 py-2 text-xs font-medium text-slate-700">
+                                <details className="mt-2 rounded-md border bg-form-soft">
+                                    <summary className="cursor-pointer px-2 py-2 text-xs font-medium text-form-body">
                                         <span className="flex items-center justify-between gap-2">
                                             <span>AI choice</span>
-                                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${defaultCampaignUsesSubscription ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>
+                                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${defaultCampaignUsesSubscription ? "bg-form-added-bg text-form-added-text" : "bg-form-notice-bg text-form-notice"}`}>
                                                 {defaultCampaignUsesSubscription ? "Included" : "Pay per use"}
                                             </span>
                                         </span>
                                     </summary>
                                     <div className="grid gap-2 border-t p-2">
-                                        <label className="text-[11px] font-medium text-slate-700">How should this campaign use AI?</label>
+                                        <label className="text-[11px] font-medium text-form-body">How should this campaign use AI?</label>
                                         <AiModelSelect
                                             value={selectedCampaignModel || defaultCampaignModel}
                                             models={campaignModelOptions}
@@ -1428,31 +1433,31 @@ export function PropertyMatchCampaignsDialog({
                                             itemClassName="text-xs"
                                             placeholder={modelCatalogLoading ? "Loading models..." : "AI model"}
                                         />
-                                        <div className={`rounded-md border px-2 py-2 text-[11px] leading-snug ${defaultCampaignUsesSubscription ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-amber-200 bg-amber-50 text-amber-800"}`}>
+                                        <div className={`rounded-md border px-2 py-2 text-[11px] leading-snug ${defaultCampaignUsesSubscription ? "border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-form-added-bg text-form-added-text" : "border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg text-form-notice"}`}>
                                             {defaultCampaignUsesSubscription
                                                 ? "Included with your existing ChatGPT subscription. This campaign adds no pay-per-use charge."
                                                 : "Pay per use. The AI service charges according to how much is used."}
                                         </div>
                                         {defaultCampaignUsesSubscription ? (
                                             <>
-                                                <label className="mt-1 text-[11px] font-medium text-slate-700">If the included AI is unavailable</label>
+                                                <label className="mt-1 text-[11px] font-medium text-form-body">If the included AI is unavailable</label>
                                                 <select
                                                     value={campaignFallbackPolicy}
                                                     onChange={(event) => handleDefaultFallbackPolicyChange(event.target.value as FallbackPolicy)}
-                                                    className="h-8 w-full rounded-md border bg-white px-2 text-xs"
+                                                    className="h-8 w-full rounded-md border bg-form-surface px-2 text-xs"
                                                     aria-label="New campaign backup choice"
                                                 >
                                                     <option value="same_provider">Keep using my subscription</option>
                                                     <option value="allow_paid">Continue with pay-per-use backup</option>
                                                 </select>
-                                                <div className="text-[10px] leading-snug text-slate-500">
+                                                <div className="text-[10px] leading-snug text-form-muted">
                                                     {campaignFallbackPolicy === "allow_paid"
                                                         ? "If subscription attempts fail, the campaign can continue using a service that charges by usage."
                                                         : "If there is a problem, the campaign will retry without switching to pay-per-use billing."}
                                                 </div>
                                             </>
                                         ) : (
-                                            <div className="text-[10px] leading-snug text-slate-500">
+                                            <div className="text-[10px] leading-snug text-form-muted">
                                                 If there is a problem, the campaign retries the selected pay-per-use service.
                                             </div>
                                         )}
@@ -1480,11 +1485,11 @@ export function PropertyMatchCampaignsDialog({
                             <div className="space-y-1">
                                 {campaignsLoading && campaigns.length === 0 ? (
                                     Array.from({ length: 4 }).map((_, index) => (
-                                        <div key={index} className="h-16 animate-pulse rounded-md border bg-white" />
+                                        <div key={index} className="h-16 animate-pulse rounded-md border bg-form-surface" />
                                     ))
                                 ) : null}
                                 {!campaignsLoading && campaigns.length === 0 ? (
-                                    <div className="rounded-md border border-dashed bg-white px-3 py-8 text-center text-xs text-slate-500">
+                                    <div className="rounded-md border border-dashed bg-form-surface px-3 py-8 text-center text-xs text-form-muted">
                                         {campaignSearch.trim() ? "No campaigns match this search." : "No property campaigns yet."}
                                     </div>
                                 ) : null}
@@ -1493,7 +1498,7 @@ export function PropertyMatchCampaignsDialog({
                                     return (
                                         <div
                                             key={campaign.id}
-                                            className={`rounded-md border text-xs ${selectedCampaignId === campaign.id ? "border-indigo-300 bg-indigo-50" : "bg-white hover:bg-slate-50"}`}
+                                            className={`rounded-md border text-xs ${selectedCampaignId === campaign.id ? "border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-form-soft" : "bg-form-surface hover:bg-form-soft"}`}
                                         >
                                             <button
                                                 type="button"
@@ -1501,12 +1506,12 @@ export function PropertyMatchCampaignsDialog({
                                                 className="w-full px-2 py-2 text-left"
                                             >
                                                 <div className="flex items-center justify-between gap-2">
-                                                    <div className="truncate font-medium text-slate-900">{campaignLabel(campaign)}</div>
+                                                    <div className="truncate font-medium text-form-ink">{campaignLabel(campaign)}</div>
                                                     {campaign.property?.reference ? (
-                                                        <span className="shrink-0 font-mono text-[10px] text-slate-500">{campaign.property.reference}</span>
+                                                        <span className="shrink-0 font-mono text-[10px] text-form-muted">{campaign.property.reference}</span>
                                                     ) : null}
                                                 </div>
-                                                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-500">
+                                                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-form-muted">
                                                     <Badge variant="outline" className="h-5 px-1.5 text-[10px]">{campaign.status}</Badge>
                                                     <span>{campaign.processedCandidates}/{campaign.totalCandidates} checked</span>
                                                     <span>
@@ -1517,11 +1522,11 @@ export function PropertyMatchCampaignsDialog({
                                                     <span>{counts.sentCount} sent</span>
                                                 </div>
                                             </button>
-                                            <div className="flex justify-end gap-1 border-t border-slate-100 px-1 py-1">
+                                            <div className="flex justify-end gap-1 border-t border-form-line px-1 py-1">
                                                 <Button type="button" size="icon" variant="ghost" className="h-7 w-7" onClick={() => startEditCampaign(campaign)} title="Edit campaign">
                                                     <Pencil className="h-3.5 w-3.5" />
                                                 </Button>
-                                                <Button type="button" size="icon" variant="ghost" className="h-7 w-7 text-red-600 hover:text-red-700" onClick={() => requestDeleteCampaign(campaign)} title="Delete campaign">
+                                                <Button type="button" size="icon" variant="ghost" className="h-7 w-7 text-form-danger hover:text-form-danger" onClick={() => requestDeleteCampaign(campaign)} title="Delete campaign">
                                                     <Trash2 className="h-3.5 w-3.5" />
                                                 </Button>
                                             </div>
@@ -1534,15 +1539,15 @@ export function PropertyMatchCampaignsDialog({
 
                     <main className={`${mobileView !== "campaigns" ? "block" : "hidden"} min-h-0 overflow-hidden md:block`}>
                         {!activeCampaign ? (
-                            <div className="flex h-full items-center justify-center text-sm text-slate-500">Create or select a campaign.</div>
+                            <div className="flex h-full items-center justify-center text-sm text-form-muted">Create or select a campaign.</div>
                         ) : (
                             <div className="flex h-full min-h-0 flex-col">
                                 <div className="border-b px-3 py-2 sm:px-4 sm:py-3">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                         <div className="min-w-0">
-                                            <div className="truncate text-sm font-semibold text-slate-900">{campaignLabel(activeCampaign)}</div>
+                                            <div className="truncate text-sm font-semibold text-form-ink">{campaignLabel(activeCampaign)}</div>
                                             {detailMode === "overview" ? (
-                                                <div className="mt-1 text-xs text-slate-500">
+                                                <div className="mt-1 text-xs text-form-muted">
                                                     {activeCampaign.processedCandidates}/{activeCampaign.totalCandidates} contacts checked
                                                     {activeCountsAreExact && activeQueueCounts.reviewCount
                                                         ? ` · ${activeQueueCounts.reviewCount} prospects ready`
@@ -1552,7 +1557,7 @@ export function PropertyMatchCampaignsDialog({
                                                     {activeQueueCounts.pendingAiCount ? ` · ${activeQueueCounts.pendingAiCount} still checking` : ""}
                                                 </div>
                                             ) : (
-                                                <div className="mt-1 text-xs text-slate-500">
+                                                <div className="mt-1 text-xs text-form-muted">
                                                     {!activeDetail || detailLoading
                                                         ? "Loading contacts ready for review..."
                                                         : `Contact ${activeCandidates.length ? normalizedFocusedCandidateIndex + 1 : 0} of ${activeCandidates.length} ready for review`}
@@ -1575,7 +1580,7 @@ export function PropertyMatchCampaignsDialog({
                                                     value={activeFallbackPolicy}
                                                     onChange={(event) => handleFallbackPolicyChange(event.target.value as FallbackPolicy, activeCampaignModel)}
                                                     disabled={activeCampaignIsBatchBusy || activeCampaignIsCanceling}
-                                                    className="h-8 min-w-0 rounded-md border bg-white px-2 text-xs sm:w-56"
+                                                    className="h-8 min-w-0 rounded-md border bg-form-surface px-2 text-xs sm:w-56"
                                                     aria-label="Campaign backup choice"
                                                     title="Choose whether to stay within your subscription or continue with pay-per-use AI if needed"
                                                 >
@@ -1599,7 +1604,7 @@ export function PropertyMatchCampaignsDialog({
                                                     type="button"
                                                     size="sm"
                                                     variant="outline"
-                                                    className="h-8 text-xs text-red-600 hover:text-red-700"
+                                                    className="h-8 text-xs text-form-danger hover:text-form-danger"
                                                     onClick={stopProcessing}
                                                     disabled={activeCampaignIsCanceling}
                                                 >
@@ -1616,7 +1621,7 @@ export function PropertyMatchCampaignsDialog({
                                                     type="button"
                                                     size="sm"
                                                     variant="outline"
-                                                    className="h-8 text-xs text-amber-700 hover:text-amber-800"
+                                                    className="h-8 text-xs text-form-notice hover:text-form-notice"
                                                     onClick={retryAiErrors}
                                                     disabled={activeCampaignIsBatchBusy || activeCampaignIsCanceling || isPending}
                                                 >
@@ -1645,46 +1650,46 @@ export function PropertyMatchCampaignsDialog({
                                         </div>
                                     ) : null}
                                     {detailMode === "overview" && activeBatchProgress ? (
-                                        <div className="mt-3 rounded-md border border-indigo-100 bg-indigo-50 px-3 py-2">
+                                        <div className="mt-3 rounded-md border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-form-soft px-3 py-2">
                                             <div className="flex flex-wrap items-center justify-between gap-2">
-                                                <div className="flex min-w-0 items-center gap-2 text-xs font-medium text-indigo-900">
+                                                <div className="flex min-w-0 items-center gap-2 text-xs font-medium text-form-accent">
                                                     {activeBatchProgress.phase === "analyzing" || activeBatchProgress.phase === "collecting" ? (
                                                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                                                     ) : null}
                                                     <span className="truncate">{activeProcessingStage}</span>
                                                 </div>
-                                                <div className="shrink-0 text-[11px] text-indigo-700 tabular-nums">
+                                                <div className="shrink-0 text-[11px] text-form-accent tabular-nums">
                                                     {activeElapsedTime} · {activeProgressPercent}% overall
                                                 </div>
                                             </div>
-                                            <div className="mt-1 text-[11px] leading-snug text-indigo-800">
+                                            <div className="mt-1 text-[11px] leading-snug text-form-accent">
                                                 Checking recent contacts first. Good prospects go to Review; unclear contacts go to Missing info; poor fits go to Not suitable.
                                             </div>
-                                            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white">
+                                            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-form-surface">
                                                 <div
-                                                    className="h-full rounded-full bg-indigo-600 transition-all"
+                                                    className="h-full rounded-full bg-form-accent transition-all"
                                                     style={{ width: `${activeProgressPercent}%` }}
                                                 />
                                             </div>
-                                            <div className="mt-2 grid grid-cols-2 gap-2 text-[11px] text-indigo-900 sm:grid-cols-4">
-                                                <div className="rounded border border-indigo-100 bg-white/70 px-2 py-1">
-                                                    <div className="text-[10px] uppercase text-indigo-500">Found prospects</div>
+                                            <div className="mt-2 grid grid-cols-2 gap-2 text-[11px] text-form-accent sm:grid-cols-4">
+                                                <div className="rounded border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-white/70 px-2 py-1">
+                                                    <div className="text-[10px] uppercase text-form-accent">Found prospects</div>
                                                     <div className="font-medium tabular-nums">{activeQueueCounts.reviewCount} to review</div>
                                                 </div>
-                                                <div className="rounded border border-indigo-100 bg-white/70 px-2 py-1">
-                                                    <div className="text-[10px] uppercase text-indigo-500">Completed live</div>
+                                                <div className="rounded border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-white/70 px-2 py-1">
+                                                    <div className="text-[10px] uppercase text-form-accent">Completed live</div>
                                                     <div className="font-medium tabular-nums">+{activeBatchProgress.analyzed} reviewed</div>
                                                 </div>
-                                                <div className="rounded border border-indigo-100 bg-white/70 px-2 py-1">
-                                                    <div className="text-[10px] uppercase text-indigo-500">Live activity</div>
+                                                <div className="rounded border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-white/70 px-2 py-1">
+                                                    <div className="text-[10px] uppercase text-form-accent">Live activity</div>
                                                     <div className="font-medium tabular-nums">{activeVisibleWaitingCount} waiting · {activeVisibleProcessingCount} reviewing</div>
                                                 </div>
-                                                <div className="rounded border border-indigo-100 bg-white/70 px-2 py-1">
-                                                    <div className="text-[10px] uppercase text-indigo-500">Missing info</div>
+                                                <div className="rounded border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-white/70 px-2 py-1">
+                                                    <div className="text-[10px] uppercase text-form-accent">Missing info</div>
                                                     <div className="font-medium tabular-nums">{activeQueueCounts.needsProfileVerificationCount} contacts</div>
                                                 </div>
                                             </div>
-                                            <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-indigo-800">
+                                            <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-form-accent">
                                                 <span>{activeBatchProgress.message}</span>
                                                 <span>
                                                     {activeBatchProgress.pollCount > 0
@@ -1696,18 +1701,18 @@ export function PropertyMatchCampaignsDialog({
                                         </div>
                                     ) : null}
                                     {editingCampaignId === activeCampaign.id ? (
-                                        <div className="mt-3 rounded-md border bg-slate-50 p-3">
+                                        <div className="mt-3 rounded-md border bg-form-soft p-3">
                                             <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
                                                 <input
                                                     value={editTitle}
                                                     onChange={(event) => setEditTitle(event.target.value)}
-                                                    className="h-8 min-w-0 rounded-md border bg-white px-2 text-xs"
+                                                    className="h-8 min-w-0 rounded-md border bg-form-surface px-2 text-xs"
                                                     placeholder="Campaign title"
                                                 />
                                                 <input
                                                     value={editPriorityNote}
                                                     onChange={(event) => setEditPriorityNote(event.target.value)}
-                                                    className="h-8 min-w-0 rounded-md border bg-white px-2 text-xs"
+                                                    className="h-8 min-w-0 rounded-md border bg-form-surface px-2 text-xs"
                                                     placeholder="Priority note"
                                                 />
                                             </div>
@@ -1723,7 +1728,7 @@ export function PropertyMatchCampaignsDialog({
                                         </div>
                                     ) : null}
                                     {detailMode === "review" && activeCandidates.length > 0 ? (
-                                        <div className="mt-2 flex items-center justify-between gap-2 rounded-md border bg-slate-50 px-2 py-1.5">
+                                        <div className="mt-2 flex items-center justify-between gap-2 rounded-md border bg-form-soft px-2 py-1.5">
                                             <Button
                                                 type="button"
                                                 size="sm"
@@ -1734,7 +1739,7 @@ export function PropertyMatchCampaignsDialog({
                                             >
                                                 Previous
                                             </Button>
-                                            <span className="text-xs text-slate-600">
+                                            <span className="text-xs text-form-body">
                                                 {normalizedFocusedCandidateIndex + 1} / {activeCandidates.length}
                                             </span>
                                             <Button
@@ -1749,24 +1754,24 @@ export function PropertyMatchCampaignsDialog({
                                             </Button>
                                         </div>
                                     ) : null}
-                                    {error ? <div className="mt-2 rounded-md border border-red-200 bg-red-50 px-2 py-1.5 text-xs text-red-700">{error}</div> : null}
+                                    {error ? <div className="mt-2 rounded-md border border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg px-2 py-1.5 text-xs text-form-danger">{error}</div> : null}
                                 </div>
 
                                 <div className="min-h-0 flex-1 overflow-y-auto p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
                                     {detailMode === "review" && !activeDetail ? (
-                                        <div className="rounded-md border border-dashed p-8 text-center text-sm text-slate-500">
+                                        <div className="rounded-md border border-dashed p-8 text-center text-sm text-form-muted">
                                             <Loader2 className="mx-auto mb-2 h-4 w-4 animate-spin" />
                                             Loading campaign contacts...
                                         </div>
                                     ) : null}
                                     {detailMode === "overview" ? (
                                         <div className="space-y-3">
-                                            <div className="rounded-md border bg-white p-2">
+                                            <div className="rounded-md border bg-form-surface p-2">
                                                 <div className="grid grid-cols-4 gap-1.5">
                                                     {QUEUE_OPTIONS.filter((item) => item.value !== "all").map((item) => (
-                                                        <div key={item.value} className="rounded-md border bg-slate-50 px-1.5 py-1.5">
-                                                            <div className="truncate text-[9px] uppercase text-slate-500">{item.label}</div>
-                                                            <div className="mt-0.5 text-base font-semibold leading-none text-slate-900">
+                                                        <div key={item.value} className="rounded-md border bg-form-soft px-1.5 py-1.5">
+                                                            <div className="truncate text-[9px] uppercase text-form-muted">{item.label}</div>
+                                                            <div className="mt-0.5 text-base font-semibold leading-none text-form-ink">
                                                                 {activeCountsAreExact ? campaignQueueCounts(activeCampaign)[item.countKey] : "…"}
                                                             </div>
                                                         </div>
@@ -1777,7 +1782,7 @@ export function PropertyMatchCampaignsDialog({
                                     ) : (
                                     <>
                                     {activeDetail && !detailLoading && visibleCandidates.length === 0 ? (
-                                        <div className="rounded-md border border-dashed p-8 text-center text-sm text-slate-500">{queueEmptyLabel(queue)}</div>
+                                        <div className="rounded-md border border-dashed p-8 text-center text-sm text-form-muted">{queueEmptyLabel(queue)}</div>
                                     ) : null}
                                     <div className="space-y-2">
                                         {visibleCandidates.map((candidate) => {
@@ -1796,11 +1801,11 @@ export function PropertyMatchCampaignsDialog({
                                             const showDraftControls = canReview || candidate.reviewerStatus === "approved";
                                             const decisionDate = candidate.sentAt || candidate.reviewedAt;
                                             return (
-                                                <div key={candidate.id} className="rounded-md border bg-white p-3">
+                                                <div key={candidate.id} className="rounded-md border bg-form-surface p-3">
                                                     <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-start sm:justify-between">
                                                         <div className="min-w-0">
                                                             <div className="flex min-w-0 flex-wrap items-center gap-2">
-                                                                <div className="truncate text-sm font-medium text-slate-900">{candidate.contact?.name || "Unnamed contact"}</div>
+                                                                <div className="truncate text-sm font-medium text-form-ink">{candidate.contact?.name || "Unnamed contact"}</div>
                                                                 <Badge variant="outline" className="h-5 text-[10px]">
                                                                     {candidate.reviewerStatus}
                                                                 </Badge>
@@ -1809,7 +1814,7 @@ export function PropertyMatchCampaignsDialog({
                                                                 </Badge>
                                                                 {candidate.aiReviewStatus ? <Badge variant="outline" className="h-5 text-[10px]">AI {candidate.aiReviewStatus}</Badge> : null}
                                                                 {needsProfileVerification ? (
-                                                                    <Badge variant="outline" className="h-5 border-amber-200 bg-amber-50 text-[10px] text-amber-800">
+                                                                    <Badge variant="outline" className="h-5 border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg text-[10px] text-form-notice">
                                                                         Needs info
                                                                     </Badge>
                                                                 ) : null}
@@ -1820,22 +1825,22 @@ export function PropertyMatchCampaignsDialog({
                                                                 ) : null}
                                                                 {candidate.preferredChannel ? <Badge variant="outline" className="h-5 text-[10px]">{candidate.preferredChannel}</Badge> : null}
                                                             </div>
-                                                            <div className="mt-1 text-xs text-slate-500">
+                                                            <div className="mt-1 text-xs text-form-muted">
                                                                 {candidateRequirementLine(candidate)}
                                                             </div>
                                                             {decisionDate ? (
-                                                                <div className="mt-1 text-[11px] text-slate-500">
+                                                                <div className="mt-1 text-[11px] text-form-muted">
                                                                     {candidate.sentAt ? "Sent" : "Reviewed"} {formatDecisionDate(decisionDate)}
                                                                 </div>
                                                             ) : null}
                                                             {aiRun?.modelUsed ? (
-                                                                <div className="mt-1 text-[11px] text-slate-500">
+                                                                <div className="mt-1 text-[11px] text-form-muted">
                                                                     AI model: {aiRun.modelUsed}
                                                                     {aiRun.modelRequested && aiRun.modelRequested !== aiRun.modelUsed ? ` (requested ${aiRun.modelRequested})` : ""}
                                                                     {aiRun.provider ? ` · ${aiRun.provider}` : ""}
                                                                 </div>
                                                             ) : null}
-                                                            <div className="mt-1 grid gap-1 text-[11px] text-slate-500 sm:grid-cols-3">
+                                                            <div className="mt-1 grid gap-1 text-[11px] text-form-muted sm:grid-cols-3">
                                                                 {candidate.contact?.createdAt ? <span>Created {formatDecisionDate(candidate.contact.createdAt)}</span> : null}
                                                                 {candidate.conversation?.lastMessageAt ? <span>Last message {formatDecisionDate(candidate.conversation.lastMessageAt)}</span> : null}
                                                                 {candidate.contact?.updatedAt ? <span>Updated {formatDecisionDate(candidate.contact.updatedAt)}</span> : null}
@@ -1865,7 +1870,7 @@ export function PropertyMatchCampaignsDialog({
                                                                         type="button"
                                                                         size="sm"
                                                                         variant="outline"
-                                                                        className="h-8 px-2 text-xs text-red-600 hover:text-red-700 sm:h-7"
+                                                                        className="h-8 px-2 text-xs text-form-danger hover:text-form-danger sm:h-7"
                                                                         onClick={() => rejectCandidate(candidate)}
                                                                         disabled={isBusy}
                                                                         title="Reject marks this candidate as not a suitable match."
@@ -1877,12 +1882,12 @@ export function PropertyMatchCampaignsDialog({
                                                         </div>
                                                     </div>
                                                     {needsProfileVerification ? (
-                                                        <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-900">
+                                                        <div className="mt-2 rounded-md border border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg px-2 py-1.5 text-xs text-form-notice">
                                                             This is an older blocked candidate. Refresh contact requirements or rerun processing to score the property fit with profile uncertainty shown as a warning.
                                                         </div>
                                                     ) : null}
 
-                                                    <div className="mt-2 rounded-md bg-slate-50 px-2 py-2 text-xs text-slate-700">
+                                                    <div className="mt-2 rounded-md bg-form-soft px-2 py-2 text-xs text-form-body">
                                                         <div className="font-medium">{candidate.matchSummary || "Match review"}</div>
                                                         {dimensions.length > 0 ? (
                                                             <div className="mt-2 grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
@@ -1905,35 +1910,35 @@ export function PropertyMatchCampaignsDialog({
                                                         ) : null}
                                                         {candidate.evidence?.decisionContext ? (
                                                             <div className="mt-2 grid gap-2 lg:grid-cols-2">
-                                                                <details className="group rounded border bg-white">
-                                                                    <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-2 py-2 text-[10px] font-semibold uppercase text-slate-600">
+                                                                <details className="group rounded border bg-form-surface">
+                                                                    <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-2 py-2 text-[10px] font-semibold uppercase text-form-body">
                                                                         <span>Contact requirements & history</span>
-                                                                        <span className="flex shrink-0 items-center gap-1 normal-case font-normal text-slate-400">
+                                                                        <span className="flex shrink-0 items-center gap-1 normal-case font-normal text-form-muted">
                                                                             View
                                                                             <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
                                                                         </span>
                                                                     </summary>
-                                                                    <div className="border-t px-2 py-2 whitespace-pre-wrap text-[11px] leading-relaxed text-slate-700">
+                                                                    <div className="border-t px-2 py-2 whitespace-pre-wrap text-[11px] leading-relaxed text-form-body">
                                                                         {candidate.evidence.decisionContext.contactSummary}
                                                                     </div>
                                                                 </details>
-                                                                <details className="group rounded border bg-white">
-                                                                    <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-2 py-2 text-[10px] font-semibold uppercase text-slate-600">
+                                                                <details className="group rounded border bg-form-surface">
+                                                                    <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-2 py-2 text-[10px] font-semibold uppercase text-form-body">
                                                                         <span>Property summary</span>
-                                                                        <span className="flex shrink-0 items-center gap-1 normal-case font-normal text-slate-400">
+                                                                        <span className="flex shrink-0 items-center gap-1 normal-case font-normal text-form-muted">
                                                                             View
                                                                             <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
                                                                         </span>
                                                                     </summary>
-                                                                    <div className="border-t px-2 py-2 whitespace-pre-wrap text-[11px] leading-relaxed text-slate-700">
+                                                                    <div className="border-t px-2 py-2 whitespace-pre-wrap text-[11px] leading-relaxed text-form-body">
                                                                         {candidate.evidence.decisionContext.propertySummary}
                                                                     </div>
                                                                 </details>
                                                             </div>
                                                         ) : null}
-                                                        {candidate.reasoning ? <div className="mt-1 line-clamp-3 text-slate-600 sm:line-clamp-none">{candidate.reasoning}</div> : null}
-                                                        {candidate.rejectedReason ? <div className="mt-1 text-slate-600">Decision note: {candidate.rejectedReason}</div> : null}
-                                                        {candidate.lastError ? <div className="mt-1 text-red-600">{candidate.lastError}</div> : null}
+                                                        {candidate.reasoning ? <div className="mt-1 line-clamp-3 text-form-body sm:line-clamp-none">{candidate.reasoning}</div> : null}
+                                                        {candidate.rejectedReason ? <div className="mt-1 text-form-body">Decision note: {candidate.rejectedReason}</div> : null}
+                                                        {candidate.lastError ? <div className="mt-1 text-form-danger">{candidate.lastError}</div> : null}
                                                     </div>
 
                                                     {showDraftControls ? (
@@ -1991,7 +1996,7 @@ export function PropertyMatchCampaignsDialog({
                                 confirmDeleteCampaign();
                             }}
                             disabled={isPending}
-                            className="bg-red-600 hover:bg-red-700 focus:ring-red-600"
+                            className="bg-form-danger hover:bg-form-danger focus:ring-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)]"
                         >
                             {isPending ? "Deleting..." : "Delete campaign"}
                         </AlertDialogAction>

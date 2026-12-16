@@ -32,3 +32,21 @@ export function isScheduleRequest(id: string, version: number): boolean {
 export function scheduleFrequency(schedule: { interval_hours: number; daily_time: string; time_zone: string }) {
   return schedule.interval_hours === 24 ? `Daily at ${schedule.daily_time.slice(0, 5)} ${schedule.time_zone}` : "Every 7 days";
 }
+
+const scheduleOutcomes: Record<string, string> = {
+  enabled: "Turned on",
+  paused: "Turned off",
+  queued: "Started a run",
+  busy: "Skipped: a run was still active",
+  inputs_changed: "Turned off: the inputs changed",
+  definition_changed: "Turned off: the draft changed",
+  charge_review_required: "Turned off: a charge needs review",
+  authority_revoked: "Turned off: authorization was removed",
+  authorization_expired: "Turned off: authorization expired",
+  profile_deleted: "Turned off: the account was deleted",
+  profile_grant_changed: "Turned off: the YouTube connection changed",
+};
+/** Plain wording for a recurring schedule's last outcome or a due-run outcome. */
+export function scheduleOutcomeLabel(outcome: string): string {
+  return scheduleOutcomes[outcome] ?? "Updated";
+}

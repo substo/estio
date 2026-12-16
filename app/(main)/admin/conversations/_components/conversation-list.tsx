@@ -149,7 +149,7 @@ export function ConversationList({
     if (effectiveViewMode === 'deals' && deals && deals.length > 0) {
         // RENDER DEALS LIST
         return (
-            <div className="h-full min-h-0 flex flex-col border-r min-w-0 w-full max-w-full overflow-x-hidden dark:border-slate-800 dark:bg-slate-950">
+            <div className="h-full min-h-0 flex flex-col border-r min-w-0 w-full max-w-full overflow-x-hidden">
                 {/* Status Bar */}
                 <WhatsAppStatus />
 
@@ -163,20 +163,20 @@ export function ConversationList({
                             key={d.id}
                             data-deal-id={d.id}
                             className={cn(
-                                "border-b transition-colors p-2 cursor-pointer hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-900",
-                                "bg-slate-50 dark:bg-slate-950", // Placeholder for logic
-                                selectedId === d.id ? "bg-indigo-50 border-l-4 border-l-indigo-500 dark:bg-indigo-950/40" : "border-l-4 border-l-transparent"
+                                "border-b transition-colors p-2 cursor-pointer hover:bg-form-soft",
+                                "bg-form-soft", // Placeholder for logic
+                                selectedId === d.id ? "bg-form-soft border-l-4 border-l-form-accent" : "border-l-4 border-l-transparent"
                             )}
                             onClick={() => onSelectDeal?.(d.id)}
                             onMouseEnter={() => onHoverDeal?.(d.id)}
                         >
                             <div className="flex justify-between items-start">
-                                <h4 className="font-semibold text-sm truncate text-indigo-900 dark:text-indigo-100">{d.title}</h4>
-                                <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${d.stage === 'ACTIVE' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'}`}>
+                                <h4 className="font-semibold text-sm truncate text-form-accent">{d.title}</h4>
+                                <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${d.stage === 'ACTIVE' ? 'bg-form-added-bg text-form-added-text' : 'bg-form-soft text-form-body'}`}>
                                     {d.stage}
                                 </span>
                             </div>
-                            <div className="flex items-center text-xs text-gray-500 mt-1">
+                            <div className="flex items-center text-xs text-form-muted mt-1">
                                 <Layers className="w-3 h-3 mr-1 opacity-50" />
                                 <span>{d.conversationIds?.length || 0} participants</span>
                                 <span className="mx-1">•</span>
@@ -193,7 +193,7 @@ export function ConversationList({
 
     if (viewFilter === 'tasks') {
         return (
-            <div className="h-full min-h-0 flex flex-col border-r min-w-0 w-full max-w-full overflow-x-hidden dark:border-slate-800 dark:bg-slate-950">
+            <div className="h-full min-h-0 flex flex-col border-r min-w-0 w-full max-w-full overflow-x-hidden">
                 <WhatsAppStatus />
                 {header}
                 <GlobalTaskList
@@ -208,18 +208,19 @@ export function ConversationList({
 
     if (conversations.length === 0 && effectiveViewMode === 'chats') {
         return (
-            <div className="h-full min-h-0 flex flex-col border-r min-w-0 w-full max-w-full overflow-x-hidden dark:border-slate-800 dark:bg-slate-950">
+            <div className="h-full min-h-0 flex flex-col border-r min-w-0 w-full max-w-full overflow-x-hidden">
                 <WhatsAppStatus />
                 {header}
-                <div className="p-4 text-center text-gray-500 dark:text-slate-400">
-                    {isSearching ? "Searching all contacts…" : "No conversations found."}
+                <div className="grid gap-1 p-6 text-center" role={isSearching ? "status" : undefined}>
+                    <p className="fm-h3">{isSearching ? "Searching all contacts…" : searchQuery.trim() ? "No matching conversations" : viewFilter === 'archived' ? "No archived conversations" : viewFilter === 'trash' ? "Trash is empty" : "No conversations yet"}</p>
+                    {!isSearching && <p className="fm-meta">{searchQuery.trim() ? "Try a different name, phone number or word." : viewFilter === 'archived' ? "Archived conversations appear here." : viewFilter === 'trash' ? "Deleted conversations wait here before they are removed." : "New messages appear here when a contact writes to you. Use New to start one."}</p>}
                 </div>
             </div>
         );
     }
 
     return (
-        <div className="h-full min-h-0 flex flex-col border-r min-w-0 w-full max-w-full overflow-x-hidden dark:border-slate-800 dark:bg-slate-950">
+        <div className="h-full min-h-0 flex flex-col border-r min-w-0 w-full max-w-full overflow-x-hidden">
             {/* Status Bar */}
             <WhatsAppStatus />
 
@@ -254,11 +255,11 @@ export function ConversationList({
                 })}
 
                 {(hasMore || isLoadingMore) && !searchQuery.trim() && (
-                    <div className="px-3 py-3 border-t bg-white/80 dark:border-slate-800 dark:bg-slate-950/80">
+                    <div className="px-3 py-3 border-t bg-form-surface">
                         <div ref={loadMoreSentinelRef} className="h-1 w-full" aria-hidden="true" />
                         <div className="mt-2 flex items-center justify-center">
                             {isLoadingMore ? (
-                                <div role="status" aria-live="polite" className="inline-flex items-center gap-2 text-xs text-slate-500">
+                                <div role="status" aria-live="polite" className="inline-flex items-center gap-2 text-xs text-form-muted">
                                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                                     Loading more conversations...
                                 </div>
@@ -267,7 +268,7 @@ export function ConversationList({
                                     type="button"
                                     variant="ghost"
                                     size="sm"
-                                    className="h-7 text-xs text-slate-600"
+                                    className="h-7 text-xs text-form-body"
                                     onClick={() => onLoadMore?.()}
                                 >
                                     Load more

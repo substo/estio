@@ -1,7 +1,8 @@
 "use client";
 
 import { useActionState } from "react";
-import { Button } from "@/components/ui/button";
+import { FormButton } from "@/components/form/button";
+import { ConfirmFormAction, SaveNote } from "./settings-controls";
 import {
   changeLocationMemberRoleAction,
   inviteLocationMemberAction,
@@ -11,27 +12,23 @@ import {
 } from "./substo-location-actions";
 
 function Feedback({ state }: { state: LocationFormState }) {
-  if (state.error) return <p role="alert" className="text-sm text-destructive">{state.error}</p>;
-  if (state.message) return <p role="status" className="text-sm text-muted-foreground">{state.message}</p>;
-  return null;
+  return <SaveNote error={state.error} saved={Boolean(state.message)} savedText={state.message} />;
 }
-
-const selectClass = "h-9 rounded-md border bg-background px-2 text-sm";
 
 export function InviteMemberForm({ locationId }: { locationId: string }) {
   const [state, action, pending] = useActionState(inviteLocationMemberAction, {});
   return (
-    <form action={action} className="space-y-3">
+    <form action={action} style={{ display: "grid", gap: "0.75rem" }}>
       <input type="hidden" name="locationId" value={locationId} />
-      <div className="flex flex-col gap-2 sm:flex-row">
-        <label className="sr-only" htmlFor="invite-email">Email address</label>
-        <input id="invite-email" name="email" type="email" required maxLength={254} placeholder="name@example.com" className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 text-sm" />
-        <label className="sr-only" htmlFor="invite-role">Role</label>
-        <select id="invite-role" name="role" defaultValue="MEMBER" className={selectClass}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+        <label className="fm-sr" htmlFor="invite-email">Email address</label>
+        <input id="invite-email" name="email" type="email" required maxLength={254} placeholder="name@example.com" autoComplete="off" className="fm-field" style={{ flex: "1 1 14rem" }} />
+        <label className="fm-sr" htmlFor="invite-role">Role</label>
+        <select id="invite-role" name="role" defaultValue="MEMBER" className="fm-field">
           <option value="MEMBER">Member</option>
           <option value="ADMIN">Admin</option>
         </select>
-        <Button type="submit" size="sm" className="h-9" disabled={pending}>{pending ? "Inviting…" : "Invite"}</Button>
+        <FormButton type="submit" variant="primary" loading={pending}>{pending ? "Inviting…" : "Send invitation"}</FormButton>
       </div>
       <Feedback state={state} />
     </form>
@@ -41,7 +38,7 @@ export function InviteMemberForm({ locationId }: { locationId: string }) {
 export function MemberRoleForm({ locationId, userId, role, disabled }: { locationId: string; userId: string; role: "ADMIN" | "MEMBER"; disabled: boolean }) {
   const [state, action, pending] = useActionState(changeLocationMemberRoleAction, {});
   return (
-    <form action={action} className="flex flex-col items-end gap-1">
+    <form action={action} style={{ display: "grid", gap: "0.25rem", justifyItems: "end" }}>
       <input type="hidden" name="locationId" value={locationId} />
       <input type="hidden" name="userId" value={userId} />
       <select
@@ -49,7 +46,7 @@ export function MemberRoleForm({ locationId, userId, role, disabled }: { locatio
         defaultValue={role}
         disabled={disabled || pending}
         aria-label="Role"
-        className={selectClass}
+        className="fm-field"
         onChange={(event) => event.currentTarget.form?.requestSubmit()}
       >
         <option value="MEMBER">Member</option>
@@ -60,31 +57,38 @@ export function MemberRoleForm({ locationId, userId, role, disabled }: { locatio
   );
 }
 
-export function RemoveMemberForm({ locationId, userId, label }: { locationId: string; userId: string; label: string }) {
+export function RemoveMemberForm({ locationId, userId, label, person }: { locationId: string; userId: string; label: string; person?: string }) {
   const [state, action, pending] = useActionState(removeLocationMemberAction, {});
+  const leaving = label.toLowerCase().startsWith("leave");
   return (
-    <form
-      action={action}
-      className="flex flex-col items-end gap-1"
-      onSubmit={(event) => { if (!window.confirm(`${label}?`)) event.preventDefault(); }}
-    >
-      <input type="hidden" name="locationId" value={locationId} />
-      <input type="hidden" name="userId" value={userId} />
-      <Button type="submit" variant="ghost" size="sm" disabled={pending}>{label}</Button>
+    <div style={{ display: "grid", gap: "0.25rem", justifyItems: "end" }}>
+      <ConfirmFormAction
+        action={action}
+        pending={pending}
+        triggerLabel={label}
+        title={leaving ? "Leave this brand?" : `Remove ${person ?? "this person"}?`}
+        description={leaving
+          ? "You lose access to this brand's CRM and Studio. An admin must invite you again to come back."
+          : `${person ?? "They"} lose access to this brand's CRM and Studio. You can invite them again later.`}
+        confirmLabel={label}
+      >
+        <input type="hidden" name="locationId" value={locationId} />
+        <input type="hidden" name="userId" value={userId} />
+      </ConfirmFormAction>
       <Feedback state={state} />
-    </form>
+    </div>
   );
 }
 
 export function RenameLocationForm({ locationId, name, disabled }: { locationId: string; name: string; disabled: boolean }) {
   const [state, action, pending] = useActionState(renameLocationAction, {});
   return (
-    <form action={action} className="space-y-3">
+    <form action={action} style={{ display: "grid", gap: "0.75rem" }}>
       <input type="hidden" name="locationId" value={locationId} />
-      <div className="flex flex-col gap-2 sm:flex-row">
-        <label className="sr-only" htmlFor="brand-name">Brand name</label>
-        <input id="brand-name" name="name" defaultValue={name} required maxLength={100} disabled={disabled} className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 text-sm" />
-        <Button type="submit" size="sm" className="h-9" disabled={disabled || pending}>Save</Button>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+        <label className="fm-sr" htmlFor="brand-name">Brand name</label>
+        <input id="brand-name" name="name" defaultValue={name} required maxLength={100} disabled={disabled} className="fm-field" style={{ flex: "1 1 14rem" }} />
+        <FormButton type="submit" variant="primary" disabled={disabled} loading={pending}>{pending ? "Saving…" : "Save name"}</FormButton>
       </div>
       <Feedback state={state} />
     </form>

@@ -236,7 +236,7 @@ export function CompanyLinkDialog({
       <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Building2 className="h-4 w-4 text-emerald-600" /> Link Prospect To Company
+            <Building2 className="h-4 w-4 text-form-added-text" /> Link Prospect To Company
           </DialogTitle>
           <DialogDescription>
             Review matches and confirm whether to link to an existing company or create a new one.

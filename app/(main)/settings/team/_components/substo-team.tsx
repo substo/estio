@@ -1,10 +1,11 @@
 import { redirect } from "next/navigation";
 import db from "@/lib/db";
+import { FormButton } from "@/components/form/button";
 import { listLocationTeam } from "@/lib/locations/location-service";
 import { getSubstoLocationActor } from "@/lib/locations/substo-locations";
-import { Button } from "@/components/ui/button";
 import { revokeLocationInvitationAction } from "../../_components/substo-location-actions";
 import { InviteMemberForm, MemberRoleForm, RemoveMemberForm } from "../../_components/substo-location-forms";
+import { SettingsCard, SettingsPage } from "../../_components/settings-ui";
 
 export async function SubstoTeam() {
   // The active Location is the only tenant input, as for the header and its widgets.
@@ -14,63 +15,54 @@ export async function SubstoTeam() {
   const { members, invitations } = await listLocationTeam(db, actor.locationId);
 
   return (
-    <main className="flex w-full max-w-4xl flex-col gap-6">
-      <header className="space-y-1">
-        <h1 className="text-3xl font-semibold tracking-tight">Team</h1>
-        <p className="text-muted-foreground">Everyone here can use this brand&apos;s CRM and Studio according to their role. Admins manage the team and AI settings.</p>
-      </header>
-
+    <SettingsPage title="Team" lead="Everyone here can use this brand's CRM and Studio according to their role. Admins manage the team and AI settings.">
       {isAdmin ? (
-        <section className="rounded-xl border bg-card p-5">
-          <h2 className="text-lg font-medium">Invite someone</h2>
-          <p className="mb-4 mt-1 text-sm text-muted-foreground">They get an email from Substo. If they already have a Substo account, they are added right away.</p>
+        <SettingsCard id="invite" title="Invite someone" help="They get an email from Substo. If they already have a Substo account, they are added right away.">
           <InviteMemberForm locationId={actor.locationId} />
-        </section>
+        </SettingsCard>
       ) : null}
 
-      <section className="rounded-xl border bg-card">
-        <h2 className="border-b p-5 text-lg font-medium">Members ({members.length})</h2>
-        <ul className="divide-y">
+      <SettingsCard id="members" title={`Members (${members.length})`}>
+        <ul className="fm-set-list">
           {members.map((member) => (
-            <li key={member.id} className="flex flex-wrap items-center justify-between gap-3 p-5">
-              <div className="min-w-0">
-                <p className="truncate font-medium">{member.name}{member.id === actor.userId ? " (you)" : ""}</p>
-                <p className="truncate text-sm text-muted-foreground">{member.email}</p>
+            <li key={member.id} className="fm-set-item">
+              <div style={{ minWidth: 0 }}>
+                <p className="fm-h4" style={{ overflowWrap: "anywhere" }}>{member.name}{member.id === actor.userId ? " (you)" : ""}</p>
+                <p className="fm-meta" style={{ overflowWrap: "anywhere" }}>{member.email}</p>
               </div>
-              <div className="flex items-start gap-2">
+              <div className="fm-set-control">
                 {isAdmin
                   ? <MemberRoleForm locationId={actor.locationId} userId={member.id} role={member.role} disabled={false} />
-                  : <span className="text-sm text-muted-foreground">{member.role === "ADMIN" ? "Admin" : "Member"}</span>}
-                {isAdmin && member.id !== actor.userId ? <RemoveMemberForm locationId={actor.locationId} userId={member.id} label="Remove" /> : null}
+                  : <span className="fm-tag">{member.role === "ADMIN" ? "Admin" : "Member"}</span>}
+                {isAdmin && member.id !== actor.userId ? <RemoveMemberForm locationId={actor.locationId} userId={member.id} label="Remove" person={member.name} /> : null}
                 {member.id === actor.userId ? <RemoveMemberForm locationId={actor.locationId} userId={member.id} label="Leave brand" /> : null}
               </div>
             </li>
           ))}
         </ul>
-      </section>
+      </SettingsCard>
 
       {invitations.length > 0 ? (
-        <section className="rounded-xl border bg-card">
-          <h2 className="border-b p-5 text-lg font-medium">Pending invitations</h2>
-          <ul className="divide-y">
+        <SettingsCard id="invitations" title="Pending invitations">
+          <ul className="fm-set-list">
             {invitations.map((invitation) => (
-              <li key={invitation.id} className="flex flex-wrap items-center justify-between gap-3 p-5">
-                <div>
-                  <p className="font-medium">{invitation.email}</p>
-                  <p className="text-sm text-muted-foreground">{invitation.role === "ADMIN" ? "Admin" : "Member"} · invited {invitation.createdAt.toLocaleDateString("en-GB")}</p>
+              <li key={invitation.id} className="fm-set-item">
+                <div style={{ minWidth: 0 }}>
+                  <p className="fm-h4" style={{ overflowWrap: "anywhere" }}>{invitation.email}</p>
+                  <p className="fm-meta">{invitation.role === "ADMIN" ? "Admin" : "Member"} · invited {invitation.createdAt.toLocaleDateString("en-GB", { timeZone: "UTC" })}</p>
                 </div>
                 {isAdmin ? (
                   <form action={revokeLocationInvitationAction}>
                     <input type="hidden" name="locationId" value={actor.locationId} />
                     <input type="hidden" name="invitationId" value={invitation.id} />
-                    <Button type="submit" variant="ghost" size="sm">Revoke</Button>
+                    <FormButton type="submit" variant="ghost" size="sm">Revoke invitation</FormButton>
                   </form>
                 ) : null}
               </li>
             ))}
           </ul>
-        </section>
+        </SettingsCard>
       ) : null}
-    </main>
+    </SettingsPage>
   );
 }

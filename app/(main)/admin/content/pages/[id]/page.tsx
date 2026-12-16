@@ -1,8 +1,10 @@
+import { notFound } from "next/navigation";
+import { FormPage } from "@/components/form/content";
 import { getEditorWebsiteConfig } from "@/lib/website/editor-config";
 import { isKnowledgeWebsiteReservation } from "@/lib/website/knowledge-publication-policy";
-import { notFound } from "next/navigation";
 import { getLocationContext } from "@/lib/auth/location-context";
 import db from "@/lib/db";
+import { ContentHead } from "../../_components/content-head";
 import { PageForm } from "../_components/page-form";
 
 export default async function PageEditor(props: { params: Promise<{ id: string }> }) {
@@ -14,19 +16,16 @@ export default async function PageEditor(props: { params: Promise<{ id: string }
 
     let page = null;
     if (params.id !== "new") {
-        page = await db.contentPage.findUnique({
-            where: { id: params.id, locationId: orgId! }
-        });
+        page = await db.contentPage.findFirst({ where: { id: params.id, locationId: orgId } });
+        if (!page) notFound();
     }
-
-    if (params.id !== "new" && !page) notFound();
 
     const siteConfig = await getEditorWebsiteConfig(orgId);
 
     return (
-        <div className="p-6">
-            <h1 className="text-2xl font-bold mb-6">{page ? "Edit Page" : "New Page"}</h1>
+        <FormPage width="page" frame={false}>
+            <ContentHead crumbs={[{ label: "Pages", href: "/admin/content/pages" }, { label: page ? page.title : "New page" }]} title={page ? "Edit page" : "New page"} />
             <PageForm initialData={page} siteConfig={siteConfig} locationId={orgId} />
-        </div>
+        </FormPage>
     );
 }

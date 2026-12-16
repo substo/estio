@@ -2,10 +2,10 @@
 
 import { useState, useEffect, useTransition, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Search, X, ChevronDown, RotateCcw, Filter, List, Kanban } from 'lucide-react';
+import { ChevronDown, RotateCcw, Filter, List, Kanban } from 'lucide-react';
 import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
+import { FormButton } from '@/components/form/button';
+import { SearchField, SegmentedControl } from '@/components/form/controls';
 import {
     Select,
     SelectContent,
@@ -13,11 +13,6 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import {
-    Collapsible,
-    CollapsibleContent,
-    CollapsibleTrigger,
-} from '@/components/ui/collapsible';
 import {
     Sheet,
     SheetContent,
@@ -98,7 +93,7 @@ export function ContactFilters({ leadSources = [], agents = [], view = 'table', 
         type: searchParams.get('type') || '',
         priority: searchParams.get('priority') || '',
         filter: searchParams.get('filter') || '',
-        sort: searchParams.get('sort') || 'updated_desc',
+        sort: searchParams.get('sort') || 'created_desc',
         source: searchParams.get('source') || '',
         agent: searchParams.get('agent') || '',
         goal: searchParams.get('goal') || '',
@@ -196,7 +191,7 @@ export function ContactFilters({ leadSources = [], agents = [], view = 'table', 
             <SelectContent>
                 <SelectItem value="real_estate">{vocabulary.leadCategory}</SelectItem>
                 <SelectItem value="business">{vocabulary.businessCategory}</SelectItem>
-                <SelectItem value="all">All Contacts</SelectItem>
+                <SelectItem value="all">All contacts</SelectItem>
             </SelectContent>
         </Select>
     );
@@ -204,10 +199,10 @@ export function ContactFilters({ leadSources = [], agents = [], view = 'table', 
     const renderTypeSelect = (className?: string) => (
         <Select value={urlState.type || 'all'} onValueChange={(v) => updateParams({ type: v === 'all' ? null : v })}>
             <SelectTrigger className={cn("w-[130px] h-9 text-xs", !urlState.type && "text-muted-foreground", className)}>
-                <SelectValue placeholder="All Types" />
+                <SelectValue placeholder="All types" />
             </SelectTrigger>
             <SelectContent>
-                <SelectItem value="all">All Types</SelectItem>
+                <SelectItem value="all">All types</SelectItem>
                 {availableTypes.map((t) => (
                     <SelectItem key={t} value={t}>{crmContactTypeLabel(realm, t)}</SelectItem>
                 ))}
@@ -245,6 +240,21 @@ export function ContactFilters({ leadSources = [], agents = [], view = 'table', 
         </Select>
     );
 
+    const renderScopeSelect = (className?: string) => isAdmin ? (
+        <Select
+            value={scope}
+            onValueChange={(value) => updateParams({ scope: value === 'location' ? 'location' : null, agent: null })}
+        >
+            <SelectTrigger className={cn("w-[170px] h-9 text-xs", className)} aria-label="Whose contacts to show">
+                <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+                <SelectItem value="my">My assignments</SelectItem>
+                <SelectItem value="location">{vocabulary.allContacts}</SelectItem>
+            </SelectContent>
+        </Select>
+    ) : <span className="fm-tag">My assignments</span>;
+
     // Advanced Filters
     const renderAdvancedFilters = () => (
         <>
@@ -253,7 +263,7 @@ export function ContactFilters({ leadSources = [], agents = [], view = 'table', 
                     <SelectValue placeholder="Quick Filter" />
                 </SelectTrigger>
                 <SelectContent>
-                    <SelectItem value="all">Quick Filter...</SelectItem>
+                    <SelectItem value="all">Any quick filter</SelectItem>
                     {QUICK_FILTERS.filter((filter) => realm === "estio" || filter.value !== "has_manual_matches").map((f) => (
                         <SelectItem key={f.value} value={f.value}>{f.value === "not_assigned" ? vocabulary.notAssigned : f.label}</SelectItem>
                     ))}
@@ -265,7 +275,7 @@ export function ContactFilters({ leadSources = [], agents = [], view = 'table', 
                     <SelectValue placeholder="Source" />
                 </SelectTrigger>
                 <SelectContent>
-                    <SelectItem value="all">Source...</SelectItem>
+                    <SelectItem value="all">Any source</SelectItem>
                     {leadSources.map((s) => (
                         <SelectItem key={s} value={s}>{crmStageLabel(realm, s)}</SelectItem>
                     ))}
@@ -277,7 +287,7 @@ export function ContactFilters({ leadSources = [], agents = [], view = 'table', 
                     <SelectValue placeholder={vocabulary.person} />
                 </SelectTrigger>
                 <SelectContent>
-                    <SelectItem value="all">{vocabulary.person}...</SelectItem>
+                    <SelectItem value="all">Any {vocabulary.person.toLowerCase()}</SelectItem>
                     {agents.map((a) => (
                         <SelectItem key={a.id} value={a.id}>{a.name || a.email}</SelectItem>
                     ))}
@@ -289,7 +299,7 @@ export function ContactFilters({ leadSources = [], agents = [], view = 'table', 
                     <SelectValue placeholder="Goal" />
                 </SelectTrigger>
                 <SelectContent>
-                    <SelectItem value="all">Goal...</SelectItem>
+                    <SelectItem value="all">Any goal</SelectItem>
                     {crmGoalValues(realm).map((g) => (
                         <SelectItem key={g} value={g}>{crmGoalLabel(realm, g)}</SelectItem>
                     ))}
@@ -301,7 +311,7 @@ export function ContactFilters({ leadSources = [], agents = [], view = 'table', 
                     <SelectValue placeholder="Stage" />
                 </SelectTrigger>
                 <SelectContent>
-                    <SelectItem value="all">Stage...</SelectItem>
+                    <SelectItem value="all">Any stage</SelectItem>
                     {LEAD_STAGES.map((s) => (
                         <SelectItem key={s} value={s}>{crmStageLabel(realm, s)}</SelectItem>
                     ))}
@@ -313,7 +323,7 @@ export function ContactFilters({ leadSources = [], agents = [], view = 'table', 
                     <SelectValue placeholder="District" />
                 </SelectTrigger>
                 <SelectContent>
-                    <SelectItem value="all">District...</SelectItem>
+                    <SelectItem value="all">Any district</SelectItem>
                     {DISTRICTS.map((d) => (
                         <SelectItem key={d} value={d}>{d}</SelectItem>
                     ))}
@@ -325,7 +335,7 @@ export function ContactFilters({ leadSources = [], agents = [], view = 'table', 
                     <SelectValue placeholder="Created" />
                 </SelectTrigger>
                 <SelectContent>
-                    <SelectItem value="all">Created...</SelectItem>
+                    <SelectItem value="all">Any creation date</SelectItem>
                     {DATE_PRESETS.map((p) => (
                         <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>
                     ))}
@@ -335,7 +345,7 @@ export function ContactFilters({ leadSources = [], agents = [], view = 'table', 
             {realm === "estio" ? <div className="flex gap-1 w-full">
                 <Input
                     className="h-9 text-xs min-w-0 flex-1"
-                    placeholder="Prop Ref..."
+                    placeholder="Property reference" aria-label="Property reference"
                     value={localPropertyRef}
                     onChange={(e) => setLocalPropertyRef(e.target.value)}
                     onKeyDown={(e) => {
@@ -343,160 +353,103 @@ export function ContactFilters({ leadSources = [], agents = [], view = 'table', 
                     }}
                 />
                 {localPropertyRef !== urlState.propertyRef && (
-                    <Button size="sm" variant="secondary" className="h-9 px-2 text-xs" onClick={() => updateParams({ propertyRef: localPropertyRef || null })}>
+                    <FormButton size="sm" onClick={() => updateParams({ propertyRef: localPropertyRef || null })}>
                         Apply
-                    </Button>
+                    </FormButton>
                 )}
             </div> : null}
         </>
     );
 
     // --- Render ---
+    const filterCount = activeFilterCount + (urlState.type ? 1 : 0) + (urlState.priority ? 1 : 0);
     return (
-        <div className="space-y-3 mb-6">
-            <div className="flex items-center gap-2" aria-label="Contact ownership scope">
-                <span className="text-sm font-medium">Scope</span>
-                {isAdmin ? (
-                    <Select
-                        value={scope}
-                        onValueChange={(value) => updateParams({ scope: value === 'location' ? 'location' : null, agent: null })}
-                    >
-                        <SelectTrigger className="h-9 w-[170px]" aria-label="Contact scope">
-                            <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                            <SelectItem value="my">My assignments</SelectItem>
-                            <SelectItem value="location">{vocabulary.allContacts}</SelectItem>
-                        </SelectContent>
-                    </Select>
-                ) : (
-                    <Badge variant="secondary">My assignments</Badge>
-                )}
-            </div>
+        <div className="grid gap-3" aria-busy={isPending || undefined}>
+            {/* --- PRIMARY ROW: search, view, core filters, more, clear --- */}
+            <div className="fm-toolbar flex-wrap md:flex-nowrap">
+                <SearchField
+                    label="Search contacts by name, email or phone"
+                    placeholder="Search name, email or phone"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    slashShortcut
+                    className="min-w-0 flex-1 md:max-w-[22rem]"
+                />
 
-            {/* --- PRIMARY ROW (One-Line) --- */}
-            <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-                {/* Search Input (Takes up available space on mobile, fixed width on desktop) */}
-                <div className="relative flex-1 md:flex-none md:w-[220px]">
-                    <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                    <Input
-                        placeholder="Search..."
-                        className="pl-9 pr-8 h-9 w-full"
-                        value={query}
-                        onChange={(e) => setQuery(e.target.value)}
-                    />
-                    {query && (
-                        <button
-                            onClick={() => { setQuery(''); updateParams({ q: null }); }}
-                            className="absolute right-3 top-2.5 text-muted-foreground hover:text-foreground"
-                        >
-                            <X className="h-4 w-4" />
-                        </button>
-                    )}
-                </div>
+                <SegmentedControl
+                    label="Contact view"
+                    value={view === 'pipeline' ? 'pipeline' : 'table'}
+                    onChange={(v) => updateParams({ view: v === 'pipeline' ? 'pipeline' : null })}
+                    options={[
+                        { value: 'table', label: <span className="inline-flex items-center gap-1.5"><List className="h-4 w-4" aria-hidden="true" />List</span> },
+                        { value: 'pipeline', label: <span className="inline-flex items-center gap-1.5"><Kanban className="h-4 w-4" aria-hidden="true" />Pipeline</span> },
+                    ]}
+                />
 
-                {/* View Toggle (List / Pipeline) */}
-                <div className="flex rounded-md shadow-sm shrink-0">
-                    <Button
-                        variant={view === 'table' ? 'default' : 'outline'}
-                        size="sm"
-                        className="h-9 rounded-r-none px-3 gap-1.5"
-                        onClick={() => updateParams({ view: null })}
-                    >
-                        <List className="h-4 w-4" />
-                        <span className="hidden sm:inline text-xs">List</span>
-                    </Button>
-                    <Button
-                        variant={view === 'pipeline' ? 'default' : 'outline'}
-                        size="sm"
-                        className="h-9 rounded-l-none border-l-0 px-3 gap-1.5"
-                        onClick={() => updateParams({ view: 'pipeline' })}
-                    >
-                        <Kanban className="h-4 w-4" />
-                        <span className="hidden sm:inline text-xs">Pipeline</span>
-                    </Button>
-                </div>
-
-                {/* DESKTOP ONLY: Core Filters */}
+                {/* DESKTOP ONLY: core filters */}
                 <div className="hidden md:flex items-center gap-2">
+                    {renderScopeSelect()}
                     {renderCategorySelect()}
                     {renderTypeSelect()}
                     {renderPrioritySelect()}
                     {renderSortSelect()}
 
-                    <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
-                        <CollapsibleTrigger asChild>
-                            <Button
-                                variant={activeFilterCount > 0 ? "secondary" : "outline"}
-                                size="sm"
-                                className="h-9 gap-2"
-                            >
-                                <Filter className="h-4 w-4" />
-                                <span>More</span>
-                                {activeFilterCount > 0 && (
-                                    <Badge variant="default" className="h-5 px-1.5 text-[10px] rounded-full">{activeFilterCount}</Badge>
-                                )}
-                                <ChevronDown className={cn("h-3 w-3 transition-transform duration-200", advancedOpen && "rotate-180")} />
-                            </Button>
-                        </CollapsibleTrigger>
-                    </Collapsible>
+                    <FormButton
+                        variant={activeFilterCount > 0 ? "primary" : "surface"}
+                        aria-expanded={advancedOpen}
+                        aria-controls="contact-more-filters"
+                        onClick={() => setAdvancedOpen((open) => !open)}
+                        icon={<Filter className="h-4 w-4" aria-hidden="true" />}
+                    >
+                        More filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
+                        <ChevronDown aria-hidden="true" className={cn("h-3 w-3 transition-transform duration-200", advancedOpen && "rotate-180")} />
+                    </FormButton>
 
                     {hasAnyFilter && (
-                        <Button variant="ghost" size="sm" onClick={clearAllFilters} className="h-9 px-2 text-muted-foreground hover:text-destructive">
-                            <RotateCcw className="h-4 w-4" />
-                        </Button>
+                        <FormButton variant="ghost" onClick={clearAllFilters} icon={<RotateCcw className="h-4 w-4" aria-hidden="true" />}>
+                            Clear
+                        </FormButton>
                     )}
                 </div>
 
-                {/* MOBILE ONLY: Filters Drawer */}
+                {/* MOBILE ONLY: filters sheet */}
                 <div className="md:hidden shrink-0">
                     <Sheet>
                         <SheetTrigger asChild>
-                            <Button variant="outline" size="sm" className="h-9 gap-2 relative">
-                                <Filter className="h-4 w-4" />
-                                <span className="hidden sm:inline">Filters</span>
-                                {(activeFilterCount > 0 || urlState.type || urlState.priority) && (
-                                    <span className="absolute -top-1 -right-1 flex h-3 w-3">
-                                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75"></span>
-                                        <span className="relative inline-flex rounded-full h-3 w-3 bg-primary"></span>
-                                    </span>
-                                )}
-                            </Button>
+                            <FormButton variant="surface" icon={<Filter className="h-4 w-4" aria-hidden="true" />}>
+                                Filters{filterCount > 0 ? ` (${filterCount})` : ""}
+                            </FormButton>
                         </SheetTrigger>
                         <SheetContent side="bottom" className="h-[85vh] p-0 flex flex-col">
-                            <SheetHeader className="p-4 border-b pb-4">
-                                <SheetTitle className="text-left">Filter Contacts</SheetTitle>
+                            <SheetHeader className="p-4 pb-4">
+                                <SheetTitle className="text-left">Filter contacts</SheetTitle>
                             </SheetHeader>
                             <div className="flex-1 overflow-y-auto p-4 space-y-6">
-                                {/* Base Filters */}
-                                <div className="space-y-4">
-                                    <h4 className="text-sm font-medium text-muted-foreground uppercase tracking-widest">Core Grouping</h4>
+                                <div className="space-y-3">
+                                    <h4 className="fm-label"><span>Show</span></h4>
                                     <div className="grid grid-cols-2 gap-3">
+                                        {renderScopeSelect("w-full")}
                                         {renderCategorySelect("w-full")}
                                         {renderTypeSelect("w-full")}
                                         {isRealEstateOrAll && renderPrioritySelect("w-full")}
                                         {renderSortSelect("w-full")}
                                     </div>
                                 </div>
-                                {/* Advanced Filters */}
-                                <div className="space-y-4 border-t pt-4">
-                                    <h4 className="text-sm font-medium text-muted-foreground uppercase tracking-widest">Detailed Search</h4>
+                                <div className="space-y-3">
+                                    <h4 className="fm-label"><span>Narrow down</span></h4>
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                         {renderAdvancedFilters()}
                                     </div>
                                 </div>
                             </div>
-                            {/* Footer Actions */}
-                            <div className="border-t p-4 mt-auto bg-background flex justify-between">
+                            <div className="p-4 mt-auto flex justify-between gap-2">
                                 {hasAnyFilter ? (
-                                    <Button variant="ghost" className="text-muted-foreground" onClick={clearAllFilters}>
-                                        Clear All
-                                    </Button>
+                                    <FormButton variant="ghost" onClick={clearAllFilters}>Clear all</FormButton>
                                 ) : (
-                                    <div></div>
+                                    <span />
                                 )}
                                 <SheetTrigger asChild>
-                                    <Button>View Results</Button>
+                                    <FormButton variant="primary">Show results</FormButton>
                                 </SheetTrigger>
                             </div>
                         </SheetContent>
@@ -504,16 +457,12 @@ export function ContactFilters({ leadSources = [], agents = [], view = 'table', 
                 </div>
             </div>
 
-            {/* --- SECONDARY ROW (Desktop Advanced Filters - Slide Down) --- */}
-            <div className="hidden md:block">
-                <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
-                    <CollapsibleContent className="animate-slide-down overflow-hidden">
-                        <div className="pt-2 grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-2">
-                            {renderAdvancedFilters()}
-                        </div>
-                    </CollapsibleContent>
-                </Collapsible>
-            </div>
+            {/* --- SECONDARY ROW (desktop): more filters --- */}
+            {advancedOpen ? (
+                <div id="contact-more-filters" className="hidden md:grid pt-1 grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-2">
+                    {renderAdvancedFilters()}
+                </div>
+            ) : null}
         </div>
     );
 }

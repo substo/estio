@@ -7,6 +7,7 @@ import { getPropertyAiUsageSummary, type AiUsageSummary } from "@/app/(main)/adm
 import { AiModelSelect } from "@/components/ai/ai-model-select";
 import { usePropertyImageEnhancementModelCatalog } from "@/components/ai/use-property-image-enhancement-model-catalog";
 import { cn } from "@/lib/utils";
+import { FormButton, FormScope } from "@/components/form";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -1287,7 +1288,7 @@ export function PropertyImageEnhanceDialog({
     function renderGenerationModelSelector(help: string) {
         return (
             <div className="space-y-2">
-                <Label className="text-sm font-medium">Generation Model</Label>
+                <Label className="text-sm font-medium">Generation model</Label>
                 <AiModelSelect
                     value={selectedGenerationModel}
                     models={generationModels}
@@ -1297,7 +1298,7 @@ export function PropertyImageEnhanceDialog({
                 />
                 <p className="text-xs text-muted-foreground">{help}</p>
                 {generationModels.length === 0 && !modelCatalogLoading ? (
-                    <p className="text-xs text-amber-700">
+                    <p className="text-xs text-form-notice">
                         No compatible image-generation models are available for this location&apos;s Google AI key.
                     </p>
                 ) : null}
@@ -1315,8 +1316,8 @@ export function PropertyImageEnhanceDialog({
                 )}
             >
                 {[
-                    { value: "semi_auto", label: compact ? "Semi" : "Semi Auto" },
-                    { value: "full_auto", label: compact ? "Auto" : "Full Auto" },
+                    { value: "semi_auto", label: compact ? "Semi" : "Semi auto" },
+                    { value: "full_auto", label: compact ? "Auto" : "Full auto" },
                 ].map((option) => {
                     const active = workflowMode === option.value;
                     return (
@@ -1330,7 +1331,7 @@ export function PropertyImageEnhanceDialog({
                                 compact ? "py-1" : "py-1.5",
                                 active ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
                             )}
-                            title={option.value === "full_auto" ? "Full Auto" : "Semi Auto"}
+                            title={option.value === "full_auto" ? "Full auto" : "Semi auto"}
                         >
                             {option.label}
                         </button>
@@ -1343,7 +1344,7 @@ export function PropertyImageEnhanceDialog({
     function renderRoomTypeSelector() {
         return (
             <div className="space-y-2">
-                <Label className="text-sm font-medium">Room Type</Label>
+                <Label className="text-sm font-medium">Room type</Label>
                 <Select value={roomTypeSelectValue} onValueChange={handleRoomTypeSelectChange}>
                     <SelectTrigger>
                         <SelectValue placeholder="Select room type" />
@@ -1424,7 +1425,7 @@ export function PropertyImageEnhanceDialog({
                         <div className="space-y-3">
                             <div className="flex items-start justify-between gap-3">
                                 <div>
-                                    <Label className="text-sm font-medium">Classification & Prompt Memory</Label>
+                                    <h3 className="text-sm font-semibold text-form-ink">Classification & prompt memory</h3>
                                     <p className="text-xs text-muted-foreground">
                                         Review the detected room type and reuse saved prompt context for matching room types.
                                     </p>
@@ -1441,14 +1442,14 @@ export function PropertyImageEnhanceDialog({
                                 disabled={isBusy || !selectedAnalysisModel}
                             >
                                 {isAnalyzing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                                Suggest Fixes
+                                Suggest fixes
                             </Button>
                         </div>
 
                         <div className="space-y-3">
                             <div className="flex flex-col gap-3 rounded-md border p-3 sm:flex-row sm:items-center sm:justify-between">
                                 <div>
-                                    <Label className="text-sm font-medium">Use Saved Room Profile Prompt</Label>
+                                    <Label className="text-sm font-medium">Use saved room profile prompt</Label>
                                     <p className="text-xs text-muted-foreground">
                                         {hasSelectedRoomPrompt
                                             ? "Reuses the saved approved prompt for this room type during analysis and generation."
@@ -1469,12 +1470,12 @@ export function PropertyImageEnhanceDialog({
                                     disabled={isBusy}
                                     className="w-full justify-center"
                                 >
-                                    Apply Saved Room Profile
+                                    Apply saved room profile
                                 </Button>
                             ) : null}
 
                             <div className="space-y-2">
-                                <Label className="text-sm font-medium">Additional Instructions / Override</Label>
+                                <Label className="text-sm font-medium">Additional instructions / override</Label>
                                 <Textarea
                                     value={userInstructions}
                                     onChange={(event) => setUserInstructions(event.target.value)}
@@ -1494,7 +1495,7 @@ export function PropertyImageEnhanceDialog({
                         <div className="space-y-3">
                             <div className="flex items-start justify-between gap-3">
                                 <div>
-                                    <Label className="text-sm font-medium">Analysis</Label>
+                                    <h3 className="text-sm font-semibold text-form-ink">Analysis</h3>
                                     <p className="text-xs text-muted-foreground">
                                         Use a structured vision model to identify issues and prepare fix chips.
                                     </p>
@@ -1513,13 +1514,13 @@ export function PropertyImageEnhanceDialog({
                                         onClick={() => setShowAnalysisSettings(true)}
                                         disabled={isBusy}
                                     >
-                                        Change Analysis Model
+                                        Change analysis model
                                     </Button>
                                 </div>
                             ) : (
                                 <div className="space-y-3">
                                     <div className="space-y-2">
-                                        <Label className="text-sm font-medium">Analysis Model</Label>
+                                        <Label className="text-sm font-medium">Analysis model</Label>
                                         <AiModelSelect
                                             value={selectedAnalysisModel}
                                             models={analysisModels}
@@ -1533,7 +1534,7 @@ export function PropertyImageEnhanceDialog({
                                     </div>
 
                             {analysisModels.length === 0 && !modelCatalogLoading ? (
-                                <p className="text-xs text-amber-700">
+                                <p className="text-xs text-form-notice">
                                     No compatible image analysis models are available for this location or connected subscription.
                                 </p>
                             ) : null}
@@ -1547,7 +1548,7 @@ export function PropertyImageEnhanceDialog({
                                 className="w-full"
                             >
                                 {isAnalyzing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                                {analysis ? "Refresh Suggestions" : "Suggest Fixes"}
+                                {analysis ? "Refresh suggestions" : "Suggest fixes"}
                             </Button>
                         </div>
 
@@ -1555,12 +1556,12 @@ export function PropertyImageEnhanceDialog({
                             {effectiveAnalysis ? (
                                 <>
                                     <div className="space-y-1">
-                                        <Label className="text-sm font-medium">Scene Summary</Label>
+                                        <Label className="text-sm font-medium">Scene summary</Label>
                                         <p className="text-sm text-muted-foreground">{effectiveAnalysis.sceneSummary}</p>
                                     </div>
 
                                     <div className="space-y-2">
-                                        <Label className="text-sm font-medium">Suggested Fixes</Label>
+                                        <Label className="text-sm font-medium">Suggested fixes</Label>
                                         {effectiveAnalysis.suggestedFixes.length === 0 ? (
                                             <p className="text-sm text-muted-foreground">
                                                 No fixes were suggested. You can still generate with polish mode or use the override instructions.
@@ -1605,7 +1606,7 @@ export function PropertyImageEnhanceDialog({
                                                                     active ? "text-primary-foreground hover:bg-primary/20" : "text-muted-foreground hover:bg-muted-foreground/20"
                                                                 )}
                                                             >
-                                                                <span className="text-[10px] leading-none">Edit</span>
+                                                                <span className="text-xs leading-none">Edit</span>
                                                             </button>
                                                         </div>
                                                     );
@@ -1628,7 +1629,7 @@ export function PropertyImageEnhanceDialog({
                                                         onClick={() => setIsAddingFix(true)}
                                                         className="inline-flex items-center gap-1 rounded-full border border-dashed border-border bg-transparent px-3 py-1 text-xs text-muted-foreground transition-colors hover:border-primary hover:text-primary"
                                                     >
-                                                        <span>Add Fix</span>
+                                                        <span>Add fix</span>
                                                     </button>
                                                 )}
                                             </div>
@@ -1637,7 +1638,7 @@ export function PropertyImageEnhanceDialog({
 
                                     {effectiveAnalysis.detectedElements.length > 0 ? (
                                         <div className="space-y-2">
-                                            <Label className="text-sm font-medium">Detected Elements</Label>
+                                            <Label className="text-sm font-medium">Detected elements</Label>
                                             <div className="flex flex-wrap gap-2">
                                                 {effectiveAnalysis.detectedElements.slice(0, 12).map((item) => {
                                                     const markedForRemoval = removedDetectedElementIds.includes(item.id);
@@ -1655,7 +1656,7 @@ export function PropertyImageEnhanceDialog({
                                                         >
                                                             <span>{item.label}</span>
                                                             <span className={cn(
-                                                                "text-[10px]",
+                                                                "text-xs",
                                                                 markedForRemoval ? "text-destructive-foreground/90" : "text-muted-foreground"
                                                             )}>
                                                                 {markedForRemoval ? "Will remove" : `Remove (${item.severity})`}
@@ -1668,7 +1669,7 @@ export function PropertyImageEnhanceDialog({
                                     ) : null}
 
                                     <div className="space-y-2">
-                                        <Label className="text-sm font-medium">Live Final Prompt</Label>
+                                        <Label className="text-sm font-medium">Live final prompt</Label>
                                         <Textarea value={liveFinalPrompt} readOnly className="min-h-[140px] text-xs" />
                                         <p className="text-xs text-muted-foreground">
                                             This prompt updates whenever you change fixes, removals, aggression, prompt reuse, or override instructions.
@@ -1689,7 +1690,7 @@ export function PropertyImageEnhanceDialog({
                         <div className="space-y-3">
                             <div className="flex items-start justify-between gap-3">
                                 <div>
-                                    <Label className="text-sm font-medium">Generation</Label>
+                                    <h3 className="text-sm font-semibold text-form-ink">Generation</h3>
                                     <p className="text-xs text-muted-foreground">
                                         Choose an image-editing model and create the listing-ready result.
                                     </p>
@@ -1704,7 +1705,7 @@ export function PropertyImageEnhanceDialog({
                             ) : null}
 
                             <div className="space-y-2">
-                                <Label className="text-sm font-medium">Generation Model</Label>
+                                <Label className="text-sm font-medium">Generation model</Label>
                                 <AiModelSelect
                                     value={selectedGenerationModel}
                                     models={generationModels}
@@ -1720,7 +1721,7 @@ export function PropertyImageEnhanceDialog({
                             {renderOutputSettings()}
 
                             {generationModels.length === 0 && !modelCatalogLoading ? (
-                                <p className="text-xs text-amber-700">
+                                <p className="text-xs text-form-notice">
                                     No compatible image-generation models are available for this location&apos;s Google AI key.
                                 </p>
                             ) : null}
@@ -1739,7 +1740,7 @@ export function PropertyImageEnhanceDialog({
 
                         <div className="space-y-3">
                             <div className="space-y-2">
-                                <Label className="text-sm font-medium">Enhancement Aggression</Label>
+                                <Label className="text-sm font-medium">Enhancement strength</Label>
                                 <RadioGroup
                                     value={aggression}
                                     onValueChange={(value) => setAggression(value as EnhancementAggression)}
@@ -1768,7 +1769,7 @@ export function PropertyImageEnhanceDialog({
                             </div>
 
                             <div className="space-y-2">
-                                <Label className="text-sm font-medium">Selected Prompt Preview</Label>
+                                <Label className="text-sm font-medium">Selected prompt preview</Label>
                                 <Textarea value={liveFinalPrompt} readOnly className="min-h-[160px] text-xs" />
                             </div>
                         </div>
@@ -1786,13 +1787,13 @@ export function PropertyImageEnhanceDialog({
                 {renderOutputSettings()}
 
                 {targetAspectRatio !== "original" || upscaleFactor !== "off" ? (
-                    <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                    <div className="rounded-lg bg-form-notice-bg text-form-notice p-3 text-xs">
                         Full image may be regenerated to apply output size.
                     </div>
                 ) : null}
 
                 <div className="space-y-2">
-                    <Label className="text-sm font-medium">Selection Tool</Label>
+                    <Label className="text-sm font-medium">Selection tool</Label>
                     <div className="grid grid-cols-2 gap-2">
                         {[
                             { value: "brush", label: "Brush" },
@@ -1818,7 +1819,7 @@ export function PropertyImageEnhanceDialog({
                 <div className="space-y-3 rounded-md border p-3">
                     <div className="flex items-start justify-between gap-3">
                         <div>
-                            <Label className="text-sm font-medium">Click To Select (Beta)</Label>
+                            <Label className="text-sm font-medium">Click to select (beta)</Label>
                             <p className="text-xs text-muted-foreground">
                                 Detect objects, then click highlighted regions directly on the image to add them to the mask.
                             </p>
@@ -1837,7 +1838,7 @@ export function PropertyImageEnhanceDialog({
                         disabled={isBusy}
                     >
                         {isDetectingPrecisionObjects ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                        {precisionSelectableRegions.length > 0 ? "Re-detect Objects" : "Detect Objects"}
+                        {precisionSelectableRegions.length > 0 ? "Re-detect objects" : "Detect objects"}
                     </Button>
 
                     {precisionSelectableRegions.length > 0 ? (
@@ -1849,7 +1850,7 @@ export function PropertyImageEnhanceDialog({
 
                 <div className="space-y-2">
                     <div className="flex items-center justify-between">
-                        <Label className="text-sm font-medium">Brush Size</Label>
+                        <Label className="text-sm font-medium">Brush size</Label>
                         <span className="text-xs text-muted-foreground">{precisionBrushSize}px</span>
                     </div>
                     <input
@@ -1865,7 +1866,7 @@ export function PropertyImageEnhanceDialog({
 
                 <div className="flex items-center justify-between rounded-md border p-3">
                     <div>
-                        <Label className="text-sm font-medium">Erase Mask</Label>
+                        <Label className="text-sm font-medium">Erase mask</Label>
                         <p className="text-xs text-muted-foreground">
                             Remove part of the current selection instead of adding to it.
                         </p>
@@ -1907,12 +1908,12 @@ export function PropertyImageEnhanceDialog({
                         onClick={handleUndoAppliedIteration}
                         disabled={isBusy}
                     >
-                        Undo Last Applied Iteration
+                        Undo last applied iteration
                     </Button>
                 ) : null}
 
                 <div className="space-y-2">
-                    <Label className="text-sm font-medium">Replacement Guidance (optional)</Label>
+                    <Label className="text-sm font-medium">Replacement guidance (optional)</Label>
                     <Textarea
                         value={precisionGuidance}
                         onChange={(event) => setPrecisionGuidance(event.target.value)}
@@ -1937,11 +1938,11 @@ export function PropertyImageEnhanceDialog({
                     disabled={!precisionEditorState.isReady || !precisionEditorState.hasMask || isBusy || !selectedGenerationModel}
                 >
                     {isRemoving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                    Remove Selected Area
+                    Remove selected area
                 </Button>
 
                 <div className="space-y-2 rounded-md border p-3">
-                    <Label className="text-sm font-medium">Smart Remove</Label>
+                    <Label className="text-sm font-medium">Smart remove</Label>
                     <p className="text-xs text-muted-foreground">
                         One-click automatic segmentation for common cleanup tasks.
                     </p>
@@ -1978,7 +1979,7 @@ export function PropertyImageEnhanceDialog({
                 <summary className="cursor-pointer list-none">
                     <div className="flex items-center justify-between gap-3">
                         <div>
-                            <Label className="text-sm font-medium">Output</Label>
+                            <h3 className="text-sm font-semibold text-form-ink">Output</h3>
                             <p className="text-xs text-muted-foreground">{outputSummary}</p>
                         </div>
                         <Badge variant="outline">Settings</Badge>
@@ -1986,7 +1987,7 @@ export function PropertyImageEnhanceDialog({
                 </summary>
                 <div className="mt-3 space-y-4">
                         <div className="space-y-2">
-                            <Label className="text-sm font-medium">Target Ratio</Label>
+                            <Label className="text-sm font-medium">Target ratio</Label>
                             <div className="grid grid-cols-2 gap-2">
                                 {ASPECT_RATIO_OPTIONS.map((option) => {
                                     const active = targetAspectRatio === option.value;
@@ -2012,7 +2013,7 @@ export function PropertyImageEnhanceDialog({
 
                         {targetAspectRatio === "custom" ? (
                             <div className="space-y-2">
-                                <Label className="text-sm font-medium">Custom Ratio</Label>
+                                <Label className="text-sm font-medium">Custom ratio</Label>
                                 <Input
                                     value={customAspectRatio}
                                     onChange={(event) => setCustomAspectRatio(event.target.value)}
@@ -2022,7 +2023,7 @@ export function PropertyImageEnhanceDialog({
                         ) : null}
 
                         <div className="space-y-2">
-                            <Label className="text-sm font-medium">Fit Strategy</Label>
+                            <Label className="text-sm font-medium">Fit strategy</Label>
                             <div className="grid grid-cols-2 gap-2">
                                 {[
                                     { value: "expand", label: "Expand edges", help: "Outpaint around the source." },
@@ -2048,7 +2049,7 @@ export function PropertyImageEnhanceDialog({
                         </div>
 
                     <div className="space-y-2">
-                        <Label className="text-sm font-medium">Upscale Factor</Label>
+                        <Label className="text-sm font-medium">Upscale factor</Label>
                         <div className="grid grid-cols-4 gap-2">
                             {UPSCALE_FACTOR_OPTIONS.map((factor) => (
                                 <button
@@ -2072,7 +2073,7 @@ export function PropertyImageEnhanceDialog({
                     </div>
 
                 <div className="space-y-2">
-                    <Label className="text-sm font-medium">Quality</Label>
+                    <h3 className="text-sm font-semibold text-form-ink">Quality</h3>
                     <div className="grid grid-cols-2 gap-2">
                         {[
                             { value: "standard", label: "Standard" },
@@ -2156,7 +2157,7 @@ export function PropertyImageEnhanceDialog({
                 </div>
 
                 <div className="space-y-1">
-                    <Label>Action Log</Label>
+                    <h3 className="text-sm font-semibold text-form-ink">Action log</h3>
                     <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
                         {generated.actionLog.length > 0 ? (
                             generated.actionLog.map((line, idx) => (
@@ -2178,7 +2179,7 @@ export function PropertyImageEnhanceDialog({
 
                 <div className="space-y-3">
                     <div className="space-y-1">
-                        <Label className="text-sm font-medium">Adjust Output</Label>
+                        <Label className="text-sm font-medium">Adjust output</Label>
                         {generated.outputIntent ? (
                             <p className="text-xs text-muted-foreground">
                                 Current preview: {generated.outputIntent.aspectRatio === "custom"
@@ -2196,27 +2197,27 @@ export function PropertyImageEnhanceDialog({
                         className="w-full"
                     >
                         {isBusy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Wand2 className="mr-2 h-4 w-4" />}
-                        Update Output & Regenerate
+                        Update output & regenerate
                     </Button>
                 </div>
 
                 {generated.mode === "precision_remove" ? (
                     <div className="space-y-2 rounded-md border p-3">
                         <div>
-                            <Label className="text-sm font-medium">Iteration Workflow</Label>
+                            <h3 className="text-sm font-semibold text-form-ink">Iteration workflow</h3>
                             <p className="text-xs text-muted-foreground">
                                 Apply this pass as a reversible replacement, then continue removing more objects.
                             </p>
                         </div>
                         <Button type="button" variant="secondary" onClick={handleApplyPrecisionIterationAndContinue} disabled={isBusy}>
-                            Apply Iteration & Continue Editing
+                            Apply iteration & continue editing
                         </Button>
                     </div>
                 ) : null}
 
                 {generated.finalPrompt && generated.mode !== "precision_remove" ? (
                     <div className="space-y-2">
-                        <Label>Final Prompt Used</Label>
+                        <h3 className="text-sm font-semibold text-form-ink">Final prompt used</h3>
                         <Textarea value={generated.finalPrompt} readOnly className="min-h-[120px] text-xs" />
                     </div>
                 ) : null}
@@ -2224,7 +2225,7 @@ export function PropertyImageEnhanceDialog({
                 {generated.mode === "polish" ? (
                     <div className="space-y-3 rounded-md border p-3">
                         <div>
-                            <Label className="text-sm font-medium">Adjust This Result</Label>
+                            <Label className="text-sm font-medium">Adjust this result</Label>
                             <p className="text-xs text-muted-foreground">
                                 Add a short change request and regenerate without restarting the workflow.
                             </p>
@@ -2243,7 +2244,7 @@ export function PropertyImageEnhanceDialog({
                             className="w-full"
                         >
                             {isGenerating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                            Apply Adjustment
+                            Apply adjustment
                         </Button>
                     </div>
                 ) : null}
@@ -2256,7 +2257,7 @@ export function PropertyImageEnhanceDialog({
 
                 <div className="space-y-2 rounded-md border p-3">
                     <div>
-                        <Label className="text-sm font-medium">Apply To Gallery</Label>
+                        <Label className="text-sm font-medium">Apply to gallery</Label>
                         <p className="text-xs text-muted-foreground">
                             Choose how this result should appear in the property image gallery.
                         </p>
@@ -2302,25 +2303,25 @@ export function PropertyImageEnhanceDialog({
 
                 <div className="grid gap-2">
                     {hasKeptResult ? (
-                        <div className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+                        <div className="rounded-lg bg-form-added-bg text-form-added-text p-3 text-sm">
                             Result kept in the gallery. Save the property to persist it.
                         </div>
                     ) : null}
                     <Button type="button" onClick={handleApplyVariant} disabled={!selectedApplyMode || isBusy || hasKeptResult}>
-                        {hasKeptResult ? "Result Kept" : "Keep Result"}
+                        {hasKeptResult ? "Result kept" : "Keep result"}
                     </Button>
                     {hasKeptResult && canGoNext ? (
                         <Button type="button" variant="secondary" onClick={() => handleNavigateImage(imageIndex + 1)} disabled={isBusy}>
-                            Next Photo
+                            Next photo
                             <ChevronRight className="ml-2 h-4 w-4" />
                         </Button>
                     ) : null}
                     <Button type="button" variant="secondary" onClick={() => void handleRegenerate()} disabled={isBusy}>
                         {isBusy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                        Regenerate Current Settings
+                        Regenerate current settings
                     </Button>
                     <Button type="button" variant="outline" onClick={handleBackToEdit} disabled={isBusy}>
-                        Back to Edit
+                        Back to edit
                     </Button>
                 </div>
             </>
@@ -2330,8 +2331,9 @@ export function PropertyImageEnhanceDialog({
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent className="flex h-[100dvh] max-h-[100dvh] w-screen max-w-none flex-col overflow-hidden rounded-none p-0 sm:h-[94vh] sm:w-[96vw] sm:max-w-7xl sm:rounded-lg">
-                <DialogHeader className="shrink-0 border-b px-3 py-2 pr-12 sm:px-4 sm:pr-12">
-                    <DialogTitle className="sr-only">AI Listing Photo</DialogTitle>
+                <FormScope className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                <DialogHeader className="shrink-0 border-b border-form-line px-3 py-2 pr-12 sm:px-4 sm:pr-12">
+                    <DialogTitle className="sr-only">AI listing photo editor</DialogTitle>
                     <DialogDescription className="sr-only">
                         Enhance this listing photo and review AI usage for the property.
                     </DialogDescription>
@@ -2378,7 +2380,7 @@ export function PropertyImageEnhanceDialog({
 
                 <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
                 {!canRun ? (
-                    <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+                    <div className="rounded-lg bg-form-notice-bg text-form-notice p-3 text-sm">
                         Save the property first and use a hosted image to enable AI enhancement.
                     </div>
                 ) : null}
@@ -2386,7 +2388,7 @@ export function PropertyImageEnhanceDialog({
                 {canRun && image ? (
                     <div className="space-y-4 xl:grid xl:grid-cols-[minmax(0,1fr)_420px] xl:items-start xl:gap-6 xl:space-y-0">
                         {error ? (
-                            <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700 xl:col-span-2">
+                            <div className="rounded-lg bg-form-soft text-form-danger p-3 text-sm xl:col-span-2">
                                 {error}
                             </div>
                         ) : null}
@@ -2418,7 +2420,7 @@ export function PropertyImageEnhanceDialog({
 
                             {stage === "edit" && mode === "precision_remove" ? (
                                 <div className="space-y-2">
-                                    <Label>Precision Remove Editor</Label>
+                                    <h3 className="text-sm font-semibold text-form-ink">Precision remove editor</h3>
                                     <PropertyImageMaskEditor
                                         ref={precisionEditorRef}
                                         imageUrl={image.url}
@@ -2462,11 +2464,12 @@ export function PropertyImageEnhanceDialog({
 
                 </div>
 
-                <DialogFooter className="shrink-0 border-t bg-background px-4 py-3">
-                    <Button type="button" variant="outline" onClick={() => onOpenChange(false)} className="w-full sm:w-auto">
+                <DialogFooter className="shrink-0 border-t border-form-line bg-background px-4 py-3">
+                    <FormButton type="button" variant="ghost" onClick={() => onOpenChange(false)} className="w-full sm:w-auto">
                         Close
-                    </Button>
+                    </FormButton>
                 </DialogFooter>
+                </FormScope>
             </DialogContent>
         </Dialog>
     );

@@ -62,7 +62,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         href: "/admin/live-assist",
         label: "Live Assist",
         icon: Radio,
-        activePath: (pathname) => pathname.startsWith("/admin/live-assist") || pathname.startsWith("/admin/viewings/sessions"),
+        activePath: (pathname) => pathname.startsWith("/admin/live-assist"),
       },
     ],
   },

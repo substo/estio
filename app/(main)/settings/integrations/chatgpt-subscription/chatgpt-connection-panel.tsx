@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { FormButton } from "@/components/form/button";
+import { FormDialog } from "@/components/form/overlays";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
@@ -34,6 +36,7 @@ export function ChatGptConnectionPanel({
     const [dialogOpen, setDialogOpen] = useState(false);
     const [message, setMessage] = useState("");
     const [busy, setBusy] = useState(false);
+    const [confirming, setConfirming] = useState(false);
     const [preferred, setPreferred] = useState(preferMyConnection);
 
     useEffect(() => {
@@ -72,7 +75,6 @@ export function ChatGptConnectionPanel({
     }
 
     async function disconnect() {
-        if (!window.confirm(`Disconnect the ${scope === "LOCATION" ? "location" : "personal"} ChatGPT connection from Estio?`)) return;
         setBusy(true);
         try {
             const response = await fetch("/api/admin/settings/integrations/chatgpt-subscription/device", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ operation: "disconnect", scope }) });
@@ -83,6 +85,7 @@ export function ChatGptConnectionPanel({
             setMessage("Could not disconnect ChatGPT. Try again.");
         } finally {
             setBusy(false);
+            setConfirming(false);
         }
     }
 
@@ -105,22 +108,26 @@ export function ChatGptConnectionPanel({
     }
 
     return <div className="space-y-4">
-        <div className="rounded-md bg-muted p-4 text-sm">
+        <div className="rounded-2xl bg-form-soft p-4 text-sm">
             <p className="font-medium">{connected ? (scope === "LOCATION" ? "Available for this location" : "Connected") : "Not connected"}</p>
             {identity && <p className="text-muted-foreground">{identity}{planType ? ` · ${planType}` : ""}</p>}
             {connected && health && <p className="text-muted-foreground">Connection health: {health === "connected" ? "Connected" : "Needs attention"}</p>}
             {verifiedAt && <p className="text-muted-foreground">Last verified {new Date(verifiedAt).toLocaleString()}</p>}
             {connected && usageLimits?.primary && <p className="text-muted-foreground">Subscription limit used: {Math.round(Number(usageLimits.primary.usedPercent || 0))}%{usageLimits.primary.resetsAt ? ` · resets ${new Date(Number(usageLimits.primary.resetsAt) * 1000).toLocaleString()}` : ""}</p>}
         </div>
-        {scope === "USER" && connected && <div className="flex min-h-11 items-center justify-between gap-4 rounded-md border p-3">
+        {scope === "USER" && connected && <div className="flex min-h-11 items-center justify-between gap-4 rounded-md bg-form-soft p-3">
             <Label htmlFor="prefer-personal" className="leading-5">Use my ChatGPT connection for my interactive AI requests.</Label>
             <Switch id="prefer-personal" checked={preferred} onCheckedChange={setPreference} />
         </div>}
         {canManage && <div className="flex flex-wrap gap-3">
-            <Button onClick={start} disabled={busy} className="min-h-11">{connected ? "Replace connection" : "Connect"}</Button>
-            {connected && <Button onClick={disconnect} disabled={busy} variant="outline" className="min-h-11">Disconnect</Button>}
+            <FormButton variant={connected ? "secondary" : "primary"} onClick={start} disabled={busy}>{connected ? "Replace connection" : "Connect"}</FormButton>
+            {connected && <FormButton onClick={() => setConfirming(true)} disabled={busy} variant="ghost">Disconnect</FormButton>}
         </div>}
         <div aria-live="polite" role="status" className="text-sm text-muted-foreground">{message}</div>
+
+        <FormDialog open={confirming} onOpenChange={next => { if (!busy) setConfirming(next); }} title="Disconnect ChatGPT?"
+            description={`The ${scope === "LOCATION" ? "Location" : "personal"} ChatGPT connection is removed from Estio. AI requests move to the next connection in your AI order. You can connect again later.`}
+            actions={<><FormButton variant="secondary" disabled={busy} onClick={() => setConfirming(false)}>Keep it</FormButton><FormButton variant="danger" loading={busy} onClick={disconnect}>Disconnect</FormButton></>}>{null}</FormDialog>
 
         <Dialog open={dialogOpen} onOpenChange={closeDialog}>
             <DialogContent>
@@ -144,7 +151,7 @@ export function ChatGptConnectionPanel({
                         </div>
                         <p className="text-sm text-muted-foreground">Waiting for ChatGPT…</p>
                     </>}
-                    {attempt?.state !== "waiting" && <p className={attempt?.state === "connected" ? "text-emerald-700" : "text-destructive"}>{attempt?.message || "Sign-in finished."}</p>}
+                    {attempt?.state !== "waiting" && <p className={attempt?.state === "connected" ? "text-form-added-text" : "text-destructive"}>{attempt?.message || "Sign-in finished."}</p>}
                 </div>
             </DialogContent>
         </Dialog>

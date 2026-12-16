@@ -105,7 +105,7 @@ export function AccessSessionsSection({ members }: { members: AccessMember[] }) 
               {member.lastSeenAt ? (
                 <>
                   <p suppressHydrationWarning>{formatDate(member.lastSeenAt)}</p>
-                  {member.recentlyActive && <p className="font-medium text-green-700">Recently active</p>}
+                  {member.recentlyActive && <p className="font-medium text-form-added-text">Recently active</p>}
                 </>
               ) : <p className="text-muted-foreground">No recorded activity</p>}
             </div>

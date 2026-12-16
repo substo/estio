@@ -1,4 +1,7 @@
 import Link from 'next/link';
+import { EmptyState } from '@/components/form/content';
+import { isGhlIntegrationEnabled } from '@/lib/ghl/integration-gate';
+import { SettingsCard, SettingsPage } from '../_components/settings-ui';
 import db from '@/lib/db';
 import { getActiveContactsAccess } from '@/lib/contacts/active-location-access';
 import { selectLocationRows } from '@/lib/location-backup/service';
@@ -13,9 +16,10 @@ const storedMediaExamples = [
   'Generated or imported media',
 ] as const;
 
-const connectedServices = [
+const allConnectedServices = [
   {
     name: 'GoHighLevel',
+    ghlOnly: true,
     description: 'May contain contacts, conversations, appointments, tasks, and property information.',
     note: 'External copies are kept unless separately removed from GoHighLevel.',
     links: [{ href: '/settings/integrations/ghl', label: 'Review GoHighLevel connection' }],
@@ -54,14 +58,14 @@ export const dynamic = 'force-dynamic';
 export default async function LocationDataPage() {
   const access = await getActiveContactsAccess();
   if (!access || access.role !== 'ADMIN') {
-    return <div className="p-6">A current ADMIN role is required.</div>;
+    return <SettingsPage title="Location data"><EmptyState title="Admins only">A current ADMIN role is required to review location data.</EmptyState></SettingsPage>;
   }
 
   const location = await db.location.findUnique({
     where: { id: access.locationId },
     select: { id: true, name: true },
   });
-  if (!location) return <div className="p-6">Location not found.</div>;
+  if (!location) return <SettingsPage title="Location data"><EmptyState title="Location not found">The active location could not be loaded. Select a location and try again.</EmptyState></SettingsPage>;
 
   const selected = await selectLocationRows(db, location.id, LOCATION_CLEAR_MODELS);
   const rowCounts = Object.fromEntries(
@@ -74,96 +78,63 @@ export default async function LocationDataPage() {
     db.analyticsVisitor.count({ where: { locationId: location.id } }),
     db.analyticsDailyRollup.count({ where: { locationId: location.id } }),
   ]);
+  const ghlEnabled = isGhlIntegrationEnabled();
+  const connectedServices = allConnectedServices.filter((service) => !('ghlOnly' in service) || ghlEnabled);
 
   return (
-    <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
-      <div>
-        <h1 className="text-2xl font-bold">Location data</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Review and manage the information belonging to {location.name || 'this location'}. Some information is stored in Estio, while connected services may keep their own copies.
-        </p>
-      </div>
-
-      <ResetAnalyticsCard counts={{ events, sessions, visitors, dailyRollups }} />
-
-      <section className="rounded-lg border p-4 sm:p-5" aria-labelledby="business-data-heading">
-        <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
-          <h2 id="business-data-heading" className="text-lg font-semibold">Business information in Estio</h2>
-          <p className="text-sm text-muted-foreground" aria-label={`${preview.totalRows.toLocaleString()} total records in this preview`}>
-            <span className="font-mono font-semibold text-foreground">{preview.totalRows.toLocaleString()}</span> total records
-          </p>
-        </div>
-        <p className="mt-2 text-sm text-muted-foreground">
-          These counts show Estio records and references grouped by the work they support.
-        </p>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+    <SettingsPage title="Location data" lead={`What is stored for ${location.name || 'this location'}. Connected services may keep their own copies.`}>
+      <SettingsCard id="business-data" title="Business information in Estio"
+        help="Records and references, grouped by the work they support."
+        actions={<span className="fm-tag" aria-label={`${preview.totalRows.toLocaleString()} total records in this preview`}>{preview.totalRows.toLocaleString()} records</span>}>
+        <div className="fm-set-grid">
           {preview.groups.map((group) => (
-            <article key={group.key} className="rounded-md border bg-muted/20 p-4">
-              <div className="flex items-start justify-between gap-3">
-                <h3 className="font-medium">{group.label}</h3>
-                <span
-                  className="shrink-0 whitespace-nowrap font-mono text-sm font-semibold"
-                  aria-label={`${group.count.toLocaleString()} records in ${group.label}`}
-                >
-                  {group.count.toLocaleString()} items
-                </span>
+            <article key={group.key} className="fm-set-stat" style={{ alignContent: "start" }}>
+              <div className="fm-set-head-row">
+                <h3 className="fm-h4">{group.label}</h3>
+                <span className="fm-tag" aria-label={`${group.count.toLocaleString()} records in ${group.label}`}>{group.count.toLocaleString()}</span>
               </div>
-              <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+              <ul className="fm-meta" style={{ margin: 0, paddingLeft: "1.1rem" }}>
                 {group.details.map((detail) => <li key={detail}>{detail}</li>)}
               </ul>
             </article>
           ))}
         </div>
-        <p className="mt-4 rounded-md border bg-muted/30 p-3 text-sm">
-          Full business-data deletion is not available from this page yet. Nothing in this section will be deleted unless a separate deletion feature is added and confirmed later.
-        </p>
-      </section>
+        <p className="fm-meta">Full business-data deletion is not available from this page yet. Nothing in this section will be deleted unless a separate deletion feature is added and confirmed later.</p>
+      </SettingsCard>
 
-      <section className="rounded-lg border p-4 sm:p-5" aria-labelledby="files-media-heading">
-        <h2 id="files-media-heading" className="text-lg font-semibold">Files and media</h2>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Photos, documents, voice notes, and message attachments may be stored separately from their Estio records. Deleting a record does not always delete the original uploaded file.
-        </p>
-        <ul className="mt-3 grid list-disc gap-x-8 gap-y-1 pl-5 text-sm sm:grid-cols-2">
+      <SettingsCard id="files-media" title="Files and media"
+        help="Photos, documents, voice notes and attachments can be stored apart from their records. Deleting a record does not always delete the uploaded file. The counts above are records, not files."
+        actions={<Link href="/settings/media" className="fm-link">Manage stored media</Link>}>
+        <ul className="fm-body" style={{ margin: 0, paddingLeft: "1.1rem", display: "grid", gap: "0.2rem" }}>
           {storedMediaExamples.map((example) => <li key={example}>{example}</li>)}
         </ul>
-        <p className="mt-3 text-sm text-muted-foreground">
-          The preview above counts Estio records or media references, not every uploaded file.
-        </p>
-        <Link href="/settings/media" className="mt-4 inline-flex text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:underline">
-          Manage stored media
-        </Link>
-      </section>
+      </SettingsCard>
 
-      <section className="rounded-lg border border-amber-300 bg-amber-50 p-4 sm:p-5" aria-labelledby="connected-services-heading">
-        <h2 id="connected-services-heading" className="text-lg font-semibold text-amber-950">Connected services and automatic imports</h2>
-        <p className="mt-2 text-sm text-amber-950">
-          <span className="font-semibold">Important:</span> Connected services may keep their own copies of contacts, messages, calendar events, tasks, or property information. They may also add information back to Estio after a reset.
-        </p>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+      <SettingsCard id="connected-services" title="Connected services and automatic imports"
+        help="Connected services may keep their own copies of contacts, messages, calendar events, tasks or property information. They may also add information back to Estio after a reset.">
+        <div className="fm-set-grid">
           {connectedServices.map((service) => (
-            <article key={service.name} className="rounded-md border border-amber-200 bg-white p-4">
-              <h3 className="font-medium text-amber-950">{service.name}</h3>
-              <p className="mt-2 text-sm text-amber-950">{service.description}</p>
-              <p className="mt-1 text-sm text-amber-900">{service.note}</p>
-              <div className="mt-3 flex flex-col items-start gap-2">
+            <article key={service.name} className="fm-set-stat" style={{ alignContent: "start" }}>
+              <h3 className="fm-h4">{service.name}</h3>
+              <p className="fm-body">{service.description}</p>
+              <p className="fm-meta">{service.note}</p>
+              <div style={{ display: "grid", gap: "0.35rem", marginTop: "0.35rem" }}>
                 {service.links.map((link) => (
-                  <Link key={link.href} href={link.href} className="text-sm font-medium text-amber-950 underline underline-offset-4 hover:no-underline focus-visible:no-underline">
-                    {link.label}
-                  </Link>
+                  <Link key={link.href} href={link.href} className="fm-link">{link.label}</Link>
                 ))}
               </div>
             </article>
           ))}
         </div>
-      </section>
+      </SettingsCard>
 
-      <section className="rounded-lg border p-4 sm:p-5" aria-labelledby="retained-heading">
-        <h2 id="retained-heading" className="text-lg font-semibold">Account and settings kept safe</h2>
-        <ul className="mt-3 grid list-disc gap-x-8 gap-y-2 pl-5 text-sm sm:grid-cols-2">
+      <SettingsCard id="retained" title="Account and settings kept safe" help="These are never removed by a cleanup.">
+        <ul className="fm-body" style={{ margin: 0, paddingLeft: "1.1rem", display: "grid", gap: "0.2rem" }}>
           {preview.retained.map((entry) => <li key={entry}>{entry}</li>)}
         </ul>
-      </section>
-    </main>
+      </SettingsCard>
+
+      <ResetAnalyticsCard counts={{ events, sessions, visitors, dailyRollups }} />
+    </SettingsPage>
   );
 }

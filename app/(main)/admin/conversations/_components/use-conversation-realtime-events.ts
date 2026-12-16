@@ -208,6 +208,7 @@ export function useConversationRealtimeEvents({
     applyRealtimeMessagePatch,
     upsertActivityEntryInWorkspace,
     removeActivityEntryFromWorkspace,
+    onScheduledMessagesChanged,
     prefetchWorkspaceCore,
     getCachedWorkspaceCoreSnapshot,
     cacheWorkspaceCoreSnapshot,

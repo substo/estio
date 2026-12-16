@@ -1,10 +1,12 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
+import Link from "next/link";
+import { FormButton, FormDialog } from "@/components/form";
 import { Input } from "@/components/ui/input";
-import { Loader2, Search, ArrowLeft, ArrowRight, Link2, AlertTriangle, Link as LinkIcon, Unlink, CheckCircle, RefreshCw, ChevronLeft, ChevronRight } from "lucide-react";
+import { Loader2, Search, ArrowLeft, ArrowRight, Link2, AlertTriangle, Link as LinkIcon, Unlink, CheckCircle, ChevronLeft, ChevronRight } from "lucide-react";
+import { useCrmRealm } from "../../_components/crm-realm";
+import { SyncNotice } from "./sync-notice";
 import { searchGoogleContactsAction, resolveSyncConflict, unlinkGoogleContact, getGoogleContactAction, warmupGoogleContactsSearchAction } from "../actions";
 import { useToast } from "@/components/ui/use-toast";
 import { ContactData } from "./contact-form";
@@ -47,6 +49,8 @@ export function GoogleSyncManager({
     onOpenChange
 }: GoogleSyncManagerProps) {
     const { toast } = useToast();
+    const crmName = useCrmRealm() === "substo" ? "Substo" : "Estio";
+    const [confirmUnlink, setConfirmUnlink] = useState(false);
     const [step, setStep] = useState<'view' | 'search'>('view');
     const [loading, setLoading] = useState(false);
     const [resolving, setResolving] = useState(false);
@@ -172,7 +176,7 @@ export function GoogleSyncManager({
                 setAuthExpired(true);
             } else {
                 // 404 or error - Link broken. Auto-recover UI.
-                toast({ title: "Sync Issue", description: "Linked contact not found. Searching for match...", variant: "default" });
+                toast({ title: "Sync issue", description: "Linked contact not found. Searching for match...", variant: "default" });
                 setGoogleData(null);
                 const fallbackQuery = contact.phone || contact.email;
                 if (fallbackQuery) {
@@ -243,7 +247,7 @@ export function GoogleSyncManager({
                         setGoogleData(detailRes.data);
                     } else if (detailRes.message === 'GOOGLE_AUTH_EXPIRED') {
                         setAuthExpired(true);
-                        toast({ title: "Google Session Expired", description: "Reconnect Google and try again.", variant: "destructive" });
+                        toast({ title: "Google session expired", description: "Reconnect Google and try again.", variant: "destructive" });
                         return;
                     }
                 }
@@ -287,14 +291,14 @@ export function GoogleSyncManager({
             ? !arePhoneNumbersEquivalent(localVal, googleVal)
             : String(localVal || '').trim() !== String(googleVal || '').trim();
         return (
-            <div className={`grid grid-cols-2 gap-4 py-2 border-b last:border-0 ${mismatch ? 'bg-yellow-50/50' : ''}`}>
+            <div className={`grid grid-cols-2 gap-4 border-b border-form-line py-2 last:border-0 ${mismatch ? 'bg-form-soft' : ''}`}>
                 <div className="text-sm">
-                    <span className="text-xs text-muted-foreground block">{label}</span>
-                    <span className={mismatch ? 'font-medium text-blue-700' : ''}>{localVal || '-'}</span>
+                    <span className="block text-xs text-form-muted">{label}</span>
+                    <span className={mismatch ? 'font-medium text-form-ink' : 'text-form-body'}>{localVal || '-'}</span>
                 </div>
                 <div className="text-sm">
-                    <span className="text-xs text-muted-foreground block">{label}</span>
-                    <span className={mismatch ? 'font-medium text-green-700' : ''}>{googleVal || '-'}</span>
+                    <span className="block text-xs text-form-muted">{label}</span>
+                    <span className={mismatch ? 'font-medium text-form-ink' : 'text-form-body'}>{googleVal || '-'}</span>
                 </div>
             </div>
         );
@@ -302,118 +306,142 @@ export function GoogleSyncManager({
 
     const getStatusHeader = () => {
         if (authExpired) return (
-            <div className="flex items-center gap-2 text-red-700 bg-red-50 p-3 rounded-md mb-4 border border-red-200">
-                <AlertTriangle className="h-5 w-5" />
-                <div className="text-sm">
-                    <span className="font-semibold block">Google Session Expired</span>
-                    <span>Your connection to Google has expired. </span>
-                    <a href="/api/google/auth" className="underline font-medium hover:text-red-900">Reconnect Account</a>
-                </div>
-            </div>
+            <SyncNotice tone="error" title="Google session expired" icon={<AlertTriangle />}>
+                <span>Your connection to Google has expired. </span>
+                <a href="/api/google/auth" className="font-medium underline">Reconnect Google</a>
+            </SyncNotice>
         );
         if (notConnected) return (
-            <div className="flex items-center gap-2 text-orange-700 bg-orange-50 p-3 rounded-md mb-4 border border-orange-200">
-                <AlertTriangle className="h-5 w-5" />
-                <div className="text-sm">
-                    <span className="font-semibold block">Google Not Connected</span>
-                    <span>This feature requires Google Contacts integration. </span>
-                    <a href="/admin/integrations" className="underline font-medium hover:text-orange-900">Connect in Integrations</a>
-                </div>
-            </div>
+            <SyncNotice tone="notice" title="Google not connected" icon={<AlertTriangle />}>
+                <span>This feature requires Google Contacts integration. </span>
+                <Link href="/settings/integrations/google" className="font-medium underline">Connect Google</Link>
+            </SyncNotice>
         );
         if (hasError) return (
-            <div className="flex items-center gap-2 text-yellow-700 bg-yellow-50 p-3 rounded-md mb-4 border border-yellow-200">
-                <AlertTriangle className="h-5 w-5" />
-                <div className="text-sm">
-                    <span className="font-semibold block">Sync Error Detected</span>
-                    {contact.error}
-                </div>
-            </div>
+            <SyncNotice tone="error" title="Sync error" icon={<AlertTriangle />}>
+                {contact.error}
+            </SyncNotice>
         );
         if (isLinked) return (
-            <div className="flex items-center gap-2 text-green-700 bg-green-50 p-3 rounded-md mb-4 border border-green-200">
-                <CheckCircle className="h-5 w-5" />
-                <div className="text-sm">
-                    <span className="font-semibold block">Contact Synced</span>
-                    Linked to Google Contact.
-                </div>
-            </div>
+            <SyncNotice tone="synced" title="Contact synced" icon={<CheckCircle />}>
+                Linked to Google Contact.
+            </SyncNotice>
         );
         return (
-            <div className="flex items-center gap-2 text-gray-700 bg-gray-50 p-3 rounded-md mb-4 border border-gray-200">
-                <Link2 className="h-5 w-5" />
-                <div className="text-sm">
-                    <span className="font-semibold block">Not Linked</span>
-                    Search to link or create a new contact in Google.
-                </div>
-            </div>
+            <SyncNotice tone="notice" title="Not linked" icon={<Link2 />}>
+                Search to link or create a new contact in Google.
+            </SyncNotice>
         );
     };
 
     return (
-        <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="sm:max-w-[800px]">
-                <DialogHeader>
-                    <div className="flex items-center justify-between">
-                        <div>
-                            <DialogTitle>Google Sync Manager</DialogTitle>
-                            <DialogDescription>
-                                Manage synchronization between Estio CRM and Google Contacts.
-                            </DialogDescription>
-                        </div>
+        <>
+        <FormDialog
+            open={open}
+            onOpenChange={onOpenChange}
+            wide
+            title="Google sync"
+            description={`Keep this contact the same in ${crmName} and Google Contacts.`}
+            actions={
+                <div className="flex w-full flex-col gap-2">
+                    <div className="flex w-full flex-wrap gap-2">
+                        {/* Push Local */}
+                        <FormButton
+                            variant="secondary"
+                            className="flex-1"
+                            onClick={() => handleAction('use_local')}
+                            disabled={resolving}
+                            loading={resolving}
+                            icon={<ArrowRight aria-hidden="true" />}
+                        >
+                            Push {crmName} to Google
+                        </FormButton>
 
-                        {/* Navigation Controls */}
-                        {isMultiMode && (
-                            <div className="flex items-center gap-2">
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={goToPrevious}
-                                    disabled={currentIndex <= 0 || loading}
-                                    title="Previous (←)"
-                                >
-                                    <ChevronLeft className="h-4 w-4" />
-                                </Button>
-                                <span className="text-sm text-muted-foreground min-w-[80px] text-center">
-                                    {currentIndex + 1} of {totalContacts}
-                                </span>
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={goToNext}
-                                    disabled={currentIndex >= totalContacts - 1 || loading}
-                                    title="Next (→)"
-                                >
-                                    <ChevronRight className="h-4 w-4" />
-                                </Button>
-                            </div>
+                        {/* Pull Google */}
+                        <FormButton
+                            variant="secondary"
+                            className="flex-1"
+                            onClick={() => handleAction('use_google')}
+                            disabled={resolving || !googleData}
+                            icon={<ArrowLeft aria-hidden="true" />}
+                        >
+                            Pull Google to {crmName}
+                        </FormButton>
+                    </div>
+
+                    <div className="flex w-full justify-center gap-2">
+                        {/* Unlink */}
+                        {isLinked && (
+                            <FormButton
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setConfirmUnlink(true)}
+                                disabled={resolving}
+                                className="text-form-danger"
+                                icon={<Unlink aria-hidden="true" />}
+                            >
+                                Unlink contact
+                            </FormButton>
+                        )}
+
+                        {/* Link / Relink */}
+                        {googleData && (
+                            <FormButton
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => handleAction('link_only')}
+                                disabled={resolving}
+                                icon={<LinkIcon aria-hidden="true" />}
+                            >
+                                {isLinked ? 'Relink only' : 'Link only'}
+                            </FormButton>
                         )}
                     </div>
-                </DialogHeader>
-
-                {/* Current Contact Name */}
+                </div>
+            }
+        >
+            <div className="space-y-4">
+                {/* Navigation Controls */}
                 {isMultiMode && (
-                    <div className="text-sm font-medium text-center border-b pb-2 mb-2">
-                        {contact?.name || contact?.phone || contact?.email || 'Unknown Contact'}
+                    <div className="flex items-center justify-center gap-2">
+                        <FormButton
+                            variant="secondary"
+                            size="icon-sm"
+                            aria-label="Previous contact"
+                            onClick={goToPrevious}
+                            disabled={currentIndex <= 0 || loading}
+                            title="Previous (←)"
+                            icon={<ChevronLeft aria-hidden="true" />}
+                        />
+                        <span className="min-w-[8rem] text-center text-sm text-form-muted">
+                            {contact?.name || contact?.phone || contact?.email || 'Unknown contact'} · {currentIndex + 1} of {totalContacts}
+                        </span>
+                        <FormButton
+                            variant="secondary"
+                            size="icon-sm"
+                            aria-label="Next contact"
+                            onClick={goToNext}
+                            disabled={currentIndex >= totalContacts - 1 || loading}
+                            title="Next (→)"
+                            icon={<ChevronRight aria-hidden="true" />}
+                        />
                     </div>
                 )}
 
                 {getStatusHeader()}
 
-                <div className="grid grid-cols-2 gap-4 border rounded-md p-4 bg-muted/10">
-                    <div className="font-semibold text-center border-b pb-2 text-blue-700">Estio CRM (Local)</div>
-                    <div className="font-semibold text-center border-b pb-2 text-green-700 flex justify-between items-center">
-                        <span>Google Contacts</span>
-                        <Button type="button" variant="ghost" size="sm" onClick={() => {
+                <div className="grid grid-cols-2 gap-4 rounded-lg bg-form-surface p-4">
+                    <h3 className="border-b border-form-line pb-2 text-sm font-semibold text-form-ink">In {crmName}</h3>
+                    <div className="flex items-center justify-between border-b border-form-line pb-2">
+                        <h3 className="text-sm font-semibold text-form-ink">Google Contacts</h3>
+                        <FormButton variant="ghost" size="sm" icon={<Search aria-hidden="true" />} onClick={() => {
                             const defaultQuery = getPreferredGoogleContactSearchQuery(contact);
                             setSearchQuery(defaultQuery);
                             if (defaultQuery) handleSearch(defaultQuery, false, { phoneFallback: false });
                             setStep('search');
-                        }} className="h-6">
-                            <Search className="h-3 w-3 mr-1" /> {googleData ? 'Find Different' : 'Find Match'}
-                        </Button>
+                        }}>
+                            {googleData ? 'Find different' : 'Find match'}
+                        </FormButton>
                     </div>
 
                     {/* Comparison Area */}
@@ -425,15 +453,15 @@ export function GoogleSyncManager({
                                 {renderComparisonRow("Phone", contact.phone, googleData.phone)}
                             </>
                         ) : (
-                            <div className="text-center py-8 text-muted-foreground">
+                            <div className="py-8 text-center text-sm text-form-muted">
                                 {loading ? (
-                                    <span>Searching Google...</span>
+                                    <span>Searching Google…</span>
                                 ) : searchQuery ? (
                                     <div className="flex flex-col items-center gap-2">
                                         <span>No matching contact found in Google.</span>
-                                        <Button type="button" size="sm" variant="outline" onClick={() => handleAction('use_local')}>
-                                            Create New Contact
-                                        </Button>
+                                        <FormButton size="sm" variant="secondary" onClick={() => handleAction('use_local')}>
+                                            Create new contact
+                                        </FormButton>
                                     </div>
                                 ) : (
                                     <span>Enter a name, email or phone to search.</span>
@@ -445,99 +473,60 @@ export function GoogleSyncManager({
 
                 {/* Search Area */}
                 {step === 'search' && (
-                    <div className="border rounded-md p-4 bg-white dark:bg-gray-900 mt-4">
-                        <h4 className="text-sm font-semibold mb-2">Search Google Contacts</h4>
-                        <div className="flex gap-2 mb-4">
+                    <div className="rounded-lg bg-form-soft p-4">
+                        <h3 className="mb-2 text-sm font-semibold text-form-ink">Search Google contacts</h3>
+                        <div className="mb-4 flex gap-2">
                             <Input
                                 value={searchQuery}
                                 onChange={e => setSearchQuery(e.target.value)}
-                                placeholder="Search by phone, email, or name..."
+                                placeholder="Search by phone, email or name…"
                             />
-                            <Button type="button" onClick={() => handleSearch(searchQuery, false, { phoneFallback: false })} disabled={loading}>
-                                {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
-                            </Button>
+                            <FormButton
+                                variant="primary"
+                                aria-label="Search"
+                                onClick={() => handleSearch(searchQuery, false, { phoneFallback: false })}
+                                disabled={loading}
+                                loading={loading}
+                                icon={<Search aria-hidden="true" />}
+                            />
                         </div>
-                        <div className="max-h-[200px] overflow-y-auto space-y-2">
+                        <div className="max-h-[200px] space-y-2 overflow-y-auto">
                             {searchResults.map((res: any) => (
-                                <div key={res.resourceName} className="flex justify-between items-center p-2 border rounded hover:bg-gray-50 cursor-pointer"
+                                <div key={res.resourceName} className="flex cursor-pointer items-center justify-between rounded-lg bg-form-surface p-3 hover:bg-form-soft-hover"
                                     onClick={() => { setGoogleData(res); setStep('view'); }}>
                                     <div>
-                                        <div className="font-medium">{res.name}</div>
-                                        <div className="text-xs text-muted-foreground">
+                                        <div className="font-medium text-form-ink">{res.name}</div>
+                                        <div className="text-xs text-form-muted">
                                             {[res.phone, res.email].filter(Boolean).join(" · ")}
                                         </div>
                                     </div>
-                                    <Button type="button" size="sm" variant="secondary">Select</Button>
+                                    <FormButton size="sm" variant="secondary">Select</FormButton>
                                 </div>
                             ))}
                             {searchResults.length === 0 && !loading && (
-                                <p className="text-sm text-muted-foreground text-center py-2">No results found.</p>
+                                <p className="py-2 text-center text-sm text-form-muted">No results found.</p>
                             )}
                         </div>
                     </div>
                 )}
+            </div>
+        </FormDialog>
 
-                <DialogFooter className="gap-2 sm:justify-center mt-6">
-                    <div className="flex flex-col gap-2 w-full">
-                        <div className="flex gap-2 w-full justify-between">
-                            {/* Push Local */}
-                            <Button
-                                type="button"
-                                variant="outline"
-                                className="flex-1 border-blue-200 hover:bg-blue-50 text-blue-700"
-                                onClick={() => handleAction('use_local')}
-                                disabled={resolving}
-                            >
-                                {resolving ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <ArrowRight className="h-4 w-4 mr-2" />}
-                                Push Local {'>'} Google
-                            </Button>
-
-                            {/* Pull Google */}
-                            <Button
-                                type="button"
-                                variant="outline"
-                                className="flex-1 border-green-200 hover:bg-green-50 text-green-700"
-                                onClick={() => handleAction('use_google')}
-                                disabled={resolving || !googleData}
-                            >
-                                <ArrowLeft className="h-4 w-4 mr-2" />
-                                Google {'>'} Local
-                            </Button>
-                        </div>
-
-                        <div className="flex gap-2 w-full justify-center mt-2">
-                            {/* Unlink */}
-                            {isLinked && (
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => handleAction('unlink')}
-                                    disabled={resolving}
-                                    className="text-red-500 hover:text-red-700 hover:bg-red-50"
-                                >
-                                    <Unlink className="h-4 w-4 mr-2" />
-                                    Unlink Contact
-                                </Button>
-                            )}
-
-                            {/* Link / Relink */}
-                            {googleData && (
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => handleAction('link_only')}
-                                    disabled={resolving}
-                                >
-                                    <LinkIcon className="h-4 w-4 mr-2" />
-                                    {isLinked ? 'Relink Only' : 'Link Only'}
-                                </Button>
-                            )}
-                        </div>
-                    </div>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
+        <FormDialog
+            open={confirmUnlink}
+            onOpenChange={setConfirmUnlink}
+            title="Unlink from Google?"
+            description="The contact stays in both places but stops syncing."
+            actions={
+                <>
+                    <FormButton variant="secondary" onClick={() => setConfirmUnlink(false)}>Cancel</FormButton>
+                    <FormButton variant="danger" disabled={resolving} loading={resolving} onClick={async () => {
+                        await handleAction('unlink');
+                        setConfirmUnlink(false);
+                    }}>Unlink</FormButton>
+                </>
+            }
+        />
+        </>
     );
 }

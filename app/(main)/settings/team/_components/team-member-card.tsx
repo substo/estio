@@ -42,6 +42,8 @@ interface TeamMemberCardProps {
     activeLocation: { id: string; name: string | null };
     removalMembers: { id: string; email: string; name: string }[];
     hasOtherMembership: boolean;
+    /** Show the GoHighLevel calendar controls. Only locations with GoHighLevel connected have them. */
+    showCalendar?: boolean;
 }
 
 function getDisplayName(user: { firstName?: string | null; lastName?: string | null; email: string }): string {
@@ -54,7 +56,7 @@ function getInitials(user: { firstName?: string | null; lastName?: string | null
     return user.email[0].toUpperCase();
 }
 
-export function TeamMemberCard({ user, calendars, isAdmin, isCurrentUser, activeLocation, removalMembers, hasOtherMembership }: TeamMemberCardProps) {
+export function TeamMemberCard({ user, calendars, isAdmin, isCurrentUser, activeLocation, removalMembers, hasOtherMembership, showCalendar = false }: TeamMemberCardProps) {
     const router = useRouter();
     const [loading, setLoading] = useState(false);
     const [selectedCalendar, setSelectedCalendar] = useState(user.ghlCalendarId || "none");
@@ -96,16 +98,16 @@ export function TeamMemberCard({ user, calendars, isAdmin, isCurrentUser, active
         <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                 <div className="flex items-center gap-3">
-                    <div className="h-10 w-10 rounded-full bg-gradient-to-br from-blue-500 to-purple-500 flex items-center justify-center text-white font-medium">
+                    <div className="h-10 w-10 rounded-full bg-form-ink flex items-center justify-center text-form-canvas font-medium">
                         {getInitials(user)}
                     </div>
                     <div>
                         <CardTitle className="text-base font-medium flex items-center gap-2">
                             {getDisplayName(user)}
                             {isCurrentUser && <Badge variant="outline" className="text-xs">You</Badge>}
-                            {role === 'ADMIN' && <Badge className="bg-purple-100 text-purple-700 hover:bg-purple-200 border-none text-xs">Admin</Badge>}
-                            {!roleData && <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-800">Access setup incomplete</Badge>}
-                            {!isProfileComplete && <Badge variant="destructive" className="bg-red-100 text-red-700 hover:bg-red-200 border-none text-xs">Profile Incomplete</Badge>}
+                            {role === 'ADMIN' && <Badge className="bg-form-soft text-form-accent hover:bg-form-soft border-none text-xs">Admin</Badge>}
+                            {!roleData && <Badge variant="outline" className="border-form-line bg-form-notice-bg text-form-notice">Access setup incomplete</Badge>}
+                            {!isProfileComplete && <Badge variant="destructive" className="bg-form-removed-bg text-form-danger hover:bg-form-removed-bg border-none text-xs">Profile Incomplete</Badge>}
                         </CardTitle>
                         <div className="text-sm text-muted-foreground">{user.email}</div>
                     </div>
@@ -143,10 +145,10 @@ export function TeamMemberCard({ user, calendars, isAdmin, isCurrentUser, active
             </CardHeader>
             {showManagement && <CardContent id={`team-user-management-${user.id}`} className="space-y-4 border-t pt-4">
                 {isAdmin && !isCurrentUser && !roleData && (
-                    <div className="flex flex-col gap-3 rounded-md border border-amber-300 bg-amber-50 p-3 sm:flex-row sm:items-center sm:justify-between" role="status">
+                    <div className="flex flex-col gap-3 rounded-md border border-form-line bg-form-notice-bg p-3 sm:flex-row sm:items-center sm:justify-between" role="status">
                         <div>
-                            <p className="text-sm font-medium text-amber-950">Restore this member&apos;s access</p>
-                            <p className="text-xs text-amber-900">Reconnect an existing Estio account or send a new Clerk invitation if no account exists.</p>
+                            <p className="text-sm font-medium text-form-notice">Restore this member&apos;s access</p>
+                            <p className="text-xs text-form-notice">Reconnect an existing Estio account or send a new Clerk invitation if no account exists.</p>
                         </div>
                         <InviteUserDialog
                             initialEmail={user.email}
@@ -157,7 +159,7 @@ export function TeamMemberCard({ user, calendars, isAdmin, isCurrentUser, active
                     </div>
                 )}
                 {isAdmin && !isCurrentUser && (
-                    <div className="flex flex-col gap-3 rounded-md border border-red-200 bg-red-50/40 p-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex flex-col gap-3 rounded-md border border-form-line bg-form-removed-bg p-3 sm:flex-row sm:items-center sm:justify-between">
                         <div>
                             <p className="text-sm font-medium">Remove from this location</p>
                             <p className="text-xs text-muted-foreground">{roleData
@@ -195,10 +197,11 @@ export function TeamMemberCard({ user, calendars, isAdmin, isCurrentUser, active
                 <div className="flex items-center justify-between">
                     <div className="text-xs text-muted-foreground">
                         Joined <span suppressHydrationWarning>{user.createdAt.toLocaleDateString()}</span>
-                        {user.ghlUserId && (
-                            <span className="ml-2 text-green-600">• GHL Linked</span>
+                        {showCalendar && user.ghlUserId && (
+                            <span className="ml-2 text-form-added-text">• GHL Linked</span>
                         )}
                     </div>
+                    {showCalendar && (
                     <div className="flex items-center gap-2">
                         <Calendar className="h-4 w-4 text-muted-foreground" />
                         <span className="text-sm text-muted-foreground">GHL Calendar:</span>
@@ -226,7 +229,7 @@ export function TeamMemberCard({ user, calendars, isAdmin, isCurrentUser, active
                                 router.refresh();
                             }}
                         />
-                    </div>
+                    </div>)}
                 </div>
             </CardContent>}
         </Card>

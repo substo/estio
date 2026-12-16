@@ -27,6 +27,7 @@ import { getContactHistory } from '../fetch-helpers';
 import { HistoryTab } from './history-tab';
 import { DeleteContactDialog } from './delete-contact-dialog';
 
+import { formTabTriggerClass } from '@/components/form';
 import { ContactForm, type ContactData, type ContactIdentityPatch } from './contact-form';
 import { CONTACT_TYPE_CONFIG, DEFAULT_CONTACT_TYPE, isKnownContactType, type ContactType } from './contact-types';
 import { MergeContactDialog } from './merge-contact-dialog';
@@ -34,14 +35,14 @@ import { MergeContactDialog } from './merge-contact-dialog';
 const ContactTaskManager = dynamic(
     () => import('@/components/tasks/contact-task-manager').then((mod) => mod.ContactTaskManager),
     {
-        loading: () => <div className="h-24 rounded-xl bg-slate-100 animate-pulse" />,
+        loading: () => <div className="fm-panel h-24 animate-pulse" aria-hidden="true" />,
     }
 );
 
 const ContactViewingManager = dynamic(
     () => import('@/components/tasks/contact-viewing-manager').then((mod) => mod.ContactViewingManager),
     {
-        loading: () => <div className="h-24 rounded-xl bg-slate-100 animate-pulse" />,
+        loading: () => <div className="fm-panel h-24 animate-pulse" aria-hidden="true" />,
     }
 );
 
@@ -95,7 +96,7 @@ export function EditContactForm({ contact, onSuccess, onDelete, onContactSaved, 
 
     const handlePullFromCrm = async () => {
         if (!crmLeadId) {
-            toast({ title: "Error", description: "Please enter a CRM Lead ID", variant: "destructive" });
+            toast({ title: "Lead ID needed", description: "Enter the lead ID from the old CRM.", variant: "destructive" });
             return;
         }
         setIsPulling(true);
@@ -118,7 +119,7 @@ export function EditContactForm({ contact, onSuccess, onDelete, onContactSaved, 
 
     const handleMergeConfirm = async (mergedData: any) => {
         setMergeModalOpen(false);
-        toast({ title: "Updating contact...", description: "Saving merged data." });
+        toast({ title: "Updating contact…", description: "Saving the merged data." });
 
         try {
             const res = await updateContactAction(contact.id, mergedData);
@@ -167,9 +168,9 @@ export function EditContactForm({ contact, onSuccess, onDelete, onContactSaved, 
                 additionalTabCount={showViewings ? 3 : 2}
                 additionalTabs={
                     <>
-                        {showViewings ? <TabsTrigger value="viewings">Viewings</TabsTrigger> : null}
-                        <TabsTrigger value="tasks">Tasks</TabsTrigger>
-                        <TabsTrigger value="history">History</TabsTrigger>
+                        {showViewings ? <TabsTrigger value="viewings" className={formTabTriggerClass}>Viewings</TabsTrigger> : null}
+                        <TabsTrigger value="tasks" className={formTabTriggerClass}>Tasks</TabsTrigger>
+                        <TabsTrigger value="history" className={formTabTriggerClass}>History</TabsTrigger>
                     </>
                 }
                 additionalTabContent={(isEditing) => (
@@ -203,10 +204,10 @@ export function EditContactForm({ contact, onSuccess, onDelete, onContactSaved, 
                     <>
                         <DropdownMenuItem onSelect={() => setPullModalOpen(true)}>
                             <UploadCloud className="mr-2 h-4 w-4" />
-                            Pull from CRM
+                            Pull from old CRM
                         </DropdownMenuItem>
                         <DropdownMenuItem onSelect={() => setMergeContactDialogOpen(true)}>
-                            Merge
+                            Merge with another contact
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem
@@ -214,7 +215,7 @@ export function EditContactForm({ contact, onSuccess, onDelete, onContactSaved, 
                             onSelect={() => setDeleteContactDialogOpen(true)}
                         >
                             <Trash className="mr-2 h-4 w-4" />
-                            Delete Contact
+                            Delete contact
                         </DropdownMenuItem>
                     </>
                 }
@@ -223,15 +224,16 @@ export function EditContactForm({ contact, onSuccess, onDelete, onContactSaved, 
             <Dialog open={pullModalOpen} onOpenChange={setPullModalOpen}>
                 <DialogContent>
                     <DialogHeader>
-                        <DialogTitle>Pull from Old CRM</DialogTitle>
+                        <DialogTitle>Pull from the old CRM</DialogTitle>
                         <DialogDescription>
-                            Enter the numeric Lead ID from the old CRM to pull data. This will update this contact.
+                            Enter the lead ID from the old CRM. You can review the changes before this contact is updated.
                         </DialogDescription>
                     </DialogHeader>
                     <div className="space-y-4 py-4">
                         <div className="space-y-2">
-                            <Label>CRM Lead ID</Label>
+                            <Label htmlFor="crm-lead-id">Old CRM lead ID</Label>
                             <Input
+                                id="crm-lead-id"
                                 value={crmLeadId}
                                 onChange={(e) => setCrmLeadId(e.target.value)}
                                 placeholder="e.g. 12345"
@@ -242,7 +244,7 @@ export function EditContactForm({ contact, onSuccess, onDelete, onContactSaved, 
                         <Button variant="outline" onClick={() => setPullModalOpen(false)}>Cancel</Button>
                         <Button onClick={handlePullFromCrm} disabled={isPulling}>
                             {isPulling && <RefreshCw className="mr-2 h-4 w-4 animate-spin" />}
-                            {isPulling ? 'Pulling...' : 'Pull Data'}
+                            {isPulling ? 'Pulling…' : 'Pull data'}
                         </Button>
                     </DialogFooter>
                 </DialogContent>
@@ -332,9 +334,9 @@ export function EditContactDialog({ contact, leadSources = [], trigger, isOutloo
                 data-contact-edit-shell-ready="true"
             >
                 <DialogHeader className="shrink-0 pr-8">
-                    <DialogTitle>Edit Contact</DialogTitle>
+                    <DialogTitle>Edit contact</DialogTitle>
                     <DialogDescription>
-                        Update contact details.
+                        Change the details, then save.
                     </DialogDescription>
                 </DialogHeader>
                 <EditContactForm

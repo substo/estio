@@ -1,11 +1,14 @@
 "use client";
 
-import { useActionState } from "react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { useActionState, useId, useState } from "react";
+import { FormButton } from "@/components/form/button";
+import { Field } from "@/components/form/content";
+import { FormDialog } from "@/components/form/overlays";
+import { StateTag } from "../_components/settings-ui";
+import { SaveNote } from "../_components/settings-controls";
 import type { AiProviderActionState } from "./ai-provider-actions";
 
+/** One key for the Location: "Saved" with Replace, Test and Disconnect when it exists; a key box when it does not. The saved key never reaches the browser. */
 export function LocationAiKeyForm({
     provider,
     hasKey,
@@ -16,34 +19,42 @@ export function LocationAiKeyForm({
     action: (state: AiProviderActionState, data: FormData) => Promise<AiProviderActionState>;
 }) {
     const [state, formAction, pending] = useActionState(action, {});
+    const [replacing, setReplacing] = useState(false);
+    const [confirming, setConfirming] = useState(false);
+    const formId = useId();
+    const showBox = !hasKey || replacing;
     return (
-        <form action={formAction} className="space-y-5">
-            <div className="space-y-2">
-                <Label htmlFor="apiKey">{hasKey ? `Replace ${provider} key` : `${provider} key`}</Label>
-                <Input id="apiKey" name="apiKey" type="password" autoComplete="off" placeholder={hasKey ? "Enter a new key to replace the saved connection" : "Paste the key here"} className="min-h-11" />
-                <p className="text-sm text-muted-foreground">The saved key is encrypted and is never returned to your browser.</p>
+        <form id={formId} action={formAction} style={{ display: "grid", gap: "1rem" }}>
+            <div className="fm-set-row">
+                <div className="fm-set-text">
+                    <p className="fm-h4">{provider} key</p>
+                    <p className="fm-meta">{hasKey ? "Saved. It is encrypted and never shown again." : "Not connected yet."}</p>
+                </div>
+                <div className="fm-set-control">
+                    <StateTag on={hasKey} onLabel="Connected" offLabel="Not connected" />
+                    {hasKey && !replacing ? <>
+                        <FormButton type="submit" name="operation" value="test" variant="secondary" size="sm" loading={pending}>Test connection</FormButton>
+                        <FormButton variant="secondary" size="sm" onClick={() => setReplacing(true)}>Replace</FormButton>
+                        <FormButton variant="ghost" size="sm" onClick={() => setConfirming(true)}>Disconnect</FormButton>
+                    </> : null}
+                </div>
             </div>
-            <div className="flex flex-wrap gap-3">
-                <Button name="operation" value="save" disabled={pending} className="min-h-11">{hasKey ? "Replace and test" : "Save and test"}</Button>
-                {hasKey && <Button name="operation" value="test" variant="outline" disabled={pending} className="min-h-11">Test connection</Button>}
-                {hasKey && (
-                    <Button
-                        name="operation"
-                        value="remove"
-                        variant="destructive"
-                        disabled={pending}
-                        className="min-h-11"
-                        onClick={(event) => {
-                            if (!window.confirm(`Remove the saved ${provider} connection?`)) event.preventDefault();
-                        }}
-                    >
-                        Remove
-                    </Button>
-                )}
-            </div>
-            <div aria-live="polite" role="status" className={state.error ? "text-sm text-destructive" : "text-sm text-emerald-700"}>
-                {state.error || state.message}
-            </div>
+            {showBox ? <>
+                <Field label={hasKey ? `New ${provider} key` : `${provider} key`}>
+                    <input className="fm-field" name="apiKey" type="password" autoComplete="off" spellCheck={false} placeholder="Paste the key here" />
+                </Field>
+                <div className="fm-set-actions">
+                    <FormButton type="submit" name="operation" value="save" variant="primary" loading={pending}>{pending ? "Testing…" : hasKey ? "Replace and test" : "Save and test"}</FormButton>
+                    {replacing ? <FormButton variant="ghost" onClick={() => setReplacing(false)}>Cancel</FormButton> : null}
+                </div>
+            </> : null}
+            <SaveNote error={state.error} saved={Boolean(state.message)} savedText={state.message} />
+            <FormDialog open={confirming} onOpenChange={next => { if (!pending) setConfirming(next); }} title={`Disconnect ${provider}?`}
+                description={`The saved key is deleted. Anything that uses ${provider} moves to the next connection in your AI order, or stops if nothing else can run it.`}
+                actions={<>
+                    <FormButton variant="secondary" disabled={pending} onClick={() => setConfirming(false)}>Keep it</FormButton>
+                    <FormButton type="submit" form={formId} name="operation" value="remove" variant="danger" loading={pending} onClick={() => setTimeout(() => setConfirming(false), 0)}>Disconnect</FormButton>
+                </>}>{null}</FormDialog>
         </form>
     );
 }

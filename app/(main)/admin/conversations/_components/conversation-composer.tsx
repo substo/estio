@@ -506,7 +506,7 @@ export function ConversationComposer({
     const noteHasDraft = addNoteText.trim().length > 0;
     const textareaValue = isNoteMode ? addNoteText : draft;
     const textareaHasDraft = isNoteMode ? noteHasDraft : composerHasDraft;
-    const noteModeShellClassName = "border border-amber-200 bg-amber-50/80 focus-within:ring-2 focus-within:ring-amber-500/20 focus-within:border-amber-300";
+    const noteModeShellClassName = "border border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-[color:color-mix(in_srgb,var(--form-notice-bg)_80%,var(--form-surface))] focus-within:ring-2 focus-within:ring-[color:color-mix(in_srgb,var(--form-notice)_20%,transparent)] focus-within:border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)]";
 
     useEffect(() => {
         setIsRecording(false);
@@ -536,10 +536,10 @@ export function ConversationComposer({
     const showSmsRelaySegmentInfo = selectedChannel === "SMS_RELAY" && draft.length > 0;
     const smsRelaySegmentLabel = `${smsSegmentInfo.segments || 1} SMS part${(smsSegmentInfo.segments || 1) === 1 ? "" : "s"} · ${smsSegmentInfo.remaining} left`;
     const smsRelaySegmentTone = smsSegmentInfo.encoding === "unicode"
-        ? "text-amber-700"
+        ? "text-form-notice"
         : smsSegmentInfo.segments > 1
-            ? "text-slate-500"
-            : "text-slate-400";
+            ? "text-form-muted"
+            : "text-form-muted";
     const smsRelaySegmentTitle = smsSegmentInfo.encoding === "unicode"
         ? "Unicode characters, emoji, or smart punctuation reduce SMS capacity to 70 characters for one part and 67 per multipart segment."
         : smsSegmentInfo.segments > 1
@@ -759,7 +759,7 @@ export function ConversationComposer({
                                     size="sm"
                                     className={cn(
                                         "h-7 gap-1.5 px-2 text-[11px]",
-                                        isNoteMode && "border-amber-200 bg-amber-100 text-amber-900 hover:bg-amber-100"
+                                        isNoteMode && "border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg text-form-notice hover:bg-form-notice-bg"
                                     )}
                                     onClick={() => {
                                         setComposerMode("note");
@@ -778,7 +778,7 @@ export function ConversationComposer({
                                 size="sm"
                                 className={cn(
                                     "h-7 gap-1.5 px-2 text-[11px]",
-                                    suggestedResponsesCollapsed && "border-sky-200 bg-sky-100 text-sky-900 hover:bg-sky-100"
+                                    suggestedResponsesCollapsed && "border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-form-soft text-form-accent hover:bg-form-soft"
                                 )}
                                 onClick={onToggleSuggestedResponses}
                                 title={suggestedResponsesCollapsed ? "Open AI suggestions" : "Minimize AI suggestions"}
@@ -791,19 +791,19 @@ export function ConversationComposer({
                 )}
 
                 {replyingToLabel && !isNoteMode ? (
-                    <div className="px-1 pb-1 text-[11px] text-slate-500">
-                        Replying to <span className="font-medium text-slate-700">{replyingToLabel}</span>
+                    <div className="px-1 pb-1 text-[11px] text-form-muted">
+                        Replying to <span className="font-medium text-form-body">{replyingToLabel}</span>
                     </div>
                 ) : null}
 
                 {(isUnavailable || sendUnavailableReason || blockedSendReason) && (
-                    <div className="px-1 pb-1 text-[11px] text-amber-700">
+                    <div className="px-1 pb-1 text-[11px] text-form-notice">
                         {blockedSendReason || sendUnavailableReason || "Composer unavailable until a contact is selected."}
                     </div>
                 )}
 
                 {whatsAppCallRequestError && (
-                    <div className="px-1 pb-1 text-[11px] text-amber-700">
+                    <div className="px-1 pb-1 text-[11px] text-form-notice">
                         {whatsAppCallRequestError}
                     </div>
                 )}
@@ -813,10 +813,10 @@ export function ConversationComposer({
                         className={cn(
                             "mb-2 flex items-start gap-2 rounded-lg border px-2.5 py-2 text-xs shadow-sm",
                             whatsAppCallState.phase === "failed"
-                                ? "border-red-200 bg-red-50 text-red-800"
+                                ? "border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg text-form-danger"
                                 : whatsAppCallState.phase === "accepted" || whatsAppCallState.phase === "ringing"
-                                    ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                                    : "border-sky-200 bg-sky-50 text-sky-800"
+                                    ? "border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-form-added-bg text-form-added-text"
+                                    : "border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-form-soft text-form-accent"
                         )}
                     >
                         <div className="mt-0.5 shrink-0">
@@ -872,7 +872,7 @@ export function ConversationComposer({
                 )}
 
                 {whatsAppVerificationNotice && !isNoteMode && (
-                    <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+                    <div className="rounded-lg border border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg px-3 py-2 text-xs text-form-notice">
                         {whatsAppVerificationNotice}
                     </div>
                 )}
@@ -912,21 +912,21 @@ export function ConversationComposer({
                     />
 
                     {!isNoteMode && canUseWriteTranslation && hasTranslationPreview && (
-                        <div className="mx-3 mb-2 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs">
-                            <div className="mb-1 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                        <div className="mx-3 mb-2 rounded-md border border-form-line bg-form-soft px-2.5 py-2 text-xs">
+                            <div className="mb-1 flex items-center justify-between gap-2 text-[11px] text-form-muted">
                                 <span>
                                     Will send to customer
                                     {translationPreviewLanguage ? ` (${translationPreviewLanguage})` : ""}
                                 </span>
                                 <button
                                     type="button"
-                                    className="text-slate-500 hover:text-slate-700"
+                                    className="text-form-muted hover:text-form-body"
                                     onClick={clearTranslationPreview}
                                 >
                                     Clear
                                 </button>
                             </div>
-                            <div className="max-h-28 overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere] text-slate-700">
+                            <div className="max-h-28 overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere] text-form-body">
                                 {translationPreviewText}
                             </div>
                         </div>
@@ -934,7 +934,7 @@ export function ConversationComposer({
 
                     {!isNoteMode && latestAiDraftFeedback?.aiOutput && (
                         <div
-                            className="mx-2 mb-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-purple-100 bg-purple-50/70 px-2 py-1 text-[10px] text-purple-900"
+                            className="mx-2 mb-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-[color:color-mix(in_srgb,var(--form-soft)_70%,var(--form-surface))] px-2 py-1 text-[10px] text-form-accent"
                             title={[
                                 latestAiDraftFeedback.reasoning,
                                 formatAiDraftRouteReason(latestAiDraftFeedback.routeReason),
@@ -947,10 +947,10 @@ export function ConversationComposer({
                             </span>
                             <span className="truncate">Skill: {formatAiDraftSkillLabel(latestAiDraftFeedback.skillId)}</span>
                             {latestAiDraftFeedback.requiresHumanApproval && (
-                                <span className="shrink-0 rounded-sm bg-white/70 px-1 py-0.5 text-purple-800">Review</span>
+                                <span className="shrink-0 rounded-sm bg-white/70 px-1 py-0.5 text-form-accent">Review</span>
                             )}
                             {latestAiDraftFeedback.traceId && (
-                                <span className="min-w-0 truncate font-mono text-purple-700">Trace {latestAiDraftFeedback.traceId.slice(0, 10)}</span>
+                                <span className="min-w-0 truncate font-mono text-form-accent">Trace {latestAiDraftFeedback.traceId.slice(0, 10)}</span>
                             )}
                         </div>
                     )}
@@ -963,7 +963,7 @@ export function ConversationComposer({
                                     step={300}
                                     value={addNoteDate}
                                     onChange={(event) => setAddNoteDate(event.target.value)}
-                                    className="h-7 w-[190px] border-amber-200 bg-white/80 px-2 text-[11px]"
+                                    className="h-7 w-[190px] border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-white/80 px-2 text-[11px]"
                                     disabled={addingNote || improvingNote}
                                 />
                                 {onGenerateDraft && (
@@ -971,7 +971,7 @@ export function ConversationComposer({
                                         type="button"
                                         variant="ghost"
                                         size="sm"
-                                        className="h-7 gap-1 px-2 text-[11px] text-amber-800 hover:bg-amber-100 hover:text-amber-900"
+                                        className="h-7 gap-1 px-2 text-[11px] text-form-notice hover:bg-form-notice-bg hover:text-form-notice"
                                         onClick={handleImproveNote}
                                         disabled={improvingNote || addingNote || !noteHasDraft}
                                     >
@@ -982,7 +982,7 @@ export function ConversationComposer({
                                 <Button
                                     type="button"
                                     size="sm"
-                                    className="h-7 gap-1 rounded-lg bg-amber-700 px-3 text-[11px] text-white hover:bg-amber-800"
+                                    className="h-7 gap-1 rounded-lg bg-form-notice px-3 text-[11px] text-white hover:bg-form-notice"
                                     onClick={handleAddNote}
                                     disabled={addingNote || improvingNote || !noteHasDraft}
                                 >
@@ -1017,7 +1017,7 @@ export function ConversationComposer({
 
                             {onGenerateDraft && (
                                 <>
-                                    <div className="hidden h-4 w-px bg-slate-200 sm:block" />
+                                    <div className="hidden h-4 w-px bg-form-soft-hover sm:block" />
                                     <AiModelSelect
                                         value={modelSelection}
                                         onValueChange={handleModelChange}
@@ -1124,7 +1124,7 @@ export function ConversationComposer({
                                             variant="ghost"
                                             size="sm"
                                             disabled={isUnavailable || generatingDraft}
-                                            className="h-7 text-[11px] font-medium text-purple-600 hover:text-purple-700 hover:bg-purple-50 gap-1 px-1.5 sm:px-2"
+                                            className="h-7 text-[11px] font-medium text-form-accent hover:text-form-accent hover:bg-form-soft gap-1 px-1.5 sm:px-2"
                                         >
                                             {generatingDraft ? (
                                                 <Loader2 className="w-3 h-3 animate-spin" />
@@ -1142,11 +1142,11 @@ export function ConversationComposer({
                                                     type="button"
                                                     variant="ghost"
                                                     size="sm"
-                                                    className="h-8 justify-start px-2 text-[11px] text-slate-700"
+                                                    className="h-8 justify-start px-2 text-[11px] text-form-body"
                                                     onClick={() => runAiDraftCommand(action === "Best next reply" ? undefined : action)}
                                                     disabled={generatingDraft}
                                                 >
-                                                    <Wand2 className="mr-1.5 h-3 w-3 text-purple-500" />
+                                                    <Wand2 className="mr-1.5 h-3 w-3 text-form-accent" />
                                                     <span className="truncate">{action}</span>
                                                 </Button>
                                             ))}
@@ -1183,7 +1183,7 @@ export function ConversationComposer({
                         )}
 
                         <div className="ml-auto flex w-full min-w-0 flex-wrap items-center justify-end gap-2 pt-1 sm:gap-1.5 sm:pt-0">
-                            <span className="text-[10px] text-slate-400 hidden sm:inline">⌘↵</span>
+                            <span className="text-[10px] text-form-muted hidden sm:inline">⌘↵</span>
                             {selectedChannel === "WhatsApp" && (
                                 <>
                                     <Button
@@ -1223,7 +1223,7 @@ export function ConversationComposer({
                                                 className={cn(
                                                     MOBILE_TOOLBAR_ICON_BUTTON_CLASS,
                                                     isRecording
-                                                        ? "text-red-600 hover:text-red-700"
+                                                        ? "text-form-danger hover:text-form-danger"
                                                         : resolvedSurfaceTheme.composerIconButtonClassName
                                                 )}
                                                 onClick={handleRecordToggle}
@@ -1238,7 +1238,7 @@ export function ConversationComposer({
                                 </>
                             )}
                             {selectedChannel === "SMS" && draft.length > 0 && (
-                                <span className="text-[10px] text-slate-400">{draft.length}</span>
+                                <span className="text-[10px] text-form-muted">{draft.length}</span>
                             )}
                             {showSmsRelaySegmentInfo && (
                                 <span
@@ -1262,7 +1262,7 @@ export function ConversationComposer({
                                             variant="ghost"
                                             size="sm"
                                             className={cn(
-                                                "h-10 min-w-[104px] gap-1.5 rounded-xl border border-emerald-200 bg-white px-3 text-xs font-semibold text-emerald-700 shadow-sm hover:bg-emerald-50 hover:text-emerald-800 sm:h-7 sm:w-7 sm:min-w-0 sm:gap-0 sm:rounded-md sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none sm:hover:bg-transparent",
+                                                "h-10 min-w-[104px] gap-1.5 rounded-xl border border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-form-surface px-3 text-xs font-semibold text-form-added-text shadow-sm hover:bg-form-added-bg hover:text-form-added-text sm:h-7 sm:w-7 sm:min-w-0 sm:gap-0 sm:rounded-md sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none sm:hover:bg-transparent",
                                                 resolvedSurfaceTheme.composerIconButtonClassName
                                             )}
                                             disabled={isSendUnavailable || sending || isRecording || scheduling || !draft.trim()}
@@ -1276,20 +1276,20 @@ export function ConversationComposer({
                                     <PopoverContent className="w-[min(calc(100vw-2rem),320px)] p-3 sm:w-[320px]" align="end">
                                         <div className="space-y-2">
                                             <div className="flex items-center justify-between gap-2">
-                                                <div className="text-xs font-semibold text-slate-800">Schedule message</div>
-                                                <div className="text-[10px] text-slate-500">{selectedChannel}</div>
+                                                <div className="text-xs font-semibold text-form-ink">Schedule message</div>
+                                                <div className="text-[10px] text-form-muted">{selectedChannel}</div>
                                             </div>
-                                            <div className="rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-slate-700">
-                                                <div className="text-[10px] font-semibold uppercase tracking-normal text-emerald-700">Will send at</div>
-                                                <div className="text-lg font-semibold leading-6 text-slate-950">
+                                            <div className="rounded-md border border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-form-added-bg px-2.5 py-2 text-form-body">
+                                                <div className="text-[10px] font-semibold uppercase tracking-normal text-form-added-text">Will send at</div>
+                                                <div className="text-lg font-semibold leading-6 text-form-ink">
                                                     {scheduleSendSummary.time || "Choose a time"}
                                                 </div>
-                                                <div className="text-[11px] text-slate-600">
+                                                <div className="text-[11px] text-form-body">
                                                     {scheduleSendSummary.date || "Select a future date"}
-                                                    <span className="mx-1 text-slate-400">·</span>
+                                                    <span className="mx-1 text-form-muted">·</span>
                                                     {scheduleSendSummary.timeZoneLabel}
                                                 </div>
-                                                <div className="mt-1 text-[10px] text-emerald-700">
+                                                <div className="mt-1 text-[10px] text-form-added-text">
                                                     This is the exact send time on this device.
                                                 </div>
                                             </div>
@@ -1319,18 +1319,18 @@ export function ConversationComposer({
                                                     </Button>
                                                 ))}
                                             </div>
-                                            <div className="max-h-32 overflow-y-auto rounded-md border bg-slate-50 p-2 text-xs whitespace-pre-wrap [overflow-wrap:anywhere] text-slate-700">
+                                            <div className="max-h-32 overflow-y-auto rounded-md border bg-form-soft p-2 text-xs whitespace-pre-wrap [overflow-wrap:anywhere] text-form-body">
                                                 {draft.trim()
-                                                    ? <LinkifiedText text={draft.trim()} linkClassName="text-sky-700" />
+                                                    ? <LinkifiedText text={draft.trim()} linkClassName="text-form-accent" />
                                                     : "No message drafted."}
                                             </div>
                                             {!scheduleError && scheduleTimingWarning && (
-                                                <div className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] text-amber-700">
+                                                <div className="rounded border border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg px-2 py-1 text-[11px] text-form-notice">
                                                     {scheduleTimingWarning}
                                                 </div>
                                             )}
                                             {scheduleError && (
-                                                <div className="rounded border border-red-200 bg-red-50 px-2 py-1 text-[11px] text-red-700">
+                                                <div className="rounded border border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg px-2 py-1 text-[11px] text-form-danger">
                                                     {scheduleError}
                                                 </div>
                                             )}
@@ -1423,7 +1423,7 @@ export function ConversationComposer({
                             type="button"
                             variant="ghost"
                             size="sm"
-                            className="h-6 gap-1 px-1.5 text-[10px] text-slate-500 hover:bg-slate-100 hover:text-slate-700"
+                            className="h-6 gap-1 px-1.5 text-[10px] text-form-muted hover:bg-form-soft hover:text-form-body"
                             onClick={undoAiDraft}
                             disabled={isUnavailable || generatingDraft || sending}
                             title="Restore the composer text from before the last AI draft"
@@ -1434,7 +1434,7 @@ export function ConversationComposer({
                     </div>
                 )}
                 {!isNoteMode && onGenerateDraft && (
-                    <div className="px-1 pt-1 text-[10px] text-slate-500">
+                    <div className="px-1 pt-1 text-[10px] text-form-muted">
                         {willAutoTranslate
                             ? `View messages in: ${resolvedViewingLanguageLabel} · Working draft: ${resolvedDraftLanguageLabel} · Will send in: ${autoTranslateTargetLabel} · ${replyLanguageSourceHint}`
                             : `View messages in: ${resolvedViewingLanguageLabel} · Working draft: ${resolvedDraftLanguageLabel} · Send replies in: ${autoTranslateTargetLabel} · ${replyLanguageSourceHint}`
@@ -1444,7 +1444,7 @@ export function ConversationComposer({
                 {showSmsRelaySegmentInfo && smsSegmentInfo.segments > 1 && (
                     <div className={cn(
                         "px-1 pt-1 text-[10px]",
-                        smsSegmentInfo.encoding === "unicode" ? "text-amber-700" : "text-slate-500"
+                        smsSegmentInfo.encoding === "unicode" ? "text-form-notice" : "text-form-muted"
                     )}>
                         {smsSegmentInfo.encoding === "unicode"
                             ? `Unicode SMS uses ${smsSegmentInfo.segmentLimit} characters per multipart segment. This will send as ${smsSegmentInfo.segments} SMS parts.`

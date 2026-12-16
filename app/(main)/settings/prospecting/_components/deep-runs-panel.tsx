@@ -96,7 +96,7 @@ function StatusBadge({ status }: { status: string }) {
     switch (status) {
         case 'queued':
             return (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-slate-500/15 text-slate-700 dark:text-slate-300">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-form-soft text-form-muted">
                     <Clock3 className="w-3 h-3" /> Queued
                 </span>
             );
@@ -108,31 +108,31 @@ function StatusBadge({ status }: { status: string }) {
             );
         case 'running':
             return (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-blue-500/15 text-blue-600 dark:text-blue-400">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-form-soft text-form-accent">
                     <Loader2 className="w-3 h-3 animate-spin" /> Running
                 </span>
             );
         case 'completed':
             return (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-green-500/15 text-green-600 dark:text-green-400">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-form-added-bg text-form-added-text">
                     <CheckCircle2 className="w-3 h-3" /> Completed
                 </span>
             );
         case 'partial':
             return (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-form-notice-bg text-form-notice">
                     <AlertTriangle className="w-3 h-3" /> Partial
                 </span>
             );
         case 'failed':
             return (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-red-500/15 text-red-600 dark:text-red-400">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-form-removed-bg text-form-danger">
                     <XCircle className="w-3 h-3" /> Failed
                 </span>
             );
         case 'cancelled':
             return (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-orange-500/15 text-orange-600 dark:text-orange-400">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-form-notice-bg text-form-notice">
                     <MinusCircle className="w-3 h-3" /> Cancelled
                 </span>
             );
@@ -392,21 +392,21 @@ export function DeepRunsPanel({
                     </p>
                 </div>
                 <div className="flex items-center gap-2 text-[11px]">
-                    <span className={sseConnected ? 'text-green-600 dark:text-green-400' : 'text-amber-600 dark:text-amber-400'}>
+                    <span className={sseConnected ? 'text-form-added-text ' : 'text-form-notice '}>
                         {sseConnected ? 'Realtime connected' : 'Polling fallback'}
                     </span>
-                    {hasInFlight && <Loader2 className="w-4 h-4 animate-spin text-blue-500" />}
+                    {hasInFlight && <Loader2 className="w-4 h-4 animate-spin text-form-accent" />}
                 </div>
             </div>
 
             {sseFallbackMessage && (
-                <div className="mb-3 rounded border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-700 dark:text-amber-300">
+                <div className="mb-3 rounded border border-form-line bg-form-notice-bg px-3 py-2 text-[11px] text-form-notice">
                     {sseFallbackMessage}
                 </div>
             )}
 
             {triggerWarningMessage && (
-                <div className="mb-3 rounded border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-700 dark:text-amber-300">
+                <div className="mb-3 rounded border border-form-line bg-form-notice-bg px-3 py-2 text-[11px] text-form-notice">
                     {triggerWarningMessage}
                 </div>
             )}
@@ -414,17 +414,17 @@ export function DeepRunsPanel({
             {runActionMessage && (
                 <div className={`mb-3 rounded border px-3 py-2 text-[11px] ${
                     runActionMessage.tone === 'success'
-                        ? 'border-green-500/30 bg-green-500/10 text-green-700 dark:text-green-300'
+                        ? 'border-form-line bg-form-added-bg text-form-added-text '
                         : runActionMessage.tone === 'error'
-                            ? 'border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300'
-                            : 'border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300'
+                            ? 'border-form-line bg-form-removed-bg text-form-danger '
+                            : 'border-form-line bg-form-soft text-form-accent '
                 }`}>
                     {runActionMessage.text}
                 </div>
             )}
 
             {showWorkerUnavailableWarning && (
-                <div className="mb-3 rounded border border-red-500/30 bg-red-500/10 px-3 py-2 text-[11px] text-red-700 dark:text-red-300 flex items-start gap-2">
+                <div className="mb-3 rounded border border-form-line bg-form-removed-bg px-3 py-2 text-[11px] text-form-danger flex items-start gap-2">
                     <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
                     <span>
                         Worker unavailable: {staleQueuedCount} queued run(s) older than 60s. Check diagnostics and worker process health.
@@ -463,7 +463,7 @@ export function DeepRunsPanel({
             <div className="mb-4 grid gap-2 sm:grid-cols-3 lg:grid-cols-6 text-[11px]">
                 <div className="rounded border bg-background px-2 py-1.5">
                     <span className="text-muted-foreground">Worker</span>
-                    <div className={diagnostics.workerReady ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}>
+                    <div className={diagnostics.workerReady ? 'text-form-added-text ' : 'text-form-danger '}>
                         {diagnostics.workerReady ? 'Ready' : 'Unavailable'}
                     </div>
                 </div>
@@ -502,7 +502,7 @@ export function DeepRunsPanel({
                         const staleQueued = run.status === 'queued' && isQueuedRunStale(run.queuedAt || run.createdAt);
 
                         return (
-                            <div key={run.id} className={`rounded border bg-background p-3 text-xs ${staleQueued ? 'border-amber-500/40' : ''}`}>
+                            <div key={run.id} className={`rounded border bg-background p-3 text-xs ${staleQueued ? 'border-form-line' : ''}`}>
                                 <div className="flex items-center justify-between gap-2">
                                     <div className="flex items-center gap-2 flex-wrap">
                                         <StatusBadge status={displayStatus} />
@@ -525,7 +525,7 @@ export function DeepRunsPanel({
                                                 type="button"
                                                 onClick={() => requestCancelRun(run)}
                                                 disabled={Boolean(cancellingRunId)}
-                                                className="inline-flex items-center gap-1 rounded border border-red-500/30 bg-red-500/10 px-2 py-1 text-[11px] text-red-700 hover:bg-red-500/15 disabled:opacity-60 dark:text-red-300"
+                                                className="inline-flex items-center gap-1 rounded border border-form-line bg-form-removed-bg px-2 py-1 text-[11px] text-form-danger hover:bg-form-removed-bg disabled:opacity-60"
                                             >
                                                 {cancellingRunId === run.id ? (
                                                     <Loader2 className="w-3 h-3 animate-spin" />
@@ -557,7 +557,7 @@ export function DeepRunsPanel({
                                     <span className="rounded bg-muted px-1.5 py-0.5">Duplicates: {run.omittedDuplicate}</span>
                                     <span className="rounded bg-muted px-1.5 py-0.5">Budget Omitted: {run.omittedBudgetExhausted}</span>
                                     {run.errorsTotal > 0 && (
-                                        <span className="rounded bg-red-500/10 px-1.5 py-0.5 text-red-600 dark:text-red-400">
+                                        <span className="rounded bg-form-removed-bg px-1.5 py-0.5 text-form-danger">
                                             Errors: {run.errorsTotal}
                                         </span>
                                     )}
@@ -566,7 +566,7 @@ export function DeepRunsPanel({
                                 {isExpanded && (
                                     <div className="mt-2 space-y-2">
                                         {run.errorLog && (
-                                            <pre className="rounded bg-red-500/10 text-red-600 dark:text-red-400 p-2 text-[10px] whitespace-pre-wrap overflow-x-auto">
+                                            <pre className="rounded bg-form-removed-bg text-form-danger p-2 text-[10px] whitespace-pre-wrap overflow-x-auto">
                                                 {run.errorLog}
                                             </pre>
                                         )}
@@ -602,7 +602,7 @@ export function DeepRunsPanel({
                                                                     </span>
                                                                 )}
                                                                 {stage.reasonCode && (
-                                                                    <span className="rounded bg-amber-500/10 px-1 py-0.5 text-[10px] text-amber-700 dark:text-amber-400">
+                                                                    <span className="rounded bg-form-notice-bg px-1 py-0.5 text-[10px] text-form-notice">
                                                                         {stage.reasonCode}
                                                                     </span>
                                                                 )}
@@ -653,7 +653,7 @@ export function DeepRunsPanel({
                         <AlertDialogAction
                             onClick={() => void handleCancelRun()}
                             disabled={Boolean(cancellingRunId)}
-                            className="bg-red-600 hover:bg-red-700 focus:ring-red-600"
+                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
                         >
                             {cancellingRunId ? 'Cancelling...' : 'Cancel Run'}
                         </AlertDialogAction>

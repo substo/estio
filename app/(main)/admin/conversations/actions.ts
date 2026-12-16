@@ -1,5 +1,7 @@
 'use server';
 
+import type { ChannelUnavailableReason } from "@/lib/conversations/channel-capabilities";
+import type { WhatsAppOutboundKind } from "@/lib/whatsapp/client";
 import { getLocationConfig } from "@/lib/location-config/service";
 import { getRequestAuthRealm } from "@/lib/auth/request-realm";
 import { assertCrmActionAllowed } from "@/lib/auth/crm-action-guard";
@@ -326,6 +328,14 @@ const TASK_SUGGESTION_FUNNEL_EVENT_TYPES = {
     applyFailed: "task_suggestion.apply.failed",
 } as const;
 const TASK_SUGGESTION_FUNNEL_EVENT_TYPE_VALUES = Object.values(TASK_SUGGESTION_FUNNEL_EVENT_TYPES);
+
+type MediaSendContactRow = {
+    id: string;
+    phone: string | null;
+    ghlContactId?: string | null;
+    name: string | null;
+    whatsappCustomerServiceExpiresAt: Date | null;
+};
 
 type TaskSuggestionFunnelEventType = typeof TASK_SUGGESTION_FUNNEL_EVENT_TYPES[keyof typeof TASK_SUGGESTION_FUNNEL_EVENT_TYPES];
 const TRANSCRIPT_VISIBILITY_POLICIES = {
@@ -747,7 +757,7 @@ function normalizePlainTranslationOutput(text: string): string {
     return String(text || "")
         .replace(/^```(?:text)?\s*/i, "")
         .replace(/\s*```$/i, "")
-        .replace(/^["“](.*)["”]$/s, "$1")
+        .replace(/^["“]([\s\S]*)["”]$/, "$1")
         .trim();
 }
 
@@ -4788,7 +4798,7 @@ export async function sendWhatsAppMediaReply(
             return { success: false, error: "Uploaded media not found in storage. Please re-upload and try again." };
         }
 
-        const contact = await db.contact.findFirst({
+        const contact = (await db.contact.findFirst({
             where: {
                 OR: [
                     { ghlContactId: contactId },
@@ -4797,7 +4807,7 @@ export async function sendWhatsAppMediaReply(
                 locationId: location.id
             },
             select: { id: true, phone: true, ghlContactId: true, name: true, whatsappCustomerServiceExpiresAt: true } as any
-        });
+        })) as unknown as MediaSendContactRow | null;
 
         if (!contact) {
             return { success: false, error: "Contact not found in database." };
@@ -4834,7 +4844,7 @@ export async function sendWhatsAppMediaReply(
             conversationGhlId: conversation.id,
             contactId: contact.id,
             body: previewBody,
-            kind: mediaKind,
+            kind: mediaKind as WhatsAppOutboundKind,
             source: "app_user",
             transport: transportState.transport,
             clientMessageId: options?.clientMessageId || null,
@@ -5200,7 +5210,7 @@ export async function sendReply(
                 return { success: false, error: "Conversation not found." };
             }
 
-            const contact = await db.contact.findFirst({
+            const contact = (await db.contact.findFirst({
                 where: {
                     OR: [
                         { ghlContactId: contactId },
@@ -5209,7 +5219,7 @@ export async function sendReply(
                     locationId: location.id,
                 },
                 select: { id: true, phone: true, name: true, whatsappCustomerServiceExpiresAt: true } as any,
-            });
+            })) as unknown as MediaSendContactRow | null;
             if (!contact) {
                 return { success: false, error: "Contact not found in database." };
             }
@@ -8091,7 +8101,7 @@ export async function generatePropertyMatchCandidateDraftAction(candidateId: str
     }
 
     const instruction = buildCampaignDraftInstruction({
-        propertySnapshot: candidate.campaign?.propertySnapshot || {},
+        propertySnapshot: (candidate.campaign?.propertySnapshot || {}) as Parameters<typeof buildCampaignDraftInstruction>[0]["propertySnapshot"],
         priorityNote: candidate.campaign?.priorityNote || null,
     });
     const draftResult = await generateComposerAIDraft(
@@ -8477,7 +8487,7 @@ async function resolveConversationChannelCapabilitiesForLocation(
                 smsCapability = unavailableChannel("ghl_sms_not_configured", label);
             }
         } else {
-            smsCapability = unavailableChannel("ghl_integration_paused", getGhlIntegrationDisabledReason());
+            smsCapability = unavailableChannel("ghl_integration_paused" as ChannelUnavailableReason, getGhlIntegrationDisabledReason());
         }
 
         const relayAvailability = await resolveSmsRelayAvailabilityForLocation({
@@ -11684,7 +11694,7 @@ async function persistLeadAnalysisTraceRecord(args: {
             ],
             toolCalls: [
                 {
-                    tool: getTextProviderToolName(trace.provider),
+                    tool: getTextProviderToolName(trace.provider as string),
                     arguments: trace.llmRequest,
                     result: trace.llmResponse,
                     error: null
@@ -11722,7 +11732,7 @@ async function persistLeadAnalysisTraceRecord(args: {
         resourceId: conversationId,
         featureArea: "conversational_ai",
         action: "lead_parse",
-        provider: trace.provider,
+        provider: trace.provider as string,
         model: trace.model,
         inputTokens: trace.promptTokens,
         outputTokens: trace.completionTokens,
@@ -14292,7 +14302,7 @@ export async function applySuggestedViewingsFromSelection(
             formData.append('notes', suggestion.notes || '');
             formData.append('duration', String(normalizeViewingDurationMinutes(suggestion.duration)));
 
-            const result = await createViewing(null, formData);
+            const result = (await createViewing(null, formData)) as Awaited<ReturnType<typeof createViewing>> & { queuedProviders?: string[]; skippedProviders?: ViewingSyncProviderDecision[] };
 
             if (result?.success) {
                 createdCount += 1;

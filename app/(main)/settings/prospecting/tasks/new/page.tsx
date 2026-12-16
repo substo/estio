@@ -1,7 +1,12 @@
 import { TaskForm } from '../../_components/task-form';
 import { ProspectingUnauthorized } from '../../_components/prospecting-unauthorized';
+import { SettingsPage } from '../../../_components/settings-ui';
+import { EmptyState } from '@/components/form/content';
+import { FormButtonLink } from '@/components/form/button';
 import { getScrapingConnections } from '../../actions';
 import { getProspectingLocationId } from '../../location';
+
+export const metadata = { title: 'New task' };
 
 export default async function NewScrapingTaskPage() {
     const locationId = await getProspectingLocationId();
@@ -10,15 +15,15 @@ export default async function NewScrapingTaskPage() {
     const connections = await getScrapingConnections(locationId);
 
     return (
-        <div className="p-6">
-            <h1 className="text-2xl font-bold mb-6">Create Scheduled Task</h1>
+        <SettingsPage title="New task" lead="Choose what to scrape and how often."
+            crumbs={[{ label: 'Prospecting', href: '/settings/prospecting' }, { label: 'New task' }]}>
             {connections.length === 0 ? (
-                <div className="p-4 border border-destructive bg-destructive/10 text-destructive rounded-md max-w-2xl">
-                    You must create a Platform Connection before scheduling a task.
-                </div>
+                <EmptyState title="Add a connection first" action={<FormButtonLink href="/settings/prospecting/connections/new" variant="primary">Add connection</FormButtonLink>}>
+                    A task signs in through a connection, so you need one before you can schedule it.
+                </EmptyState>
             ) : (
-                <TaskForm locationId={locationId} connections={connections} />
+                <TaskForm locationId={locationId} connections={connections.map((c) => ({ id: c.id, name: c.name, platform: c.platform }))} />
             )}
-        </div>
+        </SettingsPage>
     );
 }

@@ -16,17 +16,17 @@ interface ConversationListRowProps {
 }
 
 const CONTACT_TYPE_TONES: Record<string, string> = {
-    lead: "border-blue-200 bg-blue-50 text-blue-700",
-    contact: "border-zinc-200 bg-zinc-50 text-zinc-700",
-    agent: "border-amber-200 bg-amber-50 text-amber-800",
-    owner: "border-emerald-200 bg-emerald-50 text-emerald-700",
-    tenant: "border-violet-200 bg-violet-50 text-violet-700",
-    partner: "border-cyan-200 bg-cyan-50 text-cyan-700",
-    associate: "border-slate-200 bg-slate-50 text-slate-700",
-    maintenance: "border-rose-200 bg-rose-50 text-rose-700",
-    company: "border-emerald-200 bg-emerald-50 text-emerald-800",
-    whatsappgroup: "border-indigo-200 bg-indigo-50 text-indigo-700",
-    "ref-groupmember": "border-indigo-200 bg-indigo-50 text-indigo-700",
+    lead: "border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-form-soft text-form-accent",
+    contact: "border-form-line bg-form-soft text-form-body",
+    agent: "border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg text-form-notice",
+    owner: "border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-form-added-bg text-form-added-text",
+    tenant: "border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-form-soft text-form-accent",
+    partner: "border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-form-soft text-form-accent",
+    associate: "border-form-line bg-form-soft text-form-body",
+    maintenance: "border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg text-form-danger",
+    company: "border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-form-added-bg text-form-added-text",
+    whatsappgroup: "border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-form-soft text-form-accent",
+    "ref-groupmember": "border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-form-soft text-form-accent",
 };
 
 function formatContactTypeLabel(contactType?: string | null) {
@@ -45,7 +45,7 @@ function formatContactTypeLabel(contactType?: string | null) {
 
 function getContactTypeTone(contactType?: string | null) {
     const key = String(contactType || "Contact").trim().toLowerCase().replace(/\s+/g, "");
-    return CONTACT_TYPE_TONES[key] || "border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300";
+    return CONTACT_TYPE_TONES[key] || "border-form-line bg-form-surface text-form-body";
 }
 
 function formatScheduledBadgeTime(value?: string | null) {
@@ -95,9 +95,9 @@ export function ConversationListRow({
             aria-selected={isSelectionMode ? isChecked : isActive}
             aria-label={accessibleName}
             className={cn(
-                "border-b transition-colors flex items-start py-2 pl-2 pr-3 cursor-pointer w-full min-w-0 dark:border-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600",
-                isActive ? "bg-slate-100 border-l-blue-500 dark:bg-slate-900" : "border-l-transparent",
-                isSelectionMode && isChecked ? "bg-indigo-50 dark:bg-indigo-950/30" : "hover:bg-slate-50 dark:hover:bg-slate-900",
+                "border-b transition-colors flex items-start py-2 pl-2 pr-3 cursor-pointer w-full min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)]",
+                isActive ? "bg-form-soft border-l-form-accent" : "border-l-transparent",
+                isSelectionMode && isChecked ? "bg-form-soft" : "hover:bg-form-soft",
                 selectedId === conversation.id ? "border-l-4" : "border-l-4"
             )}
             // In Selection Mode, clicking the row toggles selection (UX choice)
@@ -133,20 +133,20 @@ export function ConversationListRow({
                     </h4>
                     <div className="ml-2 mr-0.5 flex-none shrink-0 flex items-center gap-1">
                         {conversation.unreadCount > 0 && (
-                            <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] leading-[18px] text-center font-semibold">
+                            <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-form-danger text-white text-[10px] leading-[18px] text-center font-semibold">
                                 {conversation.unreadCount > 99 ? "99+" : conversation.unreadCount}
                             </span>
                         )}
                         {(conversation as any).activeDealId && (
                             <div title={`Linked to Deal: ${(conversation as any).activeDealTitle}`}>
-                                <LinkIcon className="h-3 w-3 text-indigo-500" />
+                                <LinkIcon className="h-3 w-3 text-form-accent" />
                             </div>
                         )}
                     </div>
                 </div>
                 {/* Channel icon */}
                 <div className="mt-1 flex min-w-0 items-center gap-1.5">
-                    <div className="flex min-w-0 items-center gap-1 text-gray-500 dark:text-slate-400">
+                    <div className="flex min-w-0 items-center gap-1 text-form-muted">
                         {channel.icon}
                         <span className="truncate text-[10px]">{channel.name}</span>
                     </div>
@@ -166,8 +166,8 @@ export function ConversationListRow({
                             className={cn(
                                 "inline-flex h-4 max-w-[150px] shrink-0 items-center gap-1 rounded border px-1.5 text-[9px] font-semibold leading-none",
                                 scheduledSummary?.reviewRecommended
-                                    ? "border-amber-200 bg-amber-50 text-amber-800"
-                                    : "border-sky-200 bg-sky-50 text-sky-700"
+                                    ? "border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg text-form-notice"
+                                    : "border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-form-soft text-form-accent"
                             )}
                         >
                             <Clock3 className="h-2.5 w-2.5 shrink-0" />
@@ -181,7 +181,7 @@ export function ConversationListRow({
                             type="button"
                             aria-label={`Open recommended property ${conversation.propertyRecommendation.label}`}
                             title={`Recommended property: ${conversation.propertyRecommendation.label}`}
-                            className="inline-flex h-4 max-w-[170px] shrink-0 items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-1.5 text-[9px] font-semibold leading-none text-emerald-800 hover:bg-emerald-100"
+                            className="inline-flex h-4 max-w-[170px] shrink-0 items-center gap-1 rounded border border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-form-added-bg px-1.5 text-[9px] font-semibold leading-none text-form-added-text hover:bg-form-added-bg"
                             onClick={(event) => {
                                 event.stopPropagation();
                                 onOpenPropertyCampaign?.(

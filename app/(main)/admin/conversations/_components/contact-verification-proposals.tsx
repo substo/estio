@@ -36,10 +36,10 @@ function statusLabel(value?: string | null) {
 
 function statusClass(value?: string | null) {
     switch (value) {
-        case "verified_lead": return "border-emerald-200 bg-emerald-50 text-emerald-700";
+        case "verified_lead": return "border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-form-added-bg text-form-added-text";
         case "likely_agent":
-        case "likely_owner": return "border-amber-200 bg-amber-50 text-amber-700";
-        case "not_a_lead": return "border-slate-200 bg-slate-50 text-slate-700";
+        case "likely_owner": return "border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg text-form-notice";
+        case "not_a_lead": return "border-form-line bg-form-soft text-form-body";
         default: return "";
     }
 }
@@ -185,8 +185,8 @@ export function ContactVerificationProposals({
         <div className="space-y-2 border-t pt-1.5">
             <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-1.5">
-                    <ShieldCheck className="h-3.5 w-3.5 text-slate-500" />
-                    <div className="truncate text-xs font-semibold text-slate-800">Contact verification</div>
+                    <ShieldCheck className="h-3.5 w-3.5 text-form-muted" />
+                    <div className="truncate text-xs font-semibold text-form-ink">Contact verification</div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                     <TooltipProvider delayDuration={150}>
@@ -223,23 +223,23 @@ export function ContactVerificationProposals({
             </div>
 
             {visibleItems.length === 0 ? (
-                <div className="text-[11px] text-slate-500">No pending profile corrections.</div>
+                <div className="text-[11px] text-form-muted">No pending profile corrections.</div>
             ) : (
                 <div className="space-y-2">
                     {visibleItems.map((proposal) => {
                         const isBusy = busyId === proposal.id;
                         return (
-                            <div key={proposal.id} className="rounded-md border border-amber-200 bg-amber-50/60 p-2 text-xs text-slate-700">
+                            <div key={proposal.id} className="rounded-md border border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-[color:color-mix(in_srgb,var(--form-notice-bg)_60%,var(--form-surface))] p-2 text-xs text-form-body">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                     <Badge variant="outline" className={`h-5 text-[10px] ${statusClass(proposal.proposedSummary)}`}>
                                         {statusLabel(proposal.proposedSummary)}
                                     </Badge>
                                     {Number.isFinite(Number(proposal.confidence)) ? (
-                                        <span className="text-[10px] text-slate-500">{Math.round(Number(proposal.confidence) * 100)}%</span>
+                                        <span className="text-[10px] text-form-muted">{Math.round(Number(proposal.confidence) * 100)}%</span>
                                     ) : null}
                                 </div>
                                 <div className="mt-1 font-medium">{patchSummary(proposal.proposedPatch)}</div>
-                                {proposal.reasoning ? <div className="mt-1 text-[11px] text-slate-600">{proposal.reasoning}</div> : null}
+                                {proposal.reasoning ? <div className="mt-1 text-[11px] text-form-body">{proposal.reasoning}</div> : null}
                                 <div className="mt-2 flex flex-wrap gap-1.5">
                                     <Button type="button" size="sm" className="h-7 px-2 text-[11px]" disabled={isBusy} onClick={() => apply(proposal)}>
                                         {isBusy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Check className="mr-1.5 h-3.5 w-3.5" />}

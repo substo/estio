@@ -22,7 +22,7 @@ test('the full location preview remains read-only while analytics is separately 
 });
 
 test('the page separates Estio records, stored media, connected services, and retained settings', () => {
-  assert.match(source, />Location data<\/h1>/);
+  assert.match(source, /<SettingsPage title="Location data"/);
   assert.match(source, /Business information in Estio/);
   assert.match(source, /Files and media/);
   assert.match(source, /Connected services and automatic imports/);
@@ -57,15 +57,17 @@ test('the action accepts confirmation but no client location authority', () => {
 });
 
 test('the UI exposes an accessible destructive confirmation flow', () => {
-  assert.match(cardSource, />Reset analytics<\/Button>/);
-  assert.match(cardSource, />Analytics history<\/h2>/);
-  assert.match(cardSource, /This deletion cannot be undone/);
+  assert.match(cardSource, /Reset analytics history…<\/FormButton>/);
+  assert.match(cardSource, /danger title="Danger zone"/);
+  assert.match(cardSource, /Deletes visitor, session, event and reporting history/);
+  assert.match(cardSource, /This cannot be undone/);
   assert.match(cardSource, /RESET_ANALYTICS_CONFIRMATION/);
   assert.match(cardSource, /Permanently reset analytics/);
   assert.match(cardSource, /htmlFor="reset-analytics-confirmation"/);
-  assert.match(cardSource, /role="alert"[\s\S]*aria-live="assertive"/);
-  assert.match(cardSource, /role="status"[\s\S]*aria-live="polite"/);
+  assert.match(cardSource, /role="alert"/);
+  assert.match(cardSource, /<SaveNote/);
   assert.match(cardSource, /disabled=\{pending\}/);
+  assert.match(readFileSync(new URL('../_components/settings-controls.tsx', import.meta.url), 'utf8'), /role="status"/);
 });
 
 test('protected business data and existing audit history have no destructive path', () => {

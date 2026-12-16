@@ -21,6 +21,7 @@ import {
     retryProviderOutboxJob,
 } from "./actions";
 import { formatIntegrationDate } from "../date-format";
+import { SettingsPage } from "../../_components/settings-ui";
 
 function statusBadge(status: string) {
     const variant = status === "dead" || status === "failed"
@@ -262,21 +263,7 @@ export default async function ProviderSyncPage() {
     const dashboard = await getProviderSyncDashboard();
 
     return (
-        <div className="space-y-6">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div>
-                    <h1 className="text-2xl font-bold tracking-tight">Provider Sync Operations</h1>
-                    <p className="text-muted-foreground">
-                        Monitor async provider sync without blocking Estio conversations.
-                    </p>
-                </div>
-                <Button asChild variant="outline">
-                    <Link href="/settings/integrations">
-                        <Activity className="mr-2 h-4 w-4" />
-                        Integrations
-                    </Link>
-                </Button>
-            </div>
+        <SettingsPage title="Provider sync" lead="Watch provider sync without blocking Estio conversations." crumbs={[{ label: "Integrations", href: "/settings/integrations" }, { label: "Provider sync" }]} width="page">
 
             {dashboard.alerts.length > 0 && (
                 <div className="space-y-3">
@@ -284,8 +271,8 @@ export default async function ProviderSyncPage() {
                         <div
                             key={`${alert.level}-${alert.title}`}
                             className={alert.level === "critical"
-                                ? "rounded-md border border-red-200 bg-red-50 p-4 text-red-800 dark:border-red-900/50 dark:bg-red-950/20 dark:text-red-300"
-                                : "rounded-md border border-amber-200 bg-amber-50 p-4 text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-300"}
+                                ? "rounded-md border border-form-line bg-form-removed-bg p-4 text-form-danger"
+                                : "rounded-md border border-form-line bg-form-notice-bg p-4 text-form-notice"}
                         >
                             <div className="flex gap-3">
                                 <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0" />
@@ -385,6 +372,6 @@ export default async function ProviderSyncPage() {
             <p className="text-xs text-muted-foreground">
                 Generated {formatIntegrationDate(dashboard.generatedAt)} for location {dashboard.locationId}.
             </p>
-        </div>
+        </SettingsPage>
     );
 }

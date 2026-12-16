@@ -34,13 +34,13 @@ export function isPendingStatus(status: TranscriptStatus): boolean {
 
 export function getTranscriptStatusTone(status: TranscriptStatus, isOutboundBubble: boolean): string | false {
     if (status === "completed") {
-        return isOutboundBubble ? "bg-emerald-500/25 text-emerald-100" : "bg-emerald-100 text-emerald-700";
+        return isOutboundBubble ? "bg-[color:color-mix(in_srgb,var(--form-added)_25%,var(--form-surface))] text-form-added-text" : "bg-form-added-bg text-form-added-text";
     }
     if (status === "failed") {
-        return isOutboundBubble ? "bg-red-500/25 text-red-100" : "bg-red-100 text-red-700";
+        return isOutboundBubble ? "bg-[color:color-mix(in_srgb,var(--form-danger)_25%,var(--form-surface))] text-form-danger" : "bg-form-removed-bg text-form-danger";
     }
     if (isPendingStatus(status)) {
-        return isOutboundBubble ? "bg-amber-500/25 text-amber-100" : "bg-amber-100 text-amber-700";
+        return isOutboundBubble ? "bg-[color:color-mix(in_srgb,var(--form-notice)_25%,var(--form-surface))] text-form-notice" : "bg-form-notice-bg text-form-notice";
     }
     return false;
 }

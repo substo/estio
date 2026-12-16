@@ -232,7 +232,7 @@ export function GroupMembersList({ conversationId }: GroupMembersListProps) {
             <Card className="shadow-none border-border/50">
                 <CardHeader className="p-3 pb-1.5 border-b mb-1">
                     <CardTitle className="text-xs font-semibold flex items-center gap-2">
-                        <Users className="h-3.5 w-3.5 text-blue-600" />
+                        <Users className="h-3.5 w-3.5 text-form-accent" />
                         Group Participants ({participants.length})
                     </CardTitle>
                 </CardHeader>
@@ -251,7 +251,7 @@ export function GroupMembersList({ conversationId }: GroupMembersListProps) {
                                                 {participant.displayName || "Unknown"}
                                             </span>
                                             {participant.role === 'admin' ? (
-                                                <Badge variant="outline" className="text-[9px] h-4 px-1 text-blue-600 border-blue-200 bg-blue-50">
+                                                <Badge variant="outline" className="text-[9px] h-4 px-1 text-form-accent border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-form-soft">
                                                     Admin
                                                 </Badge>
                                             ) : null}

@@ -92,7 +92,6 @@ const clerkHandler = clerkMiddleware(async (auth, req: NextRequest) => {
     settingsPath ||
     url.pathname.startsWith("/admin") ||
     url.pathname.startsWith("/sso") ||
-    url.pathname.startsWith("/setup") ||
     url.pathname.startsWith("/api");
 
   if (isSystemPath) {

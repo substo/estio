@@ -23,7 +23,7 @@ export function ConversationPreviewCard({ conversation }: ConversationPreviewCar
                 <h4 className="font-semibold text-sm truncate mr-2">
                     {conversation.contactName || conversation.contactId || "Unknown Contact"}
                 </h4>
-                <span className="text-xs text-gray-400 shrink-0">
+                <span className="text-xs text-form-muted shrink-0">
                     {conversation.lastMessageDate
                         ? formatDistanceToNow(new Date(conversation.lastMessageDate), { addSuffix: true })
                         : ""}
@@ -45,7 +45,7 @@ export function ConversationPreviewCard({ conversation }: ConversationPreviewCar
             </div>
 
             {/* Message preview - up to 4 lines */}
-            <p className="text-sm text-gray-700 line-clamp-4">
+            <p className="text-sm text-form-body line-clamp-4">
                 {conversation.lastMessageBody || "No messages"}
             </p>
         </div>

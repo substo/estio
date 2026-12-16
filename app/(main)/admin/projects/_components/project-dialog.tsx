@@ -3,7 +3,7 @@
 import { useCrmRealm } from '../../_components/crm-realm';
 import { useState, useActionState, useEffect } from 'react';
 import { useFormStatus } from 'react-dom';
-import { Button } from '@/components/ui/button';
+import { FormButton } from '@/components/form/button';
 import {
     Dialog,
     DialogContent,
@@ -52,12 +52,6 @@ export function ProjectDialog({ locationId, onSuccess, triggerButton, project }:
             if (onSuccess && state.project) {
                 onSuccess(state.project);
             }
-        } else if (state.message && !state.success) {
-            toast({
-                title: 'Error',
-                description: state.message,
-                variant: 'destructive',
-            });
         }
     }, [state, toast, project]);
 
@@ -67,15 +61,12 @@ export function ProjectDialog({ locationId, onSuccess, triggerButton, project }:
                 {triggerButton ? (
                     triggerButton
                 ) : (
-                    <Button>
-                        <Plus className="mr-2 h-4 w-4" />
-                        Add Project
-                    </Button>
+                    <FormButton variant="primary" icon={<Plus aria-hidden="true" />}>Add project</FormButton>
                 )}
             </DialogTrigger>
             <DialogContent className="sm:max-w-[700px] max-h-[90vh] flex flex-col">
                 <DialogHeader>
-                    <DialogTitle>{project ? 'Edit Project' : 'Add New Project'}</DialogTitle>
+                    <DialogTitle>{project ? 'Edit project' : 'Add a project'}</DialogTitle>
                     <DialogDescription>
                         {project ? 'Update project details.' : realm === 'estio' ? 'Create a new development project.' : 'Create a new project.'}
                     </DialogDescription>
@@ -83,9 +74,10 @@ export function ProjectDialog({ locationId, onSuccess, triggerButton, project }:
 
                 <form action={formAction} onSubmit={(e) => e.stopPropagation()} className="flex flex-col flex-1 overflow-hidden">
                     <ProjectForm locationId={locationId} project={project} />
+                    {state.message && !state.success ? <p role="alert" className="fm-note pt-3">{state.message}</p> : null}
 
                     <DialogFooter className="pt-4">
-                        <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+                        <FormButton variant="surface" onClick={() => setOpen(false)}>Cancel</FormButton>
                         <SubmitButton isEditing={!!project} />
                     </DialogFooter>
                 </form>
@@ -97,9 +89,5 @@ export function ProjectDialog({ locationId, onSuccess, triggerButton, project }:
 function SubmitButton({ isEditing }: { isEditing: boolean }) {
     const { pending } = useFormStatus();
 
-    return (
-        <Button type="submit" disabled={pending}>
-            {pending ? 'Saving...' : (isEditing ? 'Save Changes' : 'Save Project')}
-        </Button>
-    );
+    return <FormButton type="submit" variant="primary" loading={pending}>{isEditing ? 'Save changes' : 'Save project'}</FormButton>;
 }

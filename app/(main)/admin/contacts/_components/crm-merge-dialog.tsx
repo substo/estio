@@ -1,13 +1,9 @@
 'use client';
 
 import { useState, useEffect } from "react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
+import { FormButton, FormDialog } from "@/components/form";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
-// import { ScrollArea } from "@/components/ui/scroll-area";
-import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
-import { AlertTriangle, ArrowRight, Save, X } from "lucide-react";
 import { ContactData } from "./contact-form";
 
 interface CrmMergeDialogProps {
@@ -93,35 +89,33 @@ export function CrmMergeDialog({ open, onOpenChange, localContact, remoteData, d
     };
 
     return (
-        <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col">
-                <DialogHeader>
-                    <DialogTitle>Import from CRM</DialogTitle>
-                    <DialogDescription>
-                        {duplicateOf
-                            ? `Duplicate found: "${duplicateOf.name}". Select fields to update.`
-                            : "Review and select data to import."}
-                    </DialogDescription>
-                </DialogHeader>
-
+        <FormDialog
+            open={open}
+            onOpenChange={onOpenChange}
+            wide
+            title="Import from old CRM"
+            description={duplicateOf ? "Select the fields to update." : "Review and select data to import."}
+            actions={
+                <>
+                    <FormButton variant="ghost" onClick={() => onOpenChange(false)}>Cancel</FormButton>
+                    <FormButton variant="primary" onClick={handleConfirm}>Import</FormButton>
+                </>
+            }
+        >
                 {duplicateOf && (
-                    <Alert variant="default" className="mb-4 border-yellow-500 bg-yellow-50 dark:bg-yellow-900/20 text-yellow-800 dark:text-yellow-200">
-                        <AlertTriangle className="h-4 w-4" />
-                        <AlertTitle>Duplicate Detected</AlertTitle>
-                        <AlertDescription>
-                            This lead matches an existing contact by Email or Phone.
-                            Confirming will update the existing record <strong>{duplicateOf.name}</strong>.
-                        </AlertDescription>
-                    </Alert>
+                    <div className="rounded-lg bg-form-notice-bg text-form-notice p-3 text-sm">
+                        <div className="font-medium">Possible duplicate</div>
+                        <div>This lead matches {duplicateOf.name || "an existing contact"} by email or phone. Confirming updates that contact.</div>
+                    </div>
                 )}
 
-                <div className="grid grid-cols-3 gap-4 font-bold p-2 border-b bg-muted/50">
+                <div className="grid grid-cols-3 gap-4 rounded-md bg-form-soft p-2 text-xs font-medium text-form-muted">
                     <div>Field</div>
-                    <div>Local Value</div>
-                    <div>CRM Value</div>
+                    <div>In this app</div>
+                    <div>In old CRM</div>
                 </div>
 
-                <div className="flex-1 overflow-y-auto">
+                <div className="max-h-[50vh] overflow-y-auto">
                     <div className="space-y-1 p-2">
                         {MERGE_FIELDS.map(field => {
                             const localVal = localContact?.[field.key as keyof ContactData];
@@ -132,20 +126,20 @@ export function CrmMergeDialog({ open, onOpenChange, localContact, remoteData, d
                             const fmt = (v: any) => {
                                 if (Array.isArray(v)) return v.join(', ');
                                 if (typeof v === 'boolean') return v ? 'Yes' : 'No';
-                                if (!v) return <span className="text-muted-foreground italic">Empty</span>;
+                                if (!v) return <span className="text-form-muted italic">Empty</span>;
                                 return String(v);
                             };
 
                             const isDiff = JSON.stringify(localVal) !== JSON.stringify(remoteVal);
-                            const rowClass = isDiff ? "bg-yellow-50/50 dark:bg-yellow-900/10" : "";
+                            const rowClass = isDiff ? "bg-form-soft" : "";
 
                             return (
-                                <div key={field.key} className={`grid grid-cols-3 gap-4 items-center p-2 rounded hover:bg-muted/50 ${rowClass}`}>
-                                    <div className="font-medium text-sm text-muted-foreground">{field.label}</div>
+                                <div key={field.key} className={`grid grid-cols-3 gap-4 items-center p-2 rounded-md border-b border-form-line last:border-0 ${rowClass}`}>
+                                    <div className="text-sm text-form-muted">{field.label}</div>
 
                                     {/* Local Option */}
                                     <div
-                                        className={`p-2 rounded cursor-pointer border ${selection[field.key] === 'local' ? 'border-primary bg-primary/5' : 'border-transparent'}`}
+                                        className={`p-2 rounded cursor-pointer border ${selection[field.key] === 'local' ? 'border-form-line bg-form-added-bg' : 'border-transparent'}`}
                                         onClick={() => handleToggle(field.key, 'local')}
                                     >
                                         <div className="flex items-center gap-2">
@@ -158,7 +152,7 @@ export function CrmMergeDialog({ open, onOpenChange, localContact, remoteData, d
 
                                     {/* Remote Option */}
                                     <div
-                                        className={`p-2 rounded cursor-pointer border ${selection[field.key] === 'remote' ? 'border-primary bg-primary/5' : 'border-transparent'}`}
+                                        className={`p-2 rounded cursor-pointer border ${selection[field.key] === 'remote' ? 'border-form-line bg-form-added-bg' : 'border-transparent'}`}
                                         onClick={() => handleToggle(field.key, 'remote')}
                                     >
                                         <div className="flex items-center gap-2">
@@ -173,15 +167,6 @@ export function CrmMergeDialog({ open, onOpenChange, localContact, remoteData, d
                         })}
                     </div>
                 </div>
-
-                <DialogFooter className="mt-4 gap-2">
-                    <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
-                    <Button onClick={handleConfirm}>
-                        <Save className="mr-2 h-4 w-4" />
-                        {duplicateOf ? "Update Contact" : "Import Data"}
-                    </Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
+        </FormDialog>
     );
 }

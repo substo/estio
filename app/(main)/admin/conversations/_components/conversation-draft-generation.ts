@@ -225,7 +225,7 @@ export async function streamDraftViaApi(
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
-    let finalResult: GenerateDraftResult | null = null;
+    let finalResult = null as GenerateDraftResult | null;
 
     const parseLine = (line: string) => {
         if (!line.trim()) return;

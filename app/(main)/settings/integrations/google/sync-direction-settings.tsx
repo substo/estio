@@ -73,7 +73,7 @@ export function SyncDirectionSettings({ currentDirection, isConnected }: SyncDir
                     </div>
                 </RadioGroup>
 
-                <div className="rounded-md bg-blue-50 p-3 text-blue-700 text-sm dark:bg-blue-900/10 dark:text-blue-400">
+                <div className="rounded-md bg-form-soft p-3 text-form-accent text-sm">
                     <strong>Sync Direction applies to manual actions first:</strong> automation behavior is configured in the
                     Contact Automation card.
                 </div>

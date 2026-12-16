@@ -5,6 +5,8 @@ import { getSubstoLocationActor } from "@/lib/locations/substo-locations";
 import { notFound } from "next/navigation";
 import db from "@/lib/db";
 import { SiteSettingsForm } from "./site-settings-form";
+import { EmptyState, FormPage } from "@/components/form/content";
+import { ContentHead } from "../../_components/content-head";
 import { getLocationContext } from "@/lib/auth/location-context";
 import { settingsService } from "@/lib/settings/service";
 import { SETTINGS_DOMAINS } from "@/lib/settings/constants";
@@ -18,14 +20,21 @@ export default async function SiteSettingsPage() {
     const locationId = contextLocation?.id;
 
     if (!locationId) {
-        return <div>No location context found.</div>;
+        return <FormPage width="narrow"><EmptyState title="This page could not be opened">The Location was not found. Reload the page, or choose a Location again.</EmptyState></FormPage>;
     }
 
     if (await getRequestAuthRealm() === "substo") {
         const actor = await getSubstoLocationActor();
         if (!actor || actor.role !== "ADMIN") notFound();
         const config = await getEditorWebsiteConfig(locationId);
-        return <div className="p-6 max-w-4xl space-y-6"><div><h1 className="text-2xl font-bold tracking-tight">Website appearance</h1><p className="text-muted-foreground">Configure how your website looks to the public.</p></div><div className="border rounded-lg p-6 bg-card"><SiteSettingsForm initialData={config} locationId={locationId} locationName={actor.locationName} locationTimeZone="" settingsVersion={0} realEstateEnabled={false} /></div></div>;
+        return (
+            <FormPage width="form" frame={false}>
+                <ContentHead crumbs={[{ label: "Website", href: "/admin/content/website" }, { label: "Appearance" }]} title="Website appearance" lead="Choose how your website looks to the public." />
+                <div className="fm-panel" style={{ padding: "1.25rem" }}>
+                    <SiteSettingsForm initialData={config} locationId={locationId} locationName={actor.locationName} locationTimeZone="" settingsVersion={0} realEstateEnabled={false} />
+                </div>
+            </FormPage>
+        );
     }
 
     // Fetch existing config + location details + new settings document
@@ -62,15 +71,9 @@ export default async function SiteSettingsPage() {
     const settingsVersion = settingsDoc?.version ?? 0;
 
     return (
-        <div className="p-6 max-w-4xl space-y-6">
-            <div>
-                <h1 className="text-2xl font-bold tracking-tight">Website appearance</h1>
-                <p className="text-muted-foreground">
-                    Configure how your real estate site looks to the public.
-                </p>
-            </div>
-
-            <div className="border rounded-lg p-6 bg-card">
+        <FormPage width="form" frame={false}>
+            <ContentHead crumbs={[{ label: "Website", href: "/admin/content/website" }, { label: "Appearance" }]} title="Website appearance" lead="Choose how your real estate website looks to the public." />
+            <div className="fm-panel" style={{ padding: "1.25rem" }}>
                 <SiteSettingsForm
                     initialData={initialData}
                     locationId={locationId}
@@ -79,7 +82,6 @@ export default async function SiteSettingsPage() {
                     settingsVersion={settingsVersion}
                 />
             </div>
-
-        </div>
+        </FormPage>
     );
 }

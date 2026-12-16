@@ -1,9 +1,11 @@
 'use client';
 
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
-import { useCallback, useState } from 'react';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { useEffect, useState, useTransition } from 'react';
+import { useDebouncedCallback } from 'use-debounce';
+import { ChevronDown, Filter, LayoutGrid, List, RotateCcw } from 'lucide-react';
+import { FormButton } from '@/components/form/button';
+import { SearchField, SegmentedControl } from '@/components/form/controls';
 import {
     Select,
     SelectContent,
@@ -11,600 +13,308 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import { Card, CardContent } from '@/components/ui/card';
-import { PROPERTY_TYPES } from '@/lib/properties/constants';
-import { PRICE_RANGES, FEATURE_CATEGORIES, PROPERTY_CONDITIONS, PROPERTY_SOURCES, PROPERTY_FILTERS } from '@/lib/properties/filter-constants';
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
+import { PRICE_RANGES, PROPERTY_CONDITIONS, PROPERTY_SOURCES, PROPERTY_FILTERS } from '@/lib/properties/filter-constants';
+import { cn } from '@/lib/utils';
 import { PropertyTypeFilter } from './property-type-filter';
 import { LocationFilter } from './location-filter';
 import { BedroomsFilter } from './bedrooms-filter';
 import { FeaturesFilter } from './features-filter';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Badge } from '@/components/ui/badge';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { cn } from '@/lib/utils';
-import { Check, ChevronsUpDown, X, SlidersHorizontal, ChevronDown, ChevronUp } from 'lucide-react';
+import { OwnerFilter } from './owner-filter';
 
-interface PropertyFiltersProps {
-    owners?: string[];
+const VIEWS = [
+    { value: 'inventory', label: 'Inventory' },
+    { value: 'feed-inbox', label: 'Feed inbox' },
+    { value: 'feed-managed', label: 'Feed managed' },
+    { value: 'all', label: 'All' },
+] as const;
+
+type ViewValue = (typeof VIEWS)[number]['value'];
+
+/** Query keys that count as an active filter (not search, view or layout). */
+const FILTER_KEYS = [
+    'publicationStatus', 'status', 'goal', 'condition', 'min_bedrooms', 'bedrooms', 'filterBy', 'source',
+    'categories', 'category', 'types', 'subtype', 'locations', 'location', 'areas', 'features', 'min_price', 'max_price', 'owner', 'reference',
+] as const;
+
+function list(value: string | null): string[] {
+    return value ? value.split(',').filter(Boolean) : [];
 }
 
-export function PropertyFilters({ owners = [] }: PropertyFiltersProps) {
+/**
+ * Search, views and filters. Everything lives in the URL, so a filtered list can be shared and survives a reload.
+ * Wide screens: one row (search, views, the two most used filters, More filters, layout). Phones: search plus a Filters sheet.
+ */
+export function PropertyFilters({ layout = 'grid', owners = [] }: { layout?: 'grid' | 'list'; owners?: { id: string; name: string }[] }) {
     const router = useRouter();
     const pathname = usePathname();
     const searchParams = useSearchParams();
+    const [isPending, startTransition] = useTransition();
+    const [moreOpen, setMoreOpen] = useState(false);
+    const [query, setQuery] = useState(searchParams.get('q') || '');
+    const [refText, setRefText] = useState(searchParams.get('reference') || '');
 
-    // Local state for inputs to avoid excessive URL updates
-    const [search, setSearch] = useState(searchParams.get('q') || '');
-    const [ownerOpen, setOwnerOpen] = useState(false);
-    const [minPrice, setMinPrice] = useState(searchParams.get('min_price') || '');
-    const [maxPrice, setMaxPrice] = useState(searchParams.get('max_price') || '');
-    const [reference, setReference] = useState(searchParams.get('reference') || '');
-    const [isExpanded, setIsExpanded] = useState(false);
+    // Keep the box in step when the URL changes from elsewhere (Clear, back button).
+    const urlQuery = searchParams.get('q') || '';
+    useEffect(() => { setQuery(urlQuery); }, [urlQuery]);
+    const urlReference = searchParams.get('reference') || '';
+    useEffect(() => { setRefText(urlReference); }, [urlReference]);
 
-    const createQueryString = useCallback(
-        (name: string, value: string) => {
-            const params = new URLSearchParams(searchParams.toString());
-            if (value) {
-                params.set(name, value);
-            } else {
-                params.delete(name);
-            }
-            // Reset pagination when filtering
-            params.delete('skip');
-            return params.toString();
-        },
-        [searchParams]
+    const push = (params: URLSearchParams) => {
+        params.delete('skip');
+        const qs = params.toString();
+        startTransition(() => router.push(qs ? `${pathname}?${qs}` : pathname));
+    };
+
+    const update = (updates: Record<string, string | null>) => {
+        const params = new URLSearchParams(searchParams.toString());
+        for (const [key, value] of Object.entries(updates)) {
+            if (value === null || value === '' || value === 'all') params.delete(key);
+            else params.set(key, value);
+        }
+        push(params);
+    };
+
+    const onSearch = useDebouncedCallback((term: string) => update({ q: term.trim() || null }), 350);
+    const onReference = useDebouncedCallback((term: string) => update({ reference: term.trim() || null }), 350);
+
+    const rawView = searchParams.get('view');
+    const currentView: ViewValue = VIEWS.some((v) => v.value === rawView) ? (rawView as ViewValue) : 'inventory';
+
+    const changeView = (next: ViewValue) => {
+        const params = new URLSearchParams(searchParams.toString());
+        params.set('view', next);
+        // Each view presets source and publication, so older choices must not fight them.
+        if (next === 'feed-inbox') { params.set('source', 'FEED'); params.set('publicationStatus', 'Pending'); }
+        else if (next === 'feed-managed') { params.set('source', 'FEED'); params.delete('publicationStatus'); }
+        else { params.delete('source'); params.delete('publicationStatus'); }
+        push(params);
+    };
+
+    const selectedCategories = list(searchParams.get('categories')).length ? list(searchParams.get('categories')) : (searchParams.get('category') ? [searchParams.get('category')!] : []);
+    const selectedSubtypes = list(searchParams.get('types')).length ? list(searchParams.get('types')) : (searchParams.get('subtype') ? [searchParams.get('subtype')!] : []);
+    const selectedFeatures = list(searchParams.get('features'));
+    const selectedDistricts = list(searchParams.get('locations')).length ? list(searchParams.get('locations')) : (searchParams.get('location') ? [searchParams.get('location')!] : []);
+    const selectedAreas = list(searchParams.get('areas'));
+    const selectedBedrooms = list(searchParams.get('bedrooms')).length ? list(searchParams.get('bedrooms')) : (searchParams.get('min_bedrooms') ? [searchParams.get('min_bedrooms')!] : []);
+
+    const currentMin = searchParams.get('min_price') ? parseInt(searchParams.get('min_price')!, 10) : null;
+    const currentMax = searchParams.get('max_price') ? parseInt(searchParams.get('max_price')!, 10) : null;
+    const currentPriceRange = PRICE_RANGES.find((r) => r.min_price_eur === currentMin && r.max_price_eur === currentMax)?.key || 'all';
+
+    const changePrice = (key: string) => {
+        const range = PRICE_RANGES.find((r) => r.key === key);
+        update({
+            min_price: range && range.min_price_eur !== null ? String(range.min_price_eur) : null,
+            max_price: range && range.max_price_eur !== null ? String(range.max_price_eur) : null,
+        });
+    };
+
+    // The view's own presets (source, publication) are not "filters you chose", so they do not count.
+    const presetKeys = currentView === 'feed-inbox' ? ['source', 'publicationStatus'] : currentView === 'feed-managed' ? ['source'] : [];
+    const activeKeys = new Set<string>();
+    for (const key of FILTER_KEYS) {
+        if (presetKeys.includes(key)) continue;
+        if (searchParams.get(key)) activeKeys.add(key === 'category' ? 'categories' : key === 'subtype' ? 'types' : key === 'location' ? 'locations' : key === 'min_bedrooms' ? 'bedrooms' : key === 'max_price' ? 'min_price' : key);
+    }
+    const filterCount = activeKeys.size;
+    const moreCount = [...activeKeys].filter((k) => !['status', 'goal'].includes(k)).length;
+    const hasAny = Boolean(urlQuery) || filterCount > 0 || currentView !== 'inventory';
+
+    const clearAll = () => {
+        setQuery('');
+        setRefText('');
+        setMoreOpen(false);
+        startTransition(() => router.push(layout === 'list' ? `${pathname}?layout=list` : pathname));
+    };
+
+    const trigger = (active: boolean, extra?: string) => cn('h-9 text-xs', !active && 'text-muted-foreground', extra);
+
+    const renderStatus = (className?: string) => (
+        <Select value={searchParams.get('status') || 'all'} onValueChange={(v) => update({ status: v })}>
+            <SelectTrigger aria-label="Status" className={trigger(Boolean(searchParams.get('status')), cn('w-[140px]', className))}><SelectValue placeholder="Status" /></SelectTrigger>
+            <SelectContent>
+                <SelectItem value="all">Any status</SelectItem>
+                <SelectItem value="Active">Available</SelectItem>
+                <SelectItem value="Reserved">Under offer</SelectItem>
+                <SelectItem value="Sold">Sold</SelectItem>
+                <SelectItem value="Rented">Rented</SelectItem>
+                <SelectItem value="Withdrawn">Withdrawn</SelectItem>
+            </SelectContent>
+        </Select>
     );
 
-    const handleFilterChange = (name: string, value: string) => {
-        router.push(`?${createQueryString(name, value)}`);
-    };
+    const renderGoal = (className?: string) => (
+        <Select value={searchParams.get('goal') || 'all'} onValueChange={(v) => update({ goal: v })}>
+            <SelectTrigger aria-label="For sale or for rent" className={trigger(Boolean(searchParams.get('goal')), cn('w-[130px]', className))}><SelectValue placeholder="Sale or rent" /></SelectTrigger>
+            <SelectContent>
+                <SelectItem value="all">Sale or rent</SelectItem>
+                <SelectItem value="For Sale">For sale</SelectItem>
+                <SelectItem value="For Rent">For rent</SelectItem>
+            </SelectContent>
+        </Select>
+    );
 
-    // Parse categories and types from URL
-    const selectedCategories = searchParams.get('categories')
-        ? searchParams.get('categories')!.split(',')
-        : (searchParams.get('category') ? [searchParams.get('category')!] : []);
+    const renderMore = () => (
+        <>
+            <OwnerFilter owners={owners} selectedId={searchParams.get('owner')} onChange={(ownerId) => update({ owner: ownerId })} />
+            <input
+                type="search"
+                aria-label="Reference number"
+                placeholder="Ref. No. (part of it is enough)"
+                value={refText}
+                onChange={(e) => { setRefText(e.target.value); onReference(e.target.value); }}
+                className={cn('fm-field h-9 w-full text-xs', !refText && 'text-muted-foreground')}
+            />
+            <Select value={searchParams.get('publicationStatus') || 'all'} onValueChange={(v) => update({ publicationStatus: v })}>
+                <SelectTrigger aria-label="Website visibility" className={trigger(Boolean(searchParams.get('publicationStatus')), 'w-full')}><SelectValue placeholder="Website visibility" /></SelectTrigger>
+                <SelectContent>
+                    <SelectItem value="all">Any website visibility</SelectItem>
+                    <SelectItem value="Published">On website</SelectItem>
+                    <SelectItem value="Pending">Needs review</SelectItem>
+                    <SelectItem value="Draft">Draft</SelectItem>
+                    <SelectItem value="Unlisted">Hidden</SelectItem>
+                </SelectContent>
+            </Select>
+            <PropertyTypeFilter
+                selectedCategories={selectedCategories}
+                selectedSubtypes={selectedSubtypes}
+                onChange={(categories, subtypes) => update({
+                    categories: categories.join(',') || null, types: subtypes.join(',') || null, category: null, subtype: null,
+                })}
+            />
+            <LocationFilter
+                selectedDistricts={selectedDistricts}
+                selectedAreas={selectedAreas}
+                onChange={(districts, areas) => update({
+                    locations: districts.join(',') || null, areas: areas.join(',') || null, location: null, district: null,
+                })}
+            />
+            <Select value={searchParams.get('condition') || 'all'} onValueChange={(v) => update({ condition: v })}>
+                <SelectTrigger aria-label="Condition" className={trigger(Boolean(searchParams.get('condition')), 'w-full')}><SelectValue placeholder="Condition" /></SelectTrigger>
+                <SelectContent>
+                    <SelectItem value="all">Any condition</SelectItem>
+                    {PROPERTY_CONDITIONS.map((c) => <SelectItem key={c.key} value={c.key}>{c.label}</SelectItem>)}
+                </SelectContent>
+            </Select>
+            <BedroomsFilter
+                selectedBedrooms={selectedBedrooms}
+                onChange={(bedrooms) => update({ bedrooms: bedrooms.join(',') || null, min_bedrooms: null })}
+            />
+            <Select value={currentPriceRange} onValueChange={changePrice}>
+                <SelectTrigger aria-label="Price range" className={trigger(currentPriceRange !== 'all', 'w-full')}><SelectValue placeholder="Price" /></SelectTrigger>
+                <SelectContent>
+                    <SelectItem value="all">Any price</SelectItem>
+                    {PRICE_RANGES.map((range) => <SelectItem key={range.key} value={range.key}>{range.label}</SelectItem>)}
+                </SelectContent>
+            </Select>
+            <FeaturesFilter
+                selectedFeatures={selectedFeatures}
+                onChange={(features) => update({ features: features.join(',') || null })}
+            />
+            <Select value={searchParams.get('source') || 'all'} onValueChange={(v) => update({ source: v })} disabled={currentView === 'feed-inbox' || currentView === 'feed-managed'}>
+                <SelectTrigger aria-label="Where the listing came from" className={trigger(Boolean(searchParams.get('source')), 'w-full')}><SelectValue placeholder="Source" /></SelectTrigger>
+                <SelectContent>
+                    <SelectItem value="all">Any source</SelectItem>
+                    {PROPERTY_SOURCES.map((s) => <SelectItem key={s.key} value={s.key}>{s.label}</SelectItem>)}
+                </SelectContent>
+            </Select>
+            <Select value={searchParams.get('filterBy') || 'all'} onValueChange={(v) => update({ filterBy: v })}>
+                <SelectTrigger aria-label="Find listings with missing details" className={trigger(Boolean(searchParams.get('filterBy')), 'w-full')}><SelectValue placeholder="Missing details" /></SelectTrigger>
+                <SelectContent>
+                    <SelectItem value="all">Any (missing details)</SelectItem>
+                    {PROPERTY_FILTERS.map((f) => <SelectItem key={f.key} value={f.key}>{f.label}</SelectItem>)}
+                </SelectContent>
+            </Select>
+        </>
+    );
 
-    const selectedSubtypes = searchParams.get('types')
-        ? searchParams.get('types')!.split(',')
-        : (searchParams.get('subtype') ? [searchParams.get('subtype')!] : []);
-
-    const selectedFeatures = searchParams.get('features')
-        ? searchParams.get('features')!.split(',')
-        : [];
-
-    const handleFeatureToggle = (featureKey: string) => {
-        const current = new Set(selectedFeatures);
-        if (current.has(featureKey)) {
-            current.delete(featureKey);
-        } else {
-            current.add(featureKey);
-        }
-
-        const params = new URLSearchParams(searchParams.toString());
-        if (current.size > 0) {
-            params.set('features', Array.from(current).join(','));
-        } else {
-            params.delete('features');
-        }
-        params.delete('skip');
-        router.push(`?${params.toString()}`);
-    };
-
-    const handlePriceRangeChange = (rangeKey: string) => {
-        const params = new URLSearchParams(searchParams.toString());
-
-        if (rangeKey === 'all') {
-            params.delete('min_price');
-            params.delete('max_price');
-        } else {
-            const range = PRICE_RANGES.find(r => r.key === rangeKey);
-            if (range) {
-                if (range.min_price_eur !== null) params.set('min_price', range.min_price_eur.toString());
-                else params.delete('min_price');
-
-                if (range.max_price_eur !== null) params.set('max_price', range.max_price_eur.toString());
-                else params.delete('max_price');
-            }
-        }
-
-        params.delete('skip');
-        router.push(`?${params.toString()}`);
-    };
-
-    // Determine current price range key based on min/max params
-    const currentMin = searchParams.get('min_price') ? parseInt(searchParams.get('min_price')!) : null;
-    const currentMax = searchParams.get('max_price') ? parseInt(searchParams.get('max_price')!) : null;
-
-    const currentPriceRange = PRICE_RANGES.find(r =>
-        r.min_price_eur === currentMin && r.max_price_eur === currentMax
-    )?.key || 'all';
-
-    const handleTypeChange = (categories: string[], subtypes: string[]) => {
-        const params = new URLSearchParams(searchParams.toString());
-
-        if (categories.length > 0) {
-            params.set('categories', categories.join(','));
-        } else {
-            params.delete('categories');
-        }
-
-        if (subtypes.length > 0) {
-            params.set('types', subtypes.join(','));
-        } else {
-            params.delete('types');
-        }
-
-        // Clear legacy params
-        params.delete('category');
-        params.delete('subtype');
-
-        params.delete('skip');
-        router.push(`?${params.toString()}`);
-    };
-
-    const selectedDistricts = searchParams.get('locations')
-        ? searchParams.get('locations')!.split(',')
-        : (searchParams.get('location') ? [searchParams.get('location')!] : []);
-
-    const selectedAreas = searchParams.get('areas')
-        ? searchParams.get('areas')!.split(',')
-        : [];
-
-    const handleLocationChange = (districts: string[], areas: string[]) => {
-        const params = new URLSearchParams(searchParams.toString());
-
-        if (districts.length > 0) {
-            params.set('locations', districts.join(','));
-        } else {
-            params.delete('locations');
-        }
-
-        if (areas.length > 0) {
-            params.set('areas', areas.join(','));
-        } else {
-            params.delete('areas');
-        }
-
-        // Clear legacy params
-        params.delete('location');
-        params.delete('district');
-
-        params.delete('skip');
-        router.push(`?${params.toString()}`);
-    };
-
-    const selectedBedrooms = searchParams.get('bedrooms')
-        ? searchParams.get('bedrooms')!.split(',')
-        : (searchParams.get('min_bedrooms') ? [searchParams.get('min_bedrooms')!] : []);
-
-    const handleBedroomsChange = (bedrooms: string[]) => {
-        const params = new URLSearchParams(searchParams.toString());
-
-        if (bedrooms.length > 0) {
-            params.set('bedrooms', bedrooms.join(','));
-        } else {
-            params.delete('bedrooms');
-        }
-
-        // Clear legacy param
-        params.delete('min_bedrooms');
-
-        params.delete('skip');
-        router.push(`?${params.toString()}`);
-    };
-
-    const handleSearch = () => {
-        const params = new URLSearchParams(searchParams.toString());
-        if (search) params.set('q', search);
-        else params.delete('q');
-
-        if (minPrice) params.set('min_price', minPrice);
-        // else params.delete('min_price'); // Don't delete if not set in state, as we might rely on range
-
-        if (maxPrice) params.set('max_price', maxPrice);
-        // else params.delete('max_price');
-
-        if (reference) params.set('reference', reference);
-        else params.delete('reference');
-
-        params.delete('skip');
-        router.push(`?${params.toString()}`);
-    };
-
-    const handleReset = () => {
-        setSearch('');
-        // setMinPrice('');
-        // setMaxPrice('');
-        setReference('');
-        router.push(pathname);
-        setIsExpanded(false);
-    };
-
-    const selectedOwner = searchParams.get('owner');
-    const rawView = searchParams.get('view');
-    const currentView = rawView && ['inventory', 'feed-inbox', 'feed-managed', 'all'].includes(rawView)
-        ? rawView
-        : 'inventory';
-
-    const handleViewChange = (nextView: string) => {
-        const params = new URLSearchParams(searchParams.toString());
-
-        params.set('view', nextView);
-        params.delete('skip');
-
-        // Keep tab semantics predictable by normalizing preset-driven filters.
-        switch (nextView) {
-            case 'feed-inbox':
-                params.set('source', 'FEED');
-                params.set('publicationStatus', 'Pending');
-                break;
-            case 'feed-managed':
-                params.set('source', 'FEED');
-                params.delete('publicationStatus');
-                break;
-            case 'all':
-                params.delete('source');
-                params.delete('publicationStatus');
-                break;
-            case 'inventory':
-            default:
-                params.delete('source');
-                params.delete('publicationStatus');
-                break;
-        }
-
-        const qs = params.toString();
-        router.push(qs ? `${pathname}?${qs}` : pathname);
-    };
-
-    const activeFilterCount = [
-        searchParams.get('publicationStatus'),
-        searchParams.get('status'),
-        searchParams.get('goal'),
-        searchParams.get('location'),
-        searchParams.get('condition'),
-        searchParams.get('min_bedrooms'),
-        searchParams.get('bedrooms'),
-        searchParams.get('owner'),
-        searchParams.get('filterBy'),
-        searchParams.get('source'),
-        searchParams.get('categories'),
-        searchParams.get('locations'),
-        searchParams.get('areas'),
-        searchParams.get('types'),
-        searchParams.get('reference')
-    ].filter(Boolean).length + (selectedFeatures.length > 0 ? 1 : 0);
+    const viewSwitch = (
+        <div className="max-w-full overflow-x-auto">
+            <SegmentedControl label="Property list" value={currentView} onChange={changeView} options={VIEWS} />
+        </div>
+    );
 
     return (
-        <Card className="mb-6">
-            <CardContent className="pt-6">
-                <div className="space-y-4">
-                    <div className="flex flex-col gap-2">
-                        <div className="text-sm font-medium" id="property-views-label">Views</div>
-                        <Tabs value={currentView} onValueChange={handleViewChange} aria-labelledby="property-views-label">
-                            <TabsList className="h-auto w-full justify-start flex-wrap">
-                                <TabsTrigger value="inventory">Inventory</TabsTrigger>
-                                <TabsTrigger value="feed-inbox">Feed Inbox</TabsTrigger>
-                                <TabsTrigger value="feed-managed">Feed Managed</TabsTrigger>
-                                <TabsTrigger value="all">All</TabsTrigger>
-                            </TabsList>
-                        </Tabs>
-                    </div>
+        <div className="grid gap-3" aria-busy={isPending || undefined}>
+            <div className="fm-toolbar flex-wrap lg:flex-nowrap">
+                <SearchField
+                    label="Search properties by title or reference"
+                    placeholder="Search title or reference"
+                    value={query}
+                    onChange={(e) => { setQuery(e.target.value); onSearch(e.target.value); }}
+                    slashShortcut
+                    className="min-w-0 flex-1 lg:max-w-[20rem]"
+                />
 
-                    {/* Primary Filters (Row 1) */}
-                    <div className="flex w-full flex-col items-start gap-4 lg:flex-row">
-                        {/* Left Column: Filters & Search */}
-                        <div className="flex-1 flex flex-wrap gap-2 items-center">
-                            {/* All Properties (Publication Status) */}
-                            <div className="w-[140px]">
-                                <Select
-                                    value={searchParams.get('publicationStatus') || ''}
-                                    onValueChange={(val) => handleFilterChange('publicationStatus', val === 'all' ? '' : val)}
-                                >
-                                    <SelectTrigger aria-label="Publication status">
-                                        <SelectValue placeholder="All Properties" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="all">All Properties</SelectItem>
-                                        <SelectItem value="Published">Published</SelectItem>
-                                        <SelectItem value="Pending">Pending</SelectItem>
-                                        <SelectItem value="Draft">Draft</SelectItem>
-                                        <SelectItem value="Unlisted">Unlisted</SelectItem>
-                                    </SelectContent>
-                                </Select>
-                            </div>
+                <div className="hidden lg:block">{viewSwitch}</div>
 
-                            {/* Status */}
-                            <div className="w-[140px]">
-                                <Select
-                                    value={searchParams.get('status') || ''}
-                                    onValueChange={(val) => handleFilterChange('status', val === 'all' ? '' : val)}
-                                >
-                                    <SelectTrigger aria-label="Property status">
-                                        <SelectValue placeholder="Status" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="all">All Statuses</SelectItem>
-                                        <SelectItem value="Active">Active</SelectItem>
-                                        <SelectItem value="Reserved">Reserved</SelectItem>
-                                        <SelectItem value="Sold">Sold</SelectItem>
-                                        <SelectItem value="Rented">Rented</SelectItem>
-                                        <SelectItem value="Withdrawn">Withdrawn</SelectItem>
-                                    </SelectContent>
-                                </Select>
-                            </div>
-
-                            {/* Goal */}
-                            <div className="w-[140px]">
-                                <Select
-                                    value={searchParams.get('goal') || ''}
-                                    onValueChange={(val) => handleFilterChange('goal', val === 'all' ? '' : val)}
-                                >
-                                    <SelectTrigger aria-label="Listing goal">
-                                        <SelectValue placeholder="Goal" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="all">All Goals</SelectItem>
-                                        <SelectItem value="For Sale">For Sale</SelectItem>
-                                        <SelectItem value="For Rent">For Rent</SelectItem>
-                                    </SelectContent>
-                                </Select>
-                            </div>
-
-                            {/* Property Type */}
-                            <div className="w-[180px]">
-                                <PropertyTypeFilter
-                                    selectedCategories={selectedCategories}
-                                    selectedSubtypes={selectedSubtypes}
-                                    onChange={handleTypeChange}
-                                />
-                            </div>
-
-                            {/* Location */}
-                            <div className="w-[180px]">
-                                <LocationFilter
-                                    selectedDistricts={selectedDistricts}
-                                    selectedAreas={selectedAreas}
-                                    onChange={handleLocationChange}
-                                />
-                            </div>
-
-                            {/* Condition */}
-                            <div className="w-[140px]">
-                                <Select
-                                    value={searchParams.get('condition') || ''}
-                                    onValueChange={(val) => handleFilterChange('condition', val === 'all' ? '' : val)}
-                                >
-                                    <SelectTrigger aria-label="Property condition">
-                                        <SelectValue placeholder="Condition" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="all">Any Condition</SelectItem>
-                                        {PROPERTY_CONDITIONS.map((c) => (
-                                            <SelectItem key={c.key} value={c.key}>
-                                                {c.label}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-
-                            {/* Bedrooms */}
-                            <div className="w-[140px]">
-                                <BedroomsFilter
-                                    selectedBedrooms={selectedBedrooms}
-                                    onChange={handleBedroomsChange}
-                                />
-                            </div>
-
-                            {/* Price Range */}
-                            <div className="w-[140px]">
-                                <Select
-                                    value={currentPriceRange === 'all' ? '' : currentPriceRange}
-                                    onValueChange={handlePriceRangeChange}
-                                >
-                                    <SelectTrigger aria-label="Price range">
-                                        <SelectValue placeholder="Price" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="all">Any Price</SelectItem>
-                                        {PRICE_RANGES.map((range) => (
-                                            <SelectItem key={range.key} value={range.key}>
-                                                {range.label}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-
-                            {/* Search */}
-                            <div className="flex-1 min-w-[200px]">
-                                <Input
-                                    aria-label="Search properties by reference or title"
-                                    placeholder="Search by reference..."
-                                    value={search}
-                                    onChange={(e) => setSearch(e.target.value)}
-                                    onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-                                    className="w-full"
-                                />
-                            </div>
-                        </div>
-
-                        {/* Right Column: Actions */}
-                        <div className="flex shrink-0 gap-2 items-center">
-                            {/* More Filters Toggle */}
-                            <Button
-                                variant={isExpanded || activeFilterCount > 0 ? "secondary" : "outline"}
-                                onClick={() => setIsExpanded(!isExpanded)}
-                                className="gap-2"
-                                title="More Filters"
-                                aria-expanded={isExpanded}
-                                aria-controls="property-secondary-filters"
-                            >
-                                <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
-                                {activeFilterCount > 0 && (
-                                    <Badge variant="default" className="h-5 w-5 p-0 flex items-center justify-center rounded-full text-xs">
-                                        {activeFilterCount}
-                                    </Badge>
-                                )}
-                                {isExpanded ? <ChevronUp className="h-4 w-4" aria-hidden="true" /> : <ChevronDown className="h-4 w-4" aria-hidden="true" />}
-                            </Button>
-
-                            {(activeFilterCount > 0 || search || currentPriceRange !== 'all') && (
-                                <Button onClick={handleReset} variant="ghost" size="icon" title="Reset Filters" aria-label="Reset property filters">
-                                    <X className="h-4 w-4" aria-hidden="true" />
-                                </Button>
-                            )}
-                        </div>
-                    </div>
-
-                    {/* Expandable Secondary Filters */}
-                    {isExpanded && (
-                        <div id="property-secondary-filters" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 pt-4 border-t animate-in fade-in slide-in-from-top-2">
-
-                            {/* Features Filter */}
-                            <div className="space-y-2">
-                                <label className="text-sm font-medium">Features</label>
-                                <FeaturesFilter
-                                    selectedFeatures={selectedFeatures}
-                                    onChange={(features) => {
-                                        const params = new URLSearchParams(searchParams.toString());
-                                        if (features.length > 0) {
-                                            params.set('features', features.join(','));
-                                        } else {
-                                            params.delete('features');
-                                        }
-                                        params.delete('skip');
-                                        router.push(`?${params.toString()}`);
-                                    }}
-                                />
-                            </div>
-
-                            {/* Owner Filter */}
-                            <div className="space-y-2">
-                                <label className="text-sm font-medium">Owner</label>
-                                <Popover open={ownerOpen} onOpenChange={setOwnerOpen}>
-                                    <PopoverTrigger asChild>
-                                        <Button
-                                            variant="outline"
-                                            role="combobox"
-                                            aria-expanded={ownerOpen}
-                                            aria-label="Property owner"
-                                            className="w-full justify-between"
-                                        >
-                                            {selectedOwner
-                                                ? owners.find((owner) => owner === selectedOwner) || selectedOwner
-                                                : "Select owner..."}
-                                            <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" aria-hidden="true" />
-                                        </Button>
-                                    </PopoverTrigger>
-                                    <PopoverContent className="w-full p-0">
-                                        <Command>
-                                            <CommandInput placeholder="Search owner..." />
-                                            <CommandList>
-                                                <CommandEmpty>No owner found.</CommandEmpty>
-                                                <CommandGroup>
-                                                    <CommandItem
-                                                        value="all_owners_reset_option"
-                                                        onSelect={() => {
-                                                            handleFilterChange('owner', '');
-                                                            setOwnerOpen(false);
-                                                        }}
-                                                    >
-                                                        <Check
-                                                            className={cn(
-                                                                "mr-2 h-4 w-4",
-                                                                !selectedOwner ? "opacity-100" : "opacity-0"
-                                                            )}
-                                                        />
-                                                        Any Owner
-                                                    </CommandItem>
-                                                    {owners.map((owner) => (
-                                                        <CommandItem
-                                                            key={owner}
-                                                            value={owner}
-                                                            onSelect={(currentValue) => {
-                                                                handleFilterChange('owner', currentValue === selectedOwner ? '' : currentValue);
-                                                                setOwnerOpen(false);
-                                                            }}
-                                                        >
-                                                            <Check
-                                                                className={cn(
-                                                                    "mr-2 h-4 w-4",
-                                                                    selectedOwner === owner ? "opacity-100" : "opacity-0"
-                                                                )}
-                                                            />
-                                                            {owner}
-                                                        </CommandItem>
-                                                    ))}
-                                                </CommandGroup>
-                                            </CommandList>
-                                        </Command>
-                                    </PopoverContent>
-                                </Popover>
-                            </div>
-
-                            {/* Filter By */}
-                            <div className="space-y-2">
-                                <label className="text-sm font-medium">Filter By</label>
-                                <Select
-                                    value={searchParams.get('filterBy') || 'all'}
-                                    onValueChange={(val) => handleFilterChange('filterBy', val === 'all' ? '' : val)}
-                                >
-                                    <SelectTrigger aria-label="Additional property filter">
-                                        <SelectValue placeholder="Filter by" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="all">Filter by</SelectItem>
-                                        {PROPERTY_FILTERS.map((f) => (
-                                            <SelectItem key={f.key} value={f.key}>
-                                                {f.label}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-
-                            {/* Source */}
-                            <div className="space-y-2">
-                                <label className="text-sm font-medium">Source</label>
-                                <Select
-                                    value={searchParams.get('source') || 'all'}
-                                    onValueChange={(val) => handleFilterChange('source', val === 'all' ? '' : val)}
-                                >
-                                    <SelectTrigger aria-label="Property source">
-                                        <SelectValue placeholder="Any Source" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="all">Any Source</SelectItem>
-                                        {PROPERTY_SOURCES.map((s) => (
-                                            <SelectItem key={s.key} value={s.key}>
-                                                {s.label}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-
-                            {/* Ref. No. */}
-                            <div className="space-y-2">
-                                <label className="text-sm font-medium">Ref. No.</label>
-                                <Input
-                                    aria-label="Property reference number"
-                                    placeholder="e.g. REF-001"
-                                    value={reference}
-                                    onChange={(e) => setReference(e.target.value)}
-                                    onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-                                    className="w-full"
-                                />
-                            </div>
-                        </div>
+                <div className="hidden lg:flex items-center gap-2">
+                    {renderStatus()}
+                    {renderGoal()}
+                    <FormButton
+                        variant={moreCount > 0 ? 'primary' : 'surface'}
+                        aria-expanded={moreOpen}
+                        aria-controls="property-more-filters"
+                        onClick={() => setMoreOpen((open) => !open)}
+                        icon={<Filter className="h-4 w-4" aria-hidden="true" />}
+                    >
+                        More filters{moreCount > 0 ? ` (${moreCount})` : ''}
+                        <ChevronDown aria-hidden="true" className={cn('h-3 w-3 transition-transform duration-200', moreOpen && 'rotate-180')} />
+                    </FormButton>
+                    {hasAny && (
+                        <FormButton variant="ghost" onClick={clearAll} icon={<RotateCcw className="h-4 w-4" aria-hidden="true" />}>Clear</FormButton>
                     )}
                 </div>
-            </CardContent>
-        </Card>
+
+                <SegmentedControl
+                    label="Show properties as"
+                    value={layout}
+                    onChange={(v) => update({ layout: v === 'list' ? 'list' : null })}
+                    options={[
+                        { value: 'grid', label: <span className="inline-flex items-center gap-1.5"><LayoutGrid className="h-4 w-4" aria-hidden="true" />Cards</span> },
+                        { value: 'list', label: <span className="inline-flex items-center gap-1.5"><List className="h-4 w-4" aria-hidden="true" />List</span> },
+                    ]}
+                />
+
+                {/* Phones: one Filters button opens a sheet with every control. */}
+                <div className="lg:hidden shrink-0">
+                    <Sheet>
+                        <SheetTrigger asChild>
+                            <FormButton variant="surface" icon={<Filter className="h-4 w-4" aria-hidden="true" />}>
+                                Filters{filterCount > 0 ? ` (${filterCount})` : ''}
+                            </FormButton>
+                        </SheetTrigger>
+                        <SheetContent side="bottom" className="h-[85vh] p-0 flex flex-col">
+                            <SheetHeader className="p-4 pb-2"><SheetTitle className="text-left">Filter properties</SheetTitle></SheetHeader>
+                            <div className="flex-1 overflow-y-auto p-4 space-y-6">
+                                <div className="space-y-3">
+                                    <h4 className="fm-label"><span>Show</span></h4>
+                                    {viewSwitch}
+                                </div>
+                                <div className="space-y-3">
+                                    <h4 className="fm-label"><span>Narrow down</span></h4>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        {renderStatus('w-full')}
+                                        {renderGoal('w-full')}
+                                        {renderMore()}
+                                    </div>
+                                </div>
+                            </div>
+                            <div className="p-4 mt-auto flex justify-between gap-2">
+                                {hasAny ? <FormButton variant="ghost" onClick={clearAll}>Clear all</FormButton> : <span />}
+                                <SheetTrigger asChild><FormButton variant="primary">Show results</FormButton></SheetTrigger>
+                            </div>
+                        </SheetContent>
+                    </Sheet>
+                </div>
+            </div>
+
+            {moreOpen ? (
+                <div id="property-more-filters" className="hidden lg:grid pt-1 grid-cols-3 xl:grid-cols-5 gap-2">
+                    {renderMore()}
+                </div>
+            ) : null}
+        </div>
     );
 }

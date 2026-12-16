@@ -416,26 +416,26 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                 </p>
             </div>
 
-            <div className="grid gap-3 rounded-lg border bg-slate-50/50 p-4 md:grid-cols-4">
+            <div className="grid gap-3 rounded-lg border bg-form-soft p-4 md:grid-cols-4">
                 <div>
-                    <p className="text-[11px] uppercase tracking-wide text-slate-500">Enabled Policies</p>
-                    <p className="text-sm font-semibold text-slate-900">
+                    <p className="text-[11px] uppercase tracking-wide text-form-muted">Enabled Policies</p>
+                    <p className="text-sm font-semibold text-form-muted">
                         {derivedEnabledPolicies} / {derivedTotalPolicies}
                     </p>
                 </div>
                 <div>
-                    <p className="text-[11px] uppercase tracking-wide text-slate-500">Next Runtime Job</p>
-                    <p className="text-sm font-semibold text-slate-900">{formatDateLabel(derivedNextRunAt)}</p>
+                    <p className="text-[11px] uppercase tracking-wide text-form-muted">Next Runtime Job</p>
+                    <p className="text-sm font-semibold text-form-muted">{formatDateLabel(derivedNextRunAt)}</p>
                 </div>
                 <div>
-                    <p className="text-[11px] uppercase tracking-wide text-slate-500">Pending Jobs / Dead</p>
-                    <p className="text-sm font-semibold text-slate-900">
+                    <p className="text-[11px] uppercase tracking-wide text-form-muted">Pending Jobs / Dead</p>
+                    <p className="text-sm font-semibold text-form-muted">
                         {derivedPendingJobs} / {derivedDeadJobs}
                     </p>
                 </div>
                 <div>
-                    <p className="text-[11px] uppercase tracking-wide text-slate-500">Pending Suggestions</p>
-                    <p className="text-sm font-semibold text-slate-900">{summary?.pendingSuggestions ?? 0}</p>
+                    <p className="text-[11px] uppercase tracking-wide text-form-muted">Pending Suggestions</p>
+                    <p className="text-sm font-semibold text-form-muted">{summary?.pendingSuggestions ?? 0}</p>
                 </div>
             </div>
 
@@ -456,7 +456,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                         <p className="text-sm font-medium">AI Learning</p>
                         <p className="text-[11px] text-muted-foreground">Location-scoped prompt and knowledge proposals</p>
                     </div>
-                    <p className="rounded-full bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-700">
+                    <p className="rounded-full bg-form-notice-bg px-2 py-1 text-[11px] font-medium text-form-notice">
                         {learningProposals.length} pending
                     </p>
                 </div>
@@ -520,10 +520,10 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                         {learningProposals.map((proposal) => {
                             const content = getProposalContent(proposal);
                             return (
-                                <div key={proposal.id} className="rounded-md border bg-white p-3">
+                                <div key={proposal.id} className="rounded-md border bg-form-surface p-3">
                                     <div className="flex flex-wrap items-start justify-between gap-2">
                                         <div className="min-w-0">
-                                            <p className="text-sm font-medium text-slate-900">{proposal.title}</p>
+                                            <p className="text-sm font-medium text-form-muted">{proposal.title}</p>
                                             <p className="text-[11px] text-muted-foreground">
                                                 {proposal.type} · {getProposalSkillId(proposal)} · {formatDateLabel(proposal.createdAt)}
                                             </p>
@@ -550,7 +550,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                                             </Button>
                                         </div>
                                     </div>
-                                    <p className="mt-2 line-clamp-3 whitespace-pre-wrap text-xs text-slate-700">{content || proposal.description}</p>
+                                    <p className="mt-2 line-clamp-3 whitespace-pre-wrap text-xs text-form-muted">{content || proposal.description}</p>
                                 </div>
                             );
                         })}
@@ -569,16 +569,16 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                 ) : (
                     <div className="space-y-3">
                         {policies.map((policy) => (
-                            <div key={policy.id} className="rounded-md border bg-white p-3 space-y-3">
+                            <div key={policy.id} className="rounded-md border bg-form-surface p-3 space-y-3">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                     <div>
-                                        <p className="text-sm font-medium text-slate-900">{policy.skillId}</p>
+                                        <p className="text-sm font-medium text-form-muted">{policy.skillId}</p>
                                         <p className="text-[11px] text-muted-foreground">v{policy.version} · objective: {policy.objective}</p>
                                     </div>
                                     <label className="inline-flex items-center gap-2 text-xs">
                                         <input
                                             type="checkbox"
-                                            className="h-4 w-4 rounded border-gray-300 text-indigo-600"
+                                            className="h-4 w-4 rounded border-form-line text-form-accent"
                                             checked={policy.enabled}
                                             onChange={(event) => updatePolicy(policy.id, { enabled: event.target.checked })}
                                         />
@@ -748,7 +748,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
 
             <div className="space-y-3 rounded-lg border p-4">
                 <div className="flex items-center gap-2">
-                    <Sparkles className="h-4 w-4 text-indigo-500" />
+                    <Sparkles className="h-4 w-4 text-form-accent" />
                     <p className="text-sm font-medium">Decision Simulator</p>
                 </div>
                 <div className="grid gap-3 md:grid-cols-3">
@@ -781,7 +781,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                         Simulate Decision
                     </Button>
                     {simulationResult?.selected && (
-                        <p className="text-xs text-emerald-700">
+                        <p className="text-xs text-form-added-text">
                             Selected: {simulationResult.selected.skillId} ({simulationResult.selected.objective}) score {Number(simulationResult.selected.score || 0).toFixed(2)}
                         </p>
                     )}
@@ -789,7 +789,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                 {Array.isArray(simulationResult?.evaluations) && simulationResult.evaluations.length > 0 && (
                     <div className="max-h-52 overflow-auto rounded border">
                         <table className="min-w-full text-xs">
-                            <thead className="bg-slate-50 text-slate-600">
+                            <thead className="bg-form-soft text-form-muted">
                                 <tr>
                                     <th className="px-2 py-1 text-left font-medium">Skill</th>
                                     <th className="px-2 py-1 text-left font-medium">Objective</th>
@@ -820,7 +820,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                     ) : (
                         <div className="max-h-56 overflow-auto rounded border">
                             <table className="min-w-full text-xs">
-                                <thead className="bg-slate-50 text-slate-600">
+                                <thead className="bg-form-soft text-form-muted">
                                     <tr>
                                         <th className="px-2 py-1 text-left font-medium">Created</th>
                                         <th className="px-2 py-1 text-left font-medium">Skill</th>
@@ -849,7 +849,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                     ) : (
                         <div className="max-h-56 overflow-auto rounded border">
                             <table className="min-w-full text-xs">
-                                <thead className="bg-slate-50 text-slate-600">
+                                <thead className="bg-form-soft text-form-muted">
                                     <tr>
                                         <th className="px-2 py-1 text-left font-medium">Created</th>
                                         <th className="px-2 py-1 text-left font-medium">Skill</th>

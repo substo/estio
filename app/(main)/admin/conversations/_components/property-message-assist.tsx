@@ -116,7 +116,7 @@ export function PropertyMessageAssist({
                     variant="ghost"
                     size="sm"
                     disabled={disabled || generatingDraft}
-                    className="h-7 text-[11px] font-medium text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50 gap-1 px-1.5 sm:px-2"
+                    className="h-7 text-[11px] font-medium text-form-added-text hover:text-form-added-text hover:bg-form-added-bg gap-1 px-1.5 sm:px-2"
                     title="Turn property details into a conversational message"
                 >
                     {generatingDraft ? (
@@ -130,8 +130,8 @@ export function PropertyMessageAssist({
             <PopoverContent className="w-[min(92vw,420px)] p-3" align="start">
                 <div className="space-y-3">
                     <div>
-                        <div className="text-sm font-medium text-slate-900">Property message</div>
-                        <div className="text-xs text-slate-500">Paste listing details or generate options from up to {MAX_PROPERTY_MESSAGE_URLS} URLs.</div>
+                        <div className="text-sm font-medium text-form-ink">Property message</div>
+                        <div className="text-xs text-form-muted">Paste listing details or generate options from up to {MAX_PROPERTY_MESSAGE_URLS} URLs.</div>
                     </div>
 
                     <Textarea
@@ -142,7 +142,7 @@ export function PropertyMessageAssist({
                         className="min-h-[76px] resize-y text-xs"
                     />
                     {parsedUrls.urls.length > 0 || parsedUrls.overflowCount > 0 ? (
-                        <div className="text-[11px] text-slate-500">
+                        <div className="text-[11px] text-form-muted">
                             {parsedUrls.urls.length} URL{parsedUrls.urls.length === 1 ? "" : "s"} detected
                             {parsedUrls.overflowCount > 0 ? `, ${parsedUrls.overflowCount} extra ignored` : ""}
                         </div>
@@ -193,12 +193,12 @@ export function PropertyMessageAssist({
                     />
 
                     {error ? (
-                        <div className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs text-amber-800">
+                        <div className="rounded-md border border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg px-2.5 py-2 text-xs text-form-notice">
                             {error}
                         </div>
                     ) : null}
                     {!error && warning ? (
-                        <div className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs text-amber-800">
+                        <div className="rounded-md border border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg px-2.5 py-2 text-xs text-form-notice">
                             {warning}
                         </div>
                     ) : null}

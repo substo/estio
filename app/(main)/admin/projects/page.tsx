@@ -6,7 +6,9 @@ import { ProjectDialog } from "./_components/project-dialog";
 import { listProjects } from "@/lib/projects/repository";
 import { ProjectFilters } from "./_components/project-filters";
 import { Pencil } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { FormButton } from "@/components/form/button";
+import { EmptyState, FormPage } from "@/components/form/content";
+import { StudioTime } from "@/app/(main)/studio/_components/studio-time";
 
 export default async function ProjectsPage(props: {
     searchParams: Promise<{
@@ -21,9 +23,10 @@ export default async function ProjectsPage(props: {
     const searchParams = await props.searchParams;
     const location = await getLocationContext();
     if (!location) {
-        return <div>No location context found.</div>;
+        return <FormPage width="narrow"><EmptyState title="This page could not be opened">The Location was not found. Reload the page, or choose a Location again.</EmptyState></FormPage>;
     }
     const locationId = location.id;
+    const timeZone = (await db.location.findUnique({ where: { id: locationId }, select: { timeZone: true } }))?.timeZone ?? null;
 
     // Parse search params
     const q = searchParams.q || undefined;
@@ -54,85 +57,93 @@ export default async function ProjectsPage(props: {
     // 3. Merge and unique
     const developers = Array.from(new Set([...usedDevelopers, ...companyDevelopers])).sort();
 
+    const hasCriteria = Boolean(q || developer || hasProperties);
+    const estio = realm === "estio";
+    const website = (url: string) => (url.startsWith("http") ? url : `https://${url}`);
+    const edit = (project: (typeof projects)[number]) => (
+        <ProjectDialog
+            locationId={locationId}
+            project={project}
+            triggerButton={<FormButton variant="ghost" size="sm" icon={<Pencil aria-hidden="true" />}>Edit<span className="fm-sr"> {project.name}</span></FormButton>}
+        />
+    );
+
     return (
-        <div className="p-6">
-            <div className="flex justify-between items-center mb-6">
-                <div>
-                    <h1 className="text-2xl font-bold">Projects</h1>
-                    <p className="text-sm text-gray-500">{vocabulary.projectSummary}</p>
+        <FormPage width="page">
+            <header className="fm-page-head">
+                <div style={{ display: "grid", gap: "0.25rem" }}>
+                    <h1 className="fm-title fm-title--compact">Projects</h1>
+                    <p className="fm-meta">{projects.length === 0 ? vocabulary.projectSummary : `${projects.length} ${projects.length === 1 ? "project" : "projects"}${hasCriteria ? " match" : ""}. ${vocabulary.projectSummary}`}</p>
                 </div>
                 <ProjectDialog locationId={locationId} />
-            </div>
+            </header>
 
             <ProjectFilters developers={developers} />
 
-            <div className="border rounded-lg overflow-hidden">
-                <table className="w-full text-sm text-left">
-                    <thead className="bg-gray-100 dark:bg-gray-800">
-                        <tr>
-                            <th className="p-4">Name</th>
-                            <th className="p-4">{vocabulary.projectCompany}</th>
-                            <th className="p-4">{realm === "estio" ? "Location" : vocabulary.projectArea}</th>
-                            <th className="p-4">{realm === "estio" ? "Completion" : vocabulary.projectTarget}</th>
-                            {realm === "estio" ? <th className="p-4">Units</th> : null}
-                            {realm === "estio" ? <th className="p-4">Properties</th> : null}
-                            <th className="p-4">Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {projects.length === 0 ? (
+            {projects.length === 0 ? (
+                <EmptyState title={hasCriteria ? "No projects match these filters" : "No projects yet"}>
+                    {hasCriteria ? "Change or clear the filters to see more projects." : "Use Add project to create the first one."}
+                </EmptyState>
+            ) : <>
+                <div className="fm-table-wrap fm-table-wrap--cards">
+                    <table className="fm-table">
+                        <caption className="fm-sr">Projects, with {vocabulary.projectCompanyLower}, place, completion and actions.</caption>
+                        <thead>
                             <tr>
-                                <td colSpan={realm === "estio" ? 7 : 5} className="p-8 text-center text-gray-500">
-                                    No projects found. {q || developer || hasProperties ? 'Try adjusting your filters.' : 'Create one to get started.'}
-                                </td>
+                                <th scope="col">Name</th>
+                                <th scope="col">{vocabulary.projectCompany}</th>
+                                <th scope="col">{estio ? "Location" : vocabulary.projectArea}</th>
+                                <th scope="col">{estio ? "Completion" : vocabulary.projectTarget}</th>
+                                {estio ? <th scope="col">Units</th> : null}
+                                {estio ? <th scope="col">Properties</th> : null}
+                                <th scope="col"><span className="fm-sr">Actions</span></th>
                             </tr>
-                        ) : (
-                            projects.map((project) => (
-                                <tr key={project.id} className="border-t hover:bg-gray-50 dark:hover:bg-gray-900">
-                                    <td className="p-4 font-medium">
+                        </thead>
+                        <tbody>
+                            {projects.map((project) => (
+                                <tr key={project.id}>
+                                    <td>
                                         <div className="flex flex-col">
-                                            <span>{project.name}</span>
+                                            <strong>{project.name}</strong>
                                             {project.website && (
-                                                <a
-                                                    href={project.website.startsWith('http') ? project.website : `https://${project.website}`}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    className="text-xs text-blue-500 hover:underline"
-                                                >
-                                                    Visit Website
+                                                <a href={website(project.website)} target="_blank" rel="noopener noreferrer" className="fm-link fm-meta">
+                                                    Visit website<span className="fm-sr"> for {project.name} (opens in a new tab)</span>
                                                 </a>
                                             )}
                                         </div>
                                     </td>
-                                    <td className="p-4">{project.developer || "-"}</td>
-                                    <td className="p-4">{project.projectLocation || "-"}</td>
-                                    <td className="p-4">
-                                        {project.completionDate ? project.completionDate.toLocaleDateString() : "-"}
-                                    </td>
-                                    {realm === "estio" ? <td className="p-4">{project.totalUnits?.toString() || "-"}</td> : null}
-                                    {realm === "estio" ? <td className="p-4">
-                                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
-                                            {project._count.properties} Linked
-                                        </span>
-                                    </td> : null}
-                                    <td className="p-4">
-                                        <ProjectDialog
-                                            locationId={locationId}
-                                            project={project}
-                                            triggerButton={
-                                                <Button variant="ghost" size="sm">
-                                                    <Pencil className="h-4 w-4 mr-2" />
-                                                    Edit
-                                                </Button>
-                                            }
-                                        />
-                                    </td>
+                                    <td>{project.developer || <span className="fm-meta">Not set</span>}</td>
+                                    <td>{project.projectLocation || <span className="fm-meta">Not set</span>}</td>
+                                    <td>{project.completionDate ? <StudioTime value={project.completionDate} timeZone="UTC" style="date" /> : <span className="fm-meta">Not set</span>}</td>
+                                    {estio ? <td>{project.totalUnits?.toString() || <span className="fm-meta">Not set</span>}</td> : null}
+                                    {estio ? <td><span className="fm-tag">{project._count.properties} linked</span></td> : null}
+                                    <td>{edit(project)}</td>
                                 </tr>
-                            ))
-                        )}
-                    </tbody>
-                </table>
-            </div>
-        </div>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+                <ul className="fm-phone-cards" aria-label="Projects" style={{ listStyle: "none", padding: 0, margin: 0 }}>
+                    {projects.map((project) => (
+                        <li key={project.id} className="fm-panel">
+                            <div style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem", alignItems: "flex-start" }}>
+                                <strong style={{ overflowWrap: "anywhere" }}>{project.name}</strong>
+                                {estio ? <span className="fm-tag">{project._count.properties} linked</span> : null}
+                            </div>
+                            <dl className="fm-kv-grid">
+                                <div className="fm-kv"><dt>{vocabulary.projectCompany}</dt><dd>{project.developer || "Not set"}</dd></div>
+                                <div className="fm-kv"><dt>{estio ? "Location" : vocabulary.projectArea}</dt><dd>{project.projectLocation || "Not set"}</dd></div>
+                                <div className="fm-kv"><dt>{estio ? "Completion" : vocabulary.projectTarget}</dt><dd>{project.completionDate ? <StudioTime value={project.completionDate} timeZone="UTC" style="date" /> : "Not set"}</dd></div>
+                                {estio ? <div className="fm-kv"><dt>Units</dt><dd>{project.totalUnits?.toString() || "Not set"}</dd></div> : null}
+                            </dl>
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
+                                {edit(project)}
+                                {project.website ? <a href={website(project.website)} target="_blank" rel="noopener noreferrer" className="fm-link fm-meta">Visit website<span className="fm-sr"> for {project.name} (opens in a new tab)</span></a> : null}
+                            </div>
+                        </li>
+                    ))}
+                </ul>
+            </>}
+        </FormPage>
     );
 }

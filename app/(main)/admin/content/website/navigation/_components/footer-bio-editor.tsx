@@ -25,7 +25,7 @@ export function FooterBioEditor({ locationId, initialText }: { locationId: strin
     };
 
     return (
-        <div className="border rounded-md p-4 space-y-4 bg-white shadow-sm">
+        <div className="fm-panel space-y-4">
             <div className="flex justify-between items-center border-b pb-4">
                 <h3 className="font-semibold">Footer Brand Description</h3>
                 <Button size="sm" onClick={handleSave} disabled={saving}>

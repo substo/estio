@@ -6,63 +6,21 @@ import {
     getDeepScrapeRuns,
     getDeepScrapeQueueDiagnostics,
     getDeepScrapeRunOverview,
+    getScrapingCredentials,
 } from './actions';
-import type { ReactNode } from 'react';
-import { Button } from '@/components/ui/button';
-import Link from 'next/link';
+import { FormButtonLink } from '@/components/form/button';
+import { EmptyState } from '@/components/form/content';
+import { StudioTime } from '@/app/(main)/studio/_components/studio-time';
+import { SettingsCard, SettingsPage } from '../_components/settings-ui';
 import { RunScraperButton } from './_components/run-scraper-button';
 import { RunHistoryPanel } from './_components/run-history-panel';
 import { RunDeepScraperButton } from './_components/run-deep-scraper-button';
 import { DeepRunsPanel } from './_components/deep-runs-panel';
 import { ProspectingUnauthorized } from './_components/prospecting-unauthorized';
 import { getProspectingLocationId } from './location';
+import { extractionLabel, frequencyLabel, platformLabel, syncStatusLabel } from './_components/labels';
 
-function OverviewMetricCard({
-    label,
-    value,
-    detail,
-}: {
-    label: string;
-    value: string | number;
-    detail?: string;
-}) {
-    return (
-        <div className="rounded-lg border bg-card p-3">
-            <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{label}</p>
-            <p className="text-xl font-semibold mt-1">{value}</p>
-            {detail && <p className="text-[11px] text-muted-foreground mt-1">{detail}</p>}
-        </div>
-    );
-}
-
-function SettingsSectionHeader({
-    title,
-    actionHref,
-    actionLabel,
-    actionVariant = "default",
-}: {
-    title: string;
-    actionHref: string;
-    actionLabel: string;
-    actionVariant?: "default" | "outline";
-}) {
-    return (
-        <div className="mt-8 mb-4 flex justify-between items-center border-b pb-2">
-            <h2 className="text-xl font-semibold">{title}</h2>
-            <Link href={actionHref}>
-                <Button variant={actionVariant} size="sm">{actionLabel}</Button>
-            </Link>
-        </div>
-    );
-}
-
-function EmptySettingsState({ children }: { children: ReactNode }) {
-    return (
-        <div className="text-center p-8 border rounded-lg bg-card text-muted-foreground text-sm">
-            {children}
-        </div>
-    );
-}
+export const metadata = { title: 'Prospecting settings' };
 
 export default async function ProspectingSettingsPage() {
     const locationId = await getProspectingLocationId();
@@ -77,67 +35,69 @@ export default async function ProspectingSettingsPage() {
         getDeepScrapeQueueDiagnostics(locationId),
     ]);
 
-    // Fetch run history for all tasks in parallel
+    // Run history for every task, and the accounts on every connection (counts only).
     const runsByTask: Record<string, any[]> = {};
-    await Promise.all(
-        tasks.map(async (task: any) => {
+    const accountsByConnection: Record<string, { total: number; ready: number; needsSignIn: number }> = {};
+    await Promise.all([
+        ...tasks.map(async (task: any) => {
             runsByTask[task.id] = await getScrapingRuns(task.id, locationId, 15);
-        })
-    );
+        }),
+        ...connections.map(async (conn: any) => {
+            const accounts = await getScrapingCredentials(conn.id);
+            accountsByConnection[conn.id] = {
+                total: accounts.length,
+                ready: accounts.filter((a: any) => a.status === 'active').length,
+                needsSignIn: accounts.filter((a: any) => a.status === 'needs_auth').length,
+            };
+        }),
+    ]);
     const overviewMetrics = [
+        { label: 'Runs in 24 hours', value: runOverview.totalRuns },
+        { label: 'Success rate', value: `${runOverview.successRate}%`, detail: `${runOverview.completedRuns} finished well` },
+        { label: 'Failed or partial', value: runOverview.failedRuns + runOverview.partialRuns, detail: `${runOverview.failedRuns} failed, ${runOverview.partialRuns} partial` },
+        { label: 'Running now', value: runOverview.runningRuns },
         {
-            label: "Runs (24h)",
-            value: runOverview.totalRuns,
-        },
-        {
-            label: "Success Rate",
-            value: `${runOverview.successRate}%`,
-            detail: `${runOverview.completedRuns} completed`,
-        },
-        {
-            label: "Failed / Partial",
-            value: runOverview.failedRuns + runOverview.partialRuns,
-            detail: `${runOverview.failedRuns} failed · ${runOverview.partialRuns} partial`,
-        },
-        {
-            label: "Running",
-            value: runOverview.runningRuns,
-        },
-        {
-            label: "Avg / P95 Duration",
-            value: runOverview.avgDurationSeconds !== null ? `${runOverview.avgDurationSeconds}s` : '—',
-            detail: `P95: ${runOverview.p95DurationSeconds !== null ? `${runOverview.p95DurationSeconds}s` : '—'}`,
+            label: 'Typical run time',
+            value: runOverview.avgDurationSeconds !== null ? `${runOverview.avgDurationSeconds}s` : 'None yet',
+            detail: runOverview.p95DurationSeconds !== null ? `Slowest 5%: ${runOverview.p95DurationSeconds}s` : undefined,
         },
     ];
+    const hasRuns = runOverview.totalRuns > 0;
 
     return (
-        <div className="p-6">
-            <div className="mb-6 flex justify-between items-start">
-                <div>
-                    <h1 className="text-2xl font-bold">Prospecting Infrastructure</h1>
-                    <p className="text-muted-foreground mt-1 text-sm">
-                        Manage platform connections and scheduled scraping tasks to populate your Lead Inbox.
-                    </p>
-                </div>
-                <div className="flex gap-2">
-                    <RunDeepScraperButton
-                        locationId={locationId}
-                        workerReady={deepQueueDiagnostics.workerReady}
-                        workerHeartbeatAgeSeconds={deepQueueDiagnostics.workerHeartbeatAgeSeconds}
-                    />
-                </div>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5 mb-6">
-                {overviewMetrics.map((metric) => (
-                    <OverviewMetricCard
-                        key={metric.label}
-                        label={metric.label}
-                        value={metric.value}
-                        detail={metric.detail}
-                    />
-                ))}
-            </div>
+        <SettingsPage
+            title="Prospecting"
+            lead="Find private sellers on listing sites and add them to your Lead inbox. Estio CRM only."
+            width="page"
+            actions={<RunDeepScraperButton
+                locationId={locationId}
+                workerReady={deepQueueDiagnostics.workerReady}
+                workerHeartbeatAgeSeconds={deepQueueDiagnostics.workerHeartbeatAgeSeconds}
+            />}
+        >
+            {hasRuns ? (
+                <SettingsCard id="activity" title="Last 24 hours">
+                    <dl className="fm-set-grid" style={{ margin: 0 }}>
+                        {overviewMetrics.map((metric) => (
+                            <div key={metric.label} className="fm-set-stat">
+                                <dt>{metric.label}</dt>
+                                <dd>{metric.value}</dd>
+                                {metric.detail ? <p className="fm-meta">{metric.detail}</p> : null}
+                            </div>
+                        ))}
+                    </dl>
+                    {runOverview.topFailingTasks.length > 0 && (
+                        <div>
+                            <p className="fm-h4">Tasks that failed most</p>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginTop: '0.35rem' }}>
+                                {runOverview.topFailingTasks.map((task) => (
+                                    <span key={task.taskId} className="fm-tag fm-tag--warn">{task.taskName}: {task.failures}</span>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                </SettingsCard>
+            ) : null}
 
             <DeepRunsPanel
                 locationId={locationId}
@@ -146,110 +106,79 @@ export default async function ProspectingSettingsPage() {
                 initialDiagnostics={deepQueueDiagnostics}
             />
 
-            {runOverview.topFailingTasks.length > 0 && (
-                <div className="mb-6 rounded-lg border bg-card p-3">
-                    <p className="text-[11px] uppercase tracking-wide text-muted-foreground mb-2">Top Failing Tasks (24h)</p>
-                    <div className="flex flex-wrap gap-2">
-                        {runOverview.topFailingTasks.map((task) => (
-                            <span key={task.taskId} className="text-xs rounded bg-red-500/10 text-red-600 dark:text-red-400 px-2 py-1">
-                                {task.taskName}: {task.failures}
-                            </span>
-                        ))}
-                    </div>
-                </div>
-            )}
-
-            <SettingsSectionHeader
-                title="1. Platform Connections"
-                actionHref="/settings/prospecting/connections/new"
-                actionLabel="Add Connection"
-                actionVariant="outline"
-            />
-            
-            <div className="grid gap-4 mb-8">
+            <SettingsCard
+                id="connections"
+                title="Connections"
+                help="The sites Estio signs in to. Each connection has its own accounts and limits."
+                actions={<FormButtonLink href="/settings/prospecting/connections/new" variant="secondary">Add connection</FormButtonLink>}
+            >
                 {connections.length === 0 ? (
-                    <EmptySettingsState>
-                        No platform connections configured. Create one to begin scraping.
-                    </EmptySettingsState>
+                    <EmptyState title="No connections yet" action={<FormButtonLink href="/settings/prospecting/connections/new" variant="primary">Add connection</FormButtonLink>}>
+                        Add a connection for the site you want to watch. You need one before you can schedule a task.
+                    </EmptyState>
                 ) : (
-                    connections.map((conn: any) => (
-                        <div key={conn.id} className="p-4 border rounded-lg bg-card flex justify-between items-center">
-                            <div>
-                                <h3 className="font-medium text-base flex items-center gap-2">
-                                    {conn.name}
-                                    {!conn.enabled && (
-                                        <span className="text-xs font-normal bg-muted px-2 py-0.5 rounded text-muted-foreground">Disabled</span>
-                                    )}
-                                </h3>
-                                <p className="text-sm text-muted-foreground mt-1">
-                                    Platform: {conn.platform.toUpperCase()}
-                                </p>
-                                <div className="text-xs flex gap-4 mt-2 text-muted-foreground">
-                                    <span>Auth Configured: {conn.authUsername ? 'Yes' : 'No'}</span>
-                                    <span>Session Cached: {conn.sessionState ? 'Yes' : 'No'}</span>
-                                </div>
-                            </div>
-                            <div className="flex gap-2">
-                                <Link href={`/settings/prospecting/connections/${conn.id}`}>
-                                    <Button variant="ghost" size="sm">Edit</Button>
-                                </Link>
-                            </div>
-                        </div>
-                    ))
+                    <ul className="fm-set-list">
+                        {connections.map((conn: any) => {
+                            const accounts = accountsByConnection[conn.id] ?? { total: 0, ready: 0, needsSignIn: 0 };
+                            return (
+                                <li key={conn.id} className="fm-set-item">
+                                    <div style={{ minWidth: 0, display: 'grid', gap: '0.25rem' }}>
+                                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' }}>
+                                            <h3 className="fm-h4">{conn.name}</h3>
+                                            <span className={conn.enabled ? 'fm-tag fm-tag--ok' : 'fm-tag'}>{conn.enabled ? 'Active' : 'Paused'}</span>
+                                            {accounts.needsSignIn > 0 ? <span className="fm-tag fm-tag--warn">Needs sign-in</span> : null}
+                                        </div>
+                                        <p className="fm-meta">
+                                            {platformLabel(conn.platform)} ·{' '}
+                                            {accounts.total === 0 ? 'No accounts yet. Tasks fail until one is added.' : `${accounts.ready} of ${accounts.total} account${accounts.total === 1 ? '' : 's'} ready`}
+                                        </p>
+                                    </div>
+                                    <FormButtonLink href={`/settings/prospecting/connections/${conn.id}`} size="sm">Open</FormButtonLink>
+                                </li>
+                            );
+                        })}
+                    </ul>
                 )}
-            </div>
+            </SettingsCard>
 
-            <SettingsSectionHeader
-                title="2. Scheduled Tasks"
-                actionHref="/settings/prospecting/tasks/new"
-                actionLabel="Add Task"
-            />
-
-            <div className="grid gap-4">
+            <SettingsCard
+                id="tasks"
+                title="Scheduled tasks"
+                help="What to scrape and how often."
+                actions={connections.length > 0 ? <FormButtonLink href="/settings/prospecting/tasks/new" variant="secondary">Add task</FormButtonLink> : undefined}
+            >
                 {tasks.length === 0 ? (
-                    <EmptySettingsState>
-                        No target tasks scheduled.
-                    </EmptySettingsState>
+                    <EmptyState title="No tasks yet">
+                        {connections.length === 0 ? 'Add a connection first, then schedule what to scrape.' : 'Schedule a task to start finding listings.'}
+                    </EmptyState>
                 ) : (
-                    tasks.map((task: any) => (
-                        <div key={task.id} className="p-4 border rounded-lg bg-card">
-                            <div className="flex justify-between items-center">
-                                <div>
-                                    <h3 className="font-medium text-base flex items-center gap-2">
-                                        {task.name}
-                                        {!task.enabled && (
-                                            <span className="text-xs font-normal bg-muted px-2 py-0.5 rounded text-muted-foreground">Disabled</span>
-                                        )}
-                                    </h3>
-                                    <p className="text-sm text-muted-foreground mt-1">
-                                        Uses Connection: <strong>{task.connection?.name || 'Unknown'}</strong>
-                                    </p>
-                                    <div className="text-xs flex gap-4 mt-2 text-muted-foreground">
-                                        <span>Sync: {task.scrapeFrequency}</span>
-                                        <span>Mode: {task.extractionMode}</span>
-                                        {task.lastSyncAt ? (
-                                            <span className={task.lastSyncStatus === 'success' ? 'text-green-600' : 'text-red-600'}>
-                                                Last Sync: {task.lastSyncAt.toLocaleString()} ({task.lastSyncStatus})
-                                            </span>
-                                        ) : (
-                                            <span>Never synced</span>
-                                        )}
+                    <ul className="fm-set-list">
+                        {tasks.map((task: any) => (
+                            <li key={task.id} className="fm-set-item" style={{ display: 'grid' }}>
+                                <div className="fm-split">
+                                    <div style={{ minWidth: 0, display: 'grid', gap: '0.25rem' }}>
+                                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' }}>
+                                            <h3 className="fm-h4">{task.name}</h3>
+                                            <span className={task.enabled ? 'fm-tag fm-tag--ok' : 'fm-tag'}>{task.enabled ? 'Active' : 'Paused'}</span>
+                                        </div>
+                                        <p className="fm-meta">
+                                            {task.connection?.name || 'Connection removed'} · {frequencyLabel(task.scrapeFrequency)} · {extractionLabel(task.extractionMode)}
+                                        </p>
+                                        <p className="fm-meta">
+                                            {task.lastSyncAt ? <>Last run <StudioTime value={task.lastSyncAt} /> ({syncStatusLabel(task.lastSyncStatus)})</> : 'Has not run yet'}
+                                        </p>
+                                    </div>
+                                    <div className="fm-set-control">
+                                        <RunScraperButton taskId={task.id} locationId={locationId} />
+                                        <FormButtonLink href={`/settings/prospecting/tasks/${task.id}`} size="sm">Edit</FormButtonLink>
                                     </div>
                                 </div>
-                                <div className="flex gap-2">
-                                    <RunScraperButton taskId={task.id} locationId={locationId} />
-                                    <Link href={`/settings/prospecting/tasks/${task.id}`}>
-                                        <Button variant="outline" size="sm">Edit</Button>
-                                    </Link>
-                                </div>
-                            </div>
-
-                            {/* Run History */}
-                            <RunHistoryPanel taskId={task.id} locationId={locationId} initialRuns={runsByTask[task.id] || []} />
-                        </div>
-                    ))
+                                <RunHistoryPanel taskId={task.id} locationId={locationId} initialRuns={runsByTask[task.id] || []} />
+                            </li>
+                        ))}
+                    </ul>
                 )}
-            </div>
-        </div>
+            </SettingsCard>
+        </SettingsPage>
     );
 }

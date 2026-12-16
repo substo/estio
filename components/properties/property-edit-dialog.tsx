@@ -39,13 +39,13 @@ export function PropertyEditDialog({
         <Dialog open={isOpen} onOpenChange={onOpenChange}>
             <DialogContent className="flex h-[100dvh] max-h-[100dvh] w-screen max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:h-[92vh] sm:w-[94vw] sm:max-w-6xl sm:rounded-lg">
                 <DialogHeader className="shrink-0 border-b px-4 pb-3 pt-4 pr-12 text-left sm:px-6 sm:pb-4 sm:pt-5 sm:pr-12">
-                    <DialogTitle className="text-xl sm:text-2xl">
+                    <DialogTitle className="fm-h2">
                         {property?.id && property.id !== "new"
-                            ? `Edit Property${property.reference ? ` - Ref: ${property.reference}` : ''}`
-                            : "Add Property"}
+                            ? `Edit property${property.reference ? `, reference ${property.reference}` : ''}`
+                            : "Add property"}
                     </DialogTitle>
-                    <DialogDescription className="text-sm sm:text-base">
-                        Make changes to the property details below.
+                    <DialogDescription className="fm-meta">
+                        Changes are saved when you press Save property. Closing this window discards unsaved changes.
                     </DialogDescription>
                 </DialogHeader>
 

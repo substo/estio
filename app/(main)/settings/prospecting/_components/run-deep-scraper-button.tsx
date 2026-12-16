@@ -51,7 +51,7 @@ export function RunDeepScraperButton({ locationId, workerReady, workerHeartbeatA
             onClick={handleRun} 
             disabled={isLoading || !workerReady}
             title={unavailableMessage || undefined}
-            className={workerReady ? 'gap-2 bg-indigo-600 hover:bg-indigo-700' : 'gap-2'}
+            className="gap-2"
         >
             {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4 fill-current" />}
             {workerReady ? 'Run Deep Scrape' : 'Worker Unavailable'}

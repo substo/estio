@@ -1,14 +1,13 @@
 import { getRequestAuthRealm } from "@/lib/auth/request-realm";
 import Link from "next/link";
-import { ArrowLeft, Building2, Globe, Mail, Phone } from "lucide-react";
-import { notFound } from "next/navigation";
+import { Globe, Mail, Phone } from "lucide-react";
 
 import db from "@/lib/db";
 import { safeCompanyWebsite } from "@/lib/companies/repository";
 import { buildContactVisibilityWhere, getActiveContactsAccess } from "@/lib/contacts/active-location-access";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Crumbs, EmptyState, FormPage } from "@/components/form/content";
+import { formButtonClass } from "@/components/form/button";
+import { StudioTime } from "@/app/(main)/studio/_components/studio-time";
 import { DeleteCompanyDialog } from "../../_components/delete-company-dialog";
 import { FeedManager } from "../../_components/feed-manager";
 
@@ -21,7 +20,7 @@ export default async function CompanyViewPage(props: {
     const { id } = await props.params;
 
     const access = await getActiveContactsAccess();
-    if (!access) return <div className="p-6">Unauthorized.</div>;
+    if (!access) return <FormPage width="narrow"><EmptyState title="You cannot open this company">Sign in again, or ask a Location admin for access.</EmptyState></FormPage>;
     const locationId = access.locationId;
     const contactVisibilityWhere = buildContactVisibilityWhere(access, 'location');
 
@@ -75,145 +74,114 @@ export default async function CompanyViewPage(props: {
     });
 
     if (!company) {
-        notFound();
+        return <FormPage width="narrow"><EmptyState title="Company not found" action={<Link href="/admin/companies" className={formButtonClass({ variant: "surface" })}>Back to companies</Link>}>It may have been deleted.</EmptyState></FormPage>;
     }
 
     const safeWebsite = safeCompanyWebsite(company.website);
 
+    const timeZone = (await db.location.findUnique({ where: { id: locationId }, select: { timeZone: true } }))?.timeZone ?? null;
+
     return (
-        <div className="p-6 max-w-5xl mx-auto space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-                <Button variant="ghost" asChild>
-                    <Link href="/admin/companies">
-                        <ArrowLeft aria-hidden="true" className="h-4 w-4 mr-2" />
-                        Back to Companies
-                    </Link>
-                </Button>
-                <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="outline">{company.type || "Company"}</Badge>
-                    <DeleteCompanyDialog
-                        triggerVariant="button"
-                        company={{
-                            id: company.id,
-                            name: company.name,
-                            propertyRoleCount: company.propertyRoles.length,
-                            contactRoleCount: company.contactRoles.length,
-                            feedCount: company._count.feeds,
-                        }}
-                        redirectTo="/admin/companies"
-                    />
+        <FormPage width="page">
+            <Crumbs items={[{ label: "Companies", href: "/admin/companies" }, { label: company.name }]} />
+            <header className="fm-page-head">
+                <div style={{ display: "grid", gap: "0.35rem" }}>
+                    <h1 className="fm-title fm-title--compact">{company.name}</h1>
+                    <p className="fm-meta">
+                        <span className="fm-tag">{company.type || "Company"}</span>
+                        {" "}Added <StudioTime value={company.createdAt} timeZone={timeZone} style="date" />
+                    </p>
                 </div>
-            </div>
+                <DeleteCompanyDialog
+                    triggerVariant="button"
+                    company={{
+                        id: company.id,
+                        name: company.name,
+                        propertyRoleCount: company.propertyRoles.length,
+                        contactRoleCount: company.contactRoles.length,
+                        feedCount: company._count.feeds,
+                    }}
+                    redirectTo="/admin/companies"
+                />
+            </header>
 
-            <Card>
-                <CardHeader className="pb-3">
-                    <CardTitle className="flex items-center gap-2">
-                        <Building2 aria-hidden="true" className="h-5 w-5 text-slate-600" />
-                        {company.name}
-                    </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-2 text-sm">
-                    {company.email ? (
-                        <div className="flex items-center gap-2">
-                            <Mail aria-hidden="true" className="h-4 w-4 text-slate-500" />
-                            <span className="break-all">{company.email}</span>
-                        </div>
-                    ) : null}
-                    {company.phone ? (
-                        <div className="flex items-center gap-2">
-                            <Phone aria-hidden="true" className="h-4 w-4 text-slate-500" />
-                            <span>{company.phone}</span>
-                        </div>
-                    ) : null}
-                    {company.website ? (
-                        <div className="flex items-center gap-2">
-                            <Globe aria-hidden="true" className="h-4 w-4 text-slate-500" />
-                            {safeWebsite ? (
-                                <a
-                                    href={safeWebsite}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="text-primary hover:underline break-all"
+            <section className="fm-panel" style={{ gap: "0.75rem", padding: "1.25rem" }} aria-label="Contact details">
+                <h2 className="fm-h3">Contact details</h2>
+                {company.email || company.phone || company.website ? (
+                    <dl className="fm-kv-grid">
+                        {company.email ? <div className="fm-kv"><dt><Mail aria-hidden="true" className="inline h-4 w-4" /> Email</dt><dd>{company.email}</dd></div> : null}
+                        {company.phone ? <div className="fm-kv"><dt><Phone aria-hidden="true" className="inline h-4 w-4" /> Phone</dt><dd>{company.phone}</dd></div> : null}
+                        {company.website ? (
+                            <div className="fm-kv">
+                                <dt><Globe aria-hidden="true" className="inline h-4 w-4" /> Website</dt>
+                                <dd>
+                                    {safeWebsite ? (
+                                        <a href={safeWebsite} target="_blank" rel="noopener noreferrer" className="fm-link">
+                                            {company.website}<span className="fm-sr"> (opens in a new tab)</span>
+                                        </a>
+                                    ) : company.website}
+                                </dd>
+                            </div>
+                        ) : null}
+                    </dl>
+                ) : <p className="fm-meta">No contact details saved yet. Use Edit on the company list to add them.</p>}
+            </section>
+
+            {realm === "estio" ? <section className="fm-panel" style={{ gap: "0.75rem", padding: "1.25rem" }} aria-label="XML feeds">
+                <h2 className="fm-h3">XML feeds</h2>
+                <FeedManager companyId={company.id} initialFeeds={company.feeds} />
+            </section> : null}
+
+            {realm === "estio" ? <section className="fm-panel" style={{ gap: "0.75rem", padding: "1.25rem" }} aria-label="Property links">
+                <h2 className="fm-h3">Properties</h2>
+                {company.propertyRoles.length === 0 ? (
+                    <p className="fm-meta">No properties linked to this company yet.</p>
+                ) : (
+                    <ul className="fm-list">
+                        {company.propertyRoles.map((role) => (
+                            <li key={role.id} className="flex items-center justify-between gap-3 py-2">
+                                <Link
+                                    href={`/admin/properties/${encodeURIComponent(role.property.id)}/view`}
+                                    className="fm-link truncate"
+                                    title={role.property.title}
                                 >
-                                    {company.website}
-                                </a>
-                            ) : <span className="break-all">{company.website}</span>}
-                        </div>
-                    ) : null}
-                </CardContent>
-            </Card>
+                                    {role.property.reference || role.property.title}
+                                </Link>
+                                <span className="fm-tag shrink-0">{role.role}</span>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </section> : null}
 
-            {realm === "estio" ? <Card>
-                <CardHeader className="pb-2">
-                    <h2 className="text-base font-semibold leading-none tracking-tight">XML Feeds</h2>
-                </CardHeader>
-                <CardContent>
-                    <FeedManager companyId={company.id} initialFeeds={company.feeds} />
-                </CardContent>
-            </Card> : null}
-
-            {realm === "estio" ? <Card>
-                <CardHeader className="pb-2">
-                    <h2 className="text-base font-semibold leading-none tracking-tight">Property Relations</h2>
-                </CardHeader>
-                <CardContent className="space-y-2 text-sm">
-                    {company.propertyRoles.length === 0 ? (
-                        <div className="text-muted-foreground">No property relations linked.</div>
-                    ) : (
-                        <ul className="space-y-2">
-                            {company.propertyRoles.map((role) => (
-                                <li key={role.id} className="flex items-center justify-between gap-3 rounded border p-2">
+            <section className="fm-panel" style={{ gap: "0.75rem", padding: "1.25rem" }} aria-label="Contact links">
+                <h2 className="fm-h3">Contacts</h2>
+                {company.contactRoles.length === 0 ? (
+                    <p className="fm-meta">No contacts linked to this company yet.</p>
+                ) : (
+                    <ul className="fm-list">
+                        {company.contactRoles.map((role) => (
+                            <li key={role.id} className="grid gap-1 py-2">
+                                <div className="flex items-center justify-between gap-3">
                                     <Link
-                                        href={`/admin/properties/${encodeURIComponent(role.property.id)}/view`}
-                                        className="text-primary hover:underline truncate"
-                                        title={role.property.title}
+                                        href={`/admin/contacts/${encodeURIComponent(role.contact.id)}/view`}
+                                        className="fm-link truncate"
+                                        title={role.contact.name || role.contact.email || role.contact.phone || "Contact"}
                                     >
-                                        {role.property.reference || role.property.title}
+                                        {role.contact.name || role.contact.email || role.contact.phone || "Unnamed contact"}
                                     </Link>
-                                    <Badge variant="secondary" className="shrink-0">
-                                        {role.role}
-                                    </Badge>
-                                </li>
-                            ))}
-                        </ul>
-                    )}
-                </CardContent>
-            </Card> : null}
-
-            <Card>
-                <CardHeader className="pb-2">
-                    <h2 className="text-base font-semibold leading-none tracking-tight">Contact Relations</h2>
-                </CardHeader>
-                <CardContent className="space-y-2 text-sm">
-                    {company.contactRoles.length === 0 ? (
-                        <div className="text-muted-foreground">No contact relations linked.</div>
-                    ) : (
-                        <ul className="space-y-2">
-                            {company.contactRoles.map((role) => (
-                                <li key={role.id} className="rounded border p-2 space-y-1">
-                                    <div className="flex items-center justify-between gap-3">
-                                        <Link
-                                            href={`/admin/contacts/${encodeURIComponent(role.contact.id)}/view`}
-                                            className="text-primary hover:underline truncate"
-                                            title={role.contact.name || role.contact.email || role.contact.phone || "Contact"}
-                                        >
-                                            {role.contact.name || role.contact.email || role.contact.phone || "Unnamed Contact"}
-                                        </Link>
-                                        <Badge variant="secondary" className="shrink-0">
-                                            {role.role}
-                                        </Badge>
-                                    </div>
-                                    <div className="text-xs text-muted-foreground flex flex-wrap gap-2">
-                                        {role.contact.contactType ? <span>Type: {role.contact.contactType}</span> : null}
-                                        {role.contact.email ? <span>{role.contact.email}</span> : null}
-                                        {role.contact.phone ? <span>{role.contact.phone}</span> : null}
-                                    </div>
-                                </li>
-                            ))}
-                        </ul>
-                    )}
-                </CardContent>
-            </Card>
-        </div>
+                                    <span className="fm-tag shrink-0">{role.role}</span>
+                                </div>
+                                <div className="fm-meta flex flex-wrap gap-2">
+                                    {role.contact.contactType ? <span>{role.contact.contactType}</span> : null}
+                                    {role.contact.email ? <span>{role.contact.email}</span> : null}
+                                    {role.contact.phone ? <span>{role.contact.phone}</span> : null}
+                                </div>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </section>
+        </FormPage>
     );
 }

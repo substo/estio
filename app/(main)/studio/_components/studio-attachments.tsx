@@ -7,8 +7,8 @@ export function StudioAttachments({ locationId, files }: { locationId: string; f
   if (!files.length) return null;
   return (
     <section className="space-y-2">
-      <h2 className="font-medium">Attachments</h2>
-      <ul className="space-y-4 text-sm">
+      <h2 className="fm-h3">Attachments</h2>
+      <ul className="fm-body space-y-4">
         {files.map((file) => {
           const name = typeof file.payload.name === "string" ? file.payload.name : file.id;
           const href = `/studio/media/${file.id}`;
@@ -18,13 +18,13 @@ export function StudioAttachments({ locationId, files }: { locationId: string; f
               <div className="flex flex-wrap items-center gap-3">
                 <span>{name}</span>
                 {file.media_object_id
-                  ? <a className="text-primary hover:underline" href={href} download>Download</a>
-                  : <span className="text-muted-foreground">Awaiting media upload and verification</span>}
+                  ? <a className="fm-link" href={href} download>Download</a>
+                  : <span className="fm-meta">Awaiting media upload and verification</span>}
               </div>
-              {kind === "video" ? <video className="max-h-96 w-full rounded-lg border" controls preload="metadata" src={`${href}?inline=1`} /> : null}
+              {kind === "video" ? <video className="max-h-96 w-full rounded-[var(--form-radius-field)]" controls preload="metadata" src={`${href}?inline=1`} /> : null}
               {kind === "audio" ? <audio className="w-full" controls preload="metadata" src={`${href}?inline=1`} /> : null}
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              {kind === "image" ? <img className="max-h-96 rounded-lg border" alt={name} loading="lazy" src={`${href}?inline=1`} /> : null}
+              {kind === "image" ? <img className="max-h-96 rounded-[var(--form-radius-field)]" alt={name} loading="lazy" src={`${href}?inline=1`} /> : null}
             </li>
           );
         })}

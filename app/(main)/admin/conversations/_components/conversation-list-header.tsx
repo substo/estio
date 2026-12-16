@@ -85,7 +85,7 @@ export function ConversationListHeader({
         const hasActiveSearch = !!searchQuery.trim();
 
         return (
-            <div className="border-b bg-indigo-50/50 p-2 min-w-0 space-y-2 dark:border-slate-800 dark:bg-indigo-950/30">
+            <div className="border-b bg-[color:color-mix(in_srgb,var(--form-soft)_50%,var(--form-surface))] p-2 min-w-0 space-y-2">
                 <div className="flex items-center justify-between gap-2 min-w-0">
                     <div className="flex items-center gap-2 min-w-0">
                         <Checkbox
@@ -95,11 +95,11 @@ export function ConversationListHeader({
                             onCheckedChange={(checked) => onSelectAll?.(checked === true, visibleConversationIds)}
                         />
                         <div className="min-w-0">
-                            <div className="truncate text-xs font-medium text-indigo-900 dark:text-indigo-100">
+                            <div className="truncate text-xs font-medium text-form-accent">
                                 {selectedIds?.size || 0} selected
                             </div>
                             {hasActiveSearch && (
-                                <div className="truncate text-[10px] text-indigo-700/70 dark:text-indigo-200/70">
+                                <div className="truncate text-[10px] text-[color:color-mix(in_srgb,var(--form-accent)_70%,transparent)]">
                                     Showing {conversations.length} search result{conversations.length === 1 ? "" : "s"}
                                 </div>
                             )}
@@ -115,7 +115,7 @@ export function ConversationListHeader({
                                             <Button
                                                 variant="ghost"
                                                 size="icon"
-                                                className="h-8 w-8 text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50"
+                                                className="h-8 w-8 text-form-accent hover:text-form-accent hover:bg-form-soft"
                                                 data-bind-deal-action="true"
                                                 onClick={() => onBind(selectedIdsList)}
                                             >
@@ -134,7 +134,7 @@ export function ConversationListHeader({
                                             <Button
                                                 variant="ghost"
                                                 size="icon"
-                                                className="h-8 w-8 text-gray-600 hover:text-gray-900 hover:bg-gray-100"
+                                                className="h-8 w-8 text-form-body hover:text-form-ink hover:bg-form-soft"
                                                 aria-label="Archive selected conversations"
                                                 onClick={() => onArchive(selectedIdsList)}
                                             >
@@ -153,7 +153,7 @@ export function ConversationListHeader({
                                             <Button
                                                 variant="ghost"
                                                 size="icon"
-                                                className="h-8 w-8 text-green-600 hover:text-green-700 hover:bg-green-50"
+                                                className="h-8 w-8 text-form-added-text hover:text-form-added-text hover:bg-form-added-bg"
                                                 aria-label="Unarchive selected conversations"
                                                 onClick={() => onUnarchive(selectedIdsList)}
                                             >
@@ -172,7 +172,7 @@ export function ConversationListHeader({
                                             <Button
                                                 variant="ghost"
                                                 size="icon"
-                                                className="h-8 w-8 text-green-600 hover:text-green-700 hover:bg-green-50"
+                                                className="h-8 w-8 text-form-added-text hover:text-form-added-text hover:bg-form-added-bg"
                                                 aria-label="Restore selected conversations"
                                                 onClick={() => onRestore(selectedIdsList)}
                                             >
@@ -190,7 +190,7 @@ export function ConversationListHeader({
                                         <Button
                                             variant="ghost"
                                             size="icon"
-                                            className="h-8 w-8 text-red-600 hover:text-red-700 hover:bg-red-50"
+                                            className="h-8 w-8 text-form-danger hover:text-form-danger hover:bg-form-removed-bg"
                                             aria-label={viewFilter === 'trash' ? "Delete selected conversations forever" : "Move selected conversations to trash"}
                                             onClick={() => onDelete?.(selectedIdsList)}
                                         >
@@ -233,7 +233,7 @@ export function ConversationListHeader({
                                         Restore Selected
                                     </DropdownMenuItem>
                                 )}
-                                <DropdownMenuItem onClick={() => onDelete?.(selectedIdsList)} className="gap-2 text-red-600 focus:text-red-600">
+                                <DropdownMenuItem onClick={() => onDelete?.(selectedIdsList)} className="gap-2 text-form-danger focus:text-form-danger">
                                     <Trash2 className="w-4 h-4" />
                                     Delete Selected
                                 </DropdownMenuItem>
@@ -250,15 +250,15 @@ export function ConversationListHeader({
                     <div className="relative">
                         <div className="absolute inset-y-0 left-0 pl-2 flex items-center pointer-events-none">
                             {isSearching ? (
-                                <Loader2 className="h-3 w-3 animate-spin text-indigo-500" />
+                                <Loader2 className="h-3 w-3 animate-spin text-form-accent" />
                             ) : (
-                                <Search className="h-3 w-3 text-indigo-400" />
+                                <Search className="h-3 w-3 text-form-accent" />
                             )}
                         </div>
                         <input
                             type="text"
                             placeholder="Search contacts to add..."
-                            className="block w-full pl-7 pr-8 py-1.5 text-xs border border-indigo-200 rounded-md leading-5 bg-white text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 transition-colors dark:border-indigo-800 dark:bg-slate-950 dark:text-slate-100 dark:placeholder-slate-500"
+                            className="block w-full pl-7 pr-8 py-1.5 text-xs border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] rounded-md leading-5 bg-form-surface text-form-ink placeholder-form-muted focus:outline-none focus:ring-1 focus:ring-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] focus:border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] transition-colors"
                             value={localQuery}
                             onChange={(e) => setLocalQuery(e.target.value)}
                             onKeyDown={(e) => {
@@ -271,7 +271,7 @@ export function ConversationListHeader({
                         />
                         <button
                             type="button"
-                            className="absolute inset-y-0 right-0 pr-2 flex items-center text-slate-400 hover:text-slate-600"
+                            className="absolute inset-y-0 right-0 pr-2 flex items-center text-form-muted hover:text-form-body"
                             onClick={() => {
                                 if (localQuery || searchQuery) {
                                     clearSearch();
@@ -288,7 +288,7 @@ export function ConversationListHeader({
     }
 
     return (
-        <div className="border-b bg-slate-50 p-2 min-w-0 flex flex-col gap-2 dark:border-slate-800 dark:bg-slate-950">
+        <div className="border-b bg-form-soft p-2 min-w-0 flex flex-col gap-2">
             <TooltipProvider delayDuration={200}>
                 {onViewModeChange && (
                     <Tabs
@@ -349,9 +349,9 @@ export function ConversationListHeader({
                             <div className="relative min-w-0 flex-1 animate-in fade-in duration-150">
                                 <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-2">
                                     {isSearching ? (
-                                        <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-500" />
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin text-form-accent" />
                                     ) : (
-                                        <Search className="h-3.5 w-3.5 text-slate-400" />
+                                        <Search className="h-3.5 w-3.5 text-form-muted" />
                                     )}
                                 </div>
                                 <input
@@ -361,7 +361,7 @@ export function ConversationListHeader({
                                     placeholder="Search contacts"
                                     autoFocus
                                     aria-label="Search contacts"
-                                    className="block h-8 w-full rounded-md border border-indigo-200 bg-white py-1 pl-7 pr-8 text-xs leading-5 text-slate-900 placeholder-slate-400 transition-colors focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-indigo-800 dark:bg-slate-950 dark:text-slate-100 dark:placeholder-slate-500"
+                                    className="block h-8 w-full rounded-md border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-form-surface py-1 pl-7 pr-8 text-xs leading-5 text-form-ink placeholder-form-muted transition-colors focus:border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)]"
                                     value={localQuery}
                                     onChange={(event) => setLocalQuery(event.target.value)}
                                     onKeyDown={(event) => {
@@ -375,7 +375,7 @@ export function ConversationListHeader({
                                 />
                                 <button
                                     type="button"
-                                    className="absolute inset-y-0 right-0 inline-flex w-8 items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                                    className="absolute inset-y-0 right-0 inline-flex w-8 items-center justify-center text-form-muted hover:text-form-body"
                                     onClick={() => {
                                         if (localQuery || searchQuery) {
                                             clearSearch();
@@ -394,7 +394,7 @@ export function ConversationListHeader({
                                     <Button
                                         variant="ghost"
                                         size="icon"
-                                        className="h-8 w-8 shrink-0 p-0 text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+                                        className="h-8 w-8 shrink-0 p-0 text-form-body hover:text-form-ink dark:hover:text-white"
                                         onClick={() => setIsSearchExpanded(true)}
                                         aria-label="Search contacts"
                                     >
@@ -413,8 +413,8 @@ export function ConversationListHeader({
                                             variant="outline"
                                             size="sm"
                                             className={isSearchExpanded
-                                                ? "h-8 w-8 shrink-0 justify-center p-0 text-slate-700 dark:text-slate-200"
-                                                : "h-8 min-w-0 max-w-[8rem] justify-start gap-1.5 px-2 text-xs text-slate-700 dark:text-slate-200"
+                                                ? "h-8 w-8 shrink-0 justify-center p-0 text-form-body"
+                                                : "h-8 min-w-0 max-w-[8rem] justify-start gap-1.5 px-2 text-xs text-form-body"
                                             }
                                             aria-label={`${viewFilter === 'active' ? 'Inbox' : viewFilter === 'archived' ? 'Archived' : 'Trash'} mailbox`}
                                         >
@@ -439,7 +439,7 @@ export function ConversationListHeader({
                                             <Archive className="w-4 h-4" /> Archived
                                         </DropdownMenuItem>
                                         <DropdownMenuSeparator />
-                                        <DropdownMenuItem onClick={() => { onViewFilterChange('trash'); setIsMenuOpen(false); }} className="gap-2 text-red-600 focus:text-red-600">
+                                        <DropdownMenuItem onClick={() => { onViewFilterChange('trash'); setIsMenuOpen(false); }} className="gap-2 text-form-danger focus:text-form-danger">
                                             <Trash2 className="w-4 h-4" /> Trash
                                         </DropdownMenuItem>
                                     </DropdownMenuContent>
@@ -456,7 +456,7 @@ export function ConversationListHeader({
                                         <Button
                                             variant="outline"
                                             size="sm"
-                                            className="h-8 text-xs text-red-600 shrink-0 border-red-200 hover:bg-red-50"
+                                            className="h-8 text-xs text-form-danger shrink-0 border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] hover:bg-form-removed-bg"
                                             onClick={onEmptyTrash}
                                         >
                                             Empty Trash
@@ -473,7 +473,7 @@ export function ConversationListHeader({
                                             <Button
                                                 variant="default"
                                                 size="icon"
-                                                className="h-8 w-8 shrink-0 bg-green-600 text-white hover:bg-green-700"
+                                                className="h-8 w-8 shrink-0 bg-form-added text-white hover:bg-form-added"
                                                 onClick={onNewConversationClick}
                                                 disabled={!onNewConversationClick}
                                             >

@@ -1,7 +1,9 @@
 "use client";
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useStudioCommand } from "@/app/(main)/studio/_components/use-studio-command";
+import { FormButton } from "@/components/form/button";
 export function ScheduleRunNowForm({ locationId, scheduleId, version, stateVersion, isScript, ideas, active }: {
   locationId: string; scheduleId: string; version: number; stateVersion: number; isScript: boolean;
   ideas: Array<{ id: string; title: string; version: number }>; active: boolean;
@@ -24,34 +26,37 @@ export function ScheduleRunNowForm({ locationId, scheduleId, version, stateVersi
     }
   }
   const ready = selected.length > 0 && !command.pending;
-  return <form onSubmit={event => event.preventDefault()} className="space-y-4 rounded-xl border bg-card p-5 text-sm">
-    <h2 className="text-xl font-medium">Run now</h2>
-    <fieldset disabled={command.pending || command.retry} className="space-y-4">
-      <legend>Select {isScript ? "one current idea" : "one to five current ideas"}</legend>
-      <div className="max-h-72 space-y-2 overflow-y-auto">{ideas.map(idea => <label key={idea.id} className="flex items-start gap-2">
+  const runLabel = command.pending && mode === "run_now" ? "Queuing…" : command.retry && mode === "run_now" ? "Retry same request" : "Run now";
+  const onLabel = command.pending && mode === "enable" ? "Turning on…" : command.retry && mode === "enable" ? "Retry same request" : "Turn on";
+  return <form onSubmit={event => event.preventDefault()} className="fm-panel" style={{ gap: "1rem", padding: "1.25rem" }} aria-labelledby="run-now-title">
+    <h2 id="run-now-title" className="fm-h3">Run now</h2>
+    <fieldset disabled={command.pending || command.retry} style={{ display: "grid", gap: "0.9rem", border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+      <legend className="fm-h4" style={{ marginBottom: "0.5rem" }}>Select {isScript ? "one current idea" : "one to five current ideas"}</legend>
+      <div style={{ display: "grid", gap: "0.5rem", maxHeight: "18rem", overflowY: "auto" }}>{ideas.map(idea => <label key={idea.id} className="fm-check">
         <input type="checkbox" checked={selected.includes(idea.id)} disabled={!selected.includes(idea.id) && selected.length >= max}
-          onChange={event => setSelected(current => event.target.checked ? [...current, idea.id] : current.filter(id => id !== idea.id))} />{idea.title}
+          onChange={event => setSelected(current => event.target.checked ? [...current, idea.id] : current.filter(id => id !== idea.id))} /><span>{idea.title}</span>
       </label>)}</div>
-      {!ideas.length ? <p className="text-muted-foreground">No current ideas yet. Add an idea in Content first.</p> : null}
-      <p className="text-muted-foreground">Showing up to 100 recently updated unarchived ideas. A run uses the saved schedule focus, selected idea notes and excerpts from up to three linked records per idea. Script briefs require saved supporting research text. Results remain proposals for human review.</p>
-      <label className="flex items-start gap-2"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />
-        <span>I authorize this paid run using the Business OpenAI key and budget. Before a provider call, it reserves $0.01 and then settles metered usage. Uncertain outcomes retain their hold for manager review.</span></label>
+      {!ideas.length ? <p className="fm-body">No current ideas yet. <Link className="fm-link" href="/studio/content">Add an idea in Content</Link> first.</p> : <p className="fm-meta" role="status">{selected.length} of {max} selected</p>}
+      <p className="fm-meta">Shows up to 100 recently updated ideas that are not archived. A run uses the saved focus, your idea notes and excerpts from up to three linked records per idea. Script briefs need saved supporting research text. Results are proposals for you to review.</p>
+      <label className="fm-check"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />
+        <span>I authorize this paid run using the workspace OpenAI key and budget. Before the provider call it reserves $0.01, then settles the metered usage. If the outcome is uncertain, the hold stays until a manager reviews it.</span></label>
     </fieldset>
-    <p>Running now does not turn the schedule on. One active run per schedule is allowed; resolve uncertain charges through the existing job before starting another.</p>
-    <button type="button" onClick={() => submit("run_now")} disabled={command.retry ? command.pending || mode !== "run_now" : !ready || !confirmed} className="rounded-md bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50">{command.pending && mode === "run_now" ? "Queuing…" : command.retry && mode === "run_now" ? "Retry same request" : "Run now"}</button>
-    {!active ? <div className="space-y-3 border-t pt-4">
-      <h3 className="font-medium">Turn on</h3>
-      <label className="flex items-start gap-2"><input type="checkbox" checked={recurring} disabled={command.pending || command.retry} onChange={event => setRecurring(event.target.checked)} />
-        <span>I authorize recurring paid runs at this saved frequency, using the selected ideas and the Business OpenAI key and budget, until turned off. Each provider call reserves $0.01, then settles metered usage.</span></label>
-      <p className="text-muted-foreground">Recurring runs keep these exact inputs. Editing the draft or inputs turns the schedule off. Missed times run at most once; an active run skips a time. Turning off stops future paid attempts, but cannot undo a call already in flight.</p>
-      <button type="button" onClick={() => submit("enable")} disabled={command.retry ? command.pending || mode !== "enable" : !ready || !recurring} className="rounded-md border px-3 py-2 disabled:opacity-50">{command.pending && mode === "enable" ? "Turning on…" : command.retry && mode === "enable" ? "Retry same request" : "Turn on"}</button>
+    <p className="fm-meta">Running now does not turn the schedule on. Only one run per schedule can be active. Resolve any uncertain charge in Jobs before you start another.</p>
+    <div className="fm-decision"><FormButton variant="primary" loading={command.pending && mode === "run_now"} onClick={() => submit("run_now")} disabled={command.retry ? command.pending || mode !== "run_now" : !ready || !confirmed}>{runLabel}</FormButton></div>
+    {!active ? <div style={{ display: "grid", gap: "0.75rem", paddingTop: "1rem", borderTop: "1px solid var(--form-line)" }}>
+      <h3 className="fm-h4">Turn on</h3>
+      <label className="fm-check"><input type="checkbox" checked={recurring} disabled={command.pending || command.retry} onChange={event => setRecurring(event.target.checked)} />
+        <span>I authorize recurring paid runs at the saved frequency, with the selected ideas and the workspace OpenAI key and budget, until I turn them off. Each provider call reserves $0.01, then settles the metered usage.</span></label>
+      <p className="fm-meta">Recurring runs keep these exact inputs. Editing the draft or its inputs turns the schedule off. A missed time runs at most once, and an active run skips a due time. Turning off stops future paid attempts. It cannot undo a call already in progress.</p>
+      <div><FormButton loading={command.pending && mode === "enable"} onClick={() => submit("enable")} disabled={command.retry ? command.pending || mode !== "enable" : !ready || !recurring}>{onLabel}</FormButton></div>
     </div> : null}
-    {command.error ? <p role="alert" className="text-destructive">{command.error}</p> : null}
+    {command.error ? <p role="alert" className="fm-note">{command.error}</p> : null}
   </form>;
 }
 export function RefreshScheduleHistory() {
   const router = useRouter();
-  return <button className="rounded-md border px-3 py-2 text-sm" onClick={() => router.refresh()}>Refresh status</button>;
+  const [pending, start] = useTransition();
+  return <FormButton size="sm" loading={pending} onClick={() => start(() => router.refresh())}>Refresh status</FormButton>;
 }
 
 export function SchedulePauseForm({ locationId, scheduleId, version, stateVersion }: {
@@ -59,8 +64,8 @@ export function SchedulePauseForm({ locationId, scheduleId, version, stateVersio
 }) {
   const router = useRouter();
   const command = useStudioCommand(`/studio/schedules/api`);
-  return <form onSubmit={async event => { event.preventDefault(); const result = await command.run({ action: "pause", scheduleId, version, stateVersion, requestId: crypto.randomUUID() }); if (result?.ok) router.refresh(); }} className="space-y-2">
-    <button disabled={command.pending} className="rounded-md border px-3 py-2 text-sm">{command.pending ? "Turning off…" : command.retry ? "Retry turning off" : "Turn off"}</button>
-    {command.error ? <p role="alert">{command.error}</p> : null}
+  return <form onSubmit={async event => { event.preventDefault(); const result = await command.run({ action: "pause", scheduleId, version, stateVersion, requestId: crypto.randomUUID() }); if (result?.ok) router.refresh(); }} style={{ display: "grid", gap: "0.5rem" }}>
+    <div><FormButton type="submit" loading={command.pending}>{command.pending ? "Turning off…" : command.retry ? "Retry turning off" : "Turn off"}</FormButton></div>
+    {command.error ? <p role="alert" className="fm-note">{command.error}</p> : null}
   </form>;
 }

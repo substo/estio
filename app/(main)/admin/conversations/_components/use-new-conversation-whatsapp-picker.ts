@@ -77,7 +77,7 @@ export function useNewConversationWhatsAppPicker(args: {
 
     const filteredChats = useMemo(() => chats.filter((chat) =>
         chat.name.toLowerCase().includes(search.toLowerCase()) ||
-        chat.phone.includes(search)
+        (chat.phone ?? '').includes(search)
     ), [chats, search]);
 
     const resetWhatsAppPicker = useCallback(() => {

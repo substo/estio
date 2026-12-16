@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { humanizeCode } from "../../_components/humanize";
+import { StudioTime } from "@/app/(main)/studio/_components/studio-time";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { QUICK_ASSIST_RATES, quickAssistRateLabel, formatQuickAssistCost, type QuickAssistRate } from "@/lib/viewings/sessions/quick-assist-cost";
@@ -1600,7 +1602,7 @@ export function QuickFieldAssist({ initialSession, initialMessages, initialSumma
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                     <Dialog>
-                        <DialogTrigger asChild><Button type="button" variant="ghost" className="gap-1.5 px-2" aria-label="Session cost and usage details"><Info className="h-4 w-4" /><span className="font-mono text-xs">{sessionUsage ? formatQuickAssistCost(sessionUsage.totalCost) : usageError ? "—" : "…"}</span>{(usageError || !!sessionUsage?.unavailableCount) && <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-label="Some costs unavailable" />}</Button></DialogTrigger>
+                        <DialogTrigger asChild><Button type="button" variant="ghost" className="gap-1.5 px-2" aria-label="Session cost and usage details"><Info className="h-4 w-4" /><span className="font-mono text-xs">{sessionUsage ? formatQuickAssistCost(sessionUsage.totalCost) : usageError ? "—" : "…"}</span>{(usageError || !!sessionUsage?.unavailableCount) && <span className="h-1.5 w-1.5 rounded-full bg-form-notice" aria-label="Some costs unavailable" />}</Button></DialogTrigger>
                         <DialogContent className="max-h-[85dvh] overflow-y-auto"><DialogHeader><DialogTitle>Session cost</DialogTitle><DialogDescription>Usage for this conversation, included in your Today and Month totals.</DialogDescription></DialogHeader><QuickAssistUsagePanel usage={sessionUsage} error={usageError} />{resolvedModel && <p className="text-sm text-muted-foreground">Current model: {resolvedModel}<br />{quickAssistRateLabel(resolvedModel, !isAssistantMode, liveRates)}</p>}</DialogContent>
                     </Dialog>
                     <DropdownMenu>
@@ -1625,7 +1627,7 @@ export function QuickFieldAssist({ initialSession, initialMessages, initialSumma
                                 <SheetTitle>Languages</SheetTitle>
                                 <SheetDescription>{isInterpreterMode ? "Choose the conversation languages and translation direction." : isAssistantMode ? "Choose the spoken language and the language for AI replies." : "Choose the language to transcribe."}</SheetDescription>
                             </SheetHeader>
-                            {error && <p role="alert" className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>}
+                            {error && <p role="alert" className="mb-3 rounded-md border border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg px-3 py-2 text-xs text-form-danger">{error}</p>}
                             {isInterpreterMode ? <div className="grid gap-2">
                                 <LanguagePicker
                                     label={isInterpreterMode && !twoWay ? "From" : "Language 1"}
@@ -1670,7 +1672,7 @@ export function QuickFieldAssist({ initialSession, initialMessages, initialSumma
                                 {isAssistantMode && <LanguagePicker label="AI reply language" value={agentLanguage} onChange={(value) => void persistLanguagePair(value, clientLanguage)} disabled={micStreaming || sending} hint="Language used for AI answers" />}
                             </div>}
                             {sameInterpreterLanguage && (
-                                <div className="px-3 pb-2 text-xs text-amber-700">
+                                <div className="px-3 pb-2 text-xs text-form-notice">
                                     Both sides are set to {languageLabel(clientLanguage)}.
                                 </div>
                             )}
@@ -1680,7 +1682,7 @@ export function QuickFieldAssist({ initialSession, initialMessages, initialSumma
             </header>
 
             {error && (
-                <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                <div role="alert" className="rounded-md border border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg px-3 py-2 text-xs text-form-danger">
                     {error}
                 </div>
             )}
@@ -1707,7 +1709,7 @@ export function QuickFieldAssist({ initialSession, initialMessages, initialSumma
                             <Button type="button" aria-pressed={isAssistantMode} className="relative h-11 rounded-lg border-0 shadow-none" variant={isAssistantMode ? "default" : "ghost"} onClick={() => void switchMode("quick_translate")} disabled={modePending || modeSwitchPending || micStreaming || sending || translateAllPending || !!translationPendingId}>Ask AI{modeSwitchPending && isAssistantMode && <Loader2 className="absolute right-1 top-1 h-3 w-3 animate-spin motion-reduce:animate-none" aria-hidden="true" />}</Button>
                         </div>
                         <span className="sr-only" role="status">{modeSwitchPending ? "Saving mode…" : ""}</span>
-                        {missingModeConnection && <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+                        {missingModeConnection && <div role="status" className="rounded-xl border border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg p-3 text-sm text-form-notice">
                             <p className="font-medium">{isInterpreterMode ? (twoWay ? "Two-way translation needs an available Google live model for this location." : "Translation needs an available live model for this location.") : isTranscribeMode ? "Transcribe needs a Google or OpenAI API connection for this location." : "Ask AI needs a Google, OpenAI API, or ChatGPT/Codex text connection."}</p>
                             <p className="mt-1">Connect a provider in location settings, then return here and check again. A ChatGPT/Codex subscription can answer text questions, but does not enable live translation or audio transcription.</p>
                             <div className="mt-2 flex flex-wrap gap-2">
@@ -1744,7 +1746,7 @@ export function QuickFieldAssist({ initialSession, initialMessages, initialSumma
                                         >
                                             <div className="mb-1 flex items-center justify-between text-[10px] uppercase tracking-wide text-muted-foreground">
                                                 <span>{message.speaker}</span>
-                                                <span>{new Date(message.timestamp).toLocaleTimeString()}</span>
+                                                <span><StudioTime value={message.timestamp} style="time" /></span>
                                             </div>
                                             <div className="flex items-start gap-2">
                                                 <div className={cn("min-w-0 flex-1 text-base leading-relaxed", display.isWaitingForTranslation ? "text-muted-foreground" : "text-foreground")}>{display.primaryText}</div>
@@ -1823,7 +1825,7 @@ export function QuickFieldAssist({ initialSession, initialMessages, initialSumma
                             {resolvedModel && <p className="text-xs text-muted-foreground">{quickAssistRateLabel(resolvedModel, !isAssistantMode, liveRates)}</p>}
                             {selectedRate && <a className="block text-xs underline text-muted-foreground" href={selectedRate.sourceUrl} target="_blank" rel="noreferrer">Provider rates · verified {selectedRate.verifiedAt}</a>}
                             {isAssistantMode && <div className="space-y-2 border-t pt-2"><Label htmlFor="quick-assist-mic-model">Microphone transcription model</Label><Select value={transcribeModel} onValueChange={value => { setTranscribeModel(value); void persistModel("transcribe", value); }} disabled={micStreaming || sending}><SelectTrigger id="quick-assist-mic-model"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="automatic">Automatic · {modelOptions.transcribe[0]?.model || "not connected"}</SelectItem>{modelOptions.transcribe.map(option => <SelectItem key={option.value} value={option.value}>{option.provider} · {option.model}</SelectItem>)}</SelectContent></Select><p className="text-xs text-muted-foreground">{quickAssistRateLabel(transcribeModel === "automatic" ? modelOptions.transcribe[0]?.value || "" : transcribeModel, true, liveRates)} Your speech is turned into text before the answer model responds. These are separate calls so you can use a connected ChatGPT/Codex subscription for answers.</p></div>}
-                            {isAssistantMode && !modelOptions.transcribe.length && <p className="text-xs text-amber-700">Connect Google or OpenAI API to speak a question. You can still type a question for Codex.</p>}
+                            {isAssistantMode && !modelOptions.transcribe.length && <p className="text-xs text-form-notice">Connect Google or OpenAI API to speak a question. You can still type a question for Codex.</p>}
                             {lastUsedModel && <p className="text-xs">Last used: {lastUsedModel}</p>}
                         </div>
                         {isInterpreterMode && <Card>
@@ -1831,7 +1833,7 @@ export function QuickFieldAssist({ initialSession, initialMessages, initialSumma
                             <CardContent className="space-y-3">
                                 <div className="space-y-1 text-xs text-muted-foreground">
                                     {engines.map((engine) => <div key={engine.provider}>{engine.provider === "google_gemini_live" ? "Google" : "OpenAI API"}: {engine.provider === session.liveProvider && session.transportStatus === "connected" ? "live connection active" : engine.listed ? "listed for this location; live access checked on connection" : engine.error || "Unavailable"}</div>)}
-                                    <div>Last checked: {engines.find((engine) => engine.checkedAt)?.checkedAt ? new Date(engines.find((engine) => engine.checkedAt)!.checkedAt!).toLocaleString() : "Never"}</div>
+                                    <div>Last checked: {engines.find((engine) => engine.checkedAt)?.checkedAt ? <StudioTime value={engines.find((engine) => engine.checkedAt)!.checkedAt!} /> : "Never"}</div>
                                 </div>
                                 <Button type="button" variant="outline" onClick={() => void checkEngines(true)} disabled={engineChecking}>{engineChecking ? "Checking…" : "Check available models"}</Button>
                             </CardContent>
@@ -1919,7 +1921,7 @@ export function QuickFieldAssist({ initialSession, initialMessages, initialSumma
                         </Card>
 
                         <div className="flex items-center justify-between gap-3 rounded-xl border p-3">
-                            <div className="text-xs text-muted-foreground">{session.participantMode === "agent_only" ? "Private conversation" : "Shared conversation"} · {session.transportStatus}<br />{session.assignmentStatus === "assigned" ? "Assigned" : "Not attached to a contact yet"}</div>
+                            <div className="text-xs text-muted-foreground">{session.participantMode === "agent_only" ? "Private conversation" : "Shared conversation"} · {humanizeCode(session.transportStatus, "Not connected")}<br />{session.assignmentStatus === "assigned" ? "Assigned" : "Not attached to a contact yet"}</div>
                             <Button type="button" variant="outline" onClick={enableShareMode} disabled={modePending || modeSwitchPending || session.participantMode === "shared_client"}><Share2 className="mr-2 h-4 w-4" />Share</Button>
                         </div>
                     </DialogContent>

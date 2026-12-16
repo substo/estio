@@ -9,6 +9,10 @@ import { getLocationContext } from "@/lib/auth/location-context";
 import { listPublicSiteDomains } from "@/lib/public-site-domains/service";
 import { PublicSiteDomainManager } from "./public-site-domain-manager";
 import { WebsiteForm } from "./website-form";
+import { FormPage } from "@/components/form/content";
+import { FormButtonLink } from "@/components/form/button";
+import { ExternalLink } from "lucide-react";
+import { ContentHead } from "../_components/content-head";
 export default async function WebsiteSettingsPage() {
   if (await getRequestAuthRealm() !== "substo") {
     const location = await getLocationContext();
@@ -16,11 +20,8 @@ export default async function WebsiteSettingsPage() {
     const locationId = location.id;
     const domains = await listPublicSiteDomains(locationId);
     return (
-      <div className="max-w-4xl space-y-6 p-6">
-        <div>
-          <h1 className="text-2xl font-semibold">Website publishing</h1>
-          <p className="mt-2 text-muted-foreground">Manage the public domains for your website.</p>
-        </div>
+      <FormPage width="form" frame={false}>
+        <ContentHead title="Website publishing" lead="Manage the public domains for your website." />
         <PublicSiteDomainManager
             locationId={locationId}
             initialDomains={domains.map((item) => ({
@@ -34,7 +35,7 @@ export default async function WebsiteSettingsPage() {
                 activatedAt: item.activatedAt?.toISOString() || null,
             }))}
         />
-      </div>
+      </FormPage>
     );
   }
 
@@ -43,18 +44,15 @@ export default async function WebsiteSettingsPage() {
   const config = await getLocationConfig(actor.locationId);
   const row = { substoSiteSlug: config.substoSiteSlug, substoSitePublished: config.substoSitePublished, substoSiteConfig: config.substoSiteConfig };
   const origin = getHostOrigin((await headers()).get("host")) || "";
-  return <div className="space-y-6 p-6">
-    <div>
-      <h1 className="text-2xl font-semibold">Website publishing</h1>
-      <p className="mt-2 text-muted-foreground">Choose your public website address and control when the site is live.</p>
-    </div>
-    {row.substoSitePublished && row.substoSiteSlug
-      ? <a className="text-sm underline" href={sitePath(row.substoSiteSlug)} target="_blank" rel="noopener noreferrer">View website</a>
-      : null}
+  return <FormPage width="form" frame={false}>
+    <ContentHead title="Website publishing" lead="Choose your public website address and control when the site is live."
+      actions={row.substoSitePublished && row.substoSiteSlug
+        ? <FormButtonLink href={sitePath(row.substoSiteSlug)} target="_blank" rel="noopener noreferrer" variant="surface" icon={<ExternalLink aria-hidden="true" />}>View website<span className="fm-sr"> (opens in a new tab)</span></FormButtonLink>
+        : undefined} />
     {actor.role === "ADMIN"
       ? <WebsiteForm key={`${actor.locationId}:${row.substoSiteSlug}:${row.substoSitePublished}`} origin={origin}
           slug={row.substoSiteSlug || `brand-${actor.locationId.slice(-10)}`} published={row.substoSitePublished ?? false}
           settings={websiteSettings(row.substoSiteConfig, actor.locationName)} />
-      : <p className="text-sm text-muted-foreground">Only brand admins can change the address or publish the website.</p>}
-  </div>;
+      : <p className="fm-meta">Only brand admins can change the address or publish the website.</p>}
+  </FormPage>;
 }

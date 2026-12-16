@@ -181,10 +181,10 @@ export function ScrapeListingDialog({
             <DialogContent className="sm:max-w-[600px] max-h-[85vh] overflow-y-auto">
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-2">
-                        {phase === 'running' && <Loader2 className="w-5 h-5 animate-spin text-blue-500" />}
-                        {phase === 'saving' && <Loader2 className="w-5 h-5 animate-spin text-amber-500" />}
-                        {phase === 'success' && <CheckCircle2 className="w-5 h-5 text-green-500" />}
-                        {phase === 'error' && <AlertTriangle className="w-5 h-5 text-red-500" />}
+                        {phase === 'running' && <Loader2 className="w-5 h-5 animate-spin text-form-muted" />}
+                        {phase === 'saving' && <Loader2 className="w-5 h-5 animate-spin text-form-ink" />}
+                        {phase === 'success' && <CheckCircle2 className="w-5 h-5 text-form-added-text" />}
+                        {phase === 'error' && <AlertTriangle className="w-5 h-5 text-form-danger" />}
                         Scrape Listing
                     </DialogTitle>
                     <DialogDescription className="text-xs truncate">
@@ -195,16 +195,16 @@ export function ScrapeListingDialog({
                 <div className="space-y-4 mt-2">
                     {/* Live Status */}
                     {phase === 'running' && latestMessage && (
-                        <div className="flex items-center gap-2 p-3 bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 rounded-lg">
-                            <Loader2 className="w-4 h-4 animate-spin text-blue-500 shrink-0" />
-                            <span className="text-sm text-blue-700 dark:text-blue-300">{latestMessage}</span>
+                        <div className="flex items-center gap-2 p-3 bg-form-soft border border-form-line rounded-lg">
+                            <Loader2 className="w-4 h-4 animate-spin text-form-muted shrink-0" />
+                            <span className="text-sm text-form-muted">{latestMessage}</span>
                         </div>
                     )}
 
                     {phase === 'saving' && (
-                        <div className="flex items-center gap-2 p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-lg">
-                            <Loader2 className="w-4 h-4 animate-spin text-amber-500 shrink-0" />
-                            <span className="text-sm text-amber-700 dark:text-amber-300">Saving partial data to database...</span>
+                        <div className="flex items-center gap-2 p-3 bg-form-notice-bg border border-form-line rounded-lg">
+                            <Loader2 className="w-4 h-4 animate-spin text-form-ink shrink-0" />
+                            <span className="text-sm text-form-ink">Saving partial data to database...</span>
                         </div>
                     )}
 
@@ -215,7 +215,7 @@ export function ScrapeListingDialog({
                             <div className="text-xs text-muted-foreground italic">Waiting to start...</div>
                         ) : (
                             logs.map((log, i) => (
-                                <div key={i} className={`flex items-start gap-2 text-xs ${log.status?.startsWith('phone_debug') ? 'bg-amber-50 dark:bg-amber-950/30 rounded px-1 py-0.5' : ''}`}>
+                                <div key={i} className={`flex items-start gap-2 text-xs ${log.status?.startsWith('phone_debug') ? 'bg-form-notice-bg rounded px-1 py-0.5' : ''}`}>
                                     <Badge
                                         variant={
                                             log.status === 'error' ? 'destructive' :
@@ -223,7 +223,7 @@ export function ScrapeListingDialog({
                                                     log.status?.startsWith('phone_debug') ? 'secondary' :
                                                         'outline'
                                         }
-                                        className={`text-[10px] shrink-0 mt-0.5 ${log.status?.startsWith('phone_debug') ? 'bg-amber-200 text-amber-900 dark:bg-amber-900 dark:text-amber-200' : ''}`}
+                                        className={`text-[10px] shrink-0 mt-0.5 ${log.status?.startsWith('phone_debug') ? 'bg-amber-200 text-form-ink' : ''}`}
                                     >
                                         {log.status}
                                     </Badge>
@@ -235,10 +235,10 @@ export function ScrapeListingDialog({
 
                     {/* Success: Extracted Data Card */}
                     {phase === 'success' && extractedData && (
-                        <div className="border border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-950/30 rounded-lg p-4 space-y-3">
+                        <div className="border border-form-line bg-form-added-bg rounded-lg p-4 space-y-3">
                             <div className="flex items-center gap-2">
-                                <CheckCircle2 className="w-4 h-4 text-green-600" />
-                                <span className="font-semibold text-sm text-green-700 dark:text-green-300">Data Extracted</span>
+                                <CheckCircle2 className="w-4 h-4 text-form-added-text" />
+                                <span className="font-semibold text-sm text-form-added-text">Data Extracted</span>
                             </div>
                             <div className="grid grid-cols-2 gap-2 text-xs">
                                 {extractedData.title && (
@@ -283,19 +283,19 @@ export function ScrapeListingDialog({
 
                     {/* Error Panel */}
                     {phase === 'error' && errorMessage && (
-                        <div className="border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/30 rounded-lg p-4 space-y-3">
+                        <div className="border border-form-line bg-form-removed-bg rounded-lg p-4 space-y-3">
                             <div className="flex items-center gap-2">
-                                <AlertTriangle className="w-4 h-4 text-red-600" />
-                                <span className="font-semibold text-sm text-red-700 dark:text-red-300">Scrape Failed</span>
+                                <AlertTriangle className="w-4 h-4 text-form-danger" />
+                                <span className="font-semibold text-sm text-form-danger">Scrape Failed</span>
                             </div>
-                            <p className="text-xs text-red-600 dark:text-red-400 break-all">{errorMessage}</p>
+                            <p className="text-xs text-form-danger break-all">{errorMessage}</p>
 
                             {/* Partial Data Preview */}
                             {partialData && (
-                                <div className="border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/30 rounded-lg p-3 space-y-2">
+                                <div className="border border-form-line bg-form-notice-bg rounded-lg p-3 space-y-2">
                                     <div className="flex items-center gap-2">
-                                        <Save className="w-3.5 h-3.5 text-amber-600" />
-                                        <span className="font-semibold text-xs text-amber-700 dark:text-amber-300">Partial Data Available</span>
+                                        <Save className="w-3.5 h-3.5 text-form-ink" />
+                                        <span className="font-semibold text-xs text-form-ink">Partial Data Available</span>
                                     </div>
                                     <div className="grid grid-cols-2 gap-1 text-xs">
                                         {partialData.title && (
@@ -336,14 +336,14 @@ export function ScrapeListingDialog({
                                 <div className="space-y-2">
                                     <button
                                         onClick={() => setShowDebugHtml(!showDebugHtml)}
-                                        className="flex items-center gap-1 text-xs text-red-700 dark:text-red-400 hover:underline font-medium"
+                                        className="flex items-center gap-1 text-xs text-form-danger hover:underline font-medium"
                                     >
                                         <Bug className="w-3 h-3" />
                                         Debug HTML
                                         {showDebugHtml ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
                                     </button>
                                     {showDebugHtml && (
-                                        <pre className="whitespace-pre-wrap break-all max-h-[300px] overflow-y-auto text-[10px] text-red-800 dark:text-red-300 bg-red-100 dark:bg-red-950 p-3 rounded border border-red-200 dark:border-red-800">
+                                        <pre className="whitespace-pre-wrap break-all max-h-[300px] overflow-y-auto text-[10px] text-form-danger bg-form-removed-bg p-3 rounded border border-form-line">
                                             {debugHtml}
                                         </pre>
                                     )}
@@ -351,8 +351,8 @@ export function ScrapeListingDialog({
                             )}
 
                             {needsAuth && (
-                                <div className="mt-4 pt-4 border-t border-red-200 dark:border-red-800">
-                                    <p className="text-sm font-medium text-red-800 dark:text-red-300 mb-2">Authentication Required to continue:</p>
+                                <div className="mt-4 pt-4 border-t border-form-line">
+                                    <p className="text-sm font-medium text-form-danger mb-2">Authentication Required to continue:</p>
                                     <BazarakiAuthButton 
                                         credentialId={needsAuth.credentialId} 
                                         phone={needsAuth.phone} 
@@ -368,7 +368,7 @@ export function ScrapeListingDialog({
                     {/* Action Buttons */}
                     <div className="flex justify-end gap-2 pt-2">
                         {phase === 'error' && partialData && (
-                            <Button variant="default" size="sm" onClick={handleSaveAnyway} className="gap-2 bg-amber-600 hover:bg-amber-700">
+                            <Button variant="default" size="sm" onClick={handleSaveAnyway} className="gap-2 bg-form-ink text-form-canvas hover:bg-form-body">
                                 <Save className="w-4 h-4" />
                                 Save Anyway
                             </Button>

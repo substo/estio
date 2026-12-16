@@ -1,6 +1,7 @@
 import { auth } from "@clerk/nextjs/server";
 import { notFound, redirect } from "next/navigation";
 import db from "@/lib/db";
+import { formatStudioTime } from "@/lib/studio/format-time";
 import { verifyUserHasAccessToLocation } from "@/lib/auth/permissions";
 import { VIEWING_SESSION_KINDS } from "@/lib/viewings/sessions/types";
 import { ViewingSessionCockpit } from "@/app/(main)/admin/viewings/sessions/[id]/_components/viewing-session-cockpit";
@@ -293,7 +294,7 @@ export default async function ViewingSessionPage(
                     })),
                     viewings: recentViewings.map((viewing) => ({
                         id: viewing.id,
-                        label: `${viewing.property?.title || "Property"} • ${viewing.contact?.name || "Contact"} • ${viewing.date.toLocaleString()}`,
+                        label: `${viewing.property?.title || "Property"} • ${viewing.contact?.name || "Contact"} • ${formatStudioTime(viewing.date, "UTC")}`,
                     })),
                 }}
             />

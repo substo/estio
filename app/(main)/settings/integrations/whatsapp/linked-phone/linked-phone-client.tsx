@@ -29,6 +29,7 @@ import {
 } from "../actions";
 import { getFriendlyLinkedPhoneStatus, type FriendlyLinkedPhoneStatus } from "../linked-phone-status";
 import { WhatsAppNav } from "../whatsapp-nav";
+import { SettingsPage } from "../../../_components/settings-ui";
 
 type Settings = Awaited<ReturnType<typeof getWhatsAppSettings>>;
 
@@ -48,9 +49,9 @@ function friendlyTime(value: string | null | undefined) {
 }
 
 function statusBadgeClass(tone: FriendlyLinkedPhoneStatus["tone"]) {
-    if (tone === "success") return "bg-green-600 text-white";
-    if (tone === "warning") return "bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100";
-    if (tone === "error") return "bg-red-100 text-red-900 dark:bg-red-900/40 dark:text-red-100";
+    if (tone === "success") return "bg-form-added-bg text-white";
+    if (tone === "warning") return "bg-form-notice-bg text-form-notice";
+    if (tone === "error") return "bg-form-removed-bg text-form-danger";
     return "";
 }
 
@@ -114,11 +115,7 @@ export function LinkedPhoneClient() {
             : { label: "Check connection", name: "check", run: () => runAction("check", async () => loadSettings(), "Connection checked") };
 
     return (
-        <div className="max-w-4xl space-y-6">
-            <div className="space-y-2">
-                <h1 className="text-2xl font-bold tracking-tight">Connect your WhatsApp phone</h1>
-                <p className="text-muted-foreground">Link the WhatsApp account already used on your phone by scanning a QR code.</p>
-            </div>
+        <SettingsPage title="Connect your WhatsApp phone" lead="Link the WhatsApp account already used on your phone by scanning a QR code." crumbs={[{ label: "Integrations", href: "/settings/integrations" }, { label: "WhatsApp", href: "/settings/integrations/whatsapp" }, { label: "Linked phone" }]}>
             <WhatsAppNav />
             <p className="sr-only" role="status" aria-live="polite">{announcement}</p>
 
@@ -139,7 +136,7 @@ export function LinkedPhoneClient() {
                     </CardContent>
                 </Card>
 
-                <Card className="border-green-500/50">
+                <Card className="border-form-line">
                     <CardHeader>
                         <div className="flex flex-wrap items-center justify-between gap-3">
                             <CardTitle>Phone connection</CardTitle>
@@ -233,6 +230,6 @@ export function LinkedPhoneClient() {
                     </CollapsibleContent>
                 </Card>
             </Collapsible>
-        </div>
+        </SettingsPage>
     );
 }

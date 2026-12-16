@@ -1,12 +1,12 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Loader2, Plus, Save } from 'lucide-react';
+import { Plus, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { createContactTask, listTaskAssignableUsers, updateContactTask } from '@/app/(main)/admin/tasks/actions';
 import { convertDateTimeLocalToIso, formatDateTimeLocalValue } from '@/lib/tasks/datetime-local';
 import { AVAILABLE_TASK_REMINDER_OFFSETS_MINUTES, DEFAULT_TASK_REMINDER_OFFSETS_MINUTES, normalizeReminderOffsets, reminderOffsetLabel } from '@/lib/tasks/reminder-config';
-import { Button } from '@/components/ui/button';
+import { FormButton, FormScope } from '@/components/form';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
@@ -192,8 +192,9 @@ export function TaskEditorDialog({
       }}
     >
       <DialogContent className="sm:max-w-[600px] max-h-[90vh] overflow-y-auto">
+        <FormScope className="space-y-4" style={{ background: 'transparent' }}>
         <DialogHeader>
-          <DialogTitle>{mode === 'edit' ? 'Edit Task' : 'Add Task'}</DialogTitle>
+          <DialogTitle>{mode === 'edit' ? 'Edit task' : 'Add task'}</DialogTitle>
           <DialogDescription>
             Save the task locally first, then the sync engine updates connected providers.
           </DialogDescription>
@@ -253,7 +254,7 @@ export function TaskEditorDialog({
             <Label>Assigned user</Label>
             <Select value={assignedUserId} onValueChange={setAssignedUserId}>
               <SelectTrigger>
-                <SelectValue placeholder={usersLoading ? 'Loading users...' : 'Select assignee'} />
+                <SelectValue placeholder={usersLoading ? 'Loading users…' : 'Select assignee'} />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="unassigned">Unassigned</SelectItem>
@@ -266,10 +267,10 @@ export function TaskEditorDialog({
             </Select>
           </div>
 
-          <div className="rounded-lg border p-3 space-y-3">
+          <div className="rounded-lg bg-form-surface p-3 space-y-3">
             <div className="space-y-1">
               <Label>Reminders</Label>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-form-muted">
                 Reminders are created only when the task has both an assignee and a due date.
               </p>
             </div>
@@ -290,7 +291,7 @@ export function TaskEditorDialog({
                 {AVAILABLE_TASK_REMINDER_OFFSETS_MINUTES.map((offsetMinutes) => {
                   const checked = customOffsets.includes(offsetMinutes);
                   return (
-                    <label key={offsetMinutes} className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
+                    <label key={offsetMinutes} className="flex items-center gap-2 rounded-md bg-form-soft px-3 py-2 text-sm">
                       <Checkbox
                         checked={checked}
                         onCheckedChange={(nextChecked) => toggleCustomOffset(offsetMinutes, nextChecked === true)}
@@ -302,7 +303,7 @@ export function TaskEditorDialog({
               </div>
             )}
 
-            <div className="rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-600">
+            <div className="rounded-md bg-form-soft px-3 py-2 text-xs text-form-body">
               {reminderMode === 'off'
                 ? 'This task will not generate deadline reminders.'
                 : !dueAt
@@ -315,26 +316,26 @@ export function TaskEditorDialog({
         </div>
 
         <DialogFooter>
-          <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={saving}>
+          <FormButton variant="ghost" onClick={() => onOpenChange(false)} disabled={saving}>
             Cancel
-          </Button>
-          <Button type="button" onClick={handleSave} disabled={!canSave}>
-            {saving ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : mode === 'edit' ? (
-              <Save className="mr-2 h-4 w-4" />
-            ) : (
-              <Plus className="mr-2 h-4 w-4" />
-            )}
+          </FormButton>
+          <FormButton
+            variant="primary"
+            onClick={handleSave}
+            disabled={!canSave}
+            loading={saving}
+            icon={mode === 'edit' ? <Save aria-hidden="true" /> : <Plus aria-hidden="true" />}
+          >
             {mode === 'edit' ? 'Save changes' : 'Create task'}
-          </Button>
+          </FormButton>
         </DialogFooter>
 
         {remindersEligible ? null : (
-          <div className="text-[11px] text-muted-foreground">
+          <div className="text-xs text-form-muted">
             Reminders remain unscheduled until both an assignee and a due date are present.
           </div>
         )}
+        </FormScope>
       </DialogContent>
     </Dialog>
   );

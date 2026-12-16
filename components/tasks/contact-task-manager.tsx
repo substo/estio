@@ -2,19 +2,18 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2, Plus, Trash2, Circle, CheckCircle2, Clock3, AlertCircle, Ban, Pencil } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
+import { FormButton, FormDialog, FormScope, SegmentedControl } from '@/components/form';
 import { TaskEditorDialog } from '@/components/tasks/task-editor-dialog';
 import { notifyTasksMutated, useTasksMutatedRefresh } from '@/components/tasks/task-list-events';
 import {
   decrementTaskCounts,
   formatTaskDueLabel,
-  getTaskPriorityTone,
   isCompletedTask,
   normalizeTask,
   transitionCompletionCounts,
   type TaskCounts,
 } from '@/components/tasks/task-list-utils';
+import { formatTaskPriorityLabel, getTaskPriorityTagClass } from '@/components/tasks/task-tone';
 import { cn } from '@/lib/utils';
 import {
   deleteContactTask,
@@ -73,13 +72,11 @@ const PROVIDER_ICON_SOURCES: Record<string, { src: string; alt: string }> = {
 };
 
 function getProviderSyncTone(status: ProviderSyncStatus) {
-  if (status === 'synced') return 'bg-emerald-50 border-emerald-200';
-  if (status === 'processing') return 'bg-blue-50 border-blue-200';
-  if (status === 'pending') return 'bg-sky-50 border-sky-200';
-  if (status === 'retrying') return 'bg-amber-50 border-amber-200';
-  if (status === 'dead' || status === 'error') return 'bg-red-50 border-red-200';
-  if (status === 'disabled') return 'bg-zinc-50 border-zinc-200';
-  return 'bg-slate-50 border-slate-200';
+  if (status === 'synced') return 'fm-tag--ok';
+  if (status === 'processing' || status === 'pending') return 'fm-tag--info';
+  if (status === 'retrying') return 'fm-tag--notice';
+  if (status === 'dead' || status === 'error') return 'fm-tag--warn';
+  return '';
 }
 
 function getProviderName(provider: string) {
@@ -100,12 +97,12 @@ function getProviderStatusLabel(status: ProviderSyncStatus, attemptsText?: strin
 }
 
 function renderProviderStatusIcon(status: ProviderSyncStatus) {
-  if (status === 'synced') return <CheckCircle2 className="h-3 w-3 text-emerald-600" />;
-  if (status === 'processing') return <Loader2 className="h-3 w-3 animate-spin text-blue-600" />;
-  if (status === 'pending') return <Clock3 className="h-3 w-3 text-sky-600" />;
-  if (status === 'retrying') return <Clock3 className="h-3 w-3 text-amber-600" />;
-  if (status === 'disabled') return <Ban className="h-3 w-3 text-zinc-600" />;
-  return <AlertCircle className="h-3 w-3 text-red-600" />;
+  if (status === 'synced') return <CheckCircle2 className="h-3 w-3 text-form-accent" />;
+  if (status === 'processing') return <Loader2 className="h-3 w-3 animate-spin text-form-body" />;
+  if (status === 'pending') return <Clock3 className="h-3 w-3 text-form-body" />;
+  if (status === 'retrying') return <Clock3 className="h-3 w-3 text-form-notice" />;
+  if (status === 'disabled') return <Ban className="h-3 w-3 text-form-muted" />;
+  return <AlertCircle className="h-3 w-3 text-form-danger" />;
 }
 
 function ProviderPlatformIcon({ provider }: { provider: string }) {
@@ -115,7 +112,7 @@ function ProviderPlatformIcon({ provider }: { provider: string }) {
 
   if (!source || failedToLoad) {
     return (
-      <span className="inline-flex h-3.5 w-3.5 items-center justify-center rounded bg-slate-200 text-[9px] font-semibold text-slate-700">
+      <span className="inline-flex h-3.5 w-3.5 items-center justify-center rounded bg-form-soft text-xs font-semibold text-form-body">
         {normalized.slice(0, 2).toUpperCase() || '?'}
       </span>
     );
@@ -270,6 +267,7 @@ export function ContactTaskManager({
   const [editorTask, setEditorTask] = useState<any | null>(null);
   const [busyTaskIds, setBusyTaskIds] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
+  const [taskToDeleteId, setTaskToDeleteId] = useState<string | null>(null);
   const loadRequestIdRef = useRef(0);
 
   const setTaskBusyState = useCallback((taskId: string, isBusy: boolean) => {
@@ -424,68 +422,33 @@ export function ContactTaskManager({
     }
   };
 
+  const confirmDelete = () => {
+    const taskId = taskToDeleteId;
+    setTaskToDeleteId(null);
+    if (taskId) void handleDelete(taskId);
+  };
+
   const showBlockingLoader = loading && tasks.length === 0;
 
   return (
-    <div className={cn('space-y-3', className)}>
-      {title && (
-        <div className="flex items-center justify-between gap-2">
-          <div className="text-sm font-semibold">{title}</div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-7 px-2 text-[11px]"
-            onClick={openAddTaskModal}
-          >
-            <Plus className="mr-1 h-3.5 w-3.5" />
+    <FormScope className={cn('space-y-3', className)} style={{ background: 'transparent' }}>
+      <div className={cn('flex flex-wrap items-center gap-2', title ? 'justify-between' : 'justify-end')}>
+        {title && <div className="text-sm font-semibold">{title}</div>}
+        <div className="flex flex-wrap items-center gap-2">
+          {refreshing && <Loader2 className="h-3.5 w-3.5 animate-spin text-form-muted" aria-label="Refreshing" />}
+          <SegmentedControl<TaskFilter>
+            label="Task filter"
+            value={filter}
+            onChange={setFilter}
+            options={[
+              { value: 'open', label: `Open ${counts.open}` },
+              { value: 'completed', label: `Done ${counts.completed}` },
+              { value: 'all', label: `All ${counts.all}` },
+            ]}
+          />
+          <FormButton variant="primary" size="sm" onClick={openAddTaskModal} icon={<Plus aria-hidden="true" />}>
             Add task
-          </Button>
-        </div>
-      )}
-
-      <div className="flex items-center justify-end gap-1 flex-wrap">
-        {!title && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-7 px-2 text-[11px]"
-            onClick={openAddTaskModal}
-          >
-            <Plus className="mr-1 h-3.5 w-3.5" />
-            Add task
-          </Button>
-        )}
-        {refreshing && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
-        <div className="flex items-center gap-1">
-          <Button
-            type="button"
-            variant={filter === 'open' ? 'secondary' : 'ghost'}
-            size="sm"
-            className="h-7 px-2 text-[11px]"
-            onClick={() => setFilter('open')}
-          >
-            Open ({counts.open})
-          </Button>
-          <Button
-            type="button"
-            variant={filter === 'completed' ? 'secondary' : 'ghost'}
-            size="sm"
-            className="h-7 px-2 text-[11px]"
-            onClick={() => setFilter('completed')}
-          >
-            Done ({counts.completed})
-          </Button>
-          <Button
-            type="button"
-            variant={filter === 'all' ? 'secondary' : 'ghost'}
-            size="sm"
-            className="h-7 px-2 text-[11px]"
-            onClick={() => setFilter('all')}
-          >
-            All ({counts.all})
-          </Button>
+          </FormButton>
         </div>
       </div>
 
@@ -504,15 +467,15 @@ export function ContactTaskManager({
         onSaved={handleEditorSaved}
       />
 
-      {error && <div className="text-xs text-red-600">{error}</div>}
+      {error && <div className="text-xs text-form-danger">{error}</div>}
 
       <div className="space-y-2">
         {showBlockingLoader ? (
-          <div className="flex items-center gap-2 text-xs text-muted-foreground py-2">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading tasks...
+          <div className="flex items-center gap-2 text-xs text-form-muted py-2">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading tasks…
           </div>
         ) : tasks.length === 0 ? (
-          <div className="text-xs text-muted-foreground py-2">No tasks in this view.</div>
+          <div className="text-xs text-form-muted py-2">No tasks in this view.</div>
         ) : (
           tasks.map((task) => {
             const isCompleted = task.status === 'completed';
@@ -523,7 +486,7 @@ export function ContactTaskManager({
             const isBusy = Boolean(busyTaskIds[task.id]);
 
             return (
-              <div key={task.id} className="rounded-md border bg-card p-2.5 text-xs space-y-1.5">
+              <div key={task.id} className="rounded-lg bg-form-surface p-3 text-xs space-y-1.5">
                 <div className="flex items-start justify-between gap-2">
                   <button
                     type="button"
@@ -532,79 +495,73 @@ export function ContactTaskManager({
                     disabled={isBusy}
                   >
                     {isCompleted ? (
-                      <CheckCircle2 className="h-4 w-4 text-emerald-600 mt-0.5 shrink-0" />
+                      <CheckCircle2 className="h-4 w-4 text-form-accent mt-0.5 shrink-0" />
                     ) : (
-                      <Circle className="h-4 w-4 text-slate-400 mt-0.5 shrink-0" />
+                      <Circle className="h-4 w-4 text-form-muted mt-0.5 shrink-0" />
                     )}
-                    <span className={cn('font-medium text-sm', isCompleted && 'line-through text-muted-foreground')}>
+                    <span className={cn('font-medium text-sm', isCompleted && 'line-through text-form-muted')}>
                       {task.title}
                     </span>
                   </button>
 
                   <div className="flex items-center gap-1">
-                    <Button
-                      type="button"
+                    <FormButton
                       variant="ghost"
-                      size="icon"
-                      className="h-6 w-6 text-muted-foreground"
+                      size="icon-sm"
+                      aria-label="Edit task"
+                      title="Edit task"
                       onClick={() => {
                         setEditorTask(task);
                         setEditorOpen(true);
                       }}
                       disabled={isBusy}
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button
-                      type="button"
+                      icon={<Pencil aria-hidden="true" />}
+                    />
+                    <FormButton
                       variant="ghost"
-                      size="icon"
-                      className="h-6 w-6 text-muted-foreground hover:text-destructive"
-                      onClick={() => handleDelete(task.id)}
+                      size="icon-sm"
+                      aria-label="Delete task"
+                      title="Delete task"
+                      onClick={() => setTaskToDeleteId(task.id)}
                       disabled={isBusy}
-                    >
-                      {isBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
-                    </Button>
+                      icon={isBusy ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Trash2 aria-hidden="true" />}
+                    />
                   </div>
                 </div>
 
                 {task.description && (
-                  <div className="text-muted-foreground whitespace-pre-wrap pl-6 text-[11px]">{task.description}</div>
+                  <div className="ml-6 rounded-md bg-form-soft px-3 py-2 text-xs text-form-body whitespace-pre-wrap">{task.description}</div>
                 )}
 
                 <div className="flex flex-wrap items-center gap-1.5 pl-6">
-                  <Badge variant="outline" className={cn('text-[10px] h-5', getTaskPriorityTone(task.priority || 'medium'))}>
-                    {task.priority || 'medium'}
-                  </Badge>
+                  <span className={cn('fm-tag', getTaskPriorityTagClass(task.priority))}>
+                    {formatTaskPriorityLabel(task.priority)}
+                  </span>
 
                   {dueLabel && (
-                    <Badge variant="outline" className="text-[10px] h-5 bg-blue-50 text-blue-700 border-blue-200">
-                      <Clock3 className="h-3 w-3 mr-1" />
+                    <span className="fm-tag fm-tag--info gap-1">
+                      <Clock3 className="h-3 w-3" />
                       {dueLabel}
-                    </Badge>
+                    </span>
                   )}
 
                   {task.assignedUser?.name || task.assignedUser?.email ? (
-                    <Badge variant="outline" className="text-[10px] h-5 bg-violet-50 text-violet-700 border-violet-200">
+                    <span className="fm-tag fm-tag--info">
                       {task.assignedUser?.name || task.assignedUser?.email}
-                    </Badge>
+                    </span>
                   ) : (
-                    <Badge variant="outline" className="text-[10px] h-5 bg-zinc-50 text-zinc-700 border-zinc-200">
-                      No reminders until assigned
-                    </Badge>
+                    <span className="fm-tag">No reminders until assigned</span>
                   )}
 
                   {!dueLabel && String(task.reminderMode || 'default') !== 'off' && (
-                    <Badge variant="outline" className="text-[10px] h-5 bg-zinc-50 text-zinc-700 border-zinc-200">
-                      Set due date to schedule reminders
-                    </Badge>
+                    <span className="fm-tag">Set due date to schedule reminders</span>
                   )}
 
                   {providerBadges.map((badge) => (
                     <span
                       key={`${task.id}-${badge.key}`}
                       className={cn(
-                        'inline-flex h-5 items-center gap-1 rounded-md border px-1.5',
+                        'fm-tag gap-1',
                         getProviderSyncTone(badge.status),
                       )}
                       aria-label={`${getProviderName(badge.provider)} ${getProviderStatusLabel(badge.status, badge.attemptsText)}`}
@@ -620,6 +577,19 @@ export function ContactTaskManager({
           })
         )}
       </div>
-    </div>
+
+      <FormDialog
+        open={!!taskToDeleteId}
+        onOpenChange={(open) => !open && setTaskToDeleteId(null)}
+        title="Delete task?"
+        description="This removes the task for everyone. It cannot be undone."
+        actions={
+          <>
+            <FormButton variant="ghost" onClick={() => setTaskToDeleteId(null)}>Cancel</FormButton>
+            <FormButton variant="danger" onClick={confirmDelete}>Delete task</FormButton>
+          </>
+        }
+      />
+    </FormScope>
   );
 }

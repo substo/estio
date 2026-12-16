@@ -1,10 +1,10 @@
 type DeviceState = "Online" | "Offline" | "Awaiting pairing" | "Approval required";
 
 const STATUS_CLASS: Record<DeviceState, string> = {
-  Online: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200",
-  Offline: "bg-amber-100 text-amber-950 dark:bg-amber-950 dark:text-amber-200",
-  "Approval required": "bg-muted text-foreground",
-  "Awaiting pairing": "bg-muted text-foreground",
+  Online: "bg-form-added-bg text-form-added-text",
+  Offline: "bg-form-notice-bg text-form-notice",
+  "Approval required": "bg-form-soft text-form-ink",
+  "Awaiting pairing": "bg-form-soft text-form-ink",
 };
 
 export function DeviceStatus({ state }: { state: DeviceState }) {

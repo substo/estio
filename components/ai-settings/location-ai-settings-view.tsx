@@ -41,8 +41,8 @@ export type LocationAiSettingsSlots = { keyForm?: React.ReactNode; geminiKeyForm
 
 const DEFAULT_MODEL = "__default";
 const statusClass: Record<AiConnectionStatus, string> = {
-  ready: "border-transparent bg-emerald-600 text-white hover:bg-emerald-600",
-  limit_reached: "border-transparent bg-amber-500 text-black hover:bg-amber-500",
+  ready: "border-transparent bg-form-added-bg text-white hover:bg-form-added-bg",
+  limit_reached: "border-transparent bg-form-notice-bg text-black hover:bg-form-notice-bg",
   unavailable: "border-transparent bg-secondary text-secondary-foreground hover:bg-secondary",
   offline: "border-transparent bg-secondary text-secondary-foreground hover:bg-secondary",
   not_connected: "text-muted-foreground",
@@ -51,12 +51,12 @@ export function StatusBadge({ status, resetsAt }: { status: AiConnectionStatus; 
   const reset = status === "limit_reached" ? formatReset(resetsAt) : null;
   return <Badge variant="outline" className={cn("whitespace-nowrap", statusClass[status])}>{STATUS_LABELS[status]}{reset ? ` · resets ${reset}` : ""}</Badge>;
 }
-const PaidBadge = () => <Badge variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400">paid</Badge>;
+const PaidBadge = () => <Badge variant="outline" className="border-form-line text-form-notice">paid</Badge>;
 
 function Section({ id, title, description, children }: { id: string; title: string; description?: string; children: React.ReactNode }) {
-  return <section aria-labelledby={`${id}-title`} className="space-y-4 rounded-xl border bg-card p-4 sm:p-5">
+  return <section aria-labelledby={`${id}-title`} className="fm-set-card">
     <div className="space-y-1">
-      <h2 id={`${id}-title`} className="text-lg font-medium">{title}</h2>
+      <h2 id={`${id}-title`} className="fm-set-title">{title}</h2>
       {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
     </div>
     {children}
@@ -148,7 +148,7 @@ export function LocationAiSettingsView({ locationId, routing: initial, openAiKey
   }
 
   return <div className="space-y-6">
-    {!canManage ? <p className="rounded-md border bg-muted/40 p-3 text-sm text-muted-foreground">Only a Location admin can change the Location order and models.</p> : null}
+    {!canManage ? <p className="rounded-md bg-form-soft p-3 text-sm text-muted-foreground">Only a Location admin can change the Location order and models.</p> : null}
     <ConnectionsSection connections={routing.connections} kinds={kinds} links={links} canManage={canManage} openAiKey={openAiKey} encryptionReady={encryptionReady} keyForm={keyForm} geminiKeyForm={geminiKeyForm} />
     {routing.subscriptionOptIn ? <Section id="subscription-sharing" title="Team use of my subscription"
       description="Allow this Location to use my Mac subscription for teammates’ saved Knowledge paste jobs. I can turn this off at any time.">
@@ -193,7 +193,7 @@ export function LocationAiSettingsView({ locationId, routing: initial, openAiKey
       </section>
     </div>
     <p aria-live="polite" className="sr-only">{announcement}</p>
-    {canManage ? <div className={cn("flex flex-wrap items-center gap-3 rounded-xl border bg-background p-3", dirty && "sticky bottom-2 z-10 shadow-md")}>
+    {canManage ? <div className={cn("flex flex-wrap items-center gap-3 rounded-xl bg-form-soft p-3", dirty && "sticky bottom-2 z-10 shadow-md")}>
       <Button type="button" onClick={save} disabled={!dirty || saving || Boolean(savingPermission)}>{saving ? "Saving…" : "Save order and models"}</Button>
       {dirty ? <Button type="button" variant="ghost" onClick={() => { setChain(routing.chain); setTaskDefaults(routing.taskDefaults); setEmbeddings(embeddingEnabled(routing)); setResult({}); }} disabled={saving}>Discard changes</Button> : null}
       {result.error ? <p role="alert" className="text-sm text-destructive">{result.error}{result.conflict ? <> <Button type="button" variant="link" size="sm" className="h-auto px-1" onClick={reload}>Reload</Button></> : null}</p>
@@ -224,7 +224,7 @@ function ConnectionsSection({ connections, kinds, links, canManage, openAiKey, e
       .map(kind => ({ key: kind, kind, label: `${AI_KIND_LABELS[kind]} on your Mac`, connection: null })),
   ];
   return <Section id="ai-connections" title="Connections" description="Connections this Location can use. This list shows only your Mac connections.">
-    <ul className="divide-y rounded-lg border">
+    <ul className="divide-y rounded-lg bg-form-soft">
       {rows.map(row => {
         const status = row.connection?.status ?? kinds[row.kind].status;
         const reason = row.connection ? row.connection.reason : row.kind.startsWith("device_") ? "Not set up on your Mac" : "Not connected";
@@ -332,7 +332,7 @@ function OrderSection({ chain, saved, kinds, canManage, capMicros, paidFallbackE
     {chain.length ? <ol className="space-y-2" aria-describedby={canManage ? `${id}-keys` : undefined}>
       {chain.map((step, index) => {
         const summary = kinds[step.kind];
-        return <li key={step.kind} onKeyDown={event => onRowKey(event, index)} className="flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between">
+        return <li key={step.kind} onKeyDown={event => onRowKey(event, index)} className="flex flex-col gap-2 rounded-lg bg-form-soft p-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <span className="w-6 text-sm tabular-nums text-muted-foreground">{index + 1}.</span>
             <span className="font-medium">{summary.label}</span>
@@ -354,9 +354,9 @@ function OrderSection({ chain, saved, kinds, canManage, capMicros, paidFallbackE
     </ol> : <p role="alert" className="text-sm text-destructive">The order is empty, so no AI request can run. Add a connection.</p>}
     {canManage ? <p id={`${id}-keys`} className="text-xs text-muted-foreground">Keyboard: Alt + Up or Down arrow moves the focused step.</p> : null}
     {hasPaid && capMicros > 0 && paidFallbackEnabled === false
-      ? <p className="text-sm text-amber-700 dark:text-amber-400">Allow paid fallback under Usage &amp; limits to use the API steps in this order.</p>
+      ? <p className="text-sm text-form-notice">Allow paid fallback under Usage &amp; limits to use the API steps in this order.</p>
       : null}
-    {hasPaid && capMicros <= 0 ? <p className="text-sm text-amber-700 dark:text-amber-400">The monthly cap is $0, so paid steps are skipped. Set a cap under Usage &amp; limits.</p> : null}
+    {hasPaid && capMicros <= 0 ? <p className="text-sm text-form-notice">The monthly cap is $0, so paid steps are skipped. Set a cap under Usage &amp; limits.</p> : null}
     {canManage ? <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
       {addable.length ? <div className="space-y-1">
         <Label htmlFor={`${id}-add`}>Add a connection</Label>

@@ -42,7 +42,7 @@ type FailureFallbackUiState = {
 };
 
 export type OutboundWhatsAppUiState = {
-    label: "Queued" | "Scheduled" | "Rate limited" | "Sending" | "Sent" | "Delivered" | "Read" | "Retrying" | "STO Relay Offline" | "Send not confirmed" | "Failed" | "SMS fallback available";
+    label: "Submitted" | "Queued" | "Scheduled" | "Rate limited" | "Sending" | "Sent" | "Delivered" | "Read" | "Retrying" | "STO Relay Offline" | "Send not confirmed" | "Failed" | "SMS fallback available";
     tone: OutboundWhatsAppUiTone;
     icon: OutboundWhatsAppUiIcon;
     detail: string | null;

@@ -17,28 +17,27 @@ export async function PrivacyErasures({ locationId, category, cursor, requestId 
     ? `/studio/bin?privacy=${page.kind ?? "requests"}&after=${typeof last === "string" ? last : last.requestId}#privacy-erasures`
     : undefined;
 
-  return <section id="privacy-erasures" aria-labelledby="privacy-erasures-title" className="space-y-3 border-t pt-4">
-    <h2 id="privacy-erasures-title" className="text-xl font-semibold">Privacy erasure</h2>
-    <nav aria-label="Privacy erasure views" className="flex flex-wrap gap-3 text-sm">
-      <Link aria-current={!page.kind ? "page" : undefined} href="/studio/bin#privacy-erasures" className="underline">Requests</Link>
+  return <section id="privacy-erasures" aria-labelledby="privacy-erasures-title" style={{ display: "grid", gap: "0.75rem", paddingTop: "1rem", marginTop: "0.5rem" }}>
+    <h2 id="privacy-erasures-title" className="fm-h2">Privacy erasure</h2>
+    <p className="fm-meta">Deleting an item can keep evidence that other work cites. Erasure removes that evidence too. Track erasure requests here, or find evidence that deletion kept.</p>
+    <nav aria-label="Privacy erasure views" className="fm-tabs">
+      <Link aria-current={!page.kind ? "page" : undefined} href="/studio/bin#privacy-erasures" className="fm-tab">Requests</Link>
       {(["watch", "paste", "library"] as const).map(kind => <Link key={kind} aria-current={page.kind === kind ? "page" : undefined}
-        href={`/studio/bin?privacy=${kind}#privacy-erasures`} className="underline">Retained {erasureNames[kind].toLowerCase()} references</Link>)}
+        href={`/studio/bin?privacy=${kind}#privacy-erasures`} className="fm-tab">Kept {erasureNames[kind].toLowerCase()} references</Link>)}
     </nav>
     {tracked && <TrackedErasureReceipt key={tracked.requestId} locationId={locationId} initial={tracked} />}
     {page.kind ? <>
-      <p className="text-sm text-muted-foreground">Ordinary deletion can keep evidence. Open a preview to identify the subjects and records that erasure affects.</p>
-      {entries.length ? <ul className="space-y-2">{(entries as string[]).map(originalId => <li key={originalId}
-        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
-        <code className="break-all text-xs">{originalId}</code>
+      <p className="fm-meta">Open a preview to see which subjects and records an erasure affects.</p>
+      {entries.length ? <ul style={{ display: "grid", gap: "0.5rem", margin: 0, padding: 0, listStyle: "none" }}>{(entries as string[]).map(originalId => <li key={originalId}
+        className="fm-panel" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
+        <code className="fm-meta" style={{ overflowWrap: "anywhere" }}>{originalId}</code>
         <KnowledgeErasureControl locationId={locationId} kind={page.kind!} originalId={originalId} />
-      </li>)}</ul> : <p className="text-sm text-muted-foreground">No retained references on this page.</p>}
-    </> : entries.length ? <ul className="space-y-2">{(entries as KnowledgeErasureStatus[])
-      .filter(status => status.requestId !== tracked?.requestId).map(status => <li key={status.requestId}>
+      </li>)}</ul> : <p className="fm-meta">No kept references on this page.</p>}
+    </> : entries.length ? <ul style={{ display: "grid", gap: "0.75rem", margin: 0, padding: 0, listStyle: "none" }}>{(entries as KnowledgeErasureStatus[])
+      .filter(status => status.requestId !== tracked?.requestId).map(status => <li key={status.requestId} style={{ display: "grid", gap: "0.4rem", justifyItems: "start" }}>
         <ErasureReceipt status={status} />
-        <Link className="mt-1 inline-block text-sm underline" href={`/studio/bin?erasure=${status.requestId}#privacy-erasures`}>
-          Track this request
-        </Link>
-      </li>)}</ul> : <p className="text-sm text-muted-foreground">No privacy erasure requests on this page.</p>}
-    {next && <Link href={next} className="text-sm underline">Next page</Link>}
+        <Link className="fm-link" href={`/studio/bin?erasure=${status.requestId}#privacy-erasures`}>Track this request</Link>
+      </li>)}</ul> : <p className="fm-meta">No privacy erasure requests yet.</p>}
+    {next && <div><Link href={next} className="fm-btn fm-btn--sm">Next page</Link></div>}
   </section>;
 }

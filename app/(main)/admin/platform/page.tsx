@@ -1,20 +1,14 @@
-import Link from "next/link";
+import type { Metadata } from "next";
 import { Building2, ContactRound, House, UsersRound } from "lucide-react";
 import db from "@/lib/db";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { FormPage, EmptyState } from "@/components/form";
+import { FormButtonLink } from "@/components/form/button";
+import { StudioTime } from "@/app/(main)/studio/_components/studio-time";
 import { DeleteLocationDialog } from "./_components/delete-location-dialog";
 
 const PAGE_SIZE = 20;
 
-function formatActivity(value: Date | null | undefined) {
-  if (!value) return "No recorded activity";
-  return new Intl.DateTimeFormat("en-GB", {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: "UTC",
-  }).format(value);
-}
+export const metadata: Metadata = { title: "Platform overview" };
 
 export default async function AdminPlatformPage({ searchParams }: { searchParams: Promise<{ q?: string; page?: string }> }) {
   const params = await searchParams;
@@ -82,99 +76,109 @@ export default async function AdminPlatformPage({ searchParams }: { searchParams
     { label: "Properties", value: totalProperties, icon: House },
   ];
 
+  const pagerLink = (target: number, label: string, disabled: boolean) => disabled
+    ? <span className="fm-btn fm-btn--sm" aria-disabled="true" style={{ opacity: 0.5, pointerEvents: "none" }}>{label}</span>
+    : <FormButtonLink size="sm" href={pageHref(target)}>{label}</FormButtonLink>;
+
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-6 p-2 sm:p-4">
-      <div>
-        <p className="text-sm font-medium text-muted-foreground">Estio</p>
-        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Platform overview</h1>
-        <Link href="/admin/platform/build" className="inline-block mt-3 underline font-medium">Open Build workspace →</Link>
-        <p className="mt-1 text-sm text-muted-foreground">A simple location-level snapshot. More platform metrics can be added here later.</p>
-      </div>
-
-      <section aria-label="Platform totals" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {stats.map(({ label, value, icon: Icon }) => (
-          <Card key={label}>
-            <CardHeader className="flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">{label}</CardTitle>
-              <Icon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-            </CardHeader>
-            <CardContent><p className="text-2xl font-bold tabular-nums">{value.toLocaleString()}</p></CardContent>
-          </Card>
-        ))}
-      </section>
-
-      <section className="space-y-4" aria-labelledby="location-breakdown-heading">
+    <FormPage width="page" className="space-y-6">
+      <header className="fm-page-head">
         <div>
-          <h2 id="location-breakdown-heading" className="text-xl font-semibold">Location breakdown</h2>
-          <p className="text-sm text-muted-foreground">Review linked users and tenant-data counts before removing an unused location.</p>
+          <p className="fm-eyebrow">Estio platform</p>
+          <h1 className="fm-title fm-title--compact">Platform overview</h1>
+          <p className="fm-meta">Totals across all locations. Platform work and controls are in Build.</p>
+        </div>
+        <FormButtonLink variant="primary" href="/admin/platform/build">Open Build</FormButtonLink>
+      </header>
+
+      <dl aria-label="Platform totals" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {stats.map(({ label, value, icon: Icon }) => (
+          <div key={label} className="fm-set-stat" style={{ background: "var(--form-soft)" }}>
+            <dt className="flex items-center justify-between gap-2">{label}<Icon className="h-4 w-4" aria-hidden="true" /></dt>
+            <dd className="tabular-nums">{value.toLocaleString()}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <section className="space-y-3" aria-labelledby="location-breakdown-heading">
+        <div>
+          <h2 id="location-breakdown-heading" className="fm-h2">Locations</h2>
+          <p className="fm-meta">Review linked users and tenant-data counts before removing an unused location.</p>
         </div>
         <form method="get" className="flex max-w-xl gap-2" role="search">
-          <label htmlFor="platform-location-search" className="sr-only">Search locations</label>
-          <input id="platform-location-search" name="q" defaultValue={query} placeholder="Search locations" className="min-h-11 flex-1 rounded-md border bg-background px-3 text-sm" />
-          <Button type="submit">Search</Button>
+          <label htmlFor="platform-location-search" className="fm-sr">Search locations</label>
+          <input id="platform-location-search" name="q" type="search" defaultValue={query} placeholder="Search locations" className="fm-field flex-1" />
+          <button type="submit" className="fm-btn">Search</button>
+          {query ? <FormButtonLink variant="ghost" href="/admin/platform">Clear</FormButtonLink> : null}
         </form>
-        <div className="overflow-x-auto rounded-lg border bg-background">
-          <table className="w-full min-w-[780px] text-sm">
-            <caption className="sr-only">Platform location statistics</caption>
-            <thead className="bg-muted/50 text-left">
-              <tr><th className="p-3">Location</th><th className="p-3">Users</th><th className="p-3">Contacts</th><th className="p-3">Properties</th><th className="p-3">Recent activity (UTC)</th><th className="p-3 text-right">Actions</th></tr>
-            </thead>
-            <tbody>
-              {locations.map((location) => {
-                const locationName = location.name?.trim() || "Unnamed location";
-                return (
-                  <tr key={location.id} className="border-t">
-                    <td className="p-3 font-medium">
-                      {locationName}
-                      {location.isPlatformMaster ? <span className="ml-2 rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">Master</span> : null}
-                    </td>
-                    <td className="p-3 tabular-nums">{location._count.users.toLocaleString()}</td>
-                    <td className="p-3 tabular-nums">{location._count.contacts.toLocaleString()}</td>
-                    <td className="p-3 tabular-nums">{location._count.properties.toLocaleString()}</td>
-                    <td className="p-3 text-muted-foreground">{formatActivity(activityByLocation.get(location.id))}</td>
-                    <td className="p-3 text-right">
-                      <DeleteLocationDialog location={{
-                        id: location.id,
-                        name: locationName,
-                        isPlatformMaster: location.isPlatformMaster,
-                        users: location.users.map((user) => ({
-                          id: user.id,
-                          email: user.email,
-                          label: [user.firstName, user.lastName].filter(Boolean).join(" ") || user.name || user.email,
-                        })),
-                        counts: {
-                          contacts: location._count.contacts,
-                          properties: location._count.properties,
-                          companies: location._count.companies,
-                          projects: location._count.projects,
-                          conversations: location._count.conversations,
-                          pages: location._count.contentPages,
-                          posts: location._count.blogPosts,
-                          mediaAssets: location._count.mediaAssets,
-                          retainedAudits: location._count.impersonationAudits + location._count.whatsappSessionAuthAuditEvents,
-                          externalResources:
-                            Number(Boolean(location.ghlLocationId))
-                            + Number(Boolean(location.whatsappPhoneNumberId))
-                            + location._count.publicSiteDomains
-                            + location._count.whatsappChannels
-                            + location._count.whatsappWebBridgeSessions
-                            + location._count.smsRelayDevices,
-                        },
-                      }} />
-                    </td>
-                  </tr>
-                );
-              })}
-              {locations.length === 0 ? <tr><td colSpan={6} className="p-8 text-center text-muted-foreground">No locations found.</td></tr> : null}
-            </tbody>
-          </table>
-        </div>
+        {locations.length === 0 ? (
+          <EmptyState title={query ? "No locations match" : "No locations yet"}>
+            {query ? `Nothing matches "${query}". Try a shorter name.` : "Locations appear here once they are created."}
+          </EmptyState>
+        ) : (
+          <div className="fm-table-wrap">
+            <table className="fm-table min-w-[780px]">
+              <caption className="fm-sr">Platform location statistics</caption>
+              <thead>
+                <tr><th scope="col">Location</th><th scope="col">Users</th><th scope="col">Contacts</th><th scope="col">Properties</th><th scope="col">Last active</th><th scope="col"><span className="fm-sr">Actions</span></th></tr>
+              </thead>
+              <tbody>
+                {locations.map((location) => {
+                  const locationName = location.name?.trim() || "Unnamed location";
+                  const lastSeen = activityByLocation.get(location.id);
+                  return (
+                    <tr key={location.id}>
+                      <td className="font-medium">
+                        {locationName}
+                        {location.isPlatformMaster ? <span className="fm-tag ml-2">Master</span> : null}
+                      </td>
+                      <td className="tabular-nums">{location._count.users.toLocaleString()}</td>
+                      <td className="tabular-nums">{location._count.contacts.toLocaleString()}</td>
+                      <td className="tabular-nums">{location._count.properties.toLocaleString()}</td>
+                      <td className="fm-meta">{lastSeen ? <StudioTime value={lastSeen} /> : "No activity yet"}</td>
+                      <td className="text-right">
+                        <DeleteLocationDialog location={{
+                            id: location.id,
+                            name: locationName,
+                            isPlatformMaster: location.isPlatformMaster,
+                            users: location.users.map((user) => ({
+                              id: user.id,
+                              email: user.email,
+                              label: [user.firstName, user.lastName].filter(Boolean).join(" ") || user.name || user.email,
+                            })),
+                            counts: {
+                              contacts: location._count.contacts,
+                              properties: location._count.properties,
+                              companies: location._count.companies,
+                              projects: location._count.projects,
+                              conversations: location._count.conversations,
+                              pages: location._count.contentPages,
+                              posts: location._count.blogPosts,
+                              mediaAssets: location._count.mediaAssets,
+                              retainedAudits: location._count.impersonationAudits + location._count.whatsappSessionAuthAuditEvents,
+                              externalResources:
+                                Number(Boolean(location.ghlLocationId))
+                                + Number(Boolean(location.whatsappPhoneNumberId))
+                                + location._count.publicSiteDomains
+                                + location._count.whatsappChannels
+                                + location._count.whatsappWebBridgeSessions
+                                + location._count.smsRelayDevices,
+                            },
+                          }} />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
         <nav aria-label="Location pages" className="flex items-center justify-between gap-3">
-          <Button asChild variant="outline" aria-disabled={page <= 1} className={page <= 1 ? "pointer-events-none opacity-50" : ""}><Link href={pageHref(page - 1)}>Previous</Link></Button>
-          <span className="text-sm text-muted-foreground">Page {page} of {totalPages}</span>
-          <Button asChild variant="outline" aria-disabled={page >= totalPages} className={page >= totalPages ? "pointer-events-none opacity-50" : ""}><Link href={pageHref(page + 1)}>Next</Link></Button>
+          {pagerLink(page - 1, "Previous", page <= 1)}
+          <span className="fm-meta">Page {page} of {totalPages}</span>
+          {pagerLink(page + 1, "Next", page >= totalPages)}
         </nav>
       </section>
-    </div>
+    </FormPage>
   );
 }

@@ -204,8 +204,8 @@ export function UnifiedTimeline({
             data-deal-mounted-timeline-items={events.length}
             className={cn("flex-1 min-h-0 p-0 flex flex-col relative overflow-hidden h-full min-w-0 w-full", surfaceTheme.timelineClassName)}
         >
-            <div className="h-14 border-b bg-white flex items-center px-3 sm:px-4 justify-between shrink-0 gap-2">
-                <div className="flex items-center gap-2 text-gray-700 min-w-0">
+            <div className="h-14 border-b bg-form-surface flex items-center px-3 sm:px-4 justify-between shrink-0 gap-2">
+                <div className="flex items-center gap-2 text-form-body min-w-0">
                     {onBack && (
                         <Button
                             variant="ghost"
@@ -214,7 +214,7 @@ export function UnifiedTimeline({
                             onClick={onBack}
                             title="Back to deals"
                         >
-                            <ArrowLeft className="h-4 w-4 text-gray-500" />
+                            <ArrowLeft className="h-4 w-4 text-form-muted" />
                         </Button>
                     )}
                     <MessageSquare className="w-4 h-4 shrink-0" />
@@ -232,7 +232,7 @@ export function UnifiedTimeline({
                             onClick={onOpenMissionControl}
                             title="Open AI Coordinator"
                         >
-                            <ListTodo className="h-4 w-4 text-gray-500" />
+                            <ListTodo className="h-4 w-4 text-form-muted" />
                         </Button>
                     )}
                 </div>
@@ -240,12 +240,12 @@ export function UnifiedTimeline({
 
             <div className={cn("flex-1 min-h-0 overflow-y-auto", getDealTimelineScrollClassName())} ref={timelineRef}>
                 {loading && events.length === 0 ? (
-                    <div className="flex items-center justify-center h-full text-gray-400">
+                    <div className="flex items-center justify-center h-full text-form-muted">
                         <Sparkles className="w-5 h-5 animate-spin mr-2" />
                         Loading timeline...
                     </div>
                 ) : events.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center h-full text-gray-400">
+                    <div className="flex flex-col items-center justify-center h-full text-form-muted">
                         <MessageSquare className="w-8 h-8 mb-2 opacity-20" />
                         <p className="text-sm">No activity yet. Start a conversation!</p>
                     </div>
@@ -280,12 +280,13 @@ export function UnifiedTimeline({
                             }
 
                             const message = event.message;
+                            const senderInfo = message as (typeof message & { senderName?: string; senderEmail?: string; contactEmail?: string }) | undefined;
                             return (
                                 <MessageBubble
                                     key={message?.id}
                                     message={message}
-                                    contactName={message?.senderName || message?.contactName}
-                                    contactEmail={message?.senderEmail || message?.contactEmail}
+                                    contactName={senderInfo?.senderName || message?.contactName}
+                                    contactEmail={senderInfo?.senderEmail || senderInfo?.contactEmail}
                                     aiModel={selectedModel}
                                     onResendMessage={onResendMessage}
                                     onSendSmsFallback={onSendSmsFallback}

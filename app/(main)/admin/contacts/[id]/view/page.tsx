@@ -7,6 +7,13 @@ import ContactView from "../../_components/contact-view";
 import { buildContactVisibilityWhere, canManageContact, getActiveContactsAccess } from "@/lib/contacts/active-location-access";
 import { QuickAssistStartButton } from "@/app/(main)/admin/viewings/sessions/_components/quick-assist-start-button";
 import { VIEWING_SESSION_QUICK_START_SOURCES } from "@/lib/viewings/sessions/types";
+import { Crumbs, EmptyState, FormPage } from "@/components/form/content";
+import { formButtonClass } from "@/components/form/button";
+import Link from "next/link";
+
+function ContactMessage({ title, children }: { title: string; children: string }) {
+    return <FormPage width="narrow"><EmptyState title={title} action={<Link href="/admin/contacts" className={formButtonClass({ variant: "surface" })}>Back to contacts</Link>}>{children}</EmptyState></FormPage>;
+}
 
 export const dynamic = "force-dynamic";
 
@@ -15,11 +22,11 @@ export default async function ContactViewPage({ params, searchParams }: { params
     const { locationId: searchLocationId } = await searchParams;
 
     if (id === "new") {
-        return <div>Cannot view a new contact. Please create it first.</div>;
+        return <ContactMessage title="This contact does not exist yet">Create the contact first, then open it from the list.</ContactMessage>;
     }
 
     const access = await getActiveContactsAccess(searchLocationId);
-    if (!access) return <div>Unauthorized.</div>;
+    if (!access) return <ContactMessage title="You cannot open this contact">Sign in again, or ask a Location admin for access.</ContactMessage>;
     const locationId = access.locationId;
 
     const contact = await db.contact.findFirst({
@@ -54,7 +61,7 @@ export default async function ContactViewPage({ params, searchParams }: { params
     });
 
     if (!contact) {
-        return <div>Contact not found.</div>;
+        return <ContactMessage title="Contact not found">It may have been deleted or assigned to another team member.</ContactMessage>;
     }
 
     const languageProfiles = await (db as any).contactLanguage.findMany({
@@ -97,14 +104,15 @@ export default async function ContactViewPage({ params, searchParams }: { params
     // Fetch location details if needed to check token.
     const locationObj = await db.location.findUnique({
         where: { id: locationId },
-        select: { ghlAccessToken: true }
+        select: { ghlAccessToken: true, timeZone: true }
     });
     const isGhlConnected = !!locationObj?.ghlAccessToken;
     const canManage = canManageContact(access, contact.assignedUserId);
 
     return (
-        <div className="p-6 max-w-6xl mx-auto">
-            {canManage && await getRequestAuthRealm() === "estio" ? <div className="mb-4 flex justify-end">
+        <FormPage width="page">
+            <Crumbs items={[{ label: "Contacts", href: "/admin/contacts" }, { label: contact.name || contact.email || contact.phone || "Contact" }]} />
+            {canManage && await getRequestAuthRealm() === "estio" ? <div className="flex justify-end">
                 <QuickAssistStartButton
                     label="Start Live Assist session"
                     locationId={locationId}
@@ -126,7 +134,8 @@ export default async function ContactViewPage({ params, searchParams }: { params
                 isOutlookConnected={isOutlookConnected}
                 isGoogleConnected={isGoogleConnected}
                 isGhlConnected={isGhlConnected}
+                timeZone={locationObj?.timeZone ?? null}
             />}
-        </div>
+        </FormPage>
     );
 }

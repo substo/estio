@@ -48,21 +48,9 @@ function getSellerTypeLabel(value: ProspectSellerType): string {
   }
 }
 
-function getSellerTypeBadgeClass(value: ProspectSellerType): string {
-  switch (value) {
-    case 'private':
-      return 'bg-green-600 text-white';
-    case 'agency':
-      return 'bg-orange-600 text-white';
-    case 'management':
-      return 'bg-blue-600 text-white';
-    case 'developer':
-      return 'bg-indigo-600 text-white';
-    case 'other':
-      return 'bg-slate-700 text-white';
-    default:
-      return 'bg-green-600 text-white';
-  }
+/** The seller type is carried by the label, so every type has the same quiet style. */
+function getSellerTypeBadgeClass(_value: ProspectSellerType): string {
+  return 'bg-form-soft text-form-ink';
 }
 
 export function ProspectDetailPanel({ listing: originalListing, onAccept, onReject, isPending }: ProspectDetailPanelProps) {
@@ -139,7 +127,7 @@ export function ProspectDetailPanel({ listing: originalListing, onAccept, onReje
       <div className="flex-1 flex flex-col items-center justify-center text-muted-foreground p-12">
         <Home className="w-16 h-16 mb-4 opacity-15" />
         <h3 className="text-lg font-medium text-foreground mb-1">Select a listing</h3>
-        <p className="text-sm text-center max-w-[280px]">Click a listing on the left to review its details, seller profile, and take action.</p>
+        <p className="text-sm text-center max-w-[280px]">Choose a listing from the list to review its details, seller profile, and take action.</p>
         <div className="flex items-center gap-2 mt-6 text-xs bg-muted/50 px-3 py-2 rounded-lg">
           <Keyboard className="w-3.5 h-3.5" />
           <span><kbd className="font-mono bg-background px-1 rounded border">A</kbd> Accept · <kbd className="font-mono bg-background px-1 rounded border">R</kbd> Reject · <kbd className="font-mono bg-background px-1 rounded border">↑↓</kbd> Navigate</span>
@@ -248,7 +236,7 @@ export function ProspectDetailPanel({ listing: originalListing, onAccept, onReje
                   <div className="flex items-center gap-2">
                     <h2 className="text-lg xl:text-xl font-bold leading-tight">{listing.title || 'Untitled Property'}</h2>
                     {listing.isExpired && (
-                      <Badge variant="destructive" className="bg-slate-800 hover:bg-slate-800 text-white uppercase translate-y-px">Expired Listing</Badge>
+                      <Badge variant="destructive" className="bg-form-ink text-form-canvas hover:bg-form-body text-white uppercase translate-y-px">Expired Listing</Badge>
                     )}
                   </div>
                   <Button variant="ghost" size="icon" aria-label="Re-scrape listing" className="shrink-0 -mt-1 text-muted-foreground hover:text-foreground" onClick={() => setIsScrapeOpen(true)} title="Re-scrape Listing">
@@ -257,7 +245,7 @@ export function ProspectDetailPanel({ listing: originalListing, onAccept, onReje
                 </div>
                 <div className="flex gap-1.5 mt-2.5 flex-wrap">
                   <Badge variant="secondary" className="font-semibold text-xs">
-                    {listing.price ? `${listing.currency || '€'}${listing.price.toLocaleString()}` : 'POA'}
+                    {listing.price ? `${listing.currency || '€'}${listing.price.toLocaleString()}` : 'Price on request'}
                   </Badge>
                   <Badge variant="outline" className="text-xs">{listing.propertyType || listing.listingType || 'Property'}</Badge>
                   {listing.bedrooms !== null && <Badge variant="outline" className="text-xs">{listing.bedrooms} Beds</Badge>}
@@ -266,7 +254,7 @@ export function ProspectDetailPanel({ listing: originalListing, onAccept, onReje
                     <Badge variant="outline" className="text-xs">{listing.propertyArea || listing.plotArea} m²</Badge>
                   )}
                   {listing.constructionYear && <Badge variant="outline" className="text-xs">Built {listing.constructionYear}</Badge>}
-                  <Badge variant="outline" className="max-w-full whitespace-normal break-words text-xs">{listing.locationText || 'Cyprus'}</Badge>
+                  <Badge variant="outline" className="max-w-full whitespace-normal break-words text-xs">{listing.locationText || 'No location'}</Badge>
 
                   {/* Dynamic Features from Scraping */}
                   {listing.rawAttributes && Object.entries(listing.rawAttributes)
@@ -341,7 +329,7 @@ export function ProspectDetailPanel({ listing: originalListing, onAccept, onReje
                   {linkedCompanyName ? (
                     <a
                       href={linkedCompanyId ? `/admin/companies/${linkedCompanyId}/view` : '/admin/companies'}
-                      className="inline-flex items-center gap-1 text-emerald-700 hover:underline"
+                      className="inline-flex items-center gap-1 text-form-added-text hover:underline"
                       title="Linked company profile"
                     >
                       <Building2 className="w-3 h-3" /> Company Linked: {linkedCompanyName}
@@ -362,11 +350,11 @@ export function ProspectDetailPanel({ listing: originalListing, onAccept, onReje
                   </Button>
                 ) : (
                   <Button variant="outline" size="sm" className="h-8 gap-1.5 px-2.5 text-xs" onClick={handleWhatsApp} disabled={!listing.whatsappPhone && !listing.prospectPhone}>
-                    <MessageCircle className="w-4 h-4 text-green-500" /> WhatsApp
+                    <MessageCircle className="w-4 h-4 text-form-added-text" /> WhatsApp
                   </Button>
                 )}
                 <Button variant="outline" size="sm" className="h-8 gap-1.5 px-2.5 text-xs" onClick={handleCall} disabled={!listing.whatsappPhone && !listing.prospectPhone}>
-                  <Phone className="w-4 h-4 text-blue-500" /> Call
+                  <Phone className="w-4 h-4 text-form-muted" /> Call
                 </Button>
 
                 {listing.otherListingsUrl && (
@@ -384,7 +372,7 @@ export function ProspectDetailPanel({ listing: originalListing, onAccept, onReje
                     disabled={!canLinkCompany}
                     title={!isLinkableProspectStatus ? 'Prospect must be in New/Reviewing status to link company.' : undefined}
                   >
-                    <Building2 className="w-4 h-4 text-emerald-600" /> {linkedCompanyId ? 'Refresh Company Link' : 'Link As Company'}
+                    <Building2 className="w-4 h-4 text-form-added-text" /> {linkedCompanyId ? 'Refresh Company Link' : 'Link As Company'}
                   </Button>
                 )}
 
@@ -395,7 +383,7 @@ export function ProspectDetailPanel({ listing: originalListing, onAccept, onReje
                     className="h-8 gap-1.5 px-2.5 text-xs"
                     onClick={() => router.push(`/admin/properties/${listing.importedPropertyId}/view`)}
                   >
-                    <Link2 className="w-4 h-4 text-indigo-600" /> Open Property
+                    <Link2 className="w-4 h-4 text-form-muted" /> Open Property
                   </Button>
                 )}
 
@@ -406,7 +394,7 @@ export function ProspectDetailPanel({ listing: originalListing, onAccept, onReje
                     className="h-8 gap-1.5 px-2.5 text-xs"
                     onClick={() => router.push(`/admin/contacts/${listing.createdContactId}/view`)}
                   >
-                    <Link2 className="w-4 h-4 text-indigo-600" /> Open CRM Contact
+                    <Link2 className="w-4 h-4 text-form-muted" /> Open CRM Contact
                   </Button>
                 )}
 
@@ -414,9 +402,9 @@ export function ProspectDetailPanel({ listing: originalListing, onAccept, onReje
 
                 {isNewListing ? (
                   <>
-                    <Button variant="outline" size="sm" className="h-8 gap-1.5 px-2.5 text-xs border-red-200 text-red-700 hover:bg-red-50 dark:border-red-900/50 dark:hover:bg-red-950/30" onClick={() => onReject(listing.id)} disabled={isPending}>
+                    <Button variant="outline" size="sm" className="h-8 gap-1.5 px-2.5 text-xs border-form-line text-form-danger hover:bg-form-removed-bg" onClick={() => onReject(listing.id)} disabled={isPending}>
                       <X className="w-4 h-4" /> Reject
-                      <kbd className="hidden xl:inline ml-1 text-[9px] bg-red-100 dark:bg-red-900/30 px-1 rounded font-mono">R</kbd>
+                      <kbd className="hidden xl:inline ml-1 text-[9px] bg-form-removed-bg px-1 rounded font-mono">R</kbd>
                     </Button>
                     <Button size="sm" className="h-8 gap-1.5 px-2.5 text-xs" onClick={() => onAccept(listing.id)} disabled={isPending}>
                       <Check className="w-4 h-4" /> Accept
@@ -426,7 +414,7 @@ export function ProspectDetailPanel({ listing: originalListing, onAccept, onReje
                 ) : isAcceptedListing ? (
                   <>
                     <Badge variant="default" className="text-[10px]">Accepted</Badge>
-                    <Button variant="outline" size="sm" className="h-8 gap-1.5 px-2.5 text-xs border-red-200 text-red-700 hover:bg-red-50 dark:border-red-900/50 dark:hover:bg-red-950/30" onClick={() => onReject(listing.id)} disabled={isPending}>
+                    <Button variant="outline" size="sm" className="h-8 gap-1.5 px-2.5 text-xs border-form-line text-form-danger hover:bg-form-removed-bg" onClick={() => onReject(listing.id)} disabled={isPending}>
                       <X className="w-4 h-4" /> Mark Rejected
                     </Button>
                   </>
@@ -435,7 +423,7 @@ export function ProspectDetailPanel({ listing: originalListing, onAccept, onReje
                     <Badge variant={isRejectedListing ? 'destructive' : 'outline'} className="text-[10px]">
                       {isRejectedListing ? 'Rejected' : 'Processed'}
                     </Badge>
-                    <Button variant="outline" size="sm" className="h-8 gap-1.5 px-2.5 text-xs border-red-200 text-red-700 hover:bg-red-50 dark:border-red-900/50 dark:hover:bg-red-950/30" onClick={() => onReject(listing.id)} disabled={isPending}>
+                    <Button variant="outline" size="sm" className="h-8 gap-1.5 px-2.5 text-xs border-form-line text-form-danger hover:bg-form-removed-bg" onClick={() => onReject(listing.id)} disabled={isPending}>
                       <X className="w-4 h-4" /> Mark Rejected
                     </Button>
                     <Button size="sm" className="h-8 gap-1.5 px-2.5 text-xs" onClick={() => onAccept(listing.id)} disabled={isPending}>
@@ -469,7 +457,7 @@ export function ProspectDetailPanel({ listing: originalListing, onAccept, onReje
             </div>
 
             {/* Bottom: Photos (Takes remaining space, scales perfectly) */}
-            <div className="flex-1 min-h-0 flex flex-col rounded-xl overflow-hidden border bg-black/5 dark:bg-black/40">
+            <div className="flex-1 min-h-0 flex flex-col rounded-xl overflow-hidden border bg-black/5">
               
               {/* Main Carousel Image */}
               <div className="flex-1 relative min-h-0 bg-transparent group overflow-hidden">

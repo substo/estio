@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
+import Link from "next/link";
+import { FormButton, FormDialog } from "@/components/form";
+import { SyncNotice } from "./sync-notice";
 import { Input } from "@/components/ui/input";
 import { Loader2, Search, Mail, RefreshCw, Inbox, Send, Calendar, AlertTriangle, CheckCircle } from "lucide-react";
 import { fetchOutlookEmailsForContactAction, syncOutlookEmailsAction, getOutlookStatusAction, OutlookEmail } from "../outlook-actions";
@@ -63,10 +64,10 @@ export function OutlookSyncManager({ contactEmail, contactName, open, onOpenChan
             // Pass contactEmail to trigger targeted search sync
             const result = await syncOutlookEmailsAction(contactEmail);
             if (result.success) {
-                toast({ title: "Sync Complete", description: `Synced ${result.count} emails` });
+                toast({ title: "Sync complete", description: `Synced ${result.count} emails` });
                 await fetchEmails(); // Refresh the list
             } else {
-                toast({ title: "Sync Failed", description: result.error, variant: "destructive" });
+                toast({ title: "Sync failed", description: result.error, variant: "destructive" });
             }
         } catch (error: any) {
             toast({ title: "Error", description: error.message, variant: "destructive" });
@@ -86,77 +87,66 @@ export function OutlookSyncManager({ contactEmail, contactName, open, onOpenChan
     const getStatusBadge = () => {
         if (!connectionStatus.connected) {
             return (
-                <div className="flex items-center gap-2 text-amber-700 bg-amber-50 p-3 rounded-md mb-4 border border-amber-200">
-                    <AlertTriangle className="h-5 w-5" />
-                    <div className="text-sm">
-                        <span className="font-semibold block">Not Connected</span>
-                        <a href="/settings/integrations/microsoft" className="text-blue-600 hover:underline">
-                            Connect Outlook to sync emails
-                        </a>
-                    </div>
-                </div>
+                <SyncNotice tone="notice" title="Outlook not connected" icon={<AlertTriangle />}>
+                    <Link href="/settings/integrations/microsoft" className="font-medium underline">
+                        Connect Outlook
+                    </Link>
+                    <span> to sync emails.</span>
+                </SyncNotice>
             );
         }
         return (
-            <div className="flex items-center gap-2 text-green-700 bg-green-50 p-3 rounded-md mb-4 border border-green-200">
-                <CheckCircle className="h-5 w-5" />
-                <div className="text-sm flex-1">
-                    <span className="font-semibold block">Connected</span>
-                    via {connectionStatus.method === 'puppeteer' ? 'Browser Login' : 'OAuth'} ({connectionStatus.email})
-                    {connectionStatus.lastSyncedAt && (
-                        <span className="block text-xs text-green-600 mt-1">
-                            Last synced: {formatDistanceToNow(new Date(connectionStatus.lastSyncedAt), { addSuffix: true })}
-                        </span>
-                    )}
-                </div>
-                <Button size="sm" variant="outline" onClick={handleSync} disabled={syncing}>
-                    {syncing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-                    <span className="ml-1">Sync Now</span>
-                </Button>
-            </div>
+            <SyncNotice
+                tone="synced"
+                title="Connected"
+                icon={<CheckCircle />}
+                action={
+                    <FormButton size="sm" variant="secondary" onClick={handleSync} disabled={syncing} loading={syncing} icon={<RefreshCw aria-hidden="true" />}>
+                        Sync now
+                    </FormButton>
+                }
+            >
+                via {connectionStatus.method === 'puppeteer' ? 'Browser login' : 'OAuth'} ({connectionStatus.email})
+                {connectionStatus.lastSyncedAt && (
+                    <span className="mt-1 block text-xs">
+                        Last synced: {formatDistanceToNow(new Date(connectionStatus.lastSyncedAt), { addSuffix: true })}
+                    </span>
+                )}
+            </SyncNotice>
         );
     };
 
-    return (
-        <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="sm:max-w-[800px] max-h-[80vh] overflow-hidden flex flex-col">
-                <DialogHeader>
-                    <DialogTitle className="flex items-center gap-2">
-                        <Mail className="h-5 w-5" />
-                        Outlook Emails - {contactName}
-                    </DialogTitle>
-                    <DialogDescription>
-                        View and sync emails with {contactEmail}
-                    </DialogDescription>
-                </DialogHeader>
+    const filterButton = (active: boolean) =>
+        `flex items-center gap-1 px-3 py-1.5 text-sm ${active ? 'bg-form-accent text-form-on-accent' : 'bg-form-soft text-form-body hover:bg-form-soft-hover'}`;
 
+    return (
+        <FormDialog
+            open={open}
+            onOpenChange={onOpenChange}
+            wide
+            title={`Outlook emails · ${contactName}`}
+            description={`View and sync emails with ${contactEmail}`}
+            actions={<FormButton variant="secondary" onClick={() => onOpenChange(false)}>Close</FormButton>}
+        >
+            <div className="flex max-h-[60vh] flex-col gap-3 overflow-hidden">
                 {getStatusBadge()}
 
                 {/* Filter Bar */}
-                <div className="flex gap-2 items-center">
-                    <div className="flex border rounded-md overflow-hidden">
-                        <button
-                            onClick={() => setFilter('all')}
-                            className={`px-3 py-1.5 text-sm ${filter === 'all' ? 'bg-primary text-primary-foreground' : 'bg-muted hover:bg-muted/80'}`}
-                        >
+                <div className="flex items-center gap-2">
+                    <div className="flex overflow-hidden rounded-lg">
+                        <button type="button" onClick={() => setFilter('all')} className={filterButton(filter === 'all')}>
                             All ({emails.length})
                         </button>
-                        <button
-                            onClick={() => setFilter('inbox')}
-                            className={`px-3 py-1.5 text-sm flex items-center gap-1 ${filter === 'inbox' ? 'bg-primary text-primary-foreground' : 'bg-muted hover:bg-muted/80'}`}
-                        >
+                        <button type="button" onClick={() => setFilter('inbox')} className={filterButton(filter === 'inbox')}>
                             <Inbox className="h-3 w-3" /> Inbox ({emails.filter(e => e.folder === 'inbox').length})
                         </button>
-                        <button
-                            onClick={() => setFilter('sent')}
-                            className={`px-3 py-1.5 text-sm flex items-center gap-1 ${filter === 'sent' ? 'bg-primary text-primary-foreground' : 'bg-muted hover:bg-muted/80'}`}
-                        >
+                        <button type="button" onClick={() => setFilter('sent')} className={filterButton(filter === 'sent')}>
                             <Send className="h-3 w-3" /> Sent ({emails.filter(e => e.folder === 'sent').length})
                         </button>
                     </div>
                     <div className="flex-1">
                         <Input
-                            placeholder="Search emails..."
+                            placeholder="Search emails…"
                             value={searchQuery}
                             onChange={e => setSearchQuery(e.target.value)}
                             className="h-8"
@@ -165,43 +155,43 @@ export function OutlookSyncManager({ contactEmail, contactName, open, onOpenChan
                 </div>
 
                 {/* Email List */}
-                <div className="flex-1 overflow-y-auto border rounded-md mt-2">
+                <div className="flex-1 overflow-y-auto rounded-lg bg-form-surface">
                     {loading ? (
                         <div className="flex items-center justify-center py-12">
-                            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+                            <Loader2 className="h-8 w-8 animate-spin text-form-muted" />
                         </div>
                     ) : filteredEmails.length === 0 ? (
-                        <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
-                            <Mail className="h-12 w-12 mb-2 opacity-50" />
+                        <div className="flex flex-col items-center justify-center py-12 text-sm text-form-muted">
+                            <Mail className="mb-2 h-12 w-12 opacity-50" />
                             <p>No emails found</p>
                             {connectionStatus.connected && (
-                                <Button variant="link" onClick={handleSync} disabled={syncing}>
+                                <FormButton variant="link" onClick={handleSync} disabled={syncing}>
                                     Sync from Outlook
-                                </Button>
+                                </FormButton>
                             )}
                         </div>
                     ) : (
-                        <div className="divide-y">
+                        <div>
                             {filteredEmails.map(email => (
                                 <div
                                     key={email.id}
-                                    className="p-3 hover:bg-muted/50 cursor-pointer transition-colors"
+                                    className="cursor-pointer border-b border-form-line p-3 transition-colors last:border-0 hover:bg-form-soft"
                                 >
                                     <div className="flex items-start justify-between gap-2">
-                                        <div className="flex-1 min-w-0">
+                                        <div className="min-w-0 flex-1">
                                             <div className="flex items-center gap-2">
                                                 {email.folder === 'inbox' ? (
-                                                    <Inbox className="h-4 w-4 text-blue-500 flex-shrink-0" />
+                                                    <Inbox className="h-4 w-4 flex-shrink-0 text-form-muted" />
                                                 ) : (
-                                                    <Send className="h-4 w-4 text-green-500 flex-shrink-0" />
+                                                    <Send className="h-4 w-4 flex-shrink-0 text-form-muted" />
                                                 )}
-                                                <span className="font-medium truncate">{email.subject}</span>
+                                                <span className="truncate font-medium text-form-ink">{email.subject}</span>
                                             </div>
-                                            <p className="text-sm text-muted-foreground truncate mt-1">
+                                            <p className="mt-1 truncate text-sm text-form-muted">
                                                 {email.preview}
                                             </p>
                                         </div>
-                                        <div className="flex items-center gap-1 text-xs text-muted-foreground flex-shrink-0">
+                                        <div className="flex flex-shrink-0 items-center gap-1 text-xs text-form-muted">
                                             <Calendar className="h-3 w-3" />
                                             {formatDistanceToNow(new Date(email.date), { addSuffix: true })}
                                         </div>
@@ -211,13 +201,7 @@ export function OutlookSyncManager({ contactEmail, contactName, open, onOpenChan
                         </div>
                     )}
                 </div>
-
-                <DialogFooter className="mt-4">
-                    <Button variant="outline" onClick={() => onOpenChange(false)}>
-                        Close
-                    </Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
+            </div>
+        </FormDialog>
     );
 }

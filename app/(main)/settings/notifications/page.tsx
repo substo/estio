@@ -18,7 +18,7 @@ export default async function UserNotificationSettingsPage() {
   ]);
 
   return (
-    <div className="mx-auto w-full max-w-7xl p-6">
+    <>
       <NotificationSettingsPage
         initialFeatureFlags={preferenceResult.featureFlags}
         initialPreference={{
@@ -44,6 +44,6 @@ export default async function UserNotificationSettingsPage() {
           failureCount: subscription.failureCount,
         }))}
       />
-    </div>
+    </>
   );
 }

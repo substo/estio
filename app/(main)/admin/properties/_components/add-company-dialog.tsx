@@ -3,16 +3,7 @@
 import { useState, useEffect, useActionState } from 'react';
 import { useFormStatus } from 'react-dom';
 import { Plus } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-    DialogTrigger,
-} from '@/components/ui/dialog';
+import { FormButton, FormDialog, FormScope } from '@/components/form';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { createCompany } from '../../contacts/actions';
@@ -22,9 +13,9 @@ function SubmitButton() {
     const { pending } = useFormStatus();
 
     return (
-        <Button type="submit" disabled={pending}>
-            {pending ? 'Creating...' : 'Create Company'}
-        </Button>
+        <FormButton type="submit" variant="primary" loading={pending}>
+            Add company
+        </FormButton>
     );
 }
 
@@ -63,60 +54,53 @@ export function AddCompanyDialog({ locationId, type = 'Management', onSuccess }:
     }, [state, toast, open, onSuccess]);
 
     return (
-        <Dialog open={open} onOpenChange={setOpen}>
-            <DialogTrigger asChild>
-                <Button variant="outline" size="icon" type="button">
-                    <Plus className="h-4 w-4" />
-                </Button>
-            </DialogTrigger>
-            <DialogContent className="sm:max-w-[425px]">
-                <DialogHeader>
-                    <DialogTitle>Add {type} Company</DialogTitle>
-                    <DialogDescription>
-                        Create a new company record.
-                    </DialogDescription>
-                </DialogHeader>
-                <form action={formAction} onSubmit={(e) => e.stopPropagation()} className="grid gap-4 py-4">
-                    <input type="hidden" name="locationId" value={locationId} />
-                    <input type="hidden" name="type" value={type} />
+        <>
+            <FormButton variant="secondary" size="icon" type="button" aria-label={`Add ${type.toLowerCase()} company`} onClick={() => setOpen(true)} icon={<Plus className="h-4 w-4" aria-hidden="true" />} />
+            <FormDialog open={open} onOpenChange={setOpen} title={`Add ${type.toLowerCase()} company`} description="Create a new company record.">
+                <FormScope>
+                    <form action={formAction} onSubmit={(e) => e.stopPropagation()} className="grid gap-4">
+                        <input type="hidden" name="locationId" value={locationId} />
+                        <input type="hidden" name="type" value={type} />
 
-                    <div className="grid grid-cols-4 items-center gap-4">
-                        <Label htmlFor="name" className="text-right">Name</Label>
-                        <div className="col-span-3">
-                            <Input id="name" name="name" required />
-                            {state.errors?.name && <p className="text-sm text-red-500 mt-1">{state.errors.name.join(', ')}</p>}
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="name">Name</Label>
+                                <div>
+                                    <Input id="name" name="name" required />
+                                    {state.errors?.name && <p className="text-form-danger text-xs mt-1">{state.errors.name.join(', ')}</p>}
+                                </div>
+                            </div>
+
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="email">Email</Label>
+                                <div>
+                                    <Input id="email" name="email" type="email" />
+                                    {state.errors?.email && <p className="text-form-danger text-xs mt-1">{state.errors.email.join(', ')}</p>}
+                                </div>
+                            </div>
+
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="phone">Phone</Label>
+                                <div>
+                                    <Input id="phone" name="phone" type="tel" />
+                                    {state.errors?.phone && <p className="text-form-danger text-xs mt-1">{state.errors.phone.join(', ')}</p>}
+                                </div>
+                            </div>
+
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="website">Website</Label>
+                                <div>
+                                    <Input id="website" name="website" type="url" placeholder="https://" />
+                                    {state.errors?.website && <p className="text-form-danger text-xs mt-1">{state.errors.website.join(', ')}</p>}
+                                </div>
+                            </div>
+
+                        <div className="fm-dialog-actions">
+                            <FormButton variant="ghost" onClick={() => setOpen(false)}>Cancel</FormButton>
+                            <SubmitButton />
                         </div>
-                    </div>
-
-                    <div className="grid grid-cols-4 items-center gap-4">
-                        <Label htmlFor="email" className="text-right">Email</Label>
-                        <div className="col-span-3">
-                            <Input id="email" name="email" type="email" />
-                            {state.errors?.email && <p className="text-sm text-red-500 mt-1">{state.errors.email.join(', ')}</p>}
-                        </div>
-                    </div>
-
-                    <div className="grid grid-cols-4 items-center gap-4">
-                        <Label htmlFor="phone" className="text-right">Phone</Label>
-                        <div className="col-span-3">
-                            <Input id="phone" name="phone" type="tel" />
-                            {state.errors?.phone && <p className="text-sm text-red-500 mt-1">{state.errors.phone.join(', ')}</p>}
-                        </div>
-                    </div>
-
-                    <div className="grid grid-cols-4 items-center gap-4">
-                        <Label htmlFor="website" className="text-right">Website</Label>
-                        <div className="col-span-3">
-                            <Input id="website" name="website" type="url" placeholder="https://" />
-                            {state.errors?.website && <p className="text-sm text-red-500 mt-1">{state.errors.website.join(', ')}</p>}
-                        </div>
-                    </div>
-
-                    <DialogFooter>
-                        <SubmitButton />
-                    </DialogFooter>
-                </form>
-            </DialogContent>
-        </Dialog>
+                    </form>
+                </FormScope>
+            </FormDialog>
+        </>
     );
 }

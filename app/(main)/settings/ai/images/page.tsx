@@ -3,7 +3,7 @@ import { aiSettingsLinks, loadLocationAiSettings } from "@/components/ai-setting
 import { getConnections } from "@/lib/studio/ai/connections-store";
 import { discoverImageModels, getImageSettings } from "@/lib/studio/images/keys";
 import { requireSettingsContext } from "../../_components/context";
-import { AiTypeNav } from "../_components/ai-type-nav";
+import { AiPage } from "../_components/ai-page";
 import { ImageActions, type ImageOffer } from "../_components/image-generation";
 import { PlatformStatus } from "../_components/platform-status";
 
@@ -18,11 +18,8 @@ export default async function AiImagesPage() {
   const connected = Object.fromEntries(view.states.map(s => [s.id, Boolean(s.hint)]));
   const offers: ImageOffer[] = [...(codexReady ? [{ model: "codex-imagegen", platform: "codex" as const }] : []), ...offersFor("images", connected, view.prefs).map(o => ({ model: o.model.id, platform: o.platform as ImageOffer["platform"] }))];
   const [openai, google] = await Promise.all([offers.some(o => o.platform === "openai") ? discoverImageModels(locationId, "openai") : [], offers.some(o => o.platform === "google") ? discoverImageModels(locationId, "google") : []]);
-  return <main className="max-w-3xl space-y-4">
-    <h1 className="text-2xl font-semibold tracking-tight">AI settings</h1>
-    <AiTypeNav />
-    <p className="text-sm text-muted-foreground">Storyboard images: frames for the beats you have no footage for. Your ChatGPT subscription (Codex on your Mac) draws frames at no extra cost when the Mac is on; {CONNECTIONS.fal.label} alone reaches six more models; Midjourney has no official API and is not offered.</p>
+  return <AiPage lead={<>Storyboard images: frames for the beats you have no footage for. Your ChatGPT subscription (Codex on your Mac) draws frames at no extra cost when the Mac is on; {CONNECTIONS.fal.label} alone reaches six more models; Midjourney has no official API and is not offered.</>}>
     <PlatformStatus capabilities={["images"]} states={view.states} prefs={view.prefs} />
     <ImageActions locationId={locationId} canManage={view.canManage} offers={offers} choice={settings.choice} fallback={settings.fallback} tests={settings.tests} discovered={{ openai, google }} />
-  </main>;
+  </AiPage>;
 }

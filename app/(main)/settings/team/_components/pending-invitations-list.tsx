@@ -74,7 +74,9 @@ export function PendingInvitationsList({ invitations, isAdmin }: PendingInvitati
                                 <Button
                                     variant="ghost"
                                     size="icon"
-                                    className="h-8 w-8 text-red-600 hover:text-red-700 hover:bg-red-50"
+                                    className="h-8 w-8 text-form-danger hover:text-form-danger hover:bg-form-removed-bg"
+                                    aria-label={`Revoke invitation for ${inv.emailAddress}`}
+                                    title="Revoke invitation"
                                     onClick={() => handleRevoke(inv.id)}
                                 >
                                     <Trash2 className="h-4 w-4" />

@@ -10,6 +10,7 @@ const listingCard = read('app/(main)/admin/prospecting/_components/listing-feed-
 const contactCard = read('app/(main)/admin/prospecting/_components/contact-feed-card.tsx');
 const listingPanel = read('app/(main)/admin/prospecting/_components/prospect-detail-panel.tsx');
 const contactPanel = read('app/(main)/admin/prospecting/_components/contact-detail-panel.tsx');
+const layout = read('app/(main)/admin/prospecting/layout.tsx');
 const actions = read('app/(main)/admin/prospecting/actions.ts');
 
 test('client seller-scrape payloads match the location assertion action signature', () => {
@@ -18,14 +19,14 @@ test('client seller-scrape payloads match the location assertion action signatur
 });
 
 test('changed triage controls expose heading, state announcements, names, and narrow layout', () => {
-  assert.match(triage, /<h1 className="sr-only">Prospecting intake<\/h1>/);
+  assert.match(layout, /<h1 className="fm-title fm-title--compact">Prospecting<\/h1>/);
+  assert.doesNotMatch(triage, /<h1/);
   assert.match(triage, /role="status" aria-live="polite"/);
-  assert.match(triage, /flex-col overflow-hidden md:flex-row/);
+  assert.match(triage, /flex-col gap-3[^"]*md:flex-row/);
   assert.match(triage, /await bulkAcceptListings\(selectedBulkIds\)/);
   assert.match(triage, /await bulkReject\(selectedBulkIds\)/);
   assert.match(triage, /currentView === 'properties' && \([\s\S]*aria-label="Accept selected listings"/);
   assert.match(triage, /aria-label=\{`Reject selected /);
-  assert.match(triage, /aria-label=\{`Select all rendered /);
 });
 
 test('contacts omit bulk accept while preserving bulk reject and listing bulk accept', () => {
@@ -37,18 +38,17 @@ test('contacts omit bulk accept while preserving bulk reject and listing bulk ac
 
 test('select-all checkbox exposes truthful partial and complete selection labels', () => {
   assert.match(triage, /const allRenderedSelected = feedItems\.length > 0 && feedItems\.every/);
-  assert.match(triage, /allRenderedSelected\s*\? `Deselect all \$\{bulkItemLabel\}`\s*: `Select all rendered \$\{bulkItemLabel\}`/);
+  assert.match(triage, /allRenderedSelected \? `Deselect all \$\{bulkItemLabel\}` : `Select all \$\{bulkItemLabel\} shown`/);
   assert.match(triage, /checked=\{allRenderedSelected\}/);
   assert.match(triage, /aria-label=\{selectAllLabel\}/);
-  assert.match(triage, /title=\{selectAllLabel\}/);
 });
 
 test('feed cards use named native buttons and labeled independent checkboxes', () => {
   for (const source of [listingCard, contactCard]) {
     assert.match(source, /<button\s+type="button"/);
     assert.match(source, /aria-label=\{`Review /);
-    assert.match(source, /<Checkbox[\s\S]*aria-label=\{`Select /);
-    assert.match(source, /focus-visible:ring-2/);
+    assert.match(source, /<input\s+type="checkbox"[\s\S]*aria-label=\{`Select /);
+    assert.match(source, /focus-visible:outline/);
   }
 });
 

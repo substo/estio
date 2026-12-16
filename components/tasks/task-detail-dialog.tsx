@@ -6,8 +6,7 @@ import { Loader2, CheckCircle2, Trash2, Pencil, ExternalLink } from 'lucide-reac
 import { toast } from 'sonner';
 import { deleteContactTask, getTaskDetail, setContactTaskCompletion } from '@/app/(main)/admin/tasks/actions';
 import { reminderOffsetLabel } from '@/lib/tasks/reminder-config';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
+import { FormButton, FormDialog, FormScope, formButtonClass } from '@/components/form';
 import {
   Dialog,
   DialogContent,
@@ -17,6 +16,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
+import { formatTaskPriorityLabel, getTaskPriorityTagClass } from '@/components/tasks/task-tone';
 import { TaskEditorDialog } from '@/components/tasks/task-editor-dialog';
 
 type TaskDetailDialogProps = {
@@ -38,17 +38,11 @@ function formatDateTime(input?: Date | string | null, timeZone?: string | null) 
   }).format(date);
 }
 
-function getPriorityTone(priority: string) {
-  if (priority === 'high') return 'bg-red-100 text-red-700 border-red-200';
-  if (priority === 'low') return 'bg-slate-100 text-slate-700 border-slate-200';
-  return 'bg-amber-100 text-amber-700 border-amber-200';
-}
-
 function getReminderStatusTone(status: string) {
-  if (status === 'completed') return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-  if (status === 'failed' || status === 'dead') return 'bg-red-50 text-red-700 border-red-200';
-  if (status === 'canceled') return 'bg-zinc-50 text-zinc-700 border-zinc-200';
-  return 'bg-blue-50 text-blue-700 border-blue-200';
+  if (status === 'completed') return 'fm-tag--ok';
+  if (status === 'failed' || status === 'dead') return 'fm-tag--warn';
+  if (status === 'canceled') return '';
+  return 'fm-tag--info';
 }
 
 export function TaskDetailDialog({
@@ -65,6 +59,7 @@ export function TaskDetailDialog({
   const [deleting, setDeleting] = useState(false);
   const busy = completing || deleting;
   const [editorOpen, setEditorOpen] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   useEffect(() => {
     if (!open || !taskId) return;
@@ -149,102 +144,98 @@ export function TaskDetailDialog({
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="sm:max-w-[760px] max-h-[90vh] overflow-y-auto">
+          <FormScope className="space-y-4" style={{ background: 'transparent' }}>
           <DialogHeader>
             <DialogTitle>{task?.title || 'Task details'}</DialogTitle>
             <DialogDescription>
-              Deadline reminder state, assignment, provider sync, and related contact/conversation context.
+              Reminder state, assignment, provider sync and related contact and conversation.
             </DialogDescription>
           </DialogHeader>
 
           {loading ? (
-            <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
+            <div className="flex items-center gap-2 py-8 text-sm text-form-muted">
               <Loader2 className="h-4 w-4 animate-spin" />
-              Loading task details...
+              Loading task details…
             </div>
           ) : error ? (
-            <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            <div className="rounded-md bg-form-soft px-3 py-2 text-sm text-form-danger">
               {error}
             </div>
           ) : !task ? (
-            <div className="text-sm text-muted-foreground">Task not found.</div>
+            <div className="text-sm text-form-muted">Task not found.</div>
           ) : (
             <div className="space-y-5 text-sm">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="outline" className={cn('capitalize', getPriorityTone(task.priority || 'medium'))}>
-                  {task.priority || 'medium'}
-                </Badge>
-                <Badge variant="outline" className={cn(String(task.status || '').toLowerCase() === 'completed' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-sky-50 text-sky-700 border-sky-200')}>
-                  {task.status || 'open'}
-                </Badge>
-                <Badge variant="outline" className="bg-violet-50 text-violet-700 border-violet-200">
+                <span className={cn('fm-tag', getTaskPriorityTagClass(task.priority))}>
+                  {formatTaskPriorityLabel(task.priority)}
+                </span>
+                <span className={cn('fm-tag', String(task.status || '').toLowerCase() === 'completed' ? 'fm-tag--ok' : 'fm-tag--info')}>
+                  {formatTaskPriorityLabel(task.status || 'open')}
+                </span>
+                <span className="fm-tag fm-tag--info">
                   {task.assignedUser?.name || task.assignedUser?.email || 'Unassigned'}
-                </Badge>
+                </span>
                 {dueLabel ? (
-                  <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200">
-                    Due {dueLabel}
-                  </Badge>
+                  <span className="fm-tag fm-tag--info">Due {dueLabel}</span>
                 ) : (
-                  <Badge variant="outline" className="bg-zinc-50 text-zinc-700 border-zinc-200">
-                    No due date
-                  </Badge>
+                  <span className="fm-tag">No due date</span>
                 )}
-                <Badge variant="outline" className={cn(String(task.reminderMode || 'default') === 'off' ? 'bg-zinc-50 text-zinc-700 border-zinc-200' : 'bg-amber-50 text-amber-700 border-amber-200')}>
+                <span className={cn('fm-tag', String(task.reminderMode || 'default') === 'off' ? '' : 'fm-tag--notice')}>
                   Reminders: {task.reminderMode || 'default'}
-                </Badge>
+                </span>
               </div>
 
               {task.description ? (
-                <div className="rounded-lg border bg-slate-50 px-4 py-3 whitespace-pre-wrap text-slate-700">
+                <div className="rounded-md bg-form-soft px-4 py-3 whitespace-pre-wrap text-form-body">
                   {task.description}
                 </div>
               ) : null}
 
               <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-3 rounded-lg border p-4">
+                <div className="space-y-3 rounded-lg bg-form-surface p-4">
                   <div className="font-semibold">Contact</div>
                   <div>{task.contact?.name || 'Unknown contact'}</div>
-                  {task.contact?.email ? <div className="text-muted-foreground">{task.contact.email}</div> : null}
-                  {task.contact?.phone ? <div className="text-muted-foreground">{task.contact.phone}</div> : null}
+                  {task.contact?.email ? <div className="text-form-muted">{task.contact.email}</div> : null}
+                  {task.contact?.phone ? <div className="text-form-muted">{task.contact.phone}</div> : null}
                   {task.contact?.id ? (
-                    <Button variant="outline" size="sm" asChild>
-                      <Link href={`/admin/contacts/${task.contact.id}/view`}>
-                        <ExternalLink className="mr-2 h-4 w-4" />
-                        Open contact
-                      </Link>
-                    </Button>
+                    <Link href={`/admin/contacts/${task.contact.id}/view`} className={formButtonClass({ variant: 'secondary', size: 'sm' })}>
+                      <ExternalLink aria-hidden="true" />
+                      Open contact
+                    </Link>
                   ) : null}
                 </div>
 
-                <div className="space-y-3 rounded-lg border p-4">
+                <div className="space-y-3 rounded-lg bg-form-surface p-4">
                   <div className="font-semibold">Conversation</div>
                   {task.conversation?.ghlConversationId ? (
                     <>
-                      <div className="text-muted-foreground">Linked conversation available for this task.</div>
+                      <div className="text-form-muted">Linked conversation available for this task.</div>
                       <div className="flex gap-2">
-                        <Button
-                          variant="outline"
+                        <FormButton
+                          variant="secondary"
                           size="sm"
                           onClick={() => onOpenConversation?.(task.conversation.ghlConversationId)}
                         >
                           Open in workspace
-                        </Button>
-                        <Button variant="ghost" size="sm" asChild>
-                          <Link href={`/admin/conversations?id=${encodeURIComponent(task.conversation.ghlConversationId)}`}>
-                            Full page
-                          </Link>
-                        </Button>
+                        </FormButton>
+                        <Link
+                          href={`/admin/conversations?id=${encodeURIComponent(task.conversation.ghlConversationId)}`}
+                          className={formButtonClass({ variant: 'ghost', size: 'sm' })}
+                        >
+                          Full page
+                        </Link>
                       </div>
                     </>
                   ) : (
-                    <div className="text-muted-foreground">No linked conversation.</div>
+                    <div className="text-form-muted">No linked conversation.</div>
                   )}
                 </div>
               </div>
 
-              <div className="space-y-3 rounded-lg border p-4">
+              <div className="space-y-3 rounded-lg bg-form-surface p-4">
                 <div className="font-semibold">Reminder schedule</div>
                 {pendingReminderJobs.length === 0 ? (
-                  <div className="text-muted-foreground">
+                  <div className="text-form-muted">
                     {String(task.reminderMode || 'default') === 'off'
                       ? 'This task has reminders turned off.'
                       : !task.assignedUserId
@@ -256,27 +247,27 @@ export function TaskDetailDialog({
                 ) : (
                   <div className="space-y-2">
                     {pendingReminderJobs.map((job: any) => (
-                      <div key={job.id} className="rounded-md border px-3 py-2">
+                      <div key={job.id} className="rounded-md bg-form-soft px-3 py-2">
                         <div className="flex flex-wrap items-center gap-2">
-                          <Badge variant="outline" className={cn(getReminderStatusTone(job.status || 'pending'))}>
-                            {job.status}
-                          </Badge>
+                          <span className={cn('fm-tag', getReminderStatusTone(job.status || 'pending'))}>
+                            {formatTaskPriorityLabel(job.status)}
+                          </span>
                           <span className="font-medium">{reminderOffsetLabel(Number(job.offsetMinutes || 0))}</span>
-                          <span className="text-muted-foreground">
+                          <span className="text-form-muted">
                             {formatDateTime(job.scheduledFor, assigneeTimeZone)}
                           </span>
                         </div>
                         {job.notification?.deliveries?.length ? (
                           <div className="mt-2 flex flex-wrap gap-2">
                             {job.notification.deliveries.map((delivery: any) => (
-                              <Badge key={`${job.id}-${delivery.channel}`} variant="outline">
+                              <span key={`${job.id}-${delivery.channel}`} className="fm-tag">
                                 {delivery.channel}: {delivery.status}
-                              </Badge>
+                              </span>
                             ))}
                           </div>
                         ) : null}
                         {job.lastError ? (
-                          <div className="mt-2 text-xs text-red-600">{job.lastError}</div>
+                          <div className="mt-2 text-xs text-form-danger">{job.lastError}</div>
                         ) : null}
                       </div>
                     ))}
@@ -284,21 +275,21 @@ export function TaskDetailDialog({
                 )}
               </div>
 
-              <div className="space-y-3 rounded-lg border p-4">
+              <div className="space-y-3 rounded-lg bg-form-surface p-4">
                 <div className="font-semibold">Provider sync</div>
                 <div className="flex flex-wrap gap-2">
                   {(task.syncRecords || []).map((record: any) => (
-                    <Badge key={`${record.provider}-${record.status}`} variant="outline">
+                    <span key={`${record.provider}-${record.status}`} className="fm-tag">
                       {record.provider}: {record.status}
-                    </Badge>
+                    </span>
                   ))}
                   {(task.syncRecords || []).length === 0 ? (
-                    <span className="text-muted-foreground">No provider sync records yet.</span>
+                    <span className="text-form-muted">No provider sync records yet.</span>
                   ) : null}
                 </div>
               </div>
 
-              <div className="grid gap-2 rounded-lg border p-4 text-xs text-muted-foreground md:grid-cols-2">
+              <div className="grid gap-2 rounded-lg bg-form-surface p-4 text-xs text-form-muted md:grid-cols-2">
                 <div>Created: {createdAtLabel || 'Unknown'}</div>
                 <div>Updated: {updatedAtLabel || 'Unknown'}</div>
                 <div>Completed: {completedAtLabel || 'Not completed'}</div>
@@ -310,38 +301,59 @@ export function TaskDetailDialog({
 
           <DialogFooter className="sm:justify-between">
             <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                variant="outline"
+              <FormButton
+                variant="secondary"
                 onClick={() => setEditorOpen(true)}
                 disabled={!task?.id || busy || loading}
+                icon={<Pencil aria-hidden="true" />}
               >
-                <Pencil className="mr-2 h-4 w-4" />
                 Edit
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
+              </FormButton>
+              <FormButton
+                variant="primary"
                 onClick={handleToggleComplete}
                 disabled={!task?.id || busy || loading}
+                loading={completing}
+                icon={<CheckCircle2 aria-hidden="true" />}
               >
-                {completing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckCircle2 className="mr-2 h-4 w-4" />}
                 {String(task?.status || '').toLowerCase() === 'completed' ? 'Reopen' : 'Mark done'}
-              </Button>
+              </FormButton>
             </div>
 
-            <Button
-              type="button"
-              variant="destructive"
-              onClick={handleDelete}
+            <FormButton
+              variant="danger"
+              onClick={() => setConfirmDeleteOpen(true)}
               disabled={!task?.id || busy || loading}
+              loading={deleting}
+              icon={<Trash2 aria-hidden="true" />}
             >
-              {deleting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Trash2 className="mr-2 h-4 w-4" />}
               Delete
-            </Button>
+            </FormButton>
           </DialogFooter>
+          </FormScope>
         </DialogContent>
       </Dialog>
+
+      <FormDialog
+        open={confirmDeleteOpen}
+        onOpenChange={setConfirmDeleteOpen}
+        title="Delete task?"
+        description="This removes the task for everyone. It cannot be undone."
+        actions={
+          <>
+            <FormButton variant="ghost" onClick={() => setConfirmDeleteOpen(false)}>Cancel</FormButton>
+            <FormButton
+              variant="danger"
+              onClick={() => {
+                setConfirmDeleteOpen(false);
+                void handleDelete();
+              }}
+            >
+              Delete task
+            </FormButton>
+          </>
+        }
+      />
 
       <TaskEditorDialog
         open={editorOpen}

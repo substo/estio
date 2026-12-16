@@ -1,5 +1,6 @@
 import React from "react";
 import PageWrapper from "@/components/wrapper/page-wrapper";
+import { FormScope } from "@/components/form";
 
 export const metadata = {
     title: "Privacy Policy | Estio",
@@ -8,27 +9,23 @@ export const metadata = {
 
 export default function PrivacyPolicyPage() {
     return (
+        <FormScope>
         <PageWrapper>
-            <div className="min-h-screen bg-gray-50 py-12 px-4 sm:px-6 lg:px-8 w-full">
-                <div className="max-w-4xl mx-auto bg-white shadow sm:rounded-lg overflow-hidden">
-                    <div className="px-4 py-5 sm:px-6 border-b border-gray-200">
-                        <h1 className="text-3xl font-bold leading-6 text-gray-900">
-                            Privacy Policy
-                        </h1>
-                        <p className="mt-1 max-w-2xl text-sm text-gray-500">
-                            Effective Date: December 26, 2025
-                        </p>
-                    </div>
-                    <div className="px-4 py-5 sm:p-6 space-y-8 text-gray-700">
+            <div className="fm-page fm-width-form py-10">
+                <header className="grid gap-1">
+                    <h1 className="fm-title fm-title--compact">Privacy Policy</h1>
+                    <p className="fm-meta">Effective Date: December 26, 2025</p>
+                </header>
+                <div className="fm-legal">
                         <section>
-                            <h2 className="text-xl font-semibold text-gray-900 mb-3">
+                            <h2 className="fm-h2">
                                 1. Introduction
                             </h2>
-                            <p className="leading-relaxed">
+                            <p>
                                 Welcome to Estio (&quot;we,&quot; &quot;us,&quot; or &quot;our&quot;). This Privacy Policy
                                 explains how we collect, use, disclose, and safeguard your
                                 information when you visit our application, accessible from{" "}
-                                <code className="bg-gray-100 px-1 py-0.5 rounded">
+                                <code >
                                     estio.co
                                 </code>
                                 . Please read this privacy policy carefully.
@@ -36,10 +33,10 @@ export default function PrivacyPolicyPage() {
                         </section>
 
                         <section>
-                            <h2 className="text-xl font-semibold text-gray-900 mb-3">
+                            <h2 className="fm-h2">
                                 2. Information We Collect
                             </h2>
-                            <ul className="list-disc pl-5 space-y-2">
+                            <ul>
                                 <li>
                                     <strong>Personal Data:</strong> When you register using Google
                                     Login, we receive your email address, name, and profile picture
@@ -66,10 +63,10 @@ export default function PrivacyPolicyPage() {
                         </section>
 
                         <section>
-                            <h2 className="text-xl font-semibold text-gray-900 mb-3">
+                            <h2 className="fm-h2">
                                 3. How We Use Your Information
                             </h2>
-                            <ul className="list-disc pl-5 space-y-2">
+                            <ul>
                                 <li>To provide and maintain our service</li>
                                 <li>To authenticate your identity via Google Login</li>
                                 <li>To communicate with you about your account</li>
@@ -79,22 +76,22 @@ export default function PrivacyPolicyPage() {
                         </section>
 
                         <section>
-                            <h2 className="text-xl font-semibold text-gray-900 mb-3">
+                            <h2 className="fm-h2">
                                 4. Google User Data
                             </h2>
-                            <p className="leading-relaxed mb-3">
+                            <p >
                                 Our use of information received from Google APIs adheres to the{" "}
                                 <a
                                     href="https://developers.google.com/terms/api-services-user-data-policy"
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="text-blue-600 hover:text-blue-800 underline"
+                                    className="fm-link"
                                 >
                                     Google API Services User Data Policy
                                 </a>
                                 , including the Limited Use requirements. Specifically:
                             </p>
-                            <ul className="list-disc pl-5 space-y-2">
+                            <ul>
                                 <li>
                                     We only request access to your Google account information
                                     (email, name, profile picture) for authentication purposes.
@@ -113,13 +110,13 @@ export default function PrivacyPolicyPage() {
                         </section>
 
                         <section>
-                            <h2 className="text-xl font-semibold text-gray-900 mb-3">
+                            <h2 className="fm-h2">
                                 5. Third-Party Services
                             </h2>
-                            <p className="leading-relaxed mb-3">
+                            <p >
                                 We share your data with the following third-party services:
                             </p>
-                            <ul className="list-disc pl-5 space-y-2">
+                            <ul>
                                 <li>
                                     <strong>Clerk:</strong> For authentication and user management.
                                 </li>
@@ -134,10 +131,10 @@ export default function PrivacyPolicyPage() {
                         </section>
 
                         <section>
-                            <h2 className="text-xl font-semibold text-gray-900 mb-3">
+                            <h2 className="fm-h2">
                                 6. Data Security
                             </h2>
-                            <p className="leading-relaxed">
+                            <p>
                                 We use administrative, technical, and physical security measures
                                 to protect your personal information. However, no electronic
                                 transmission or storage of information can be guaranteed to be
@@ -146,10 +143,10 @@ export default function PrivacyPolicyPage() {
                         </section>
 
                         <section>
-                            <h2 className="text-xl font-semibold text-gray-900 mb-3">
+                            <h2 className="fm-h2">
                                 7. Data Retention
                             </h2>
-                            <p className="leading-relaxed">
+                            <p>
                                 We will retain your information for as long as your account is
                                 active or as needed to provide you services. You may request
                                 deletion of your account and associated data at any time.
@@ -157,10 +154,10 @@ export default function PrivacyPolicyPage() {
                         </section>
 
                         <section>
-                            <h2 className="text-xl font-semibold text-gray-900 mb-3">
+                            <h2 className="fm-h2">
                                 8. Your Rights
                             </h2>
-                            <p className="leading-relaxed">
+                            <p>
                                 Depending on your location, you may have rights regarding your
                                 personal data, including the right to access, correct, or delete
                                 your information. To exercise these rights, please contact us.
@@ -168,10 +165,10 @@ export default function PrivacyPolicyPage() {
                         </section>
 
                         <section>
-                            <h2 className="text-xl font-semibold text-gray-900 mb-3">
+                            <h2 className="fm-h2">
                                 9. Changes to This Policy
                             </h2>
-                            <p className="leading-relaxed">
+                            <p>
                                 We may update this Privacy Policy from time to time. We will
                                 notify you of any changes by posting the new Privacy Policy on
                                 this page and updating the &quot;Effective Date&quot; above.
@@ -179,17 +176,17 @@ export default function PrivacyPolicyPage() {
                         </section>
 
                         <section>
-                            <h2 className="text-xl font-semibold text-gray-900 mb-3">
+                            <h2 className="fm-h2">
                                 10. Contact Us
                             </h2>
-                            <p className="leading-relaxed">
+                            <p>
                                 If you have any questions about this Privacy Policy, please
                                 contact us via the support channels within the application.
                             </p>
                         </section>
-                    </div>
                 </div>
             </div>
         </PageWrapper>
+        </FormScope>
     );
 }

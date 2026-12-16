@@ -11,6 +11,8 @@ import { checkGHLSMTPStatus } from "@/lib/ghl/email";
 import { isGhlIntegrationEnabled } from "@/lib/ghl/integration-gate";
 import { AccessSessionsSection } from "./_components/access-sessions-section";
 import { resolveActiveLocation } from "@/lib/auth/active-location";
+import { EmptyState } from "@/components/form/content";
+import { SettingsPage } from "../_components/settings-ui";
 
 export default async function TeamPage({ searchParams }: { searchParams?: Promise<{ contactAccess?: string; removalAudit?: string; cleanupWarning?: string }> }) {
     if (await getRequestAuthRealm() === "substo") return <SubstoTeam />;
@@ -21,7 +23,7 @@ export default async function TeamPage({ searchParams }: { searchParams?: Promis
     const { userId: clerkUserId } = await auth();
     const active = await resolveActiveLocation();
     if (!clerkUserId || active.status !== "authorized" || !active.location || active.role !== "ADMIN") {
-        return <div className="p-6">A current ADMIN role for the active location is required.</div>;
+        return <SettingsPage title="Team"><EmptyState title="Admins only">A current ADMIN role for the active location is required to manage the team.</EmptyState></SettingsPage>;
     }
     const locationId = active.location.id;
 
@@ -50,7 +52,7 @@ export default async function TeamPage({ searchParams }: { searchParams?: Promis
     });
 
     if (!location) {
-        return <div className="p-6">Location not found.</div>;
+        return <SettingsPage title="Team"><EmptyState title="Location not found">The active location could not be loaded. Select a location and try again.</EmptyState></SettingsPage>;
     }
 
     const users = location.users || [];
@@ -111,50 +113,34 @@ export default async function TeamPage({ searchParams }: { searchParams?: Promis
     }
 
     const isAdmin = true;
+    const ghlEmailChecked = isGhlIntegrationEnabled() && Boolean(location.ghlLocationId);
 
     return (
-        <TeamTenantProvider locationId={locationId}><div className="p-6">
-            <div className="flex justify-between items-center mb-6">
-                <div>
-                    <h1 className="text-2xl font-bold">Team Management</h1>
-                    <p className="text-gray-500 text-sm">
-                        Manage CRM and Studio team access for {location.name || 'this location'}
-                    </p>
-                </div>
-                {isAdmin && <InviteUserDialog />}
-            </div>
-
-            <div className="grid gap-4">
+        <TeamTenantProvider locationId={locationId}>
+            <SettingsPage
+                title="Team"
+                lead={`CRM and Studio access for ${location.name || 'this location'}.`}
+                actions={isAdmin ? <InviteUserDialog /> : undefined}
+            >
                 {contactAccessResult && (
-                    <div
+                    <p
                         role={contactAccessResult === 'updated' ? 'status' : 'alert'}
                         aria-live="polite"
-                        className={contactAccessResult === 'updated' ? 'rounded-md border border-green-200 bg-green-50 p-3 text-sm text-green-800' : 'rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800'}
+                        className={contactAccessResult === 'updated' ? 'fm-panel fm-body' : 'fm-panel fm-panel--danger'}
                     >
                         {contactAccessResult === 'updated' ? 'Contact access updated.' : 'Contact access could not be updated.'}
-                    </div>
+                    </p>
                 )}
                 {removalAudit && (
-                    <div role="status" aria-live="polite" className="rounded-md border border-green-200 bg-green-50 p-3 text-sm text-green-900">
-                        <p>Location access was removed successfully. Audit ID: <span className="font-mono">{removalAudit}</span>.</p>
-                        {cleanupWarning && <p className="mt-1">Some external cleanup requires attention. The successful local removal was not rolled back.</p>}
+                    <div role="status" aria-live="polite" className="fm-panel fm-body">
+                        <p>Location access was removed. Audit ID: <span className="font-mono">{removalAudit}</span>.</p>
+                        {cleanupWarning && <p>Some external cleanup requires attention. The successful local removal was not rolled back.</p>}
                     </div>
                 )}
-                {!smtpStatus.isConfigured && (
-                    <div className="bg-yellow-50 border-l-4 border-yellow-400 p-4">
-                        <div className="flex">
-                            <div className="flex-shrink-0">
-                                <svg className="h-5 w-5 text-yellow-400" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                                    <path fillRule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
-                                </svg>
-                            </div>
-                            <div className="ml-3">
-                                <p className="text-sm text-yellow-700">
-                                    <span className="font-bold">SMTP Not Configured:</span> This location cannot send emails (invites, notifications). Please configure an Email Provider (SMTP/Mailgun) in GoHighLevel settings.
-                                </p>
-                            </div>
-                        </div>
-                    </div>
+                {ghlEmailChecked && !smtpStatus.isConfigured && (
+                    <p role="status" className="fm-panel fm-body">
+                        <strong>Email sending is not set up.</strong> This location cannot send invitations or notifications by email until an email provider (SMTP or Mailgun) is added in GoHighLevel.
+                    </p>
                 )}
 
                 <PendingInvitationsList invitations={locationInvitations} isAdmin={isAdmin} />
@@ -162,25 +148,23 @@ export default async function TeamPage({ searchParams }: { searchParams?: Promis
                 <AccessSessionsSection members={accessMembers} />
 
                 {users.length === 0 && (
-                    <div className="border rounded-lg p-8 text-center text-gray-500">
-                        No team members found. Invite users to give them access.
-                    </div>
+                    <EmptyState title="No team members yet">Invite someone to give them access to this location.</EmptyState>
                 )}
                 {users.map((user) => (
-                    <div key={user.id} className="space-y-2">
-                        <TeamMemberCard
-                            user={user}
-                            calendars={calendars}
-                            isAdmin={isAdmin}
-                            isCurrentUser={user.clerkId === clerkUserId}
-                            activeLocation={{ id: location.id, name: location.name }}
-                            removalMembers={removalMembers}
-                            hasOtherMembership={user.locations.some((entry) => entry.id !== locationId)
-                                || user.locationRoles.some((entry) => entry.locationId !== locationId)}
-                        />
-                    </div>
+                    <TeamMemberCard
+                        key={user.id}
+                        user={user}
+                        calendars={calendars}
+                        isAdmin={isAdmin}
+                        showCalendar={ghlEmailChecked}
+                        isCurrentUser={user.clerkId === clerkUserId}
+                        activeLocation={{ id: location.id, name: location.name }}
+                        removalMembers={removalMembers}
+                        hasOtherMembership={user.locations.some((entry) => entry.id !== locationId)
+                            || user.locationRoles.some((entry) => entry.locationId !== locationId)}
+                    />
                 ))}
-            </div>
-        </div></TeamTenantProvider>
+            </SettingsPage>
+        </TeamTenantProvider>
     );
 }

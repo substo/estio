@@ -124,7 +124,7 @@ export function MessageBubbleBody({
 
     if (isEmail && !isExpanded) {
         return (
-            <div className="text-gray-500 text-sm italic">
+            <div className="text-form-muted text-sm italic">
                 {getEmailSnippet(body) || "Click to view email content..."}
             </div>
         );
@@ -135,7 +135,7 @@ export function MessageBubbleBody({
             <div className="space-y-0.5">
                 <div className={cn(
                     "text-[11px] font-medium",
-                    isOutbound ? theme.translationMetaClassName : "text-slate-500"
+                    isOutbound ? theme.translationMetaClassName : "text-form-muted"
                 )}>
                     {isOutbound ? "Sent to client" : `Translated${activeTranslation?.sourceLanguage ? ` from ${activeTranslation.sourceLanguage}` : ""}`}
                 </div>
@@ -167,7 +167,7 @@ export function MessageBubbleBody({
             <div className="space-y-0.5">
                 <div className={cn(
                     "text-[11px] font-medium",
-                    isOutbound ? theme.translationMetaClassName : "text-slate-500"
+                    isOutbound ? theme.translationMetaClassName : "text-form-muted"
                 )}>
                     Internal source
                 </div>
@@ -192,7 +192,7 @@ export function MessageBubbleTranslationActions({
 }: MessageBubbleTranslationActionsProps) {
     if (!canTranslateMessage && !activeTranslation) return null;
     return (
-        <div className={cn(isEmail ? "bg-white px-4 pb-1" : "pt-1")}>
+        <div className={cn(isEmail ? "bg-form-surface px-4 pb-1" : "pt-1")}>
             <div className="flex items-center gap-2 text-[11px]">
                 {canTranslateMessage && !activeTranslation && (
                     <button
@@ -204,7 +204,7 @@ export function MessageBubbleTranslationActions({
                         disabled={isTranslatingMessage}
                         className={cn(
                             "rounded px-1.5 py-0.5",
-                            isOutbound ? theme.translationPrimaryActionClassName : "text-blue-600 hover:bg-blue-50"
+                            isOutbound ? theme.translationPrimaryActionClassName : "text-form-accent hover:bg-form-soft"
                         )}
                     >
                         {isTranslatingMessage ? "Translating..." : "Translate"}
@@ -220,7 +220,7 @@ export function MessageBubbleTranslationActions({
                             }}
                             className={cn(
                                 "rounded px-1.5 py-0.5",
-                                isOutbound ? theme.translationSecondaryActionClassName : "text-slate-600 hover:bg-slate-100"
+                                isOutbound ? theme.translationSecondaryActionClassName : "text-form-body hover:bg-form-soft"
                             )}
                         >
                             {getMessageBubbleTranslationToggleLabel({
@@ -240,7 +240,7 @@ export function MessageBubbleTranslationActions({
                                 disabled={isTranslatingMessage}
                                 className={cn(
                                     "rounded px-1.5 py-0.5",
-                                    isOutbound ? theme.translationPrimaryActionClassName : "text-blue-600 hover:bg-blue-50"
+                                    isOutbound ? theme.translationPrimaryActionClassName : "text-form-accent hover:bg-form-soft"
                                 )}
                             >
                                 {isTranslatingMessage ? "Refreshing..." : "Refresh translation"}

@@ -3,7 +3,7 @@
 import { useState, useEffect, useActionState } from 'react';
 import { useFormStatus } from 'react-dom';
 import { Plus } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { FormButton } from '@/components/form/button';
 import {
     Dialog,
     DialogContent,
@@ -29,9 +29,7 @@ function SubmitButton() {
     const { pending } = useFormStatus();
 
     return (
-        <Button type="submit" disabled={pending}>
-            {pending ? 'Creating...' : 'Create Company'}
-        </Button>
+        <FormButton type="submit" variant="primary" loading={pending}>Create company</FormButton>
     );
 }
 
@@ -64,15 +62,15 @@ export function AddCompanyDialog() {
     return (
         <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
-                <Button>
-                    <Plus className="mr-2 h-4 w-4" /> Add Company
-                </Button>
+                <FormButton variant="primary" icon={<Plus className="h-4 w-4" aria-hidden="true" />}>
+                    Add company
+                </FormButton>
             </DialogTrigger>
             <DialogContent className="sm:max-w-[425px]">
                 <DialogHeader>
-                    <DialogTitle>Add Company</DialogTitle>
+                    <DialogTitle>Add company</DialogTitle>
                     <DialogDescription>
-                        Create a new company record.
+                        Add a company to this Location.
                     </DialogDescription>
                 </DialogHeader>
                 <form action={formAction} className="grid gap-4 py-4">
@@ -81,7 +79,7 @@ export function AddCompanyDialog() {
                         <Label htmlFor="name" className="text-right">Name</Label>
                         <div className="col-span-3">
                             <Input id="name" name="name" required />
-                            {state.errors?.name && <p className="text-sm text-red-500 mt-1">{state.errors.name.join(', ')}</p>}
+                            {state.errors?.name && <p className="fm-note">{state.errors.name.join(', ')}</p>}
                         </div>
                     </div>
 
@@ -99,7 +97,7 @@ export function AddCompanyDialog() {
                                     <SelectItem value="Other">Other</SelectItem>
                                 </SelectContent>
                             </Select>
-                            {state.errors?.type && <p id="company-type-error" role="alert" className="text-sm text-red-500 mt-1">{state.errors.type.join(', ')}</p>}
+                            {state.errors?.type && <p id="company-type-error" role="alert" className="fm-note">{state.errors.type.join(', ')}</p>}
                         </div>
                     </div>
 
@@ -107,7 +105,7 @@ export function AddCompanyDialog() {
                         <Label htmlFor="email" className="text-right">Email</Label>
                         <div className="col-span-3">
                             <Input id="email" name="email" type="email" />
-                            {state.errors?.email && <p className="text-sm text-red-500 mt-1">{state.errors.email.join(', ')}</p>}
+                            {state.errors?.email && <p className="fm-note">{state.errors.email.join(', ')}</p>}
                         </div>
                     </div>
 
@@ -115,7 +113,7 @@ export function AddCompanyDialog() {
                         <Label htmlFor="phone" className="text-right">Phone</Label>
                         <div className="col-span-3">
                             <Input id="phone" name="phone" type="tel" />
-                            {state.errors?.phone && <p className="text-sm text-red-500 mt-1">{state.errors.phone.join(', ')}</p>}
+                            {state.errors?.phone && <p className="fm-note">{state.errors.phone.join(', ')}</p>}
                         </div>
                     </div>
 
@@ -123,7 +121,7 @@ export function AddCompanyDialog() {
                         <Label htmlFor="website" className="text-right">Website</Label>
                         <div className="col-span-3">
                             <Input id="website" name="website" type="url" placeholder="https://" />
-                            {state.errors?.website && <p className="text-sm text-red-500 mt-1">{state.errors.website.join(', ')}</p>}
+                            {state.errors?.website && <p className="fm-note">{state.errors.website.join(', ')}</p>}
                         </div>
                     </div>
 
@@ -166,13 +164,13 @@ export function AddDeveloperCompanyDialog() {
     return (
         <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
-                <Button variant="outline">
-                    <Plus className="mr-2 h-4 w-4" /> Add Developer
-                </Button>
+                <FormButton variant="surface" icon={<Plus className="h-4 w-4" aria-hidden="true" />}>
+                    Add developer
+                </FormButton>
             </DialogTrigger>
             <DialogContent className="sm:max-w-[425px]">
                 <DialogHeader>
-                    <DialogTitle>Add Developer Company</DialogTitle>
+                    <DialogTitle>Add developer company</DialogTitle>
                     <DialogDescription>
                         Create a new developer company record.
                     </DialogDescription>
@@ -185,7 +183,7 @@ export function AddDeveloperCompanyDialog() {
                         <Label htmlFor="dev-name" className="text-right">Name</Label>
                         <div className="col-span-3">
                             <Input id="dev-name" name="name" required />
-                            {state.errors?.name && <p className="text-sm text-red-500 mt-1">{state.errors.name.join(', ')}</p>}
+                            {state.errors?.name && <p className="fm-note">{state.errors.name.join(', ')}</p>}
                         </div>
                     </div>
 
@@ -193,7 +191,7 @@ export function AddDeveloperCompanyDialog() {
                         <Label htmlFor="dev-email" className="text-right">Email</Label>
                         <div className="col-span-3">
                             <Input id="dev-email" name="email" type="email" />
-                            {state.errors?.email && <p className="text-sm text-red-500 mt-1">{state.errors.email.join(', ')}</p>}
+                            {state.errors?.email && <p className="fm-note">{state.errors.email.join(', ')}</p>}
                         </div>
                     </div>
 
@@ -201,7 +199,7 @@ export function AddDeveloperCompanyDialog() {
                         <Label htmlFor="dev-phone" className="text-right">Phone</Label>
                         <div className="col-span-3">
                             <Input id="dev-phone" name="phone" type="tel" />
-                            {state.errors?.phone && <p className="text-sm text-red-500 mt-1">{state.errors.phone.join(', ')}</p>}
+                            {state.errors?.phone && <p className="fm-note">{state.errors.phone.join(', ')}</p>}
                         </div>
                     </div>
 
@@ -209,7 +207,7 @@ export function AddDeveloperCompanyDialog() {
                         <Label htmlFor="dev-website" className="text-right">Website</Label>
                         <div className="col-span-3">
                             <Input id="dev-website" name="website" type="url" placeholder="https://" />
-                            {state.errors?.website && <p className="text-sm text-red-500 mt-1">{state.errors.website.join(', ')}</p>}
+                            {state.errors?.website && <p className="fm-note">{state.errors.website.join(', ')}</p>}
                         </div>
                     </div>
 

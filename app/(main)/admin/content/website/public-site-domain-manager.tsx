@@ -1,13 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { AlertTriangle, Check, Copy, ExternalLink, Globe2, Loader2, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
+import { Check, Copy, ExternalLink, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { FormButton } from "@/components/form/button";
+import { FormDialog } from "@/components/form/overlays";
 
 type ManagedDomain = {
     id: string;
@@ -18,6 +15,13 @@ type ManagedDomain = {
     provisioningError: string | null;
     verifiedAt: string | null;
     activatedAt: string | null;
+};
+
+const STATUS_TEXT: Record<ManagedDomain["status"], string> = {
+    PENDING: "Waiting for DNS check",
+    VERIFIED: "Verified, finishing setup",
+    ACTIVE: "Live",
+    RELEASED: "Released",
 };
 
 async function readPayload(response: Response) {
@@ -37,6 +41,9 @@ export function PublicSiteDomainManager({
     const [hostname, setHostname] = useState("");
     const [busyId, setBusyId] = useState<string | null>(null);
     const [copied, setCopied] = useState<string | null>(null);
+    const [releasing, setReleasing] = useState<ManagedDomain | null>(null);
+    const [releaseText, setReleaseText] = useState("");
+    const [releaseError, setReleaseError] = useState<string | null>(null);
     const canonical = useMemo(() => domains.find((item) => item.role === "CANONICAL" && item.status === "ACTIVE"), [domains]);
 
     const copy = async (value: string, key: string) => {
@@ -88,12 +95,10 @@ export function PublicSiteDomainManager({
     };
 
     const release = async (domain: ManagedDomain) => {
-        const consequence = domain.role === "CANONICAL" && domain.status === "ACTIVE"
-            ? " This location will have no public domain."
-            : "";
-        const confirmation = window.prompt(`Type RELEASE to stop serving ${domain.hostname}.${consequence} Existing links will break.`);
+        const confirmation = releaseText.trim();
         if (confirmation !== "RELEASE") return;
         setBusyId(domain.id);
+        setReleaseError(null);
         try {
             const payload = await readPayload(await fetch(`/api/admin/public-site-domains/${domain.id}`, {
                 method: "DELETE",
@@ -101,79 +106,91 @@ export function PublicSiteDomainManager({
                 body: JSON.stringify({ locationId, confirmation }),
             }));
             setDomains(payload.domains || []);
+            setReleasing(null);
+            setReleaseText("");
             toast.success("Domain released.");
         } catch (error) {
-            toast.error(error instanceof Error ? error.message : "Could not release domain.");
+            setReleaseError(error instanceof Error ? error.message : "Could not release the domain. Try again.");
         } finally {
             setBusyId(null);
         }
     };
 
+    const copyButton = (value: string, key: string, label: string) => (
+        <FormButton size="icon-sm" variant="ghost" title={`Copy ${label}`} onClick={() => copy(value, key)} icon={copied === key ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}>
+            <span className="fm-sr">{copied === key ? "Copied" : `Copy ${label}`}</span>
+        </FormButton>
+    );
+
     return (
-        <Card className="rounded-lg">
-            <CardHeader>
-                <div className="flex items-start justify-between gap-4">
-                    <div>
-                        <CardTitle className="flex items-center gap-2 text-lg"><Globe2 className="h-5 w-5" /> Public domains</CardTitle>
-                        <CardDescription>Verify a replacement before switching. Previous domains remain redirect aliases until explicitly released.</CardDescription>
-                    </div>
-                    {canonical && <Badge variant="secondary"><ShieldCheck className="mr-1 h-3.5 w-3.5" /> Active</Badge>}
-                </div>
-            </CardHeader>
-            <CardContent className="space-y-4">
-                <div className="flex flex-col gap-2 sm:flex-row">
-                    <Input
-                        value={hostname}
-                        onChange={(event) => setHostname(event.target.value)}
-                        placeholder="properties.example.com"
-                        aria-label="New public hostname"
-                        onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); claim(); } }}
-                    />
-                    <Button type="button" onClick={claim} disabled={busyId !== null || !hostname.trim()}>
-                        {busyId === "claim" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Add domain
-                    </Button>
-                </div>
+        <section className="fm-panel" style={{ gap: "1rem", padding: "1.1rem 1.25rem" }}>
+            <div style={{ display: "grid", gap: "0.2rem" }}>
+                <h2 className="fm-h3">Public domains</h2>
+                <p className="fm-meta">Verify a new domain before you switch to it. Old domains keep redirecting to the main address until you release them.</p>
+            </div>
 
-                {!canonical && domains.length === 0 && (
-                    <Alert><AlertTriangle className="h-4 w-4" /><AlertTitle>No active domain</AlertTitle><AlertDescription>Add and verify a hostname to publish this site.</AlertDescription></Alert>
-                )}
+            <form style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }} onSubmit={(event) => { event.preventDefault(); claim(); }}>
+                <input className="fm-field" style={{ flex: "1 1 16rem", width: "auto" }} value={hostname} onChange={(event) => setHostname(event.target.value)}
+                    placeholder="properties.example.com" aria-label="New public hostname" />
+                <FormButton type="submit" variant="primary" loading={busyId === "claim"} disabled={busyId !== null || !hostname.trim()}>Add domain</FormButton>
+            </form>
 
-                <div className="divide-y rounded-md border">
-                    {domains.map((domain) => {
-                        const pending = domain.status === "PENDING";
-                        const working = busyId === domain.id;
-                        const txtName = `_estio-verification.${domain.hostname}`;
-                        return (
-                            <div key={domain.id} className="space-y-3 p-4">
-                                <div className="flex flex-wrap items-center justify-between gap-3">
-                                    <div className="min-w-0">
-                                        <div className="flex flex-wrap items-center gap-2">
-                                            <span className="break-all text-sm font-medium">{domain.hostname}</span>
-                                            <Badge variant={domain.role === "CANONICAL" ? "default" : "outline"}>{domain.role === "CANONICAL" ? "Canonical" : "Redirect"}</Badge>
-                                            <Badge variant="secondary">{domain.status.toLowerCase()}</Badge>
-                                        </div>
-                                        {domain.role === "REDIRECT" && canonical && <p className="mt-1 text-xs text-muted-foreground">Redirects to {canonical.hostname}, preserving path and query.</p>}
+            {domains.length === 0 ? (
+                <p className="fm-meta">No domain yet. Add a hostname and verify it to publish your website.</p>
+            ) : !canonical ? (
+                <p className="fm-note" role="status">No domain is live yet. Finish verifying one below to publish your website.</p>
+            ) : null}
+
+            <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: "0.6rem" }}>
+                {domains.map((domain) => {
+                    const pending = domain.status === "PENDING";
+                    const working = busyId === domain.id;
+                    const txtName = `_estio-verification.${domain.hostname}`;
+                    return (
+                        <li key={domain.id} className="fm-panel" style={{ background: "var(--form-surface)" }}>
+                            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "0.6rem" }}>
+                                <div style={{ minWidth: 0 }}>
+                                    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.4rem" }}>
+                                        <strong style={{ overflowWrap: "anywhere" }}>{domain.hostname}</strong>
+                                        <span className="fm-tag">{domain.role === "CANONICAL" ? "Main address" : "Redirects to main"}</span>
+                                        <span className={domain.status === "ACTIVE" ? "fm-tag fm-tag--ok" : "fm-tag"}>{STATUS_TEXT[domain.status]}</span>
                                     </div>
-                                    <div className="flex items-center gap-2">
-                                        {domain.status === "ACTIVE" && <Button size="icon" variant="ghost" asChild title="Open domain"><a href={`https://${domain.hostname}`} target="_blank" rel="noreferrer"><ExternalLink className="h-4 w-4" /></a></Button>}
-                                        {pending && <Button type="button" size="sm" onClick={() => runAction(domain, "verify")} disabled={working}>{working ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ShieldCheck className="mr-2 h-4 w-4" />} Verify</Button>}
-                                        {domain.provisioningError && domain.status === "VERIFIED" && <Button type="button" size="sm" variant="outline" onClick={() => runAction(domain, "retry")} disabled={working}>{working ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />} Retry</Button>}
-                                        <Button type="button" size="icon" variant="ghost" title="Release domain" onClick={() => release(domain)} disabled={working}><Trash2 className="h-4 w-4 text-destructive" /></Button>
-                                    </div>
+                                    {domain.role === "REDIRECT" && canonical ? <p className="fm-meta">Sends visitors to {canonical.hostname}, keeping the path and query.</p> : null}
                                 </div>
-                                {pending && (
-                                    <div className="grid gap-2 rounded-md bg-muted/50 p-3 text-xs">
-                                        <div className="grid gap-1 sm:grid-cols-[90px_1fr_auto]"><span className="font-medium">TXT name</span><code className="break-all">{txtName}</code><Button type="button" size="icon" variant="ghost" className="h-6 w-6" onClick={() => copy(txtName, `${domain.id}:name`)}>{copied === `${domain.id}:name` ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}</Button></div>
-                                        <div className="grid gap-1 sm:grid-cols-[90px_1fr_auto]"><span className="font-medium">TXT value</span><code className="break-all">{domain.verificationToken}</code><Button type="button" size="icon" variant="ghost" className="h-6 w-6" onClick={() => copy(domain.verificationToken, `${domain.id}:value`)}>{copied === `${domain.id}:value` ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}</Button></div>
-                                        <div className="grid gap-1 sm:grid-cols-[90px_1fr]"><span className="font-medium">Routing</span><span>Point A/AAAA to Estio or configure a CNAME through your DNS provider.</span></div>
-                                    </div>
-                                )}
-                                {domain.provisioningError && <Alert variant="destructive"><AlertTriangle className="h-4 w-4" /><AlertDescription>{domain.provisioningError}</AlertDescription></Alert>}
+                                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.25rem" }}>
+                                    {domain.status === "ACTIVE" ? <a className="fm-btn fm-btn--ghost fm-btn--icon fm-btn--sm" href={`https://${domain.hostname}`} target="_blank" rel="noreferrer" title="Open domain"><ExternalLink aria-hidden="true" /><span className="fm-sr">Open {domain.hostname} (opens in a new tab)</span></a> : null}
+                                    {pending ? <FormButton size="sm" variant="primary" onClick={() => runAction(domain, "verify")} loading={working}>Check DNS now</FormButton> : null}
+                                    {domain.provisioningError && domain.status === "VERIFIED" ? <FormButton size="sm" variant="surface" onClick={() => runAction(domain, "retry")} loading={working}>Retry setup</FormButton> : null}
+                                    <FormButton size="icon-sm" variant="ghost" title={`Release ${domain.hostname}`} disabled={working}
+                                        onClick={() => { setReleaseText(""); setReleaseError(null); setReleasing(domain); }} icon={<Trash2 aria-hidden="true" />}><span className="fm-sr">Release {domain.hostname}</span></FormButton>
+                                </div>
                             </div>
-                        );
-                    })}
-                </div>
-            </CardContent>
-        </Card>
+                            {pending ? (
+                                <dl className="fm-kv-grid" style={{ gridTemplateColumns: "1fr" }}>
+                                    <div className="fm-kv"><dt>1. Add this TXT record at your DNS provider</dt>
+                                        <dd style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.25rem" }}><span className="fm-meta">Name</span> <code style={{ overflowWrap: "anywhere" }}>{txtName}</code>{copyButton(txtName, `${domain.id}:name`, "record name")}</dd>
+                                        <dd style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.25rem" }}><span className="fm-meta">Value</span> <code style={{ overflowWrap: "anywhere" }}>{domain.verificationToken}</code>{copyButton(domain.verificationToken, `${domain.id}:token`, "record value")}</dd></div>
+                                    <div className="fm-kv"><dt>2. Point the domain to Estio</dt><dd>Point the A or AAAA records to Estio, or set a CNAME at your DNS provider. Then choose Check DNS now.</dd></div>
+                                </dl>
+                            ) : null}
+                            {domain.provisioningError ? <p role="alert" className="fm-note">{domain.provisioningError}</p> : null}
+                        </li>
+                    );
+                })}
+            </ul>
+
+            <FormDialog open={releasing !== null} onOpenChange={(next) => { if (!next && busyId === null) setReleasing(null); }}
+                title={releasing ? `Release ${releasing.hostname}?` : "Release domain?"}
+                description={releasing ? `Estio will stop serving ${releasing.hostname}. Existing links to it will break.${releasing.role === "CANONICAL" && releasing.status === "ACTIVE" ? " This Location will have no public domain." : ""}` : undefined}
+                actions={<>
+                    <FormButton variant="surface" onClick={() => setReleasing(null)} disabled={busyId !== null}>Keep domain</FormButton>
+                    <FormButton variant="danger" disabled={releaseText.trim() !== "RELEASE"} loading={releasing !== null && busyId === releasing.id} onClick={() => releasing && release(releasing)}>Release domain</FormButton>
+                </>}>
+                <label className="fm-label"><span>Type RELEASE to confirm</span>
+                    <input className="fm-field" value={releaseText} onChange={(event) => setReleaseText(event.target.value)} autoComplete="off" placeholder="RELEASE" />
+                </label>
+                {releaseError ? <p role="alert" className="fm-note">{releaseError}</p> : null}
+            </FormDialog>
+        </section>
     );
 }

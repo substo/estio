@@ -1015,7 +1015,7 @@ export function MessageSelectionActions({
                 }}
                 onPointerDown={(e) => e.stopPropagation()}
             >
-                <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-1 shadow-lg">
+                <div className="flex items-center gap-1 rounded-xl border border-form-line bg-form-surface px-2 py-1 shadow-lg">
                     <Button
                         type="button"
                         size="sm"
@@ -1156,7 +1156,7 @@ export function MessageSelectionActions({
                 <DialogContent className={cn("sm:max-w-lg", parsedLead && "sm:max-w-2xl")}>
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2">
-                            <Clipboard className="h-4 w-4 text-indigo-600" />
+                            <Clipboard className="h-4 w-4 text-form-accent" />
                             Paste Lead From Selection
                         </DialogTitle>
                         <DialogDescription>
@@ -1167,7 +1167,7 @@ export function MessageSelectionActions({
                     {!parsedLead ? (
                         <div className="space-y-3">
                             <div className="space-y-1">
-                                <label className="block text-sm font-medium text-slate-700">AI Model</label>
+                                <label className="block text-sm font-medium text-form-body">AI Model</label>
                                 <AiModelSelect
                                     value={selectedLeadModel}
                                     onValueChange={(value) => {
@@ -1182,8 +1182,8 @@ export function MessageSelectionActions({
                                     placeholder="Select model"
                                 />
                             </div>
-                            <div className="rounded-md border bg-slate-50 p-2 text-xs text-slate-600">
-                                <span className="font-medium text-slate-800">Selection:</span>{" "}
+                            <div className="rounded-md border bg-form-soft p-2 text-xs text-form-body">
+                                <span className="font-medium text-form-ink">Selection:</span>{" "}
                                 {getSelectionPreview(leadText)}
                             </div>
                             <Textarea
@@ -1194,7 +1194,7 @@ export function MessageSelectionActions({
                                 placeholder="Selected text will appear here..."
                                 disabled={isAnalyzingLead}
                             />
-                            <div className="flex items-center justify-between text-xs text-slate-500">
+                            <div className="flex items-center justify-between text-xs text-form-muted">
                                 <span>Edit before analysis to remove signatures/disclaimers.</span>
                                 <Button
                                     type="button"
@@ -1210,7 +1210,7 @@ export function MessageSelectionActions({
                             </div>
                             <Button
                                 type="button"
-                                className="w-full gap-2 bg-green-600 hover:bg-green-700"
+                                className="w-full gap-2 bg-form-added hover:bg-form-added"
                                 onClick={async () => {
                                     if (!leadText.trim()) return;
                                     setIsImportingLead(true);
@@ -1238,14 +1238,14 @@ export function MessageSelectionActions({
                     ) : (
                         <div className="space-y-4">
                             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                                <Card className="p-3 bg-slate-50 space-y-1">
-                                    <div className="text-xs font-medium text-gray-500 uppercase">Contact</div>
+                                <Card className="p-3 bg-form-soft space-y-1">
+                                    <div className="text-xs font-medium text-form-muted uppercase">Contact</div>
                                     <div className="font-medium text-sm">{parsedLead.contact?.name || "Unknown Name"}</div>
                                     <div className="text-sm">{parsedLead.contact?.phone || "No Phone"}</div>
-                                    <div className="text-xs text-gray-500">{parsedLead.contact?.email || "No Email"}</div>
+                                    <div className="text-xs text-form-muted">{parsedLead.contact?.email || "No Email"}</div>
                                 </Card>
-                                <Card className="p-3 bg-slate-50 space-y-1">
-                                    <div className="text-xs font-medium text-gray-500 uppercase">Requirements</div>
+                                <Card className="p-3 bg-form-soft space-y-1">
+                                    <div className="text-xs font-medium text-form-muted uppercase">Requirements</div>
                                     <div className="text-sm font-medium">{parsedLead.requirements?.type || "Any Type"}</div>
                                     <div className="text-xs">{parsedLead.requirements?.location || "Any Location"}</div>
                                     <div className="text-xs">
@@ -1255,25 +1255,25 @@ export function MessageSelectionActions({
                             </div>
 
                             {parsedLead.messageContent ? (
-                                <div className="rounded-md border border-indigo-100 bg-indigo-50 p-3">
+                                <div className="rounded-md border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-form-soft p-3">
                                     <div className="mb-1 flex items-center gap-2">
-                                        <MessageCircle className="h-3.5 w-3.5 text-indigo-600" />
-                                        <span className="text-xs font-semibold text-indigo-900">Inbound Message (Will Trigger AI)</span>
+                                        <MessageCircle className="h-3.5 w-3.5 text-form-accent" />
+                                        <span className="text-xs font-semibold text-form-accent">Inbound Message (Will Trigger AI)</span>
                                     </div>
-                                    <p className="text-sm italic text-indigo-800">"{parsedLead.messageContent}"</p>
+                                    <p className="text-sm italic text-form-accent">"{parsedLead.messageContent}"</p>
                                 </div>
                             ) : (
-                                <div className="rounded-md border border-amber-100 bg-amber-50 p-3">
+                                <div className="rounded-md border border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg p-3">
                                     <div className="mb-1 flex items-center gap-2">
-                                        <BadgeAlert className="h-3.5 w-3.5 text-amber-600" />
-                                        <span className="text-xs font-semibold text-amber-900">Internal Notes Only (No Auto-Reply)</span>
+                                        <BadgeAlert className="h-3.5 w-3.5 text-form-notice" />
+                                        <span className="text-xs font-semibold text-form-notice">Internal Notes Only (No Auto-Reply)</span>
                                     </div>
-                                    <p className="text-sm text-amber-800">{parsedLead.internalNotes || "No notes extracted"}</p>
+                                    <p className="text-sm text-form-notice">{parsedLead.internalNotes || "No notes extracted"}</p>
                                 </div>
                             )}
 
                             {!parsedLead.contact?.phone && (
-                                <div className="flex items-center gap-2 rounded bg-amber-50 p-2 text-xs text-amber-700">
+                                <div className="flex items-center gap-2 rounded bg-form-notice-bg p-2 text-xs text-form-notice">
                                     <AlertTriangle className="h-3.5 w-3.5" />
                                     No phone detected. Email-only import can still work if an email was found.
                                 </div>
@@ -1292,7 +1292,7 @@ export function MessageSelectionActions({
                                 <Button
                                     type="button"
                                     size="sm"
-                                    className="bg-green-600 hover:bg-green-700"
+                                    className="bg-form-added hover:bg-form-added"
                                     onClick={handleImportLead}
                                     disabled={isImportingLead}
                                 >
@@ -1317,7 +1317,7 @@ export function MessageSelectionActions({
                 <DialogContent className="sm:max-w-xl">
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2">
-                            <Search className="h-4 w-4 text-blue-600" />
+                            <Search className="h-4 w-4 text-form-accent" />
                             Find Contact From Selection
                         </DialogTitle>
                         <DialogDescription>
@@ -1326,8 +1326,8 @@ export function MessageSelectionActions({
                     </DialogHeader>
 
                     <div className="space-y-3">
-                        <div className="rounded-md border bg-slate-50 p-2 text-xs text-slate-600">
-                            <span className="font-medium text-slate-800">Selected text:</span>{" "}
+                        <div className="rounded-md border bg-form-soft p-2 text-xs text-form-body">
+                            <span className="font-medium text-form-ink">Selected text:</span>{" "}
                             {findContactSelectionPreview ? getSelectionPreview(findContactSelectionPreview) : "Selection captured"}
                         </div>
 
@@ -1341,14 +1341,14 @@ export function MessageSelectionActions({
                             </div>
                             <CommandList className="max-h-[340px]">
                                 {searchingContacts && (
-                                    <div className="flex items-center justify-center gap-2 py-6 text-sm text-slate-500">
+                                    <div className="flex items-center justify-center gap-2 py-6 text-sm text-form-muted">
                                         <Loader2 className="h-4 w-4 animate-spin" />
                                         Searching contacts...
                                     </div>
                                 )}
 
                                 {!searchingContacts && contactQuery.trim().length < 2 && (
-                                    <div className="px-3 py-6 text-sm text-slate-500">
+                                    <div className="px-3 py-6 text-sm text-form-muted">
                                         Type at least 2 characters.
                                     </div>
                                 )}
@@ -1369,12 +1369,12 @@ export function MessageSelectionActions({
                                             onSelect={() => handleOpenContact(contact.id)}
                                             className="items-start gap-3 py-3 cursor-pointer"
                                         >
-                                            <div className="mt-0.5 rounded-full bg-slate-100 p-2 text-slate-500">
+                                            <div className="mt-0.5 rounded-full bg-form-soft p-2 text-form-muted">
                                                 <User className="h-3.5 w-3.5" />
                                             </div>
                                             <div className="min-w-0 flex-1 space-y-1">
                                                 <div className="flex flex-wrap items-center gap-2">
-                                                    <span className="truncate font-medium text-slate-900">
+                                                    <span className="truncate font-medium text-form-ink">
                                                         {getDisplayName(contact)}
                                                     </span>
                                                     {contact.matchReason ? (
@@ -1389,7 +1389,7 @@ export function MessageSelectionActions({
                                                     ) : null}
                                                 </div>
 
-                                                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
+                                                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-form-muted">
                                                     {contact.phone ? (
                                                         <span className="flex items-center gap-1">
                                                             <Phone className="h-3 w-3" />
@@ -1463,7 +1463,7 @@ export function MessageSelectionActions({
                 <DialogContent className="sm:max-w-lg">
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2">
-                            <ListTodo className="h-4 w-4 text-blue-600" />
+                            <ListTodo className="h-4 w-4 text-form-accent" />
                             Create Task From Selection
                         </DialogTitle>
                         <DialogDescription>
@@ -1472,17 +1472,17 @@ export function MessageSelectionActions({
                     </DialogHeader>
 
                     <div className="space-y-3">
-                        <div className="rounded-md border bg-slate-50 p-2 text-xs text-slate-600">
-                            <span className="font-medium text-slate-800">Selected text:</span>{" "}
+                        <div className="rounded-md border bg-form-soft p-2 text-xs text-form-body">
+                            <span className="font-medium text-form-ink">Selected text:</span>{" "}
                             {taskDescription ? getSelectionPreview(taskDescription) : "Selection captured"}
                         </div>
 
-                        <div className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900">
+                        <div className="rounded-md border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-form-soft px-3 py-2 text-xs text-form-accent">
                             <span className="font-medium">Assignee:</span> {currentTaskUserLabel}. Add a due date now if this task should generate reminders; otherwise you can leave it blank and add one later.
                         </div>
 
                         <div className="space-y-2">
-                            <label className="text-xs font-medium text-slate-700">Task title</label>
+                            <label className="text-xs font-medium text-form-body">Task title</label>
                             <Input
                                 value={taskTitle}
                                 onChange={(event) => setTaskTitle(event.target.value)}
@@ -1491,7 +1491,7 @@ export function MessageSelectionActions({
                         </div>
 
                         <div className="space-y-2">
-                            <label className="text-xs font-medium text-slate-700">Task notes (optional)</label>
+                            <label className="text-xs font-medium text-form-body">Task notes (optional)</label>
                             <Textarea
                                 value={taskDescription}
                                 onChange={(event) => setTaskDescription(event.target.value)}
@@ -1500,13 +1500,13 @@ export function MessageSelectionActions({
                         </div>
 
                         <div className="space-y-2">
-                            <label className="text-xs font-medium text-slate-700">Due date &amp; time (optional)</label>
+                            <label className="text-xs font-medium text-form-body">Due date &amp; time (optional)</label>
                             <Input
                                 type="datetime-local"
                                 value={taskDueAtInput}
                                 onChange={(event) => setTaskDueAtInput(event.target.value)}
                             />
-                            <p className="text-[11px] text-slate-500">
+                            <p className="text-[11px] text-form-muted">
                                 Task reminders appear only after a due date exists and a reminder time is reached.
                             </p>
                         </div>
@@ -1540,7 +1540,7 @@ export function MessageSelectionActions({
                 <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2">
-                            <Sparkles className="h-4 w-4 text-violet-600" />
+                            <Sparkles className="h-4 w-4 text-form-accent" />
                             AI Task Suggestions
                         </DialogTitle>
                         <DialogDescription>
@@ -1549,8 +1549,8 @@ export function MessageSelectionActions({
                     </DialogHeader>
 
                     <div className="space-y-3">
-                        <div className="rounded-md border bg-slate-50 p-2 text-xs text-slate-600">
-                            <span className="font-medium text-slate-800">
+                        <div className="rounded-md border bg-form-soft p-2 text-xs text-form-body">
+                            <span className="font-medium text-form-ink">
                                 {hasBatchSelections ? "Suggestion context batch:" : "Selected text:"}
                             </span>{" "}
                             {hasBatchSelections
@@ -1558,14 +1558,14 @@ export function MessageSelectionActions({
                                 : (suggestSelectionText ? getSelectionPreview(suggestSelectionText) : "Selection captured")}
                         </div>
 
-                        <div className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900">
+                        <div className="rounded-md border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-form-soft px-3 py-2 text-xs text-form-accent">
                             <span className="font-medium">Assignee:</span> {currentTaskUserLabel}. Add a due date on any suggestion that should generate reminders.
                         </div>
 
                         {hasBatchSelections ? (
-                            <div className="rounded-md border border-slate-200 bg-white p-2 text-xs">
+                            <div className="rounded-md border border-form-line bg-form-surface p-2 text-xs">
                                 <div className="mb-2 flex items-center justify-between">
-                                    <span className="font-medium text-slate-700">Queued snippets</span>
+                                    <span className="font-medium text-form-body">Queued snippets</span>
                                     {onClearSelectionBatch ? (
                                         <Button
                                             type="button"
@@ -1580,15 +1580,15 @@ export function MessageSelectionActions({
                                 </div>
                                 <div className="max-h-36 space-y-1 overflow-y-auto">
                                     {selectionBatch.map((item, index) => (
-                                        <div key={item.id} className="flex items-start gap-1 rounded border border-slate-100 bg-slate-50 px-2 py-1">
-                                            <span className="mt-0.5 shrink-0 text-[10px] font-semibold text-slate-500">{index + 1}.</span>
-                                            <span className="flex-1 text-[11px] text-slate-700">{getSelectionPreview(item.text)}</span>
+                                        <div key={item.id} className="flex items-start gap-1 rounded border border-form-line bg-form-soft px-2 py-1">
+                                            <span className="mt-0.5 shrink-0 text-[10px] font-semibold text-form-muted">{index + 1}.</span>
+                                            <span className="flex-1 text-[11px] text-form-body">{getSelectionPreview(item.text)}</span>
                                             {onRemoveSelectionBatchItem ? (
                                                 <Button
                                                     type="button"
                                                     variant="ghost"
                                                     size="sm"
-                                                    className="h-5 w-5 p-0 text-slate-400 hover:text-slate-700"
+                                                    className="h-5 w-5 p-0 text-form-muted hover:text-form-body"
                                                     onClick={() => onRemoveSelectionBatchItem(item.id)}
                                                     title="Remove snippet from batch"
                                                 >
@@ -1617,7 +1617,7 @@ export function MessageSelectionActions({
                             </Button>
 
                             {taskSuggestions.length > 0 ? (
-                                <label className="flex items-center gap-2 text-xs text-slate-600">
+                                <label className="flex items-center gap-2 text-xs text-form-body">
                                     <input
                                         type="checkbox"
                                         checked={selectedSuggestionCount === taskSuggestions.length}
@@ -1631,14 +1631,14 @@ export function MessageSelectionActions({
                         <TaskSuggestionFunnelMetrics conversationId={conversationId} />
 
                         {isSuggestingTasks ? (
-                            <div className="flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
-                                <Loader2 className="h-4 w-4 animate-spin text-slate-500" />
+                            <div className="flex items-center gap-2 rounded-md border border-form-line bg-form-soft px-3 py-2 text-xs text-form-body">
+                                <Loader2 className="h-4 w-4 animate-spin text-form-muted" />
                                 Generating task suggestions...
                             </div>
                         ) : null}
 
                         {!isSuggestingTasks && taskSuggestions.length === 0 ? (
-                            <div className="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                            <div className="rounded-md border border-dashed border-form-line bg-form-soft px-3 py-2 text-xs text-form-body">
                                 No suggestions yet. Use "Generate Suggestions" to retry if needed.
                             </div>
                         ) : null}
@@ -1646,7 +1646,7 @@ export function MessageSelectionActions({
                         {taskSuggestions.length > 0 ? (
                             <div className="max-h-[360px] space-y-2 overflow-y-auto rounded-md border p-2">
                                 {taskSuggestions.map((suggestion, index) => (
-                                    <div key={suggestion.id} className="rounded-md border bg-white p-2.5 space-y-2">
+                                    <div key={suggestion.id} className="rounded-md border bg-form-surface p-2.5 space-y-2">
                                         <div className="flex items-start justify-between gap-2">
                                             <label className="flex items-start gap-2 flex-1 cursor-pointer">
                                                 <input
@@ -1655,7 +1655,7 @@ export function MessageSelectionActions({
                                                     onChange={(event) => handlePatchSuggestion(suggestion.id, { selected: event.target.checked })}
                                                     className="mt-0.5"
                                                 />
-                                                <span className="text-xs font-medium text-slate-700">Suggestion {index + 1}</span>
+                                                <span className="text-xs font-medium text-form-body">Suggestion {index + 1}</span>
                                             </label>
 
                                             <Badge variant="outline" className="text-[10px]">
@@ -1664,7 +1664,7 @@ export function MessageSelectionActions({
                                         </div>
 
                                         <div className="space-y-1">
-                                            <label className="text-[11px] font-medium text-slate-600">Task title</label>
+                                            <label className="text-[11px] font-medium text-form-body">Task title</label>
                                             <Input
                                                 value={suggestion.title}
                                                 onChange={(event) => handlePatchSuggestion(suggestion.id, { title: event.target.value })}
@@ -1673,7 +1673,7 @@ export function MessageSelectionActions({
                                         </div>
 
                                         <div className="space-y-1">
-                                            <label className="text-[11px] font-medium text-slate-600">Task notes</label>
+                                            <label className="text-[11px] font-medium text-form-body">Task notes</label>
                                             <Textarea
                                                 value={suggestion.description || ""}
                                                 onChange={(event) => handlePatchSuggestion(suggestion.id, { description: event.target.value })}
@@ -1684,7 +1684,7 @@ export function MessageSelectionActions({
 
                                         <div className="grid grid-cols-2 gap-2">
                                             <div className="space-y-1">
-                                                <label className="text-[11px] font-medium text-slate-600">Priority</label>
+                                                <label className="text-[11px] font-medium text-form-body">Priority</label>
                                                 <select
                                                     value={suggestion.priority}
                                                     onChange={(event) => handlePatchSuggestion(suggestion.id, { priority: event.target.value as "low" | "medium" | "high" })}
@@ -1697,7 +1697,7 @@ export function MessageSelectionActions({
                                             </div>
 
                                             <div className="space-y-1">
-                                                <label className="text-[11px] font-medium text-slate-600">Due at</label>
+                                                <label className="text-[11px] font-medium text-form-body">Due at</label>
                                                 <Input
                                                     type="datetime-local"
                                                     step={300}
@@ -1709,8 +1709,8 @@ export function MessageSelectionActions({
                                         </div>
 
                                         {suggestion.reason ? (
-                                            <div className="rounded border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] text-slate-600">
-                                                <span className="font-medium text-slate-700">Why:</span> {suggestion.reason}
+                                            <div className="rounded border border-form-line bg-form-soft px-2 py-1.5 text-[11px] text-form-body">
+                                                <span className="font-medium text-form-body">Why:</span> {suggestion.reason}
                                             </div>
                                         ) : null}
                                     </div>
@@ -1752,7 +1752,7 @@ export function MessageSelectionActions({
                 <DialogContent className="sm:max-w-lg">
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2">
-                            <FileText className="h-4 w-4 text-emerald-600" />
+                            <FileText className="h-4 w-4 text-form-added-text" />
                             Summarize Selection to CRM Log
                         </DialogTitle>
                         <DialogDescription>
@@ -1761,8 +1761,8 @@ export function MessageSelectionActions({
                     </DialogHeader>
 
                     <div className="space-y-3">
-                        <div className="rounded-md border bg-slate-50 p-2 text-xs text-slate-600">
-                            <span className="font-medium text-slate-800">
+                        <div className="rounded-md border bg-form-soft p-2 text-xs text-form-body">
+                            <span className="font-medium text-form-ink">
                                 {hasBatchSelections ? "Summary batch:" : "Selected text:"}
                             </span>{" "}
                             {hasBatchSelections
@@ -1771,9 +1771,9 @@ export function MessageSelectionActions({
                         </div>
 
                         {hasBatchSelections ? (
-                            <div className="rounded-md border border-slate-200 bg-white p-2 text-xs">
+                            <div className="rounded-md border border-form-line bg-form-surface p-2 text-xs">
                                 <div className="mb-2 flex items-center justify-between">
-                                    <span className="font-medium text-slate-700">Queued snippets</span>
+                                    <span className="font-medium text-form-body">Queued snippets</span>
                                     {onClearSelectionBatch ? (
                                         <Button
                                             type="button"
@@ -1788,15 +1788,15 @@ export function MessageSelectionActions({
                                 </div>
                                 <div className="max-h-36 space-y-1 overflow-y-auto">
                                     {selectionBatch.map((item, index) => (
-                                        <div key={item.id} className="flex items-start gap-1 rounded border border-slate-100 bg-slate-50 px-2 py-1">
-                                            <span className="mt-0.5 shrink-0 text-[10px] font-semibold text-slate-500">{index + 1}.</span>
-                                            <span className="flex-1 text-[11px] text-slate-700">{getSelectionPreview(item.text)}</span>
+                                        <div key={item.id} className="flex items-start gap-1 rounded border border-form-line bg-form-soft px-2 py-1">
+                                            <span className="mt-0.5 shrink-0 text-[10px] font-semibold text-form-muted">{index + 1}.</span>
+                                            <span className="flex-1 text-[11px] text-form-body">{getSelectionPreview(item.text)}</span>
                                             {onRemoveSelectionBatchItem ? (
                                                 <Button
                                                     type="button"
                                                     variant="ghost"
                                                     size="sm"
-                                                    className="h-5 w-5 p-0 text-slate-400 hover:text-slate-700"
+                                                    className="h-5 w-5 p-0 text-form-muted hover:text-form-body"
                                                     onClick={() => onRemoveSelectionBatchItem(item.id)}
                                                     title="Remove snippet from batch"
                                                 >
@@ -1811,7 +1811,7 @@ export function MessageSelectionActions({
 
                         {/* Streaming live preview */}
                         {isSummarizing && summarizeStreamingText && !summarySavedEntry ? (
-                            <div className="rounded-md border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900">
+                            <div className="rounded-md border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-form-soft p-3 text-xs text-form-accent">
                                 <div className="mb-1 flex items-center gap-2 font-semibold">
                                     <Loader2 className="h-3 w-3 animate-spin" />
                                     Generating summary...
@@ -1822,7 +1822,7 @@ export function MessageSelectionActions({
 
                         {/* Show spinner when streaming hasn't started outputting yet */}
                         {isSummarizing && !summarizeStreamingText && !summarySavedEntry ? (
-                            <div className="flex items-center justify-center gap-2 py-4 text-sm text-slate-500">
+                            <div className="flex items-center justify-center gap-2 py-4 text-sm text-form-muted">
                                 <Loader2 className="h-4 w-4 animate-spin" />
                                 Summarizing...
                             </div>
@@ -1842,14 +1842,14 @@ export function MessageSelectionActions({
                         ) : null}
 
                         {summarySavedEntry ? (
-                            <div className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+                            <div className="rounded-md border border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-form-added-bg p-3 text-xs text-form-added-text">
                                 <div className="mb-1 flex items-center justify-between">
                                     <span className="font-semibold">{summarizeSkipped ? "Existing Entry (Duplicate Skipped)" : "Saved Entry"}</span>
                                     <Button
                                         type="button"
                                         variant="ghost"
                                         size="sm"
-                                        className="h-6 gap-1 px-2 text-[10px] text-emerald-700 hover:bg-emerald-100 hover:text-emerald-900"
+                                        className="h-6 gap-1 px-2 text-[10px] text-form-added-text hover:bg-form-added-bg hover:text-form-added-text"
                                         onClick={() => {
                                             navigator.clipboard.writeText(summarySavedEntry);
                                             toast.success("Copied to clipboard");
@@ -1883,7 +1883,7 @@ export function MessageSelectionActions({
                 <DialogContent className="sm:max-w-xl">
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2">
-                            <Wand2 className="h-4 w-4 text-violet-600" />
+                            <Wand2 className="h-4 w-4 text-form-accent" />
                             Custom Selection Action
                         </DialogTitle>
                         <DialogDescription>
@@ -1892,8 +1892,8 @@ export function MessageSelectionActions({
                     </DialogHeader>
 
                     <div className="space-y-3">
-                        <div className="rounded-md border bg-slate-50 p-2 text-xs text-slate-600">
-                            <span className="font-medium text-slate-800">
+                        <div className="rounded-md border bg-form-soft p-2 text-xs text-form-body">
+                            <span className="font-medium text-form-ink">
                                 {hasBatchSelections ? "Custom context batch:" : "Selected text:"}
                             </span>{" "}
                             {hasBatchSelections
@@ -1902,9 +1902,9 @@ export function MessageSelectionActions({
                         </div>
 
                         {hasBatchSelections ? (
-                            <div className="rounded-md border border-slate-200 bg-white p-2 text-xs">
+                            <div className="rounded-md border border-form-line bg-form-surface p-2 text-xs">
                                 <div className="mb-2 flex items-center justify-between">
-                                    <span className="font-medium text-slate-700">Queued snippets</span>
+                                    <span className="font-medium text-form-body">Queued snippets</span>
                                     {onClearSelectionBatch ? (
                                         <Button
                                             type="button"
@@ -1919,15 +1919,15 @@ export function MessageSelectionActions({
                                 </div>
                                 <div className="max-h-36 space-y-1 overflow-y-auto">
                                     {selectionBatch.map((item, index) => (
-                                        <div key={item.id} className="flex items-start gap-1 rounded border border-slate-100 bg-slate-50 px-2 py-1">
-                                            <span className="mt-0.5 shrink-0 text-[10px] font-semibold text-slate-500">{index + 1}.</span>
-                                            <span className="flex-1 text-[11px] text-slate-700">{getSelectionPreview(item.text)}</span>
+                                        <div key={item.id} className="flex items-start gap-1 rounded border border-form-line bg-form-soft px-2 py-1">
+                                            <span className="mt-0.5 shrink-0 text-[10px] font-semibold text-form-muted">{index + 1}.</span>
+                                            <span className="flex-1 text-[11px] text-form-body">{getSelectionPreview(item.text)}</span>
                                             {onRemoveSelectionBatchItem ? (
                                                 <Button
                                                     type="button"
                                                     variant="ghost"
                                                     size="sm"
-                                                    className="h-5 w-5 p-0 text-slate-400 hover:text-slate-700"
+                                                    className="h-5 w-5 p-0 text-form-muted hover:text-form-body"
                                                     onClick={() => onRemoveSelectionBatchItem(item.id)}
                                                     title="Remove snippet from batch"
                                                 >
@@ -1960,7 +1960,7 @@ export function MessageSelectionActions({
 
                         {customOutput ? (
                             <div className="space-y-2">
-                                <label className="text-xs font-medium text-slate-700">AI Output</label>
+                                <label className="text-xs font-medium text-form-body">AI Output</label>
                                 <Textarea
                                     value={customOutput}
                                     onChange={(e) => setCustomOutput(e.target.value)}
@@ -1981,7 +1981,7 @@ export function MessageSelectionActions({
                         ) : null}
 
                         {customSavedEntry ? (
-                            <div className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+                            <div className="rounded-md border border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-form-added-bg p-3 text-xs text-form-added-text">
                                 <div className="mb-1 font-semibold">Saved Entry</div>
                                 <p className="whitespace-pre-wrap">{customSavedEntry}</p>
                             </div>
@@ -2003,7 +2003,7 @@ export function MessageSelectionActions({
                 <DialogContent className="sm:max-w-lg">
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2">
-                            <Languages className="h-4 w-4 text-emerald-600" />
+                            <Languages className="h-4 w-4 text-form-added-text" />
                             Translate Selection
                         </DialogTitle>
                         <DialogDescription>
@@ -2013,27 +2013,27 @@ export function MessageSelectionActions({
 
                     <div className="space-y-4">
                         <div className="space-y-2">
-                            <label className="text-xs font-semibold text-slate-700">Source Text</label>
-                            <div className="rounded-md border bg-slate-50 p-2 text-xs text-slate-600 max-h-32 overflow-y-auto whitespace-pre-wrap">
+                            <label className="text-xs font-semibold text-form-body">Source Text</label>
+                            <div className="rounded-md border bg-form-soft p-2 text-xs text-form-body max-h-32 overflow-y-auto whitespace-pre-wrap">
                                 {translateSelectionText}
                             </div>
                         </div>
 
                         <div className="space-y-2">
-                            <label className="text-xs font-semibold text-slate-700">Translation</label>
+                            <label className="text-xs font-semibold text-form-body">Translation</label>
                             {isTranslating ? (
-                                <div className="flex h-24 items-center justify-center rounded-md border border-dashed border-slate-200 bg-slate-50 text-slate-400">
+                                <div className="flex h-24 items-center justify-center rounded-md border border-dashed border-form-line bg-form-soft text-form-muted">
                                     <div className="flex flex-col items-center gap-2">
                                         <Loader2 className="h-5 w-5 animate-spin" />
                                         <span className="text-xs">Translating...</span>
                                     </div>
                                 </div>
                             ) : translatedOutput ? (
-                                <div className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900 whitespace-pre-wrap max-h-60 overflow-y-auto">
+                                <div className="rounded-md border border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-form-added-bg p-3 text-sm text-form-added-text whitespace-pre-wrap max-h-60 overflow-y-auto">
                                     {translatedOutput}
                                 </div>
                             ) : (
-                                <div className="flex h-24 items-center justify-center rounded-md border border-dashed border-red-200 bg-red-50 text-red-400">
+                                <div className="flex h-24 items-center justify-center rounded-md border border-dashed border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg text-form-danger">
                                     <span className="text-xs">Translation unavailable.</span>
                                 </div>
                             )}

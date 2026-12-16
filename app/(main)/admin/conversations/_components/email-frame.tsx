@@ -66,7 +66,7 @@ export function EmailFrame({ html, onSelectionChange }: EmailFrameProps) {
                         font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
                         font-size: 14px;
                         line-height: 1.5;
-                        color: #1f2937; /* text-gray-800 */
+                        color: #1f2937; /* text-form-ink */
                         overflow-x: hidden;
                         overflow-y: hidden; /* Hide scrollbar inside iframe */
                         overflow-wrap: anywhere;

@@ -66,7 +66,7 @@ export function useNewConversationGoogle(args: {
             if (!shouldApplyGoogleSearchResult(requestId, googleSearchRequestIdRef.current)) return;
 
             if (res.success && res.data) {
-                setGoogleResults(res.data);
+                setGoogleResults(res.data as GoogleContactSearchResult[]);
             } else if (res.message === 'GOOGLE_NOT_CONNECTED') {
                 setGoogleNotConnected(true);
                 setGoogleResults([]);

@@ -23,25 +23,25 @@ function StatusBadge({ status }: { status: string }) {
     switch (status) {
         case 'running':
             return (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-blue-500/15 text-blue-600 dark:text-blue-400">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-form-soft text-form-accent">
                     <Loader2 className="w-3 h-3 animate-spin" /> Running
                 </span>
             );
         case 'completed':
             return (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-green-500/15 text-green-600 dark:text-green-400">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-form-added-bg text-form-added-text">
                     <CheckCircle2 className="w-3 h-3" /> Completed
                 </span>
             );
         case 'failed':
             return (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-red-500/15 text-red-600 dark:text-red-400">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-form-removed-bg text-form-danger">
                     <XCircle className="w-3 h-3" /> Failed
                 </span>
             );
         case 'partial':
             return (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-form-notice-bg text-form-notice">
                     <AlertTriangle className="w-3 h-3" /> Partial
                 </span>
             );
@@ -128,7 +128,7 @@ export function RunHistoryPanel({
                 {successRate !== null && (
                     <span className="ml-2 text-[10px] text-muted-foreground">Success {successRate}%</span>
                 )}
-                {hasRunning && <Loader2 className="w-3 h-3 animate-spin ml-1 text-blue-500" />}
+                {hasRunning && <Loader2 className="w-3 h-3 animate-spin ml-1 text-form-accent" />}
             </button>
 
             {expanded && (
@@ -156,12 +156,12 @@ export function RunHistoryPanel({
                                     <div className="flex items-center gap-3 text-muted-foreground tabular-nums">
                                         <span title="Pages scraped">📄 {run.pagesScraped}</span>
                                         <span title="Listings found">🔍 {run.listingsFound}</span>
-                                        <span title="Leads created" className={run.leadsCreated > 0 ? 'text-green-600 dark:text-green-400' : ''}>
+                                        <span title="Leads created" className={run.leadsCreated > 0 ? 'text-form-added-text ' : ''}>
                                             ✨ {run.leadsCreated}
                                         </span>
                                         <span title="Duplicates">🔁 {run.duplicatesFound}</span>
                                         {run.errors > 0 && (
-                                            <span title="Errors" className="text-red-500">⚠ {run.errors}</span>
+                                            <span title="Errors" className="text-form-danger">⚠ {run.errors}</span>
                                         )}
                                     </div>
                                 </div>
@@ -182,7 +182,7 @@ export function RunHistoryPanel({
                                         </span>
                                     )}
                                     {errorCategory && (
-                                        <span className="rounded bg-red-500/10 px-1.5 py-0.5 text-[10px] text-red-600 dark:text-red-400">
+                                        <span className="rounded bg-form-removed-bg px-1.5 py-0.5 text-[10px] text-form-danger">
                                             Error Type: {errorCategory}
                                         </span>
                                     )}
@@ -193,7 +193,7 @@ export function RunHistoryPanel({
                                         {run.errorLog && (
                                             <button
                                                 onClick={() => setExpandedErrorId(expandedErrorId === run.id ? null : run.id)}
-                                                className="text-red-500 hover:text-red-600 text-[10px] underline"
+                                                className="text-form-danger hover:text-form-danger text-[10px] underline"
                                             >
                                                 {expandedErrorId === run.id ? 'Hide error' : 'Show error'}
                                             </button>
@@ -210,7 +210,7 @@ export function RunHistoryPanel({
                                 )}
 
                                 {expandedErrorId === run.id && run.errorLog && (
-                                    <pre className="mt-1 p-2 rounded bg-red-500/10 text-red-600 dark:text-red-400 text-[10px] leading-tight overflow-x-auto max-h-32 whitespace-pre-wrap">
+                                    <pre className="mt-1 p-2 rounded bg-form-removed-bg text-form-danger text-[10px] leading-tight overflow-x-auto max-h-32 whitespace-pre-wrap">
                                         {run.errorLog}
                                     </pre>
                                 )}

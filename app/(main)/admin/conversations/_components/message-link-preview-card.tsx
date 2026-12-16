@@ -67,7 +67,7 @@ export function MessageLinkPreviewCard({ url, overflowCount = 0, theme }: Messag
             onClick={(event) => event.stopPropagation()}
         >
             <div className="flex h-full w-full">
-                <div className="relative h-full w-24 shrink-0 bg-slate-100 sm:w-28">
+                <div className="relative h-full w-24 shrink-0 bg-form-soft sm:w-28">
                     {imageUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
@@ -78,7 +78,7 @@ export function MessageLinkPreviewCard({ url, overflowCount = 0, theme }: Messag
                             onError={() => setImageFailed(true)}
                         />
                     ) : (
-                        <div className="flex h-full w-full items-center justify-center text-slate-400">
+                        <div className="flex h-full w-full items-center justify-center text-form-muted">
                             <ImageIcon className="h-5 w-5" />
                         </div>
                     )}

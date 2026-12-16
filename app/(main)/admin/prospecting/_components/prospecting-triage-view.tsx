@@ -17,10 +17,10 @@ import { ProspectDetailPanel } from './prospect-detail-panel';
 import { ContactDetailPanel } from './contact-detail-panel';
 import { CompanyLinkDialog } from './company-link-dialog';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Search, Filter, Home, Users, Sparkles, CheckCircle2, XCircle } from 'lucide-react';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Filter, Home, Users, Sparkles, CheckCircle2, XCircle } from 'lucide-react';
+import { useDebouncedCallback } from 'use-debounce';
+import { FormButton } from '@/components/form/button';
+import { SearchField, SegmentedControl } from '@/components/form/controls';
 import { cn } from '@/lib/utils';
 import {
   Select,
@@ -29,7 +29,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Badge } from '@/components/ui/badge';
 import { type ProspectSellerTypeFilter } from '@/lib/leads/seller-type';
 import { resolveProspectingReviewState } from '@/lib/leads/prospecting-status';
 
@@ -279,8 +278,12 @@ export function ProspectingTriageView({
   useEffect(() => {
     const feedItems = currentView === 'properties' ? listings : prospects;
     const handler = (e: KeyboardEvent) => {
+      // Never act on a shortcut when a modifier is held (Cmd+R reloads the page), while typing, in a menu or dialog, or on a control that uses the key.
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement;
-      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) return;
+      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable) return;
+      if (target.closest('[role="dialog"], [role="alertdialog"], [role="listbox"], [role="menu"]')) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
 
       switch (e.key) {
         case 'a':
@@ -376,6 +379,8 @@ export function ProspectingTriageView({
     router.push(`?${params.toString()}`);
   };
 
+  const onSearch = useDebouncedCallback((term: string) => handleSearch(term.trim()), 350);
+
   const currentScope = searchParams.get('scope') || 'new';
   const currentSearch = searchParams.get('q') || '';
   const currentSellerType = (searchParams.get('sellerType') as ProspectSellerTypeFilter) || 'all';
@@ -387,15 +392,13 @@ export function ProspectingTriageView({
 
   const feedItems = currentView === 'properties' ? listings : prospects;
   const feedTotal = currentView === 'properties' ? listingsTotal : prospectsTotal;
-  const bulkItemLabel = currentView === 'properties' ? 'listings' : 'prospects';
+  const bulkItemLabel = currentView === 'properties' ? 'listings' : 'sellers';
   const allRenderedSelected = feedItems.length > 0 && feedItems.every((item) => selectedBulkIds.includes(item.id));
-  const selectAllLabel = allRenderedSelected
-    ? `Deselect all ${bulkItemLabel}`
-    : `Select all rendered ${bulkItemLabel}`;
+  const selectAllLabel = allRenderedSelected ? `Deselect all ${bulkItemLabel}` : `Select all ${bulkItemLabel} shown`;
+  const hasCriteria = Boolean(currentSearch || currentSellerType !== 'all' || selectedProspectId || currentScope !== 'new');
 
   return (
     <>
-      <h1 className="sr-only">Prospecting intake</h1>
       <div className="sr-only" role="status" aria-live="polite">
         {isPending ? 'Updating prospecting records' : ''}
       </div>
@@ -407,94 +410,63 @@ export function ProspectingTriageView({
         }}
         optionsOverride={companySelectionFlow?.options || null}
         onSubmitSelection={handleConfirmCompanySelection}
-        submitLabel="Continue Accept"
+        submitLabel="Continue accepting"
       />
-      <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden md:flex-row">
-      {/* Left Pane — Feed */}
-      <div className="flex h-[45%] min-h-0 w-full shrink-0 flex-col border-b bg-background md:h-full md:w-[clamp(320px,24vw,360px)] md:border-b-0 md:border-r">
+      <div className="flex min-w-0 flex-col gap-3 px-3 pb-3 md:h-full md:min-h-0 md:flex-row md:overflow-hidden md:px-4">
+        {/* Left pane: the feed */}
+        <section aria-label="Items to review" className="flex max-h-[70vh] min-h-0 w-full shrink-0 flex-col overflow-hidden rounded-[var(--form-radius-block)] bg-form-soft md:h-full md:max-h-none md:w-[clamp(320px,26vw,380px)]">
+          <div className="grid gap-2 p-2.5">
+            <SegmentedControl
+              label="What to review"
+              value={currentView}
+              onChange={(v) => switchView(v as FeedView)}
+              className="fm-segmented--fill"
+              options={[
+                { value: 'properties', label: <span className="inline-flex items-center gap-1.5"><Home className="h-3.5 w-3.5" aria-hidden="true" />Properties</span> },
+                { value: 'contacts', label: <span className="inline-flex items-center gap-1.5"><Users className="h-3.5 w-3.5" aria-hidden="true" />Sellers</span> },
+              ]}
+            />
 
-        {/* View Toggle Tabs */}
-        <div className="flex border-b shrink-0" role="group" aria-label="Prospecting view">
-          <button
-            type="button"
-            aria-pressed={currentView === 'properties'}
-            onClick={() => switchView('properties')}
-            className={cn(
-              "flex-1 flex items-center justify-center gap-1.5 py-2.5 text-xs font-semibold transition-colors border-b-2",
-              currentView === 'properties'
-                ? "border-primary text-primary"
-                : "border-transparent text-muted-foreground hover:text-foreground"
-            )}
-          >
-            <Home className="w-3.5 h-3.5" /> Properties
-          </button>
-          <button
-            type="button"
-            aria-pressed={currentView === 'contacts'}
-            onClick={() => switchView('contacts')}
-            className={cn(
-              "flex-1 flex items-center justify-center gap-1.5 py-2.5 text-xs font-semibold transition-colors border-b-2",
-              currentView === 'contacts'
-                ? "border-primary text-primary"
-                : "border-transparent text-muted-foreground hover:text-foreground"
-            )}
-          >
-            <Users className="w-3.5 h-3.5" /> Contacts
-          </button>
-        </div>
+            <SearchField
+              key={currentView}
+              label={currentView === 'properties' ? 'Search listings' : 'Search sellers'}
+              placeholder={currentView === 'properties' ? 'Search listings' : 'Search sellers'}
+              defaultValue={currentSearch}
+              onChange={(e) => onSearch(e.target.value)}
+            />
 
-        {/* Filter Bar */}
-        <div className="p-2.5 border-b space-y-2 shrink-0 bg-muted/20">
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
-              <Input
-                aria-label={currentView === 'properties' ? 'Search listings' : 'Search contacts'}
-                placeholder={currentView === 'properties' ? 'Search listings...' : 'Search contacts...'}
-                className="h-8 pl-8 text-sm"
-                defaultValue={currentSearch}
-                key={currentView} // re-mount on view switch to reset
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    handleSearch((e.target as HTMLInputElement).value);
-                  }
-                }}
-              />
+            <div className="grid grid-cols-2 gap-2">
+              <Select value={currentScope} onValueChange={handleScopeFilter}>
+                <SelectTrigger className="h-9 text-xs" aria-label="Which to show">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="new">New</SelectItem>
+                  <SelectItem value="accepted">Accepted</SelectItem>
+                  <SelectItem value="rejected">Rejected</SelectItem>
+                  <SelectItem value="all">All</SelectItem>
+                </SelectContent>
+              </Select>
+              <Select value={currentSellerType} onValueChange={handleSellerTypeFilter}>
+                <SelectTrigger className="h-9 text-xs" aria-label="Seller type">
+                  <SelectValue placeholder="All sellers" />
+                </SelectTrigger>
+                <SelectContent>
+                  {SELLER_TYPE_FILTERS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>{option.value === 'all' ? 'All seller types' : option.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
-            <Select value={currentScope} onValueChange={handleScopeFilter}>
-              <SelectTrigger className="w-[110px] h-8 text-xs" aria-label="Review scope">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="new">New</SelectItem>
-                <SelectItem value="accepted">Accepted</SelectItem>
-                <SelectItem value="rejected">Rejected</SelectItem>
-                <SelectItem value="all">All</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className={cn('grid gap-2', currentView === 'properties' ? 'grid-cols-2' : 'grid-cols-1')}>
-            <Select value={currentSellerType} onValueChange={handleSellerTypeFilter}>
-              <SelectTrigger className="w-full h-8 text-xs" aria-label="Seller type">
-                <Filter className="w-3 h-3 mr-1.5 text-muted-foreground" />
-                <SelectValue placeholder="All Types" />
-              </SelectTrigger>
-              <SelectContent>
-                {SELLER_TYPE_FILTERS.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
 
             {currentView === 'properties' && (
               <Select value={selectedProspectId || 'all'} onValueChange={handleSellerFilter}>
-                <SelectTrigger className="w-full h-8 text-xs" aria-label="Seller">
-                  <Filter className="w-3 h-3 mr-1.5 text-muted-foreground" />
-                  <SelectValue placeholder="All Sellers" />
+                <SelectTrigger className="h-9 text-xs" aria-label="Seller">
+                  <Filter className="mr-1.5 h-3 w-3 text-form-muted" aria-hidden="true" />
+                  <SelectValue placeholder="All sellers" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All Sellers</SelectItem>
+                  <SelectItem value="all">All sellers</SelectItem>
                   {sellerOptions.map(s => (
                     <SelectItem key={s.id} value={s.id}>{s.name} ({s.count})</SelectItem>
                   ))}
@@ -502,113 +474,99 @@ export function ProspectingTriageView({
               </Select>
             )}
           </div>
-        </div>
 
-        {/* Feed Header or Bulk Actions */}
-        <div className={cn("px-3 border-b flex items-center justify-between shrink-0 transition-colors", selectedBulkIds.length > 0 ? "bg-muted/30 py-1.5" : "py-2")}>
-          {selectedBulkIds.length > 0 ? (
-            <div className="flex items-center justify-between w-full">
-              <div className="flex items-center gap-2">
-                <Checkbox
-                  checked={allRenderedSelected}
-                  onCheckedChange={selectAllRendered}
-                  aria-label={selectAllLabel}
-                  title={selectAllLabel}
-                />
-                <span className="text-xs font-medium text-primary">{selectedBulkIds.length} selected</span>
-              </div>
-              <div className="flex items-center gap-1">
-                <Button variant="ghost" size="icon" aria-label={`Reject selected ${currentView === 'properties' ? 'listings' : 'prospects'}`} className="h-7 w-7 text-red-600 hover:text-red-700 hover:bg-red-50" onClick={handleBulkReject} disabled={isPending}>
-                   <XCircle className="w-4 h-4" />
-                </Button>
-                {currentView === 'properties' && (
-                  <Button variant="ghost" size="icon" aria-label="Accept selected listings" className="h-7 w-7 text-green-600 hover:text-green-700 hover:bg-green-50" onClick={handleBulkAccept} disabled={isPending}>
-                     <CheckCircle2 className="w-4 h-4" />
-                  </Button>
-                )}
-              </div>
-            </div>
-          ) : (
-            <>
-              <div className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
-                {currentView === 'properties' ? <Home className="w-3.5 h-3.5" /> : <Users className="w-3.5 h-3.5" />}
-                <span>{feedTotal} {currentView === 'properties' ? 'listings' : 'contacts'}</span>
-              </div>
-              {feedItems.length > 0 && (
-                <div className="flex items-center gap-3">
-                  <Badge variant="outline" className="text-[10px]">
-                    {selectedIndex !== null ? selectedIndex + 1 : 0} / {feedItems.length}
-                  </Badge>
-                  <Checkbox
-                    checked={false}
-                    onCheckedChange={selectAllRendered}
-                    aria-label={`Select all rendered ${currentView === 'properties' ? 'listings' : 'prospects'}`}
-                    className="opacity-50 hover:opacity-100 transition-opacity w-3.5 h-3.5"
-                    title="Select All for Bulk Actions"
-                  />
+          {/* Count, or bulk actions when something is selected */}
+          <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-1.5">
+            {selectedBulkIds.length > 0 ? (
+              <>
+                <label className="fm-check" style={{ alignItems: 'center' }}>
+                  <input type="checkbox" checked={allRenderedSelected} onChange={(e) => selectAllRendered(e.target.checked)} aria-label={selectAllLabel} />
+                  <span>{selectedBulkIds.length} selected</span>
+                </label>
+                <div className="flex items-center gap-1">
+                  <FormButton variant="ghost" size="sm" onClick={handleBulkReject} disabled={isPending} icon={<XCircle className="h-4 w-4" aria-hidden="true" />} aria-label={`Reject selected ${bulkItemLabel}`}>Reject</FormButton>
+                  {currentView === 'properties' && (
+                    <FormButton variant="primary" size="sm" onClick={handleBulkAccept} disabled={isPending} icon={<CheckCircle2 className="h-4 w-4" aria-hidden="true" />} aria-label="Accept selected listings">Accept</FormButton>
+                  )}
                 </div>
-              )}
-            </>
-          )}
-        </div>
+              </>
+            ) : (
+              <>
+                <span className="fm-meta">{feedTotal} {currentView === 'properties' ? (feedTotal === 1 ? 'listing' : 'listings') : (feedTotal === 1 ? 'seller' : 'sellers')}</span>
+                {feedItems.length > 0 && (
+                  <label className="fm-check" style={{ alignItems: 'center' }}>
+                    <input type="checkbox" checked={false} onChange={(e) => selectAllRendered(e.target.checked)} aria-label={selectAllLabel} />
+                    <span className="fm-meta">Select all {feedItems.length}</span>
+                  </label>
+                )}
+              </>
+            )}
+          </div>
 
-        {/* Feed Cards */}
-        <ScrollArea className="flex-1 min-h-0">
-          {feedItems.length === 0 ? (
-            <div className="p-10 text-center text-muted-foreground">
-              <Sparkles className="w-10 h-10 mx-auto mb-3 opacity-15" />
-              <h4 className="text-sm font-medium text-foreground mb-1">All caught up!</h4>
-              <p className="text-xs">No {currentView === 'properties' ? 'listings' : 'contacts'} to review. Try changing filters or running a new scrape.</p>
-            </div>
-          ) : currentView === 'properties' ? (
-            <div className="divide-y">
-              {listings.map((item, idx) => (
-                <ListingFeedCard
-                  key={item.id}
-                  listing={item}
-                  isSelected={idx === selectedIndex}
-                  onClick={() => selectItem(idx)}
-                  isBulkSelected={selectedBulkIds.includes(item.id)}
-                  onBulkSelect={(checked) => toggleBulkSelect(item.id, checked === true)}
-                />
-              ))}
-            </div>
+          {/* Cards */}
+          <ScrollArea className="min-h-0 flex-1">
+            {feedItems.length === 0 ? (
+              <div className="grid justify-items-center gap-1 p-8 text-center">
+                <Sparkles className="mb-2 h-8 w-8 text-form-muted" aria-hidden="true" />
+                <h2 className="fm-h4">{hasCriteria ? 'Nothing matches' : 'You are all caught up'}</h2>
+                <p className="fm-meta">
+                  {hasCriteria
+                    ? `No ${currentView === 'properties' ? 'listings' : 'sellers'} match these filters. Change the filters, or choose All.`
+                    : `No ${currentView === 'properties' ? 'listings' : 'sellers'} are waiting for review. New ones appear after the next scrape.`}
+                </p>
+              </div>
+            ) : (
+              <ul className="grid gap-0.5 px-1.5 pb-2" style={{ listStyle: 'none', margin: 0 }}>
+                {currentView === 'properties'
+                  ? listings.map((item, idx) => (
+                    <li key={item.id}>
+                      <ListingFeedCard
+                        listing={item}
+                        isSelected={idx === selectedIndex}
+                        onClick={() => selectItem(idx)}
+                        isBulkSelected={selectedBulkIds.includes(item.id)}
+                        onBulkSelect={(checked) => toggleBulkSelect(item.id, checked === true)}
+                      />
+                    </li>
+                  ))
+                  : prospects.map((item, idx) => (
+                    <li key={item.id}>
+                      <ContactFeedCard
+                        prospect={item}
+                        isSelected={idx === selectedIndex}
+                        onClick={() => selectItem(idx)}
+                        isBulkSelected={selectedBulkIds.includes(item.id)}
+                        onBulkSelect={(checked) => toggleBulkSelect(item.id, checked === true)}
+                      />
+                    </li>
+                  ))}
+              </ul>
+            )}
+          </ScrollArea>
+          <p className="fm-meta hidden shrink-0 px-3 py-2 md:block">
+            Keys: J and K move, A accepts, R rejects.
+          </p>
+        </section>
+
+        {/* Right pane: the detail */}
+        <section aria-label="Details" className="flex h-[78vh] min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--form-radius-block)] bg-form-surface md:h-full md:min-h-0">
+          {currentView === 'properties' ? (
+            <ProspectDetailPanel
+              listing={selectedListing}
+              onAccept={handleAcceptListing}
+              onReject={handleRejectListing}
+              isPending={isPending}
+            />
           ) : (
-            <div className="divide-y">
-              {prospects.map((item, idx) => (
-                <ContactFeedCard
-                  key={item.id}
-                  prospect={item}
-                  isSelected={idx === selectedIndex}
-                  onClick={() => selectItem(idx)}
-                  isBulkSelected={selectedBulkIds.includes(item.id)}
-                  onBulkSelect={(checked) => toggleBulkSelect(item.id, checked === true)}
-                />
-              ))}
-            </div>
+            <ContactDetailPanel
+              prospect={selectedProspect}
+              onAccept={handleAcceptContact}
+              onReject={handleRejectContact}
+              isPending={isPending}
+              locationId={locationId}
+            />
           )}
-        </ScrollArea>
-      </div>
-
-      {/* Right Pane — Detail Panel */}
-      <div className="flex h-[55%] min-h-0 min-w-0 flex-1 flex-col bg-background md:h-full">
-        {currentView === 'properties' ? (
-          <ProspectDetailPanel
-            listing={selectedListing}
-            onAccept={handleAcceptListing}
-            onReject={handleRejectListing}
-            isPending={isPending}
-          />
-        ) : (
-          <ContactDetailPanel
-            prospect={selectedProspect}
-            onAccept={handleAcceptContact}
-            onReject={handleRejectContact}
-            isPending={isPending}
-            locationId={locationId}
-          />
-        )}
-      </div>
+        </section>
       </div>
     </>
   );

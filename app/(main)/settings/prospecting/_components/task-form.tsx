@@ -2,137 +2,134 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { FormButton } from '@/components/form/button';
+import { Field } from '@/components/form/content';
+import { SettingsCard } from '../../_components/settings-ui';
+import { SaveNote } from '../../_components/settings-controls';
 import { createScrapingTask, updateScrapingTask } from '../actions';
+import { EXTRACTION_OPTIONS, FREQUENCY_OPTIONS, SELLER_OPTIONS, STRATEGY_OPTIONS, platformLabel } from './labels';
 
-export function TaskForm({ locationId, connections, initialData = null }: { locationId: string; connections: any[]; initialData?: any }) {
+type TaskData = {
+    id: string; name: string; connectionId: string; targetUrls?: string[]; scrapeFrequency?: string; extractionMode?: string;
+    scrapeStrategy?: string; targetSellerType?: string; delayBetweenPagesMs?: number; delayJitterMs?: number;
+    maxInteractionsPerRun?: number | null; enabled: boolean;
+};
+type ConnectionOption = { id: string; name: string; platform: string };
+
+const whole = (value: FormDataEntryValue | null) => {
+    const text = String(value ?? '').trim();
+    return text === '' ? null : /^\d+$/.test(text) ? Number(text) : NaN;
+};
+
+export function TaskForm({ locationId, connections, initialData = null }: { locationId: string; connections: ConnectionOption[]; initialData?: TaskData | null }) {
     const router = useRouter();
     const [loading, setLoading] = useState(false);
-    
+    const [error, setError] = useState<string | null>(null);
+
     async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
         e.preventDefault();
+        const formData = new FormData(e.currentTarget);
+        const name = String(formData.get('name') ?? '').trim();
+        const targetUrls = String(formData.get('targetUrls') ?? '').split(/[,\n]/).map((url) => url.trim()).filter(Boolean);
+        const delay = whole(formData.get('delayBetweenPagesMs'));
+        const jitter = whole(formData.get('delayJitterMs'));
+        const cap = whole(formData.get('maxInteractionsPerRun'));
+        if (!name) { setError('Give the task a name.'); return; }
+        if (!formData.get('connectionId')) { setError('Choose a connection.'); return; }
+        if (targetUrls.length === 0) { setError('Add at least one address to scrape.'); return; }
+        const badUrl = targetUrls.find((url) => { try { return !/^https?:$/.test(new URL(url).protocol); } catch { return true; } });
+        if (badUrl) { setError(`"${badUrl}" is not a web address. Start it with https://.`); return; }
+        if (delay === null || Number.isNaN(delay) || jitter === null || Number.isNaN(jitter)) { setError('Delays are whole numbers of milliseconds, such as 3000.'); return; }
+        if (cap !== null && (Number.isNaN(cap) || cap < 1)) { setError('The deep-action cap is a whole number of 1 or more, or empty for no cap.'); return; }
         setLoading(true);
-        
+        setError(null);
+        const data = {
+            name,
+            connectionId: formData.get('connectionId'),
+            targetUrls: targetUrls.join(', '),
+            scrapeFrequency: formData.get('scrapeFrequency'),
+            extractionMode: formData.get('extractionMode'),
+            scrapeStrategy: formData.get('scrapeStrategy'),
+            targetSellerType: formData.get('targetSellerType'),
+            delayBetweenPagesMs: String(delay),
+            delayJitterMs: String(jitter),
+            maxInteractionsPerRun: cap === null ? '' : String(cap),
+            enabled: formData.get('enabled') === 'on',
+        };
         try {
-            const formData = new FormData(e.currentTarget);
-            const data = {
-                name: formData.get('name'),
-                connectionId: formData.get('connectionId'),
-                targetUrls: formData.get('targetUrls'),
-                scrapeFrequency: formData.get('scrapeFrequency'),
-                extractionMode: formData.get('extractionMode'),
-                scrapeStrategy: formData.get('scrapeStrategy'),
-                targetSellerType: formData.get('targetSellerType'),
-                delayBetweenPagesMs: formData.get('delayBetweenPagesMs'),
-                delayJitterMs: formData.get('delayJitterMs'),
-                maxInteractionsPerRun: formData.get('maxInteractionsPerRun'),
-                enabled: formData.get('enabled') === 'on',
-            };
-            
-            if (initialData?.id) {
-                await updateScrapingTask(initialData.id, locationId, data);
-            } else {
-                await createScrapingTask(locationId, data);
-            }
-            
+            if (initialData?.id) await updateScrapingTask(initialData.id, locationId, data);
+            else await createScrapingTask(locationId, data);
             router.push('/settings/prospecting');
             router.refresh();
-        } catch (error) {
-            console.error(error);
-            alert("Failed to save Task. Check console.");
-        } finally {
+        } catch (err) {
+            setError(err instanceof Error && err.message ? err.message : 'The task could not be saved. Try again.');
             setLoading(false);
         }
     }
-    
+
     return (
-        <form onSubmit={handleSubmit} className="space-y-6 max-w-2xl bg-card p-6 border rounded-lg">
-            
-            <div className="grid gap-2">
-                <label className="text-sm font-medium">Task Name</label>
-                <Input name="name" required defaultValue={initialData?.name} placeholder="e.g. Bazaraki Paphos Rent" />
-            </div>
-            
-            <div className="grid gap-2">
-                <label className="text-sm font-medium">Required Connection (Auth/Limits)</label>
-                <select name="connectionId" required defaultValue={initialData?.connectionId} className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm">
-                    <option value="" disabled>Select a platform connection...</option>
-                    {connections.map(conn => (
-                         <option key={conn.id} value={conn.id}>{conn.name} ({conn.platform})</option>
-                    ))}
-                </select>
-            </div>
-
-            <div className="grid gap-2">
-                <label className="text-sm font-medium">Target URLs (Comma separated)</label>
-                <Input name="targetUrls" required defaultValue={initialData?.targetUrls?.join(', ')} placeholder="https://www.bazaraki.com/real-estate/..." />
-                <p className="text-xs text-muted-foreground">The bot will iterate over these URLs sequentially using the selected Connection's session limits.</p>
-            </div>
-            
-            <div className="grid grid-cols-2 gap-4">
-                <div className="grid gap-2">
-                    <label className="text-sm font-medium">Scrape Frequency</label>
-                    <select name="scrapeFrequency" defaultValue={initialData?.scrapeFrequency || 'daily'} className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm">
-                        <option value="hourly">Hourly</option>
-                        <option value="every_6h">Every 6 Hours</option>
-                        <option value="daily">Daily</option>
-                        <option value="weekly">Weekly</option>
+        <form onSubmit={handleSubmit} className="fm-set" noValidate>
+            <SettingsCard id="task" title="Task" help="What to scrape, with which connection, and how often.">
+                <Field label="Name" hint="For example, Bazaraki Paphos rent.">
+                    <input name="name" required maxLength={80} defaultValue={initialData?.name} className="fm-field" autoComplete="off" />
+                </Field>
+                <Field label="Connection" hint="Its sign-in and limits apply to this task.">
+                    <select name="connectionId" required defaultValue={initialData?.connectionId ?? ''} className="fm-field">
+                        <option value="" disabled>Choose a connection</option>
+                        {connections.map((conn) => <option key={conn.id} value={conn.id}>{conn.name} ({platformLabel(conn.platform)})</option>)}
                     </select>
+                </Field>
+                <Field label="Addresses to scrape" hint="One web address per line, or separated by commas. They are scraped one after the other.">
+                    <textarea name="targetUrls" required rows={3} className="fm-field" defaultValue={initialData?.targetUrls?.join('\n')} placeholder="https://www.bazaraki.com/real-estate/..." />
+                </Field>
+                <div className="fm-set-grid">
+                    <Field label="How often">
+                        <select name="scrapeFrequency" defaultValue={initialData?.scrapeFrequency || 'daily'} className="fm-field">
+                            {FREQUENCY_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                        </select>
+                    </Field>
+                    <Field label="Sellers to look for">
+                        <select name="targetSellerType" defaultValue={initialData?.targetSellerType || 'individual'} className="fm-field">
+                            {SELLER_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                        </select>
+                    </Field>
                 </div>
-                
-                <div className="grid gap-2">
-                    <label className="text-sm font-medium">Extraction Mode</label>
-                    <select name="extractionMode" defaultValue={initialData?.extractionMode || 'hybrid'} className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm">
-                        <option value="css_selectors">Strict CSS Selectors</option>
-                        <option value="ai_extraction">AI Extraction</option>
-                        <option value="hybrid">Hybrid (CSS + AI Fallback)</option>
-                    </select>
-                </div>
-            </div>
+                <label className="fm-check">
+                    <input type="checkbox" name="enabled" defaultChecked={initialData ? initialData.enabled : true} />
+                    <span><strong>Active.</strong> The task runs on its schedule. Clear this to pause it.</span>
+                </label>
+            </SettingsCard>
 
-            <div className="grid grid-cols-2 gap-4">
-                <div className="grid gap-2">
-                    <label className="text-sm font-medium">Scrape Strategy</label>
-                    <select name="scrapeStrategy" defaultValue={initialData?.scrapeStrategy || 'shallow_duplication'} className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm">
-                        <option value="shallow_duplication">Shallow Duplication (Safe)</option>
-                        <option value="deep_extraction">Deep Extraction (Heavy Actions)</option>
-                    </select>
+            <SettingsCard id="method" title="How it reads the pages" help="The defaults suit most sites.">
+                <div className="fm-set-grid">
+                    <Field label="Reading method">
+                        <select name="extractionMode" defaultValue={initialData?.extractionMode || 'hybrid'} className="fm-field">
+                            {EXTRACTION_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                        </select>
+                    </Field>
+                    <Field label="Depth">
+                        <select name="scrapeStrategy" defaultValue={initialData?.scrapeStrategy || 'shallow_duplication'} className="fm-field">
+                            {STRATEGY_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                        </select>
+                    </Field>
                 </div>
-                
-                <div className="grid gap-2">
-                    <label className="text-sm font-medium">Target Seller Type</label>
-                    <select name="targetSellerType" defaultValue={initialData?.targetSellerType || 'individual'} className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm">
-                        <option value="individual">Individual</option>
-                        <option value="agency">Agency</option>
-                        <option value="all">All</option>
-                    </select>
+                <div className="fm-set-grid">
+                    <Field label="Pause between pages (ms)" hint="Longer is gentler on the site.">
+                        <input name="delayBetweenPagesMs" type="number" inputMode="numeric" min={0} step={100} defaultValue={initialData?.delayBetweenPagesMs ?? 3000} className="fm-field" />
+                    </Field>
+                    <Field label="Random extra pause (ms)" hint="Added to each pause so requests look less regular.">
+                        <input name="delayJitterMs" type="number" inputMode="numeric" min={0} step={100} defaultValue={initialData?.delayJitterMs ?? 1500} className="fm-field" />
+                    </Field>
+                    <Field label="Deep actions per run" hint="Leave empty for no cap.">
+                        <input name="maxInteractionsPerRun" type="number" inputMode="numeric" min={1} defaultValue={initialData?.maxInteractionsPerRun ?? ''} className="fm-field" />
+                    </Field>
                 </div>
-            </div>
+            </SettingsCard>
 
-            <div className="grid grid-cols-3 gap-4">
-                <div className="grid gap-2">
-                    <label className="text-sm font-medium">Base Delay (ms)</label>
-                    <Input name="delayBetweenPagesMs" type="number" defaultValue={initialData?.delayBetweenPagesMs || 3000} placeholder="3000" />
-                </div>
-                <div className="grid gap-2">
-                    <label className="text-sm font-medium">Delay Jitter (ms)</label>
-                    <Input name="delayJitterMs" type="number" defaultValue={initialData?.delayJitterMs || 1500} placeholder="1500" />
-                </div>
-                <div className="grid gap-2">
-                    <label className="text-sm font-medium">Max Deep Actions / Run</label>
-                    <Input name="maxInteractionsPerRun" type="number" defaultValue={initialData?.maxInteractionsPerRun} placeholder="Empty = No Cap" />
-                </div>
-            </div>
-
-            <div className="flex items-center gap-2 mt-4 border-t pt-4">
-                <input type="checkbox" id="enabled" name="enabled" defaultChecked={initialData ? initialData.enabled : true} className="w-4 h-4" />
-                <label htmlFor="enabled" className="text-sm font-medium">Task Active</label>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-4">
-                <Button variant="outline" type="button" onClick={() => router.back()}>Cancel</Button>
-                <Button type="submit" disabled={loading}>{loading ? 'Saving...' : 'Save Task'}</Button>
+            <div className="fm-set-actions">
+                <SaveNote error={error} />
+                <FormButton disabled={loading} onClick={() => router.back()}>Cancel</FormButton>
+                <FormButton type="submit" variant="primary" loading={loading}>{initialData ? 'Save task' : 'Create task'}</FormButton>
             </div>
         </form>
     );

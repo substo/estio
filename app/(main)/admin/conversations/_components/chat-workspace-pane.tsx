@@ -22,7 +22,7 @@ export function ChatWorkspacePane({
 }: ChatWorkspacePaneProps) {
     if (!activeConversation) {
         return (
-            <div className="h-full min-h-0 flex items-center justify-center text-gray-400 bg-slate-50 dark:bg-slate-950 dark:text-slate-500">
+            <div className="h-full min-h-0 flex items-center justify-center text-form-muted bg-form-soft">
                 Select a conversation
             </div>
         );

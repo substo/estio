@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { StudioTime } from "@/app/(main)/studio/_components/studio-time";
 import { Conversation, Message } from "@/lib/ghl/conversations";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -497,7 +498,7 @@ export function ChatWindow({
             className={cn("h-full min-h-0 flex flex-col min-w-0 overflow-hidden", surfaceTheme.rootClassName)}
         >
             {/* Header */}
-            <div className="h-12 border-b flex items-center px-3 sm:h-16 sm:px-6 shrink-0 justify-between bg-white z-10 shadow-sm gap-2 dark:border-slate-800 dark:bg-slate-950">
+            <div className="h-12 border-b flex items-center px-3 sm:h-16 sm:px-6 shrink-0 justify-between bg-form-surface z-10 shadow-sm gap-2">
                 <div className="flex items-center gap-2 min-w-0 flex-1">
                     {onBack && (
                         <Button
@@ -507,14 +508,14 @@ export function ChatWindow({
                             onClick={onBack}
                             title="Back to conversations"
                         >
-                            <ArrowLeft className="h-4 w-4 text-gray-500 dark:text-slate-400" />
+                            <ArrowLeft className="h-4 w-4 text-form-muted" />
                         </Button>
                     )}
                     <div className="w-0 flex-1 min-w-0 overflow-hidden">
-                        <h3 className="block w-full truncate font-bold text-gray-900 dark:text-slate-100">{conversation.contactName || "Unknown Contact"}</h3>
+                        <h3 className="block w-full truncate font-bold text-form-ink">{conversation.contactName || "Unknown Contact"}</h3>
                         <div className="flex items-center gap-2 mt-0.5 min-w-0">
                             <span className={cn("flex h-2 w-2 rounded-full shrink-0", conversationLifecycle.dotClassName)} />
-                            <p className="text-xs text-gray-500 font-medium truncate min-w-0 flex-1 dark:text-slate-400">
+                            <p className="text-xs text-form-muted font-medium truncate min-w-0 flex-1">
                                 {conversationChannelLabel} • {conversationLifecycle.label}
                             </p>
                         </div>
@@ -529,7 +530,7 @@ export function ChatWindow({
                             onClick={onOpenMissionControl}
                             title="Open AI Coordinator"
                         >
-                            <ListTodo className="h-4 w-4 text-gray-500 dark:text-slate-400" />
+                            <ListTodo className="h-4 w-4 text-form-muted" />
                         </Button>
                     )}
                     {selectionBatch.length > 0 && (
@@ -567,7 +568,7 @@ export function ChatWindow({
                                 onClick={handleClearSelectionBatch}
                                 title="Clear queued summary snippets"
                             >
-                                <Trash2 className="h-3.5 w-3.5 text-gray-500 dark:text-slate-400" />
+                                <Trash2 className="h-3.5 w-3.5 text-form-muted" />
                             </Button>
                         </>
                     )}
@@ -582,7 +583,7 @@ export function ChatWindow({
                             aria-label={whatsAppHistorySync.status === "syncing" ? "Syncing WhatsApp history" : "Sync WhatsApp history"}
                         >
                             <RefreshCw className={cn(
-                                "h-4 w-4 text-gray-500 dark:text-slate-400",
+                                "h-4 w-4 text-form-muted",
                                 whatsAppHistorySync.status === "syncing" && "animate-spin",
                             )} />
                         </Button>
@@ -600,9 +601,9 @@ export function ChatWindow({
                                         title="Transcribe unprocessed audio"
                                     >
                                         {isBulkTranscribingAudio ? (
-                                            <Loader2 className="h-4 w-4 animate-spin text-gray-500 dark:text-slate-400" />
+                                            <Loader2 className="h-4 w-4 animate-spin text-form-muted" />
                                         ) : (
-                                            <AudioLines className="h-4 w-4 text-gray-500 dark:text-slate-400" />
+                                            <AudioLines className="h-4 w-4 text-form-muted" />
                                         )}
                                     </Button>
                                 </DropdownMenuTrigger>
@@ -627,11 +628,11 @@ export function ChatWindow({
                         onClick={() => setShowTranscriptSearch((prev) => !prev)}
                         title="Search conversation"
                     >
-                        <Search className="h-4 w-4 text-gray-500 dark:text-slate-400" />
+                        <Search className="h-4 w-4 text-form-muted" />
                     </Button>
                     {isEmailConversation && onFetchHistory && (
                         <Button variant="ghost" size="icon" className="hidden sm:inline-flex" onClick={onFetchHistory} title="Fetch Gmail History">
-                            <RefreshCw className="h-4 w-4 text-gray-500 dark:text-slate-400" />
+                            <RefreshCw className="h-4 w-4 text-form-muted" />
                         </Button>
                     )}
 
@@ -639,7 +640,7 @@ export function ChatWindow({
                         <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                                 <Button variant="ghost" size="icon" className="h-8 w-8 sm:hidden" title="More actions">
-                                    <MoreHorizontal className="h-4 w-4 text-gray-500 dark:text-slate-400" />
+                                    <MoreHorizontal className="h-4 w-4 text-form-muted" />
                                 </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end" className="w-52">
@@ -690,9 +691,9 @@ export function ChatWindow({
                     aria-live="polite"
                     className={cn(
                         "flex shrink-0 items-start gap-2 border-b px-4 py-2 text-xs",
-                        whatsAppHistorySync.status === "syncing" && "border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-900 dark:bg-sky-950/60 dark:text-sky-200",
-                        whatsAppHistorySync.status === "success" && "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200",
-                        whatsAppHistorySync.status === "error" && "border-red-200 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950/60 dark:text-red-200",
+                        whatsAppHistorySync.status === "syncing" && "border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-form-soft text-form-accent",
+                        whatsAppHistorySync.status === "success" && "border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-form-added-bg text-form-added-text",
+                        whatsAppHistorySync.status === "error" && "border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg text-form-danger",
                     )}
                 >
                     {whatsAppHistorySync.status === "syncing" && <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin" />}
@@ -701,12 +702,12 @@ export function ChatWindow({
             )}
 
             {showTranscriptSearch && (
-                <div className="border-b bg-slate-50/80 px-4 py-3 space-y-3 dark:border-slate-800 dark:bg-slate-950/90">
+                <div className="border-b bg-[color:color-mix(in_srgb,var(--form-soft)_80%,var(--form-surface))] px-4 py-3 space-y-3">
                     {showTranscriptSearch && (
-                        <div className="rounded-md border border-slate-200 bg-white p-3 space-y-2 dark:border-slate-800 dark:bg-slate-900">
+                        <div className="rounded-md border border-form-line bg-form-surface p-3 space-y-2">
                             <div className="flex items-center gap-2">
-                                <Search className="h-4 w-4 text-slate-600 dark:text-slate-300" />
-                                <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">Search</p>
+                                <Search className="h-4 w-4 text-form-body" />
+                                <p className="text-xs font-semibold text-form-ink">Search</p>
                             </div>
                             <div className="flex items-center gap-2">
                                 <Input
@@ -740,7 +741,7 @@ export function ChatWindow({
                                             "rounded border px-2 py-0.5 text-[10px] transition-colors",
                                             transcriptSearchQuery.trim().toLowerCase() === keyword.toLowerCase()
                                                 ? surfaceTheme.searchActiveChipClassName
-                                                : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                                                : "border-form-line bg-form-soft text-form-body hover:bg-form-soft"
                                         )}
                                         onClick={() => handleTranscriptKeyword(keyword)}
                                         disabled={isTranscriptSearching}
@@ -750,32 +751,32 @@ export function ChatWindow({
                                 ))}
                             </div>
                             {transcriptSearchError && (
-                                <div className="rounded border border-red-200 bg-red-50 px-2 py-1 text-[11px] text-red-700">
+                                <div className="rounded border border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg px-2 py-1 text-[11px] text-form-danger">
                                     {transcriptSearchError}
                                 </div>
                             )}
                             {!transcriptSearchError && transcriptSearchQuery.trim() && !isTranscriptSearching && (
-                                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                                <div className="text-[11px] text-form-muted">
                                     {transcriptSearchTotal > 0
                                         ? `Showing ${transcriptSearchResults.length} of ${transcriptSearchTotal} matches.`
                                         : "No matches found for this query."}
                                 </div>
                             )}
                             {transcriptSearchResults.length > 0 && (
-                                <div className="max-h-52 space-y-1 overflow-y-auto rounded border border-slate-200 bg-slate-50 p-1.5 dark:border-slate-800 dark:bg-slate-950">
+                                <div className="max-h-52 space-y-1 overflow-y-auto rounded border border-form-line bg-form-soft p-1.5">
                                     {transcriptSearchResults.map((match) => (
                                         <button
                                             key={`${match.transcriptId}:${match.messageId}`}
                                             type="button"
                                             onClick={() => jumpToMessage(match.messageId)}
-                                            className={cn("w-full rounded border border-transparent bg-white px-2 py-1.5 text-left text-[11px] dark:bg-slate-900", surfaceTheme.searchResultHoverClassName)}
+                                            className={cn("w-full rounded border border-transparent bg-form-surface px-2 py-1.5 text-left text-[11px]", surfaceTheme.searchResultHoverClassName)}
                                         >
-                                            <div className="flex items-center gap-2 text-[10px] text-slate-500 dark:text-slate-400">
-                                                <span>{new Date(match.messageDate).toLocaleString()}</span>
+                                            <div className="flex items-center gap-2 text-[10px] text-form-muted">
+                                                <span><StudioTime value={match.messageDate} /></span>
                                                 <span className="uppercase">{match.direction}</span>
-                                                {match.source === "transcript" && <span className="text-purple-500">transcript</span>}
+                                                {match.source === "transcript" && <span className="text-form-accent">transcript</span>}
                                             </div>
-                                            <p className="mt-0.5 text-slate-700 line-clamp-2 dark:text-slate-200">{match.snippet || "(empty snippet)"}</p>
+                                            <p className="mt-0.5 text-form-body line-clamp-2">{match.snippet || "(empty snippet)"}</p>
                                         </button>
                                     ))}
                                 </div>
@@ -786,8 +787,8 @@ export function ChatWindow({
             )}
 
             {shouldShowTranslationBanner && (
-                <div className="border-b bg-amber-50/70 px-3 py-1.5 sm:px-4 sm:py-2.5 dark:border-amber-900 dark:bg-amber-950/30">
-                    <div className="flex items-center justify-between gap-2 text-xs text-amber-900 sm:hidden dark:text-amber-100">
+                <div className="border-b bg-[color:color-mix(in_srgb,var(--form-notice-bg)_70%,var(--form-surface))] px-3 py-1.5 sm:px-4 sm:py-2.5">
+                    <div className="flex items-center justify-between gap-2 text-xs text-form-notice sm:hidden">
                         <span className="inline-flex min-w-0 items-center gap-1.5 font-medium">
                             <Languages className="h-3.5 w-3.5 shrink-0" />
                             <span className="truncate">Translate thread?</span>
@@ -813,7 +814,7 @@ export function ChatWindow({
                             </Button>
                         </div>
                     </div>
-                    <div className="hidden flex-wrap items-center gap-2 text-xs text-amber-900 sm:flex dark:text-amber-100">
+                    <div className="hidden flex-wrap items-center gap-2 text-xs text-form-notice sm:flex">
                         <Languages className="h-3.5 w-3.5" />
                         <span className="font-medium">Some inbound messages appear to be in another language.</span>
                         <Button
@@ -839,8 +840,8 @@ export function ChatWindow({
             )}
 
             {translationReadEnabled && inboundForeignCandidates.length >= 2 && (
-                <div className="border-b bg-slate-50 px-3 py-1.5 sm:px-4 sm:py-2 dark:border-slate-800 dark:bg-slate-950">
-                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 sm:hidden dark:text-slate-300">
+                <div className="border-b bg-form-soft px-3 py-1.5 sm:px-4 sm:py-2">
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-form-body sm:hidden">
                         <span className="inline-flex min-w-0 items-center gap-1.5 font-medium">
                             <Languages className="h-3.5 w-3.5 shrink-0" />
                             <span className="truncate">
@@ -851,7 +852,7 @@ export function ChatWindow({
                         </span>
                         <div className="flex shrink-0 items-center gap-1">
                             {(translatingVisibleThread || autoTranslatingThread) && (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-500 dark:text-slate-400" />
+                                <Loader2 className="h-3.5 w-3.5 animate-spin text-form-muted" />
                             )}
                             <DropdownMenu>
                                 <DropdownMenuTrigger asChild>
@@ -878,7 +879,7 @@ export function ChatWindow({
                             </DropdownMenu>
                         </div>
                     </div>
-                    <div className="hidden flex-wrap items-center gap-2 text-[11px] text-slate-600 sm:flex dark:text-slate-300">
+                    <div className="hidden flex-wrap items-center gap-2 text-[11px] text-form-body sm:flex">
                         <Languages className="h-3.5 w-3.5" />
                         <span className="font-medium">
                             {threadTranslationMode === "translated"
@@ -886,7 +887,7 @@ export function ChatWindow({
                                 : "Viewing original customer text."}
                         </span>
                         {(translatingVisibleThread || autoTranslatingThread) && (
-                            <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400">
+                            <span className="inline-flex items-center gap-1 text-form-muted">
                                 <Loader2 className="h-3 w-3 animate-spin" />
                                 Preparing translation
                             </span>
@@ -936,9 +937,9 @@ export function ChatWindow({
                     )}
 
                     {!loading && messages.length === 0 && (
-                        <div className="flex flex-col items-center justify-center h-full text-center text-gray-400 space-y-4 dark:text-slate-500">
-                            <div className="h-12 w-12 rounded-full bg-gray-100 flex items-center justify-center dark:bg-slate-900">
-                                <MessageSquare className="h-6 w-6 text-gray-300 dark:text-slate-600" />
+                        <div className="flex flex-col items-center justify-center h-full text-center text-form-muted space-y-4">
+                            <div className="h-12 w-12 rounded-full bg-form-soft flex items-center justify-center">
+                                <MessageSquare className="h-6 w-6 text-form-canvas" />
                             </div>
                             <p>No messages yet. Start the conversation!</p>
                         </div>
@@ -952,7 +953,7 @@ export function ChatWindow({
                                         item={item.activity}
                                         contactName={conversation.contactName}
                                         surfaceTheme={surfaceTheme}
-                                        onActivityUpdated={onActivityEntryUpdated}
+                                        onActivityUpdated={onActivityEntryUpdated as ComponentProps<typeof ActivityLogEntry>["onActivityUpdated"]}
                                         onActivityDeleted={onActivityEntryDeleted}
                                     />
                                 </div>
@@ -1043,35 +1044,35 @@ export function ChatWindow({
             />
 
             {activeScheduledMessages.length > 0 && (
-                <div className="border-t border-sky-100 bg-sky-50/70 px-3 py-2 dark:border-sky-900/50 dark:bg-sky-950/25">
+                <div className="border-t border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-[color:color-mix(in_srgb,var(--form-soft)_70%,var(--form-surface))] px-3 py-2">
                     <button
                         type="button"
                         className="flex w-full min-w-0 items-center justify-between gap-2 text-left"
                         onClick={() => setScheduledMessagesOpen((open) => !open)}
                     >
                         <span className="flex min-w-0 items-center gap-2">
-                            <CalendarClock className="h-4 w-4 shrink-0 text-sky-700 dark:text-sky-300" />
+                            <CalendarClock className="h-4 w-4 shrink-0 text-form-accent" />
                             <span className="min-w-0">
-                                <span className="block truncate text-xs font-semibold text-sky-900 dark:text-sky-100">
+                                <span className="block truncate text-xs font-semibold text-form-accent">
                                     {activeScheduledMessages.length} scheduled
                                     {nextScheduledMessage ? ` · ${formatScheduledDate(nextScheduledMessage.scheduledFor, nextScheduledMessage.scheduledTimeZone)}` : ""}
                                 </span>
                                 {nextScheduledMessage && (
-                                    <span className="block truncate text-[11px] text-sky-700 dark:text-sky-200">
+                                    <span className="block truncate text-[11px] text-form-accent">
                                         {nextScheduledMessage.body}
                                     </span>
                                 )}
                             </span>
                         </span>
-                        <span className="shrink-0 text-[11px] font-medium text-sky-700 dark:text-sky-200">
+                        <span className="shrink-0 text-[11px] font-medium text-form-accent">
                             {scheduledMessagesOpen ? "Hide" : "Review"}
                         </span>
                     </button>
 
                     {scheduledMessagesOpen && (
-                        <div className="mt-2 max-h-72 space-y-2 overflow-y-auto rounded-md border border-sky-100 bg-white p-2 shadow-sm dark:border-sky-900 dark:bg-slate-950">
+                        <div className="mt-2 max-h-72 space-y-2 overflow-y-auto rounded-md border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-form-surface p-2 shadow-sm">
                             {scheduledMessagesLoading ? (
-                                <div className="flex items-center gap-2 px-2 py-3 text-xs text-slate-500">
+                                <div className="flex items-center gap-2 px-2 py-3 text-xs text-form-muted">
                                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                                     Loading scheduled messages...
                                 </div>
@@ -1079,8 +1080,8 @@ export function ChatWindow({
                                 activeScheduledMessages.map((item) => {
                                     const isEditing = editingScheduledId === item.id;
                                     return (
-                                        <div key={item.id} className="rounded-md border border-slate-200 p-2 text-xs dark:border-slate-800">
-                                            <div className="mb-1 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                                        <div key={item.id} className="rounded-md border border-form-line p-2 text-xs">
+                                            <div className="mb-1 flex items-center justify-between gap-2 text-[11px] text-form-muted">
                                                 <span>
                                                     {item.channel} · {formatScheduledDate(item.scheduledFor, item.scheduledTimeZone)}
                                                     {item.scheduledTimeZone ? ` · ${item.scheduledTimeZone}` : ""}
@@ -1088,8 +1089,8 @@ export function ChatWindow({
                                                 <span className={cn(
                                                     "rounded px-1.5 py-0.5 font-medium",
                                                     item.reviewRecommended
-                                                        ? "bg-amber-50 text-amber-700"
-                                                        : "bg-slate-50 text-slate-600"
+                                                        ? "bg-form-notice-bg text-form-notice"
+                                                        : "bg-form-soft text-form-body"
                                                 )}>
                                                     {item.reviewRecommended ? "Review" : item.status}
                                                 </span>
@@ -1120,11 +1121,11 @@ export function ChatWindow({
                                                 </div>
                                             ) : (
                                                 <>
-                                                    <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-slate-800 dark:text-slate-100">
-                                                        <LinkifiedText text={item.body} linkClassName="text-sky-700 dark:text-sky-300" />
+                                                    <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-form-ink">
+                                                        <LinkifiedText text={item.body} linkClassName="text-form-accent" />
                                                     </p>
                                                     {item.lastError && (
-                                                        <div className="mt-1 rounded border border-red-200 bg-red-50 px-2 py-1 text-[11px] text-red-700">
+                                                        <div className="mt-1 rounded border border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg px-2 py-1 text-[11px] text-form-danger">
                                                             {item.lastError}
                                                         </div>
                                                     )}
@@ -1153,7 +1154,7 @@ export function ChatWindow({
                                                             type="button"
                                                             variant="ghost"
                                                             size="sm"
-                                                            className="h-7 gap-1 px-2 text-xs text-red-700 hover:bg-red-50 hover:text-red-800"
+                                                            className="h-7 gap-1 px-2 text-xs text-form-danger hover:bg-form-removed-bg hover:text-form-danger"
                                                             onClick={() => void handleCancelScheduledMessage(item.id)}
                                                         >
                                                             <X className="h-3.5 w-3.5" />

@@ -20,6 +20,7 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { SettingsPage } from "../../_components/settings-ui";
 
 interface ConnectionStatus {
     connected: boolean;
@@ -229,16 +230,10 @@ export default function MicrosoftIntegrationPage() {
     }
 
     return (
-        <div className="space-y-6">
-            <div>
-                <h1 className="text-2xl font-bold tracking-tight">Outlook / Microsoft Sync</h1>
-                <p className="text-muted-foreground">
-                    Connect your Microsoft account (Personal or Work) to sync Contacts and Emails.
-                </p>
-            </div>
+        <SettingsPage title="Microsoft Outlook" lead="Connect your Microsoft account (personal or work) to sync Contacts and email." crumbs={[{ label: "Integrations", href: "/settings/integrations" }, { label: "Microsoft Outlook" }]}>
 
             {success && (
-                <div className="rounded-md bg-green-50 p-4 text-green-700 dark:bg-green-900/10 dark:text-green-400">
+                <div className="rounded-md bg-form-added-bg p-4 text-form-added-text">
                     <div className="flex items-center">
                         <CheckCircle2 className="mr-2 h-5 w-5" />
                         <p>{success}</p>
@@ -247,7 +242,7 @@ export default function MicrosoftIntegrationPage() {
             )}
 
             {error && (
-                <div className="rounded-md bg-red-50 p-4 text-red-700 dark:bg-red-900/10 dark:text-red-400">
+                <div className="rounded-md bg-form-removed-bg p-4 text-form-danger">
                     <div className="flex items-center">
                         <AlertTriangle className="mr-2 h-5 w-5" />
                         <p>{error}</p>
@@ -267,15 +262,15 @@ export default function MicrosoftIntegrationPage() {
                         <div className="flex items-center justify-between rounded-lg border p-4">
                             <div className="flex items-center space-x-3">
                                 {status.renewing ? (
-                                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-100 text-blue-600 dark:bg-blue-900/20">
+                                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-form-soft text-form-accent">
                                         <Loader2 className="h-6 w-6 animate-spin" />
                                     </div>
                                 ) : status.connected ? (
-                                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-green-100 text-green-600 dark:bg-green-900/20">
+                                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-form-added-bg text-form-added-text">
                                         <CheckCircle2 className="h-6 w-6" />
                                     </div>
                                 ) : (
-                                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-100 text-gray-500 dark:bg-gray-800">
+                                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-form-soft text-form-muted">
                                         <XCircle className="h-6 w-6" />
                                     </div>
                                 )}
@@ -292,7 +287,7 @@ export default function MicrosoftIntegrationPage() {
                                         }
                                     </p>
                                     {status.sessionExpired && (
-                                        <p className="text-sm text-orange-600 dark:text-orange-400 mt-1 flex items-center gap-1">
+                                        <p className="text-sm text-form-notice mt-1 flex items-center gap-1">
                                             {status.renewing ? (
                                                 <Loader2 className="h-3 w-3 animate-spin" />
                                             ) : (
@@ -308,7 +303,7 @@ export default function MicrosoftIntegrationPage() {
                                         </p>
                                     )}
                                     {!status.renewing && status.autoRenewLastError && status.sessionExpired && (
-                                        <p className="text-xs text-red-600 dark:text-red-400 mt-1">
+                                        <p className="text-xs text-form-danger mt-1">
                                             Last auto-renew attempt failed
                                             {status.autoRenewLastErrorAt
                                                 ? ` ${formatDistanceToNow(new Date(status.autoRenewLastErrorAt), { addSuffix: true })}`
@@ -363,7 +358,7 @@ export default function MicrosoftIntegrationPage() {
                         <CardContent className="space-y-4 pt-4">
                             <div className="grid grid-cols-1 gap-4">
                                 <div className="flex items-center gap-3 p-3 bg-muted/40 rounded-lg">
-                                    <Activity className="h-5 w-5 text-blue-500" />
+                                    <Activity className="h-5 w-5 text-form-accent" />
                                     <div>
                                         <p className="text-sm font-medium">Last Inbox Sync</p>
                                         <p className="text-xs text-muted-foreground">
@@ -389,7 +384,7 @@ export default function MicrosoftIntegrationPage() {
                                 </div>
 
                                 <div className="flex items-center gap-3 p-3 bg-muted/40 rounded-lg">
-                                    <Clock className="h-5 w-5 text-green-500" />
+                                    <Clock className="h-5 w-5 text-form-added-text" />
                                     <div>
                                         <p className="text-sm font-medium">Auto-Sync</p>
                                         <p className="text-xs text-muted-foreground">
@@ -412,7 +407,7 @@ export default function MicrosoftIntegrationPage() {
                         </CardHeader>
                         <CardContent>
                             {status.method === 'puppeteer' && status.sessionExpired && status.recoverableSession && (
-                                <div className="mb-4 rounded-md bg-amber-50 p-3 text-amber-700 text-sm dark:bg-amber-900/10 dark:text-amber-400">
+                                <div className="mb-4 rounded-md bg-form-notice-bg p-3 text-form-notice text-sm">
                                     {status.renewing
                                         ? 'Automatic session renewal is in progress. This page will refresh status automatically.'
                                         : 'Your stored Outlook credentials are available. Automatic renewal is attempted in the background before reconnecting manually.'}
@@ -467,7 +462,7 @@ export default function MicrosoftIntegrationPage() {
                                 </TabsContent>
 
                                 <TabsContent value="browser" className="space-y-4 pt-4">
-                                    <div className="rounded-md bg-amber-50 p-3 text-amber-700 text-sm dark:bg-amber-900/10 dark:text-amber-400">
+                                    <div className="rounded-md bg-form-notice-bg p-3 text-form-notice text-sm">
                                         <strong>Alternative Method:</strong> Use this if your organization blocks OAuth app registrations.
                                         Your credentials are encrypted and stored securely.
                                     </div>
@@ -563,13 +558,13 @@ export default function MicrosoftIntegrationPage() {
                         <AlertDialogCancel>Cancel</AlertDialogCancel>
                         <AlertDialogAction
                             onClick={confirmDisconnect}
-                            className="bg-red-600 hover:bg-red-700 focus:ring-red-600"
+                            className="bg-form-removed-bg hover:bg-form-removed-bg focus:ring-red-600"
                         >
                             Disconnect
                         </AlertDialogAction>
                     </AlertDialogFooter>
                 </AlertDialogContent>
             </AlertDialog>
-        </div>
+        </SettingsPage>
     );
 }

@@ -1,5 +1,4 @@
 import { auth } from "@clerk/nextjs/server";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getAiModelPickerDefaults } from "@/lib/ai/fetch-models";
 import { GEMINI_FLASH_STABLE_FALLBACK, GOOGLE_AI_MODELS } from "@/lib/ai/models";
@@ -8,8 +7,9 @@ import { loadAiRuntimeSummary } from "@/lib/ai/settings/runtime-summary";
 import { LOCATION_CONFIG_DEFAULTS } from "@/lib/location-config/model";
 import { SETTINGS_DOMAINS, SETTINGS_SECRET_KEYS } from "@/lib/settings/constants";
 import { settingsService } from "@/lib/settings/service";
-import { Button } from "@/components/ui/button";
+import { FormButtonLink } from "@/components/form/button";
 import { requireSettingsContext } from "../context";
+import { SettingsCard, SettingsPage } from "../settings-ui";
 import { CrmFeatureSettingsForm, type AiSettingsInitialData } from "./crm-feature-settings-form";
 import { CRM_FEATURE_SETTINGS, type CrmFeatureSettingsSection } from "./fields";
 import { SkillRuntimeSettings } from "./skill-runtime-settings";
@@ -47,11 +47,14 @@ export async function CrmFeatureSettingsPage({ section }: { section: CrmFeatureS
         };
     }
 
-    return <main className="max-w-4xl space-y-6">
-        <header className="flex flex-wrap items-center justify-between gap-3">
-            <h1 className="text-2xl font-semibold tracking-tight">{title} settings</h1>
-            <Button asChild variant="outline"><Link href={featureHref}>Open feature</Link></Button>
-        </header>
+    const lead = {
+        conversations: "How AI replies and voice notes work in the inbox. Estio CRM only.",
+        contacts: "How contacts are classified and kept up to date. Estio CRM only.",
+        "live-assist": "Transcripts, AI disclosure and models for Live Assist. Estio CRM only.",
+        "property-media": "Image editing, listing import and content models. Estio CRM only.",
+    }[section];
+
+    return <SettingsPage title={title} lead={lead} width="form" actions={<FormButtonLink href={featureHref} variant="secondary">Open in CRM</FormButtonLink>}>
         <CrmFeatureSettingsForm
             key={locationId}
             section={section}
@@ -61,11 +64,8 @@ export async function CrmFeatureSettingsPage({ section }: { section: CrmFeatureS
             modelOptions={modelPicker?.models.length ? modelPicker.models : GOOGLE_AI_MODELS}
             hasGoogleAiApiKey={hasGoogleAiApiKey}
         />
-        {section === "conversations" && <details className="rounded-lg border p-4">
-            <summary className="cursor-pointer font-medium">Skill Runtime</summary>
-            <div className="mt-4">
-                <SkillRuntimeSettings locationId={locationId} summary={runtimeSummary} />
-            </div>
-        </details>}
-    </main>;
+        {section === "conversations" && <SettingsCard id="skill-runtime" title="Automations" help="Skills the assistant may run on its own. Each one has its own save.">
+            <SkillRuntimeSettings locationId={locationId} summary={runtimeSummary} />
+        </SettingsCard>}
+    </SettingsPage>;
 }

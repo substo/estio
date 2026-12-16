@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Plus, Download } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { FormButton } from '@/components/form/button';
 import {
     Dialog,
     DialogContent,
@@ -33,7 +33,7 @@ export function AddContactDialog({ locationId, leadSources }: { locationId: stri
 
     const handlePull = async () => {
         if (!crmId) {
-            toast.error("Please enter a Lead ID");
+            toast.error("Enter a lead ID to import.");
             return;
         }
 
@@ -41,12 +41,12 @@ export function AddContactDialog({ locationId, leadSources }: { locationId: stri
         try {
             const res = await previewLeadAction(crmId);
             if (!res.success) {
-                toast.error(res.error || "Failed to pull data");
+                toast.error(res.error || "Could not import this lead.");
                 return;
             }
 
             if (!res.data) {
-                toast.error("No data returned");
+                toast.error("The old CRM returned no data for this lead.");
                 return;
             }
 
@@ -57,7 +57,7 @@ export function AddContactDialog({ locationId, leadSources }: { locationId: stri
             setShowMerge(true); // Always show merge dialog to review, even if new
 
         } catch (error) {
-            toast.error("An error occurred");
+            toast.error("Could not reach the old CRM. Try again.");
         } finally {
             setIsPulling(false);
         }
@@ -93,23 +93,22 @@ export function AddContactDialog({ locationId, leadSources }: { locationId: stri
         <>
             <Dialog open={open} onOpenChange={setOpen}>
                 <DialogTrigger asChild>
-                    <Button>
-                        <Plus className="mr-2 h-4 w-4" />
-                        Add Contact
-                    </Button>
+                    <FormButton variant="primary" icon={<Plus className="h-4 w-4" aria-hidden="true" />}>
+                        Add contact
+                    </FormButton>
                 </DialogTrigger>
                 <DialogContent className="sm:max-w-[700px] max-h-[90vh] flex flex-col">
                     <DialogHeader>
-                        <DialogTitle>Add Contact</DialogTitle>
+                        <DialogTitle>Add contact</DialogTitle>
                         <DialogDescription>
-                            Add a new person manually or import from CRM.
+                            Fill in the details below, or import a lead from the old CRM first.
                         </DialogDescription>
                     </DialogHeader>
 
                     {/* Pull Section */}
-                    <div className="flex gap-2 items-end border-b pb-4 mb-4">
+                    <div className="flex gap-2 items-end pb-4 mb-4">
                         <div className="flex-1 space-y-1">
-                            <Label htmlFor="crmPullId" className="text-xs text-muted-foreground">Import from Old CRM (Lead ID)</Label>
+                            <Label htmlFor="crmPullId" className="text-xs text-muted-foreground">Import from the old CRM (lead ID)</Label>
                             <Input
                                 id="crmPullId"
                                 placeholder="e.g. 19572"
@@ -118,9 +117,9 @@ export function AddContactDialog({ locationId, leadSources }: { locationId: stri
                                 className="h-9"
                             />
                         </div>
-                        <Button variant="outline" size="sm" onClick={handlePull} disabled={isPulling} className="h-9">
-                            {isPulling ? "Pulling..." : <><Download className="mr-2 h-4 w-4" /> Pull</>}
-                        </Button>
+                        <FormButton variant="surface" onClick={handlePull} loading={isPulling} icon={<Download className="h-4 w-4" aria-hidden="true" />}>
+                            Import
+                        </FormButton>
                     </div>
 
                     <ContactForm

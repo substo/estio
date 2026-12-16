@@ -3963,6 +3963,8 @@ export async function saveSharedContact(params: {
   error?: string;
 }> {
     await assertCrmActionAllowed("contacts/actions.ts", "saveSharedContact");
+  let recoveryAccess: Awaited<ReturnType<typeof getActiveContactsAccess>> = null;
+  let resolvedLocationId: string | null = null;
   try {
     const { userId } = await auth();
     if (!userId) {
@@ -3982,8 +3984,10 @@ export async function saveSharedContact(params: {
       return { success: false, error: 'Location not found' };
     }
 
+    resolvedLocationId = location.id;
     const access = await getActiveContactsAccess(location.id);
     if (!access || access.userId !== userId) return { success: false, error: 'Unauthorized' };
+    recoveryAccess = access;
 
     const normalizedPhone = normalizePhone(params.phoneNumber);
     const normalizedEmail = (params.email || '').trim().toLowerCase() || null;
@@ -4086,16 +4090,16 @@ export async function saveSharedContact(params: {
 
       const existing = await db.contact.findFirst({
         where: {
-          locationId: location.id,
+          locationId: resolvedLocationId ?? params.locationId,
           ...(isPhone && params.phoneNumber ? { phone: normalizePhone(params.phoneNumber) } : {}),
           ...(isEmail && params.email ? { email: params.email.trim().toLowerCase() } : {}),
         },
         select: { id: true, name: true },
       });
 
-      if (existing) {
+      if (existing && recoveryAccess) {
         const allowed = await db.contact.findFirst({
-          where: { id: existing.id, ...buildContactManageWhere(access) },
+          where: { id: existing.id, ...buildContactManageWhere(recoveryAccess) },
           select: { id: true },
         });
         if (!allowed) {

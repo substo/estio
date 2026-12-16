@@ -2,18 +2,22 @@ import { studioRouteParams } from "@/lib/studio/route-context";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getStudioContentRecord } from "@/lib/studio/content";
+import { Crumbs, EmptyState, FormPage } from "@/components/form/content";
+import { formButtonClass } from "@/components/form/button";
 import { IdeaReviewStartForm } from "../../idea-reviews/start-form";
 export const dynamic = "force-dynamic";
 export default async function StartScriptBrief({ params }: { params: Promise<{ recordId: string }> }) {
   const { locationId, recordId } = await studioRouteParams(params); const data = await getStudioContentRecord(locationId, recordId);
   if (!data) notFound(); const { record } = data;
   const eligible = record.payload.stage === "idea" && !record.archived;
-  return <main className="mx-auto max-w-4xl space-y-6 p-6 md:p-10"><header className="space-y-2">
-    <Link href={`/studio/content/${recordId}`} className="text-sm text-primary hover:underline">Back to content</Link>
-    <h1 className="text-3xl font-semibold">Script brief: {record.title}</h1>
-    <p className="text-muted-foreground">Generate a saved advisory brief and first script from this idea and its linked research excerpts. At least one linked record must contain saved research text. Applying the draft is a separate action that clears approval and moves it to script stage.</p>
-  </header>
-    {eligible ? <IdeaReviewStartForm locationId={locationId} workflow="script_brief" ideas={[record]} /> : <p>Choose an unarchived item at idea stage before generating a brief.</p>}
-    <Link href={`/studio/content/script-briefs`} className="text-sm text-primary hover:underline">Recent script briefs</Link>
-  </main>;
+  return <FormPage width="form">
+    <header style={{ display: "grid", gap: "0.6rem" }}>
+      <Crumbs items={[{ label: "Content pipeline", href: "/studio/content" }, { label: record.title, href: `/studio/content/${recordId}` }, { label: "Script brief" }]} />
+      <h1 className="fm-title fm-title--compact">Script brief</h1>
+      <p className="fm-lead">Generate an advisory brief and first script from this idea and its linked research. At least one linked record must have saved research text. Applying the draft is a separate step. It clears approval and moves the piece to the script stage.</p>
+    </header>
+    {eligible ? <IdeaReviewStartForm locationId={locationId} workflow="script_brief" ideas={[record]} />
+      : <EmptyState title="This piece cannot have a brief" action={<Link href={`/studio/content/${recordId}`} className={formButtonClass({ variant: "secondary" })}>Back to the piece</Link>}>A brief needs an unarchived piece at the idea stage.</EmptyState>}
+    <div><Link href="/studio/content/script-briefs" className={formButtonClass({ variant: "ghost", size: "sm" })}>Recent script briefs</Link></div>
+  </FormPage>;
 }

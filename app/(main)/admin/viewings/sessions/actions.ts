@@ -106,14 +106,15 @@ async function requireAccessToViewing(viewingId: string) {
         return { ok: false as const, error: "Viewing not found" };
     }
 
-    const hasAccess = await verifyUserHasAccessToLocation(clerkUserId, viewing.contact.locationId);
+    const hasAccess = await verifyUserHasAccessToLocation(clerkUserId, viewing.contact!.locationId);
     if (!hasAccess) {
         return { ok: false as const, error: "Unauthorized" };
     }
 
+    // Viewings are always created with a contact and a property; the schema only marks them optional.
     return {
         ok: true as const,
-        viewing,
+        viewing: viewing as typeof viewing & { contact: NonNullable<typeof viewing.contact>; property: NonNullable<typeof viewing.property> },
         clerkUserId,
     };
 }

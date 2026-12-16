@@ -1,17 +1,18 @@
-import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
 
+/** The lead score as a round chip. Higher scores are darker; the number is always shown, so colour is never the only signal. */
 export function LeadScoreBadge({ score }: { score: number }) {
-    const color =
-        score >= 80 ? 'bg-green-500 text-white border-green-600' :
-        score >= 60 ? 'bg-emerald-400 text-white border-emerald-500' :
-        score >= 30 ? 'bg-yellow-400 text-yellow-950 border-yellow-500' :
-        score > 0  ? 'bg-gray-300 text-gray-700 border-gray-400' :
-                     'bg-gray-100 text-gray-400 border-gray-200 dark:bg-gray-800 dark:border-gray-700';
+    const tone =
+        score >= 80 ? 'bg-[var(--form-accent)] text-[var(--form-on-accent)]' :
+        score >= 60 ? 'bg-[color-mix(in_srgb,var(--form-accent)_70%,var(--form-surface))] text-[var(--form-on-accent)]' :
+        score >= 30 ? 'bg-[color-mix(in_srgb,var(--form-accent)_30%,var(--form-surface))] text-[var(--form-ink)]' :
+                      'bg-[var(--form-soft)] text-[var(--form-muted)]';
 
     return (
-        <span 
-            className={`inline-flex items-center justify-center h-7 w-7 rounded-full text-[11px] font-bold border ${color}`}
-            title={`Lead Score: ${score}`}
+        <span
+            className={cn("inline-flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-bold", tone)}
+            title={`Lead score: ${score}`}
+            aria-label={`Lead score ${score}`}
         >
             {score}
         </span>

@@ -1,11 +1,13 @@
 import db from "@/lib/db";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
+import { EmptyState, FormPage } from "@/components/form/content";
+import { formButtonClass } from "@/components/form/button";
 import { getRequestAuthRealm } from "@/lib/auth/request-realm";
 import { hasGoogleTokens } from "@/lib/google/credentials";
 
 import { AddContactDialog } from "./_components/add-contact-dialog";
 import { ContactRow } from "./_components/contact-row";
+import { ContactCard } from "./_components/contact-card";
 import { ContactFilters } from "./_components/contact-filters";
 import { GoogleContactImportDialogTrigger } from "./_components/google-contact-import-dialog-trigger";
 import { PipelineBoard } from "./_components/pipeline-board";
@@ -325,31 +327,30 @@ export default async function LeadsPage(props: { searchParams: Promise<ContactSe
         orderBy: { name: 'asc' }
     });
 
+    const hasCriteria = Boolean(q || type || priority || filter || source || agent || goal || stage || district || propertyRef || createdPreset || updatedPreset);
+    const timeZone = location.timeZone ?? null;
+
     return (
-        <div className="min-w-0 p-6">
-            <div className="flex flex-col sm:flex-row sm:justify-between items-start sm:items-center gap-4 mb-6">
-                <div>
-                    <h1 className="text-2xl font-bold">Contacts</h1>
-                    <p className="text-muted-foreground">Manage your contacts and leads.</p>
+        <FormPage width="page">
+            <header className="fm-page-head">
+                <div style={{ display: "grid", gap: "0.25rem" }}>
+                    <h1 className="fm-title fm-title--compact">Contacts</h1>
+                    <p className="fm-meta">
+                        {contacts.length === 0 ? "No contacts shown" : `${contacts.length} ${contacts.length === 1 ? "contact" : "contacts"} shown`}
+                        {effectiveScope === 'location' ? " · everyone in this Location" : " · assigned to you"}
+                    </p>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                    {canConfigureContacts && <Button asChild variant="outline"><Link href="/settings/contacts?from=crm">Contact settings</Link></Button>}
-                    {/* The AddContactDialog handles its own button, but to align them we might wrap it. 
-                        AddContactDialog currently renders a DialogTrigger with a Button.
-                    */}
-                    <div className="flex items-center">
-                        <GoogleContactImportDialogTrigger locationId={locationId} isGoogleConnected={isGoogleConnected} />
-                    </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+                    {canConfigureContacts && <Link href="/settings/contacts?from=crm" className={formButtonClass({ variant: "surface" })}>Contact settings</Link>}
+                    <GoogleContactImportDialogTrigger locationId={locationId} isGoogleConnected={isGoogleConnected} />
                     <AddContactDialog locationId={locationId} leadSources={leadSourceNames} />
                 </div>
-            </div>
+            </header>
 
             {q && category !== 'all' && !type && (
-                <div className="bg-blue-50/80 text-blue-800 px-4 py-3 rounded-md mb-4 text-sm flex items-center gap-2 dark:bg-blue-900/30 dark:text-blue-300">
-                    <span>
-                        Searching across <strong>all</strong> contacts. Clear your search to return to {category === 'business' ? 'Business' : 'Real Estate'} contacts.
-                    </span>
-                </div>
+                <p className="fm-panel" role="status">
+                    Searching all contacts, not only {category === 'business' ? 'business' : 'lead'} contacts. Clear the search to go back to that group.
+                </p>
             )}
 
             <ContactFilters
@@ -361,38 +362,44 @@ export default async function LeadsPage(props: { searchParams: Promise<ContactSe
             />
 
             {effectiveView === 'pipeline' ? (
-                <PipelineBoard 
+                <PipelineBoard
                     contacts={contacts}
                     stageCounts={stageCounts}
                     leadSources={leadSourceNames}
                     isGoogleConnected={isGoogleConnected}
                     isGhlConnected={!!location.ghlAccessToken}
                 />
+            ) : contacts.length === 0 ? (
+                <EmptyState
+                    title={hasCriteria ? "No contacts match these filters" : "No contacts yet"}
+                    action={hasCriteria
+                        ? <Link href="/admin/contacts" className={formButtonClass({ variant: "surface" })}>Clear filters</Link>
+                        : undefined}
+                >
+                    {hasCriteria
+                        ? "Change or clear the filters to see more contacts."
+                        : "Use Add contact to create the first one, or import them from Google."}
+                </EmptyState>
             ) : (
-                <div className="min-w-0 overflow-x-auto rounded-lg border">
-                    <table className="w-full min-w-[1292px] table-fixed text-left text-sm">
-                    <thead className="bg-gray-100 dark:bg-gray-800">
-                        <tr>
-                            <th className="w-[144px] p-4">Date</th>
-                            <th className="w-[180px] p-4">Name</th>
-                            <th className="w-[220px] p-4">Contact Info</th>
-                            <th className="w-[112px] p-4">Type</th>
-                            <th className="w-[320px] p-4">Roles & Properties</th>
-                            <th className="w-[96px] p-4">Score</th>
-                            <th className="w-[120px] p-4">Status</th>
-                            <th className="sticky right-16 z-20 w-[112px] bg-gray-100 p-4 shadow-[-1px_0_0_0_rgba(0,0,0,0.08)] dark:bg-gray-800">Conversation</th>
-                            <th className="sticky right-0 z-20 w-16 bg-gray-100 p-4 shadow-[-1px_0_0_0_rgba(0,0,0,0.08)] dark:bg-gray-800">Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {contacts.length === 0 ? (
+                <>
+                <div className="fm-table-wrap fm-table-wrap--cards">
+                    <table className="fm-table min-w-[1292px] table-fixed">
+                        <caption className="fm-sr">Contacts in the active Location, with contact details, type, roles, score, sync status and actions.</caption>
+                        <thead>
                             <tr>
-                                <td colSpan={9} className="p-8 text-center text-muted-foreground">
-                                    No contacts found matching your criteria.
-                                </td>
+                                <th scope="col" className="w-[144px]">Created</th>
+                                <th scope="col" className="w-[180px]">Name</th>
+                                <th scope="col" className="w-[220px]">Contact info</th>
+                                <th scope="col" className="w-[112px]">Type</th>
+                                <th scope="col" className="w-[320px]">Roles and properties</th>
+                                <th scope="col" className="w-[96px]">Score</th>
+                                <th scope="col" className="w-[120px]">Status</th>
+                                <th scope="col" className="fm-sticky fm-sticky-edge right-16 w-[112px]">Conversation</th>
+                                <th scope="col" className="fm-sticky fm-sticky-edge right-0 w-16">Edit</th>
                             </tr>
-                        ) : (
-                            contacts.map((contact, index) => (
+                        </thead>
+                        <tbody>
+                            {contacts.map((contact, index) => (
                                 <ContactRow
                                     key={contact.id}
                                     contact={contact as any}
@@ -402,13 +409,27 @@ export default async function LeadsPage(props: { searchParams: Promise<ContactSe
                                     currentIndex={index}
                                     isGoogleConnected={isGoogleConnected}
                                     isGhlConnected={!!location.ghlAccessToken}
+                                    timeZone={timeZone}
                                 />
-                            ))
-                        )}
-                    </tbody>
-                </table>
-            </div>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+                <ul className="fm-phone-cards" aria-label="Contacts" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+                    {contacts.map((contact) => (
+                        <ContactCard
+                            key={contact.id}
+                            contact={contact as any}
+                            canManage={canManageContact(access, contact.assignedUserId)}
+                            leadSources={leadSourceNames}
+                            isGoogleConnected={isGoogleConnected}
+                            isGhlConnected={!!location.ghlAccessToken}
+                            timeZone={timeZone}
+                        />
+                    ))}
+                </ul>
+                </>
             )}
-        </div>
+        </FormPage>
     );
 }

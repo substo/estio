@@ -110,12 +110,12 @@ export function DraftPanel() {
 
 
   return <section aria-label="Draft" className="space-y-4">
-    {plan.length ? <div className="space-y-2 rounded-xl border bg-card p-4">
+    {plan.length ? <div className="space-y-2 rounded-[var(--form-radius-block)] bg-[var(--form-soft)] p-4">
       <h2 className="flex items-center gap-2 text-sm font-semibold"><ListChecks aria-hidden="true" className="h-4 w-4" />Next steps</h2>
       <ol className="list-decimal space-y-1 pl-5 text-sm">{plan.map((step, index) => <li key={index}>{step}</li>)}</ol>
       <p className="text-xs text-muted-foreground">Updated by the assistant as you give feedback. It changes nothing by itself.</p>
     </div> : null}
-    <div className="space-y-3 rounded-xl border bg-card p-4 md:p-5">
+    <div className="space-y-3 rounded-[var(--form-radius-block)] bg-[var(--form-soft)] p-4 md:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold">Your draft</h2>
         {record ? <Link href={`/studio/content/${record.id}`} className="text-sm text-primary hover:underline">Open content record</Link> : null}
@@ -131,7 +131,7 @@ export function DraftPanel() {
         return <li key={stage} className="space-y-1.5 border-t pt-3 first:border-t-0 first:pt-0">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-medium">{stage}</h3>
-            {draft.approved ? <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700"><Check aria-hidden="true" className="h-3 w-3" />In use</span> : <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">Edited by you</span>}
+            {draft.approved ? <span className="inline-flex items-center gap-1 rounded-full bg-[var(--form-added-bg)] px-2 py-0.5 text-xs font-medium text-[var(--form-added-text)]"><Check aria-hidden="true" className="h-3 w-3" />In use</span> : <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">Edited by you</span>}
           </div>
           {editing === stage
             ? <div className="space-y-2">

@@ -3,7 +3,7 @@
 import { useState, useEffect, useActionState } from 'react';
 import { useFormStatus } from 'react-dom';
 import { Pencil } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { FormButton } from '@/components/form/button';
 import {
     Dialog,
     DialogContent,
@@ -29,9 +29,7 @@ function SubmitButton() {
     const { pending } = useFormStatus();
 
     return (
-        <Button type="submit" disabled={pending}>
-            {pending ? 'Saving...' : 'Save Changes'}
-        </Button>
+        <FormButton type="submit" variant="primary" loading={pending}>Save changes</FormButton>
     );
 }
 
@@ -90,7 +88,7 @@ function EditCompanyForm({ company, onSuccess }: { company: CompanyData; onSucce
                         <Label htmlFor={`company-name-${company.id}`} className="text-right">Name</Label>
                         <div className="col-span-3">
                             <Input id={`company-name-${company.id}`} name="name" defaultValue={company.name} required />
-                            {state.errors?.name && <p className="text-sm text-red-500 mt-1">{state.errors.name.join(', ')}</p>}
+                            {state.errors?.name && <p className="fm-note">{state.errors.name.join(', ')}</p>}
                         </div>
                     </div>
 
@@ -108,7 +106,7 @@ function EditCompanyForm({ company, onSuccess }: { company: CompanyData; onSucce
                                     <SelectItem value="Other">Other</SelectItem>
                                 </SelectContent>
                             </Select>
-                            {state.errors?.type && <p id={`company-type-error-${company.id}`} role="alert" className="text-sm text-red-500 mt-1">{state.errors.type.join(', ')}</p>}
+                            {state.errors?.type && <p id={`company-type-error-${company.id}`} role="alert" className="fm-note">{state.errors.type.join(', ')}</p>}
                         </div>
                     </div>
 
@@ -116,7 +114,7 @@ function EditCompanyForm({ company, onSuccess }: { company: CompanyData; onSucce
                         <Label htmlFor={`company-email-${company.id}`} className="text-right">Email</Label>
                         <div className="col-span-3">
                             <Input id={`company-email-${company.id}`} name="email" type="email" defaultValue={company.email || ''} />
-                            {state.errors?.email && <p className="text-sm text-red-500 mt-1">{state.errors.email.join(', ')}</p>}
+                            {state.errors?.email && <p className="fm-note">{state.errors.email.join(', ')}</p>}
                         </div>
                     </div>
 
@@ -124,7 +122,7 @@ function EditCompanyForm({ company, onSuccess }: { company: CompanyData; onSucce
                         <Label htmlFor={`company-phone-${company.id}`} className="text-right">Phone</Label>
                         <div className="col-span-3">
                             <Input id={`company-phone-${company.id}`} name="phone" type="tel" defaultValue={company.phone || ''} />
-                            {state.errors?.phone && <p className="text-sm text-red-500 mt-1">{state.errors.phone.join(', ')}</p>}
+                            {state.errors?.phone && <p className="fm-note">{state.errors.phone.join(', ')}</p>}
                         </div>
                     </div>
 
@@ -132,7 +130,7 @@ function EditCompanyForm({ company, onSuccess }: { company: CompanyData; onSucce
                         <Label htmlFor={`company-website-${company.id}`} className="text-right">Website</Label>
                         <div className="col-span-3">
                             <Input id={`company-website-${company.id}`} name="website" type="url" defaultValue={company.website || ''} placeholder="https://" />
-                            {state.errors?.website && <p className="text-sm text-red-500 mt-1">{state.errors.website.join(', ')}</p>}
+                            {state.errors?.website && <p className="fm-note">{state.errors.website.join(', ')}</p>}
                         </div>
                     </div>
 
@@ -142,7 +140,7 @@ function EditCompanyForm({ company, onSuccess }: { company: CompanyData; onSucce
                             <Label className="mb-2 block">Linked Properties</Label>
                             <div className="space-y-2">
                                 {company.propertyRoles?.map((role) => (
-                                    <div key={role.id} className="text-sm flex justify-between items-center bg-gray-50 dark:bg-gray-900 p-2 rounded">
+                                    <div key={role.id} className="text-sm flex justify-between items-center fm-panel">
                                         <span>
                                             <span className="font-medium">{role.role}</span> for {role.property.title}
                                         </span>
@@ -156,7 +154,7 @@ function EditCompanyForm({ company, onSuccess }: { company: CompanyData; onSucce
                             <Label className="mb-2 block">Linked Contacts</Label>
                             <div className="space-y-2">
                                 {company.contactRoles?.map((role) => (
-                                    <div key={role.id} className="text-sm flex justify-between items-center bg-gray-50 dark:bg-gray-900 p-2 rounded">
+                                    <div key={role.id} className="text-sm flex justify-between items-center fm-panel">
                                         <span>
                                             <span className="font-medium">{role.role}</span> - {role.contact.name}
                                         </span>
@@ -181,10 +179,10 @@ export function EditCompanyDialog({ company }: { company: CompanyData }) {
     return (
         <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
-                <Button variant="ghost" size="icon" className="h-10 w-10">
-                    <Pencil className="h-4 w-4" />
-                    <span className="sr-only">Edit {company.name}</span>
-                </Button>
+                <FormButton variant="ghost" size="icon-sm" title={`Edit ${company.name}`}>
+                    <Pencil className="h-4 w-4" aria-hidden="true" />
+                    <span className="fm-sr">Edit {company.name}</span>
+                </FormButton>
             </DialogTrigger>
             <DialogContent className="sm:max-w-[500px] max-h-[85vh] flex flex-col">
                 <DialogHeader>

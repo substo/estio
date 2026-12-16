@@ -1,27 +1,46 @@
 import { studioRouteParams } from "@/lib/studio/route-context";
+import { StudioTime } from "../../../../_components/studio-time";
+import { getStudioAccess } from "@/lib/studio/access";
 import { TextRunProvenance } from "../../../../_components/text-run-provenance";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getStudioIdeaReview } from "@/lib/studio/idea-review";
+import { Crumbs, FormPage } from "@/components/form/content";
+import { formButtonClass } from "@/components/form/button";
+import { AutoRefresh } from "../../../../_components/auto-refresh";
 import { RefreshIdeaReview } from "../start-form";
+import { reviewIsWorking, reviewStatusLabel } from "../../review-status";
 export const dynamic = "force-dynamic";
 export default async function IdeaReviewPage({ params }: { params: Promise<{ reviewId: string }> }) {
-  const { locationId, reviewId } = await studioRouteParams(params); const data = await getStudioIdeaReview(locationId, reviewId); if (!data) notFound();
+  const { locationId, reviewId } = await studioRouteParams(params); const timeZone = (await getStudioAccess(locationId))?.timeZone; const data = await getStudioIdeaReview(locationId, reviewId); if (!data) notFound();
   const { review, job, stale } = data; const result = review.result;
-  return <main className="mx-auto max-w-4xl space-y-6 p-6 md:p-10">
-    <header className="space-y-2"><Link href={`/studio/content/idea-reviews`} className="text-sm text-primary hover:underline">Idea reviews</Link><h1 className="text-3xl font-semibold">Idea review result</h1><p className="text-sm text-muted-foreground">{review.model} · {review.prompt_version} · {new Date(review.created_at).toLocaleString("en-GB", { timeZone: "Asia/Nicosia" })}</p></header>
-    <p>Status: {result ? "Result saved" : job?.status ?? "unavailable"}</p>
-    {job?.last_error_message && !result ? <p role="alert" className="text-destructive">{job.last_error_message}</p> : null}
-    {!result ? <div className="flex flex-wrap gap-4"><RefreshIdeaReview /><Link href={`/studio/jobs`} className="text-sm text-primary hover:underline">Open jobs for retry or manager reconciliation</Link></div> : null}
-    {stale ? <p role="status" className="rounded-lg border p-4">An idea or linked source changed after this snapshot. This result is historical; review current records before acting.</p> : null}
+  const ideaTitle = (id: string) => review.snapshot.ideas.find(i => i.id === id)?.title ?? "Idea no longer available";
+  return <FormPage width="form">
+    <AutoRefresh active={reviewIsWorking(Boolean(result), job?.status)} />
+    <header style={{ display: "grid", gap: "0.6rem" }}>
+      <Crumbs items={[{ label: "Content pipeline", href: "/studio/content" }, { label: "Idea reviews", href: "/studio/content/idea-reviews" }, { label: "Result" }]} />
+      <h1 className="fm-title fm-title--compact">Idea review result</h1>
+      <p className="fm-meta">{review.model} · {review.prompt_version} · {<StudioTime value={review.created_at} timeZone={timeZone} />}</p>
+    </header>
+    <p className="fm-body" role="status">Status: {reviewStatusLabel(Boolean(result), job?.status, "Result saved")}</p>
+    {job?.last_error_message && !result ? <p role="alert" className="fm-note">{job.last_error_message}</p> : null}
+    {!result ? <div className="fm-decision"><RefreshIdeaReview /><Link href="/studio/jobs" className={formButtonClass({ variant: "ghost", size: "sm" })}>Open jobs to retry</Link></div> : null}
+    {stale ? <p role="status" className="fm-panel fm-body">An idea or linked source changed after this snapshot. This result is historical. Review the current records before you act.</p> : null}
     {result ? <>
-      <section className="space-y-2 rounded-xl border p-5"><h2 className="text-xl font-medium">Recommended: {review.snapshot.ideas.find(i => i.id === result.recommendation)?.title}</h2><p className="whitespace-pre-wrap">{result.reason}</p><Link href={`/studio/content/${result.recommendation}/script-briefs`} className="inline-block text-sm text-primary hover:underline">Draft a script brief from this idea</Link><h3 className="font-medium">Main verification gap</h3><p className="whitespace-pre-wrap">{result.verificationGap}</p></section>
-      {result.scores.map(s => <section key={s.ideaId} className="space-y-2 rounded-xl border p-5 text-sm">
-        <h2 className="font-medium">{review.snapshot.ideas.find(i => i.id === s.ideaId)?.title}</h2>
-        <p>Relevance {s.relevance}/5 · Evidence {s.evidence}/5 · Timeliness {s.timeliness}/5 · Differentiation {s.differentiation}/5 · Production ease {s.ease}/5</p>
-        <p className="whitespace-pre-wrap">{s.rationale}</p><p className="text-muted-foreground">Cited source IDs: {s.sourceIds.length ? s.sourceIds.join(", ") : "None — verify missing evidence"}</p>
+      <section aria-labelledby="recommended" className="fm-panel" style={{ gap: "0.75rem", padding: "1.25rem" }}>
+        <p className="fm-meta">Recommended</p>
+        <h2 id="recommended" className="fm-h2">{ideaTitle(result.recommendation)}</h2>
+        <p className="fm-body fm-prose">{result.reason}</p>
+        <h3 className="fm-h4">Main verification gap</h3>
+        <p className="fm-body fm-prose">{result.verificationGap}</p>
+        <div><Link href={`/studio/content/${result.recommendation}/script-briefs`} className={formButtonClass({ variant: "primary", size: "sm" })}>Draft a script brief from this idea</Link></div>
+      </section>
+      {result.scores.map(s => <section key={s.ideaId} className="fm-item" style={{ background: "var(--form-soft)", padding: "1rem 1.25rem" }}>
+        <h2 className="fm-h4">{ideaTitle(s.ideaId)}</h2>
+        <div className="fm-item-tags">{[["Relevance", s.relevance], ["Evidence", s.evidence], ["Timeliness", s.timeliness], ["Differentiation", s.differentiation], ["Production ease", s.ease]].map(([label, value]) => <span key={label} className="fm-tag">{label} {value}/5</span>)}</div>
+        <p className="fm-body fm-prose">{s.rationale}</p><p className="fm-meta">Cited source IDs: {s.sourceIds.length ? s.sourceIds.join(", ") : "None. Verify the missing evidence."}</p>
       </section>)}
     </> : null}
     <TextRunProvenance locationId={locationId} snapshot={review.snapshot} />
-  </main>;
+  </FormPage>;
 }

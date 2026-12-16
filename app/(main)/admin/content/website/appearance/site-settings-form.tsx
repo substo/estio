@@ -6,6 +6,7 @@ import { updateSiteSettings } from "./actions";
 import { Input } from "@/components/ui/input";
 
 import { Button } from "@/components/ui/button";
+import { FormButton } from "@/components/form/button";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { MediaUploader } from "@/components/ui/media-uploader";
@@ -25,11 +26,7 @@ const initialState = {
 
 function SubmitButton() {
     const { pending } = useFormStatus();
-    return (
-        <Button type="submit" disabled={pending}>
-            {pending ? "Saving..." : "Save Changes"}
-        </Button>
-    );
+    return <FormButton type="submit" variant="primary" loading={pending}>Save changes</FormButton>;
 }
 
 export function SiteSettingsForm({
@@ -127,9 +124,9 @@ export function SiteSettingsForm({
     // --- PREVIEW COMPONENT ---
     const ThemePreview = () => (
         <div className="border rounded-xl overflow-hidden shadow-sm mt-6">
-            <div className="bg-gray-100 border-b px-4 py-2 text-xs font-medium text-gray-500 flex justify-between items-center">
+            <div className="bg-form-soft border-b px-4 py-2 text-xs font-medium text-form-muted flex justify-between items-center">
                 <span>Theme Preview</span>
-                <span className="bg-white px-2 py-0.5 rounded border text-[10px]">Live Updates</span>
+                <span className="bg-form-surface px-2 py-0.5 rounded border text-[10px]">Live Updates</span>
             </div>
             {/* Mock Header */}
             <div className="border-b px-6 py-4 flex justify-between items-center" style={{ backgroundColor: backgroundColor }}>
@@ -159,10 +156,10 @@ export function SiteSettingsForm({
             </div>
             {/* Mock Features (Demonstrating Secondary Color) */}
             <div className="grid grid-cols-2 gap-4 p-6" style={{ backgroundColor: secondaryColor }}>
-                <div className="bg-white/50 p-4 rounded-lg flex items-center justify-center text-sm font-medium" style={{ color: textColor }}>
+                <div className="bg-form-surface/50 p-4 rounded-lg flex items-center justify-center text-sm font-medium" style={{ color: textColor }}>
                     Feature 1
                 </div>
-                <div className="bg-white/50 p-4 rounded-lg flex items-center justify-center text-sm font-medium" style={{ color: textColor }}>
+                <div className="bg-form-surface/50 p-4 rounded-lg flex items-center justify-center text-sm font-medium" style={{ color: textColor }}>
                     Feature 2
                 </div>
             </div>
@@ -172,18 +169,18 @@ export function SiteSettingsForm({
     return (
         <div className="space-y-8">
             {/* AI DESIGNER PANEL */}
-            <div className="bg-gradient-to-r from-indigo-50 to-purple-50 border border-indigo-100 rounded-xl p-6 relative overflow-hidden">
+            <div className="bg-gradient-to-r from-indigo-50 to-purple-50 border border-form-line rounded-xl p-6 relative overflow-hidden">
                 <div className="absolute top-0 right-0 p-4 opacity-10">
-                    <Sparkles className="w-24 h-24 text-indigo-600" />
+                    <Sparkles className="w-24 h-24 text-form-accent" />
                 </div>
                 <div className="relative z-10">
-                    <div className="flex items-center gap-2 mb-2 text-indigo-700">
+                    <div className="flex items-center gap-2 mb-2 text-form-accent">
                         <Sparkles className="w-5 h-5" />
                         <h3 className="text-lg font-bold">AI Theme Designer</h3>
                     </div>
 
                     <div className="space-y-4">
-                        <p className="text-sm text-indigo-600/80 max-w-lg">
+                        <p className="text-sm text-form-accent max-w-lg">
                             Describe your style or provide a URL to extract branding from.
                         </p>
 
@@ -191,11 +188,11 @@ export function SiteSettingsForm({
                             <input
                                 type="checkbox"
                                 id="useResearchUrl"
-                                className="w-4 h-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                                className="w-4 h-4 rounded border-form-line text-form-accent focus:ring-form-line"
                                 checked={useResearchUrl}
                                 onChange={(e) => setUseResearchUrl(e.target.checked)}
                             />
-                            <label htmlFor="useResearchUrl" className="text-sm font-medium text-indigo-900 cursor-pointer select-none">
+                            <label htmlFor="useResearchUrl" className="text-sm font-medium text-form-accent cursor-pointer select-none">
                                 Research details from "Existing Website URL"
                             </label>
                         </div>
@@ -203,7 +200,7 @@ export function SiteSettingsForm({
                         {useResearchUrl && (
                             <Input
                                 placeholder="https://example.com"
-                                className="bg-white border-indigo-200 focus-visible:ring-indigo-500 mb-2"
+                                className="bg-form-surface border-form-line focus-visible:ring-form-line mb-2"
                                 value={researchUrl}
                                 onChange={(e) => setResearchUrl(e.target.value)}
                             />
@@ -212,7 +209,7 @@ export function SiteSettingsForm({
                         <div className="flex gap-3">
                             <Input
                                 placeholder={useResearchUrl ? 'Additional context (e.g. "Focus on the blue tones")' : 'Describe your desired theme...'}
-                                className="bg-white border-indigo-200 focus-visible:ring-indigo-500"
+                                className="bg-form-surface border-form-line focus-visible:ring-form-line"
                                 value={aiInstruction}
                                 onChange={(e) => setAiInstruction(e.target.value)}
                                 onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); handleAiThemeGenerate(); } }}
@@ -220,7 +217,7 @@ export function SiteSettingsForm({
                             <Button
                                 onClick={handleAiThemeGenerate}
                                 disabled={isGeneratingTheme}
-                                className="bg-indigo-600 hover:bg-indigo-700 text-white min-w-[140px]"
+                                className="bg-form-accent hover:bg-form-accent text-white min-w-[140px]"
                             >
                                 {isGeneratingTheme ? (
                                     <>
@@ -284,7 +281,7 @@ export function SiteSettingsForm({
                             Organization-level fallback for scheduling when an agent profile has no timezone.
                         </p>
                         {state?.errors?.locationTimeZone && (
-                            <p className="text-sm text-red-500">{state.errors.locationTimeZone[0]}</p>
+                            <p className="fm-note">{state.errors.locationTimeZone[0]}</p>
                         )}
                     </div>
                 </div>
@@ -310,7 +307,7 @@ export function SiteSettingsForm({
                                 maxLength={2}
                             />
                             {state?.errors?.marketCountryCode && (
-                                <p className="text-sm text-red-500">{state.errors.marketCountryCode[0]}</p>
+                                <p className="fm-note">{state.errors.marketCountryCode[0]}</p>
                             )}
                         </div>
                         <div className="grid gap-2">
@@ -322,7 +319,7 @@ export function SiteSettingsForm({
                                 defaultValue={marketProfile.countryName || ""}
                             />
                             {state?.errors?.marketCountryName && (
-                                <p className="text-sm text-red-500">{state.errors.marketCountryName[0]}</p>
+                                <p className="fm-note">{state.errors.marketCountryName[0]}</p>
                             )}
                         </div>
                         <div className="grid gap-2">
@@ -334,7 +331,7 @@ export function SiteSettingsForm({
                                 defaultValue={marketProfile.locale || ""}
                             />
                             {state?.errors?.marketLocale && (
-                                <p className="text-sm text-red-500">{state.errors.marketLocale[0]}</p>
+                                <p className="fm-note">{state.errors.marketLocale[0]}</p>
                             )}
                         </div>
                         <div className="grid gap-2">
@@ -347,7 +344,7 @@ export function SiteSettingsForm({
                                 maxLength={3}
                             />
                             {state?.errors?.marketCurrencyCode && (
-                                <p className="text-sm text-red-500">{state.errors.marketCurrencyCode[0]}</p>
+                                <p className="fm-note">{state.errors.marketCurrencyCode[0]}</p>
                             )}
                         </div>
                     </div>
@@ -361,7 +358,7 @@ export function SiteSettingsForm({
                         />
                         <p className="text-xs text-muted-foreground">Comma-separated language or locale codes used in this office&apos;s conversations.</p>
                         {state?.errors?.marketSupportedLanguages && (
-                            <p className="text-sm text-red-500">{state.errors.marketSupportedLanguages[0]}</p>
+                            <p className="fm-note">{state.errors.marketSupportedLanguages[0]}</p>
                         )}
                     </div>
                     <div className="grid gap-2">
@@ -377,7 +374,7 @@ export function SiteSettingsForm({
                             JSON array using id, label, aliases, parentId, and kind. Kinds: country, region, city, district, locality, neighborhood.
                         </p>
                         {state?.errors?.marketServiceAreas && (
-                            <p className="text-sm text-red-500">{state.errors.marketServiceAreas[0]}</p>
+                            <p className="fm-note">{state.errors.marketServiceAreas[0]}</p>
                         )}
                     </div>
                 </div>
@@ -386,13 +383,13 @@ export function SiteSettingsForm({
 
                 {/* AI Settings Redirect */}
                 <div className="flex items-center gap-2 p-4 bg-muted/30 rounded-lg">
-                    <div className="p-2 bg-indigo-50 rounded text-indigo-600">
+                    <div className="p-2 bg-form-soft rounded text-form-accent">
                         <Sparkles className="w-5 h-5" />
                     </div>
                     <div>
                         <h4 className="font-semibold text-sm">AI Configuration</h4>
                         <p className="text-xs text-muted-foreground">
-                            Manage AI connections, models and limits in the shared <Link href="/settings/ai?from=crm" className="text-indigo-600 hover:underline">AI Settings</Link> page.
+                            Manage AI connections, models and limits in the shared <Link href="/settings/ai?from=crm" className="text-form-accent hover:underline">AI Settings</Link> page.
                         </p>
                     </div>
                 </div>
@@ -415,7 +412,7 @@ export function SiteSettingsForm({
                         <div className="space-y-4">
                             <Label>Brand Logo</Label>
                             {logoUrl ? (
-                                <div className="relative w-full h-32 rounded-lg overflow-hidden border bg-gray-100 flex items-center justify-center">
+                                <div className="relative w-full h-32 rounded-lg overflow-hidden border bg-form-soft flex items-center justify-center">
                                     <img src={logoUrl} alt="Brand Logo" className="max-w-full max-h-full object-contain p-2" />
                                     <Button
                                         type="button"
@@ -441,7 +438,7 @@ export function SiteSettingsForm({
                         <div className="space-y-4">
                             <Label>Alternative Logo (Light/White)</Label>
                             {lightLogoUrl ? (
-                                <div className="relative w-full h-32 rounded-lg overflow-hidden border bg-slate-800 flex items-center justify-center">
+                                <div className="relative w-full h-32 rounded-lg overflow-hidden border bg-form-ink flex items-center justify-center">
                                     <img src={lightLogoUrl} alt="Light Logo" className="max-w-full max-h-full object-contain p-2" />
                                     <Button
                                         type="button"
@@ -468,7 +465,7 @@ export function SiteSettingsForm({
                             <div className="space-y-4">
                                 <Label>Brand Icon (UI)</Label>
                                 {iconUrl ? (
-                                    <div className="relative w-full h-32 rounded-lg overflow-hidden border bg-gray-100 flex items-center justify-center">
+                                    <div className="relative w-full h-32 rounded-lg overflow-hidden border bg-form-soft flex items-center justify-center">
                                         <img src={iconUrl} alt="Brand Icon" className="max-w-full max-h-full object-contain p-2" />
                                         <Button
                                             type="button"
@@ -494,7 +491,7 @@ export function SiteSettingsForm({
                             <div className="space-y-4">
                                 <Label>Favicon (Browser Tab)</Label>
                                 {faviconUrl ? (
-                                    <div className="relative w-full h-32 rounded-lg overflow-hidden border bg-gray-100 flex items-center justify-center">
+                                    <div className="relative w-full h-32 rounded-lg overflow-hidden border bg-form-soft flex items-center justify-center">
                                         <img src={faviconUrl} alt="Favicon" className="max-w-full max-h-full object-contain p-2" />
                                         <Button
                                             type="button"
@@ -574,11 +571,11 @@ export function SiteSettingsForm({
                     >
                         <CollapsibleTrigger asChild>
                             <Button variant="ghost" size="sm" className="w-full justify-between p-0 hover:bg-transparent">
-                                <span className="text-sm font-semibold text-gray-700">Advanced Color Palette</span>
+                                <span className="text-sm font-semibold text-form-ink">Advanced Color Palette</span>
                                 {isAdvancedColorsOpen ? (
-                                    <ChevronUp className="h-4 w-4 text-gray-500" />
+                                    <ChevronUp className="h-4 w-4 text-form-muted" />
                                 ) : (
-                                    <ChevronDown className="h-4 w-4 text-gray-500" />
+                                    <ChevronDown className="h-4 w-4 text-form-muted" />
                                 )}
                             </Button>
                         </CollapsibleTrigger>
@@ -764,31 +761,31 @@ export function SiteSettingsForm({
                 <Separator />
 
                 <div className="flex items-center gap-2 p-4 bg-muted/30 rounded-lg">
-                    <div className="p-2 bg-indigo-50 rounded text-indigo-600">
+                    <div className="p-2 bg-form-soft rounded text-form-accent">
                         <ExternalLink className="w-5 h-5" />
                     </div>
                     <div>
                         <h4 className="font-semibold text-sm">Navigation Menu</h4>
                         <p className="text-xs text-muted-foreground">
-                            Manage your site&apos;s header and footer links in the dedicated <Link href="/admin/content/website/navigation" className="text-indigo-600 hover:underline">Navigation Builder</Link>.
+                            Manage your site&apos;s header and footer links in the dedicated <Link href="/admin/content/website/navigation" className="text-form-accent hover:underline">Navigation Builder</Link>.
                         </p>
                     </div>
                 </div>
 
 
                 {state?.errors?._form && (
-                    <div className="p-3 bg-red-100 text-red-700 text-sm rounded-md">
+                    <div className="p-3 bg-form-removed-bg text-form-danger text-sm rounded-md">
                         {state.errors._form}
                     </div>
                 )}
                 {state?.errors?._version && (
-                    <div className="p-3 bg-red-100 text-red-700 text-sm rounded-md">
+                    <div className="p-3 bg-form-removed-bg text-form-danger text-sm rounded-md">
                         {state.errors._version}
                     </div>
                 )}
 
                 {state?.message && (
-                    <div className="p-3 bg-green-100 text-green-700 text-sm rounded-md">
+                    <div className="p-3 bg-form-added-bg text-form-added-text text-sm rounded-md">
                         {state.message}
                     </div>
                 )}

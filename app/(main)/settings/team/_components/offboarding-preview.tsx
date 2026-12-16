@@ -200,7 +200,7 @@ export function RemoveUserDialog({ source, activeLocation, members, hasOtherMemb
                     </Button>
                 </form>
 
-                {result && !result.success && <div role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900">{result.error}</div>}
+                {result && !result.success && <div role="alert" className="rounded-md border border-form-line bg-form-removed-bg p-3 text-sm text-form-danger">{result.error}</div>}
 
                 {preview && (
                     <div className="space-y-5" aria-live="polite">
@@ -240,13 +240,13 @@ export function RemoveUserDialog({ source, activeLocation, members, hasOtherMemb
                         </section>
 
                         {preview.blockingConditions.length > 0 ? (
-                            <section className="rounded-md border border-amber-300 bg-amber-50 p-3" aria-labelledby={`${fieldId}-blocking`}>
-                                <h3 id={`${fieldId}-blocking`} className="flex items-center gap-2 font-semibold text-amber-950"><AlertTriangle className="h-4 w-4" aria-hidden="true" />Removal cannot continue</h3>
-                                <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-amber-950">
+                            <section className="rounded-md border border-form-line bg-form-notice-bg p-3" aria-labelledby={`${fieldId}-blocking`}>
+                                <h3 id={`${fieldId}-blocking`} className="flex items-center gap-2 font-semibold text-form-notice"><AlertTriangle className="h-4 w-4" aria-hidden="true" />Removal cannot continue</h3>
+                                <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-form-notice">
                                     {preview.blockingConditions.map((condition) => <li key={condition}>{condition}</li>)}
                                 </ul>
                             </section>
-                        ) : <p className="rounded-md border border-green-200 bg-green-50 p-3 text-sm text-green-900">This removal is ready for confirmation.</p>}
+                        ) : <p className="rounded-md border border-form-line bg-form-added-bg p-3 text-sm text-form-added-text">This removal is ready for confirmation.</p>}
 
                         <details className="rounded-md border p-3 text-sm">
                             <summary className="cursor-pointer font-medium">View details</summary>
@@ -265,12 +265,12 @@ export function RemoveUserDialog({ source, activeLocation, members, hasOtherMemb
                         </details>
 
                         {preview.confirmationToken && preview.blockingConditions.length === 0 ? (
-                            <form onSubmit={handleExecute} className="space-y-4 rounded-md border border-red-300 bg-red-50 p-4" aria-labelledby={`${fieldId}-confirmation`}>
-                                <h3 id={`${fieldId}-confirmation`} className="font-semibold text-red-950">Confirm removal</h3>
-                                <p className="text-sm text-red-950">Type exactly: <code>{preview.confirmationPhrase}</code></p>
-                                <Label htmlFor={`${fieldId}-phrase`} className="text-red-950">Confirmation phrase</Label>
+                            <form onSubmit={handleExecute} className="space-y-4 rounded-md border border-form-line bg-form-removed-bg p-4" aria-labelledby={`${fieldId}-confirmation`}>
+                                <h3 id={`${fieldId}-confirmation`} className="font-semibold text-form-danger">Confirm removal</h3>
+                                <p className="text-sm text-form-danger">Type exactly: <code>{preview.confirmationPhrase}</code></p>
+                                <Label htmlFor={`${fieldId}-phrase`} className="text-form-danger">Confirmation phrase</Label>
                                 <Input id={`${fieldId}-phrase`} name="confirmationPhrase" required autoComplete="off" disabled={executing} />
-                                <label className="flex items-start gap-3 text-sm text-red-950">
+                                <label className="flex items-start gap-3 text-sm text-form-danger">
                                     <input name="acknowledgeNoHistoricalRewrite" type="checkbox" required disabled={executing} className="mt-1" />
                                     <span>{preview.mode === 'TRANSFER'
                                         ? 'I understand the current work listed above will be reassigned. Existing records, messages and past activity will not be copied or changed.'

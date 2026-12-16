@@ -35,6 +35,7 @@ import type { OldCrmSettingsSection } from "@/lib/crm/clear-old-crm-settings";
 import { analyzeCrmSchema, saveCrmSchema } from "@/app/(main)/admin/properties/import/actions";
 import { LeadSourceManager } from "../../crm/_components/lead-source-manager";
 import { ClearSettingsButton } from "./_components/clear-settings-button";
+import { SettingsPage } from "../../_components/settings-ui";
 
 type CrmSettingsFormValues = {
     locationId: string;
@@ -273,26 +274,9 @@ export default function OldCrmIntegrationPage() {
     const legacyModeEnabled = defaultValues.publicListingUrlMode === "LEGACY_EXTERNAL";
 
     return (
-        <div className="mx-auto w-full max-w-6xl space-y-6 p-6">
-            <div className="space-y-4">
-                <Button variant="ghost" size="sm" asChild className="w-fit px-0">
-                    <Link href="/settings/integrations">
-                        <ArrowLeft className="mr-2 h-4 w-4" />
-                        Integrations
-                    </Link>
-                </Button>
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="space-y-1">
-                        <h1 className="text-2xl font-bold tracking-tight">Old CRM Integration</h1>
-                        <p className="max-w-3xl text-sm text-muted-foreground">
-                            Connect the legacy admin site, control customer-facing listing URLs during migration, and configure lead import tooling.
-                        </p>
-                    </div>
-                    <Badge variant={legacyModeEnabled ? "default" : "secondary"} className="w-fit">
-                        {legacyModeEnabled ? "Legacy public links active" : "Estio public links active"}
-                    </Badge>
-                </div>
-            </div>
+        <SettingsPage title="Old CRM" width="page" crumbs={[{ label: "Integrations", href: "/settings/integrations" }, { label: "Old CRM" }]}
+            lead="Connect the legacy admin site, control customer-facing listing URLs during migration, and set up lead import."
+            actions={<span className="fm-tag">{legacyModeEnabled ? "Legacy public links active" : "Estio public links active"}</span>}>
 
             <form onSubmit={onSubmit} className="space-y-6">
                 <input type="hidden" name="locationId" value={defaultValues.locationId} />
@@ -727,7 +711,7 @@ export default function OldCrmIntegrationPage() {
             </div>
 
             <LeadSourceManagerWrapper locationId={defaultValues.locationId} />
-        </div>
+        </SettingsPage>
     );
 }
 

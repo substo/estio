@@ -4,7 +4,9 @@ import config from "@/config";
 import { SignIn, useAuth, useClerk, useSignIn } from "@clerk/nextjs";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { FormScope } from "@/components/form";
+import { FormButtonLink } from "@/components/form/button";
+import { formClerkAppearance } from "@/lib/auth/clerk-appearance";
 import { useBrandExperience } from "@/components/wrapper/brand-experience";
 import { safeAuthRedirect, signedInHandoff } from "@/lib/auth/host-routing-policy";
 
@@ -80,32 +82,40 @@ export function SignInContent() {
         window.location.replace(safeAuthRedirect(params.get("redirect_url"), brand, window.location.origin));
     }, [authLoaded, brand, isMounted, isSignedIn, returnTo]);
 
+    const destination = returnTo.startsWith("/admin") ? "CRM" : "Studio";
+    const Busy = ({ children }: { children: string }) => (
+        <div className="flex items-center gap-2 fm-meta" role="status">
+            <span className="fm-spinner" aria-hidden="true" />
+            <span>{children}</span>
+        </div>
+    );
+
     return (
-        <PageWrapper >
-            <div className="flex flex-col items-center min-w-screen justify-center my-[5rem]">
-                {ticketError ? <div className="mb-4 rounded bg-red-50 p-3 text-sm text-red-600">{ticketError}</div> : null}
-                {handoff === "stalled" ? (
-                    <div className="flex flex-col items-center gap-3 text-center text-sm text-muted-foreground">
-                        <p>You are signed in, but the session could not be confirmed yet.</p>
-                        <a className="font-medium text-primary hover:underline" href={returnTo}>Continue to {returnTo.startsWith("/admin") ? "CRM" : "Studio"}</a>
-                    </div>
-                ) : handoff === "redirect" ? (
-                    <div className="flex items-center gap-2 text-muted-foreground">
-                        <Loader2 className="h-5 w-5 animate-spin" />
-                        <span>Opening {returnTo.startsWith("/admin") ? "CRM" : "Studio"}...</span>
-                    </div>
-                ) : isProcessingTicket ? (
-                    <div className="flex items-center gap-2 text-muted-foreground">
-                        <Loader2 className="h-5 w-5 animate-spin" />
-                        <span>Switching user...</span>
-                    </div>
-                ) : isMounted ? (
-                    <SignIn {...(brand === "substo" ? { forceRedirectUrl: returnTo } : {})} />
-                ) : (
-                    <Loader2 className="h-8 w-8 animate-spin text-gray-300" />
-                )}
-            </div>
-        </PageWrapper>
+        <FormScope>
+            <PageWrapper>
+                <div className="flex min-h-[60vh] w-full flex-col items-center justify-center gap-4 px-4 py-16">
+                    {ticketError ? (
+                        <div role="alert" className="fm-panel fm-panel--danger max-w-md">
+                            <p className="fm-h4">The user switch did not work</p>
+                            <p className="fm-meta">{ticketError}</p>
+                        </div>
+                    ) : null}
+                    {handoff === "stalled" ? (
+                        <div className="grid justify-items-center gap-3 text-center">
+                            <p className="fm-lead">You are signed in, but the session could not be confirmed yet.</p>
+                            <FormButtonLink variant="primary" href={returnTo}>Continue to {destination}</FormButtonLink>
+                        </div>
+                    ) : handoff === "redirect" ? (
+                        <Busy>{`Opening ${destination}…`}</Busy>
+                    ) : isProcessingTicket ? (
+                        <Busy>Switching user…</Busy>
+                    ) : isMounted ? (
+                        <SignIn appearance={formClerkAppearance} {...(brand === "substo" ? { forceRedirectUrl: returnTo } : {})} />
+                    ) : (
+                        <span className="fm-spinner" role="status" aria-label="Loading" />
+                    )}
+                </div>
+            </PageWrapper>
+        </FormScope>
     );
 }
-

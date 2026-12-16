@@ -1,11 +1,16 @@
 import { ConnectionForm } from '../../_components/connection-form';
-import { getScrapingCredentials } from '../../actions';
+import { getScrapingCredentials, deleteScrapingConnection } from '../../actions';
 import { notFound } from 'next/navigation';
-import Link from 'next/link';
-import { Button } from '@/components/ui/button';
-import { Plus, Pencil } from 'lucide-react';
+import { FormButtonLink } from '@/components/form/button';
+import { EmptyState } from '@/components/form/content';
+import { StudioTime } from '@/app/(main)/studio/_components/studio-time';
+import { SettingsCard, SettingsPage } from '../../../_components/settings-ui';
+import { DeleteRecordButton } from '../../_components/delete-record-button';
+import { credentialStatus, platformLabel } from '../../_components/labels';
 import { ProspectingUnauthorized } from '../../_components/prospecting-unauthorized';
 import { getProspectingConnection, getProspectingLocationId } from '../../location';
+
+export const metadata = { title: 'Connection' };
 
 export default async function EditScrapingConnectionPage({ params }: { params: Promise<{ id: string }> }) {
     const { id } = await params;
@@ -16,76 +21,64 @@ export default async function EditScrapingConnectionPage({ params }: { params: P
     if (!connection) return notFound();
 
     const credentials = await getScrapingCredentials(connection.id);
+    const needsSignIn = credentials.some((c: any) => c.status === 'needs_auth');
+    const base = `/settings/prospecting/connections/${connection.id}`;
+
+    async function remove() {
+        'use server';
+        await deleteScrapingConnection(id, locationId!);
+    }
 
     return (
-        <div className="p-6 space-y-8 max-w-4xl max-w-2xl">
-            <div>
-                <h1 className="text-2xl font-bold mb-6">Edit Platform Connection</h1>
-                <ConnectionForm locationId={locationId} initialData={connection} />
-            </div>
+        <SettingsPage
+            title={connection.name}
+            lead={`${platformLabel(connection.platform)} connection.`}
+            crumbs={[{ label: 'Prospecting', href: '/settings/prospecting' }, { label: connection.name }]}
+        >
+            <ConnectionForm locationId={locationId} initialData={{ id: connection.id, name: connection.name, platform: connection.platform, enabled: connection.enabled }} />
 
-            <div className="border-t pt-8">
-                <div className="flex justify-between items-center mb-6">
-                    <div>
-                        <h2 className="text-xl font-bold">Credential Pool</h2>
-                        <p className="text-sm text-muted-foreground">Accounts that tasks will rotate through for this platform.</p>
-                    </div>
-                    <Link href={`/settings/prospecting/connections/${connection.id}/credentials/new`}>
-                        <Button className="gap-2">
-                            <Plus className="w-4 h-4" /> Add Credential
-                        </Button>
-                    </Link>
-                </div>
-
-                {credentials.some((c: any) => c.status === 'needs_auth') && (
-                    <div className="mb-6 p-4 border border-red-200 bg-red-50 text-red-800 rounded-md flex gap-3 items-start">
-                        <div className="mt-0.5">⚠️</div>
-                        <div>
-                            <h3 className="font-semibold text-sm">Authentication Required</h3>
-                            <p className="text-xs mt-1">
-                                One or more credentials have an expired session. Click the edit (pencil) icon next to the credential and generate a new WhatsApp QR code to resume scraping.
-                            </p>
-                        </div>
-                    </div>
+            <SettingsCard
+                id="accounts"
+                title="Accounts"
+                help="The accounts tasks sign in with. Tasks take turns across them."
+                actions={<FormButtonLink href={`${base}/credentials/new`} variant="secondary">Add account</FormButtonLink>}
+            >
+                {needsSignIn && (
+                    <p role="status" className="fm-panel fm-panel--danger">
+                        <strong>An account needs to sign in again.</strong> Open it and make a new QR code to start scraping again.
+                    </p>
                 )}
-
-                <div className="bg-card border rounded-lg shadow-sm">
-                    {credentials.length === 0 ? (
-                        <div className="p-8 text-center text-muted-foreground flex flex-col items-center justify-center">
-                            <p>No credentials added yet.</p>
-                            <p className="text-sm mt-1">Tasks using this connection will fail until a healthy login is provided.</p>
-                        </div>
-                    ) : (
-                        <ul className="divide-y relative">
-                            {credentials.map((cred: any) => (
-                                <li key={cred.id} className="p-4 flex items-center justify-between hover:bg-muted/50 transition-colors">
-                                    <div className="grid gap-1">
-                                        <div className="flex items-center gap-2">
-                                            <span className="font-medium text-sm">{cred.authUsername}</span>
-                                            {cred.status === 'active' && <span className="text-[10px] font-medium bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full uppercase">Active</span>}
-                                            {cred.status === 'rate_limited' && <span className="text-[10px] font-medium bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full uppercase">Rate Limited</span>}
-                                            {cred.status === 'banned' && <span className="text-[10px] font-medium bg-red-100 text-red-800 px-2 py-0.5 rounded-full uppercase">Banned</span>}
-                                            {cred.status === 'needs_auth' && <span className="text-[10px] font-medium bg-red-100 text-red-800 px-2 py-0.5 rounded-full uppercase">Needs Auth</span>}
+                {credentials.length === 0 ? (
+                    <EmptyState title="No accounts yet">Tasks that use this connection fail until an account is added.</EmptyState>
+                ) : (
+                    <ul className="fm-set-list">
+                        {credentials.map((cred: any) => {
+                            const status = credentialStatus(cred.status);
+                            return (
+                                <li key={cred.id} className="fm-set-item">
+                                    <div style={{ minWidth: 0, display: 'grid', gap: '0.25rem' }}>
+                                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' }}>
+                                            <span className="fm-h4" style={{ overflowWrap: 'anywhere' }}>{cred.authUsername || 'No username'}</span>
+                                            <span className={status.tone === 'ok' ? 'fm-tag fm-tag--ok' : status.tone === 'warn' ? 'fm-tag fm-tag--warn' : 'fm-tag'}>{status.label}</span>
                                         </div>
-                                        <div className="text-xs text-muted-foreground flex gap-4">
-                                            <span>Health: {cred.healthScore}/100</span>
-                                            {cred.lastUsedAt ? <span>Last Used: {new Date(cred.lastUsedAt).toLocaleString()}</span> : <span>Never Used</span>}
-                                            {cred.sessionState ? <span className="text-emerald-600">Session Cached</span> : <span className="text-amber-600">No Session</span>}
-                                        </div>
+                                        <p className="fm-meta">
+                                            Health {cred.healthScore}/100 · {cred.lastUsedAt ? <>last used <StudioTime value={cred.lastUsedAt} /></> : 'never used'} · {cred.sessionState ? 'signed in' : 'no saved session'}
+                                        </p>
                                     </div>
-                                    <div className="flex items-center gap-2">
-                                        <Link href={`/settings/prospecting/connections/${connection.id}/credentials/${cred.id}`}>
-                                            <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
-                                                <Pencil className="w-4 h-4" />
-                                            </Button>
-                                        </Link>
-                                    </div>
+                                    <FormButtonLink href={`${base}/credentials/${cred.id}`} size="sm" aria-label={`Edit account ${cred.authUsername ?? ''}`}>Edit</FormButtonLink>
                                 </li>
-                            ))}
-                        </ul>
-                    )}
-                </div>
-            </div>
-        </div>
+                            );
+                        })}
+                    </ul>
+                )}
+            </SettingsCard>
+
+            <SettingsCard id="danger-zone" danger title="Danger zone"
+                help="Deleting this connection also deletes its accounts, its scheduled tasks and their run history. Listings already found stay in your Lead inbox."
+                actions={<DeleteRecordButton label="Delete connection" title={`Delete ${connection.name}?`}
+                    description={`This deletes ${connection.name}, its ${credentials.length} account${credentials.length === 1 ? '' : 's'}, every task that uses it and their run history. It cannot be undone.`}
+                    onDelete={remove} redirectTo="/settings/prospecting" />}
+            />
+        </SettingsPage>
     );
 }

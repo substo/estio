@@ -28,7 +28,7 @@ export function SuggestionBubbles({ suggestions, onSelect, className }: Suggesti
     return (
         <TooltipProvider delayDuration={200}>
             <div className={cn(
-                "flex min-w-0 items-center gap-1.5 bg-gradient-to-r from-purple-50/60 to-transparent border-t border-purple-100/40 animate-in slide-in-from-bottom-2 fade-in duration-300",
+                "flex min-w-0 items-center gap-1.5 bg-gradient-to-r from-[color:color-mix(in_srgb,var(--form-soft)_60%,var(--form-surface))] to-transparent border-t border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] animate-in slide-in-from-bottom-2 fade-in duration-300",
                 className || "px-2 py-1"
             )}>
                 {/* Single sparkle icon with tooltip */}
@@ -36,12 +36,12 @@ export function SuggestionBubbles({ suggestions, onSelect, className }: Suggesti
                     <TooltipTrigger asChild>
                         <button
                             type="button"
-                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-purple-100/70 text-purple-500 transition-colors hover:bg-purple-200/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-300"
+                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[color:color-mix(in_srgb,var(--form-soft)_70%,var(--form-surface))] text-form-accent transition-colors hover:bg-[color:color-mix(in_srgb,var(--form-soft)_80%,var(--form-surface))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)]"
                             onClick={() => setCollapsed((current) => !current)}
                             aria-label={collapsed ? "Open AI quick replies" : "Hide AI quick replies"}
                             title={collapsed ? "Open AI quick replies" : "Hide AI quick replies"}
                         >
-                            <Sparkles className="w-3 h-3 text-purple-500" />
+                            <Sparkles className="w-3 h-3 text-form-accent" />
                         </button>
                     </TooltipTrigger>
                     <TooltipContent side="top" align="start" className="max-w-[200px]">
@@ -59,7 +59,7 @@ export function SuggestionBubbles({ suggestions, onSelect, className }: Suggesti
                             <button
                                 key={index}
                                 onClick={() => onSelect(suggestion)}
-                                className="max-w-[180px] shrink-0 rounded-full border border-purple-200/60 bg-white/80 px-2.5 py-1 text-[11px] text-slate-600 transition-colors hover:border-purple-300 hover:bg-purple-50"
+                                className="max-w-[180px] shrink-0 rounded-full border border-[color:color-mix(in_srgb,var(--form-accent)_60%,transparent)] bg-white/80 px-2.5 py-1 text-[11px] text-form-body transition-colors hover:border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] hover:bg-form-soft"
                             >
                                 <span className="block truncate">{suggestion}</span>
                             </button>

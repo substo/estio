@@ -56,8 +56,8 @@ export function TeamMembersList({ members, isAdmin, currentUserId }: TeamMembers
 
     if (members.length === 0) {
         return (
-            <div className="border rounded-lg p-12 text-center text-gray-500">
-                <UserIcon className="h-12 w-12 mx-auto mb-4 text-gray-300" />
+            <div className="border rounded-lg p-12 text-center text-form-muted">
+                <UserIcon className="h-12 w-12 mx-auto mb-4 text-form-muted" />
                 <h3 className="text-lg font-medium mb-2">No team members</h3>
                 <p>Invite users to give them access to this location.</p>
             </div>
@@ -83,7 +83,7 @@ export function TeamMembersList({ members, isAdmin, currentUserId }: TeamMembers
                             <TableRow key={member.id}>
                                 <TableCell>
                                     <div className="flex items-center gap-3">
-                                        <div className="h-8 w-8 rounded-full bg-gradient-to-br from-blue-500 to-purple-500 flex items-center justify-center text-white text-sm font-medium">
+                                        <div className="h-8 w-8 rounded-full bg-form-ink flex items-center justify-center text-form-canvas text-sm font-medium">
                                             {member.user.name?.[0]?.toUpperCase() || member.user.email[0].toUpperCase()}
                                         </div>
                                         <div>
@@ -91,7 +91,7 @@ export function TeamMembersList({ members, isAdmin, currentUserId }: TeamMembers
                                                 {member.user.name || 'Unnamed User'}
                                                 {isSelf && <Badge variant="outline" className="text-xs">You</Badge>}
                                             </div>
-                                            <div className="text-sm text-gray-500">{member.user.email}</div>
+                                            <div className="text-sm text-form-muted">{member.user.email}</div>
                                         </div>
                                     </div>
                                 </TableCell>
@@ -134,7 +134,7 @@ export function TeamMembersList({ members, isAdmin, currentUserId }: TeamMembers
                                         </Badge>
                                     )}
                                 </TableCell>
-                                <TableCell className="text-gray-500">
+                                <TableCell className="text-form-muted">
                                     {member.createdAt.toLocaleDateString()}
                                 </TableCell>
                                 {isAdmin && <TableCell className="text-right" />}

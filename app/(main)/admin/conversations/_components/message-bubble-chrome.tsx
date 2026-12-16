@@ -92,30 +92,30 @@ export const MessageBubbleChannelHeader = memo(function MessageBubbleChannelHead
 
             {/* Email Specific Header */}
             {isEmail && (
-                <div className="flex flex-col border-b border-gray-100">
+                <div className="flex flex-col border-b border-form-line">
                     {/* Top: Type Label and Expand Hint */}
-                    <div className={cn("px-4 py-2 text-xs font-semibold flex items-center justify-between gap-2", isOutbound ? "bg-blue-700/50 text-white border-b border-blue-500" : "bg-gray-50 text-gray-700")}>
+                    <div className={cn("px-4 py-2 text-xs font-semibold flex items-center justify-between gap-2", isOutbound ? "bg-[color:color-mix(in_srgb,var(--form-accent)_50%,var(--form-surface))] text-white border-b border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)]" : "bg-form-soft text-form-body")}>
                         <div className="flex items-center gap-2">
                             <Mail className="h-3 w-3 shrink-0" />
                             <span className="opacity-70 text-[10px] uppercase tracking-wider">Email Message</span>
                         </div>
-                        {!isExpanded && <span className={cn("font-normal text-[10px] shrink-0", isOutbound ? "text-blue-100" : "text-gray-400")}>Click to expand</span>}
+                        {!isExpanded && <span className={cn("font-normal text-[10px] shrink-0", isOutbound ? "text-form-accent" : "text-form-muted")}>Click to expand</span>}
                     </div>
 
                     {/* Middle: Subject */}
-                    <div className="px-4 py-2 bg-white">
-                        <span className="font-semibold text-sm text-gray-900 block break-words">{message.subject || "No Subject"}</span>
+                    <div className="px-4 py-2 bg-form-surface">
+                        <span className="font-semibold text-sm text-form-ink block break-words">{message.subject || "No Subject"}</span>
                     </div>
 
                     {/* Bottom: From -> To */}
                     {(message.contactName || message.emailFrom || message.emailTo) && (
-                        <div className="px-4 pb-2 flex flex-wrap items-center gap-2 text-xs text-gray-500 bg-white">
+                        <div className="px-4 pb-2 flex flex-wrap items-center gap-2 text-xs text-form-muted bg-form-surface">
                             <span className="flex items-center gap-1 max-w-[45%] truncate" title={message.emailFrom}>
-                                <span className="font-medium text-gray-600">From:</span> {message.emailFrom || (isOutbound ? "You" : message.contactName || "Contact")}
+                                <span className="font-medium text-form-body">From:</span> {message.emailFrom || (isOutbound ? "You" : message.contactName || "Contact")}
                             </span>
-                            <ArrowRight className="h-3 w-3 text-gray-300 shrink-0" />
+                            <ArrowRight className="h-3 w-3 text-form-canvas shrink-0" />
                             <span className="flex items-center gap-1 max-w-[45%] truncate" title={message.emailTo}>
-                                <span className="font-medium text-gray-600">To:</span> {message.emailTo || (isOutbound ? message.contactName || "Contact" : "You")}
+                                <span className="font-medium text-form-body">To:</span> {message.emailTo || (isOutbound ? message.contactName || "Contact" : "You")}
                             </span>
                         </div>
                     )}
@@ -134,16 +134,16 @@ export const MessageBubbleEmailExpandFooter = memo(function MessageBubbleEmailEx
 
     return (
         <div
-            className="bg-gray-50 border-t p-1 flex justify-center cursor-pointer hover:bg-gray-100 transition-colors"
+            className="bg-form-soft border-t p-1 flex justify-center cursor-pointer hover:bg-form-soft transition-colors"
             onClick={onExpandToggle}
         >
             {isExpanded ? (
-                <div className="flex items-center gap-1 text-[10px] uppercase font-bold text-gray-500">
+                <div className="flex items-center gap-1 text-[10px] uppercase font-bold text-form-muted">
                     <span className="opacity-0 group-hover:opacity-100 transition-opacity">Collapse</span>
                     <ChevronUp className="h-4 w-4" />
                 </div>
             ) : (
-                <div className="flex items-center gap-1 text-[10px] uppercase font-bold text-gray-500">
+                <div className="flex items-center gap-1 text-[10px] uppercase font-bold text-form-muted">
                     <span className="opacity-0 hover:opacity-100 transition-opacity">Expand</span>
                     <ChevronDown className="h-4 w-4" />
                 </div>
@@ -173,11 +173,11 @@ export const MessageBubbleTimestampStatusRow = memo(function MessageBubbleTimest
         })
         : null;
     const toneClassName: Record<OutboundWhatsAppUiTone, string> = {
-        muted: "text-gray-500 bg-gray-50 border-gray-100",
-        info: "text-blue-600 bg-blue-50 border-blue-100",
-        success: "text-blue-600 bg-blue-50 border-blue-100",
-        warning: "text-amber-600 bg-amber-50 border-amber-100",
-        danger: "text-red-500 bg-red-50 border-red-100",
+        muted: "text-form-muted bg-form-soft border-form-line",
+        info: "text-form-accent bg-form-soft border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)]",
+        success: "text-form-accent bg-form-soft border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)]",
+        warning: "text-form-notice bg-form-notice-bg border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)]",
+        danger: "text-form-danger bg-form-removed-bg border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)]",
     };
     const compactChannelLabel = isWhatsApp
         ? "WA"
@@ -213,22 +213,22 @@ export const MessageBubbleTimestampStatusRow = memo(function MessageBubbleTimest
                             {whatsAppUiState.icon === "clock" && <Clock className={cn("h-3 w-3 shrink-0", whatsAppUiState.showSpinner && "animate-spin")} />}
                             {whatsAppUiState.icon === "send" && <Send className="h-3 w-3 shrink-0" />}
                             {whatsAppUiState.icon === "check" && <Check className="h-3 w-3 shrink-0" />}
-                            {whatsAppUiState.icon === "checkCheck" && <CheckCheck className={cn("h-3 w-3 shrink-0", whatsAppUiState.label === "Read" ? "text-blue-500" : "")} />}
+                            {whatsAppUiState.icon === "checkCheck" && <CheckCheck className={cn("h-3 w-3 shrink-0", whatsAppUiState.label === "Read" ? "text-form-accent" : "")} />}
                             <span className="truncate">{whatsAppUiState.detail || whatsAppUiState.label}</span>
                         </span>
                     )}
                     {!whatsAppUiState && (message.status === "sending" || message.status === "pending") && (
-                        <Clock className="h-3 w-3 text-gray-400" aria-label="Sending" />
+                        <Clock className="h-3 w-3 text-form-muted" aria-label="Sending" />
                     )}
                     {!whatsAppUiState && message.status === "sent" && (
-                        <Check className="h-3 w-3 text-gray-400" aria-label="Sent" />
+                        <Check className="h-3 w-3 text-form-muted" aria-label="Sent" />
                     )}
                     {!whatsAppUiState && (message.status === "delivered" || message.status === "read" || message.status === "played") && (
-                        <CheckCheck className={cn("h-3 w-3", message.status === "read" || message.status === "played" ? "text-blue-500" : "text-gray-400")} aria-label={message.status === "read" ? "Read" : "Delivered"} />
+                        <CheckCheck className={cn("h-3 w-3", message.status === "read" || message.status === "played" ? "text-form-accent" : "text-form-muted")} aria-label={message.status === "read" ? "Read" : "Delivered"} />
                     )}
                     {(!whatsAppUiState && message.status === "failed") && (
                         <div className="flex items-center gap-1">
-                            <span className="flex items-center gap-1 text-red-500 bg-red-50 px-1.5 py-0.5 rounded text-[10px] border border-red-100 font-medium">
+                            <span className="flex items-center gap-1 text-form-danger bg-form-removed-bg px-1.5 py-0.5 rounded text-[10px] border border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] font-medium">
                                 <AlertTriangle className="h-3 w-3" />
                                 Failed
                             </span>
@@ -239,13 +239,13 @@ export const MessageBubbleTimestampStatusRow = memo(function MessageBubbleTimest
                                         e.stopPropagation();
                                         onResendMessage(message.id);
                                     }}
-                                    className="text-[10px] text-blue-600 hover:text-blue-800 hover:underline px-1 py-0.5 rounded transition-colors"
+                                    className="text-[10px] text-form-accent hover:text-form-accent hover:underline px-1 py-0.5 rounded transition-colors"
                                 >
                                     Resend
                                 </button>
                             )}
                             {failureFallbackLabel && (
-                                <span className="text-[10px] text-red-600 px-1 py-0.5 max-w-[220px] truncate" title={failureFallbackLabel}>
+                                <span className="text-[10px] text-form-danger px-1 py-0.5 max-w-[220px] truncate" title={failureFallbackLabel}>
                                     {failureFallbackLabel}
                                 </span>
                             )}
@@ -256,13 +256,13 @@ export const MessageBubbleTimestampStatusRow = memo(function MessageBubbleTimest
                                         e.stopPropagation();
                                         onSendSmsFallback(message.id);
                                     }}
-                                    className="text-[10px] text-green-700 bg-green-50 hover:bg-green-100 border border-green-100 px-1.5 py-0.5 rounded transition-colors"
+                                    className="text-[10px] text-form-added-text bg-form-added-bg hover:bg-form-added-bg border border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] px-1.5 py-0.5 rounded transition-colors"
                                 >
                                     {smsFallbackLabel}
                                 </button>
                             )}
                             {smsFallbackUnavailableLabel && (
-                                <span className="text-[10px] text-gray-500 bg-gray-50 border border-gray-100 px-1.5 py-0.5 rounded">
+                                <span className="text-[10px] text-form-muted bg-form-soft border border-form-line px-1.5 py-0.5 rounded">
                                     {smsFallbackUnavailableLabel}
                                 </span>
                             )}
@@ -275,13 +275,13 @@ export const MessageBubbleTimestampStatusRow = memo(function MessageBubbleTimest
                                 e.stopPropagation();
                                 onResendMessage(message.id);
                             }}
-                            className="text-[10px] text-blue-600 hover:text-blue-800 hover:underline px-1 py-0.5 rounded transition-colors"
+                            className="text-[10px] text-form-accent hover:text-form-accent hover:underline px-1 py-0.5 rounded transition-colors"
                         >
                             {whatsAppUiState.label === "Send not confirmed" ? "Retry message" : "Resend"}
                         </button>
                     )}
                     {whatsAppUiState && failureFallbackLabel && (
-                        <span className="text-[10px] text-red-600 px-1 py-0.5 max-w-[220px] truncate" title={failureFallbackLabel}>
+                        <span className="text-[10px] text-form-danger px-1 py-0.5 max-w-[220px] truncate" title={failureFallbackLabel}>
                             {failureFallbackLabel}
                         </span>
                     )}
@@ -292,13 +292,13 @@ export const MessageBubbleTimestampStatusRow = memo(function MessageBubbleTimest
                                 e.stopPropagation();
                                 onSendSmsFallback(message.id);
                             }}
-                            className="text-[10px] text-green-700 bg-green-50 hover:bg-green-100 border border-green-100 px-1.5 py-0.5 rounded transition-colors"
+                            className="text-[10px] text-form-added-text bg-form-added-bg hover:bg-form-added-bg border border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] px-1.5 py-0.5 rounded transition-colors"
                         >
                             {smsFallbackLabel}
                         </button>
                     )}
                     {whatsAppUiState && smsFallbackUnavailableLabel && (
-                        <span className="text-[10px] text-gray-500 bg-gray-50 border border-gray-100 px-1.5 py-0.5 rounded">
+                        <span className="text-[10px] text-form-muted bg-form-soft border border-form-line px-1.5 py-0.5 rounded">
                             {smsFallbackUnavailableLabel}
                         </span>
                     )}

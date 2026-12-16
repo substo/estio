@@ -220,7 +220,7 @@ test('removeWorkspaceCoreSnapshotActivityEntry patches only activityTimeline', (
             activityEntry('entry-a', '2026-01-01T00:00:00.000Z'),
             activityEntry('entry-b', '2026-01-02T00:00:00.000Z'),
         ],
-    } as WorkspaceCoreSnapshot;
+    } as unknown as WorkspaceCoreSnapshot;
 
     const patched = removeWorkspaceCoreSnapshotActivityEntry(snapshot, 'entry-b');
 

@@ -140,7 +140,7 @@ export function RelatedYoutubeVideos({ anchorId, draftResearch }: { anchorId: st
           const counts = [[video.statistics?.views, "views"], [video.statistics?.likes, "likes"], [video.statistics?.comments, "comments"]]
         .flatMap(([value, label]) => value ? [`${BigInt(value).toLocaleString()} ${label}`] : []);
       const selection = saved.get(video.id);
-      return <article key={video.id} className="min-w-0 overflow-hidden rounded-lg border">
+      return <article key={video.id} className="min-w-0 overflow-hidden rounded-[var(--form-radius-field)] bg-[var(--form-soft)]">
         <button type="button" aria-label={`Preview ${video.title}`} className="block w-full focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary" onClick={event => { previewTrigger.current = event.currentTarget; setPreview(video); }}>
           {/* YouTube thumbnails are served by its video CDN. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}

@@ -34,7 +34,7 @@ export function MenuStyleSelector({ locationId, initialStyle }: MenuStyleSelecto
     };
 
     return (
-        <div className="bg-white p-6 rounded-lg border shadow-sm">
+        <div className="fm-panel">
             <h2 className="text-xl font-bold mb-4">Header Menu Style</h2>
             <p className="text-sm text-muted-foreground mb-6">
                 Choose how the mobile and tablet navigation menu appears when opened.
@@ -45,26 +45,26 @@ export function MenuStyleSelector({ locationId, initialStyle }: MenuStyleSelecto
                 <div
                     onClick={() => handleSelect("side")}
                     className={cn(
-                        "cursor-pointer border-2 rounded-lg p-4 transition-all hover:border-gray-300 relative",
-                        style === "side" ? "border-primary bg-primary/5" : "border-gray-100"
+                        "cursor-pointer border-2 rounded-lg p-4 transition-all hover:border-form-line relative",
+                        style === "side" ? "border-primary bg-primary/5" : "border-form-line"
                     )}
                 >
                     <div className="flex items-center gap-3 mb-3">
                         <div className={cn(
                             "p-2 rounded-md",
-                            style === "side" ? "bg-primary text-white" : "bg-gray-100 text-gray-500"
+                            style === "side" ? "bg-primary text-white" : "bg-form-soft text-form-muted"
                         )}>
                             <SidebarClose className="h-5 w-5 rotate-180" />
                         </div>
                         <span className="font-semibold">Side Drawer</span>
                     </div>
-                    <div className="h-32 bg-gray-50 rounded border border-gray-100 relative overflow-hidden">
+                    <div className="h-32 bg-form-soft rounded border border-form-line relative overflow-hidden">
                         {/* Mockup */}
-                        <div className="absolute top-0 right-0 w-1/2 h-full bg-white border-l shadow-lg transform translate-x-0 transition-transform">
+                        <div className="absolute top-0 right-0 w-1/2 h-full bg-form-surface border-l shadow-lg transform translate-x-0 transition-transform">
                             <div className="p-3 space-y-2">
-                                <div className="h-2 w-3/4 bg-gray-200 rounded"></div>
-                                <div className="h-2 w-1/2 bg-gray-200 rounded"></div>
-                                <div className="h-2 w-2/3 bg-gray-200 rounded"></div>
+                                <div className="h-2 w-3/4 bg-form-soft-hover rounded"></div>
+                                <div className="h-2 w-1/2 bg-form-soft-hover rounded"></div>
+                                <div className="h-2 w-2/3 bg-form-soft-hover rounded"></div>
                             </div>
                         </div>
                     </div>
@@ -77,28 +77,28 @@ export function MenuStyleSelector({ locationId, initialStyle }: MenuStyleSelecto
                 <div
                     onClick={() => handleSelect("top")}
                     className={cn(
-                        "cursor-pointer border-2 rounded-lg p-4 transition-all hover:border-gray-300 relative",
-                        style === "top" ? "border-primary bg-primary/5" : "border-gray-100"
+                        "cursor-pointer border-2 rounded-lg p-4 transition-all hover:border-form-line relative",
+                        style === "top" ? "border-primary bg-primary/5" : "border-form-line"
                     )}
                 >
                     <div className="flex items-center gap-3 mb-3">
                         <div className={cn(
                             "p-2 rounded-md",
-                            style === "top" ? "bg-primary text-white" : "bg-gray-100 text-gray-500"
+                            style === "top" ? "bg-primary text-white" : "bg-form-soft text-form-muted"
                         )}>
                             <PanelTopClose className="h-5 w-5" />
                         </div>
                         <span className="font-semibold">Top Dropdown</span>
                     </div>
-                    <div className="h-32 bg-gray-50 rounded border border-gray-100 relative overflow-hidden">
+                    <div className="h-32 bg-form-soft rounded border border-form-line relative overflow-hidden">
                         {/* Mockup */}
-                        <div className="absolute top-0 left-0 w-full h-1/2 bg-white border-b shadow-lg transform translate-y-0 transition-transform flex items-center justify-center">
+                        <div className="absolute top-0 left-0 w-full h-1/2 bg-form-surface border-b shadow-lg transform translate-y-0 transition-transform flex items-center justify-center">
                             {/* Horizontal items mockup */}
                             <div className="flex items-center gap-3">
-                                <div className="h-1.5 w-8 bg-gray-300 rounded-full"></div>
-                                <div className="h-1.5 w-8 bg-gray-300 rounded-full"></div>
-                                <div className="h-1.5 w-8 bg-gray-300 rounded-full"></div>
-                                <div className="h-1.5 w-8 bg-gray-300 rounded-full"></div>
+                                <div className="h-1.5 w-8 bg-form-soft-hover rounded-full"></div>
+                                <div className="h-1.5 w-8 bg-form-soft-hover rounded-full"></div>
+                                <div className="h-1.5 w-8 bg-form-soft-hover rounded-full"></div>
+                                <div className="h-1.5 w-8 bg-form-soft-hover rounded-full"></div>
                             </div>
                         </div>
                     </div>

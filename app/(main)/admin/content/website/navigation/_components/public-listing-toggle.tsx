@@ -24,6 +24,7 @@ export function PublicListingToggle({ locationId, initialValue }: { locationId: 
 
     return (
         <Switch
+            aria-label="Allow public property listings"
             checked={enabled}
             onCheckedChange={handleToggle}
             disabled={isPending}

@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
+import { humanizeCode } from "../../_components/humanize";
+import { StudioTime } from "@/app/(main)/studio/_components/studio-time";
 import Link from "next/link";
 import { ArrowLeft, Loader2, Pause, Play, RefreshCw, Send, Sparkles, SquareCheckBig } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -524,7 +526,7 @@ export function ViewingSessionCockpit(props: Props) {
                         Transport: {formatTransportStatus(session.transportStatus)}{session.liveProvider ? ` • ${session.liveProvider}` : ""}
                     </p>
                     <p className="text-[11px] text-muted-foreground">
-                        Consent: {session.consentStatus}
+                        Consent: {humanizeCode(session.consentStatus)}
                     </p>
                     <p className="text-[11px] text-muted-foreground">
                         Models: live {session.liveModel || "n/a"} • translation {session.translationModel || "n/a"} • insights {session.insightsModel || "n/a"} • summary {session.summaryModel || "n/a"}
@@ -548,7 +550,7 @@ export function ViewingSessionCockpit(props: Props) {
             </div>
 
             {error && (
-                <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                <div className="rounded-md border border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg px-3 py-2 text-xs text-form-danger">
                     {error}
                 </div>
             )}
@@ -583,14 +585,14 @@ export function ViewingSessionCockpit(props: Props) {
                                         key={message.id}
                                         className={cn(
                                             "rounded-md border px-2.5 py-2 text-xs",
-                                            message.speaker === "client" && "border-blue-200 bg-blue-50/50",
-                                            message.speaker === "agent" && "border-emerald-200 bg-emerald-50/50",
+                                            message.speaker === "client" && "border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-[color:color-mix(in_srgb,var(--form-soft)_50%,var(--form-surface))]",
+                                            message.speaker === "agent" && "border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-[color:color-mix(in_srgb,var(--form-added-bg)_50%,var(--form-surface))]",
                                             message.supersedesMessageId && "border-dashed"
                                         )}
                                     >
                                         <div className="mb-1 flex items-center justify-between text-[10px] uppercase tracking-wide text-muted-foreground">
                                             <span>{formatSpeakerLabel(message.speaker)}</span>
-                                            <span>{new Date(message.timestamp).toLocaleTimeString()}</span>
+                                            <span><StudioTime value={message.timestamp} style="time" /></span>
                                         </div>
                                         <div className="text-foreground">{message.originalText}</div>
                                         {message.translatedText && message.translatedText !== message.originalText && (
@@ -615,7 +617,7 @@ export function ViewingSessionCockpit(props: Props) {
                                             </Button>
                                         </div>
                                         {showTranscriptRevisions && supersededMessageIds.has(message.id) && (
-                                            <div className="mt-1 text-[10px] text-amber-700">
+                                            <div className="mt-1 text-[10px] text-form-notice">
                                                 Superseded by a newer correction
                                             </div>
                                         )}
@@ -678,7 +680,7 @@ export function ViewingSessionCockpit(props: Props) {
                             </div>
 
                             {!transportConnected && (
-                                <div className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] text-amber-800">
+                                <div className="rounded-md border border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg px-2.5 py-2 text-[11px] text-form-notice">
                                     Audio toggles are inactive until live transport is connected. Text flow remains fully active.
                                 </div>
                             )}
@@ -691,9 +693,9 @@ export function ViewingSessionCockpit(props: Props) {
                             {liveInfo && (
                                 <div className="rounded-md border bg-muted/30 p-2 text-[11px] text-muted-foreground">
                                     <div>Model: {liveInfo.model}</div>
-                                    <div>Mode: {session.mode}</div>
+                                    <div>Mode: {humanizeCode(session.mode)}</div>
                                     <div>Thread: {session.sessionThreadId}</div>
-                                    <div>Consent: {session.consentStatus}</div>
+                                    <div>Consent: {humanizeCode(session.consentStatus)}</div>
                                     <div>Chain Index: {session.chainIndex}</div>
                                     <div>Transport: {formatTransportStatus(session.transportStatus)}</div>
                                 </div>
@@ -786,8 +788,8 @@ export function ViewingSessionCockpit(props: Props) {
                         </CardHeader>
                         <CardContent className="space-y-2 text-xs">
                             <div className="rounded-md border p-2">
-                                <div>Consent status: {session.consentStatus}</div>
-                                <div>Accepted at: {session.consentAcceptedAt ? new Date(session.consentAcceptedAt).toLocaleString() : "n/a"}</div>
+                                <div>Consent status: {humanizeCode(session.consentStatus)}</div>
+                                <div>Accepted at: {session.consentAcceptedAt ? <StudioTime value={session.consentAcceptedAt} /> : "n/a"}</div>
                                 <div>Consent version: {session.consentVersion || "n/a"}</div>
                                 <div>Consent locale: {session.consentLocale || "n/a"}</div>
                                 <div>Consent source: {session.consentSource || "n/a"}</div>

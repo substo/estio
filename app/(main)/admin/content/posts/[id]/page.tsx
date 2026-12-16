@@ -1,6 +1,8 @@
-
+import { notFound } from "next/navigation";
+import { FormPage } from "@/components/form/content";
 import { getLocationContext } from "@/lib/auth/location-context";
 import db from "@/lib/db";
+import { ContentHead } from "../../_components/content-head";
 import { PostForm } from "../_components/post-form";
 
 export default async function PostEditor(props: { params: Promise<{ id: string }> }) {
@@ -10,15 +12,14 @@ export default async function PostEditor(props: { params: Promise<{ id: string }
     if (!orgId) return null;
     let post = null;
     if (params.id !== "new") {
-        post = await db.blogPost.findUnique({
-            where: { id: params.id, locationId: orgId! }
-        });
+        post = await db.blogPost.findFirst({ where: { id: params.id, locationId: orgId } });
+        if (!post) notFound();
     }
 
     return (
-        <div className="p-6">
-            <h1 className="text-2xl font-bold mb-6">{post ? "Edit Post" : "New Post"}</h1>
-            <PostForm initialData={post} locationId={orgId!} />
-        </div>
+        <FormPage width="form" frame={false}>
+            <ContentHead crumbs={[{ label: "Blog posts", href: "/admin/content/posts" }, { label: post ? post.title : "New post" }]} title={post ? "Edit post" : "New post"} />
+            <PostForm initialData={post} locationId={orgId} />
+        </FormPage>
     );
 }

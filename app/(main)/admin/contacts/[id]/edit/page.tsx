@@ -2,6 +2,13 @@
 import db from "@/lib/db";
 import { EditContactForm } from "../../_components/edit-contact-dialog";
 import { buildContactManageWhere, getActiveContactsAccess } from "@/lib/contacts/active-location-access";
+import { Crumbs, EmptyState, FormPage } from "@/components/form/content";
+import { formButtonClass } from "@/components/form/button";
+import Link from "next/link";
+
+function ContactMessage({ title, children }: { title: string; children: string }) {
+    return <FormPage width="narrow"><EmptyState title={title} action={<Link href="/admin/contacts" className={formButtonClass({ variant: "surface" })}>Back to contacts</Link>}>{children}</EmptyState></FormPage>;
+}
 
 export const dynamic = "force-dynamic";
 
@@ -10,11 +17,11 @@ export default async function ContactEditPage({ params, searchParams }: { params
     const { locationId: searchLocationId } = await searchParams;
 
     if (id === "new") {
-        return <div>Cannot edit here. Please create first.</div>;
+        return <ContactMessage title="This contact does not exist yet">Create the contact first, then edit it from the list.</ContactMessage>;
     }
 
     const access = await getActiveContactsAccess(searchLocationId);
-    if (!access) return <div>Unauthorized.</div>;
+    if (!access) return <ContactMessage title="You cannot edit this contact">Sign in again, or ask a Location admin for access.</ContactMessage>;
     const locationId = access.locationId;
 
     const contact = await db.contact.findFirst({
@@ -34,7 +41,7 @@ export default async function ContactEditPage({ params, searchParams }: { params
     });
 
     if (!contact) {
-        return <div>Contact not found.</div>;
+        return <ContactMessage title="Contact not found">It may have been deleted, or you may not be allowed to edit it.</ContactMessage>;
     }
 
     const languageProfiles = await (db as any).contactLanguage.findMany({
@@ -57,13 +64,14 @@ export default async function ContactEditPage({ params, searchParams }: { params
     const isOutlookConnected = outlookStatus.connected;
 
     return (
-        <div className="p-6 max-w-6xl mx-auto">
+        <FormPage width="page">
+            <Crumbs items={[{ label: "Contacts", href: "/admin/contacts" }, { label: contact.name || "Contact", href: `/admin/contacts/${contact.id}/view` }, { label: "Edit" }]} />
             <EditContactForm
                 contact={{ ...contact, languageProfiles, leadOtherDetails: contact.notes ?? undefined }}
                 leadSources={leadSources}
                 initialMode="edit"
                 isOutlookConnected={isOutlookConnected}
             />
-        </div>
+        </FormPage>
     );
 }

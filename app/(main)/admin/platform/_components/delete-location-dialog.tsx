@@ -3,20 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Trash2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { FormButton, FormDialog } from "@/components/form";
 import { useToast } from "@/components/ui/use-toast";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
 
 export type PlatformLocationDeletionSummary = {
   id: string;
@@ -43,6 +31,7 @@ export function DeleteLocationDialog({ location }: { location: PlatformLocationD
   const [open, setOpen] = useState(false);
   const [confirmationName, setConfirmationName] = useState("");
   const [pending, setPending] = useState(false);
+  const [failure, setFailure] = useState("");
   const blockedReason = location.isPlatformMaster
     ? "The platform master location is protected."
     : location.counts.retainedAudits > 0
@@ -66,6 +55,7 @@ export function DeleteLocationDialog({ location }: { location: PlatformLocationD
   async function handleDelete() {
     if (!canDelete) return;
     setPending(true);
+    setFailure("");
     try {
       const response = await fetch(`/api/platform/locations/${encodeURIComponent(location.id)}`, {
         method: "DELETE",
@@ -82,73 +72,44 @@ export function DeleteLocationDialog({ location }: { location: PlatformLocationD
       });
       router.refresh();
     } catch (error) {
-      toast({
-        title: "Delete failed",
-        description: error instanceof Error ? error.message : "The location could not be deleted.",
-        variant: "destructive",
-      });
+      setFailure(error instanceof Error ? error.message : "The location could not be deleted.");
     } finally {
       setPending(false);
     }
   }
 
+  function close(next: boolean) {
+    setOpen(next);
+    if (!next) { setConfirmationName(""); setFailure(""); }
+  }
+
   return (
-    <AlertDialog open={open} onOpenChange={(next) => {
-      setOpen(next);
-      if (!next) setConfirmationName("");
-    }}>
-      <AlertDialogTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="h-10 w-10 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-          disabled={location.isPlatformMaster}
-        >
-          <Trash2 className="h-4 w-4" aria-hidden="true" />
-          <span className="sr-only">Delete {location.name}</span>
-        </Button>
-      </AlertDialogTrigger>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete location?</AlertDialogTitle>
-          <AlertDialogDescription asChild>
-            <div className="space-y-3">
-              <p>
-                This permanently deletes <span className="font-medium text-foreground">{location.name}</span> and its tenant data.
-                User identities remain in Estio and Clerk, but are detached from this location.
-              </p>
-              <div className="rounded-md border bg-muted/40 p-3 text-foreground">
-                <p className="font-medium">Linked users ({location.users.length})</p>
-                {location.users.length ? location.users.map((user) => (
-                  <p key={user.id} className="mt-1 break-all text-xs text-muted-foreground">{user.label} · {user.email}</p>
-                )) : <p className="mt-1 text-xs text-muted-foreground">No linked users</p>}
-              </div>
-              <div className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-md border border-destructive/20 bg-destructive/5 p-3 text-foreground">
-                {contentCounts.map(([label, count]) => <p key={label}>{count.toLocaleString()} {label}</p>)}
-              </div>
-              {blockedReason ? <p className="font-medium text-destructive">{blockedReason}</p> : null}
-            </div>
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <div className="space-y-2">
-          <Label htmlFor={`delete-location-${location.id}`}>Type the location name to confirm</Label>
-          <Input
-            id={`delete-location-${location.id}`}
-            value={confirmationName}
-            onChange={(event) => setConfirmationName(event.target.value)}
-            placeholder={location.name}
-            autoComplete="off"
-            disabled={Boolean(blockedReason) || pending}
-          />
+    <>
+      <FormButton variant="ghost" size="icon-sm" disabled={location.isPlatformMaster} onClick={() => setOpen(true)}
+        aria-label={`Delete ${location.name}`} title={location.isPlatformMaster ? "The platform master location is protected." : undefined} icon={<Trash2 aria-hidden="true" />} />
+      <FormDialog open={open} onOpenChange={close} title="Delete location?"
+        description={<>This permanently deletes <strong>{location.name}</strong> and its tenant data. User identities remain in Estio and Clerk, but are detached from this location.</>}
+        actions={<>
+          <FormButton variant="ghost" onClick={() => close(false)}>Cancel</FormButton>
+          <FormButton variant="danger" loading={pending} onClick={handleDelete} disabled={!canDelete}>Delete location</FormButton>
+        </>}>
+        <div className="fm-panel">
+          <p className="fm-label">Linked users ({location.users.length})</p>
+          {location.users.length ? location.users.map((user) => (
+            <p key={user.id} className="fm-meta break-all">{user.label} · {user.email}</p>
+          )) : <p className="fm-meta">No linked users</p>}
         </div>
-        <AlertDialogFooter>
-          <AlertDialogCancel asChild><Button type="button" variant="outline">Cancel</Button></AlertDialogCancel>
-          <Button type="button" variant="destructive" onClick={handleDelete} disabled={!canDelete}>
-            {pending ? "Deleting..." : "Delete location"}
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+        <dl className="fm-kv-grid">
+          {contentCounts.map(([label, count]) => <div key={label} className="fm-kv"><dt>{label[0].toUpperCase() + label.slice(1)}</dt><dd>{count.toLocaleString()}</dd></div>)}
+        </dl>
+        {blockedReason ? <p className="fm-note" role="alert">{blockedReason}</p> : null}
+        <label className="fm-label">
+          <span>Type the location name to confirm</span>
+          <input className="fm-field" value={confirmationName} onChange={(event) => setConfirmationName(event.target.value)}
+            placeholder={location.name} autoComplete="off" disabled={Boolean(blockedReason) || pending} />
+        </label>
+        {failure ? <p className="fm-note" role="alert">{failure}</p> : null}
+      </FormDialog>
+    </>
   );
 }

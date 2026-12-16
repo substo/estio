@@ -1,5 +1,6 @@
 import { ReactNode } from 'react';
 import { ClerkProvider } from '@clerk/nextjs';
+import { formClerkAppearance } from '@/lib/auth/clerk-appearance';
 import config from '@/config';
 import { headers } from 'next/headers';
 import { getHostBrandConfig, getHostOrigin, resolveHostBrand } from '@/lib/auth/host-brand';
@@ -40,6 +41,7 @@ const AuthWrapper = async ({ children }: AuthWrapperProps) => {
       signUpUrl={brand === "substo" ? "/sign-up" : process.env.NEXT_PUBLIC_CLERK_SIGN_UP_URL || "/sign-up"}
       signInFallbackRedirectUrl={brand === "substo" ? "/studio" : "/"}
       signUpFallbackRedirectUrl={brand === "substo" ? "/studio" : "/"}
+      appearance={formClerkAppearance}
       dynamic
     >
       <BrandExperience brand={brand}>{children}</BrandExperience>

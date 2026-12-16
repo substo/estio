@@ -14,6 +14,8 @@ import { getWebsiteSettings } from "@/lib/website/settings-service";
 import { overlayWebsiteLayout } from "@/lib/website/settings";
 import { getLocationContext } from "@/lib/auth/location-context";
 import { getBusinessViewIfAny } from "@/lib/business-profile/service";
+import { FormPage } from "@/components/form/content";
+import { ContentHead } from "../../_components/content-head";
 
 export default async function NavigationSettingsPage() {
     const contextLocation = await getLocationContext();
@@ -45,41 +47,30 @@ export default async function NavigationSettingsPage() {
     const publicListingEnabled = row.publicListingEnabled ?? true;
 
     return (
-        <div className="p-6 space-y-8 max-w-4xl">
-            <div>
-                <h1 className="text-2xl font-bold">Website menus</h1>
-                <p className="text-muted-foreground">Manage the links in your public site header and footer.</p>
-            </div>
+        <FormPage width="form" frame={false}>
+            <ContentHead crumbs={[{ label: "Website", href: "/admin/content/website" }, { label: "Menus" }]} title="Website menus" lead="Manage the links in the header and footer of your public site." />
 
-            <div className="grid gap-8">
+            <div className="grid gap-6">
                 <MenuStyleSelector locationId={orgId} initialStyle={menuStyle} />
                 <MenuBuilder locationId={orgId} type="nav" initialLinks={navLinks} availablePages={livePages} />
                 <MenuBuilder locationId={orgId} type="footer" initialLinks={footerLinks} availablePages={livePages} />
 
                 {realEstateEnabled && <>
-                <div className="border-t my-4 py-4" />
-                <h2 className="text-xl font-bold">Public Contributions</h2>
-                <div className="bg-card border rounded-lg p-4 flex items-center justify-between">
-                    <div className="space-y-0.5">
-                        <label className="text-base font-medium peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
-                            Allow Public Property Listings
-                        </label>
-                        <p className="text-sm text-muted-foreground">
-                            If enabled, a "List Your Property" button will appear in the header, allowing users to submit properties.
-                        </p>
+                <h2 className="fm-h2">Public contributions</h2>
+                <div className="fm-panel" style={{ gridAutoFlow: "column", gridTemplateColumns: "1fr auto", alignItems: "center", gap: "1rem", padding: "1.1rem 1.25rem" }}>
+                    <div>
+                        <p style={{ fontWeight: 600 }}>Allow public property listings</p>
+                        <p className="fm-meta">When on, a &quot;List your property&quot; button appears in the header so visitors can submit properties.</p>
                     </div>
-                    {/* We need a client component here. I will just render it. */}
                     <PublicListingToggle locationId={orgId} initialValue={publicListingEnabled} />
                 </div>
-
-                <div className="border-t my-4 py-4" />
                 </>}
-                <h2 className="text-xl font-bold">Bottom Footer</h2>
+                <h2 className="fm-h2">Bottom of the page</h2>
                 <MenuBuilder locationId={orgId} type="legal" initialLinks={legalLinks} availablePages={livePages} />
                 <FooterBioEditor locationId={orgId} initialText={footerBio} />
                 <FooterDisclaimerEditor locationId={orgId} initialText={footerDisclaimer} />
                 <SocialLinksEditor locationId={orgId} initialLinks={socialLinks} />
             </div>
-        </div>
+        </FormPage>
     );
 }
