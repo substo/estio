@@ -90,6 +90,7 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       name: "fixture-server-boundaries",
       setup(plugin) {
         const mocks: Record<string, string> = {
+          "./video-remember-dialog": "export const VideoRememberDialog = () => null;",
           "next/navigation": "const router = { refresh() { globalThis.refreshes = (globalThis.refreshes || 0) + 1; }, push() {} }; export const useRouter = () => router;",
           "next/link": 'import { createElement } from "react"; export default props => createElement("a", props);',
           "next/image": "export default () => null;",

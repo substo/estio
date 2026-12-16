@@ -137,8 +137,8 @@ function ReuseBrief({ title, context, initial, refs, evidence, scope, idea = fal
   </Dialog>;
 }
 
-function Concept({ concept, evidence, scope, canReuse, drafts, index }: {
-  concept: SynthesisConcept; evidence: Evidence; scope: string; canReuse: boolean; drafts: BriefDrafts; index: number;
+function Concept({ concept, evidence, scope, canReuse, drafts, index, remember }: {
+  concept: SynthesisConcept; evidence: Evidence; scope: string; canReuse: boolean; drafts: BriefDrafts; index: number; remember?: React.ReactNode;
 }) {
   const refs = [...concept.refs, ...concept.details.flatMap(block => block.refs), ...concept.steps.flatMap(block => block.refs)];
   const steps = concept.kind === "method" && concept.steps.length > 0 && concept.steps.every(step =>
@@ -159,6 +159,7 @@ function Concept({ concept, evidence, scope, canReuse, drafts, index }: {
       {concept.details.map((detail, index) => <Block key={index} block={detail} evidence={evidence} />)}
       {canReuse ? <ReuseBrief title={concept.title} context={concept.text} initial={{ goal: "", direction: "Adapt this concept to my goal.", constraints: "", example: "" }}
         refs={refs} evidence={evidence} scope={scope} canCreate={false} drafts={drafts} draftKey={`concept:${index}`} /> : null}
+      {remember}
     </div>
   </details>;
 }
@@ -211,9 +212,10 @@ function Brainstorm({ ideas, context, scope, storageKey, canReuse, canCreate, ev
   </section>;
 }
 
-export function VideoSynthesisReader({ result, citations, outlineId, videoId, scope, personalScope, canReuse, canCreate, drafts }: {
+export function VideoSynthesisReader({ result, citations, outlineId, videoId, scope, personalScope, canReuse, canCreate, drafts, remember }: {
   result: { overview: SynthesisBlock; concepts: SynthesisConcept[]; ideas: SynthesisIdea[] };
   citations: VideoEvidence; outlineId: string; videoId?: string; scope: string; personalScope?: string; canReuse: boolean; canCreate: boolean; drafts: BriefDrafts;
+  remember?: (index: number, title: string) => React.ReactNode;
 }) {
   const evidence = { citations, videoId, outlineId };
   return <div className="min-w-0 space-y-5">
@@ -224,7 +226,7 @@ export function VideoSynthesisReader({ result, citations, outlineId, videoId, sc
     </section>
     {result.concepts.length ? <section aria-label="Connected concepts" className="space-y-2">
       <h4 className="font-semibold">Connected concepts</h4>
-      {result.concepts.map((concept, index) => <Concept key={index} concept={concept} evidence={evidence} scope={scope} canReuse={canReuse} drafts={drafts} index={index} />)}
+      {result.concepts.map((concept, index) => <Concept key={index} concept={concept} evidence={evidence} scope={scope} canReuse={canReuse} drafts={drafts} index={index} remember={remember?.(index, concept.title)} />)}
     </section> : null}
     <Brainstorm ideas={result.ideas} context={result.overview.text} scope={scope} canReuse={canReuse} canCreate={canCreate} evidence={evidence} drafts={drafts}
       storageKey={personalScope ? `studio:video-shortlist:${personalScope}:${scope}` : undefined} />
