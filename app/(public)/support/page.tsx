@@ -1,66 +1,32 @@
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Mail, MessageCircle, FileText } from "lucide-react";
+import { FormButtonLink, FormPage, FormScope } from "@/components/form";
 
 export default function SupportPage() {
     return (
-        <div className="min-h-screen bg-neutral-50 dark:bg-neutral-900 flex items-center justify-center p-4">
-            <div className="max-w-2xl w-full space-y-8">
-                <div className="text-center space-y-2">
-                    <h1 className="text-3xl font-bold tracking-tight">Estio Support</h1>
-                    <p className="text-muted-foreground">
-                        We&apos;re here to help you get the most out of your real estate engine.
-                    </p>
-                </div>
+        <FormScope>
+            <FormPage width="narrow" frame={false} className="py-10">
+                <header className="grid gap-1">
+                    <h1 className="fm-title fm-title--compact">Estio support</h1>
+                    <p className="fm-body">Help with setup, your account and the GoHighLevel connection.</p>
+                </header>
 
-                <div className="grid md:grid-cols-2 gap-4">
-                    <Card>
-                        <CardHeader>
-                            <CardTitle className="flex items-center gap-2">
-                                <Mail className="h-5 w-5 text-primary" />
-                                Email Support
-                            </CardTitle>
-                            <CardDescription>
-                                Get direct help from our engineering team.
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent>
-                            <p className="text-sm text-muted-foreground mb-4">
-                                We typically respond within 24 hours.
-                            </p>
-                            <Button asChild variant="outline" className="w-full">
-                                <a href="mailto:support@estio.co">support@estio.co</a>
-                            </Button>
-                        </CardContent>
-                    </Card>
+                <section className="fm-panel mt-6" aria-labelledby="support-email">
+                    <h2 id="support-email" className="fm-h3">Email</h2>
+                    <div>
+                        <FormButtonLink variant="primary" href="mailto:support@estio.co">
+                            support@estio.co
+                        </FormButtonLink>
+                    </div>
+                    <p className="fm-meta">We reply within one working day, Monday to Friday, 9:00–17:00 GMT.</p>
+                </section>
 
-                    <Card>
-                        <CardHeader>
-                            <CardTitle className="flex items-center gap-2">
-                                <FileText className="h-5 w-5 text-primary" />
-                                Documentation
-                            </CardTitle>
-                            <CardDescription>
-                                Guides on GHL integration & usage.
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent>
-                            <p className="text-sm text-muted-foreground mb-4">
-                                Read our detailed setup guides.
-                            </p>
-                            <Button asChild className="w-full">
-                                <Link href="/docs">View Documentation</Link>
-                            </Button>
-                        </CardContent>
-                    </Card>
-                </div>
-
-                <div className="text-center text-sm text-neutral-500">
-                    <p>Need urgent help?</p>
-                    <p>Monday - Friday, 9AM - 5PM GMT</p>
-                </div>
-            </div>
-        </div>
+                <p className="fm-meta mt-6">
+                    Policies:{" "}
+                    <Link href="/privacy-policy" className="fm-link">Privacy policy</Link>
+                    {" · "}
+                    <Link href="/terms-of-service" className="fm-link">Terms of service</Link>
+                </p>
+            </FormPage>
+        </FormScope>
     );
 }

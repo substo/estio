@@ -279,3 +279,20 @@ Prospecting detail panels and dialogs (`app/(main)/admin/prospecting/_components
 - Final sweep (34 files across settings, studio, admin contacts/properties/conversations/companies/projects/build, `components/{editor,media}`): done (Final Form sweep of remaining leftovers). Last text-[10/11px] is now text-xs, last raw palette colours use form-* tokens, last Title Case labels are sentence case; proper nouns and "Live Assist" kept. Logic unchanged. Not verified in a browser.
 - My connections (`app/(main)/account/connections/page.tsx`): done (Polish My connections to Form). Uses SettingsPage/SettingsCard, FormButton, fm-tag and fm-set-status. The 14 "Planned" tiles are now one fm-meta line. Form actions, field names and data loading unchanged. Not verified in a browser.
 - SSO handshake (`app/sso/{handshake,verify}/page.tsx`, `app/sso/layout.tsx`, `lib/auth/sso-handshake-target{,-policy}.ts`): done (Restrict SSO handshake to verified site domains). The handshake now creates a ticket only for an https, no-credentials, default-port tenant domain that passes `isPublicSiteDomainAuthorized`; estio.co/www.estio.co and unknown hosts show "This sign-in link is not valid." The verify page accepts only same-site `redirect_url` paths. All states use `SsoStatus`; layout drops the gray wrapper. `any` removed. Policy unit test added. Not verified in a browser.
+- Public Support (`app/(public)/support/page.tsx`): done (Polish public Support page to Form). Uses FormScope, FormPage, fm-panel, FormButtonLink. Removed the dead `/docs` Documentation card (404); added Policies links to `/privacy-policy` and `/terms-of-service`. One Email block with a 1-working-day reply note. `(public)/layout.tsx` had no raw colours and is unchanged. Not verified in a browser.
+
+## Route inventory (2026-12-16)
+
+All 161 `page.tsx` routes, by area. "Polished" means the page or the components it renders were changed by a Form polish commit listed above.
+
+| Area | Routes | Status |
+|---|---|---|
+| CRM: admin (contacts, properties, companies, projects, conversations, content, analytics, live-assist, prospecting, platform/Build, user-profile, onboarding) | 37 | Polished |
+| Settings (ai, integrations, prospecting, general, team, media, voices, notifications, computer, location-data) | 39 | Polished; contacts, conversations, live-assist and property-media are redirect-only pages |
+| Studio (content, library, records, jobs, schedules, youtube, bin, select, invite, related-history, onboarding, brand-profile) | 31 | Polished; brand-profile is redirect-only; schedules also got the Location time-zone fix |
+| Studio Knowledge | 9 | Out of scope (owned by the Knowledge v2 thread) |
+| Account (`/account/connections`) | 1 | Polished |
+| Auth and SSO (sign-in, sign-up, user-profile, sso/*, oauth/authorize, support-access-invalid, select-location) | 12 | Polished; sso/handshake and verify got the domain allowlist fix |
+| Legal, support and utility (privacy-policy, terms-of-service, `/support`, whatsapp-bridge, sim-relay, print-preview, marketing, `/`, dashboard) | 9 | Polished; `/` and dashboard are redirect-only |
+| Tenant public sites (`(public-site)/[domain]`, `(public)/[domain]`, `(substo-site)/sites`) | 20 | Out of scope (tenant-designed sites) |
+| Embeddable widgets (`widget/*`) | 3 | Out of scope (tenant-styled embeds) |
