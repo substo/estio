@@ -109,7 +109,7 @@ function SortableImage({
             {...(reorderEnabled ? attributes : {})}
             {...(reorderEnabled ? listeners : {})}
             className={cn(
-                "relative group aspect-square overflow-hidden rounded-lg border bg-gray-100",
+                "relative group aspect-square overflow-hidden rounded-lg bg-form-soft",
                 reorderEnabled ? "touch-none cursor-grab active:cursor-grabbing" : "touch-pan-y"
             )}
             onClick={(event) => {
@@ -128,13 +128,13 @@ function SortableImage({
                     onRemove();
                 }}
                 onPointerDown={(e) => e.stopPropagation()} // Prevent drag initiation on button
-                className="absolute right-2 top-2 z-10 inline-flex h-9 w-9 items-center justify-center rounded-full bg-red-500 text-white shadow-sm transition hover:bg-red-600 sm:h-8 sm:w-8 sm:opacity-0 sm:group-hover:opacity-100"
+                className="absolute right-2 top-2 z-10 inline-flex h-9 w-9 items-center justify-center rounded-full bg-form-danger text-white shadow-sm transition hover:opacity-90 sm:h-8 sm:w-8 sm:opacity-0 sm:group-hover:opacity-100"
                 aria-label={removeLabel}
             >
                 <X className="h-4 w-4" />
             </button>
             {!reorderEnabled ? (
-                <div className="pointer-events-none absolute bottom-2 right-2 z-10 hidden rounded-full bg-black/60 px-2 py-1 text-[10px] font-medium text-white sm:block">
+                <div className="pointer-events-none absolute bottom-2 right-2 z-10 hidden rounded-full bg-black/60 px-2 py-1 text-xs font-medium text-white sm:block">
                     Locked
                 </div>
             ) : null}
@@ -1304,27 +1304,27 @@ export default function PropertyForm({
                         <div className="space-y-6">
                             {/* Images Section */}
                             <div className="space-y-4">
-                                <div className="flex flex-col gap-3 rounded-lg border bg-muted/30 p-3 sm:flex-row sm:items-center sm:justify-between">
+                                <div className="flex flex-col gap-3 rounded-lg bg-form-soft p-3 sm:flex-row sm:items-center sm:justify-between">
                                     <div className="space-y-0.5">
-                                        <Label className="text-base font-semibold sm:text-lg">Images</Label>
-                                        <p className="text-xs text-muted-foreground">
+                                        <h3 className="text-sm font-semibold text-form-ink">Images</h3>
+                                        <p className="text-xs text-form-muted">
                                             {visibleImages.length} photo{visibleImages.length === 1 ? "" : "s"}
                                             {imageReorderEnabled ? " · Reorder is on" : " · Swipe images to scroll"}
                                         </p>
                                     </div>
                                     <div className="flex flex-wrap items-center gap-2">
-                                        <Button
+                                        <FormButton
                                             type="button"
-                                            variant={imageReorderEnabled ? "default" : "outline"}
+                                            variant={imageReorderEnabled ? "primary" : "secondary"}
                                             size="sm"
-                                            className="h-9 shrink-0"
+                                            className="shrink-0"
                                             onClick={() => setImageReorderEnabled((current) => !current)}
                                             disabled={visibleImages.length < 2}
                                             title={visibleImages.length < 2 ? "Add at least two photos to reorder" : "Toggle image reorder mode"}
                                         >
                                             {imageReorderEnabled ? <Grip className="mr-1 h-4 w-4" /> : <Lock className="mr-1 h-4 w-4" />}
                                             {imageReorderEnabled ? "Reorder on" : "Locked"}
-                                        </Button>
+                                        </FormButton>
                                         <div className="flex items-center gap-1 rounded-md border bg-background p-1">
                                             <button
                                                 type="button"
@@ -1422,7 +1422,7 @@ export default function PropertyForm({
                                                                 }}
                                                                 onPointerDown={(e) => e.stopPropagation()}
                                                                 disabled={!canEnhance}
-                                                                className="absolute bottom-2 left-2 inline-flex min-h-8 items-center gap-1 rounded-md bg-black/75 px-2 py-1 text-[11px] font-medium text-white shadow-sm transition hover:bg-black/85 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-0"
+                                                                className="absolute bottom-2 left-2 inline-flex min-h-8 items-center gap-1 rounded-md bg-black/75 px-2 py-1 text-xs font-medium text-white shadow-sm transition hover:bg-black/85 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-0"
                                                                 title={canEnhance ? "Enhance this image with AI" : "Save property first to enable AI enhancement for this image"}
                                                             >
                                                                 <Sparkles className="h-3 w-3" />
@@ -1437,7 +1437,7 @@ export default function PropertyForm({
                                                                         handleRevertAiImage(uniqueId);
                                                                     }}
                                                                     onPointerDown={(e) => e.stopPropagation()}
-                                                                    className="absolute bottom-2 right-2 inline-flex min-h-8 items-center gap-1 rounded-md bg-white/90 px-2 py-1 text-[11px] font-medium text-foreground shadow-sm transition hover:bg-white sm:min-h-0"
+                                                                    className="absolute bottom-2 right-2 inline-flex min-h-8 items-center gap-1 rounded-md bg-white/90 px-2 py-1 text-xs font-medium text-foreground shadow-sm transition hover:bg-white sm:min-h-0"
                                                                 >
                                                                     Revert
                                                                 </button>
@@ -1529,17 +1529,18 @@ export default function PropertyForm({
 
                             {/* Videos Section */}
                             <div className="space-y-4 pt-4 border-t">
-                                <Label className="text-lg font-semibold">Videos</Label>
+                                <h3 className="text-sm font-semibold text-form-ink">Videos</h3>
                                 <input type="hidden" name="videoUrls" value={videoUrls.join('\n')} />
 
                                 <div className="space-y-2 mb-4">
                                     {videoUrls.map((url, index) => (
-                                        <div key={index} className="flex items-center justify-between p-2 bg-gray-50 rounded border">
+                                        <div key={index} className="flex items-center justify-between rounded-lg bg-form-soft p-2">
                                             <span className="min-w-0 flex-1 truncate text-sm">{url}</span>
                                             <button
                                                 type="button"
                                                 onClick={() => handleRemoveMedia('video', index)}
-                                                className="text-red-500 hover:text-red-700"
+                                                className="text-form-muted hover:text-form-danger"
+                                                aria-label="Remove video"
                                             >
                                                 <X className="h-4 w-4" />
                                             </button>
@@ -1557,18 +1558,19 @@ export default function PropertyForm({
 
                             {/* Documents Section */}
                             <div className="space-y-4 pt-4 border-t">
-                                <Label className="text-lg font-semibold">Documents</Label>
+                                <h3 className="text-sm font-semibold text-form-ink">Documents</h3>
                                 <input type="hidden" name="documentUrls" value={documentUrls.join('\n')} />
                                 <input type="hidden" name="ownerCompanyId" value={selectedOwnerCompanyId} />
 
                                 <div className="space-y-2 mb-4">
                                     {documentUrls.map((url, index) => (
-                                        <div key={index} className="flex items-center justify-between p-2 bg-gray-50 rounded border">
+                                        <div key={index} className="flex items-center justify-between rounded-lg bg-form-soft p-2">
                                             <span className="min-w-0 flex-1 truncate text-sm">{url}</span>
                                             <button
                                                 type="button"
                                                 onClick={() => handleRemoveMedia('document', index)}
-                                                className="text-red-500 hover:text-red-700"
+                                                className="text-form-muted hover:text-form-danger"
+                                                aria-label="Remove document"
                                             >
                                                 <X className="h-4 w-4" />
                                             </button>
@@ -1588,10 +1590,10 @@ export default function PropertyForm({
 
                     <TabsContent value="stakeholders" className="space-y-6 py-4 data-[state=inactive]:hidden" forceMount={true}>
                         {/* Owner Section */}
-                        <div className="space-y-2 p-4 bg-gray-50 rounded-lg border">
-                            <Label className="text-lg font-semibold text-gray-700">Owner Details</Label>
+                        <div className="space-y-2 rounded-lg bg-form-soft p-4">
+                            <h3 className="text-sm font-semibold text-form-ink">Owner</h3>
                             <div className="space-y-2">
-                                <Label>Select Owner</Label>
+                                <Label>Select owner</Label>
                                 <div className="flex flex-col gap-2 sm:flex-row">
                                     <SearchableSelect
                                         name="ownerId"
@@ -1644,12 +1646,12 @@ export default function PropertyForm({
                                                 />
                                             </div>
                                             <div className="font-semibold pr-6">{owner.name}</div>
-                                            {owner.email && <div><span className="text-muted-foreground mr-2">Email:</span>{owner.email}</div>}
-                                            {owner.phone && <div><span className="text-muted-foreground mr-2">Phone:</span>{owner.phone}</div>}
+                                            {owner.email && <div><span className="text-muted-foreground mr-2">Email</span>{owner.email}</div>}
+                                            {owner.phone && <div><span className="text-muted-foreground mr-2">Phone</span>{owner.phone}</div>}
                                             {owner.message && (
                                                 <div className="pt-2 border-t mt-2">
-                                                    <span className="text-muted-foreground text-xs uppercase">Notes/Company:</span>
-                                                    <div className="whitespace-pre-wrap text-gray-600">{owner.message}</div>
+                                                    <span className="text-muted-foreground text-xs">Notes or company</span>
+                                                    <div className="whitespace-pre-wrap text-form-body">{owner.message}</div>
                                                 </div>
                                             )}
                                         </div>
@@ -1659,10 +1661,10 @@ export default function PropertyForm({
                         </div>
 
                         {/* Developer Section */}
-                        <div className="space-y-2 p-4 bg-gray-50 rounded-lg border">
-                            <Label className="text-lg font-semibold text-gray-700">Developer Details</Label>
+                        <div className="space-y-2 rounded-lg bg-form-soft p-4">
+                            <h3 className="text-sm font-semibold text-form-ink">Developer</h3>
                             <div className="space-y-2">
-                                <Label>Select Developer</Label>
+                                <Label>Select developer</Label>
                                 <div className="flex flex-col gap-2 sm:flex-row">
                                     <SearchableSelect
                                         name="developerId"
@@ -1686,10 +1688,10 @@ export default function PropertyForm({
                         </div>
 
                         {/* External Agent Section */}
-                        <div className="space-y-2 p-4 bg-gray-50 rounded-lg border">
-                            <Label className="text-lg font-semibold text-gray-700">External Agent Details</Label>
+                        <div className="space-y-2 rounded-lg bg-form-soft p-4">
+                            <h3 className="text-sm font-semibold text-form-ink">External agent</h3>
                             <div className="space-y-2">
-                                <Label>Select Agent</Label>
+                                <Label>Select agent</Label>
                                 <div className="flex flex-col gap-2 sm:flex-row">
                                     <SearchableSelect
                                         name="agentId"
@@ -1720,10 +1722,10 @@ export default function PropertyForm({
                         </div>
 
                         {/* Maintenance Contacts Section */}
-                        <div className="space-y-2 p-4 bg-gray-50 rounded-lg border">
-                            <Label className="text-lg font-semibold text-gray-700">Maintenance Contacts</Label>
+                        <div className="space-y-2 rounded-lg bg-form-soft p-4">
+                            <h3 className="text-sm font-semibold text-form-ink">Maintenance contacts</h3>
                             <div className="space-y-2">
-                                <Label>Select Maintenance Contacts</Label>
+                                <Label>Select maintenance contacts</Label>
                                 <div className="flex flex-col gap-2 sm:flex-row">
                                     <div className="flex-1">
                                         <MultiPropertySelect
@@ -1769,20 +1771,20 @@ export default function PropertyForm({
 
                     <TabsContent value="notes" className="space-y-6 py-4 data-[state=inactive]:hidden" forceMount={true}>
                         {/* Internal Property Notes */}
-                        <div className="space-y-2 p-4 bg-gray-50 rounded-lg border">
-                            <Label className="text-lg font-semibold text-gray-700">Internal Property Notes <span className="text-sm font-normal text-gray-500">(notes specific to this property & internal use only)</span></Label>
+                        <div className="space-y-2 rounded-lg bg-form-soft p-4">
+                            <h3 className="text-sm font-semibold text-form-ink">Internal notes <span className="font-normal text-form-muted">(about this property, internal use only)</span></h3>
                             <div className="space-y-2">
-                                <Label htmlFor="internalNotes">Property Notes</Label>
+                                <Label htmlFor="internalNotes">Property notes</Label>
                                 <Textarea id="internalNotes" name="internalNotes" defaultValue={property?.internalNotes || ""} className="min-h-[150px]" />
                             </div>
                         </div>
 
                         {/* Developer / Agent Ref. No URL */}
-                        <div className="space-y-2 p-4 bg-gray-50 rounded-lg border">
-                            <Label className="text-lg font-semibold text-gray-700">Developer / Agent Ref. No URL</Label>
+                        <div className="space-y-2 rounded-lg bg-form-soft p-4">
+                            <h3 className="text-sm font-semibold text-form-ink">Developer or agent reference</h3>
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <div className="space-y-2">
-                                    <Label htmlFor="agentRef">Agent Ref.</Label>
+                                    <Label htmlFor="agentRef">Agent reference</Label>
                                     <Input id="agentRef" name="agentRef" defaultValue={property?.agentRef || ""} />
                                 </div>
                                 <div className="space-y-2">
@@ -1792,16 +1794,16 @@ export default function PropertyForm({
                             </div>
                         </div>
 
-                        <div className="space-y-2 p-4 bg-gray-50 rounded-lg border">
-                            <Label className="text-lg font-semibold text-gray-700">Customer Public Listing URL</Label>
+                        <div className="space-y-2 rounded-lg bg-form-soft p-4">
+                            <h3 className="text-sm font-semibold text-form-ink">Public listing link</h3>
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <div className="space-y-2 md:col-span-2">
-                                    <Label htmlFor="externalPublicUrl">External Public URL Override</Label>
+                                    <Label htmlFor="externalPublicUrl">External public URL override</Label>
                                     <Input
                                         id="externalPublicUrl"
                                         name="externalPublicUrl"
                                         defaultValue={property?.externalPublicUrl || ""}
-                                        placeholder="https://www.downtowncyprus.com/properties/..."
+                                        placeholder="https://example.com/properties/…"
                                     />
                                     <input type="hidden" name="externalPublicUrlSource" value={property?.externalPublicUrlSource || "manual"} />
                                 </div>
@@ -1813,8 +1815,8 @@ export default function PropertyForm({
                         </div>
 
                         {/* Project / Development Details */}
-                        <div className="space-y-2 p-4 bg-gray-50 rounded-lg border">
-                            <Label className="text-lg font-semibold text-gray-700">Project / Development Details</Label>
+                        <div className="space-y-2 rounded-lg bg-form-soft p-4">
+                            <h3 className="text-sm font-semibold text-form-ink">Project or development</h3>
                             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                                 <div className="space-y-2">
                                     <Label htmlFor="projectName">Project Name</Label>
@@ -1901,8 +1903,8 @@ export default function PropertyForm({
                         </div>
 
                         {/* Key Holder, Viewings and Directions */}
-                        <div className="space-y-2 p-4 bg-gray-50 rounded-lg border">
-                            <Label className="text-lg font-semibold text-gray-700">Key Holder, Viewings and Directions</Label>
+                        <div className="space-y-2 rounded-lg bg-form-soft p-4">
+                            <h3 className="text-sm font-semibold text-form-ink">Key holder, viewings and directions</h3>
                             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                                 <div className="space-y-2">
                                     <Label htmlFor="keyHolder">Key Holder</Label>
@@ -1936,8 +1938,8 @@ export default function PropertyForm({
                         </div>
 
                         {/* Legal and Financial */}
-                        <div className="space-y-2 p-4 bg-gray-50 rounded-lg border">
-                            <Label className="text-lg font-semibold text-gray-700">Legal and Financial</Label>
+                        <div className="space-y-2 rounded-lg bg-form-soft p-4">
+                            <h3 className="text-sm font-semibold text-form-ink">Legal and financial</h3>
                             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                                 <div className="space-y-2">
                                     <Label htmlFor="lawyer">Property Lawyer</Label>
@@ -1967,8 +1969,8 @@ export default function PropertyForm({
                         </div>
 
                         {/* Agency Agreement */}
-                        <div className="space-y-2 p-4 bg-gray-50 rounded-lg border">
-                            <Label className="text-lg font-semibold text-gray-700">Agency Agreement</Label>
+                        <div className="space-y-2 rounded-lg bg-form-soft p-4">
+                            <h3 className="text-sm font-semibold text-form-ink">Agency agreement</h3>
                             <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                                 <div className="space-y-2">
                                     <Label htmlFor="agencyAgreement">Agency Agreement (sole/multi)</Label>

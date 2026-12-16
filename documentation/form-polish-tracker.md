@@ -253,3 +253,5 @@ Contact Google and Outlook sync dialogs (`admin/contacts/_components/{google-syn
 Contact merge dialogs (`admin/contacts/_components/{merge-contact-dialog,crm-merge-dialog}.tsx`): done (Polish contact merge dialogs to Form). Deleted unused `ai-contact-analyzer.tsx`. Not verified in a browser.
 
 Property form frame and Details, Pricing, Location, Specs, Publish tabs (`admin/properties/_components/property-form.tsx`): done (Polish property form frame and first five tabs to Form). Shared `formTabsListClass`/`formTabTriggerClass` moved to `components/form/tabs.ts`. Media, Stakeholders and Notes tabs still to do. Not verified in a browser.
+
+Property form Media, Stakeholders and Notes tabs (`admin/properties/_components/property-form.tsx`): done (Polish property form media, stakeholders and notes to Form). Whole file now free of raw palette colours. Replaced a tenant domain in a placeholder with example.com. Not verified in a browser.
