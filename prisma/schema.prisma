@@ -1225,7 +1225,7 @@ model PlatformLocationAccessAudit {
   locationId  String
 
   actor    User     @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
-  location Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
 
   @@index([actorUserId, createdAt(sort: Desc)])
   @@index([locationId, createdAt(sort: Desc)])

@@ -2,7 +2,7 @@ import { homeSectionBlocks } from "@/lib/website/home-sections";
 import { hostedBlocks } from "@/lib/website/hosted-content";
 import { hostedWebsiteConfig } from "@/lib/website/config";
 import type { PrismaClient } from "@prisma/client";
-import { safeImageUrl, siteSlug, websiteSettings, type WebsiteSettings } from "./policy";
+import { SUBSTO_PLATFORM_SITE_SLUG, safeImageUrl, siteSlug, websiteSettings, type WebsiteSettings } from "./policy";
 import { businessProfileSchema } from "@/lib/business-profile/schema";
 import { businessView, type BusinessDetailsPatch } from "@/lib/business-profile/view";
 import { overlayBusinessDetails } from "@/lib/business-profile/overlay";
@@ -69,8 +69,10 @@ export async function saveWebsiteSettings(db: SiteDatabase, actor: WebsiteActor,
   const location = await db.location.findFirst({ where: {
     id: actor.locationId, authRealm: "substo", users: { some: { id: actor.userId, authRealm: "substo" } },
     userRoles: { some: { userId: actor.userId, role: "ADMIN" } },
-  }, select: { name: true, websiteSlug: true } });
+  }, select: { name: true, websiteSlug: true, isPlatformMaster: true } });
   if (!location) return { error: "Brand admin access is required." };
+  // The reserved slug is the root of substo.com: only the substo-realm platform Location may use it.
+  if (slug === SUBSTO_PLATFORM_SITE_SLUG && !location.isPlatformMaster) return { error: `The address "${SUBSTO_PLATFORM_SITE_SLUG}" is reserved. Choose another address.` };
   if (location.websiteSlug && location.websiteSlug !== slug && !input.confirmAddressChange) return { error: "Confirm the address change. Existing links will stop working." };
   const settings = websiteSettings(input.settings, location.name || "Our brand");
   try {

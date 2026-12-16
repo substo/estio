@@ -11,4 +11,4 @@ CREATE INDEX "PlatformLocationAccessAudit_actorUserId_createdAt_idx" ON "Platfor
 CREATE INDEX "PlatformLocationAccessAudit_locationId_createdAt_idx" ON "PlatformLocationAccessAudit"("locationId", "createdAt" DESC);
 
 ALTER TABLE "PlatformLocationAccessAudit" ADD CONSTRAINT "PlatformLocationAccessAudit_actorUserId_fkey" FOREIGN KEY ("actorUserId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-ALTER TABLE "PlatformLocationAccessAudit" ADD CONSTRAINT "PlatformLocationAccessAudit_locationId_fkey" FOREIGN KEY ("locationId") REFERENCES "Location"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "PlatformLocationAccessAudit" ADD CONSTRAINT "PlatformLocationAccessAudit_locationId_fkey" FOREIGN KEY ("locationId") REFERENCES "Location"("id") ON DELETE CASCADE ON UPDATE CASCADE;

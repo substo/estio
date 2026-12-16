@@ -1,10 +1,14 @@
 /**
- * Seeds the estio.co public site into the platform Location's website builder.
+ * Seeds a public site (estio.co or substo.com) into the platform Location's website builder.
  *
- *   npx tsx scripts/seed-platform-site.ts            # dry run (default): reads, prints, writes nothing
- *   npx tsx scripts/seed-platform-site.ts --apply    # writes pages, home sections and navigation
+ *   npx tsx scripts/seed-platform-site.ts                       # estio dry run (default): reads, prints, writes nothing
+ *   npx tsx scripts/seed-platform-site.ts --apply               # estio: writes pages, home sections and navigation
+ *   npx tsx scripts/seed-platform-site.ts --realm substo        # substo dry run
+ *   npx tsx scripts/seed-platform-site.ts --realm substo --apply # substo: marks the Location, writes home and navigation
  *
- * Target: the one Location with isPlatformMaster = true and authRealm = 'estio' (see getSiteConfig).
+ * Estio target: the one Location with isPlatformMaster = true and authRealm = 'estio' (see getSiteConfig).
+ * Substo target: the one Location named "Substo" with authRealm = 'substo'. It is marked isPlatformMaster, gets
+ * websiteSlug "substo" (the reserved slug served at the root of substo.com) and is published.
  * Writes use the builder's own data: ContentPage rows in the shape the page editor saves (one "text" block plus the
  * same HTML in `content`) and `saveWebsiteLayout` for the home sections and navigation. Idempotent: pages upsert by
  * (locationId, slug); a page or home layout that a person has edited since the seed is skipped and reported.
@@ -14,6 +18,9 @@ import db from "../lib/db";
 import { getWebsiteSettings, saveWebsiteLayout } from "../lib/website/settings-service";
 
 const APPLY = process.argv.includes("--apply");
+const realmArg = process.argv.indexOf("--realm");
+const REALM = realmArg >= 0 ? process.argv[realmArg + 1] : "estio";
+if (REALM !== "estio" && REALM !== "substo") { console.error(`Unknown --realm "${REALM}". Use estio or substo.`); process.exit(1); }
 const EDIT_GRACE_MS = 60_000;
 
 type SeedPage = { slug: string; title: string; metaTitle: string; metaDescription: string; html: string };
@@ -217,7 +224,67 @@ const LAYOUT_PATCH = {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+const SUBSTO_SLUG = "substo";
+const SUBSTO_TITLE = "Substo";
+const SUBSTO_SUBTITLE = "Content, video and a living knowledge base for your business.";
+const SUBSTO_LAYOUT_PATCH = {
+    heroContent: { headline: SUBSTO_TITLE, subheadline: SUBSTO_SUBTITLE },
+    homeSections: [{
+        id: "intro", type: "text", enabled: true, order: 0,
+        htmlContent: `<h1 style="text-align: center">${SUBSTO_TITLE}</h1><p style="text-align: center">${SUBSTO_SUBTITLE}</p>`,
+    }],
+    navLinks: [
+        { label: "Studio", href: "/studio", type: "custom" },
+        { label: "Sign in", href: "/sign-in", type: "custom" },
+    ],
+    publicListingEnabled: false,
+    theme: { menuStyle: "top", headerStyle: "solid" },
+};
+
+/** Marks the Substo Location as the substo realm's platform Location and writes a minimal home and navigation. */
+async function seedSubsto() {
+    console.log(`Mode: ${APPLY ? "APPLY (writes)" : "DRY RUN (no writes)"} (realm substo)`);
+    const locations = await db.location.findMany({
+        where: { authRealm: "substo", name: SUBSTO_TITLE },
+        select: { id: true, name: true, isPlatformMaster: true, websiteSlug: true, websitePublished: true },
+    });
+    if (locations.length !== 1) throw new Error(`Expected exactly one Location named "${SUBSTO_TITLE}" in authRealm substo, found ${locations.length}.`);
+    const location = locations[0];
+    console.log(`Target Location: ${location.name} (${location.id})`);
+    const summary: string[] = [];
+
+    const holder = await db.location.findFirst({ where: { websiteSlug: SUBSTO_SLUG, NOT: { id: location.id } }, select: { id: true } });
+    if (holder) throw new Error(`Another Location (${holder.id}) already uses the address "${SUBSTO_SLUG}".`);
+    if (location.websiteSlug && location.websiteSlug !== SUBSTO_SLUG) {
+        throw new Error(`The Location already has the website address "${location.websiteSlug}". Change it in the builder first; the seed does not overwrite it.`);
+    }
+    const otherMaster = await db.location.findFirst({ where: { authRealm: "substo", isPlatformMaster: true, NOT: { id: location.id } }, select: { id: true } });
+    if (otherMaster) throw new Error(`Another substo Location (${otherMaster.id}) is already the platform Location.`);
+    if (location.isPlatformMaster && location.websiteSlug === SUBSTO_SLUG && location.websitePublished) {
+        summary.push("Location: unchanged (platform Location, address substo, published)");
+    } else {
+        if (APPLY) await db.location.update({ where: { id: location.id }, data: { isPlatformMaster: true, websiteSlug: SUBSTO_SLUG, websitePublished: true } });
+        summary.push(`Location: ${APPLY ? "marked" : "would mark"} isPlatformMaster = true, websiteSlug = substo, websitePublished = true (was master ${location.isPlatformMaster}, slug ${location.websiteSlug ?? "NULL"}, published ${location.websitePublished})`);
+    }
+
+    const current = await getWebsiteSettings(location.id);
+    if (!current) {
+        if (APPLY) await saveWebsiteLayout(location.id, SUBSTO_LAYOUT_PATCH, null);
+        summary.push(`home + navigation: ${APPLY ? "written" : "would write"} (${SUBSTO_LAYOUT_PATCH.homeSections.length} section, ${SUBSTO_LAYOUT_PATCH.navLinks.length} nav links; no website settings exist yet)`);
+    } else if (Object.entries(SUBSTO_LAYOUT_PATCH).every(([key, value]) => same(current.payload[key], value))) {
+        summary.push("home + navigation: unchanged");
+    } else {
+        summary.push(`home + navigation: SKIPPED, website settings already exist and differ (version ${current.version}); edit them in the builder`);
+    }
+    summary.push("pages: none seeded (no legal pages are invented)");
+
+    console.log("\nSummary");
+    for (const line of summary) console.log(`- ${line}`);
+    if (!APPLY) console.log("\nDry run only. Re-run with --apply to write.");
+}
+
 async function main() {
+    if (REALM === "substo") return seedSubsto();
     console.log(`Mode: ${APPLY ? "APPLY (writes)" : "DRY RUN (no writes)"}`);
     const locations = await db.location.findMany({
         where: { isPlatformMaster: true, authRealm: "estio" },
