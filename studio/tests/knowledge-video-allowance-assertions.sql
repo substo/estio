@@ -28,6 +28,7 @@ DECLARE loc text:='video-allowance-fixture'; actor text:='video-allowance-owner'
   version text; state jsonb; choice jsonb; j studio.studio_jobs; page jsonb; claim jsonb; result jsonb;
   edit jsonb; speech jsonb; rev uuid; approved uuid; facts integer; leases integer; cursor_before integer; spent integer;
   base_jobs jsonb; live_lease uuid; current_quote text:='Seed trays have a brass plate.';
+  first_part uuid; stale_claim jsonb; lead jsonb; full_statement jsonb;
 BEGIN
   SELECT * INTO STRICT seed FROM public.test_video_allowance_seed;
   SELECT jsonb_agg(to_jsonb(u) ORDER BY u.started_at) INTO base_jobs FROM studio.studio_knowledge_run_usage u
@@ -146,9 +147,33 @@ BEGIN
   ASSERT NOT pg_temp.phase4_complete(seed.token,pg_temp.allowance_complete(claim,page,approved));
   ASSERT (SELECT source_section_cursor=0 FROM studio.studio_knowledge_agent_intakes WHERE job_id=body);
 
+  -- Match the failed single-segment lease and resume the existing binding.
   LOOP
     claim:=pg_temp.phase4_claim(seed.token,body);
     page:=pg_temp.phase4_tool(seed.token,claim,'read_thread','{}');
+    EXIT WHEN jsonb_array_length(page#>'{parts,0,positions}')=1;
+    ASSERT studio.studio_priority_device_command(seed.token,'substo','fail',claim||
+      '{"failure":{"code":"knowledge_context_limit","message":"Synthetic smaller interval.","retryable":false,
+      "knowledgeUsage":{"provider":"codex","actualModel":"native-default","usage":{"input":500,"output":1}}}}')='"retry_scheduled"';
+  END LOOP;
+  first_part:=(page#>>'{parts,0,partId}')::uuid;
+  stale_claim:=pg_temp.allowance_complete(claim,page);
+  ASSERT studio.studio_priority_device_command(seed.token,'substo','fail',claim||
+    '{"failure":{"code":"knowledge_token_limit","message":"Synthetic single-segment overage.","retryable":false,
+    "knowledgeUsage":{"provider":"codex","actualModel":"native-default","usage":{"input":108199,"cached":91343,"output":290}}}}')='"failed"';
+  ASSERT (SELECT source_section_cursor=0 FROM studio.studio_knowledge_agent_intakes WHERE job_id=body);
+  ASSERT (SELECT failed_token_debit=108489 AND token_allowance=96000 FROM studio.studio_knowledge_run_usage
+    WHERE job_id=body AND lease_token=(claim->>'leaseToken')::uuid);
+  ASSERT (studio.studio_member_job_action(loc,'substo',actor,body,'retry')).status='queued';
+  ASSERT (SELECT body_job_id=body FROM studio.studio_knowledge_imports WHERE id=binding.id);
+  ASSERT NOT pg_temp.phase4_complete(seed.token,stale_claim);
+  LOOP
+    claim:=pg_temp.phase4_claim(seed.token,body);
+    page:=pg_temp.phase4_tool(seed.token,claim,'read_thread','{}');
+    IF first_part IS NOT NULL THEN
+      ASSERT page#>>'{parts,0,partId}'=first_part::text AND page->>'section'='1';
+      first_part:=NULL;
+    END IF;
     approved:=NULL;
     IF page#>>'{parts,0,text}' LIKE '%'||current_quote||'%' THEN
       approved:=(pg_temp.phase4_tool(seed.token,claim,'propose_change',jsonb_build_object(
@@ -179,6 +204,11 @@ BEGIN
   slides:=binding.slides_job_id;
   claim:=pg_temp.phase4_claim(seed.token,slides);
   page:=pg_temp.phase4_tool(seed.token,claim,'read_thread','{}');
+  lead:=pg_temp.phase4_tool(seed.token,claim,'search_knowledge','{"query":"brass plate","limit":1}')#>'{items,0}';
+  ASSERT lead ? 'id' AND lead ? 'revision';
+  full_statement:=pg_temp.phase4_tool(seed.token,claim,'read_section',jsonb_build_object('id',lead->'id','revision',lead->'revision'));
+  ASSERT full_statement->'revision'=lead->'revision' AND full_statement->>'text'=current_quote
+    AND jsonb_array_length(full_statement->'evidenceRefs')>0;
   ASSERT page#>>'{parts,0,text}' LIKE '%Display panel spacing is four millimeters.%';
   ASSERT (SELECT continuation_key='import:'||seed.record_id||':renewal:'||second_grant
     FROM studio.studio_knowledge_run_usage WHERE job_id=slides AND lease_token=(claim->>'leaseToken')::uuid);

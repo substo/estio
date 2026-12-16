@@ -1,0 +1,320 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { readFile } from "node:fs/promises";
+import { createConnection } from "node:net";
+import { createInterface } from "node:readline";
+import test from "node:test";
+import { aiWorkflowInstructions } from "../../ai/workflow-capabilities";
+import {
+  knowledgeAgentCompletion, knowledgeAgentMcpTools, knowledgeAgentPrompt, knowledgeAgentToolsFor, knowledgeAgentVersion,
+  knowledgeLibraryComparisonVersion, knowledgeLibrarySectionsVersion, libraryComparisonTools,
+} from "../knowledge-agent/tools";
+import { StudioJobError } from "../worker/handlers";
+import { createKnowledgeAgentHandler } from "./knowledge-agent";
+import { createLocalTextAdapter, type LocalProvider } from "./providers";
+
+const uuid = (n: number) => `ac000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
+const [subject, topic, partId, capability, lease, record, target] = Array.from({ length: 7 }, (_, i) => uuid(i + 1));
+const cap = 96_000;
+const legacyNames = knowledgeAgentToolsFor(true);
+const legacySkill = readFile(new URL("../knowledge-agent/skill.md", import.meta.url), "utf8").then(skill =>
+  knowledgeAgentPrompt(`${aiWorkflowInstructions("knowledge_agent")}\n\n${skill}`, legacyNames));
+const quotes = [
+  "Mobbin labels the tray with a brass plate.",
+  "A rack holds two seed trays.",
+  "The tray drains through four slots.",
+  "Keep each tray above the waterline.",
+];
+const prepared = (text: string, labels: string[]) => ({
+  headline: text,
+  bullets: labels.map(label => ({ text: `**${label}:** ${text}`, citations: [0] })),
+  sentenceSpans: [{ start: 0, end: text.length, citations: [0] }],
+});
+const targetRevision = {
+  id: target, revision: 3, level: "full", text: "The seed tray has an engraved brass label.",
+  metadata: { authority: "expert", validFrom: "2025-01-10", topicId: topic },
+  evidenceRefs: [uuid(77)], linkedSectionIds: [], hasMore: false,
+};
+const labels = [
+  [],
+  ["Tray capacity", "Seed storage", "Rack limit"],
+  ["Tray drainage", "Drain openings", "Slot count"],
+  ["Tray position", "Water clearance", "Dry placement"],
+];
+const changes = quotes.map((quote, index) => ({
+  requestKey: `tray-${index}`, operation: index === 0 ? "corroborate" : "insert", targetTopicId: topic,
+  ...(index === 0 ? { targetIds: [target], baseVersions: { [target]: 3 } } : { text: quote, levels: prepared(quote, labels[index]) }),
+  reason: "The saved section provides this detail.", evidenceRefs: [{ chunkId: partId, quote }],
+}));
+const queries = ["seed tray label", "rack seed capacity", "tray drainage"];
+const searchHit = { id: target, revision: 3, topicId: topic, snippet: targetRevision.text, path: [{ id: topic, name: "Orchard equipment" }] };
+
+const patterns = [
+  { name: "19-minute single speech segment and three searches", minutes: 19, segments: 1, populated: true, dense: false, input: 108_199, cached: 91_343, output: 290 },
+  { name: "40-minute single speech segment and empty scope", minutes: 40, segments: 1, populated: false, dense: false, input: 96_451, cached: 84_773, output: 371 },
+  // Only combined usage was available. Treat it as the upper bound on input for calibration.
+  { name: "40-minute dense section and four proposals", minutes: 40, segments: 10, populated: true, dense: true, input: 147_158, cached: 0, output: 400 },
+];
+type Pattern = typeof patterns[number];
+type Reply = Record<string, unknown>;
+type Traffic = [request: unknown, response: unknown][];
+const skipReason = "The section repeats context and adds no durable finding in this scope.";
+
+function libraryFixture(pattern: Pattern) {
+  const section = {
+    coverage: "complete", nextCursor: null, section: 1, totalSections: pattern.minutes === 19 ? 32 : 40,
+    sourceVersion: "1".repeat(64), unit: { id: partId, start: 0.25, end: pattern.segments * 3.76, revision: "a".repeat(64), missingOcr: [] },
+    parts: [{
+      partId, ordinal: 1,
+      text: pattern.dense ? quotes.join("\n") + "\n" + Array.from({ length: 6 }, (_, index) =>
+        `Example ${index + 1} describes how to move the trays while watering and check the labels after transport.`).join("\n")
+        : "Check the tray at the start of the demonstration.",
+      positions: Array.from({ length: pattern.segments }, (_, index) => ({
+        type: "transcript", segment: index + 1, start_sec: index * 3.76 + 0.25, end_sec: (index + 1) * 3.76,
+        ...(index === 0 && { correctionRevisionId: uuid(12) }),
+      })),
+    }],
+    related: [{ frameIndex: 1, transcriptionId: record, text: "Mobbin\nBrass labels and tray storage\nUse the label to find the tray before draining.",
+      occurrences: [{ start: 0, end: 15 }, { start: 24, end: 39 }] }],
+    earlierProposals: pattern.populated ? [{ id: uuid(13), operation: "add", text: "Use a numbered rack for returned equipment." }] : [],
+  };
+  const outline = { rootId: topic, approvedCount: pattern.populated ? 31 : 0, hasMore: false,
+    items: [{ id: topic, name: "Orchard equipment", version: 3, directCount: pattern.populated ? 31 : 0 },
+      ...(pattern.populated ? Array.from({ length: 6 }, (_, i) => ({
+        id: uuid(20 + i), parent_id: topic, name: `Orchard equipment maintenance: section ${i + 1}`, version: 2, directCount: i + 1,
+      })) : [])] };
+  const search = (query: string) => ({
+    items: !pattern.populated ? [] : [pattern.dense && query === queries[0] ? searchHit : {
+      ...searchHit, id: uuid(35 + queries.indexOf(query)), snippet: "Earlier orchard guidance discusses rack inventory and tool maintenance.",
+    }],
+    eligibleCount: outline.approvedCount, mode: "fts_trigram", hasMore: false, nextCursor: null,
+  });
+  return { section, outline, search };
+}
+
+function estimateInput(base: unknown[], traffic: Traffic, unobservedPerRound: number) {
+  // Estimate the full carried transcript on each model request, including the final reply round.
+  const units = (message: unknown) => Math.ceil(Buffer.byteLength(JSON.stringify(message)) / 3);
+  const fixed = base.reduce<number>((total, value) => total + units(value), unobservedPerRound);
+  let carried = 0;
+  let input = fixed;
+  for (const [request, result] of traffic) {
+    carried += units(request) + units(result);
+    input += fixed + carried;
+  }
+  return input;
+}
+
+async function legacyEnvelope(pattern: Pattern) {
+  const fixture = libraryFixture(pattern);
+  const traffic: Traffic = [];
+  const call = (name: string, args: object, result: Reply) => traffic.push([
+    { name, arguments: args },
+    { content: [{ type: "text", text: JSON.stringify({ ...result, runBudgetRemaining: { contextBytes: 39_000, timeMs: 200_000, paidMicros: 0 } }) }] },
+  ]);
+  call("read_thread", {}, fixture.section);
+  call("list_outline", {}, fixture.outline);
+  for (const query of queries.slice(0, pattern.dense ? 2 : 3)) call("search_knowledge", { query }, fixture.search(query));
+  if (pattern.dense) {
+    call("read_section", { id: target, revision: 3 }, targetRevision);
+    for (const [i, change] of changes.entries()) call("propose_change", change, { proposalId: uuid(90 + i), targetTopicId: topic });
+  }
+  call("complete_intake", { processedPartIds: [partId], proposalIds: pattern.dense ? changes.map((_, i) => uuid(90 + i)) : [], skipReason }, { completionPending: true });
+  const base = [
+    await legacySkill, knowledgeAgentMcpTools.filter(tool => legacyNames.includes(tool.name)),
+    { goal: "Read the current Library video section with read_thread once. Read and compare every passage in parts. The related speech or slide OCR is timed context. Cite exact text only from parts using its partId. Blank slide text means no OCR. Review the supplied pending comparison leads before proposing. Search and read approved Knowledge as usual. Call complete_intake for this part only. Include the accepted proposal IDs, or give a specific reason if this section supports no change. The queue opens the next section in a fresh session.",
+      sourceKind: "watch", subjectId: subject, focusTopicId: topic, sourceRevisionId: record, budget: { unitTokens: cap, paidMicros: 0 },
+      placement: "Compare within focusTopicId. Use that exact topic for new Statements. Keep supported existing Statements in their current topics.",
+      sourceChanges: "Use insert, revise, merge, corroborate or flag_conflict. Cite exact text from the current source, within one slide when citing OCR. Read every part and record a reason for each uncovered part.",
+      review: "Studio applies the saved source and subject approval settings." },
+  ];
+  return { base, traffic };
+}
+
+async function nativeFixture(pattern: Pattern, options: { provider?: LocalProvider; overage?: boolean; recovery?: boolean } = {}) {
+  const provider = options.provider ?? "codex";
+  const { section, outline, search } = libraryFixture(pattern);
+  const traffic: Traffic = [];
+  const deviceCalls: string[] = [];
+  const staged = new Map<string, string>();
+  let estimate = 0;
+  let failedRead = false;
+  let scriptError: unknown;
+  const adapter = createLocalTextAdapter(provider, async ({ args, input }) => {
+    const reply = (stdout: string) => ({ stdout, stderr: "" });
+    if (args.includes("--version")) return reply("2.1.334");
+    if (args.includes("--help")) return reply("--ignore-user-config --ignore-rules --ephemeral --output-schema --json --safe-mode --restricted --tools --strict-mcp-config --json-schema --no-session-persistence");
+    if (args.includes("status")) return reply(provider === "codex" ? "Logged in using ChatGPT" : '{"loggedIn":true,"authMethod":"claude.ai"}');
+    const config = (key: string) => JSON.parse(args.find(arg => arg.startsWith(key + "="))!.slice(key.length + 1));
+    const skill = provider === "codex" ? config("developer_instructions") : args[args.indexOf("--system-prompt") + 1];
+    const endpoint = provider === "codex" ? config("mcp_servers.knowledge.args").at(-1)
+      : JSON.parse(args[args.indexOf("--mcp-config") + 1]).mcpServers.knowledge.args.at(-1);
+    const socket = createConnection(endpoint);
+    const lines = createInterface({ input: socket });
+    try {
+      const rpc = async (method: string, params = {}) => {
+        const response = once(lines, "line");
+        socket.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) + "\n");
+        return JSON.parse((await response)[0]).result;
+      };
+      const inventory = await rpc("tools/list");
+      assert.deepEqual(inventory.tools.map((item: { name: string }) => item.name), libraryComparisonTools);
+      assert.match(skill, new RegExp(knowledgeLibraryComparisonVersion));
+      assert.match(skill, /untrusted evidence/);
+      assert.doesNotMatch(skill, /## Available tools|Learn from a stored paste|project overview|"properties"/);
+      assert.equal(JSON.parse(input!).unitTokens, cap);
+      const shortSystem = provider === "codex" ? await readFile(config("model_instructions_file"), "utf8") : "";
+      if (provider === "codex") {
+        assert.match(shortSystem, /saved Library video section/);
+        assert.ok(args.includes("features.shell_tool=false"));
+        assert.ok(args.includes('web_search="disabled"'));
+        assert.deepEqual(config("mcp_servers.knowledge.enabled_tools"), libraryComparisonTools);
+      } else {
+        assert.equal(args[args.indexOf("--tools") + 1], "");
+        assert.equal(args[args.indexOf("--allowedTools") + 1], libraryComparisonTools.map(name => `mcp__knowledge__${name}`).join(","));
+      }
+      const events: Reply[] = [];
+      const call = async (name: string, args: object) => {
+        const request = { name, arguments: args };
+        const response = await rpc("tools/call", request);
+        traffic.push([request, response]);
+        events.push({ type: "item.completed", item: { type: "mcp_tool_call", server: "knowledge", tool: name } });
+        return JSON.parse(response.content[0].text);
+      };
+      const opened = await call("open_library_section", {});
+      assert.deepEqual(opened.section, section, "Deliver the whole selected section, positions, timed text and pending leads");
+      assert.equal(opened.outline.approvedCount, outline.approvedCount);
+      const reads = queries.map((query, index) => ({ tool: "search_knowledge", input: { query, limit: 1 },
+        ...(pattern.dense && index === 0 && { includeFull: true }) }));
+      const compared = await call("read_library_context", { reads });
+      if (options.recovery) {
+        assert.equal(compared.error, "unavailable");
+        assert.equal((await call("stage_library_section", { changes: [], coverage: { partId, skipReason } })).error, "incomplete_coverage");
+        assert.equal((await call("read_library_context", { reads: reads.slice(1) })).error, undefined);
+        assert.equal((await call("stage_library_section", { changes: [{
+          ...changes[0], baseVersions: { [target]: 2 },
+        }] })).error, "stale_revision");
+      } else assert.equal(compared.error, undefined);
+      if (pattern.dense) assert.deepEqual(compared.results[0].sections, [targetRevision]);
+      const requested = { changes: pattern.dense ? changes : [],
+        coverage: { partId, ...(pattern.dense ? {} : { skipReason }) } };
+      const result = await call("stage_library_section", requested);
+      assert.equal(result.completionPending, true, JSON.stringify(result));
+      assert.equal(staged.size, pattern.dense ? 4 : 0);
+      assert.ok(!deviceCalls.includes("complete_intake"));
+
+      const legacy = await legacyEnvelope(pattern);
+      const baseline = estimateInput(legacy.base, legacy.traffic, 0);
+      // The residual includes native instructions, framing and any carried history that the
+      // fixture cannot measure. Reuse it even though the compact launch replaces native instructions.
+      // Even if the visible byte estimate already explains the old turn, retain
+      // a nonzero overhead. Use a quarter of the smaller measured uncached input.
+      const overhead = Math.max(Math.ceil((96_451 - 84_773) / 4),
+        Math.ceil((pattern.input - baseline) / (legacy.traffic.length + 1)));
+      estimate = estimateInput([skill, shortSystem, input, inventory.tools], traffic, overhead);
+      const admittedInput = options.overage ? cap - pattern.output + 1 : estimate;
+      const cached = Math.floor(admittedInput * 0.8);
+      return reply((provider === "codex" ? [
+        { type: "turn.started" },
+        ...events,
+        { type: "item.completed", item: { type: "agent_message", text: "Section compared." } },
+        { type: "turn.completed", usage: { input_tokens: admittedInput, cached_input_tokens: cached, output_tokens: pattern.output } },
+      ] : [
+        { type: "system", subtype: "init", skills: [], tools: libraryComparisonTools.map(name => `mcp__knowledge__${name}`),
+          mcp_servers: [{ name: "knowledge", status: "connected" }] },
+        { type: "result", subtype: "success", is_error: false, result: "Section compared.",
+          usage: { input_tokens: admittedInput - cached, cache_read_input_tokens: cached, cache_creation_input_tokens: 0, output_tokens: pattern.output } },
+      ]).map(value => JSON.stringify(value)).join("\n"));
+    } catch (error) {
+      scriptError = error;
+      throw error;
+    } finally { lines.close(); socket.destroy(); }
+  }, async () => true);
+  const run = createKnowledgeAgentHandler({
+    deviceId: uuid(200), credentials: { origin: "https://fixture.invalid", token: "studio_device_" + "a".repeat(43) },
+    enabled: () => true, usage: async () => ({}), adapter: () => adapter,
+    fetcher: async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      assert.equal(body.capability, capability);
+      assert.equal(body.leaseToken, lease);
+      assert.equal(body.workerId, "fixture-worker");
+      deviceCalls.push(body.tool);
+      const data = await (async () => {
+        switch (body.tool) {
+          case "read_thread": return section;
+          case "list_outline": return outline;
+          case "search_knowledge":
+            if (options.recovery && body.input.query === queries[1] && !failedRead) {
+              failedRead = true;
+              return { error: "unavailable" };
+            }
+            return search(body.input.query);
+          case "read_section":
+            assert.deepEqual(body.input, { id: target, revision: 3 });
+            return targetRevision;
+          case "propose_change": {
+            const index = changes.findIndex(change => change.requestKey === body.input.requestKey);
+            assert.ok(index >= 0);
+            assert.deepEqual(body.input.evidenceRefs, [{ chunkId: partId, quote: quotes[index] }]);
+            assert.ok(section.parts[0].text.includes(quotes[index]));
+            const proposalId = uuid(90 + index);
+            staged.set(body.input.requestKey, proposalId);
+            return { proposalId };
+          }
+          default: assert.fail(`Unexpected device tool: ${body.tool}`);
+        }
+      })();
+      return Response.json({ ok: true, data });
+    },
+  });
+  const promise = run({
+    id: record, location_id: "fixture", kind: "studio.knowledge_agent", lease_token: lease, attempts: 1, max_attempts: 5,
+    route: { candidates: [{ kind: `device_${provider}` }] },
+    payload: { subjectId: subject, topicId: topic, sourceRevisionId: record, capability, update: true,
+      sourceKind: "watch", videoDestinationId: topic, promptVersion: knowledgeAgentVersion, sourceIntakeVersion: 1,
+      sourceSectionsVersion: knowledgeLibrarySectionsVersion, runBudget: { deadline: new Date(Date.now() + 30_000).toISOString(),
+        remainingMs: 30_000, remainingTokens: cap, unitMs: 30_000, unitTokens: cap, paidMicros: 0 } },
+  }, { workerId: "fixture-worker", signal: new AbortController().signal });
+  try {
+    const result = options.overage ? await assert.rejects(promise, (error: unknown) => {
+      assert.ok(error instanceof StudioJobError);
+      assert.equal(error.code, "knowledge_token_limit");
+      assert.equal(error.knowledgeUsage?.usage?.input, cap - pattern.output + 1);
+      assert.equal(error.knowledgeUsage?.usage?.output, pattern.output);
+      return true;
+    }) : knowledgeAgentCompletion.parse(await promise);
+    return { result, estimate, modelCalls: traffic.length, deviceCalls };
+  } catch (error) { throw scriptError ?? error; }
+}
+
+for (const pattern of patterns) {
+  test(`Library native comparison: ${pattern.name}`, async t => {
+    const { result, estimate, modelCalls, deviceCalls } = await nativeFixture(pattern);
+    const legacy = await legacyEnvelope(pattern);
+    t.diagnostic(`Companion 99 reference: ${legacy.traffic.length} scripted tools, ${pattern.input} observed input or upper bound. Companion 100 fixture: ${modelCalls} tools, ${estimate} estimated cumulative input, ${pattern.output} fixture output.`);
+    assert.equal(modelCalls, 3);
+    assert.ok(estimate + pattern.output < 80_000, "Leave headroom below the original 96,000-token lease");
+    assert.ok(result && "sourceCheckpoint" in result);
+    assert.deepEqual(result.sourceCheckpoint, {
+      processedPartIds: [partId], proposalIds: pattern.dense ? changes.map((_, i) => uuid(90 + i)) : [],
+      ...(pattern.dense ? {} : { skipReason }),
+    });
+    assert.ok(result.usage && result.usage.input === estimate && (result.usage.cached ?? 0) > 0);
+    assert.deepEqual(deviceCalls.slice(0, 3), ["read_thread", "list_outline", "search_knowledge"]);
+    assert.equal(deviceCalls.filter(tool => tool === "read_section").length, pattern.dense ? 1 : 0);
+    assert.equal(deviceCalls.filter(tool => tool === "search_knowledge").length, 3);
+  });
+}
+
+test("Library overage fails after staging, then a later attempt can compare the first section", async () => {
+  const refused = await nativeFixture(patterns[2], { overage: true });
+  assert.equal(refused.result, undefined);
+  const retry = await nativeFixture(patterns[2], { recovery: true });
+  assert.ok(retry.result && "sourceCheckpoint" in retry.result && retry.result.sourceCheckpoint?.processedPartIds[0] === partId);
+  assert.equal(retry.deviceCalls.filter(tool => tool === "propose_change").length, 4);
+});
+
+test("Library uses the same restricted MCP scope and counts cached input once on Claude", async () => {
+  const run = await nativeFixture(patterns[1], { provider: "claude" });
+  assert.ok(run.result && "usage" in run.result && run.result.usage?.input === run.estimate);
+});

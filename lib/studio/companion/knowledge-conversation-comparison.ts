@@ -34,6 +34,15 @@ type Result = Record<string, unknown>;
 type Dispatch = (tool: KnowledgeAgentTool, input: unknown) => Promise<Result>;
 const searchRevisionReads = knowledgeAgentTools.read_section.input.required({ revision: true }).array();
 
+function libraryStage(input: unknown) {
+  const { changes, coverage } = knowledgeAgentTools.stage_library_section.input.parse(input);
+  return {
+    changes: changes.map(input => ({ tool: "propose_change" as const, input })),
+    coverage: coverage && { processedPartIds: [coverage.partId], proposalIds: coverage.proposalIds,
+      ...(coverage.skipReason && { skipReason: coverage.skipReason }) },
+  };
+}
+
 function comparisonReadKey(tool: "search_knowledge" | "read_section" | "list_outline", input: unknown) {
   if (tool === "search_knowledge") {
     const { limit: _limit, ...scope } = knowledgeAgentTools.search_knowledge.input.parse(input);
@@ -78,7 +87,7 @@ function compactOutlineNames(page: Result) {
   }) };
 }
 
-export function conversationComparison(available: number, timeLeft: () => number, canRecollect = false) {
+export function conversationComparison(available: number, timeLeft: () => number, canRecollect = false, library = false) {
   let remaining = available;
   // Reserve multiple requests and acknowledgments. Smaller leases retain their
   // read space. Actual admitted writes draw down this reserve.
@@ -89,6 +98,7 @@ export function conversationComparison(available: number, timeLeft: () => number
   let comparisonOperations = 0;
   let comparisonLimit: string | undefined;
   let completed = false;
+  let librarySearched = false;
   const sourceParts = new Set<string>();
   const fullSections = new Map<string, number>();
   const proposals = new Map<string, string[]>();
@@ -134,6 +144,9 @@ export function conversationComparison(available: number, timeLeft: () => number
 
     if (tool === "complete_intake") {
       const receipt = knowledgeAgentTools.complete_intake.input.parse(input);
+      if (library && (!librarySearched || receipt.proposalIds.length !== proposals.size)) {
+        return respond({ error: "incomplete_coverage", message: "Search approved Knowledge and include every staged proposal before finishing." });
+      }
       const unread = [...blocked].find(([operation]) => operation !== tool);
       if (unread) return respond({ error: "knowledge_context_limit", message: unread[1] });
       if (pendingReads.size) return respond({
@@ -186,6 +199,14 @@ export function conversationComparison(available: number, timeLeft: () => number
       }
       return respond(result);
     }
+    if (library && ((tool === "read_thread" && (result.coverage !== "complete" || result.nextCursor
+      || items(result.parts).length !== 1 || typeof items(result.parts)[0]?.partId !== "string"
+      || typeof items(result.parts)[0]?.text !== "string"))
+      || (section && (result.id !== section.id || typeof result.revision !== "number" || !Number.isSafeInteger(result.revision)
+        || result.revision < 1 || section.revision !== undefined && result.revision !== section.revision
+        || result.level !== "full" || result.hasMore === true || typeof result.text !== "string")))) {
+      return respond({ error: "unavailable", message: "Studio did not return the complete section or the requested Statement revision." });
+    }
     const observed = new Map<string, string>();
     const show = (item: Result, kind: string, reference: Result) => {
       const id = kind + JSON.stringify(reference);
@@ -196,7 +217,9 @@ export function conversationComparison(available: number, timeLeft: () => number
     };
 
     let content = result;
-    if (search) {
+    if (library && search) {
+      content = { ...result, pageSize: limit };
+    } else if (search) {
       content = {
         ...select(result, ["hasMore", "nextCursor", "coverage", "mode", "eligibleCount"]), pageSize: limit,
         items: items(result.items).map(hit => {
@@ -208,7 +231,7 @@ export function conversationComparison(available: number, timeLeft: () => number
             topicName: path.at(-1)?.name, snippet }, tool, reference);
         }),
       };
-    } else if (outline) {
+    } else if (outline && !library) {
       content = compactOutlineNames({
         ...select(result, ["rootId", "path", "approvedCount", "topicCount", "categories", "hasMore", "nextCursor", "coverage"]),
         items: items(result.items).map(topic => show({
@@ -218,7 +241,7 @@ export function conversationComparison(available: number, timeLeft: () => number
       });
     } else if (section) {
       content = show(result, tool, { id: section.id, revision: result.revision, asOf: section.asOf, level });
-    } else if (tool === "read_thread") {
+    } else if (tool === "read_thread" && !library) {
       // Part IDs anchor exact, unmodified text. The cursor already gives its order.
       content = {
         ...select(result, ["hasMore", "nextCursor", "coverage", ...(threadCursor ? [] : ["readHead", "earlierProposals"])]),
@@ -243,6 +266,7 @@ export function conversationComparison(available: number, timeLeft: () => number
     for (const [id, value] of observed) shown.set(id, value);
     blocked.delete(key);
     pendingReads.delete(key);
+    if (library && search) librarySearched = true;
     if (tool === "read_thread") {
       for (const id of deliveredParts) sourceParts.add(id);
       threadCursor = typeof content.nextCursor === "string" ? content.nextCursor : undefined;
@@ -263,8 +287,7 @@ export function conversationComparison(available: number, timeLeft: () => number
     return { error: "knowledge_context_limit", message };
   }
 
-  async function invokeScheduled(tool: "open_comparison" | "read_comparison_context" | "stage_comparison",
-    input: unknown, dispatch: Dispatch) {
+  async function invokeGrouped(tool: KnowledgeAgentTool, input: unknown, dispatch: Dispatch) {
     if (completed) return { error: "intake_already_staged" };
     if (++comparisonCalls > maxComparisonCalls) {
       return comparisonExhausted("The comparison used its model tool requests before it completed coverage.");
@@ -276,8 +299,8 @@ export function conversationComparison(available: number, timeLeft: () => number
       }
       return invoke(name, args, dispatch, true);
     };
-    if (tool === "open_comparison") {
-      const { cursor } = knowledgeAgentTools.open_comparison.input.parse(input);
+    if (tool === "open_comparison" || tool === "open_library_section") {
+      const { cursor } = library ? { cursor: undefined } : knowledgeAgentTools.open_comparison.input.parse(input);
       const pages: Result[] = [];
       let nextCursor = cursor;
       let error: Result | undefined;
@@ -299,13 +322,15 @@ export function conversationComparison(available: number, timeLeft: () => number
           error = result;
         } else outline = result;
       }
-      return budgeted({ pages, nextCursor, sourceComplete: threadComplete, outline, ...error });
+      return budgeted(library ? { section: pages[0], outline, ...error }
+        : { pages, nextCursor, sourceComplete: threadComplete, outline, ...error });
     }
     if (!threadComplete) return budgeted({
-      error: "incomplete_coverage", message: "Use open_comparison until sourceComplete.",
+      error: "incomplete_coverage", message: library ? "Read the current section with open_library_section first." : "Use open_comparison until sourceComplete.",
     });
-    if (tool === "read_comparison_context") {
-      const { reads } = knowledgeAgentTools.read_comparison_context.input.parse(input);
+    if (tool === "read_comparison_context" || tool === "read_library_context") {
+      const { reads } = library ? knowledgeAgentTools.read_library_context.input.parse(input)
+        : knowledgeAgentTools.read_comparison_context.input.parse(input);
       const results: Result[] = [];
       for (const [index, read] of reads.entries()) {
         const result = await run(read.tool, read.input);
@@ -321,7 +346,7 @@ export function conversationComparison(available: number, timeLeft: () => number
           result.sections = sections;
           const leads = items(result.items);
           const hits = searchRevisionReads.safeParse(leads.map(hit => ({
-            id: hit.id, revision: hit.revision, asOf: read.input.asOf,
+            id: hit.id, revision: hit.revision, asOf: "asOf" in read.input ? read.input.asOf : undefined,
           })));
           if (!hits.success) return fail({ error: "unavailable", message: "Studio did not return valid search hit IDs or revisions." }, index);
           for (const [hitIndex, section] of hits.data.entries()) {
@@ -342,7 +367,11 @@ export function conversationComparison(available: number, timeLeft: () => number
       }
       return budgeted({ results });
     }
-    const { changes, coverage } = knowledgeAgentTools.stage_comparison.input.parse(input);
+    const { changes, coverage } = tool === "stage_library_section" ? libraryStage(input)
+      : knowledgeAgentTools.stage_comparison.input.parse(input);
+    if (library && (!librarySearched || pendingReads.size)) {
+      return budgeted({ error: "incomplete_coverage", message: "Finish the approved Knowledge comparison before staging changes or coverage." });
+    }
     const proposalIds = [...(coverage?.proposalIds ?? [])];
     if ((!changes.length && !coverage) || proposalIds.length + changes.length > 20) {
       return budgeted({ error: "invalid_input", message: "Include changes or coverage. Finish with at most 20 proposal receipts." });
@@ -367,8 +396,9 @@ export function conversationComparison(available: number, timeLeft: () => number
     },
     get blocker() { return comparisonLimit ?? blocked.values().next().value; },
     async invoke(tool: KnowledgeAgentTool, input: unknown, dispatch: Dispatch): Promise<Result> {
-      if (tool === "open_comparison" || tool === "read_comparison_context" || tool === "stage_comparison") {
-        return invokeScheduled(tool, input, dispatch);
+      if (tool === "open_comparison" || tool === "read_comparison_context" || tool === "stage_comparison"
+        || tool === "open_library_section" || tool === "read_library_context" || tool === "stage_library_section") {
+        return invokeGrouped(tool, input, dispatch);
       }
       if (tool !== "read_comparison") return invoke(tool, input, dispatch);
       if (completed) return { error: "intake_already_staged" };
