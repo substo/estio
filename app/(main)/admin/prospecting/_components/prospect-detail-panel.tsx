@@ -13,7 +13,7 @@ import {
   Building2, ExternalLink, Phone, MessageCircle, MessageSquare,
   Link2, ChevronLeft, ChevronRight, DownloadCloud, Check, X, Home, Keyboard, RefreshCw, Trash2
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { Kbd } from '@/components/form';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Dialog, DialogContent, DialogTrigger, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -50,7 +50,7 @@ function getSellerTypeLabel(value: ProspectSellerType): string {
 
 /** The seller type is carried by the label, so every type has the same quiet style. */
 function getSellerTypeBadgeClass(_value: ProspectSellerType): string {
-  return 'bg-form-soft text-form-ink';
+  return 'fm-tag';
 }
 
 export function ProspectDetailPanel({ listing: originalListing, onAccept, onReject, isPending }: ProspectDetailPanelProps) {
@@ -130,7 +130,7 @@ export function ProspectDetailPanel({ listing: originalListing, onAccept, onReje
         <p className="text-sm text-center max-w-[280px]">Choose a listing from the list to review its details, seller profile, and take action.</p>
         <div className="flex items-center gap-2 mt-6 text-xs bg-muted/50 px-3 py-2 rounded-lg">
           <Keyboard className="w-3.5 h-3.5" />
-          <span><kbd className="font-mono bg-background px-1 rounded border">A</kbd> Accept · <kbd className="font-mono bg-background px-1 rounded border">R</kbd> Reject · <kbd className="font-mono bg-background px-1 rounded border">↑↓</kbd> Navigate</span>
+          <span><Kbd>A</Kbd> Accept · <Kbd>R</Kbd> Reject · <Kbd>↑↓</Kbd> Navigate</span>
         </div>
       </div>
     );
@@ -236,7 +236,7 @@ export function ProspectDetailPanel({ listing: originalListing, onAccept, onReje
                   <div className="flex items-center gap-2">
                     <h2 className="text-lg xl:text-xl font-bold leading-tight">{listing.title || 'Untitled Property'}</h2>
                     {listing.isExpired && (
-                      <Badge variant="destructive" className="bg-form-ink text-form-canvas hover:bg-form-body text-white uppercase translate-y-px">Expired Listing</Badge>
+                      <span className="fm-tag fm-tag--warn translate-y-px">Expired listing</span>
                     )}
                   </div>
                   <Button variant="ghost" size="icon" aria-label="Re-scrape listing" className="shrink-0 -mt-1 text-muted-foreground hover:text-foreground" onClick={() => setIsScrapeOpen(true)} title="Re-scrape Listing">
@@ -244,17 +244,17 @@ export function ProspectDetailPanel({ listing: originalListing, onAccept, onReje
                   </Button>
                 </div>
                 <div className="flex gap-1.5 mt-2.5 flex-wrap">
-                  <Badge variant="secondary" className="font-semibold text-xs">
+                  <span className="fm-tag font-semibold">
                     {listing.price ? `${listing.currency || '€'}${listing.price.toLocaleString()}` : 'Price on request'}
-                  </Badge>
-                  <Badge variant="outline" className="text-xs">{listing.propertyType || listing.listingType || 'Property'}</Badge>
-                  {listing.bedrooms !== null && <Badge variant="outline" className="text-xs">{listing.bedrooms} Beds</Badge>}
-                  {listing.bathrooms !== null && <Badge variant="outline" className="text-xs">{listing.bathrooms} Baths</Badge>}
+                  </span>
+                  <span className="fm-tag">{listing.propertyType || listing.listingType || 'Property'}</span>
+                  {listing.bedrooms !== null && <span className="fm-tag">{listing.bedrooms} Beds</span>}
+                  {listing.bathrooms !== null && <span className="fm-tag">{listing.bathrooms} Baths</span>}
                   {(listing.propertyArea || listing.plotArea) && (
-                    <Badge variant="outline" className="text-xs">{listing.propertyArea || listing.plotArea} m²</Badge>
+                    <span className="fm-tag">{listing.propertyArea || listing.plotArea} m²</span>
                   )}
-                  {listing.constructionYear && <Badge variant="outline" className="text-xs">Built {listing.constructionYear}</Badge>}
-                  <Badge variant="outline" className="max-w-full whitespace-normal break-words text-xs">{listing.locationText || 'No location'}</Badge>
+                  {listing.constructionYear && <span className="fm-tag">Built {listing.constructionYear}</span>}
+                  <span className="fm-tag max-w-full whitespace-normal break-words">{listing.locationText || 'No location'}</span>
 
                   {/* Dynamic Features from Scraping */}
                   {listing.rawAttributes && Object.entries(listing.rawAttributes)
@@ -262,9 +262,9 @@ export function ProspectDetailPanel({ listing: originalListing, onAccept, onReje
                     .filter(([key]) => !/^Seller business /i.test(key))
                     .filter(([key]) => !key.startsWith('System listing relevance'))
                     .map(([key, value]) => (
-                      <Badge key={key} variant="outline" className="bg-muted/30 max-w-full whitespace-normal break-words text-[11px] leading-tight">
+                      <span key={key} className="fm-tag max-w-full whitespace-normal break-words leading-tight">
                         <span className="text-muted-foreground mr-1 font-normal">{key}:</span> {String(value)}
-                      </Badge>
+                      </span>
                     ))
                   }
                 </div>
@@ -277,7 +277,7 @@ export function ProspectDetailPanel({ listing: originalListing, onAccept, onReje
               {/* Description */}
               {listing.description && (
                 <div className="pt-1">
-                  <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1.5">Description</h3>
+                  <h3 className="text-xs font-medium text-form-muted mb-1.5">Description</h3>
                   <p className="text-sm text-foreground/80 leading-relaxed line-clamp-4 hover:line-clamp-none transition-all whitespace-pre-line cursor-ns-resize">{listing.description}</p>
                 </div>
               )}
@@ -291,7 +291,7 @@ export function ProspectDetailPanel({ listing: originalListing, onAccept, onReje
             <div className="shrink-0 bg-muted/30 p-3 rounded-xl border flex flex-col gap-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <span className="text-muted-foreground text-[10px] uppercase tracking-wider hidden xl:inline-block">Seller:</span>
+                  <span className="text-xs font-medium text-form-muted hidden xl:inline-block">Seller</span>
                   {listing.prospectLeadId ? (
                     <button
                       type="button"
@@ -312,15 +312,15 @@ export function ProspectDetailPanel({ listing: originalListing, onAccept, onReje
                   ) : (
                     <h3 className="font-semibold text-sm xl:text-base">{listing.prospectName || 'Unknown Owner'}</h3>
                   )}
-                  <Badge className={`text-[10px] h-5 px-1.5 gap-1 ${getSellerTypeBadgeClass(effectiveSellerType)}`}>
+                  <span className={`gap-1 ${getSellerTypeBadgeClass(effectiveSellerType)}`}>
                     <Building2 className="w-3 h-3" /> {getSellerTypeLabel(effectiveSellerType)}
-                  </Badge>
+                  </span>
                 </div>
                 
                 {listing.prospectPhone ? (
                   <span className="font-mono text-xs sm:text-sm font-medium">{listing.prospectPhone}</span>
                 ) : (
-                  <span className="text-muted-foreground italic text-[11px]">No phone</span>
+                  <span className="text-muted-foreground italic text-xs">No phone</span>
                 )}
               </div>
 
@@ -404,25 +404,25 @@ export function ProspectDetailPanel({ listing: originalListing, onAccept, onReje
                   <>
                     <Button variant="outline" size="sm" className="h-8 gap-1.5 px-2.5 text-xs border-form-line text-form-danger hover:bg-form-removed-bg" onClick={() => onReject(listing.id)} disabled={isPending}>
                       <X className="w-4 h-4" /> Reject
-                      <kbd className="hidden xl:inline ml-1 text-[9px] bg-form-removed-bg px-1 rounded font-mono">R</kbd>
+                      <Kbd className="hidden xl:inline ml-1">R</Kbd>
                     </Button>
                     <Button size="sm" className="h-8 gap-1.5 px-2.5 text-xs" onClick={() => onAccept(listing.id)} disabled={isPending}>
                       <Check className="w-4 h-4" /> Accept
-                      <kbd className="hidden xl:inline ml-1 text-[9px] bg-primary-foreground/20 px-1 rounded font-mono">A</kbd>
+                      <Kbd className="hidden xl:inline ml-1">A</Kbd>
                     </Button>
                   </>
                 ) : isAcceptedListing ? (
                   <>
-                    <Badge variant="default" className="text-[10px]">Accepted</Badge>
+                    <span className="fm-tag fm-tag--ok">Accepted</span>
                     <Button variant="outline" size="sm" className="h-8 gap-1.5 px-2.5 text-xs border-form-line text-form-danger hover:bg-form-removed-bg" onClick={() => onReject(listing.id)} disabled={isPending}>
                       <X className="w-4 h-4" /> Mark Rejected
                     </Button>
                   </>
                 ) : (
                   <>
-                    <Badge variant={isRejectedListing ? 'destructive' : 'outline'} className="text-[10px]">
+                    <span className={`fm-tag ${isRejectedListing ? 'fm-tag--warn' : ''}`}>
                       {isRejectedListing ? 'Rejected' : 'Processed'}
-                    </Badge>
+                    </span>
                     <Button variant="outline" size="sm" className="h-8 gap-1.5 px-2.5 text-xs border-form-line text-form-danger hover:bg-form-removed-bg" onClick={() => onReject(listing.id)} disabled={isPending}>
                       <X className="w-4 h-4" /> Mark Rejected
                     </Button>
@@ -549,7 +549,7 @@ export function ProspectDetailPanel({ listing: originalListing, onAccept, onReje
                         <Button variant="secondary" size="icon" aria-label="Next listing image" className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 opacity-50 bg-black/40 text-white hover:bg-black/70 hover:opacity-100 group-hover:opacity-100 transition-opacity z-10 shadow-lg border-none" onClick={(e) => { e.preventDefault(); setCurrentImageIndex((prev) => prev === listing.images.length - 1 ? 0 : prev + 1); }}>
                           <ChevronRight className="w-5 h-5" />
                         </Button>
-                        <div className="absolute top-3 right-3 bg-black/60 text-white text-[10px] font-medium px-2 py-0.5 rounded-full z-10">
+                        <div className="absolute top-3 right-3 bg-black/60 text-white text-xs font-medium px-2 py-0.5 rounded-full z-10">
                           {activeImageIndex + 1} / {listing.images.length}
                         </div>
                       </>
