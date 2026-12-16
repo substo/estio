@@ -273,7 +273,7 @@ test("the legacy video command dispatches on the real device path and reloads a 
   const reply = await run(job, { workerId: "video-synthesis", signal: new AbortController().signal });
   assert.equal(await complete(job, reply), true);
   assert.equal(await complete(job, reply), false);
-  assert.deepEqual((await getKnowledgeOutline(locationId, outlineId))?.synthesis, { status: "ready", completed: 1, total: 1, result });
+  assert.deepEqual((await getKnowledgeOutline(locationId, outlineId))?.synthesis, { status: "ready", completed: 1, total: 1, rememberReadId: job.id, result });
   assert.deepEqual((await getKnowledgeOutline(locationId, outlineId))?.synthesis?.result, result);
   assert.equal((await claim()).length, 0);
   assert.equal(calls, 1);
