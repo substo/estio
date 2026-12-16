@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { format } from 'date-fns';
-import { Loader2, Plus, Trash2, Clock3, Pencil, Minus, Wand2, Radio, MessageSquareText, Navigation, Copy, ExternalLink, CheckCircle2, Ban } from 'lucide-react';
+import { Loader2, Plus, Trash2, Clock3, Pencil, Minus, Wand2, Radio, MessageSquareText, Navigation, Copy, ExternalLink, CheckCircle2, Ban, MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -25,6 +25,14 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { FormButton, FormDialog, FormScope } from '@/components/form';
 import {
     Select,
     SelectContent,
@@ -60,15 +68,15 @@ const VIEWING_DURATION_DEFAULT = 30;
 const VIEWING_DURATION_STEP = 15;
 const VIEWING_DURATION_MIN = 15;
 const VIEWING_DURATION_MAX = 480;
-const VIEWING_PRIMARY_ACTION_CLASS = "h-8 min-w-0 justify-center px-2 text-[11px] [&>svg]:mr-1.5 [&>svg]:h-3.5 [&>svg]:w-3.5 [&>svg]:shrink-0";
+const VIEWING_PRIMARY_ACTION_CLASS = "h-8 min-w-0 justify-center px-2 text-xs [&>svg]:mr-1.5 [&>svg]:h-3.5 [&>svg]:w-3.5 [&>svg]:shrink-0";
 const VIEWING_ICON_ACTION_CLASS = "h-8 w-8 text-muted-foreground";
 const VIEWING_STATUS_OPTIONS = [
     { value: 'scheduled', label: 'Scheduled' },
     { value: 'confirmed', label: 'Confirmed' },
-    { value: 'lead_confirmed', label: 'Lead Confirmed' },
+    { value: 'lead_confirmed', label: 'Lead confirmed' },
     { value: 'completed', label: 'Completed' },
     { value: 'cancelled', label: 'Cancelled' },
-    { value: 'no_show', label: 'No Show' },
+    { value: 'no_show', label: 'No show' },
 ] as const;
 type ViewingStatusValue = typeof VIEWING_STATUS_OPTIONS[number]['value'];
 
@@ -133,11 +141,11 @@ function getViewingStatusLabel(status?: string | null): string {
 }
 
 function getViewingStatusTone(status?: string | null): string {
-    if (status === 'completed') return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-    if (status === 'confirmed' || status === 'lead_confirmed') return 'bg-blue-50 text-blue-700 border-blue-200';
-    if (status === 'cancelled') return 'bg-red-50 text-red-700 border-red-200';
-    if (status === 'no_show') return 'bg-amber-50 text-amber-700 border-amber-200';
-    return 'bg-slate-50 text-slate-700 border-slate-200';
+    if (status === 'completed') return 'fm-tag--ok';
+    if (status === 'confirmed' || status === 'lead_confirmed') return 'fm-tag--info';
+    if (status === 'cancelled') return 'fm-tag--warn';
+    if (status === 'no_show') return 'fm-tag--notice';
+    return '';
 }
 
 function formatReminderOffsetLabel(offsetMinutes: number): string {
@@ -147,11 +155,10 @@ function formatReminderOffsetLabel(offsetMinutes: number): string {
 }
 
 function getReminderStatusTone(status?: string | null): string {
-    if (status === 'queued') return 'border-blue-200 bg-blue-50 text-blue-700';
-    if (status === 'suggested') return 'border-violet-200 bg-violet-50 text-violet-700';
-    if (status === 'skipped') return 'border-slate-200 bg-slate-50 text-slate-600';
-    if (status === 'failed') return 'border-red-200 bg-red-50 text-red-700';
-    return 'border-amber-200 bg-amber-50 text-amber-700';
+    if (status === 'queued') return 'fm-tag--info';
+    if (status === 'skipped') return '';
+    if (status === 'failed') return 'fm-tag--warn';
+    return 'fm-tag--notice';
 }
 
 function formatReminderDueLabel(input?: string | null) {
@@ -197,7 +204,7 @@ function buildReminderBadges(reminders: any): ReminderBadge[] {
         badges.push({
             key: 'lead-manual-draft',
             label: 'lead draft',
-            tone: 'border-slate-200 bg-slate-50 text-slate-700',
+            tone: '',
             title: `Drafted ${formatReminderDueLabel(reminders.leadManualDraftedAt) || reminders.leadManualDraftedAt}`,
         });
     }
@@ -206,7 +213,7 @@ function buildReminderBadges(reminders: any): ReminderBadge[] {
         badges.push({
             key: 'owner-manual-draft',
             label: 'owner draft',
-            tone: 'border-slate-200 bg-slate-50 text-slate-700',
+            tone: '',
             title: `Drafted ${formatReminderDueLabel(reminders.owner.manualDraftedAt) || reminders.owner.manualDraftedAt}`,
         });
     }
@@ -798,14 +805,14 @@ export function ContactViewingManager({
     };
 
     return (
-        <div className={cn('space-y-3', className)}>
+        <FormScope className={cn('space-y-3', className)} style={{ background: 'transparent' }}>
             {title && (
                 <div className="flex items-center justify-between gap-2">
                     <div className="text-sm font-semibold">{title}</div>
                     {isEditing && (
-                        <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-[11px]" onClick={handleAddViewing}>
+                        <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={handleAddViewing}>
                             <Plus className="mr-1 h-3.5 w-3.5" />
-                            Add Viewing
+                            Add viewing
                         </Button>
                     )}
                 </div>
@@ -813,19 +820,19 @@ export function ContactViewingManager({
 
             {!title && isEditing && (
                 <div className="flex items-center justify-end">
-                    <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-[11px]" onClick={handleAddViewing}>
+                    <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={handleAddViewing}>
                         <Plus className="mr-1 h-3.5 w-3.5" />
-                        Add Viewing
+                        Add viewing
                     </Button>
                 </div>
             )}
 
-            {error && <div className="text-xs text-red-600">{error}</div>}
+            {error && <div className="text-xs text-form-danger">{error}</div>}
 
             <div className="space-y-2">
                 {loading ? (
                     <div className="flex items-center gap-2 text-xs text-muted-foreground py-2">
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading viewings...
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading viewings…
                     </div>
                 ) : viewings.length === 0 ? (
                     <div className="text-xs text-muted-foreground py-2">No viewings recorded.</div>
@@ -841,16 +848,17 @@ export function ContactViewingManager({
                         } catch {
                             // Keep local browser fallback if timezone metadata is missing/invalid.
                         }
-                        const propertyName = viewing.property?.unitNumber ? `[${viewing.property.unitNumber}] ${viewing.property.title}` : viewing.property?.title || 'No Property Linked';
+                        const propertyName = viewing.property?.unitNumber ? `[${viewing.property.unitNumber}] ${viewing.property.title}` : viewing.property?.title || 'No property linked';
                         const isStatusUpdating = updatingViewingStatusId === viewing.id;
                         const isCancelled = viewing.status === 'cancelled';
                         const isCompleted = viewing.status === 'completed';
                         const isNoShow = viewing.status === 'no_show';
+                        const isUpcoming = !isCompleted && !isCancelled && !isNoShow;
                         const hasFeedback = Boolean(viewing.feedbackReceived || viewing.feedback);
                         const reminderBadges = buildReminderBadges(viewing.reminders);
 
                         return (
-                            <div key={viewing.id} className="space-y-2 overflow-hidden rounded-md border bg-card p-2.5 text-xs">
+                            <div key={viewing.id} className="space-y-2 overflow-hidden rounded-lg bg-form-surface p-3 text-xs">
                                 <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                                     <div className="flex min-w-0 flex-col gap-0.5">
                                         <span className="break-words text-sm font-medium text-foreground">{viewing.title || propertyName}</span>
@@ -858,170 +866,138 @@ export function ContactViewingManager({
                                     </div>
 
                                     {isEditing && (
-                                        <div className="grid w-full min-w-0 grid-cols-2 gap-1.5 sm:w-auto sm:max-w-[420px] sm:grid-cols-3 lg:flex lg:flex-wrap lg:justify-end">
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                size="sm"
-                                                className={VIEWING_PRIMARY_ACTION_CLASS}
-                                                onClick={() => handleStartLiveSession(viewing.id)}
-                                                disabled={startingLiveViewingId === viewing.id}
-                                            >
-                                                {startingLiveViewingId === viewing.id ? (
-                                                    <Loader2 className="animate-spin" />
-                                                ) : (
-                                                    <Radio />
-                                                )}
-                                                Live
-                                            </Button>
-                                            <QuickAssistStartButton
-                                                label="Live Assist"
-                                                locationId={locationId}
-                                                viewingId={viewing.id}
-                                                quickStartSource={VIEWING_SESSION_QUICK_START_SOURCES.viewing}
-                                                variant="outline"
-                                                size="sm"
-                                                className={VIEWING_PRIMARY_ACTION_CLASS}
-                                                icon="mic"
-                                            />
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                size="sm"
-                                                className={VIEWING_PRIMARY_ACTION_CLASS}
-                                                onClick={() => handleGenerateReminderDraft(viewing.id, 'lead')}
-                                                disabled={draftingViewingKey === `${viewing.id}:lead`}
-                                            >
-                                                {draftingViewingKey === `${viewing.id}:lead`
-                                                    ? <Loader2 className="animate-spin" />
-                                                    : <MessageSquareText />}
-                                                Lead Draft
-                                            </Button>
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                size="sm"
-                                                className={VIEWING_PRIMARY_ACTION_CLASS}
-                                                onClick={() => handleGenerateReminderDraft(viewing.id, 'owner')}
-                                                disabled={draftingViewingKey === `${viewing.id}:owner`}
-                                            >
-                                                {draftingViewingKey === `${viewing.id}:owner`
-                                                    ? <Loader2 className="animate-spin" />
-                                                    : <Navigation />}
-                                                Owner Draft
-                                            </Button>
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                size="sm"
-                                                className={VIEWING_PRIMARY_ACTION_CLASS}
-                                                onClick={() => handleQueueLeadReminders(viewing.id)}
-                                                disabled={queueingViewingId === viewing.id}
-                                            >
-                                                {queueingViewingId === viewing.id
-                                                    ? <Loader2 className="animate-spin" />
-                                                    : <Clock3 />}
-                                                Queue Lead
-                                            </Button>
-                                            <div className="col-span-2 flex min-w-0 items-center justify-end gap-1 sm:col-span-1">
-                                                <Button type="button" variant="ghost" size="icon" className={cn(VIEWING_ICON_ACTION_CLASS, "hover:text-primary")} onClick={() => void handleEdit(viewing)} title="Edit details">
-                                                    <Pencil className="h-3.5 w-3.5" />
-                                                </Button>
+                                        <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:justify-end">
+                                            {isUpcoming ? (
+                                                <FormButton
+                                                    variant="primary"
+                                                    size="sm"
+                                                    onClick={() => handleStartLiveSession(viewing.id)}
+                                                    disabled={startingLiveViewingId === viewing.id}
+                                                    loading={startingLiveViewingId === viewing.id}
+                                                    icon={<Radio aria-hidden="true" />}
+                                                >
+                                                    Start live viewing
+                                                </FormButton>
+                                            ) : null}
+                                            {isUpcoming ? (
+                                                <QuickAssistStartButton
+                                                    label="Live Assist"
+                                                    locationId={locationId}
+                                                    viewingId={viewing.id}
+                                                    quickStartSource={VIEWING_SESSION_QUICK_START_SOURCES.viewing}
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    className={VIEWING_PRIMARY_ACTION_CLASS}
+                                                    icon="mic"
+                                                />
+                                            ) : null}
+                                            {isCompleted ? (
                                                 <Button
                                                     type="button"
                                                     variant="ghost"
-                                                    size="icon"
-                                                    className={cn(VIEWING_ICON_ACTION_CLASS, "hover:text-primary")}
-                                                    onClick={() => void handleEdit(viewing)}
-                                                    title="Reschedule"
+                                                    size="sm"
+                                                    className={VIEWING_PRIMARY_ACTION_CLASS}
+                                                    onClick={() => openFeedbackDialog(viewing)}
                                                 >
-                                                    <Clock3 className="h-3.5 w-3.5" />
+                                                    <MessageSquareText />
+                                                    {hasFeedback ? 'Edit feedback' : 'Add feedback'}
                                                 </Button>
-                                                {!isCompleted && !isCancelled && !isNoShow ? (
-                                                    <Button
-                                                        type="button"
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        className={cn(VIEWING_ICON_ACTION_CLASS, "hover:text-emerald-600")}
-                                                        onClick={() => void applyViewingStatus(viewing.id, 'completed')}
-                                                        disabled={isStatusUpdating}
-                                                        title="Mark completed"
-                                                    >
-                                                        {isStatusUpdating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+                                            ) : null}
+                                            <DropdownMenu>
+                                                <DropdownMenuTrigger asChild>
+                                                    <Button type="button" variant="ghost" size="sm" className={VIEWING_PRIMARY_ACTION_CLASS} aria-label="More actions">
+                                                        <MoreHorizontal />
+                                                        More
                                                     </Button>
-                                                ) : null}
-                                                {!isCancelled && !isCompleted ? (
-                                                    <Button
-                                                        type="button"
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        className={cn(VIEWING_ICON_ACTION_CLASS, "hover:text-destructive")}
-                                                        onClick={() => requestViewingStatusChange(viewing.id, 'cancelled')}
-                                                        disabled={isStatusUpdating}
-                                                        title="Cancel viewing"
-                                                    >
-                                                        <Ban className="h-3.5 w-3.5" />
-                                                    </Button>
-                                                ) : null}
-                                                {!isNoShow && !isCancelled && !isCompleted ? (
-                                                    <Button
-                                                        type="button"
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        className={cn(VIEWING_ICON_ACTION_CLASS, "hover:text-amber-600")}
-                                                        onClick={() => requestViewingStatusChange(viewing.id, 'no_show')}
-                                                        disabled={isStatusUpdating}
-                                                        title="Mark no-show"
-                                                    >
-                                                        <Minus className="h-3.5 w-3.5" />
-                                                    </Button>
-                                                ) : null}
-                                                {isCompleted ? (
-                                                    <Button
-                                                        type="button"
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        className={cn(VIEWING_ICON_ACTION_CLASS, "hover:text-primary")}
-                                                        onClick={() => openFeedbackDialog(viewing)}
-                                                        title={hasFeedback ? 'Edit feedback' : 'Add feedback'}
-                                                    >
-                                                        <MessageSquareText className="h-3.5 w-3.5" />
-                                                    </Button>
-                                                ) : null}
-                                                <Button type="button" variant="ghost" size="icon" className={cn(VIEWING_ICON_ACTION_CLASS, "hover:text-destructive")} onClick={() => handleDelete(viewing.id)} title="Delete viewing">
-                                                    <Trash2 className="h-3.5 w-3.5" />
-                                                </Button>
-                                            </div>
+                                                </DropdownMenuTrigger>
+                                                <DropdownMenuContent align="end">
+                                                    {isUpcoming ? (
+                                                        <>
+                                                            <DropdownMenuItem
+                                                                onSelect={() => void handleGenerateReminderDraft(viewing.id, 'lead')}
+                                                                disabled={draftingViewingKey === `${viewing.id}:lead`}
+                                                            >
+                                                                {draftingViewingKey === `${viewing.id}:lead`
+                                                                    ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                                                    : <MessageSquareText className="mr-2 h-4 w-4" />}
+                                                                Draft reminder for lead
+                                                            </DropdownMenuItem>
+                                                            <DropdownMenuItem
+                                                                onSelect={() => void handleGenerateReminderDraft(viewing.id, 'owner')}
+                                                                disabled={draftingViewingKey === `${viewing.id}:owner`}
+                                                            >
+                                                                {draftingViewingKey === `${viewing.id}:owner`
+                                                                    ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                                                    : <Navigation className="mr-2 h-4 w-4" />}
+                                                                Draft reminder for owner
+                                                            </DropdownMenuItem>
+                                                            <DropdownMenuItem
+                                                                onSelect={() => void handleQueueLeadReminders(viewing.id)}
+                                                                disabled={queueingViewingId === viewing.id}
+                                                            >
+                                                                {queueingViewingId === viewing.id
+                                                                    ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                                                    : <Clock3 className="mr-2 h-4 w-4" />}
+                                                                Queue lead reminders
+                                                            </DropdownMenuItem>
+                                                        </>
+                                                    ) : null}
+                                                    <DropdownMenuItem onSelect={() => void handleEdit(viewing)}>
+                                                        <Pencil className="mr-2 h-4 w-4" />
+                                                        Edit
+                                                    </DropdownMenuItem>
+                                                    {isUpcoming ? (
+                                                        <>
+                                                            <DropdownMenuSeparator />
+                                                            <DropdownMenuItem onSelect={() => void applyViewingStatus(viewing.id, 'completed')} disabled={isStatusUpdating}>
+                                                                {isStatusUpdating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckCircle2 className="mr-2 h-4 w-4" />}
+                                                                Mark completed
+                                                            </DropdownMenuItem>
+                                                            <DropdownMenuItem onSelect={() => requestViewingStatusChange(viewing.id, 'no_show')} disabled={isStatusUpdating}>
+                                                                <Minus className="mr-2 h-4 w-4" />
+                                                                Mark no-show
+                                                            </DropdownMenuItem>
+                                                            <DropdownMenuItem onSelect={() => requestViewingStatusChange(viewing.id, 'cancelled')} disabled={isStatusUpdating}>
+                                                                <Ban className="mr-2 h-4 w-4" />
+                                                                Cancel viewing
+                                                            </DropdownMenuItem>
+                                                        </>
+                                                    ) : null}
+                                                    <DropdownMenuSeparator />
+                                                    <DropdownMenuItem className="text-form-danger focus:text-form-danger" onSelect={() => handleDelete(viewing.id)}>
+                                                        <Trash2 className="mr-2 h-4 w-4" />
+                                                        Delete
+                                                    </DropdownMenuItem>
+                                                </DropdownMenuContent>
+                                            </DropdownMenu>
                                         </div>
                                     )}
                                 </div>
 
                                 {viewing.description && (
-                                    <div className="break-words whitespace-pre-wrap rounded border border-slate-100 bg-slate-50 p-1.5 pt-0 text-[11px] text-muted-foreground dark:border-slate-800 dark:bg-slate-900">{viewing.description}</div>
+                                    <div className="break-words whitespace-pre-wrap rounded-md bg-form-soft p-2 text-xs text-muted-foreground">{viewing.description}</div>
                                 )}
                                 {!viewing.description && viewing.notes && (
-                                    <div className="break-words whitespace-pre-wrap rounded border border-slate-100 bg-slate-50 p-1.5 pt-0 text-[11px] text-muted-foreground dark:border-slate-800 dark:bg-slate-900">{viewing.notes}</div>
+                                    <div className="break-words whitespace-pre-wrap rounded-md bg-form-soft p-2 text-xs text-muted-foreground">{viewing.notes}</div>
                                 )}
 
                                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
                                     {dateLabel && (
-                                        <span className="inline-flex h-5 items-center px-1.5 rounded-md border text-[10px] bg-blue-50 text-blue-700 border-blue-200">
-                                            <Clock3 className="h-3 w-3 mr-1" />
+                                        <span className="fm-tag fm-tag--info">
+                                            <Clock3 className="mr-1 h-3 w-3" />
                                             {dateLabel}
                                         </span>
                                     )}
-                                    <span className={cn('inline-flex h-5 items-center rounded-md border px-1.5 text-[10px]', getViewingStatusTone(viewing.status))}>
+                                    <span className={cn('fm-tag', getViewingStatusTone(viewing.status))}>
                                         {getViewingStatusLabel(viewing.status)}
                                     </span>
                                     {hasFeedback ? (
-                                        <span className="inline-flex h-5 items-center rounded-md border border-emerald-200 bg-emerald-50 px-1.5 text-[10px] text-emerald-700">
-                                            Feedback saved
-                                        </span>
+                                        <span className="fm-tag fm-tag--ok">Feedback saved</span>
                                     ) : null}
                                     {reminderBadges.map((badge) => (
                                         <span
                                             key={`${viewing.id}-${badge.key}`}
-                                            className={cn('inline-flex h-5 items-center rounded-md border px-1.5 text-[10px]', badge.tone)}
+                                            className={cn('fm-tag', badge.tone)}
                                             title={badge.title}
                                         >
                                             {badge.label}
@@ -1037,31 +1013,32 @@ export function ContactViewingManager({
             <Dialog open={modalOpen} onOpenChange={(open) => { setModalOpen(open); if (!open) resetForm(); }}>
                 <DialogContent className="sm:max-w-[560px] max-h-[90vh] overflow-y-auto">
                     <DialogHeader>
-                        <DialogTitle>{editingViewingId ? 'Edit Viewing' : 'Schedule Viewing'}</DialogTitle>
+                        <DialogTitle>{editingViewingId ? 'Edit viewing' : 'Schedule viewing'}</DialogTitle>
                         <DialogDescription>
                             {editingViewingId ? 'Update the details of the viewing below.' : 'Enter the details for the new viewing.'}
                         </DialogDescription>
                     </DialogHeader>
                     <div className="grid gap-4 py-4">
+                        {!locationId && (
+                            <div className="rounded-md bg-form-notice-bg p-3 text-sm text-form-notice">No location configured.</div>
+                        )}
                         {loadingFormOptions && (
-                            <div className="flex items-center gap-2 rounded-md border bg-slate-50 px-3 py-2 text-xs text-muted-foreground">
+                            <div className="flex items-center gap-2 rounded-md bg-form-soft px-3 py-2 text-xs text-muted-foreground">
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                Loading form options...
+                                Loading form options…
                             </div>
                         )}
                         {/* Title */}
                         <div className="space-y-2">
-                            <Label>Title <span className="text-muted-foreground text-[10px]">(optional - auto-generated from property if blank)</span></Label>
+                            <Label>Title <span className="text-muted-foreground text-xs">(optional, auto-generated from property if blank)</span></Label>
                             <Input value={viewingTitle} onChange={e => setViewingTitle(e.target.value)} placeholder="e.g. Viewing: 3BR Villa in Limassol" />
                         </div>
 
                         {/* Property & Agent */}
                         <div className="grid grid-cols-2 gap-4">
                             <div className="space-y-2">
-                                <Label>Contact <span className="text-muted-foreground text-[10px]">(optional)</span></Label>
-                                {!locationId ? (
-                                    <div className="text-xs text-amber-600 py-2">No location configured</div>
-                                ) : (
+                                <Label>Contact <span className="text-muted-foreground text-xs">(optional)</span></Label>
+                                {locationId && (
                                     <SearchableSelect
                                         name="viewingContactId"
                                         value={viewingContactId}
@@ -1070,16 +1047,14 @@ export function ContactViewingManager({
                                             value: c.id,
                                             label: c.name || 'Unknown Contact'
                                         }))}
-                                        placeholder="Select Contact..."
-                                        searchPlaceholder="Search Contacts..."
+                                        placeholder="Select contact…"
+                                        searchPlaceholder="Search contacts…"
                                     />
                                 )}
                             </div>
                             <div className="space-y-2">
-                                <Label>Property <span className="text-muted-foreground text-[10px]">(optional)</span></Label>
-                                {!locationId ? (
-                                    <div className="text-xs text-amber-600 py-2">No location configured</div>
-                                ) : (
+                                <Label>Property <span className="text-muted-foreground text-xs">(optional)</span></Label>
+                                {locationId && (
                                     <SearchableSelect
                                         name="viewingPropertyId"
                                         value={viewingPropertyId}
@@ -1088,8 +1063,8 @@ export function ContactViewingManager({
                                             value: p.id,
                                             label: (p as any).reference ? `[${(p as any).reference}] ${p.title}` : (p as any).unitNumber ? `[${(p as any).unitNumber}] ${p.title}` : p.title
                                         }))}
-                                        placeholder="Select Property..."
-                                        searchPlaceholder="Search Property... (+ Ref)"
+                                        placeholder="Select property…"
+                                        searchPlaceholder="Search property… (+ ref)"
                                     />
                                 )}
                             </div>
@@ -1098,12 +1073,10 @@ export function ContactViewingManager({
                         {/* Agent */}
                         <div className="gap-4">
                             <div className="space-y-2">
-                                <Label>Assigned Agent <span className="text-red-500">*</span></Label>
-                                {!locationId ? (
-                                    <div className="text-xs text-amber-600 py-2">No location configured</div>
-                                ) : (
+                                <Label>Assigned agent <span className="text-form-danger">*</span></Label>
+                                {locationId && (
                                     <Select value={viewingUserId} onValueChange={setViewingUserId}>
-                                        <SelectTrigger><SelectValue placeholder="Select Agent" /></SelectTrigger>
+                                        <SelectTrigger><SelectValue placeholder="Select agent" /></SelectTrigger>
                                         <SelectContent>
                                             {users.map(u => (
                                                 <SelectItem key={u.id} value={u.id}>{u.name || u.email}</SelectItem>
@@ -1117,7 +1090,7 @@ export function ContactViewingManager({
                         {/* Date/Time & Duration */}
                         <div className="grid grid-cols-2 gap-4">
                             <div className="space-y-2">
-                                <Label>Date & Time <span className="text-red-500">*</span></Label>
+                                <Label>Date and time <span className="text-form-danger">*</span></Label>
                                 <Input
                                     type="datetime-local"
                                     step={300}
@@ -1125,8 +1098,8 @@ export function ContactViewingManager({
                                     onChange={e => setViewingDate(e.target.value)}
                                 />
                                 <div className={cn(
-                                    "text-[11px]",
-                                    selectedViewingAgentTimeZone ? "text-muted-foreground" : "text-red-600"
+                                    "text-xs",
+                                    selectedViewingAgentTimeZone ? "text-muted-foreground" : "text-form-danger"
                                 )}>
                                     {selectedViewingAgentTimeZone
                                         ? `Interpreted in ${selectedViewingAgentTimeZoneLabel || "local"} (${selectedViewingAgentTimeZone}).`
@@ -1160,7 +1133,7 @@ export function ContactViewingManager({
                                         <Plus className="h-4 w-4" />
                                     </Button>
                                 </div>
-                                <p className="text-[11px] text-muted-foreground">Adjust by {VIEWING_DURATION_STEP}-minute increments.</p>
+                                <p className="text-xs text-muted-foreground">Adjust by {VIEWING_DURATION_STEP}-minute increments.</p>
                             </div>
                         </div>
 
@@ -1178,18 +1151,18 @@ export function ContactViewingManager({
 
                         {/* Location */}
                         <div className="space-y-2">
-                            <Label>Location <span className="text-muted-foreground text-[10px]">(address or meeting point)</span></Label>
+                            <Label>Location <span className="text-muted-foreground text-xs">(address or meeting point)</span></Label>
                             <Input value={viewingLocation} onChange={e => setViewingLocation(e.target.value)} placeholder="e.g. 25 Makarios Ave, Limassol" />
                         </div>
 
                         {/* Description */}
                         <div className="space-y-2">
-                            <Label>Description <span className="text-muted-foreground text-[10px]">(internal notes)</span></Label>
+                            <Label>Description <span className="text-muted-foreground text-xs">(internal notes)</span></Label>
                             <textarea
                                 className="flex min-h-[60px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                                 value={viewingDescription}
                                 onChange={e => setViewingDescription(e.target.value)}
-                                placeholder="Detailed agenda, access codes, or pre-viewing notes..."
+                                placeholder="Detailed agenda, access codes, or pre-viewing notes…"
                                 rows={3}
                             />
                             <Button
@@ -1201,16 +1174,16 @@ export function ContactViewingManager({
                                 disabled={improvingViewingDescription || !viewingDescription.trim()}
                             >
                                 {improvingViewingDescription ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <Wand2 className="mr-1 h-3 w-3" />}
-                                {improvingViewingDescription ? "Improving..." : "Improve Notes"}
+                                {improvingViewingDescription ? "Improving…" : "Improve notes"}
                             </Button>
                         </div>
                     </div>
-                    {error && <div className="text-xs text-red-600 pb-2">{error}</div>}
+                    {error && <div className="text-xs text-form-danger pb-2">{error}</div>}
                     <DialogFooter>
                         <Button variant="ghost" type="button" onClick={() => setModalOpen(false)}>Cancel</Button>
-                        <Button type="button" onClick={handleSubmit} disabled={!canSubmit}>
+                        <Button type="button" onClick={handleSubmit} disabled={!canSubmit || !locationId}>
                             {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                            {editingViewingId ? 'Update Viewing' : 'Save Viewing'}
+                            {editingViewingId ? 'Update viewing' : 'Save viewing'}
                         </Button>
                     </DialogFooter>
                 </DialogContent>
@@ -1219,14 +1192,14 @@ export function ContactViewingManager({
             <Dialog open={!!newSessionShare} onOpenChange={(open) => !open && setNewSessionShare(null)}>
                 <DialogContent className="sm:max-w-[520px]">
                     <DialogHeader>
-                        <DialogTitle>Live Session Ready</DialogTitle>
+                        <DialogTitle>Live session ready</DialogTitle>
                         <DialogDescription>
                             Share this tenant-branded link and PIN with the client, then open the agent cockpit.
                         </DialogDescription>
                     </DialogHeader>
                     <div className="space-y-3">
                         <div className="space-y-1.5">
-                            <Label>Session Link</Label>
+                            <Label>Session link</Label>
                             <Input readOnly value={newSessionShare?.joinUrl || "No domain configured for this location."} />
                         </div>
                         <div className="grid grid-cols-2 gap-3">
@@ -1242,7 +1215,7 @@ export function ContactViewingManager({
                                 />
                             </div>
                         </div>
-                        <div className="rounded-md border bg-slate-50 p-2 text-[11px] text-slate-600">
+                        <div className="rounded-md bg-form-soft p-2 text-xs text-muted-foreground">
                             Mode: {newSessionShare?.mode || "assistant_live_tool_heavy"}
                         </div>
                     </div>
@@ -1257,7 +1230,7 @@ export function ContactViewingManager({
                                 window.open(`/admin/live-assist/sessions/${newSessionShare.sessionId}`, "_blank");
                             }}
                         >
-                            Open Agent Cockpit
+                            Open agent cockpit
                         </Button>
                     </DialogFooter>
                 </DialogContent>
@@ -1266,13 +1239,13 @@ export function ContactViewingManager({
             <Dialog open={!!reminderPreview} onOpenChange={(open) => !open && setReminderPreview(null)}>
                 <DialogContent className="sm:max-w-[620px]">
                     <DialogHeader>
-                        <DialogTitle>{reminderPreview?.audience === 'owner' ? 'Owner Reminder Draft' : 'Lead Reminder Draft'}</DialogTitle>
+                        <DialogTitle>{reminderPreview?.audience === 'owner' ? 'Owner reminder draft' : 'Lead reminder draft'}</DialogTitle>
                         <DialogDescription>
                             Review the generated reminder message before sending it.
                         </DialogDescription>
                     </DialogHeader>
                     <div className="space-y-3">
-                        <div className="rounded-md border bg-slate-50 p-3 text-xs text-slate-700">
+                        <div className="rounded-md bg-form-soft p-3 text-xs text-foreground">
                             <div><span className="font-medium">Property:</span> {reminderPreview?.propertyLabel}</div>
                             <div><span className="font-medium">Viewing:</span> {reminderPreview?.scheduledLabel}</div>
                             {reminderPreview?.locationLabel ? (
@@ -1309,7 +1282,7 @@ export function ContactViewingManager({
                                     }}
                                 >
                                     <MessageSquareText className="mr-2 h-4 w-4" />
-                                    Insert to Composer
+                                    Insert to composer
                                 </Button>
                             ) : null}
                         </div>
@@ -1317,7 +1290,7 @@ export function ContactViewingManager({
                             {reminderPreview?.contactId ? (
                                 <Button type="button" variant="outline" onClick={handleOpenReminderConversation}>
                                     <ExternalLink className="mr-2 h-4 w-4" />
-                                    Open Conversation
+                                    Open conversation
                                 </Button>
                             ) : null}
                             <Button type="button" onClick={() => setReminderPreview(null)}>Close</Button>
@@ -1326,20 +1299,18 @@ export function ContactViewingManager({
                 </DialogContent>
             </Dialog>
 
-            <AlertDialog open={!!viewingToDeleteId} onOpenChange={(open) => !open && setViewingToDeleteId(null)}>
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>Are you sure you want to delete this viewing?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                            This will remove the viewing record from Estio. This action cannot be undone.
-                        </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel>Cancel</AlertDialogCancel>
-                        <AlertDialogAction onClick={confirmDelete} className="bg-red-600 focus:ring-red-600 hover:bg-red-700">Continue</AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
+            <FormDialog
+                open={!!viewingToDeleteId}
+                onOpenChange={(open) => !open && setViewingToDeleteId(null)}
+                title="Are you sure you want to delete this viewing?"
+                description="This will remove the viewing record from Estio. This action cannot be undone."
+                actions={
+                    <>
+                        <FormButton variant="secondary" onClick={() => setViewingToDeleteId(null)}>Cancel</FormButton>
+                        <FormButton variant="danger" onClick={confirmDelete}>Continue</FormButton>
+                    </>
+                }
+            />
 
             <AlertDialog open={!!statusChangeRequest} onOpenChange={(open) => {
                 if (!open) {
@@ -1355,7 +1326,7 @@ export function ContactViewingManager({
                         </AlertDialogDescription>
                     </AlertDialogHeader>
                     <div className="space-y-2">
-                        <Label>{statusChangeRequest?.reasonLabel || 'Status note'} <span className="text-muted-foreground text-[10px]">(optional)</span></Label>
+                        <Label>{statusChangeRequest?.reasonLabel || 'Status note'} <span className="text-muted-foreground text-xs">(optional)</span></Label>
                         <textarea
                             className="flex min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                             value={statusChangeReason}
@@ -1366,7 +1337,7 @@ export function ContactViewingManager({
                     </div>
                     <AlertDialogFooter>
                         <AlertDialogCancel>Cancel</AlertDialogCancel>
-                        <AlertDialogAction onClick={confirmViewingStatusChange}>Update Status</AlertDialogAction>
+                        <AlertDialogAction onClick={confirmViewingStatusChange}>Update status</AlertDialogAction>
                     </AlertDialogFooter>
                 </AlertDialogContent>
             </AlertDialog>
@@ -1374,7 +1345,7 @@ export function ContactViewingManager({
             <Dialog open={!!feedbackDraft} onOpenChange={(open) => !open && setFeedbackDraft(null)}>
                 <DialogContent className="sm:max-w-[560px]">
                     <DialogHeader>
-                        <DialogTitle>Viewing Feedback</DialogTitle>
+                        <DialogTitle>Viewing feedback</DialogTitle>
                         <DialogDescription>
                             Capture what happened after the viewing.
                         </DialogDescription>
@@ -1382,7 +1353,7 @@ export function ContactViewingManager({
                     <div className="grid gap-4 py-2">
                         <div className="grid grid-cols-2 gap-4">
                             <div className="space-y-2">
-                                <Label>Overall Rating</Label>
+                                <Label>Overall rating</Label>
                                 <Select
                                     value={feedbackDraft?.overallRating || ''}
                                     onValueChange={(value) => setFeedbackDraft((draft) => draft ? { ...draft, overallRating: value } : draft)}
@@ -1398,7 +1369,7 @@ export function ContactViewingManager({
                                 </Select>
                             </div>
                             <div className="space-y-2">
-                                <Label>Interested in Offer</Label>
+                                <Label>Interested in offer</Label>
                                 <Select
                                     value={feedbackDraft?.interestedInOffer || 'unknown'}
                                     onValueChange={(value) => setFeedbackDraft((draft) => draft ? { ...draft, interestedInOffer: value as FeedbackDraftState['interestedInOffer'] } : draft)}
@@ -1448,11 +1419,11 @@ export function ContactViewingManager({
                         <Button type="button" variant="ghost" onClick={() => setFeedbackDraft(null)}>Cancel</Button>
                         <Button type="button" onClick={saveFeedback} disabled={savingFeedback}>
                             {savingFeedback && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                            Save Feedback
+                            Save feedback
                         </Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
-        </div>
+        </FormScope>
     );
 }

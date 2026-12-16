@@ -99,6 +99,7 @@ Not in any group (skipped): `studio/(tenant)/knowledge/**` (Knowledge v2 thread)
 | 2026-12-16 | `lib/auth/clerk-appearance.ts` themes Clerk with Form variables. It is set once on `ClerkProvider` in `auth-wrapper.tsx`, so sign-in, sign-up and the profile dialog share it. Parts in a portal outside `FormScope` use the light fallback values. | One place to change Clerk's look. |
 | 2026-12-16 | Delete location (platform) uses `FormDialog`; a failure shows in the dialog, not only a toast. The overview shows an empty state, a Clear search link and times through `StudioTime`. | UI principles. |
 | 2026-12-16 | Privacy and Terms keep their legal wording, including the GoHighLevel integration disclosures. Only their layout is Form (`fm-legal`). | Changing legal text is not a design task. |
+| 2026-12-16 | Contact Viewings tab (`components/tasks/contact-viewing-manager.tsx`) uses Form: one primary action and a More menu on each card, `fm-tag` status tags (`fm-tag--info` and `fm-tag--notice` added), one location notice, `FormDialog` delete confirm. Not checked in a browser. | UI principles: one primary action; no raw palette colours. |
 
 ## Follow-ups for later groups
 
