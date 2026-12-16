@@ -299,6 +299,41 @@ const SUBSTO_LAYOUT_PATCH = {
     theme: { menuStyle: "top", headerStyle: "solid" },
 };
 
+const LEGAL_DRAFT_SLUGS = ["privacy-policy", "terms-of-service"];
+const LEGAL_DRAFT_NOTICE = "<p><strong>Draft for review — copied from the Estio policy. Check every section for Substo (content, video and YouTube data) before publishing.</strong></p>";
+const toSubsto = (text: string) => text.replace(/estio\.co/gi, "substo.com").replace(/Estio/g, "Substo");
+
+/** Writes unpublished Substo legal drafts copied from the published estio pages. Never overwrites an edited page. */
+async function seedSubstoLegalDrafts(substoLocationId: string, summary: string[]) {
+    const estio = await db.location.findMany({ where: { isPlatformMaster: true, authRealm: "estio" }, select: { id: true } });
+    if (estio.length !== 1) throw new Error(`Expected exactly one estio platform Location, found ${estio.length}.`);
+    for (const slug of LEGAL_DRAFT_SLUGS) {
+        const source = await db.contentPage.findUnique({ where: { locationId_slug: { locationId: estio[0].id, slug } } });
+        if (!source || !source.published) throw new Error(`The estio page /${slug} is not published; nothing to copy.`);
+        const html = LEGAL_DRAFT_NOTICE + toSubsto(source.content ?? "");
+        const data = {
+            title: toSubsto(source.title), content: html, blocks: [{ type: "text", htmlContent: html }], published: false,
+            headerStyle: "solid", metaTitle: source.metaTitle ? toSubsto(source.metaTitle) : null,
+            metaDescription: source.metaDescription ? toSubsto(source.metaDescription) : null,
+        };
+        const existing = await db.contentPage.findUnique({ where: { locationId_slug: { locationId: substoLocationId, slug } } });
+        if (!existing) {
+            if (APPLY) await db.contentPage.create({ data: { locationId: substoLocationId, slug, ...data } });
+            summary.push(`page /${slug}: ${APPLY ? "created" : "would create"} (UNPUBLISHED draft)`);
+            continue;
+        }
+        if (existing.updatedAt.getTime() > existing.createdAt.getTime() + EDIT_GRACE_MS) {
+            summary.push(`page /${slug}: SKIPPED, edited since it was created (${existing.updatedAt.toISOString()})`);
+            continue;
+        }
+        const unchanged = existing.content === data.content && !existing.published && existing.title === data.title
+            && existing.metaTitle === data.metaTitle && existing.metaDescription === data.metaDescription && same(existing.blocks, data.blocks);
+        if (unchanged) { summary.push(`page /${slug}: unchanged`); continue; }
+        if (APPLY) await db.contentPage.update({ where: { id: existing.id }, data });
+        summary.push(`page /${slug}: ${APPLY ? "updated" : "would update"} (seed draft, not edited by a person)`);
+    }
+}
+
 /** Marks the Substo Location as the substo realm's platform Location and writes a minimal home and navigation. */
 async function seedSubsto() {
     console.log(`Mode: ${APPLY ? "APPLY (writes)" : "DRY RUN (no writes)"} (realm substo)`);
@@ -334,7 +369,7 @@ async function seedSubsto() {
     } else {
         summary.push(`home + navigation: SKIPPED, website settings already exist and differ (version ${current.version}); edit them in the builder`);
     }
-    summary.push("pages: none seeded (no legal pages are invented)");
+    await seedSubstoLegalDrafts(location.id, summary);
 
     console.log("\nSummary");
     for (const line of summary) console.log(`- ${line}`);
