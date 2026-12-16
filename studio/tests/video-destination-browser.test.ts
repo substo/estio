@@ -344,7 +344,7 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
       const root = createRoot(document.querySelector("#root"));
       function show(state) {
         const { id, statuses = [], waitReason, stale = false, retried = false, input = "transcript", readError = false, empty = false } = state;
-        const outline = id ? { id, provider: "subscription", stale, waitReason,
+        const outline = id ? { id, provider: "location_order", usesMac: true, stale, waitReason,
           batches: statuses.map((status, i) => {
             const quote = "Original words from part " + (i + 1);
             const slide = i === 9;
@@ -439,7 +439,10 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     await show({ id: firstOutline, statuses: queued, waitReason: "memory_pressure" });
     await status.getByText("Waiting for your Mac").waitFor();
     await status.getByText("Transcript and slide text · 0 of 16 parts read · 16 waiting").waitFor();
-    await status.getByText("Your Mac will start when more memory is free.").waitFor();
+    await status.getByText("Your Mac will continue automatically when more memory is free.").waitFor();
+    const progress = panel.getByRole("progressbar", { name: "Video parts read" });
+    assert.equal(await progress.getAttribute("aria-valuemax"), "16");
+    assert.equal(await progress.getAttribute("aria-valuenow"), "0");
     assert.equal(await status.getByText("Reading on your Mac").count(), 0);
     await page.reload();
     await status.getByText("Transcript and slide text · 0 of 16 parts read · 16 waiting").waitFor();
@@ -452,6 +455,7 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     active[0] = "running";
     await show({ id: firstOutline, statuses: active });
     await status.getByText("Reading on your Mac").waitFor();
+    await status.getByText("Reading 0:00–0:02").waitFor();
     await status.getByText("0 of 16 parts read · 1 reading · 15 waiting", { exact: false }).waitFor();
     const before = await page.evaluate(() => (globalThis as any).refreshes);
     await page.clock.runFor(3500);
@@ -459,6 +463,8 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     active[9] = "succeeded";
     await show({ id: firstOutline, statuses: active });
     await status.getByText("1 of 16 parts read", { exact: false }).waitFor();
+    assert.equal(await progress.getAttribute("aria-valuenow"), "1");
+    await status.getByText("1 key point found so far").waitFor();
     await panel.getByText("Point found in part 10", { exact: true }).waitFor();
     assert.equal(await panel.getByText("Uncited draft").count(), 0);
     await panel.getByText("Example from the source").waitFor();
@@ -490,6 +496,7 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
 
     await show({ id: firstOutline, statuses: failed.map(() => "succeeded"), retried: true });
     await status.getByText("Finished reading").waitFor();
+    assert.equal(await progress.count(), 0);
     await status.getByText("16 of 16 parts read", { exact: false }).waitFor();
     const finishedRefreshes = await page.evaluate(() => (globalThis as any).refreshes);
     await page.clock.runFor(5500);

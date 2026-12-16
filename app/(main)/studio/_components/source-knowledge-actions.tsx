@@ -36,12 +36,12 @@ function readDescription(input: Input) {
 
 function waitDetail(reason: string | undefined) {
   switch (reason) {
-    case "memory_pressure": return "Your Mac will start when more memory is free.";
-    case "cpu_pressure": return "Your Mac will start when it has room for more work.";
+    case "memory_pressure": return "Your Mac will continue automatically when more memory is free.";
+    case "cpu_pressure": return "Your Mac is busy. Reading will continue automatically.";
     case "resource_check": return "Your Mac is checking when it can start.";
     case "offline": return "Keep Studio Companion open on your Mac so it can reconnect.";
     case "paused": return "Resume work in Studio Companion on your Mac.";
-    case "capacity":
+    case "capacity": return "Waiting for your AI subscription to become available.";
     case "busy": return "Your Mac will continue when it finishes other work.";
     default: return "Studio will check for updates. You can come back to this page.";
   }
@@ -186,8 +186,18 @@ export function SourceKnowledgeActions({ evidence, view, readError = false, canS
           {current.queued ? ` · ${current.queued} waiting` : ""}
           {current.stopped ? ` · ${current.stopped} stopped` : ""}
         </p> : null}
-        {current.usesMac && current.queued && !reading ? <p className="text-muted-foreground">{waitDetail(current.waitReason)}</p> : null}
-        {active && current.points.length > 0 ? <p className="text-muted-foreground">Key points found so far are shown below.</p> : null}
+        {current.total > 0 && (active || current.stopped > 0) ? <div role="progressbar" aria-label="Video parts read"
+          aria-valuemin={0} aria-valuemax={current.total} aria-valuenow={current.saved}
+          aria-valuetext={`${current.saved} of ${current.total} parts read`}
+          className="h-1.5 overflow-hidden rounded-full bg-muted">
+          <div className="h-full rounded-full bg-primary motion-safe:transition-[width]"
+            style={{ width: `${current.saved * 100 / current.total}%` }} />
+        </div> : null}
+        {current.readingTime ? <p>Reading {current.readingTime}</p> : null}
+        {current.usesMac && current.queued > 0 && !reading ? <p className="text-muted-foreground">{waitDetail(current.waitReason)}</p> : null}
+        {current.points.length > 0 ? <p className="text-muted-foreground">
+          {current.points.length} {current.points.length === 1 ? "key point" : "key points"} found{active ? " so far" : ""}
+        </p> : null}
         {current.stale ? <p className="text-muted-foreground">These results use an earlier version of the saved text.</p> : null}
       </> : null}
     </div>

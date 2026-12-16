@@ -286,7 +286,9 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   const tabs: SourceTab[] = [
     { id: "transcript", label: "Source", panel: sourcePanel },
     ...(active ? [
-      { id: "knowledge", label: "Knowledge", pending: knowledgePending, badge: findings.length ? String(findings.length) : undefined, panel: knowledgePanel },
+      { id: "knowledge", label: "Knowledge", pending: knowledgePending || Boolean(takeaways?.reading || takeaways?.queued),
+        badge: takeaways?.points.length ? String(takeaways.points.length) : findings.length ? String(findings.length) : undefined,
+        panel: knowledgePanel },
       { id: "script", label: "Script", badge: contentLinks.length ? String(contentLinks.length) : undefined, panel: scriptPanel },
       { id: "related", label: "Related videos", panel: <RelatedYoutubeVideos key={`${locationId}:${recordId}`} anchorId={recordId} /> },
     ] : []),
