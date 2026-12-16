@@ -27,7 +27,7 @@ import { getContactHistory } from '../fetch-helpers';
 import { HistoryTab } from './history-tab';
 import { DeleteContactDialog } from './delete-contact-dialog';
 
-import { ContactForm, type ContactData, type ContactIdentityPatch } from './contact-form';
+import { ContactForm, contactTabTriggerClass, type ContactData, type ContactIdentityPatch } from './contact-form';
 import { CONTACT_TYPE_CONFIG, DEFAULT_CONTACT_TYPE, isKnownContactType, type ContactType } from './contact-types';
 import { MergeContactDialog } from './merge-contact-dialog';
 
@@ -167,9 +167,9 @@ export function EditContactForm({ contact, onSuccess, onDelete, onContactSaved, 
                 additionalTabCount={showViewings ? 3 : 2}
                 additionalTabs={
                     <>
-                        {showViewings ? <TabsTrigger value="viewings">Viewings</TabsTrigger> : null}
-                        <TabsTrigger value="tasks">Tasks</TabsTrigger>
-                        <TabsTrigger value="history">History</TabsTrigger>
+                        {showViewings ? <TabsTrigger value="viewings" className={contactTabTriggerClass}>Viewings</TabsTrigger> : null}
+                        <TabsTrigger value="tasks" className={contactTabTriggerClass}>Tasks</TabsTrigger>
+                        <TabsTrigger value="history" className={contactTabTriggerClass}>History</TabsTrigger>
                     </>
                 }
                 additionalTabContent={(isEditing) => (

@@ -101,6 +101,7 @@ Not in any group (skipped): `studio/(tenant)/knowledge/**` (Knowledge v2 thread)
 | 2026-12-16 | Privacy and Terms keep their legal wording, including the GoHighLevel integration disclosures. Only their layout is Form (`fm-legal`). | Changing legal text is not a design task. |
 | 2026-12-16 | Contact Viewings tab (`components/tasks/contact-viewing-manager.tsx`) uses Form: one primary action and a More menu on each card, `fm-tag` status tags (`fm-tag--info` and `fm-tag--notice` added), one location notice, `FormDialog` delete confirm. Not checked in a browser. | UI principles: one primary action; no raw palette colours. |
 | 2026-12-16 | Contact Tasks tab (`components/tasks/contact-task-manager.tsx`, `task-detail-dialog.tsx`, `task-editor-dialog.tsx`) uses Form: one Add task button, `SegmentedControl` filter, `fm-tag` tags from `task-tone.ts`, `FormDialog` delete confirm, Form-scoped dialogs. Not checked in a browser. | UI principles: confirm destructive actions; no raw palette colours. |
+| 2026-12-16 | Contact details form and History tab (`contact-form.tsx`, `history-tab.tsx`, tab triggers in `edit-contact-dialog.tsx`) use Form: one scrolling `fm-tabs` row replaces the grid that broke at 7 tabs, sentence-case labels, Form section headings, `FormDialog` delete confirm replaces `window.confirm`, `form-added-*` requirement change boxes. Not checked in a browser. | Fix: tab bar broke with Viewings, Tasks and History. No raw palette colours. |
 
 ## Follow-ups for later groups
 

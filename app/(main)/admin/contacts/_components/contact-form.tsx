@@ -198,13 +198,17 @@ const RenderField = ({
     if (value === null || value === undefined || value === "") return null;
     return (
         <div className={`space-y-1 ${className}`}>
-            <Label className="text-muted-foreground text-xs uppercase tracking-wider">{label}</Label>
-            <div className="font-medium text-sm p-2 bg-muted/30 rounded-md border border-border/50 min-h-[36px] flex items-center w-full overflow-hidden text-ellipsis">
+            <Label className="text-xs text-form-muted">{label}</Label>
+            <div className="font-medium text-sm p-2 text-form-ink bg-form-soft rounded-md min-h-[36px] flex items-center w-full overflow-hidden text-ellipsis">
                 {value}
             </div>
         </div>
     );
 };
+
+/** One horizontal Form tab row. It scrolls on narrow screens and never wraps. */
+export const contactTabListClass = 'fm-tabs !flex h-auto w-full flex-nowrap justify-start gap-0.5 overflow-x-auto rounded-none bg-transparent p-0';
+export const contactTabTriggerClass = 'fm-tab shrink-0 whitespace-nowrap rounded-full border-0 px-3.5 shadow-none data-[state=active]:bg-form-ink data-[state=active]:text-form-canvas data-[state=active]:shadow-none';
 
 interface ContactFormProps {
     initialMode?: 'create' | 'edit' | 'view';
@@ -656,18 +660,6 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
         .filter(Boolean)
         .join(', ');
 
-    // Count visible tabs including additional tabs
-    const visibleTabCount = currentConfig.visibleTabs.length + (additionalTabs ? (additionalTabCount || 1) : 0);
-
-    const gridCols: Record<number, string> = {
-        1: 'grid-cols-1',
-        2: 'grid-cols-2',
-        3: 'grid-cols-3',
-        4: 'grid-cols-4',
-        5: 'grid-cols-5',
-        6: 'grid-cols-6',
-    };
-
     const normalizeSubmittedScalar = (value: FormDataEntryValue | null | undefined) => String(value || '').trim();
     const normalizeContactScalar = (value: unknown) => String(value || '').trim();
     const normalizeReplyLanguageScalar = (value: unknown) => {
@@ -1014,7 +1006,7 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                 {/* AI Analyzer moved to Conversations > AI Coordinator Panel */}
 
                 {/* Contact Type Selector */}
-                <RenderField label="Contact Type" value={currentConfig.label} isEditing={isEditing} className="mb-4">
+                <RenderField label="Contact type" value={currentConfig.label} isEditing={isEditing} className="mb-4">
                     <div className="mb-4 p-3 bg-muted/50 rounded-lg border">
                         <Select value={contactType} onValueChange={(v) => setContactType(v as ContactType)}>
                             <SelectTrigger className="w-full" aria-label="Contact type">
@@ -1040,18 +1032,18 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                     onValueChange={setActiveTab}
                     className="w-full"
                 >
-                    <TabsList className={`w-full grid ${gridCols[visibleTabCount] || 'grid-cols-4'}`}>
+                    <TabsList className={contactTabListClass}>
                         {currentConfig.visibleTabs.includes('details') && (
-                            <TabsTrigger value="details">Details</TabsTrigger>
+                            <TabsTrigger value="details" className={contactTabTriggerClass}>Details</TabsTrigger>
                         )}
                         {currentConfig.visibleTabs.includes('requirements') && (
-                            <TabsTrigger value="requirements">Requirements</TabsTrigger>
+                            <TabsTrigger value="requirements" className={contactTabTriggerClass}>Requirements</TabsTrigger>
                         )}
                         {currentConfig.visibleTabs.includes('matching') && (
-                            <TabsTrigger value="matching">Matching</TabsTrigger>
+                            <TabsTrigger value="matching" className={contactTabTriggerClass}>Matching</TabsTrigger>
                         )}
                         {currentConfig.visibleTabs.includes('properties') && (
-                            <TabsTrigger value="properties">Properties</TabsTrigger>
+                            <TabsTrigger value="properties" className={contactTabTriggerClass}>Properties</TabsTrigger>
                         )}
                         {additionalTabs}
                     </TabsList>
@@ -1061,8 +1053,8 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                         {/* Basic Info */}
                         {/* Basic Info */}
                         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                            <RenderField label="Full Name" value={contact?.name} isEditing={isEditing} fieldId="name">
-                                <Input id="name" name="name" required placeholder="Full Name" defaultValue={contact?.name || ''} />
+                            <RenderField label="Full name" value={contact?.name} isEditing={isEditing} fieldId="name">
+                                <Input id="name" name="name" required placeholder="Full name" defaultValue={contact?.name || ''} />
                                 {state.errors?.name && <p className="fm-note">{state.errors.name.join(', ')}</p>}
                             </RenderField>
                             <RenderField label="Email" value={contact?.email} isEditing={isEditing} fieldId="email">
@@ -1094,17 +1086,17 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                                     </div>
                                 )}
                             </RenderField>
-                            <RenderField label="Date of Birth" value={contact?.dateOfBirth ? formatDate(contact?.dateOfBirth) : null} isEditing={isEditing} fieldId="dateOfBirth">
+                            <RenderField label="Date of birth" value={contact?.dateOfBirth ? formatDate(contact?.dateOfBirth) : null} isEditing={isEditing} fieldId="dateOfBirth">
                                 <Input id="dateOfBirth" name="dateOfBirth" type="date" defaultValue={formatDate(contact?.dateOfBirth)} />
                             </RenderField>
                         </div>
 
                         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                            <RenderField label="First Name" value={contact?.firstName} isEditing={isEditing} fieldId="firstName">
-                                <Input id="firstName" name="firstName" placeholder="First Name" defaultValue={contact?.firstName || ''} />
+                            <RenderField label="First name" value={contact?.firstName} isEditing={isEditing} fieldId="firstName">
+                                <Input id="firstName" name="firstName" placeholder="First name" defaultValue={contact?.firstName || ''} />
                             </RenderField>
-                            <RenderField label="Last Name" value={contact?.lastName} isEditing={isEditing} fieldId="lastName">
-                                <Input id="lastName" name="lastName" placeholder="Last Name" defaultValue={contact?.lastName || ''} />
+                            <RenderField label="Last name" value={contact?.lastName} isEditing={isEditing} fieldId="lastName">
+                                <Input id="lastName" name="lastName" placeholder="Last name" defaultValue={contact?.lastName || ''} />
                             </RenderField>
                         </div>
 
@@ -1113,7 +1105,7 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                                 <Input id="tags" name="tags" placeholder="Tag1, Tag2 (comma separated)" defaultValue={contact?.tags?.join(', ') || ''} />
                             </RenderField>
                             <RenderField
-                                label="Preferred Outbound Language"
+                                label="Preferred outbound language"
                                 value={contact?.preferredLang
                                     ? getReplyLanguageLabel(contact?.preferredLang)
                                     : "Auto (use conversation language)"}
@@ -1134,7 +1126,7 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                         {knownLanguageLabels && (
                             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                                 <RenderField
-                                    label="Known Languages"
+                                    label="Known languages"
                                     value={knownLanguageLabels}
                                     isEditing={false}
                                 >
@@ -1144,20 +1136,20 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                         )}
 
                         {/* Address Section */}
-                        <div className="border-t pt-4 mt-2">
-                            <Label className="mb-2 block font-semibold">Address</Label>
+                        <div className="border-t border-form-line pt-4 mt-2">
+                            <h3 className="mb-2 text-sm font-semibold text-form-ink">Address</h3>
                             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                                <RenderField label="Address Line 1" value={contact?.address1} isEditing={isEditing} fieldId="address1">
-                                    <Input id="address1" name="address1" placeholder="Street Address" defaultValue={contact?.address1 || ''} />
+                                <RenderField label="Address line 1" value={contact?.address1} isEditing={isEditing} fieldId="address1">
+                                    <Input id="address1" name="address1" placeholder="Street address" defaultValue={contact?.address1 || ''} />
                                 </RenderField>
                                 <RenderField label="City" value={contact?.city} isEditing={isEditing} fieldId="city">
                                     <Input id="city" name="city" placeholder="City" defaultValue={contact?.city || ''} />
                                 </RenderField>
-                                <RenderField label="State / Region" value={contact?.state} isEditing={isEditing} fieldId="state">
+                                <RenderField label="State or region" value={contact?.state} isEditing={isEditing} fieldId="state">
                                     <Input id="state" name="state" placeholder="State" defaultValue={contact?.state || ''} />
                                 </RenderField>
-                                <RenderField label="Postal Code" value={contact?.postalCode} isEditing={isEditing} fieldId="postalCode">
-                                    <Input id="postalCode" name="postalCode" placeholder="Postal Code" defaultValue={contact?.postalCode || ''} />
+                                <RenderField label="Postal code" value={contact?.postalCode} isEditing={isEditing} fieldId="postalCode">
+                                    <Input id="postalCode" name="postalCode" placeholder="Postal code" defaultValue={contact?.postalCode || ''} />
                                 </RenderField>
                                 <RenderField label="Country" value={contact?.country} isEditing={isEditing} fieldId="country">
                                     <Input id="country" name="country" placeholder="Country" defaultValue={contact?.country || ''} />
@@ -1168,7 +1160,7 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                         {/* Lead Fields (conditional) */}
                         {currentConfig.showLeadFields && (
                             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                                <RenderField label="AI Score" value={contact?.leadScore !== undefined && contact?.leadScore !== null ? <div className="flex items-center gap-2"><LeadScoreBadge score={contact.leadScore} />{contact.qualificationStage && <span className="text-xs uppercase text-muted-foreground">{contact.qualificationStage.replace('_', ' ')}</span>}</div> : null} isEditing={isEditing}>
+                                <RenderField label="AI score" value={contact?.leadScore !== undefined && contact?.leadScore !== null ? <div className="flex items-center gap-2"><LeadScoreBadge score={contact.leadScore} />{contact.qualificationStage && <span className="text-xs uppercase text-muted-foreground">{contact.qualificationStage.replace('_', ' ')}</span>}</div> : null} isEditing={isEditing}>
                                     <div className="flex items-center h-10 px-3 py-2 border rounded-md bg-muted/30 gap-2">
                                         <LeadScoreBadge score={contact?.leadScore || 0} />
                                         <span className="text-xs text-muted-foreground font-medium uppercase">
@@ -1180,7 +1172,7 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                                 <RenderField label="Goal" value={crmGoalLabel(realm, contact?.leadGoal)} isEditing={isEditing}>
                                     <Select name="leadGoal" defaultValue={contact?.leadGoal || undefined}>
                                         <SelectTrigger aria-label="Goal">
-                                            <SelectValue placeholder="Select Goal" />
+                                            <SelectValue placeholder="Select goal" />
                                         </SelectTrigger>
                                         <SelectContent>
                                             {crmGoalValues(realm, contact?.leadGoal).map(o => (
@@ -1216,7 +1208,7 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                                 <RenderField label="Source" value={contact?.leadSource} isEditing={isEditing}>
                                     <Select name="leadSource" defaultValue={contact?.leadSource || undefined}>
                                         <SelectTrigger aria-label="Source">
-                                            <SelectValue placeholder="Select Source" />
+                                            <SelectValue placeholder="Select source" />
                                         </SelectTrigger>
                                         <SelectContent className="max-h-[200px]">
                                             {leadSources.map(o => (
@@ -1235,18 +1227,18 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                                         </SelectContent>
                                     </Select>
                                 </RenderField>
-                                <RenderField label="Next Action" value={contact?.leadNextAction} isEditing={isEditing} fieldId="leadNextAction">
+                                <RenderField label="Next action" value={contact?.leadNextAction} isEditing={isEditing} fieldId="leadNextAction">
                                     <Input id="leadNextAction" name="leadNextAction" defaultValue={contact?.leadNextAction || ''} />
                                 </RenderField>
-                                <RenderField label="Follow Up Date" value={contact?.leadFollowUpDate ? formatDate(contact?.leadFollowUpDate) : null} isEditing={isEditing} fieldId="leadFollowUpDate">
+                                <RenderField label="Follow-up date" value={contact?.leadFollowUpDate ? formatDate(contact?.leadFollowUpDate) : null} isEditing={isEditing} fieldId="leadFollowUpDate">
                                     <Input id="leadFollowUpDate" name="leadFollowUpDate" type="date" defaultValue={formatDate(contact?.leadFollowUpDate)} />
                                 </RenderField>
                                 <div className="sm:col-span-2">
-                                    <RenderField label="Lead Other Details" value={contact?.leadOtherDetails ?? contact?.notes} isEditing={isEditing} fieldId="leadOtherDetails">
+                                    <RenderField label="Other lead details" value={contact?.leadOtherDetails ?? contact?.notes} isEditing={isEditing} fieldId="leadOtherDetails">
                                         <Textarea
                                             id="leadOtherDetails"
                                             name="leadOtherDetails"
-                                            placeholder="Add any other lead details..."
+                                            placeholder="Add any other lead details…"
                                             defaultValue={contact?.leadOtherDetails ?? contact?.notes ?? ''}
                                         />
                                     </RenderField>
@@ -1257,8 +1249,8 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
 
                         {/* Roles Display */}
                         {contact && (
-                            <div className="border-t pt-4 mt-2">
-                                <Label className="mb-2 block">Roles & Associations</Label>
+                            <div className="border-t border-form-line pt-4 mt-2">
+                                <h3 className="mb-2 text-sm font-semibold text-form-ink">Roles and associations</h3>
                                 {(!contact.propertyRoles?.length && !contact.companyRoles?.length) ? (
                                     <p className="text-sm text-muted-foreground">No roles assigned.</p>
                                 ) : (
@@ -1290,7 +1282,7 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
 
                         {/* Entity Assignment - Based on Contact Type */}
                         {isEditing && currentConfig.entityType !== 'none' && (
-                            <div className="border-t pt-4 mt-2 space-y-4">
+                            <div className="border-t border-form-line pt-4 mt-2 space-y-4">
                                 <Label className="text-sm font-medium">
                                     {currentConfig.entityLabel || 'Assign to'}
                                     {currentConfig.entityRequired && <span className="text-[var(--form-danger)] ml-1" aria-hidden="true">*</span>}
@@ -1337,7 +1329,7 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                                                 options={properties.map(p => ({ value: p.id, label: p.reference || p.title }))}
                                                 value={selectedPropertyIds}
                                                 onChange={setSelectedPropertyIds}
-                                                placeholder={loadingData ? "Loading..." : "Search and select properties..."}
+                                                placeholder={loadingData ? "Loading…" : "Search and select properties…"}
                                                 disabled={loadingData}
                                             />
                                         ) : (
@@ -1346,7 +1338,7 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                                                 value={selectedPropertyId}
                                                 onChange={setSelectedPropertyId}
                                                 options={properties.map(p => ({ value: p.id, label: p.reference || p.title }))}
-                                                placeholder={loadingData ? "Loading..." : "Search properties..."}
+                                                placeholder={loadingData ? "Loading…" : "Search properties…"}
                                                 searchPlaceholder="Search by reference..."
                                                 disabled={loadingData}
                                             />
@@ -1362,7 +1354,7 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                                             value={selectedCompanyId}
                                             onChange={setSelectedCompanyId}
                                             options={companies.map(c => ({ value: c.id, label: c.name }))}
-                                            placeholder={loadingData ? "Loading..." : "Search companies..."}
+                                            placeholder={loadingData ? "Loading…" : "Search companies…"}
                                             searchPlaceholder="Search by name..."
                                             disabled={loadingData}
                                         />
@@ -1376,7 +1368,7 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                     {currentConfig.visibleTabs.includes('requirements') && (
                         <TabsContent value="requirements" forceMount={true} className="space-y-4 pt-4 data-[state=inactive]:hidden">
                             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                                <RenderField label="Requirement Status" value={contact?.requirementStatus} isEditing={isEditing}>
+                                <RenderField label="Requirement status" value={contact?.requirementStatus} isEditing={isEditing}>
                                     <Select name="requirementStatus" defaultValue={contact?.requirementStatus || "For Sale"}>
                                         <SelectTrigger aria-label="Requirement status"><SelectValue /></SelectTrigger>
                                         <SelectContent>
@@ -1410,7 +1402,7 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                                         </SelectContent>
                                     </Select>
                                 </RenderField>
-                                <RenderField label="Min Price" value={getRequirementPriceValue(contact?.requirementMinPrice)} isEditing={isEditing}>
+                                <RenderField label="Minimum price" value={getRequirementPriceValue(contact?.requirementMinPrice)} isEditing={isEditing}>
                                     <Select name="requirementMinPrice" defaultValue={getRequirementPriceValue(contact?.requirementMinPrice)}>
                                         <SelectTrigger aria-label="Minimum price"><SelectValue /></SelectTrigger>
                                         <SelectContent className="max-h-[200px]">
@@ -1420,7 +1412,7 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                                         </SelectContent>
                                     </Select>
                                 </RenderField>
-                                <RenderField label="Max Price" value={getRequirementPriceValue(contact?.requirementMaxPrice)} isEditing={isEditing}>
+                                <RenderField label="Maximum price" value={getRequirementPriceValue(contact?.requirementMaxPrice)} isEditing={isEditing}>
                                     <Select name="requirementMaxPrice" defaultValue={getRequirementPriceValue(contact?.requirementMaxPrice)}>
                                         <SelectTrigger aria-label="Maximum price"><SelectValue /></SelectTrigger>
                                         <SelectContent className="max-h-[200px]">
@@ -1432,7 +1424,7 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                                 </RenderField>
                             </div>
 
-                            <RenderField label="Property Types" value={contact?.requirementPropertyTypes?.length ? contact?.requirementPropertyTypes.join(', ') : null} isEditing={isEditing}>
+                            <RenderField label="Property types" value={contact?.requirementPropertyTypes?.length ? contact?.requirementPropertyTypes.join(', ') : null} isEditing={isEditing}>
                                 <ContactPropertyTypeSelector name="requirementPropertyTypes" defaultValue={contact?.requirementPropertyTypes} />
                             </RenderField>
                             <RenderField label="Locations" value={contact?.requirementPropertyLocations?.length ? contact?.requirementPropertyLocations.join(', ') : null} isEditing={isEditing}>
@@ -1449,8 +1441,8 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                                 />
                             </RenderField>
                             <div className="sm:col-span-2">
-                                <RenderField label="Requirement Other Details" value={contact?.requirementOtherDetails} isEditing={isEditing} fieldId="requirementOtherDetails">
-                                    <Textarea id="requirementOtherDetails" name="requirementOtherDetails" placeholder="Add other specific requirements..." defaultValue={contact?.requirementOtherDetails || ''} />
+                                <RenderField label="Other requirement details" value={contact?.requirementOtherDetails} isEditing={isEditing} fieldId="requirementOtherDetails">
+                                    <Textarea id="requirementOtherDetails" name="requirementOtherDetails" placeholder="Add other specific requirements…" defaultValue={contact?.requirementOtherDetails || ''} />
                                 </RenderField>
                             </div>
                         </TabsContent>
@@ -1460,7 +1452,7 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                     {currentConfig.visibleTabs.includes('matching') && (
                         <TabsContent value="matching" forceMount={true} className="space-y-4 pt-4 data-[state=inactive]:hidden">
                             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                                <RenderField label="Properties To Match" value={contact?.matchingPropertiesToMatch} isEditing={isEditing}>
+                                <RenderField label="Properties to match" value={contact?.matchingPropertiesToMatch} isEditing={isEditing}>
                                     <Select name="matchingPropertiesToMatch" defaultValue={contact?.matchingPropertiesToMatch || "Updated and New"}>
                                         <SelectTrigger aria-label="Properties to match"><SelectValue /></SelectTrigger>
                                         <SelectContent>
@@ -1468,7 +1460,7 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                                         </SelectContent>
                                     </Select>
                                 </RenderField>
-                                <RenderField label="Email Matched Properties" value={contact?.matchingEmailMatchedProperties} isEditing={isEditing}>
+                                <RenderField label="Email matched properties" value={contact?.matchingEmailMatchedProperties} isEditing={isEditing}>
                                     <Select name="matchingEmailMatchedProperties" defaultValue={contact?.matchingEmailMatchedProperties || "Yes - Automatic"}>
                                         <SelectTrigger aria-label="Email matched properties"><SelectValue /></SelectTrigger>
                                         <SelectContent>
@@ -1484,7 +1476,7 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                                         </SelectContent>
                                     </Select>
                                 </RenderField>
-                                <RenderField label="Last Match Date" value={contact?.matchingLastMatchDate ? formatDate(contact?.matchingLastMatchDate) : null} isEditing={isEditing} fieldId="matchingLastMatchDate">
+                                <RenderField label="Last match date" value={contact?.matchingLastMatchDate ? formatDate(contact?.matchingLastMatchDate) : null} isEditing={isEditing} fieldId="matchingLastMatchDate">
                                     <Input id="matchingLastMatchDate" name="matchingLastMatchDate" type="date" defaultValue={formatDate(contact?.matchingLastMatchDate)} />
                                 </RenderField>
                             </div>
@@ -1495,7 +1487,7 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                     {currentConfig.visibleTabs.includes('properties') && (
                         <TabsContent value="properties" forceMount={true} className="space-y-4 pt-4 data-[state=inactive]:hidden">
                             <div className="grid gap-4">
-                                <RenderField label="Interested Properties" value={
+                                <RenderField label="Interested properties" value={
                                     interestedProperties.length > 0 ? (
                                         <ul className="list-disc pl-5 mt-1">
                                             {interestedProperties.map(id => {
@@ -1510,11 +1502,11 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                                         options={properties.map(p => ({ value: p.id, label: p.reference || p.title }))}
                                         value={interestedProperties}
                                         onChange={setInterestedProperties}
-                                        placeholder={loadingData ? "Loading..." : "Search and select properties..."}
+                                        placeholder={loadingData ? "Loading…" : "Search and select properties…"}
                                         disabled={loadingData}
                                     />
                                 </RenderField>
-                                <RenderField label="Inspected Properties" value={
+                                <RenderField label="Inspected properties" value={
                                     inspectedProperties.length > 0 ? (
                                         <ul className="list-disc pl-5 mt-1">
                                             {inspectedProperties.map(id => {
@@ -1529,11 +1521,11 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                                         options={properties.map(p => ({ value: p.id, label: p.reference || p.title }))}
                                         value={inspectedProperties}
                                         onChange={setInspectedProperties}
-                                        placeholder="Search and select properties..."
+                                        placeholder="Search and select properties…"
                                         disabled={loadingData}
                                     />
                                 </RenderField>
-                                <RenderField label="Properties Emailed" value={
+                                <RenderField label="Properties emailed" value={
                                     emailedProperties.length > 0 ? (
                                         <ul className="list-disc pl-5 mt-1">
                                             {emailedProperties.map(id => {
@@ -1548,11 +1540,11 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                                         options={properties.map(p => ({ value: p.id, label: p.reference || p.title }))}
                                         value={emailedProperties}
                                         onChange={setEmailedProperties}
-                                        placeholder="Search and select properties..."
+                                        placeholder="Search and select properties…"
                                         disabled={loadingData}
                                     />
                                 </RenderField>
-                                <RenderField label="Properties Matched" value={
+                                <RenderField label="Properties matched" value={
                                     matchedProperties.length > 0 ? (
                                         <ul className="list-disc pl-5 mt-1">
                                             {matchedProperties.map(id => {
@@ -1567,7 +1559,7 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                                         options={properties.map(p => ({ value: p.id, label: p.reference || p.title }))}
                                         value={matchedProperties}
                                         onChange={setMatchedProperties}
-                                        placeholder="Search and select properties..."
+                                        placeholder="Search and select properties…"
                                         disabled={loadingData}
                                     />
                                 </RenderField>
@@ -1575,16 +1567,16 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
 
                             {/* Property Won - Only shown if contact exists */}
                             {(contact) && (
-                                <div className="border-t pt-4">
-                                    <h3 className="font-semibold mb-2">Property Won</h3>
+                                <div className="border-t border-form-line pt-4">
+                                    <h3 className="mb-2 text-sm font-semibold text-form-ink">Property won</h3>
                                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                                        <RenderField label="Property Won Reference" value={contact.propertyWonReference} isEditing={isEditing} fieldId="propertyWonReference">
+                                        <RenderField label="Property won reference" value={contact.propertyWonReference} isEditing={isEditing} fieldId="propertyWonReference">
                                             <Input id="propertyWonReference" name="propertyWonReference" defaultValue={contact.propertyWonReference || ''} />
                                         </RenderField>
-                                        <RenderField label="Won Date" value={contact.propertyWonDate ? formatDate(contact.propertyWonDate) : null} isEditing={isEditing} fieldId="propertyWonDate">
+                                        <RenderField label="Won date" value={contact.propertyWonDate ? formatDate(contact.propertyWonDate) : null} isEditing={isEditing} fieldId="propertyWonDate">
                                             <Input id="propertyWonDate" name="propertyWonDate" type="date" defaultValue={formatDate(contact.propertyWonDate)} />
                                         </RenderField>
-                                        <RenderField label="Won Value" value={contact.propertyWonValue} isEditing={isEditing} fieldId="propertyWonValue">
+                                        <RenderField label="Won value" value={contact.propertyWonValue} isEditing={isEditing} fieldId="propertyWonValue">
                                             <Input id="propertyWonValue" name="propertyWonValue" type="number" defaultValue={contact.propertyWonValue || ''} />
                                         </RenderField>
                                         <RenderField label="Commission" value={contact.wonCommission} isEditing={isEditing} fieldId="wonCommission">

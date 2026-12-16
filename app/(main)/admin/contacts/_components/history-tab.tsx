@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { format } from 'date-fns';
+import { FormButton, FormDialog } from '@/components/form';
 import { StudioTime } from '@/app/(main)/studio/_components/studio-time';
 
 const ACTION_LABELS: Record<string, string> = {
@@ -64,6 +65,7 @@ function toDatetimeLocalValue(value: unknown): string {
 }
 
 export function HistoryTab({ history, loading, contact }: HistoryTabProps) {
+    const [pendingDelete, setPendingDelete] = useState<HistoryItem | null>(null);
     const [localHistory, setLocalHistory] = useState<HistoryItem[]>(history || []);
     const [editingId, setEditingId] = useState<string | null>(null);
     const [editText, setEditText] = useState('');
@@ -163,7 +165,13 @@ export function HistoryTab({ history, loading, contact }: HistoryTabProps) {
     };
 
     const handleDeleteEntry = (item: HistoryItem) => {
-        if (!window.confirm('Delete this history entry?')) return;
+        setPendingDelete(item);
+    };
+
+    const confirmDeleteEntry = () => {
+        const item = pendingDelete;
+        if (!item) return;
+        setPendingDelete(null);
 
         startTransition(async () => {
             const result = await deleteManualActivityEntry(item.id, 'Deleted by user');
@@ -221,7 +229,7 @@ export function HistoryTab({ history, loading, contact }: HistoryTabProps) {
                                     </PopoverContent>
                                 </Popover>
                                 <Textarea
-                                    placeholder="Enter history details..."
+                                    placeholder="Enter history details…"
                                     className="h-20 text-xs resize-none"
                                     value={noteText}
                                     onChange={(e) => setNoteText(e.target.value)}
@@ -261,7 +269,7 @@ export function HistoryTab({ history, loading, contact }: HistoryTabProps) {
                         const isEditing = editingId === item.id;
 
                         return (
-                            <div key={item.id} className="fm-panel">
+                            <div key={item.id} className="grid gap-2 rounded-lg bg-form-surface p-3">
                                 <div className="flex justify-between items-start">
                                     <div className="flex gap-2 items-center">
                                         <span className="fm-tag">
@@ -316,15 +324,15 @@ export function HistoryTab({ history, loading, contact }: HistoryTabProps) {
                                     </div>
                                 ) : changes && changes.length > 0 && (
                                     isRequirementsUpdate ? (
-                                        <div className="mt-1 space-y-2 rounded-md border border-emerald-100 bg-emerald-50/60 p-2">
-                                            <div className="text-xs font-medium text-emerald-800">{summarizeRequirementChanges(changes)}</div>
+                                        <div className="mt-1 space-y-2 rounded-md bg-form-added-bg p-2">
+                                            <div className="text-xs font-medium text-form-added-text">{summarizeRequirementChanges(changes)}</div>
                                             <div className="grid gap-1.5">
                                                 {changes.map((change, idx) => (
-                                                    <div key={idx} className="rounded border border-emerald-100 bg-white px-2 py-1 text-xs">
-                                                        <div className="font-medium text-emerald-700">{formatHistoryFieldName(change.field)}</div>
+                                                    <div key={idx} className="rounded bg-form-surface px-2 py-1 text-xs">
+                                                        <div className="font-medium text-form-added-text">{formatHistoryFieldName(change.field)}</div>
                                                         <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                                                             <span className="text-muted-foreground line-through break-words [overflow-wrap:anywhere]">{formatHistoryValue(change.old)}</span>
-                                                            <span className="text-emerald-600">→</span>
+                                                            <span className="text-form-muted">→</span>
                                                             <span className="font-medium break-words [overflow-wrap:anywhere]">{formatHistoryValue(change.new)}</span>
                                                         </div>
                                                     </div>
@@ -411,6 +419,18 @@ export function HistoryTab({ history, loading, contact }: HistoryTabProps) {
                     </div>
                 </div>
             </div>
+            <FormDialog
+                open={pendingDelete !== null}
+                onOpenChange={(open) => { if (!open) setPendingDelete(null); }}
+                title="Delete this history entry?"
+                description="This removes the entry from the activity log."
+                actions={
+                    <>
+                        <FormButton variant="secondary" onClick={() => setPendingDelete(null)}>Cancel</FormButton>
+                        <FormButton variant="danger" onClick={confirmDeleteEntry}>Delete entry</FormButton>
+                    </>
+                }
+            />
         </div>
     );
 }
