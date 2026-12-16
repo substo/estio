@@ -24,7 +24,7 @@ export function RichTextEditor({ value, onChange }: EditorProps) {
         content: value,
         editorProps: {
             attributes: {
-                class: 'min-h-[200px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 prose max-w-none',
+                class: 'min-h-[200px] w-full rounded-[var(--form-radius-field)] border-0 bg-form-soft px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 prose max-w-none',
             },
         },
         onUpdate: ({ editor }) => {
