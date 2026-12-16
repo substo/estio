@@ -37,3 +37,16 @@ At 04:56:43 UTC the idle Mac restarted from the verified canonical LaunchAgent. 
 The correction command marked both videos eligible in a transaction that rolled back. A separate read-only check ran the released matcher on both applied captures. It returned 101 and 105 candidate groups in four batches each. All 249 candidate choices reached their batches once and stayed within the size limit. Both reported “Maubin” occurrences had “Mobbin” as a choice in the second batch. These are candidates. The check did not publish corrections or start learning.
 
 The shared order still allowed Claude as fallback. The supported correction and comparison commands use this order. The preview browser required sign-in. No credentials were entered. Signed-in acceptance, actual corrections, destination confirmation and accepted or pending counts remain open.
+
+### Section coverage on the live captures
+
+The released database functions planned the current speech and slides in a read-only transaction. Both plans had unique section keys, contiguous positions and the expected final position. These counts describe the uncorrected captures. They do not measure finished comparisons.
+
+| Recording | Speech segments | Speech sections | Slides | Slide sections | Missing OCR recorded |
+|---|---:|---:|---:|---:|---:|
+| 19 minutes | 299 | 29 | 70 | 21 | 2 |
+| 40 minutes | 311 | 36 | 35 | 19 | 0 |
+
+The matcher offered one choice for each of the two “Maubin” spans. Both choices were “Mobbin”. It proposed no exact-span replacement for “Rex”, “Grok bot” or “Ross”. The [evidence review](../2026-12-15/knowledge-v2-video-intake-baseline.md#evidence-checks) explains why those examples are uncertain.
+
+The shorter video still has its two original usage receipts, including the zero-token retry. Neither source had an open usage lease or an allowance renewal. No AI order change, correction job, Knowledge destination or renewal was submitted in this check.
