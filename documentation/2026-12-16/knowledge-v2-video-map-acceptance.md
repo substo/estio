@@ -45,3 +45,15 @@ Commit `943b97c5` added the [summary, topic map, numbered quote previews and loc
 The generation, routing, agent, outline and source tests passed together on the integrated code (109 tests). The hosted worker and Companion import checks both passed with network access limited to the local fixture. No schema or migration file changed relative to `4c4d12e1`.
 
 The routine prebuild check left 22,185,058,304 bytes, 699,843,584 bytes below the required reserve. Two local commits in the Form checkout prevented automatic cleanup. With one-time approval, the coordinator verified the idle checkout and the seven compiler packs twice. Only its webpack server production cache was cleared. The measured gain was 3,387,953,152 bytes. The local commits, preview build ID and build output remained in place.
+
+## Combined map and brief verification
+
+Commit `22f09868` adds [outline, section and full topic choices](knowledge-v2-video-brief-scopes.md). The combined run passed all 114 tests. It included the phone and desktop fixtures, editor state, clipboard fallback, extraction, routing, assistant, outline and source tests. The intermediate type check caught an outdated test argument while the scope change was in progress. The final strict run passed all 17 changed TypeScript entries and their imports.
+
+The read-only presenter check used the owner's original 16 completed parts in memory. It retained 62 unique findings, 62 numbered references, 11 claim warnings and 12 linked examples. The three topics contain 56, one and five points in map order. All ten sections have distinct headings and time ranges.
+
+- The largest topic has eight sections. The partial outline kept all eight headings and eight timestamp links. It contained 2,540 characters, including the default goal and constraints. The full topic draft contained 9,206.
+- The eight focused drafts ranged from 1,244 to 1,978 characters. Each included all the original statements in its section. The full draft included every statement in the topic.
+- None of the topics established an explicitly numbered sequence for one shared task. This recording uses the brief action and source order. The display makes no claim that the presenter required that sequence. These checks cover saved material and structure. They do not grade each idea or measure new model output.
+
+The test did not submit another read or link any video. Before the integrated build, the paired Mac reported Companion 101, no running jobs and no leased embeddings. Three repository jobs remained queued. Both editions reported zero paid holds and recent settlements.
