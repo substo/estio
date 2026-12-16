@@ -62,7 +62,7 @@ export function PipelineCard({ contact, leadSources, isGoogleConnected, isGhlCon
                     <div className="truncate">{contact.phone}</div>
                 )}
                 {contact.leadGoal && (
-                    <div className="flex items-center gap-1 text-[11px] font-medium text-foreground/80">
+                    <div className="flex items-center gap-1 text-xs font-medium text-foreground/80">
                         <Building2 className="h-3 w-3" /> 
                         {crmGoalLabel(realm, contact.leadGoal)}
                         {realm === "estio" && contact.requirementStatus && <span className="text-muted-foreground font-normal">({contact.requirementStatus})</span>}

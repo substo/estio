@@ -307,12 +307,12 @@ export function ViewingsSuggestionDialog({ open, onOpenChange, selectionText, co
                                     </div>
 
                                     <div className="space-y-1">
-                                        <label className="text-[11px] font-medium text-form-body">Extracted Property Description</label>
+                                        <label className="text-xs font-medium text-form-body">Extracted Property Description</label>
                                         <div className="text-xs bg-form-soft border p-1.5 rounded">{suggestion.propertyDescription}</div>
                                     </div>
 
                                     <div className="space-y-1">
-                                        <label className="text-[11px] font-medium text-form-body">Select Property <span className="text-form-danger">*</span></label>
+                                        <label className="text-xs font-medium text-form-body">Select Property <span className="text-form-danger">*</span></label>
                                         <SearchableSelect
                                             options={propertyOptions}
                                             value={suggestion.propertyId || ""}
@@ -326,7 +326,7 @@ export function ViewingsSuggestionDialog({ open, onOpenChange, selectionText, co
 
                                     <div className="grid grid-cols-2 gap-2">
                                         <div className="space-y-1">
-                                            <label className="text-[11px] font-medium text-form-body">Date</label>
+                                            <label className="text-xs font-medium text-form-body">Date</label>
                                             <Input
                                                 type="date"
                                                 className="h-8 text-xs"
@@ -335,7 +335,7 @@ export function ViewingsSuggestionDialog({ open, onOpenChange, selectionText, co
                                             />
                                         </div>
                                         <div className="space-y-1">
-                                            <label className="text-[11px] font-medium text-form-body">Time</label>
+                                            <label className="text-xs font-medium text-form-body">Time</label>
                                             <Input
                                                 type="time"
                                                 step={300}
@@ -347,7 +347,7 @@ export function ViewingsSuggestionDialog({ open, onOpenChange, selectionText, co
                                     </div>
 
                                     <div className="space-y-1">
-                                        <label className="text-[11px] font-medium text-form-body">Duration</label>
+                                        <label className="text-xs font-medium text-form-body">Duration</label>
                                         <div className="flex items-center gap-2">
                                             <Button
                                                 type="button"
@@ -376,7 +376,7 @@ export function ViewingsSuggestionDialog({ open, onOpenChange, selectionText, co
                                     </div>
 
                                     <div className="space-y-1">
-                                        <label className="text-[11px] font-medium text-form-body">Assign To <span className="text-form-danger">*</span></label>
+                                        <label className="text-xs font-medium text-form-body">Assign To <span className="text-form-danger">*</span></label>
                                         <select
                                             className="w-full text-xs rounded border p-1.5 h-8 bg-form-surface"
                                             value={suggestion.userId || ""}
@@ -391,12 +391,12 @@ export function ViewingsSuggestionDialog({ open, onOpenChange, selectionText, co
 
                                     <div className="space-y-1">
                                         <div className="flex items-center justify-between gap-2">
-                                            <label className="text-[11px] font-medium text-form-body">Notes / Instructions</label>
+                                            <label className="text-xs font-medium text-form-body">Notes / Instructions</label>
                                             <Button
                                                 type="button"
                                                 variant="outline"
                                                 size="sm"
-                                                className="h-6 px-2 text-[10px]"
+                                                className="h-6 px-2 text-xs"
                                                 onClick={() => handleImproveSuggestionNote(suggestion)}
                                                 disabled={!!improvingSuggestionNoteIds[suggestion.id] || !String(suggestion.notes || "").trim()}
                                             >

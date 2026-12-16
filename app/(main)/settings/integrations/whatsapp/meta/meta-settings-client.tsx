@@ -21,7 +21,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Loader2, Copy, Check, Facebook, CheckCircle2, XCircle, AlertCircle, ChevronDown, Settings, RefreshCw, AlertTriangle, Sparkles, Send, Save, Wand2 } from "lucide-react";
 import { useToast } from "@/components/ui/use-toast";
@@ -572,7 +571,7 @@ export default function MetaSettingsClient() {
                     if (data) applyServerSettings(data);
                 } else {
                     setConnectionStatus({ type: 'error', message: result.message });
-                    toast({ title: "Setup Failed", description: result.message, variant: "destructive" });
+                    toast({ title: "Setup failed", description: result.message, variant: "destructive" });
                 }
             } catch (err: any) {
                 console.error(err);
@@ -592,7 +591,7 @@ export default function MetaSettingsClient() {
                     if (data) applyServerSettings(data);
                 } else {
                     setConnectionStatus({ type: 'error', message: result.message });
-                    toast({ title: "Setup Failed", description: result.message, variant: "destructive" });
+                    toast({ title: "Setup failed", description: result.message, variant: "destructive" });
                 }
             } catch (err: any) {
                 console.error(err);
@@ -747,7 +746,7 @@ export default function MetaSettingsClient() {
             {connectionStatus.type === 'success' && (
                 <Alert className="border-form-line bg-form-added-bg">
                     <CheckCircle2 className="h-5 w-5 text-form-added-text" />
-                    <AlertTitle className="text-form-added-text">WhatsApp Connected!</AlertTitle>
+                    <AlertTitle className="text-form-added-text">WhatsApp connected!</AlertTitle>
                     <AlertDescription className="text-form-added-text">
                         {connectionStatus.message}
                     </AlertDescription>
@@ -757,7 +756,7 @@ export default function MetaSettingsClient() {
             {connectionStatus.type === 'error' && (
                 <Alert variant="destructive">
                     <XCircle className="h-5 w-5" />
-                    <AlertTitle>Connection Failed</AlertTitle>
+                    <AlertTitle>Connection failed</AlertTitle>
                     <AlertDescription>
                         {connectionStatus.message}
                     </AlertDescription>
@@ -768,9 +767,9 @@ export default function MetaSettingsClient() {
             {settings.phoneNumberId && connectionStatus.type === 'idle' && (
                 <Alert className="border-form-line bg-form-soft">
                     <AlertCircle className="h-5 w-5 text-form-accent" />
-                    <AlertTitle className="text-form-accent">WhatsApp Already Connected</AlertTitle>
+                    <AlertTitle className="text-form-accent">WhatsApp already connected</AlertTitle>
                     <AlertDescription className="text-form-accent">
-                        Phone Number ID: {settings.phoneNumberId}
+                        Phone number ID: {settings.phoneNumberId}
                     </AlertDescription>
                 </Alert>
             )}
@@ -786,7 +785,7 @@ export default function MetaSettingsClient() {
                     <CardContent className="space-y-5">
                         <div className="grid gap-3 sm:grid-cols-2">
                             <div className="space-y-1">
-                                <Label>Default Phone Number ID</Label>
+                                <Label>Default phone number ID</Label>
                                 <div className="rounded-md border px-3 py-2 text-sm">{settings.phoneNumberId || "Not configured"}</div>
                             </div>
                             <div className="space-y-1">
@@ -798,7 +797,7 @@ export default function MetaSettingsClient() {
                         <div className="flex flex-wrap gap-2">
                             <Button type="button" onClick={launchFacebookLogin} disabled={saving || (!fbSdkReady && !useBridge)}>
                                 {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Facebook className="mr-2 h-4 w-4" />}
-                                Add Cloud API Number
+                                Add Cloud API number
                             </Button>
                             <Button type="button" variant="outline" onClick={() => refreshCloudOps(false)} disabled={cloudBusy}>
                                 {cloudBusy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
@@ -806,18 +805,18 @@ export default function MetaSettingsClient() {
                             </Button>
                             <Button type="button" variant="outline" onClick={() => refreshCloudOps(true)} disabled={cloudBusy}>
                                 <RefreshCw className="mr-2 h-4 w-4" />
-                                Refresh Templates
+                                Refresh templates
                             </Button>
                             <Button type="button" onClick={handleRepairCloud} disabled={cloudBusy}>
                                 <Settings className="mr-2 h-4 w-4" />
-                                Repair Default
+                                Repair default
                             </Button>
                         </div>
 
                         <div className="rounded-md border">
                             <div className="grid grid-cols-[1.2fr_1fr_0.8fr_0.8fr_1.1fr] gap-2 border-b px-3 py-2 text-xs font-medium text-muted-foreground">
                                 <span>Number</span>
-                                <span>Meta State</span>
+                                <span>Meta state</span>
                                 <span>Quality</span>
                                 <span>Coexistence</span>
                                 <span className="text-right">Actions</span>
@@ -829,7 +828,7 @@ export default function MetaSettingsClient() {
                                             <div className="flex items-center gap-2 font-medium">
                                                 <span className="truncate">{channel.displayPhoneNumber || channel.phoneNumberId}</span>
                                                 {channel.isDefaultOutbound && (
-                                                    <span className="rounded border px-1.5 py-0.5 text-[10px] uppercase text-muted-foreground">Default</span>
+                                                    <span className="fm-tag">Default</span>
                                                 )}
                                             </div>
                                             <div className="truncate text-xs text-muted-foreground">{channel.phoneNumberId}</div>
@@ -846,7 +845,7 @@ export default function MetaSettingsClient() {
                                             </Button>
                                             {!channel.isDefaultOutbound && (
                                                 <Button type="button" size="sm" variant="outline" onClick={() => handleSetDefaultChannel(channel.id)} disabled={cloudBusy}>
-                                                    Set Default
+                                                    Set default
                                                 </Button>
                                             )}
                                         </div>
@@ -854,7 +853,7 @@ export default function MetaSettingsClient() {
                                 ))
                             ) : (
                                 <div className="px-3 py-6 text-sm text-muted-foreground">
-                                    No Cloud API numbers are synced yet. Add a number with Embedded Signup to avoid manual WhatsApp Manager setup.
+                                    No Cloud API numbers are synced yet. Add a number with embedded signup to avoid manual WhatsApp Manager setup.
                                 </div>
                             )}
                         </div>
@@ -884,12 +883,12 @@ export default function MetaSettingsClient() {
                         <div className="space-y-4 rounded-md border p-4">
                             <div className="flex flex-wrap items-center justify-between gap-3">
                                 <div>
-                                    <div className="font-medium">Template Center</div>
+                                    <div className="font-medium">Template center</div>
                                     <div className="text-sm text-muted-foreground">Governed WhatsApp templates for Meta approval and outbound recovery.</div>
                                 </div>
                                 <Button type="button" variant="outline" onClick={() => loadTemplates()} disabled={cloudBusy}>
                                     <RefreshCw className="mr-2 h-4 w-4" />
-                                    Sync Catalog
+                                    Sync catalog
                                 </Button>
                             </div>
 
@@ -936,7 +935,7 @@ export default function MetaSettingsClient() {
                                                         <span className="block truncate font-medium">{template.name}</span>
                                                         <span className="block truncate text-xs text-muted-foreground">{template.language}</span>
                                                     </span>
-                                                    <span><Badge variant="outline">{template.category}</Badge></span>
+                                                    <span><span className="fm-tag">{template.category}</span></span>
                                                     <span className="truncate">{template.localStatus || template.status}</span>
                                                     <span className="truncate text-xs text-muted-foreground">{template.metaTemplateId || "local"}</span>
                                                 </button>
@@ -949,7 +948,7 @@ export default function MetaSettingsClient() {
                                     <div className="space-y-3 rounded-md border p-3">
                                         <div className="flex items-center gap-2 font-medium">
                                             <Sparkles className="h-4 w-4" />
-                                            AI Template Assistant
+                                            AI template assistant
                                         </div>
                                         <div className="grid gap-2 sm:grid-cols-2">
                                             <select
@@ -967,7 +966,7 @@ export default function MetaSettingsClient() {
                                         </div>
                                         <Button type="button" variant="outline" onClick={handleGenerateTemplateVariants} disabled={aiBusy || cloudBusy}>
                                             {aiBusy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Wand2 className="mr-2 h-4 w-4" />}
-                                            Generate Variants
+                                            Generate variants
                                         </Button>
                                         {aiVariants.length > 0 && (
                                             <div className="space-y-2">
@@ -980,7 +979,7 @@ export default function MetaSettingsClient() {
                                                     >
                                                         <div className="flex items-center justify-between gap-2">
                                                             <span className="font-medium">{variant.name}</span>
-                                                            <Badge variant="outline">{variant.category}</Badge>
+                                                            <span className="fm-tag">{variant.category}</span>
                                                         </div>
                                                         <div className="mt-2 whitespace-pre-wrap text-muted-foreground">{variant.previewText || variant.bodyText}</div>
                                                         {variant.riskNotes?.length > 0 && <div className="mt-2 text-xs text-form-notice">{variant.riskNotes.join(" ")}</div>}
@@ -995,7 +994,7 @@ export default function MetaSettingsClient() {
                                     <div className="grid gap-3 rounded-md border p-3">
                                         <div className="flex items-center justify-between gap-2">
                                             <div className="font-medium">Builder</div>
-                                            <Button type="button" size="sm" variant="outline" onClick={() => setTemplateBuilder(EMPTY_TEMPLATE)}>New Draft</Button>
+                                            <Button type="button" size="sm" variant="outline" onClick={() => setTemplateBuilder(EMPTY_TEMPLATE)}>New draft</Button>
                                         </div>
                                         <div className="grid gap-3 sm:grid-cols-3">
                                             <div className="space-y-1">
@@ -1072,7 +1071,7 @@ export default function MetaSettingsClient() {
                                         <div className="flex flex-wrap gap-2">
                                             <Button type="button" variant="outline" onClick={handleSaveTemplateDraft} disabled={cloudBusy}>
                                                 <Save className="mr-2 h-4 w-4" />
-                                                Save Draft
+                                                Save draft
                                             </Button>
                                             <Button type="button" onClick={handleSubmitTemplate} disabled={cloudBusy || validateTemplateDraft(templateBuilder).errors.length > 0}>
                                                 <Send className="mr-2 h-4 w-4" />
@@ -1082,7 +1081,7 @@ export default function MetaSettingsClient() {
                                     </div>
 
                                     <div className="space-y-3 rounded-md border p-3">
-                                        <div className="font-medium">WhatsApp Preview</div>
+                                        <div className="font-medium">WhatsApp preview</div>
                                         <div className="rounded-md bg-[#e7f6df] p-3">
                                             <div className="max-w-[92%] rounded-md bg-white p-3 text-sm shadow-sm">
                                                 {templateBuilder.headerText && <div className="mb-2 font-semibold">{templateBuilder.headerText}</div>}
@@ -1126,9 +1125,9 @@ export default function MetaSettingsClient() {
                                         Official WABA calling path. WebBridge remains the free-text chat and consent-request transport.
                                     </div>
                                 </div>
-                                <Badge variant={callingReadiness?.ready ? "default" : "outline"}>
+                                <span className={callingReadiness?.ready ? "fm-tag fm-tag--ok" : "fm-tag"}>
                                     {callingReadiness?.ready ? "Calling ready" : settings.whatsappCallingConfig.status || "not configured"}
-                                </Badge>
+                                </span>
                             </div>
 
                             {settings.whatsappChannels.length === 0 && (
@@ -1185,7 +1184,7 @@ export default function MetaSettingsClient() {
                                     </div>
                                 </div>
                                 <div className="space-y-1">
-                                    <Label>Calling Enabled</Label>
+                                    <Label>Calling enabled</Label>
                                     <select
                                         className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                                         value={settings.whatsappCallingConfig.callingEnabled ? "yes" : "no"}
@@ -1196,7 +1195,7 @@ export default function MetaSettingsClient() {
                                     </select>
                                 </div>
                                 <div className="space-y-1">
-                                    <Label>Call Webhooks</Label>
+                                    <Label>Call webhooks</Label>
                                     <select
                                         className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                                         value={settings.whatsappCallingConfig.webhooksEnabled ? "yes" : "no"}
@@ -1207,7 +1206,7 @@ export default function MetaSettingsClient() {
                                     </select>
                                 </div>
                                 <div className="space-y-1">
-                                    <Label htmlFor="callingMediaMode">Media Mode</Label>
+                                    <Label htmlFor="callingMediaMode">Media mode</Label>
                                     <select
                                         id="callingMediaMode"
                                         className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
@@ -1267,11 +1266,11 @@ export default function MetaSettingsClient() {
                             <div className="flex flex-wrap gap-2">
                                 <Button type="button" onClick={handleSaveCallingConfig} disabled={callingBusy}>
                                     {callingBusy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
-                                    Save Calling Config
+                                    Save calling config
                                 </Button>
                                 <Button type="button" variant="outline" onClick={handleCheckCallingReadiness} disabled={callingBusy}>
                                     <RefreshCw className="mr-2 h-4 w-4" />
-                                    Refresh Calling Readiness
+                                    Refresh calling readiness
                                 </Button>
                             </div>
                         </div>
@@ -1295,9 +1294,9 @@ export default function MetaSettingsClient() {
                         <div className="grid grid-cols-2 gap-4">
                             {!process.env.NEXT_PUBLIC_META_APP_ID && (
                                 <div className="space-y-2">
-                                    <Label>Meta App ID</Label>
+                                    <Label>Meta app ID</Label>
                                     <Input
-                                        placeholder="Your App ID"
+                                        placeholder="Your app ID"
                                         value={appId}
                                         onChange={(e) => setAppId(e.target.value)}
                                     />
@@ -1307,7 +1306,7 @@ export default function MetaSettingsClient() {
                                 <div className="space-y-2">
                                     <Label>Configuration ID</Label>
                                     <Input
-                                        placeholder="Login Configuration ID"
+                                        placeholder="Login configuration ID"
                                         value={configId}
                                         onChange={(e) => setConfigId(e.target.value)}
                                     />
@@ -1326,7 +1325,7 @@ export default function MetaSettingsClient() {
                                     Connecting...
                                 </>
                             ) : (
-                            "Add / Reconnect Cloud API Number"
+                            "Add / reconnect Cloud API number"
                             )}
                         </Button>
                         {!useBridge && <FacebookSDKScript appId={appId} onReady={() => setFbSdkReady(true)} />}
@@ -1353,9 +1352,9 @@ export default function MetaSettingsClient() {
                         {/* Manual Configuration (Legacy/Fallback) */}
                         <Card>
                             <CardHeader>
-                                <CardTitle>Manual Configuration</CardTitle>
+                                <CardTitle>Manual configuration</CardTitle>
                                 <CardDescription>
-                                    Enter the credentials manually if you prefer or if Embedded Signup is unavailable.
+                                    Enter the credentials manually if you prefer or if embedded signup is unavailable.
                                 </CardDescription>
                             </CardHeader>
                             <CardContent>
@@ -1371,7 +1370,7 @@ export default function MetaSettingsClient() {
                                             />
                                         </div>
                                         <div className="space-y-2">
-                                            <Label htmlFor="phone-id">Phone Number ID</Label>
+                                            <Label htmlFor="phone-id">Phone number ID</Label>
                                             <Input
                                                 id="phone-id"
                                                 value={settings.phoneNumberId}
@@ -1382,7 +1381,7 @@ export default function MetaSettingsClient() {
                                     </div>
 
                                     <div className="space-y-2">
-                                        <Label htmlFor="access-token">System User Access Token</Label>
+                                        <Label htmlFor="access-token">System user access token</Label>
                                         <Input
                                             id="access-token"
                                             type="password"
@@ -1398,7 +1397,7 @@ export default function MetaSettingsClient() {
                                                     onChange={(e) => setClearWhatsAppAccessToken(e.target.checked)}
                                                     className="h-3.5 w-3.5 rounded border-form-line"
                                                 />
-                                                Clear saved WhatsApp Access Token
+                                                Clear saved WhatsApp access token
                                             </label>
                                         )}
                                     </div>
@@ -1406,7 +1405,7 @@ export default function MetaSettingsClient() {
                                     <div className="pt-4 flex justify-end">
                                         <Button type="submit" disabled={saving}>
                                             {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                                            Save Configuration
+                                            Save configuration
                                         </Button>
                                     </div>
                                 </form>
@@ -1416,9 +1415,9 @@ export default function MetaSettingsClient() {
                         {settings.phoneNumberId && (
                             <Card>
                                 <CardHeader>
-                                    <CardTitle>Webhook Configuration</CardTitle>
+                                    <CardTitle>Webhook configuration</CardTitle>
                                     <CardDescription>
-                                        Use these values to configure the Webhook in the Meta Developer Portal.
+                                        Use these values to configure the webhook in the Meta developer portal.
                                     </CardDescription>
                                 </CardHeader>
                                 <CardContent className="space-y-4">
@@ -1433,7 +1432,7 @@ export default function MetaSettingsClient() {
                                     </div>
 
                                     <div className="space-y-2">
-                                        <Label>Verify Token</Label>
+                                        <Label>Verify token</Label>
                                         <div className="flex items-center space-x-2">
                                             {settings.webhookSecret
                                                 ? <>

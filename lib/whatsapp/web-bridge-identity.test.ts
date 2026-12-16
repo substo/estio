@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { isValidatedWebBridgePhoneIdentityMatch } from "./web-bridge-identity";
+import { isValidatedWebBridgePhoneIdentityMatch, normalizeWebBridgeLid } from "./web-bridge-identity";
 
 test("reuses high-confidence validation for the same normalized phone", () => {
     assert.equal(isValidatedWebBridgePhoneIdentityMatch({
@@ -37,4 +37,17 @@ test("accepts a high-confidence matching phone attached to a chat identity", () 
         phone: "35799123456",
         confidence: "high",
     }, "+35799123456"), true);
+});
+
+test("treats non-string phone input as a missing phone instead of stringifying it", () => {
+    const identity = { identityType: "phone", identityValue: "35799123456", phone: "35799123456", confidence: "high" };
+    assert.equal(isValidatedWebBridgePhoneIdentityMatch(identity, { phone: "35799123456" }), false);
+    assert.equal(isValidatedWebBridgePhoneIdentityMatch(identity, null), false);
+    assert.equal(isValidatedWebBridgePhoneIdentityMatch(identity, 35799123456), true);
+});
+
+test("normalizes lid values and ignores non-string input", () => {
+    assert.equal(normalizeWebBridgeLid(" 123456@LID "), "123456@lid");
+    assert.equal(normalizeWebBridgeLid({ lid: "123456@lid" }), null);
+    assert.equal(normalizeWebBridgeLid(undefined), null);
 });

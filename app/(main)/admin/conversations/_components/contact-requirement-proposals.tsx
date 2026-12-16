@@ -96,10 +96,10 @@ function RequirementContextPreview({ value }: { value?: string | null }) {
     const preview = text.length > 120 ? `${text.slice(0, 117).trim()}...` : text;
 
     const previewRow = (
-        <div className="flex min-w-0 items-start gap-1.5 rounded border border-form-line bg-[color:color-mix(in_srgb,var(--form-soft)_70%,var(--form-surface))] px-2 py-1.5 text-[11px] text-form-body">
+        <div className="flex min-w-0 items-start gap-1.5 rounded border border-form-line bg-[color:color-mix(in_srgb,var(--form-soft)_70%,var(--form-surface))] px-2 py-1.5 text-xs text-form-body">
             <FileText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-form-muted" />
             <div className="min-w-0">
-                <div className="text-[10px] font-medium uppercase text-form-muted">Context</div>
+                <div className="text-xs font-medium text-form-muted">Context</div>
                 <div className="truncate leading-snug">{preview}</div>
             </div>
         </div>
@@ -270,7 +270,7 @@ export function ContactRequirementProposals({
                     type="button"
                     size="sm"
                     variant="ghost"
-                    className="h-6 shrink-0 px-1.5 text-[11px] text-form-body hover:bg-form-soft hover:text-form-ink"
+                    className="h-6 shrink-0 px-1.5 text-xs text-form-body hover:bg-form-soft hover:text-form-ink"
                     disabled={!resolvedContactId || updatingContext}
                     onClick={updateContext}
                     title="Resolve property references and scan recent activity for changed search criteria"
@@ -302,14 +302,14 @@ export function ContactRequirementProposals({
                                 Proposed update
                             </div>
                             {proposal.confidence != null && (
-                                <Badge variant="outline" className="h-5 text-[10px] bg-form-surface">
+                                <Badge variant="outline" className="h-5 text-xs bg-form-surface">
                                     {Math.round(Number(proposal.confidence) * 100)}%
                                 </Badge>
                             )}
                         </div>
 
                         {Object.entries(patch).map(([field, value]) => (
-                            <div key={field} className="grid grid-cols-[88px_1fr] gap-2 text-[11px]">
+                            <div key={field} className="grid grid-cols-[88px_1fr] gap-2 text-xs">
                                 <div className="text-form-muted">{formatFieldLabel(field)}</div>
                                 <div>
                                     <div className="text-form-muted line-through">{formatValue((current as any)[field])}</div>
@@ -319,14 +319,14 @@ export function ContactRequirementProposals({
                         ))}
 
                         {proposal.reasoning && (
-                            <p className="text-[11px] text-form-body">{proposal.reasoning}</p>
+                            <p className="text-xs text-form-body">{proposal.reasoning}</p>
                         )}
 
                         {evidenceItems.length > 0 && (
                             <div className="space-y-1">
-                                <div className="text-[10px] font-semibold uppercase text-form-muted">Evidence</div>
+                                <div className="text-xs font-medium text-form-muted">Evidence</div>
                                 {evidenceItems.map((item, index) => (
-                                    <div key={`${item.sourceId || index}`} className="text-[10px] text-form-body rounded bg-white/70 border px-2 py-1">
+                                    <div key={`${item.sourceId || index}`} className="text-xs text-form-body rounded bg-white/70 border px-2 py-1">
                                         {item.field ? <span className="font-medium">{formatFieldLabel(item.field)}: </span> : null}
                                         {item.quote || item.text || "Evidence captured"}
                                     </div>
@@ -334,10 +334,10 @@ export function ContactRequirementProposals({
                             </div>
                         )}
 
-                        <details className="text-[10px] text-form-muted">
+                        <details className="text-xs text-form-muted">
                             <summary className="cursor-pointer">Edit JSON patch</summary>
                             <Textarea
-                                className="mt-1 min-h-[110px] font-mono text-[10px]"
+                                className="mt-1 min-h-[110px] font-mono text-xs"
                                 value={patchEdits[proposal.id] ?? JSON.stringify(patch, null, 2)}
                                 onChange={(event) => setPatchEdits((prev) => ({ ...prev, [proposal.id]: event.target.value }))}
                             />

@@ -541,7 +541,7 @@ export function ChatWindow({
                                         <Button
                                             variant="outline"
                                             size="sm"
-                                            className="h-8 gap-1 px-2 text-[11px]"
+                                            className="h-8 gap-1 px-2 text-xs"
                                             onClick={handleSummarizeBatch}
                                             disabled={isSummarizingBatch}
                                             title="Summarize all queued snippets into one CRM log entry"
@@ -662,7 +662,7 @@ export function ChatWindow({
                                 )}
                                 {isWhatsAppConversation && canUseTranscriptOnDemand && onBulkTranscribeUnprocessedAudio && (
                                     <>
-                                        <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">
+                                        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
                                             Backfill transcripts
                                         </DropdownMenuLabel>
                                         <DropdownMenuItem onClick={() => handleBulkTranscribeUnprocessedAudio("30d")} className="text-xs">
@@ -725,7 +725,7 @@ export function ChatWindow({
                                 <Button
                                     type="button"
                                     size="sm"
-                                    className="h-8 px-2 text-[11px]"
+                                    className="h-8 px-2 text-xs"
                                     onClick={() => void handleTranscriptSearch()}
                                     disabled={isTranscriptSearching}
                                 >
@@ -738,7 +738,7 @@ export function ChatWindow({
                                         key={keyword}
                                         type="button"
                                         className={cn(
-                                            "rounded border px-2 py-0.5 text-[10px] transition-colors",
+                                            "rounded border px-2 py-0.5 text-xs transition-colors",
                                             transcriptSearchQuery.trim().toLowerCase() === keyword.toLowerCase()
                                                 ? surfaceTheme.searchActiveChipClassName
                                                 : "border-form-line bg-form-soft text-form-body hover:bg-form-soft"
@@ -751,12 +751,12 @@ export function ChatWindow({
                                 ))}
                             </div>
                             {transcriptSearchError && (
-                                <div className="rounded border border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg px-2 py-1 text-[11px] text-form-danger">
+                                <div className="rounded border border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg px-2 py-1 text-xs text-form-danger">
                                     {transcriptSearchError}
                                 </div>
                             )}
                             {!transcriptSearchError && transcriptSearchQuery.trim() && !isTranscriptSearching && (
-                                <div className="text-[11px] text-form-muted">
+                                <div className="text-xs text-form-muted">
                                     {transcriptSearchTotal > 0
                                         ? `Showing ${transcriptSearchResults.length} of ${transcriptSearchTotal} matches.`
                                         : "No matches found for this query."}
@@ -769,9 +769,9 @@ export function ChatWindow({
                                             key={`${match.transcriptId}:${match.messageId}`}
                                             type="button"
                                             onClick={() => jumpToMessage(match.messageId)}
-                                            className={cn("w-full rounded border border-transparent bg-form-surface px-2 py-1.5 text-left text-[11px]", surfaceTheme.searchResultHoverClassName)}
+                                            className={cn("w-full rounded border border-transparent bg-form-surface px-2 py-1.5 text-left text-xs", surfaceTheme.searchResultHoverClassName)}
                                         >
-                                            <div className="flex items-center gap-2 text-[10px] text-form-muted">
+                                            <div className="flex items-center gap-2 text-xs text-form-muted">
                                                 <span><StudioTime value={match.messageDate} /></span>
                                                 <span className="uppercase">{match.direction}</span>
                                                 {match.source === "transcript" && <span className="text-form-accent">transcript</span>}
@@ -797,7 +797,7 @@ export function ChatWindow({
                             <Button
                                 type="button"
                                 size="sm"
-                                className="h-7 px-2 text-[11px]"
+                                className="h-7 px-2 text-xs"
                                 onClick={() => void handleTranslateVisibleThread()}
                                 disabled={translatingVisibleThread}
                             >
@@ -807,7 +807,7 @@ export function ChatWindow({
                                 type="button"
                                 size="sm"
                                 variant="ghost"
-                                className="h-7 px-2 text-[11px]"
+                                className="h-7 px-2 text-xs"
                                 onClick={dismissTranslationBanner}
                             >
                                 Hide
@@ -820,7 +820,7 @@ export function ChatWindow({
                         <Button
                             type="button"
                             size="sm"
-                            className="h-7 px-2 text-[11px]"
+                            className="h-7 px-2 text-xs"
                             onClick={() => void handleTranslateVisibleThread()}
                             disabled={translatingVisibleThread}
                         >
@@ -830,7 +830,7 @@ export function ChatWindow({
                             type="button"
                             size="sm"
                             variant="ghost"
-                            className="h-7 px-2 text-[11px]"
+                            className="h-7 px-2 text-xs"
                             onClick={dismissTranslationBanner}
                         >
                             Not now
@@ -841,7 +841,7 @@ export function ChatWindow({
 
             {translationReadEnabled && inboundForeignCandidates.length >= 2 && (
                 <div className="border-b bg-form-soft px-3 py-1.5 sm:px-4 sm:py-2">
-                    <div className="flex items-center justify-between gap-2 text-[11px] text-form-body sm:hidden">
+                    <div className="flex items-center justify-between gap-2 text-xs text-form-body sm:hidden">
                         <span className="inline-flex min-w-0 items-center gap-1.5 font-medium">
                             <Languages className="h-3.5 w-3.5 shrink-0" />
                             <span className="truncate">
@@ -879,7 +879,7 @@ export function ChatWindow({
                             </DropdownMenu>
                         </div>
                     </div>
-                    <div className="hidden flex-wrap items-center gap-2 text-[11px] text-form-body sm:flex">
+                    <div className="hidden flex-wrap items-center gap-2 text-xs text-form-body sm:flex">
                         <Languages className="h-3.5 w-3.5" />
                         <span className="font-medium">
                             {threadTranslationMode === "translated"
@@ -896,7 +896,7 @@ export function ChatWindow({
                             type="button"
                             size="sm"
                             variant={threadTranslationMode === "translated" ? "secondary" : "ghost"}
-                            className="h-7 px-2 text-[11px]"
+                            className="h-7 px-2 text-xs"
                             onClick={() => setThreadTranslationMode("translated")}
                         >
                             Show translation
@@ -905,7 +905,7 @@ export function ChatWindow({
                             type="button"
                             size="sm"
                             variant={threadTranslationMode === "original" ? "secondary" : "ghost"}
-                            className="h-7 px-2 text-[11px]"
+                            className="h-7 px-2 text-xs"
                             onClick={() => setThreadTranslationMode("original")}
                         >
                             Show original
@@ -1058,13 +1058,13 @@ export function ChatWindow({
                                     {nextScheduledMessage ? ` · ${formatScheduledDate(nextScheduledMessage.scheduledFor, nextScheduledMessage.scheduledTimeZone)}` : ""}
                                 </span>
                                 {nextScheduledMessage && (
-                                    <span className="block truncate text-[11px] text-form-accent">
+                                    <span className="block truncate text-xs text-form-accent">
                                         {nextScheduledMessage.body}
                                     </span>
                                 )}
                             </span>
                         </span>
-                        <span className="shrink-0 text-[11px] font-medium text-form-accent">
+                        <span className="shrink-0 text-xs font-medium text-form-accent">
                             {scheduledMessagesOpen ? "Hide" : "Review"}
                         </span>
                     </button>
@@ -1081,7 +1081,7 @@ export function ChatWindow({
                                     const isEditing = editingScheduledId === item.id;
                                     return (
                                         <div key={item.id} className="rounded-md border border-form-line p-2 text-xs">
-                                            <div className="mb-1 flex items-center justify-between gap-2 text-[11px] text-form-muted">
+                                            <div className="mb-1 flex items-center justify-between gap-2 text-xs text-form-muted">
                                                 <span>
                                                     {item.channel} · {formatScheduledDate(item.scheduledFor, item.scheduledTimeZone)}
                                                     {item.scheduledTimeZone ? ` · ${item.scheduledTimeZone}` : ""}
@@ -1125,7 +1125,7 @@ export function ChatWindow({
                                                         <LinkifiedText text={item.body} linkClassName="text-form-accent" />
                                                     </p>
                                                     {item.lastError && (
-                                                        <div className="mt-1 rounded border border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg px-2 py-1 text-[11px] text-form-danger">
+                                                        <div className="mt-1 rounded border border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg px-2 py-1 text-xs text-form-danger">
                                                             {item.lastError}
                                                         </div>
                                                     )}

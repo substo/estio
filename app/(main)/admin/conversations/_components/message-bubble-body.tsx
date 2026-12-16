@@ -134,7 +134,7 @@ export function MessageBubbleBody({
         return (
             <div className="space-y-0.5">
                 <div className={cn(
-                    "text-[11px] font-medium",
+                    "text-xs font-medium",
                     isOutbound ? theme.translationMetaClassName : "text-form-muted"
                 )}>
                     {isOutbound ? "Sent to client" : `Translated${activeTranslation?.sourceLanguage ? ` from ${activeTranslation.sourceLanguage}` : ""}`}
@@ -154,7 +154,7 @@ export function MessageBubbleBody({
     if (isOutbound && outboundDisplayMode === "translation" && translatedText) {
         return (
             <div className="space-y-0.5">
-                <div className={cn("text-[11px] font-medium", theme.translationMetaClassName)}>
+                <div className={cn("text-xs font-medium", theme.translationMetaClassName)}>
                     Translated for you
                 </div>
                 <LinkifiedText text={translatedText} linkClassName={theme.linkClassName} />
@@ -166,7 +166,7 @@ export function MessageBubbleBody({
         return (
             <div className="space-y-0.5">
                 <div className={cn(
-                    "text-[11px] font-medium",
+                    "text-xs font-medium",
                     isOutbound ? theme.translationMetaClassName : "text-form-muted"
                 )}>
                     Internal source
@@ -193,7 +193,7 @@ export function MessageBubbleTranslationActions({
     if (!canTranslateMessage && !activeTranslation) return null;
     return (
         <div className={cn(isEmail ? "bg-form-surface px-4 pb-1" : "pt-1")}>
-            <div className="flex items-center gap-2 text-[11px]">
+            <div className="flex items-center gap-2 text-xs">
                 {canTranslateMessage && !activeTranslation && (
                     <button
                         type="button"

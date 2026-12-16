@@ -251,15 +251,15 @@ export function GroupMembersList({ conversationId }: GroupMembersListProps) {
                                                 {participant.displayName || "Unknown"}
                                             </span>
                                             {participant.role === 'admin' ? (
-                                                <Badge variant="outline" className="text-[9px] h-4 px-1 text-form-accent border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-form-soft">
+                                                <Badge variant="outline" className="text-xs h-4 px-1 text-form-accent border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-form-soft">
                                                     Admin
                                                 </Badge>
                                             ) : null}
                                         </div>
-                                        <div className="text-[10px] text-muted-foreground truncate">
+                                        <div className="text-xs text-muted-foreground truncate">
                                             {participant.identitySummary}
                                         </div>
-                                        <div className="text-[10px] text-muted-foreground truncate">
+                                        <div className="text-xs text-muted-foreground truncate">
                                             {participant.linkedContact
                                                 ? `Linked: ${participant.linkedContact.name || participant.linkedContact.phone || "Existing contact"}`
                                                 : "Shadow member only"}
@@ -268,7 +268,7 @@ export function GroupMembersList({ conversationId }: GroupMembersListProps) {
                                     {participant.linkedContact ? (
                                         <Link
                                             href={`/admin/contacts/${encodeURIComponent(participant.linkedContact.id)}/edit`}
-                                            className="text-[10px] text-primary hover:underline whitespace-nowrap"
+                                            className="text-xs text-primary hover:underline whitespace-nowrap"
                                         >
                                             Open Contact
                                         </Link>
@@ -279,7 +279,7 @@ export function GroupMembersList({ conversationId }: GroupMembersListProps) {
                                         type="button"
                                         size="sm"
                                         variant="outline"
-                                        className="h-7 text-[11px]"
+                                        className="h-7 text-xs"
                                         onClick={() => handleOpenSaveDialog(participant)}
                                     >
                                         <Save className="mr-1.5 h-3.5 w-3.5" />
@@ -288,7 +288,7 @@ export function GroupMembersList({ conversationId }: GroupMembersListProps) {
                                     <Button
                                         type="button"
                                         size="sm"
-                                        className="h-7 text-[11px]"
+                                        className="h-7 text-xs"
                                         disabled={!participant.canOpenDirect || directChatLoadingId === participant.id}
                                         onClick={() => handleOpenDirectChat(participant)}
                                     >
@@ -301,7 +301,7 @@ export function GroupMembersList({ conversationId }: GroupMembersListProps) {
                                     </Button>
                                 </div>
                                 {!participant.canOpenDirect ? (
-                                    <div className="text-[10px] text-muted-foreground">
+                                    <div className="text-xs text-muted-foreground">
                                         Direct chat is unavailable until WhatsApp exposes a trusted direct number.
                                     </div>
                                 ) : null}
@@ -375,7 +375,7 @@ export function GroupMembersList({ conversationId }: GroupMembersListProps) {
                                                                 {match.phone || match.email || match.lid || "No direct details"}
                                                             </div>
                                                         </div>
-                                                        <Badge variant="secondary" className="text-[10px]">
+                                                        <Badge variant="secondary" className="text-xs">
                                                             {match.matchReason}
                                                         </Badge>
                                                     </div>

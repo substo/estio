@@ -345,7 +345,7 @@ export default function OldCrmIntegrationPage() {
                         <div className="flex items-start gap-3">
                             <SectionIcon icon={Route} />
                             <div>
-                                <CardTitle>Property Import And Public Links</CardTitle>
+                                <CardTitle>Property import and public links</CardTitle>
                                 <CardDescription>
                                     Configure edit routes for old CRM records and decide which public listing URLs customers receive.
                                 </CardDescription>
@@ -355,7 +355,7 @@ export default function OldCrmIntegrationPage() {
                     <CardContent className="space-y-5">
                         <div className="grid gap-4 md:grid-cols-2">
                             <div className="space-y-2">
-                                <Label htmlFor="crmEditUrlPattern">Property Edit URL Pattern</Label>
+                                <Label htmlFor="crmEditUrlPattern">Property edit URL pattern</Label>
                                 <Input
                                     id="crmEditUrlPattern"
                                     name="crmEditUrlPattern"
@@ -369,7 +369,7 @@ export default function OldCrmIntegrationPage() {
                             </div>
 
                             <div className="space-y-2">
-                                <Label htmlFor="crmLeadUrlPattern">Lead Edit URL Pattern</Label>
+                                <Label htmlFor="crmLeadUrlPattern">Lead edit URL pattern</Label>
                                 <Input
                                     id="crmLeadUrlPattern"
                                     name="crmLeadUrlPattern"
@@ -387,7 +387,7 @@ export default function OldCrmIntegrationPage() {
 
                         <div className="grid gap-4 md:grid-cols-[minmax(0,280px)_1fr]">
                             <div className="space-y-2">
-                                <Label htmlFor="publicListingUrlMode">Customer Listing Link Mode</Label>
+                                <Label htmlFor="publicListingUrlMode">Customer listing link mode</Label>
                                 <select
                                     id="publicListingUrlMode"
                                     name="publicListingUrlMode"
@@ -429,7 +429,7 @@ export default function OldCrmIntegrationPage() {
                             />
                             <Button type="submit" disabled={isSaving}>
                                 <Save className="mr-2 h-4 w-4" />
-                                {isSaving ? "Saving..." : "Save Connection And Link Settings"}
+                                {isSaving ? "Saving..." : "Save connection and link settings"}
                             </Button>
                         </div>
                     </CardContent>
@@ -441,7 +441,7 @@ export default function OldCrmIntegrationPage() {
                     <div className="flex items-start gap-3">
                         <SectionIcon icon={MailCheck} />
                         <div>
-                            <CardTitle>Lead Email Detection</CardTitle>
+                            <CardTitle>Lead email detection</CardTitle>
                             <CardDescription>
                                 Match old CRM notification emails in synced Outlook so lead handoff can be grouped and processed in Estio.
                             </CardDescription>
@@ -472,7 +472,7 @@ export default function OldCrmIntegrationPage() {
 
                         <div className="grid gap-4 lg:grid-cols-3">
                             <div className="space-y-2">
-                                <Label htmlFor="legacyCrmLeadEmailSenders">Sender Emails</Label>
+                                <Label htmlFor="legacyCrmLeadEmailSenders">Sender emails</Label>
                                 <Textarea
                                     id="legacyCrmLeadEmailSenders"
                                     name="legacyCrmLeadEmailSenders"
@@ -485,7 +485,7 @@ export default function OldCrmIntegrationPage() {
                             </div>
 
                             <div className="space-y-2">
-                                <Label htmlFor="legacyCrmLeadEmailSenderDomains">Sender Domains</Label>
+                                <Label htmlFor="legacyCrmLeadEmailSenderDomains">Sender domains</Label>
                                 <Textarea
                                     id="legacyCrmLeadEmailSenderDomains"
                                     name="legacyCrmLeadEmailSenderDomains"
@@ -498,7 +498,7 @@ export default function OldCrmIntegrationPage() {
                             </div>
 
                             <div className="space-y-2">
-                                <Label htmlFor="legacyCrmLeadEmailSubjectPatterns">Subject Patterns</Label>
+                                <Label htmlFor="legacyCrmLeadEmailSubjectPatterns">Subject patterns</Label>
                                 <Textarea
                                     id="legacyCrmLeadEmailSubjectPatterns"
                                     name="legacyCrmLeadEmailSubjectPatterns"
@@ -522,7 +522,7 @@ export default function OldCrmIntegrationPage() {
                                     className="mt-1 h-4 w-4"
                                 />
                                 <span>
-                                    <span className="block text-sm font-medium">Pin Notifier Thread</span>
+                                    <span className="block text-sm font-medium">Pin notifier thread</span>
                                     <span className="block text-xs text-muted-foreground">Keep the old CRM notifier conversation easy to find.</span>
                                 </span>
                             </label>
@@ -536,7 +536,7 @@ export default function OldCrmIntegrationPage() {
                                     className="mt-1 h-4 w-4"
                                 />
                                 <span>
-                                    <span className="block text-sm font-medium">Auto Process</span>
+                                    <span className="block text-sm font-medium">Auto process</span>
                                     <span className="block text-xs text-muted-foreground">Reserved for the next phase.</span>
                                 </span>
                             </label>
@@ -550,7 +550,7 @@ export default function OldCrmIntegrationPage() {
                                     className="mt-1 h-4 w-4"
                                 />
                                 <span>
-                                    <span className="block text-sm font-medium">Auto Draft First Contact</span>
+                                    <span className="block text-sm font-medium">Auto draft first contact</span>
                                     <span className="block text-xs text-muted-foreground">Draft-only. Does not auto-send.</span>
                                 </span>
                             </label>
@@ -569,7 +569,7 @@ export default function OldCrmIntegrationPage() {
                             />
                             <Button type="submit" disabled={isSavingLegacyLeadEmail}>
                                 <Save className="mr-2 h-4 w-4" />
-                                {isSavingLegacyLeadEmail ? "Saving..." : "Save Lead Email Settings"}
+                                {isSavingLegacyLeadEmail ? "Saving..." : "Save lead email settings"}
                             </Button>
                         </div>
                     </form>
@@ -582,7 +582,7 @@ export default function OldCrmIntegrationPage() {
                         <div className="flex items-start gap-3">
                             <SectionIcon icon={Database} />
                             <div>
-                                <CardTitle>Property Schema Tools</CardTitle>
+                                <CardTitle>Property schema tools</CardTitle>
                                 <CardDescription>
                                     Analyze the old CRM create-property form before running imports.
                                 </CardDescription>
@@ -592,7 +592,7 @@ export default function OldCrmIntegrationPage() {
                     <CardContent className="space-y-4">
                         <Button onClick={onAnalyze} disabled={isAnalyzing} variant="outline">
                             <RefreshCw className="mr-2 h-4 w-4" />
-                            {isAnalyzing ? "Working..." : "Analyze Property Schema"}
+                            {isAnalyzing ? "Working..." : "Analyze property schema"}
                         </Button>
 
                         {schema && (
@@ -627,7 +627,7 @@ export default function OldCrmIntegrationPage() {
                                         disabled={isAnalyzing}
                                     >
                                         <Save className="mr-2 h-4 w-4" />
-                                        Save Property Schema
+                                        Save property schema
                                     </Button>
                                 </div>
                             </div>
@@ -640,7 +640,7 @@ export default function OldCrmIntegrationPage() {
                         <div className="flex items-start gap-3">
                             <SectionIcon icon={FileSearch} />
                             <div>
-                                <CardTitle>Lead Schema Tools</CardTitle>
+                                <CardTitle>Lead schema tools</CardTitle>
                                 <CardDescription>
                                     Analyze an old CRM lead page to discover fields available for synchronization.
                                 </CardDescription>
@@ -649,7 +649,7 @@ export default function OldCrmIntegrationPage() {
                     </CardHeader>
                     <CardContent className="space-y-4">
                         <div className="space-y-2">
-                            <Label htmlFor="leadUrl">Test Lead URL</Label>
+                            <Label htmlFor="leadUrl">Test lead URL</Label>
                             <Input
                                 id="leadUrl"
                                 placeholder="https://www.downtowncyprus.com/admin/leads/create"
@@ -660,7 +660,7 @@ export default function OldCrmIntegrationPage() {
 
                         <Button onClick={onAnalyzeLead} disabled={isLeadAnalyzing} variant="outline">
                             <ExternalLink className="mr-2 h-4 w-4" />
-                            {isLeadAnalyzing ? "Analyzing..." : "Analyze Lead Page"}
+                            {isLeadAnalyzing ? "Analyzing..." : "Analyze lead page"}
                         </Button>
 
                         {leadAnalysisResult && (
@@ -701,7 +701,7 @@ export default function OldCrmIntegrationPage() {
                                         disabled={isLeadAnalyzing}
                                     >
                                         <Save className="mr-2 h-4 w-4" />
-                                        Save Lead Schema
+                                        Save lead schema
                                     </Button>
                                 </div>
                             </div>

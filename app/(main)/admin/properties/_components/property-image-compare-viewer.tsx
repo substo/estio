@@ -96,7 +96,7 @@ export function PropertyImageCompareViewer({
                     />
 
                     <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2">
-                        <div className="rounded-full bg-black/60 px-2 py-1 text-[11px] text-white">
+                        <div className="rounded-full bg-black/60 px-2 py-1 text-xs text-white">
                             Drag to compare
                         </div>
                         <Button

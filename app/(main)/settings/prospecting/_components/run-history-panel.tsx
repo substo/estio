@@ -23,31 +23,31 @@ function StatusBadge({ status }: { status: string }) {
     switch (status) {
         case 'running':
             return (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-form-soft text-form-accent">
+                <span className="inline-flex items-center gap-1 fm-tag fm-tag--info">
                     <Loader2 className="w-3 h-3 animate-spin" /> Running
                 </span>
             );
         case 'completed':
             return (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-form-added-bg text-form-added-text">
+                <span className="inline-flex items-center gap-1 fm-tag fm-tag--ok">
                     <CheckCircle2 className="w-3 h-3" /> Completed
                 </span>
             );
         case 'failed':
             return (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-form-removed-bg text-form-danger">
+                <span className="inline-flex items-center gap-1 fm-tag fm-tag--warn">
                     <XCircle className="w-3 h-3" /> Failed
                 </span>
             );
         case 'partial':
             return (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-form-notice-bg text-form-notice">
+                <span className="inline-flex items-center gap-1 fm-tag fm-tag--notice">
                     <AlertTriangle className="w-3 h-3" /> Partial
                 </span>
             );
         default:
             return (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-muted text-muted-foreground">
+                <span className="inline-flex items-center gap-1 fm-tag">
                     {status}
                 </span>
             );
@@ -126,7 +126,7 @@ export function RunHistoryPanel({
                 {expanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
                 Run History ({runs.length})
                 {successRate !== null && (
-                    <span className="ml-2 text-[10px] text-muted-foreground">Success {successRate}%</span>
+                    <span className="ml-2 text-xs text-muted-foreground">Success {successRate}%</span>
                 )}
                 {hasRunning && <Loader2 className="w-3 h-3 animate-spin ml-1 text-form-accent" />}
             </button>
@@ -167,22 +167,22 @@ export function RunHistoryPanel({
                                 </div>
 
                                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                                    <span className="rounded bg-background px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                    <span className="fm-tag">
                                         Trigger: {toPrettySource(triggerSource)}
                                     </span>
                                     {flow && (
-                                        <span className="rounded bg-background px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                        <span className="fm-tag">
                                             Flow: {flow}
                                         </span>
                                     )}
                                     {interactionsUsed !== null && (
-                                        <span className="rounded bg-background px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                        <span className="fm-tag">
                                             Interactions: {interactionsUsed}
                                             {interactionsRemaining !== null ? ` (left ${interactionsRemaining})` : ''}
                                         </span>
                                     )}
                                     {errorCategory && (
-                                        <span className="rounded bg-form-removed-bg px-1.5 py-0.5 text-[10px] text-form-danger">
+                                        <span className="fm-tag fm-tag--warn">
                                             Error Type: {errorCategory}
                                         </span>
                                     )}
@@ -193,7 +193,7 @@ export function RunHistoryPanel({
                                         {run.errorLog && (
                                             <button
                                                 onClick={() => setExpandedErrorId(expandedErrorId === run.id ? null : run.id)}
-                                                className="text-form-danger hover:text-form-danger text-[10px] underline"
+                                                className="text-form-danger hover:text-form-danger text-xs underline"
                                             >
                                                 {expandedErrorId === run.id ? 'Hide error' : 'Show error'}
                                             </button>
@@ -201,7 +201,7 @@ export function RunHistoryPanel({
                                         {Object.keys(metadata).length > 0 && (
                                             <button
                                                 onClick={() => setExpandedMetaId(expandedMetaId === run.id ? null : run.id)}
-                                                className="text-muted-foreground hover:text-foreground text-[10px] underline"
+                                                className="text-muted-foreground hover:text-foreground text-xs underline"
                                             >
                                                 {expandedMetaId === run.id ? 'Hide details' : 'Show details'}
                                             </button>
@@ -210,13 +210,13 @@ export function RunHistoryPanel({
                                 )}
 
                                 {expandedErrorId === run.id && run.errorLog && (
-                                    <pre className="mt-1 p-2 rounded bg-form-removed-bg text-form-danger text-[10px] leading-tight overflow-x-auto max-h-32 whitespace-pre-wrap">
+                                    <pre className="mt-1 p-2 rounded bg-form-removed-bg text-form-danger text-xs leading-tight overflow-x-auto max-h-32 whitespace-pre-wrap">
                                         {run.errorLog}
                                     </pre>
                                 )}
 
                                 {expandedMetaId === run.id && Object.keys(metadata).length > 0 && (
-                                    <pre className="mt-1 p-2 rounded bg-background text-[10px] leading-tight overflow-x-auto max-h-40 whitespace-pre-wrap text-muted-foreground">
+                                    <pre className="mt-1 p-2 rounded bg-background text-xs leading-tight overflow-x-auto max-h-40 whitespace-pre-wrap text-muted-foreground">
                                         {JSON.stringify(metadata, null, 2)}
                                     </pre>
                                 )}

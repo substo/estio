@@ -1,4 +1,5 @@
 import db from "@/lib/db";
+import type { Prisma } from "@prisma/client";
 import { calculateRunCost } from "@/lib/ai/pricing";
 import { securelyRecordAiUsage } from "@/lib/ai/usage-metering";
 import { callLLMWithMetadata, routeUsageMetadata, type LLMResultWithMetadata } from "@/lib/ai/llm";
@@ -213,7 +214,7 @@ export function buildRecentRequirementsActivityWhere(args: {
         },
       },
     ],
-  } as const;
+  } satisfies Prisma.ContactWhereInput;
 }
 
 async function recordRequirementsAssessmentSuccess(contactId: string, assessedAt = new Date()) {

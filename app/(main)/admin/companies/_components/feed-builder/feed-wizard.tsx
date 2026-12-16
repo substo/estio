@@ -325,7 +325,7 @@ export function FeedWizard({ companyId, onSuccess, onCancel }: FeedWizardProps) 
     });
 
     return (
-        <div className="flex h-full flex-col rounded-lg bg-slate-50 dark:bg-slate-900" aria-busy={isAnalyzing || isPreviewLoading || isSaving}>
+        <div className="flex h-full flex-col rounded-lg bg-form-soft" aria-busy={isAnalyzing || isPreviewLoading || isSaving}>
             {message ? (
                 <p
                     role={message.kind === 'error' ? 'alert' : 'status'}
@@ -375,7 +375,7 @@ export function FeedWizard({ companyId, onSuccess, onCancel }: FeedWizardProps) 
                         {/* Left Column: Form Fields - Scrollable */}
                         <div className="flex min-h-0 flex-col overflow-hidden lg:border-r lg:pr-4">
                             <h4 className="font-medium text-sm mb-2 shrink-0">Field Mapping</h4>
-                            <div className="text-xs text-muted-foreground mb-4 shrink-0 bg-blue-50 dark:bg-blue-950 p-3 rounded-md border border-blue-200 dark:border-blue-800">
+                            <div className="text-xs text-muted-foreground mb-4 shrink-0 bg-form-tile-blue p-3 rounded-md border border-form-line">
                                 <p className="font-semibold mb-1">Source-Driven Mapping</p>
                                 <p>On the <strong>left</strong> are the fields found in your XML feed.</p>
                                 <p>Use the dropdown on the <strong>right</strong> to assign them to a CRM field.</p>
@@ -383,7 +383,7 @@ export function FeedWizard({ companyId, onSuccess, onCancel }: FeedWizardProps) 
 
                             <div className="space-y-3 overflow-y-auto flex-1 pr-2">
                                 <div className="p-3 border rounded-md bg-white dark:bg-black mb-4">
-                                    <Label htmlFor="company-feed-root-path" className="mb-1 block text-xs font-semibold">Root Path (Item Container)</Label>
+                                    <Label htmlFor="company-feed-root-path" className="mb-1 block text-xs font-semibold">Root path (item container)</Label>
                                     <Input
                                         id="company-feed-root-path"
                                         value={mapping.rootPath || ''}
@@ -391,7 +391,7 @@ export function FeedWizard({ companyId, onSuccess, onCancel }: FeedWizardProps) 
                                         className="h-7 text-xs font-mono"
                                         placeholder="e.g. rss.channel.item"
                                     />
-                                    <p className="text-[10px] text-muted-foreground mt-1">Defines where the list of properties starts.</p>
+                                    <p className="text-xs text-muted-foreground mt-1">Defines where the list of properties starts.</p>
                                 </div>
 
                                 <div className="grid grid-cols-2 gap-2 text-xs font-semibold text-muted-foreground mb-2 px-1">
@@ -401,7 +401,7 @@ export function FeedWizard({ companyId, onSuccess, onCancel }: FeedWizardProps) 
 
                                 {/* Render FILTERED discovered paths */}
                                 {filteredPaths.length === 0 ? (
-                                    <div className="text-sm text-yellow-600 p-2">
+                                    <div className="text-sm text-form-notice p-2">
                                         Warning: No fields found for root "{mapping.rootPath}".
                                         Try verifying the Root Path above or clear it to see all fields.
                                     </div>

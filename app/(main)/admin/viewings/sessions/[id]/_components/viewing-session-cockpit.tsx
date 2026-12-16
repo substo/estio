@@ -522,13 +522,13 @@ export function ViewingSessionCockpit(props: Props) {
                     <p className="text-xs text-muted-foreground">
                         {sessionTitle} • {sessionParticipant} • {formatSessionStatus(session.status)}
                     </p>
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                         Transport: {formatTransportStatus(session.transportStatus)}{session.liveProvider ? ` • ${session.liveProvider}` : ""}
                     </p>
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                         Consent: {humanizeCode(session.consentStatus)}
                     </p>
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                         Models: live {session.liveModel || "n/a"} • translation {session.translationModel || "n/a"} • insights {session.insightsModel || "n/a"} • summary {session.summaryModel || "n/a"}
                     </p>
                 </div>
@@ -569,7 +569,7 @@ export function ViewingSessionCockpit(props: Props) {
                                 type="button"
                                 variant="outline"
                                 size="sm"
-                                className="h-7 text-[11px]"
+                                className="h-7 text-xs"
                                 onClick={() => setShowTranscriptRevisions((current) => !current)}
                             >
                                 {showTranscriptRevisions ? "Hide revisions" : "Show revisions"}
@@ -590,7 +590,7 @@ export function ViewingSessionCockpit(props: Props) {
                                             message.supersedesMessageId && "border-dashed"
                                         )}
                                     >
-                                        <div className="mb-1 flex items-center justify-between text-[10px] uppercase tracking-wide text-muted-foreground">
+                                        <div className="mb-1 flex items-center justify-between text-xs font-medium text-form-muted">
                                             <span>{formatSpeakerLabel(message.speaker)}</span>
                                             <span><StudioTime value={message.timestamp} style="time" /></span>
                                         </div>
@@ -600,7 +600,7 @@ export function ViewingSessionCockpit(props: Props) {
                                                 {message.translatedText}
                                             </div>
                                         )}
-                                        <div className="mt-1 text-[10px] text-muted-foreground">
+                                        <div className="mt-1 text-xs text-muted-foreground">
                                             {message.transcriptStatus || "final"} • {message.translationStatus || "pending"} • {message.insightStatus || "pending"}
                                         </div>
                                         <div className="mt-2 flex items-center justify-end">
@@ -608,7 +608,7 @@ export function ViewingSessionCockpit(props: Props) {
                                                 type="button"
                                                 variant="outline"
                                                 size="sm"
-                                                className="h-6 px-2 text-[10px]"
+                                                className="h-7 px-2 text-xs"
                                                 onClick={() => reprocessMessageAnalysis(message.id)}
                                                 disabled={messageReprocessKey === message.id}
                                             >
@@ -617,7 +617,7 @@ export function ViewingSessionCockpit(props: Props) {
                                             </Button>
                                         </div>
                                         {showTranscriptRevisions && supersededMessageIds.has(message.id) && (
-                                            <div className="mt-1 text-[10px] text-form-notice">
+                                            <div className="mt-1 text-xs text-form-notice">
                                                 Superseded by a newer correction
                                             </div>
                                         )}
@@ -653,7 +653,7 @@ export function ViewingSessionCockpit(props: Props) {
                             <div className="flex items-center justify-between gap-3 rounded-md border p-2.5">
                                 <div className="space-y-0.5">
                                     <div className="text-sm font-medium">Client audio playback</div>
-                                    <div className="text-[11px] text-muted-foreground">Speak responses out loud to the client</div>
+                                    <div className="text-xs text-muted-foreground">Speak responses out loud to the client</div>
                                 </div>
                                 <Switch
                                     checked={session.audioPlaybackClientEnabled}
@@ -667,7 +667,7 @@ export function ViewingSessionCockpit(props: Props) {
                             <div className="flex items-center justify-between gap-3 rounded-md border p-2.5">
                                 <div className="space-y-0.5">
                                     <div className="text-sm font-medium">Agent audio playback</div>
-                                    <div className="text-[11px] text-muted-foreground">Play suggested spoken replies to the agent</div>
+                                    <div className="text-xs text-muted-foreground">Play suggested spoken replies to the agent</div>
                                 </div>
                                 <Switch
                                     checked={session.audioPlaybackAgentEnabled}
@@ -680,7 +680,7 @@ export function ViewingSessionCockpit(props: Props) {
                             </div>
 
                             {!transportConnected && (
-                                <div className="rounded-md border border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg px-2.5 py-2 text-[11px] text-form-notice">
+                                <div className="rounded-md border border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg px-2.5 py-2 text-xs text-form-notice">
                                     Audio toggles are inactive until live transport is connected. Text flow remains fully active.
                                 </div>
                             )}
@@ -691,7 +691,7 @@ export function ViewingSessionCockpit(props: Props) {
                             </Button>
 
                             {liveInfo && (
-                                <div className="rounded-md border bg-muted/30 p-2 text-[11px] text-muted-foreground">
+                                <div className="rounded-lg bg-form-soft p-2 text-xs text-muted-foreground">
                                     <div>Model: {liveInfo.model}</div>
                                     <div>Mode: {humanizeCode(session.mode)}</div>
                                     <div>Thread: {session.sessionThreadId}</div>
@@ -718,17 +718,17 @@ export function ViewingSessionCockpit(props: Props) {
                                         <div key={insight.id} className="rounded-md border p-2 text-xs">
                                             <div className="mb-1 flex items-center justify-between gap-2">
                                                 <span className="font-medium">{insight.shortText}</span>
-                                                <span className="text-[10px] uppercase text-muted-foreground">{insight.type.replace(/_/g, " ")}</span>
+                                                <span className="text-xs font-medium text-form-muted">{insight.type.replace(/_/g, " ")}</span>
                                             </div>
                                             {insight.longText && <div className="text-muted-foreground">{insight.longText}</div>}
                                             <div className="mt-2 flex items-center gap-1">
-                                                <Button type="button" variant="outline" size="sm" className="h-6 px-2 text-[10px]" onClick={() => updateInsightState(insight.id, "pin")}>
+                                                <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={() => updateInsightState(insight.id, "pin")}>
                                                     Pin
                                                 </Button>
-                                                <Button type="button" variant="outline" size="sm" className="h-6 px-2 text-[10px]" onClick={() => updateInsightState(insight.id, "resolve")}>
+                                                <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={() => updateInsightState(insight.id, "resolve")}>
                                                     Resolve
                                                 </Button>
-                                                <Button type="button" variant="outline" size="sm" className="h-6 px-2 text-[10px]" onClick={() => updateInsightState(insight.id, "dismiss")}>
+                                                <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={() => updateInsightState(insight.id, "dismiss")}>
                                                     Dismiss
                                                 </Button>
                                             </div>
@@ -761,7 +761,7 @@ export function ViewingSessionCockpit(props: Props) {
 
                             {Array.isArray(summary?.recommendedNextActions) && summary!.recommendedNextActions.length > 0 && (
                                 <div className="rounded-md border p-2.5">
-                                    <div className="mb-1 text-[11px] font-semibold">Recommended next actions</div>
+                                    <div className="mb-1 text-xs font-semibold">Recommended next actions</div>
                                     <div className="space-y-1 text-muted-foreground">
                                         {summary!.recommendedNextActions.map((item, idx) => (
                                             <div key={`${item}-${idx}`} className="flex items-start gap-1.5">
@@ -774,7 +774,7 @@ export function ViewingSessionCockpit(props: Props) {
                             )}
 
                             {summary && (
-                                <div className="text-[10px] text-muted-foreground">
+                                <div className="text-xs text-muted-foreground">
                                     Source: {summary.source || "analysis_model"}{summary.model ? ` • ${summary.model}` : ""}{summary.usedFallback ? " • fallback" : ""}
                                 </div>
                             )}

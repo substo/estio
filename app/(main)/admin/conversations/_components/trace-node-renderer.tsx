@@ -81,7 +81,7 @@ export function TraceNodeRenderer({ node, totalDuration, depth = 0, startTime = 
                             <TooltipContent side="right" className="text-xs max-w-xs break-all">
                                 <div className="font-semibold mb-1 border-b pb-1">{node.name}</div>
                                 {node.type === 'tool' && node.metadata?.toolCalls && (
-                                    <div className="text-[10px] font-mono whitespace-pre-wrap">
+                                    <div className="text-xs font-mono whitespace-pre-wrap">
                                         {JSON.stringify(node.metadata.toolCalls, null, 2)}
                                     </div>
                                 )}
@@ -94,7 +94,7 @@ export function TraceNodeRenderer({ node, totalDuration, depth = 0, startTime = 
                 </div>
 
                 {/* Duration Label */}
-                <div className="w-16 text-right font-mono text-[10px] text-muted-foreground mr-2">
+                <div className="w-16 text-right font-mono text-xs text-muted-foreground mr-2">
                     {node.latency}ms
                 </div>
 

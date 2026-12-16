@@ -22,7 +22,7 @@ import {
   MessageSquare,
   Link2,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { Kbd } from '@/components/form';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { CompanyLinkDialog } from './company-link-dialog';
@@ -64,7 +64,7 @@ function getSellerTypeLabel(value: ProspectSellerType): string {
 
 /** The seller type is carried by the label, so every type has the same quiet style. */
 function getSellerTypeBadgeClass(_value: ProspectSellerType): string {
-  return 'bg-form-soft text-form-ink';
+  return 'fm-tag';
 }
 
 export function ContactDetailPanel({ prospect, onAccept, onReject, isPending, locationId }: ContactDetailPanelProps) {
@@ -86,7 +86,7 @@ export function ContactDetailPanel({ prospect, onAccept, onReject, isPending, lo
         <p className="text-sm text-center max-w-[280px]">Click a contact on the left to review their properties, profile, and take action.</p>
         <div className="flex items-center gap-2 mt-6 text-xs bg-muted/50 px-3 py-2 rounded-lg">
           <Keyboard className="w-3.5 h-3.5" />
-          <span><kbd className="font-mono bg-background px-1 rounded border">A</kbd> Accept · <kbd className="font-mono bg-background px-1 rounded border">R</kbd> Reject · <kbd className="font-mono bg-background px-1 rounded border">↑↓</kbd> Navigate</span>
+          <span><Kbd>A</Kbd> Accept · <Kbd>R</Kbd> Reject · <Kbd>↑↓</Kbd> Navigate</span>
         </div>
       </div>
     );
@@ -189,9 +189,9 @@ export function ContactDetailPanel({ prospect, onAccept, onReject, isPending, lo
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-3">
             <h2 className="text-xl font-bold">{prospect.name || 'Unknown Seller'}</h2>
-            <Badge className={`text-[10px] h-5 px-1.5 gap-1 ${getSellerTypeBadgeClass(effectiveSellerType)}`}>
+            <span className={`gap-1 ${getSellerTypeBadgeClass(effectiveSellerType)}`}>
               <Building2 className="w-3 h-3" /> {getSellerTypeLabel(effectiveSellerType)}
-            </Badge>
+            </span>
           </div>
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             {sellerProfileUrl && (
@@ -199,7 +199,7 @@ export function ContactDetailPanel({ prospect, onAccept, onReject, isPending, lo
                 View Profile <ExternalLink className="w-3 h-3" />
               </a>
             )}
-            <Badge variant="outline" className="text-xs gap-1"><Hash className="w-3 h-3" /> {prospect.scrapedListingsCount} listings</Badge>
+            <span className="fm-tag gap-1"><Hash className="w-3 h-3" /> {prospect.scrapedListingsCount} listings</span>
           </div>
         </div>
 
@@ -231,12 +231,12 @@ export function ContactDetailPanel({ prospect, onAccept, onReject, isPending, lo
               ))}
             </SelectContent>
           </Select>
-          <Badge variant="outline" className="text-[10px]">
+          <span className="fm-tag">
             {isManualOverride ? 'Manual override' : 'AI/auto'}
             {prospect.agencyConfidence !== null && prospect.agencyConfidence !== undefined ? ` · ${prospect.agencyConfidence}%` : ''}
-          </Badge>
+          </span>
           {prospect.agencyReasoning && (
-            <span className="hidden xl:inline text-[11px] text-muted-foreground truncate max-w-[360px]" title={prospect.agencyReasoning}>
+            <span className="hidden xl:inline text-xs text-muted-foreground truncate max-w-[360px]" title={prospect.agencyReasoning}>
               {prospect.agencyReasoning}
             </span>
           )}
@@ -310,16 +310,16 @@ export function ContactDetailPanel({ prospect, onAccept, onReject, isPending, lo
             <>
               <Button variant="outline" size="sm" className="gap-1.5 border-form-line text-form-danger hover:bg-form-removed-bg" onClick={() => onReject(prospect.id)} disabled={isPending}>
                 <X className="w-4 h-4" /> Reject All ({newListingsCount})
-                <kbd className="hidden xl:inline ml-1 text-[9px] bg-form-removed-bg px-1 rounded font-mono">R</kbd>
+                <Kbd className="hidden xl:inline ml-1">R</Kbd>
               </Button>
               <Button size="sm" className="gap-1.5" onClick={() => onAccept(prospect.id)} disabled={isPending}>
                 <Check className="w-4 h-4" /> Accept All ({newListingsCount})
-                <kbd className="hidden xl:inline ml-1 text-[9px] bg-primary-foreground/20 px-1 rounded font-mono">A</kbd>
+                <Kbd className="hidden xl:inline ml-1">A</Kbd>
               </Button>
             </>
           ) : reviewState === 'accepted' ? (
             <>
-              <Badge variant="default" className="text-xs">Accepted</Badge>
+              <span className="fm-tag fm-tag--ok">Accepted</span>
               <Button
                 variant="outline"
                 size="sm"
@@ -332,9 +332,9 @@ export function ContactDetailPanel({ prospect, onAccept, onReject, isPending, lo
             </>
           ) : (
             <>
-              <Badge variant={reviewState === 'rejected' ? 'destructive' : 'outline'} className="text-xs">
+              <span className={`fm-tag ${reviewState === 'rejected' ? 'fm-tag--warn' : ''}`}>
                 {reviewState === 'rejected' ? 'Rejected' : 'Processed'}
-              </Badge>
+              </span>
               <Button
                 variant="outline"
                 size="sm"
@@ -359,7 +359,7 @@ export function ContactDetailPanel({ prospect, onAccept, onReject, isPending, lo
 
       <ScrollArea className="flex-1 min-h-0">
         <div className="p-4">
-          <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Properties ({prospect.scrapedListingsCount})</h3>
+          <h3 className="text-xs font-medium text-form-muted mb-3">Properties ({prospect.scrapedListingsCount})</h3>
           {prospect.scrapedListings && prospect.scrapedListings.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
               {prospect.scrapedListings.map((listing) => {
@@ -400,35 +400,35 @@ export function ContactDetailPanel({ prospect, onAccept, onReject, isPending, lo
                     <div className="p-2.5 space-y-1">
                       <p className="font-semibold text-sm line-clamp-1">{listing.title || 'Untitled'}</p>
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <Badge variant="secondary" className="text-xs font-bold">
+                        <span className="fm-tag font-bold">
                           {listing.price ? `${listing.currency || '€'}${listing.price.toLocaleString()}` : 'Price on request'}
-                        </Badge>
-                        {listing.bedrooms !== null && <Badge variant="outline" className="text-[10px]">{listing.bedrooms}B</Badge>}
-                        {listing.bathrooms !== null && <Badge variant="outline" className="text-[10px]">{listing.bathrooms}Bath</Badge>}
-                        {listing.propertyArea !== null && <Badge variant="outline" className="text-[10px]">{listing.propertyArea}m²</Badge>}
-                        {petsAllowed && <Badge variant="outline" className="text-[10px]">Pets {String(petsAllowed)}</Badge>}
+                        </span>
+                        {listing.bedrooms !== null && <span className="fm-tag">{listing.bedrooms}B</span>}
+                        {listing.bathrooms !== null && <span className="fm-tag">{listing.bathrooms}Bath</span>}
+                        {listing.propertyArea !== null && <span className="fm-tag">{listing.propertyArea}m²</span>}
+                        {petsAllowed && <span className="fm-tag">Pets {String(petsAllowed)}</span>}
                         {listing.isExpired && (
-                          <Badge variant="destructive" className="bg-form-ink text-form-canvas hover:bg-form-body text-[9px]">Expired</Badge>
+                          <span className="fm-tag fm-tag--warn">Expired</span>
                         )}
                         {listingReviewState !== 'new' && (
-                          <Badge variant={listingReviewState === 'accepted' ? 'default' : 'destructive'} className="text-[9px]">
+                          <span className={`fm-tag ${listingReviewState === 'accepted' ? 'fm-tag--ok' : 'fm-tag--warn'}`}>
                             {listingReviewState === 'accepted' ? 'Accepted' : listingReviewState === 'rejected' ? 'Rejected' : listing.status}
-                          </Badge>
+                          </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-muted-foreground truncate">{listing.locationText || 'No location'}</p>
+                      <p className="text-xs text-muted-foreground truncate">{listing.locationText || 'No location'}</p>
                       <div className="flex items-center gap-3 flex-wrap">
-                        <span className="text-[11px] text-primary font-medium">Open Details →</span>
+                        <span className="text-xs text-form-accent">Open details</span>
                         {listing.importedPropertyId && (
                           <a
                             href={`/admin/properties/${listing.importedPropertyId}/view`}
-                            className="text-[11px] text-form-muted flex items-center gap-1 hover:underline"
+                            className="text-xs text-form-muted flex items-center gap-1 hover:underline"
                             onClick={(event) => event.stopPropagation()}
                           >
                             Open Property <Link2 className="w-2.5 h-2.5" />
                           </a>
                         )}
-                        <a href={listing.url} target="_blank" rel="noreferrer" className="text-[11px] text-muted-foreground flex items-center gap-1 hover:underline hover:text-primary" onClick={(event) => event.stopPropagation()}>
+                        <a href={listing.url} target="_blank" rel="noreferrer" className="text-xs text-muted-foreground flex items-center gap-1 hover:underline hover:text-primary" onClick={(event) => event.stopPropagation()}>
                           External <ExternalLink className="w-2.5 h-2.5" />
                         </a>
                       </div>

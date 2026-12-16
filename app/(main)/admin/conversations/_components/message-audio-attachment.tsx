@@ -110,7 +110,7 @@ export function MessageAudioAttachment({
                                 onClick={(e) => handleRequestTranscript(e, attachment.id, { force: false })}
                                 disabled={isTranscriptActionActive}
                                 className={cn(
-                                    "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] uppercase tracking-wide",
+                                    "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs",
                                     theme.attachmentButtonClassName
                                 )}
                                 title="Transcribe voice message"
@@ -120,7 +120,7 @@ export function MessageAudioAttachment({
                             </button>
                         ) : (
                             <span className={cn(
-                                "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] uppercase tracking-wide",
+                                "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs",
                                 hasTranscript ? theme.transcriptStatusTone(transcriptStatus) : theme.attachmentButtonClassName
                             )}>
                                 <StatusIcon className={cn("h-3 w-3", isPendingStatus(transcriptStatus) && "animate-spin")} />
@@ -128,7 +128,7 @@ export function MessageAudioAttachment({
                             </span>
                         )}
                     </div>
-                    <p className={cn("mt-0.5 text-[11px]", theme.attachmentMutedTextClassName)}>
+                    <p className={cn("mt-0.5 text-xs", theme.attachmentMutedTextClassName)}>
                         {description}
                     </p>
                 </div>
@@ -136,7 +136,7 @@ export function MessageAudioAttachment({
                     href={getDownloadUrl(attachment.url)}
                     download={attachment.fileName || `audio-${index + 1}`}
                     className={cn(
-                        "inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] hover:bg-black/10",
+                        "inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-xs hover:bg-black/10",
                         theme.attachmentDownloadClassName
                     )}
                     title="Download voice message"
@@ -163,7 +163,7 @@ export function MessageAudioAttachment({
                             Transcript
                         </span>
                         <span className={cn(
-                            "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] uppercase tracking-wide",
+                            "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs",
                             theme.transcriptStatusTone(attachment.transcript.status)
                         )}>
                             <StatusIcon className={cn("h-3 w-3", isPendingStatus(attachment.transcript.status) && "animate-spin")} />
@@ -171,7 +171,7 @@ export function MessageAudioAttachment({
                         </span>
                         {attachment.transcript.model && (
                             <span className={cn(
-                                "ml-auto text-[10px]",
+                                "ml-auto text-xs",
                                 theme.attachmentMutedTextClassName
                             )}>
                                 {attachment.transcript.model}
@@ -180,7 +180,7 @@ export function MessageAudioAttachment({
                     </div>
 
                     {isPendingStatus(attachment.transcript.status) && (
-                        <p className={cn("mt-1 text-[11px]", theme.attachmentMutedTextClassName)}>
+                        <p className={cn("mt-1 text-xs", theme.attachmentMutedTextClassName)}>
                             Transcribing...
                         </p>
                     )}
@@ -188,7 +188,7 @@ export function MessageAudioAttachment({
                     {attachment.transcript.status === "completed" && (
                         <div className="mt-1 space-y-2">
                             {attachment.transcript?.restricted ? (
-                                <p className={cn("text-[11px] italic", theme.attachmentMutedTextClassName)}>
+                                <p className={cn("text-xs italic", theme.attachmentMutedTextClassName)}>
                                     Transcript text is hidden by policy.
                                 </p>
                             ) : (
@@ -207,7 +207,7 @@ export function MessageAudioAttachment({
                                                 toggleTranscriptExpanded(attachment.id, index);
                                             }}
                                             className={cn(
-                                                "text-[11px] underline underline-offset-2",
+                                                "text-xs underline underline-offset-2",
                                                 theme.attachmentMutedTextClassName
                                             )}
                                         >
@@ -224,7 +224,7 @@ export function MessageAudioAttachment({
                                             onClick={(e) => handleRequestTranscript(e, attachment.id, { force: true })}
                                             disabled={isTranscriptActionActive}
                                             className={cn(
-                                                "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px]",
+                                                "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs",
                                                 theme.attachmentButtonClassName
                                             )}
                                         >
@@ -242,7 +242,7 @@ export function MessageAudioAttachment({
                                             onClick={(e) => handleExtractViewingNotes(e, attachment.id, { force: !!attachment.transcript?.extraction })}
                                             disabled={extractActionAttachmentId === attachment.id}
                                             className={cn(
-                                                "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px]",
+                                                "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs",
                                                 theme.attachmentButtonClassName
                                             )}
                                         >
@@ -260,7 +260,7 @@ export function MessageAudioAttachment({
 
                     {attachment.transcript.status === "failed" && (
                         <div className="mt-1 space-y-1">
-                            <p className={cn("text-[11px]", theme.attachmentDangerTextClassName)}>
+                            <p className={cn("text-xs", theme.attachmentDangerTextClassName)}>
                                 {attachment.transcript?.restricted
                                     ? "Transcript details are hidden by policy."
                                     : (attachment.transcript.error || "Transcription failed.")}
@@ -271,7 +271,7 @@ export function MessageAudioAttachment({
                                     onClick={(e) => handleRequestTranscript(e, attachment.id, { force: true })}
                                     disabled={!canRetryTranscript || isTranscriptActionActive}
                                     className={cn(
-                                        "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px]",
+                                        "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs",
                                         theme.attachmentButtonClassName
                                     )}
                                 >
@@ -289,21 +289,21 @@ export function MessageAudioAttachment({
                     {attachment.transcript.status === "completed" && attachment.transcript.extraction && (
                         <div
                             className={cn(
-                                "mt-2 rounded-md border px-2 py-1.5 text-[11px]",
+                                "mt-2 rounded-md border px-2 py-1.5 text-xs",
                                 theme.attachmentNestedCardClassName
                             )}
                         >
                             <div className="flex items-center gap-2">
                                 <span className="font-medium">Viewing notes</span>
                                 <span className={cn(
-                                    "rounded px-1.5 py-0.5 text-[10px] uppercase tracking-wide",
+                                    "rounded px-1.5 py-0.5 text-xs",
                                     theme.transcriptStatusTone(attachment.transcript.extraction.status)
                                 )}>
                                     {attachment.transcript.extraction.status}
                                 </span>
                                 {attachment.transcript.extraction.model && (
                                     <span className={cn(
-                                        "ml-auto text-[10px]",
+                                        "ml-auto text-xs",
                                         theme.attachmentMutedTextClassName
                                     )}>
                                         {attachment.transcript.extraction.model}
@@ -312,14 +312,14 @@ export function MessageAudioAttachment({
                             </div>
 
                             {isPendingStatus(attachment.transcript.extraction.status) && (
-                                <p className={cn("mt-1 text-[11px]", theme.attachmentMutedTextClassName)}>
+                                <p className={cn("mt-1 text-xs", theme.attachmentMutedTextClassName)}>
                                     Extracting viewing notes...
                                 </p>
                             )}
 
                             {attachment.transcript.extraction.status === "failed" && (
                                 <div className="mt-1 space-y-1">
-                                    <p className={cn("text-[11px]", theme.attachmentDangerTextClassName)}>
+                                    <p className={cn("text-xs", theme.attachmentDangerTextClassName)}>
                                         {attachment.transcript.extraction?.restricted
                                             ? "Viewing notes details are hidden by policy."
                                             : (attachment.transcript.extraction.error || "Viewing notes extraction failed.")}
@@ -330,7 +330,7 @@ export function MessageAudioAttachment({
                                             onClick={(e) => handleExtractViewingNotes(e, attachment.id, { force: true })}
                                             disabled={extractActionAttachmentId === attachment.id}
                                             className={cn(
-                                                "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px]",
+                                                "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs",
                                                 theme.attachmentButtonClassName
                                             )}
                                         >
@@ -346,7 +346,7 @@ export function MessageAudioAttachment({
 
                             {attachment.transcript.extraction.status === "completed" && (
                                 attachment.transcript.extraction?.restricted ? (
-                                    <p className={cn("mt-1 text-[11px] italic", theme.attachmentMutedTextClassName)}>
+                                    <p className={cn("mt-1 text-xs italic", theme.attachmentMutedTextClassName)}>
                                         Viewing notes are hidden by policy.
                                     </p>
                                 ) : (

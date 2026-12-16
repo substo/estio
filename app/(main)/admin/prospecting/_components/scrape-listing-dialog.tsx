@@ -9,7 +9,6 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { Loader2, CheckCircle2, AlertTriangle, RefreshCw, Bug, ChevronDown, ChevronUp, Save } from 'lucide-react';
 import { BazarakiAuthButton } from '@/app/(main)/settings/prospecting/_components/bazaraki-auth-button';
 
@@ -210,23 +209,22 @@ export function ScrapeListingDialog({
 
                     {/* Log stream */}
                     <div className="bg-muted/40 border rounded-lg p-3 max-h-[300px] overflow-y-auto space-y-1">
-                        <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">Activity Log</div>
+                        <div className="text-xs font-medium text-form-muted mb-2">Activity log</div>
                         {logs.length === 0 ? (
                             <div className="text-xs text-muted-foreground italic">Waiting to start...</div>
                         ) : (
                             logs.map((log, i) => (
                                 <div key={i} className={`flex items-start gap-2 text-xs ${log.status?.startsWith('phone_debug') ? 'bg-form-notice-bg rounded px-1 py-0.5' : ''}`}>
-                                    <Badge
-                                        variant={
-                                            log.status === 'error' ? 'destructive' :
-                                                log.status === 'success' ? 'default' :
-                                                    log.status?.startsWith('phone_debug') ? 'secondary' :
-                                                        'outline'
-                                        }
-                                        className={`text-[10px] shrink-0 mt-0.5 ${log.status?.startsWith('phone_debug') ? 'bg-amber-200 text-form-ink' : ''}`}
+                                    <span
+                                        className={`fm-tag shrink-0 mt-0.5 ${
+                                            log.status === 'error' ? 'fm-tag--warn' :
+                                                log.status === 'success' ? 'fm-tag--ok' :
+                                                    log.status?.startsWith('phone_debug') ? 'fm-tag--notice' :
+                                                        ''
+                                        }`}
                                     >
                                         {log.status}
-                                    </Badge>
+                                    </span>
                                     <span className="text-muted-foreground break-all">{log.message || log.error || ''}</span>
                                 </div>
                             ))
@@ -343,7 +341,7 @@ export function ScrapeListingDialog({
                                         {showDebugHtml ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
                                     </button>
                                     {showDebugHtml && (
-                                        <pre className="whitespace-pre-wrap break-all max-h-[300px] overflow-y-auto text-[10px] text-form-danger bg-form-removed-bg p-3 rounded border border-form-line">
+                                        <pre className="whitespace-pre-wrap break-all max-h-[300px] overflow-y-auto text-xs text-form-danger bg-form-removed-bg p-3 rounded border border-form-line">
                                             {debugHtml}
                                         </pre>
                                     )}

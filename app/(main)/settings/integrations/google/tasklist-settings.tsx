@@ -112,7 +112,7 @@ export function GoogleTasklistSettings({
             </CardHeader>
             <CardContent className="space-y-4">
                 <div className="space-y-2">
-                    <Label className="text-sm font-medium">Target Google Task List</Label>
+                    <Label className="text-sm font-medium">Target Google task list</Label>
                     <Select
                         value={selectedTasklistId}
                         onValueChange={handleTasklistChange}

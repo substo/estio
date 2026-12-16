@@ -54,7 +54,7 @@ export function GoogleAutomationSettings({ isConnected, initialSettings }: Googl
         return (
             <Card className="opacity-60">
                 <CardHeader>
-                    <CardTitle>Contact Automation</CardTitle>
+                    <CardTitle>Contact automation</CardTitle>
                     <CardDescription>
                         Connect your Google account first to configure automatic contact sync.
                     </CardDescription>
@@ -67,7 +67,7 @@ export function GoogleAutomationSettings({ isConnected, initialSettings }: Googl
         <Card>
             <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                    Contact Automation
+                    Contact automation
                     {isPending && <Loader2 className="h-4 w-4 animate-spin" />}
                 </CardTitle>
                 <CardDescription>
@@ -77,7 +77,7 @@ export function GoogleAutomationSettings({ isConnected, initialSettings }: Googl
             <CardContent className="space-y-5">
                 <div className="flex items-center justify-between rounded-lg border p-4">
                     <div className="space-y-1">
-                        <Label className="text-sm font-medium">Enable Google Contact Automation</Label>
+                        <Label className="text-sm font-medium">Enable Google contact automation</Label>
                         <p className="text-sm text-muted-foreground">
                             Master switch for all automatic contact sync behavior.
                         </p>
@@ -90,11 +90,11 @@ export function GoogleAutomationSettings({ isConnected, initialSettings }: Googl
 
                 <div className={`space-y-4 ${settings.googleAutoSyncEnabled ? "" : "opacity-60 pointer-events-none"}`}>
                     <div className="space-y-3 rounded-lg border p-4">
-                        <Label className="text-sm font-medium">Automation Sources</Label>
+                        <Label className="text-sm font-medium">Automation sources</Label>
                         <div className="flex items-center justify-between">
                             <div>
-                                <p className="text-sm font-medium">Lead Capture</p>
-                                <p className="text-xs text-muted-foreground">New Conversation + Paste Lead</p>
+                                <p className="text-sm font-medium">Lead capture</p>
+                                <p className="text-xs text-muted-foreground">New conversation + paste lead</p>
                             </div>
                             <Switch
                                 checked={settings.googleAutoSyncLeadCapture}
@@ -103,7 +103,7 @@ export function GoogleAutomationSettings({ isConnected, initialSettings }: Googl
                         </div>
                         <div className="flex items-center justify-between">
                             <div>
-                                <p className="text-sm font-medium">Contact Form</p>
+                                <p className="text-sm font-medium">Contact form</p>
                                 <p className="text-xs text-muted-foreground">Manual create/update in Contacts</p>
                             </div>
                             <Switch
@@ -113,7 +113,7 @@ export function GoogleAutomationSettings({ isConnected, initialSettings }: Googl
                         </div>
                         <div className="flex items-center justify-between">
                             <div>
-                                <p className="text-sm font-medium">WhatsApp Inbound</p>
+                                <p className="text-sm font-medium">WhatsApp inbound</p>
                                 <p className="text-xs text-muted-foreground">Webhook-created contacts from inbound chat</p>
                             </div>
                             <Switch
@@ -124,7 +124,7 @@ export function GoogleAutomationSettings({ isConnected, initialSettings }: Googl
                     </div>
 
                     <div className="space-y-3 rounded-lg border p-4">
-                        <Label className="text-sm font-medium">Create Behavior</Label>
+                        <Label className="text-sm font-medium">Create behaviour</Label>
                         <RadioGroup
                             value={settings.googleAutoSyncMode}
                             onValueChange={(value) => patchSettings({ googleAutoSyncMode: value as GoogleAutoSyncMode })}
@@ -134,7 +134,7 @@ export function GoogleAutomationSettings({ isConnected, initialSettings }: Googl
                                 <RadioGroupItem value="LINK_ONLY" id="link-only" className="mt-0.5" />
                                 <div className="space-y-1">
                                     <Label htmlFor="link-only" className="cursor-pointer">
-                                        Link Only (Recommended)
+                                        Link only (recommended)
                                     </Label>
                                     <p className="text-xs text-muted-foreground">
                                         Search Google by phone/email and link if found. Never create.
@@ -157,7 +157,7 @@ export function GoogleAutomationSettings({ isConnected, initialSettings }: Googl
 
                     <div className="flex items-center justify-between rounded-lg border p-4">
                         <div className="space-y-1">
-                            <Label className="text-sm font-medium">Push Updates for Linked Contacts</Label>
+                            <Label className="text-sm font-medium">Push updates for linked contacts</Label>
                             <p className="text-xs text-muted-foreground">
                                 When local data changes, push updates only for contacts already linked to Google.
                             </p>
@@ -171,7 +171,7 @@ export function GoogleAutomationSettings({ isConnected, initialSettings }: Googl
 
                 {!settings.googleAutoSyncEnabled && (
                     <div className="rounded-md bg-form-soft p-3 text-form-accent text-sm">
-                        <strong>Manual Sync Only:</strong> Contacts are synced only when you use the Google Sync Manager.
+                        <strong>Manual sync only:</strong> Contacts are synced only when you use the Google Sync Manager.
                     </div>
                 )}
             </CardContent>

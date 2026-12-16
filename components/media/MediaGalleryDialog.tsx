@@ -103,9 +103,9 @@ export function MediaGalleryDialog({ onSelect, trigger, siteConfig }: MediaGalle
                     </DialogTitle>
                 </DialogHeader>
 
-                <div className="flex-1 overflow-y-auto p-4 bg-slate-50">
+                <div className="flex-1 overflow-y-auto p-4 bg-form-soft">
                     {images.length === 0 && !loading && (
-                        <div className="flex flex-col items-center justify-center h-full text-slate-400">
+                        <div className="flex flex-col items-center justify-center h-full text-form-muted">
                             <ImageIcon className="w-12 h-12 mb-2 opacity-50" />
                             <p>No images found.</p>
                         </div>
@@ -121,8 +121,8 @@ export function MediaGalleryDialog({ onSelect, trigger, siteConfig }: MediaGalle
                                 <div
                                     key={img.id}
                                     className={cn(
-                                        "group relative aspect-square bg-slate-200 rounded-lg overflow-hidden cursor-pointer border-2 transition-all",
-                                        isSelected ? "border-primary ring-2 ring-primary ring-offset-2" : "border-transparent hover:border-slate-300"
+                                        "group relative aspect-square bg-form-soft rounded-lg overflow-hidden cursor-pointer border-2 transition-all",
+                                        isSelected ? "border-primary ring-2 ring-primary ring-offset-2" : "border-transparent hover:border-form-line"
                                     )}
                                     onClick={() => setSelectedId(img.id)}
                                 >
@@ -134,7 +134,7 @@ export function MediaGalleryDialog({ onSelect, trigger, siteConfig }: MediaGalle
                                             <CheckCircle className="w-4 h-4" />
                                         </div>
                                     )}
-                                    <div className="absolute bottom-0 left-0 right-0 bg-black/60 text-white text-[10px] p-1 truncate px-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                    <div className="absolute bottom-0 left-0 right-0 bg-black/60 text-white text-xs p-1 truncate px-2 opacity-0 group-hover:opacity-100 transition-opacity">
                                         {img.filename}
                                     </div>
                                 </div>

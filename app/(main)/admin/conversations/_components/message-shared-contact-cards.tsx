@@ -191,7 +191,7 @@ export function MessageSharedContactCards({
                                 </p>
                                 {contact.organization && (
                                     <p className={cn(
-                                        "text-[11px] truncate flex items-center gap-1",
+                                        "text-xs truncate flex items-center gap-1",
                                         theme.sharedContactMetaClassName
                                     )}>
                                         <Building2 className="h-3 w-3 shrink-0" />
@@ -232,14 +232,14 @@ export function MessageSharedContactCards({
 
                         <div className="flex items-center gap-2 pt-1">
                             {isHydratingContactStates ? (
-                                <div className={cn("flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium", theme.sharedContactHydratingClassName)}>
+                                <div className={cn("flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium", theme.sharedContactHydratingClassName)}>
                                     <RefreshCw className="h-3 w-3 animate-spin" />
                                     Checking...
                                 </div>
                             ) : state?.saved ? (
                                 <>
                                     <span className={cn(
-                                        "flex items-center gap-1 text-[11px] font-medium",
+                                        "flex items-center gap-1 text-xs font-medium",
                                         theme.sharedContactSavedClassName
                                     )}>
                                         <Check className="h-3 w-3" />
@@ -250,7 +250,7 @@ export function MessageSharedContactCards({
                                             href={`/admin/contacts/${state.contactId}/view`}
                                             onClick={(e) => e.stopPropagation()}
                                             className={cn(
-                                                "inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-colors",
+                                                "inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium transition-colors",
                                                 theme.sharedContactSecondaryActionClassName
                                             )}
                                         >
@@ -264,7 +264,7 @@ export function MessageSharedContactCards({
                                                 href={`/admin/conversations?id=${encodeURIComponent(state.conversationId)}`}
                                                 onClick={(e) => e.stopPropagation()}
                                                 className={cn(
-                                                    "inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-colors",
+                                                    "inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium transition-colors",
                                                     theme.sharedContactSecondaryActionClassName
                                                 )}
                                             >
@@ -280,7 +280,7 @@ export function MessageSharedContactCards({
                                                 }}
                                                 disabled={contactOpenMessageStates[idx]}
                                                 className={cn(
-                                                    "inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-colors",
+                                                    "inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium transition-colors",
                                                     theme.sharedContactSecondaryActionClassName
                                                 )}
                                             >
@@ -292,7 +292,7 @@ export function MessageSharedContactCards({
                                 </>
                             ) : state?.error ? (
                                 <span className={cn(
-                                    "text-[11px]",
+                                    "text-xs",
                                     theme.sharedContactErrorClassName
                                 )}>
                                     {state.error}
@@ -306,7 +306,7 @@ export function MessageSharedContactCards({
                                     }}
                                     disabled={state?.saving || !locationId}
                                     className={cn(
-                                        "inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-[11px] font-medium transition-colors",
+                                        "inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors",
                                         theme.sharedContactPrimaryActionClassName
                                     )}
                                 >
@@ -324,7 +324,7 @@ export function MessageSharedContactCards({
                     download={`shared-contact-${messageId}.vcf`}
                     onClick={(e) => e.stopPropagation()}
                     className={cn(
-                        "inline-flex items-center gap-1.5 rounded px-2 py-1 text-[11px] font-medium transition-colors",
+                        "inline-flex items-center gap-1.5 rounded px-2 py-1 text-xs font-medium transition-colors",
                         theme.sharedContactDownloadClassName
                     )}
                 >

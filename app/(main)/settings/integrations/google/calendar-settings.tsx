@@ -113,7 +113,7 @@ export function GoogleCalendarSettings({
             </CardHeader>
             <CardContent className="space-y-4">
                 <div className="space-y-2">
-                    <Label className="text-sm font-medium">Target Google Calendar</Label>
+                    <Label className="text-sm font-medium">Target Google calendar</Label>
                     <Select
                         value={selectedCalendarId}
                         onValueChange={handleCalendarChange}

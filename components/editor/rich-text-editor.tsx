@@ -18,7 +18,7 @@ export function RichTextEditor({ value, onChange }: EditorProps) {
             StarterKit,
             Link.configure({
                 openOnClick: false,
-                HTMLAttributes: { class: 'text-blue-500 underline' },
+                HTMLAttributes: { class: 'text-form-accent underline' },
             }),
         ],
         content: value,

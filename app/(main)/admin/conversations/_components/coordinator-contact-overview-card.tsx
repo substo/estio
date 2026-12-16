@@ -258,15 +258,15 @@ function RecommendedPropertiesSection({
 
     return (
         <div className="pt-1.5 border-t">
-            <span className="text-[10px] text-muted-foreground font-medium mb-1 block">Recommended Properties</span>
+            <span className="text-xs text-muted-foreground font-medium mb-1 block">Recommended Properties</span>
             {loading && items.length === 0 ? (
-                <div className="rounded border border-dashed border-form-line bg-form-soft px-2 py-1.5 text-[11px] text-form-muted">
+                <div className="rounded border border-dashed border-form-line bg-form-soft px-2 py-1.5 text-xs text-form-muted">
                     Loading recommendations...
                 </div>
             ) : (
                 <div className="space-y-1.5">
                     {error ? (
-                        <div className="rounded border border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg px-2 py-1.5 text-[11px] text-form-danger">
+                        <div className="rounded border border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg px-2 py-1.5 text-xs text-form-danger">
                             {error}
                         </div>
                     ) : null}
@@ -285,7 +285,7 @@ function RecommendedPropertiesSection({
                             && item.reviewerStatus !== "sent";
                         const canSend = item.reviewerStatus === "approved" && !!savedDraft && !draftChanged;
                         return (
-                            <div key={item.candidateId} className="rounded-md border border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-[color:color-mix(in_srgb,var(--form-added-bg)_40%,var(--form-surface))] p-2 text-[11px] text-foreground">
+                            <div key={item.candidateId} className="rounded-md border border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-[color:color-mix(in_srgb,var(--form-added-bg)_40%,var(--form-surface))] p-2 text-xs text-foreground">
                                 <div className="flex min-w-0 items-start justify-between gap-2">
                                     <div className="min-w-0">
                                         {property.id ? (
@@ -304,11 +304,11 @@ function RecommendedPropertiesSection({
                                         </div>
                                     </div>
                                     <div className="flex shrink-0 flex-col items-end gap-1">
-                                        <Badge variant={item.aiVerdict === "yes" ? "default" : "secondary"} className="h-4 px-1 text-[9px]">
+                                        <Badge variant={item.aiVerdict === "yes" ? "default" : "secondary"} className="h-4 px-1 text-xs">
                                             {item.aiVerdict || "maybe"} {formatConfidence(item.confidence)}
                                         </Badge>
                                         {item.reviewerStatus ? (
-                                            <Badge variant="outline" className="h-4 px-1 text-[9px]">
+                                            <Badge variant="outline" className="h-4 px-1 text-xs">
                                                 {item.reviewerStatus}
                                             </Badge>
                                         ) : null}
@@ -318,7 +318,7 @@ function RecommendedPropertiesSection({
                                     <div className="mt-1 leading-snug text-form-body">{item.matchSummary}</div>
                                 ) : null}
                                 {warnings.length > 0 ? (
-                                    <div className="mt-1 rounded border border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg px-1.5 py-1 text-[10px] leading-snug text-form-notice">
+                                    <div className="mt-1 rounded border border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg px-1.5 py-1 text-xs leading-snug text-form-notice">
                                         {warnings[0]}
                                     </div>
                                 ) : null}
@@ -327,7 +327,7 @@ function RecommendedPropertiesSection({
                                         type="button"
                                         size="sm"
                                         variant="outline"
-                                        className="mt-2 h-7 w-full border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-form-surface text-[10px] text-form-added-text hover:bg-form-added-bg"
+                                        className="mt-2 h-7 w-full border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-form-surface text-xs text-form-added-text hover:bg-form-added-bg"
                                         onClick={() => onOpenCampaign(item.campaignId, item.candidateId)}
                                     >
                                         Open campaign match
@@ -342,7 +342,7 @@ function RecommendedPropertiesSection({
                                                 [item.candidateId]: event.target.value,
                                             }))}
                                             rows={3}
-                                            className="min-h-16 bg-form-surface text-[11px]"
+                                            className="min-h-16 bg-form-surface text-xs"
                                             placeholder="Generate or edit the recommendation draft"
                                             disabled={item.reviewerStatus === "sent" || isBusy}
                                         />
@@ -351,7 +351,7 @@ function RecommendedPropertiesSection({
                                                 type="button"
                                                 size="sm"
                                                 variant="outline"
-                                                className="h-7 px-1 text-[10px]"
+                                                className="h-7 px-1 text-xs"
                                                 onClick={() => generateDraft(item)}
                                                 disabled={!canReview || isBusy}
                                             >
@@ -362,7 +362,7 @@ function RecommendedPropertiesSection({
                                                 type="button"
                                                 size="sm"
                                                 variant="outline"
-                                                className="h-7 px-1 text-[10px]"
+                                                className="h-7 px-1 text-xs"
                                                 onClick={() => approveDraft(item)}
                                                 disabled={!canReview || !draft.trim() || isBusy}
                                             >
@@ -372,7 +372,7 @@ function RecommendedPropertiesSection({
                                             <Button
                                                 type="button"
                                                 size="sm"
-                                                className="h-7 px-1 text-[10px]"
+                                                className="h-7 px-1 text-xs"
                                                 onClick={() => sendDraft(item)}
                                                 disabled={!canSend || isBusy}
                                             >
@@ -445,7 +445,7 @@ export function CoordinatorContactOverviewCard({
                                             <span>{contactContext.contact.name || "Unnamed Contact"}</span>
                                         )}
                                     </div>
-                                    <div className="text-muted-foreground text-[11px] flex flex-col gap-0.5">
+                                    <div className="text-muted-foreground text-xs flex flex-col gap-0.5">
                                         {contactContext.contact.email && (
                                             <div className="flex items-center gap-2">
                                                 <span className="w-12 opacity-70">Email:</span>
@@ -463,16 +463,16 @@ export function CoordinatorContactOverviewCard({
 
                                 <div className="grid grid-cols-2 gap-1.5 text-xs">
                                     <div className="bg-secondary/50 p-1.5 rounded border border-secondary">
-                                        <span className="text-muted-foreground block text-[10px] mb-0.5">Status</span>
+                                        <span className="text-muted-foreground block text-xs mb-0.5">Status</span>
                                         <span className="font-medium">{crmStageLabel(realm, contactContext.contact.leadStage || "Unassigned")}</span>
                                     </div>
                                     <div className="bg-secondary/50 p-1.5 rounded border border-secondary">
-                                        <span className="text-muted-foreground block text-[10px] mb-0.5">Type</span>
+                                        <span className="text-muted-foreground block text-xs mb-0.5">Type</span>
                                         <span className="font-medium">{contactContext.contact.contactType ? crmContactTypeLabel(realm, contactContext.contact.contactType) : (isShellContact ? "Loading..." : "Lead")}</span>
                                     </div>
                                 </div>
                                 {isShellContact && loadingContext && (
-                                    <div className="rounded border border-dashed border-form-line bg-form-soft px-2 py-1.5 text-[11px] leading-snug text-form-muted">
+                                    <div className="rounded border border-dashed border-form-line bg-form-soft px-2 py-1.5 text-xs leading-snug text-form-muted">
                                         Loading full contact details from the CRM database. Property associations and search criteria appear after this finishes.
                                     </div>
                                 )}
@@ -543,10 +543,10 @@ export function CoordinatorContactOverviewCard({
                                         <>
                                             {showCompanyRelations && (
                                                 <div className="pt-1.5 border-t">
-                                                    <span className="text-[10px] text-muted-foreground font-medium mb-1 block">Company Relations</span>
+                                                    <span className="text-xs text-muted-foreground font-medium mb-1 block">Company Relations</span>
                                                     <div className="space-y-1">
                                                         {companyRoles.map((role: any) => (
-                                                            <div key={role.id} className="text-[11px] flex items-center gap-1.5 p-1 bg-[color:color-mix(in_srgb,var(--form-added-bg)_50%,var(--form-surface))] rounded border border-[color:color-mix(in_srgb,var(--form-added-text)_60%,transparent)] text-foreground">
+                                                            <div key={role.id} className="text-xs flex items-center gap-1.5 p-1 bg-[color:color-mix(in_srgb,var(--form-added-bg)_50%,var(--form-surface))] rounded border border-[color:color-mix(in_srgb,var(--form-added-text)_60%,transparent)] text-foreground">
                                                                 <Users className="w-3 h-3 text-form-added-text" />
                                                                 <Link
                                                                     href={`/admin/companies/${encodeURIComponent(role.company.id)}/view`}
@@ -555,7 +555,7 @@ export function CoordinatorContactOverviewCard({
                                                                 >
                                                                     {role.company.name}
                                                                 </Link>
-                                                                <Badge variant="secondary" className="text-[9px] h-3.5 px-1 font-normal bg-background">
+                                                                <Badge variant="secondary" className="text-xs h-3.5 px-1 font-normal bg-background">
                                                                     {formatRoleLabel(role.role)}
                                                                 </Badge>
                                                             </div>
@@ -566,10 +566,10 @@ export function CoordinatorContactOverviewCard({
 
                                             {realm === "estio" && showPropertyAssociations && (
                                                 <div className="pt-1.5 border-t">
-                                                    <span className="text-[10px] text-muted-foreground font-medium mb-1 block">Property Associations</span>
+                                                    <span className="text-xs text-muted-foreground font-medium mb-1 block">Property Associations</span>
                                                     <div className="space-y-1">
                                                         {propertyRoles.map((role: any) => (
-                                                            <div key={role.id} className="text-[11px] flex items-center gap-1.5 p-1 bg-[color:color-mix(in_srgb,var(--form-soft)_50%,var(--form-surface))] rounded border border-[color:color-mix(in_srgb,var(--form-accent)_60%,transparent)] text-foreground">
+                                                            <div key={role.id} className="text-xs flex items-center gap-1.5 p-1 bg-[color:color-mix(in_srgb,var(--form-soft)_50%,var(--form-surface))] rounded border border-[color:color-mix(in_srgb,var(--form-accent)_60%,transparent)] text-foreground">
                                                                 <Home className="w-3 h-3 text-form-accent" />
                                                                 <Link
                                                                     href={`/admin/properties/${encodeURIComponent(role.property.id)}/view`}
@@ -578,7 +578,7 @@ export function CoordinatorContactOverviewCard({
                                                                 >
                                                                     {role.property.reference || role.property.title}
                                                                 </Link>
-                                                                <Badge variant="secondary" className="text-[9px] h-3.5 px-1 font-normal bg-background">
+                                                                <Badge variant="secondary" className="text-xs h-3.5 px-1 font-normal bg-background">
                                                                     {formatRoleLabel(role.role)}
                                                                 </Badge>
                                                             </div>
@@ -589,10 +589,10 @@ export function CoordinatorContactOverviewCard({
 
                                             {realm === "estio" && showInterested && (
                                                 <div className="pt-1.5 border-t">
-                                                    <span className="text-[10px] text-muted-foreground font-medium mb-1 block">Interested</span>
+                                                    <span className="text-xs text-muted-foreground font-medium mb-1 block">Interested</span>
                                                     <div className="space-y-1">
                                                         {interestedProperties.map((property: any) => (
-                                                            <div key={property.id} className="text-[11px] flex items-center gap-1.5 p-1 bg-[color:color-mix(in_srgb,var(--form-soft)_50%,var(--form-surface))] rounded border border-[color:color-mix(in_srgb,var(--form-accent)_60%,transparent)] text-foreground">
+                                                            <div key={property.id} className="text-xs flex items-center gap-1.5 p-1 bg-[color:color-mix(in_srgb,var(--form-soft)_50%,var(--form-surface))] rounded border border-[color:color-mix(in_srgb,var(--form-accent)_60%,transparent)] text-foreground">
                                                                 <Home className="w-3 h-3 text-form-accent" />
                                                                 <Link
                                                                     href={`/admin/properties/${encodeURIComponent(property.id)}/view`}
@@ -609,10 +609,10 @@ export function CoordinatorContactOverviewCard({
 
                                             {realm === "estio" && showInspected && (
                                                 <div className="pt-1.5 border-t">
-                                                    <span className="text-[10px] text-muted-foreground font-medium mb-1 block">Inspected</span>
+                                                    <span className="text-xs text-muted-foreground font-medium mb-1 block">Inspected</span>
                                                     <div className="space-y-1">
                                                         {inspectedProperties.map((property: any) => (
-                                                            <div key={property.id} className="text-[11px] flex items-center gap-1.5 p-1 bg-[color:color-mix(in_srgb,var(--form-notice-bg)_60%,var(--form-surface))] rounded border border-[color:color-mix(in_srgb,var(--form-notice)_80%,transparent)] text-foreground">
+                                                            <div key={property.id} className="text-xs flex items-center gap-1.5 p-1 bg-[color:color-mix(in_srgb,var(--form-notice-bg)_60%,var(--form-surface))] rounded border border-[color:color-mix(in_srgb,var(--form-notice)_80%,transparent)] text-foreground">
                                                                 <Home className="w-3 h-3 text-form-notice" />
                                                                 <Link
                                                                     href={`/admin/properties/${encodeURIComponent(property.id)}/view`}
@@ -621,7 +621,7 @@ export function CoordinatorContactOverviewCard({
                                                                 >
                                                                     {property.reference || property.title}
                                                                 </Link>
-                                                                <Badge variant="secondary" className="text-[9px] h-3.5 px-1 font-normal bg-background">
+                                                                <Badge variant="secondary" className="text-xs h-3.5 px-1 font-normal bg-background">
                                                                     Viewed
                                                                 </Badge>
                                                             </div>
@@ -653,7 +653,7 @@ export function CoordinatorContactOverviewCard({
                                                                     <Badge
                                                                         key={`${item.label}-${item.value}`}
                                                                         variant="secondary"
-                                                                        className="text-[9px] h-5 px-1.5 font-normal bg-secondary/60"
+                                                                        className="text-xs h-5 px-1.5 font-normal bg-secondary/60"
                                                                     >
                                                                         {item.label}: {item.value}
                                                                     </Badge>
@@ -661,7 +661,7 @@ export function CoordinatorContactOverviewCard({
                                                             </div>
                                                         )}
                                                         {contact.requirementSummary && (
-                                                            <p className="text-[11px] leading-snug text-form-body whitespace-pre-wrap">
+                                                            <p className="text-xs leading-snug text-form-body whitespace-pre-wrap">
                                                                 {contact.requirementSummary}
                                                             </p>
                                                         )}

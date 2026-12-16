@@ -88,11 +88,11 @@ export function VideoTranscriptionPanel({ locationId, recordId, status, hasTrans
   }
 
   if (hasTranscript && !latest && !issue && !busy && !message) return null;
-  return <section aria-label="Mac transcription" className="space-y-3 rounded-xl border bg-card p-3 text-sm md:p-4">
+  return <section aria-label="Mac transcription" className="space-y-3 rounded-lg bg-form-soft p-3 text-sm md:p-4">
     <div className="flex items-start gap-3" aria-live="polite" aria-atomic="true">
       {busy ? <Loader2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-primary motion-safe:animate-spin" />
-        : failure || recovery || tone === "warn" ? <TriangleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-        : ready ? <Check aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" /> : null}
+        : failure || recovery || tone === "warn" ? <TriangleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-form-notice" />
+        : ready ? <Check aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-form-added-text" /> : null}
       <div className="min-w-0">
         <h2 className="font-semibold">{label}</h2>
         {busy && !pending && !status.steps.length ? <p className="mt-1 break-words text-muted-foreground">{currentStep?.detail || (latest?.status === "queued" && (status.waiting || latest.error_message) ? text
@@ -109,7 +109,7 @@ export function VideoTranscriptionPanel({ locationId, recordId, status, hasTrans
       <div className={progress ? "h-full rounded-full bg-primary motion-safe:transition-[width]" : "h-full w-1/3 rounded-full bg-primary motion-safe:animate-pulse"} style={progress ? { width: `${Math.max(2, progress.percent)}%` } : undefined} />
     </div> : null}
     {!busy && ready && stages.some(stage => stage.state === "failed") ? <ul className="space-y-1 text-xs" aria-label="What is saved">{stages.map(stage => <li key={stage.key} className="flex items-center gap-2">
-      {stage.state === "done" ? <Check aria-hidden="true" className="h-3.5 w-3.5 text-emerald-600" /> : stage.state === "failed" ? <TriangleAlert aria-hidden="true" className="h-3.5 w-3.5 text-amber-600" /> : <Circle aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground" />}
+      {stage.state === "done" ? <Check aria-hidden="true" className="h-3.5 w-3.5 text-form-added-text" /> : stage.state === "failed" ? <TriangleAlert aria-hidden="true" className="h-3.5 w-3.5 text-form-notice" /> : <Circle aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground" />}
       <span>{stage.label}: {stage.state === "done" ? "saved" : stage.state === "failed" ? "not finished" : "not fetched"}</span></li>)}</ul> : null}
     <ImportStepList steps={status.steps} stepsAt={status.stepsAt} live={working} open={busy || Boolean(failure) || needsAttention} />
     {!busy || computerSetup || (!videoBusy && redo === "slides") ? <div className="flex flex-wrap items-center gap-2">
@@ -133,9 +133,9 @@ function ImportStepList({ steps, stepsAt, live, open }: { steps: ImportStep[]; s
   if (steps.length < 2) return null;
   const elapsed = (step: ImportStep) => step.seconds === null ? null : step.seconds + (live && (step.state === "running" || step.state === "waiting") ? Math.max(0, Math.floor((now - stepsAt) / 1000)) : 0);
   const list = <ol className="mt-2 space-y-1.5 text-sm" aria-label="Import steps">{steps.map(step => <li key={step.key} aria-current={step.state === "running" ? "step" : undefined} className="flex items-start gap-2">
-    <span className="mt-0.5 shrink-0">{step.state === "done" ? <Check aria-hidden="true" className="h-4 w-4 text-emerald-600" />
+    <span className="mt-0.5 shrink-0">{step.state === "done" ? <Check aria-hidden="true" className="h-4 w-4 text-form-added-text" />
       : step.state === "running" ? <Loader2 aria-hidden="true" className="h-4 w-4 text-primary motion-safe:animate-spin" />
-      : step.state === "failed" ? <TriangleAlert aria-hidden="true" className="h-4 w-4 text-amber-600" /> : <Circle aria-hidden="true" className="h-4 w-4 text-muted-foreground" />}</span>
+      : step.state === "failed" ? <TriangleAlert aria-hidden="true" className="h-4 w-4 text-form-notice" /> : <Circle aria-hidden="true" className="h-4 w-4 text-muted-foreground" />}</span>
     <div className="min-w-0 flex-1">
       <div className="flex flex-wrap items-baseline gap-x-2">
         <span className={step.state === "waiting" || step.state === "skipped" ? "text-muted-foreground" : "font-medium"}>{step.label}</span>

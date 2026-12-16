@@ -41,12 +41,12 @@ export default async function SchedulesPage({ params, searchParams }: {
           </div>
           <Link href={`${base}/${schedule.id}`} className="fm-btn fm-btn--sm">{canEdit ? "Open, run or turn " + (schedule.active ? "off" : "on") : "Open"}</Link>
         </div>
-        {canEdit ? <details className="fm-details"><summary>Edit draft</summary><div style={{ paddingTop: "0.9rem" }}><ScheduleForm locationId={locationId} id={schedule.id} schedule={schedule} /></div></details> : null}
+        {canEdit ? <details className="fm-details"><summary>Edit draft</summary><div style={{ paddingTop: "0.9rem" }}><ScheduleForm locationId={locationId} id={schedule.id} schedule={schedule} locationTimeZone={result.access.timeZone} /></div></details> : null}
       </li>)}
     </ul> : null}
     {canEdit ? <details className="fm-panel fm-details" open={empty}>
       <summary>New schedule</summary>
-      <div style={{ paddingTop: "0.9rem" }}>{empty ? <p className="fm-meta" style={{ marginBottom: "0.9rem" }}>No schedules yet. Pick a workflow and when it should repeat.</p> : null}<ScheduleForm key={newId} locationId={locationId} id={newId} /></div>
+      <div style={{ paddingTop: "0.9rem" }}>{empty ? <p className="fm-meta" style={{ marginBottom: "0.9rem" }}>No schedules yet. Pick a workflow and when it should repeat.</p> : null}<ScheduleForm key={newId} locationId={locationId} id={newId} locationTimeZone={result.access.timeZone} /></div>
     </details> : <p className="fm-body">Return to your own account to change schedules.</p>}
     {page > 0 || result.hasMore ? <nav aria-label="Schedule pages" className="fm-decision">
       {page > 0 ? <Link className="fm-btn fm-btn--sm" href={`${base}?page=${page - 1}`}>Previous</Link> : null}

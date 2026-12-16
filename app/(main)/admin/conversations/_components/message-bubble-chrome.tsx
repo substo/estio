@@ -76,7 +76,7 @@ export const MessageBubbleChannelHeader = memo(function MessageBubbleChannelHead
             {/* SMS/WhatsApp Header */}
             {shouldShowMessagingHeader && (
                 <div className={cn(
-                    "mb-1.5 rounded-md px-2 py-1 text-[10px] flex items-center gap-1.5 border min-w-0",
+                    "mb-1.5 rounded-md px-2 py-1 text-xs flex items-center gap-1.5 border min-w-0",
                     theme.channelHeaderClassName
                 )}>
                     <Smartphone className={cn("h-3 w-3 shrink-0", theme.channelHeaderIconClassName)} />
@@ -97,9 +97,9 @@ export const MessageBubbleChannelHeader = memo(function MessageBubbleChannelHead
                     <div className={cn("px-4 py-2 text-xs font-semibold flex items-center justify-between gap-2", isOutbound ? "bg-[color:color-mix(in_srgb,var(--form-accent)_50%,var(--form-surface))] text-white border-b border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)]" : "bg-form-soft text-form-body")}>
                         <div className="flex items-center gap-2">
                             <Mail className="h-3 w-3 shrink-0" />
-                            <span className="opacity-70 text-[10px] uppercase tracking-wider">Email Message</span>
+                            <span className="opacity-70 text-xs">Email Message</span>
                         </div>
-                        {!isExpanded && <span className={cn("font-normal text-[10px] shrink-0", isOutbound ? "text-form-accent" : "text-form-muted")}>Click to expand</span>}
+                        {!isExpanded && <span className={cn("font-normal text-xs shrink-0", isOutbound ? "text-form-accent" : "text-form-muted")}>Click to expand</span>}
                     </div>
 
                     {/* Middle: Subject */}
@@ -138,12 +138,12 @@ export const MessageBubbleEmailExpandFooter = memo(function MessageBubbleEmailEx
             onClick={onExpandToggle}
         >
             {isExpanded ? (
-                <div className="flex items-center gap-1 text-[10px] uppercase font-bold text-form-muted">
+                <div className="flex items-center gap-1 text-xs font-medium text-form-muted">
                     <span className="opacity-0 group-hover:opacity-100 transition-opacity">Collapse</span>
                     <ChevronUp className="h-4 w-4" />
                 </div>
             ) : (
-                <div className="flex items-center gap-1 text-[10px] uppercase font-bold text-form-muted">
+                <div className="flex items-center gap-1 text-xs font-medium text-form-muted">
                     <span className="opacity-0 hover:opacity-100 transition-opacity">Expand</span>
                     <ChevronDown className="h-4 w-4" />
                 </div>
@@ -191,7 +191,7 @@ export const MessageBubbleTimestampStatusRow = memo(function MessageBubbleTimest
 
     return (
         <div className="flex items-center gap-1 mt-0.5 px-1 justify-between select-none min-w-0 leading-none">
-            <span className={cn("text-[10px] flex gap-1 items-center flex-1 min-w-0 truncate", theme.timestampTextClassName)}>
+            <span className={cn("text-xs flex gap-1 items-center flex-1 min-w-0 truncate", theme.timestampTextClassName)}>
                 {isEmail && <Mail className="h-3 w-3 shrink-0" />}
                 {(isSMS || isWhatsApp) && <Smartphone className="h-3 w-3 shrink-0" />}
                 <span className="truncate" title={`${compactChannelLabel} • ${format(new Date(message.dateAdded), "PP p")}`}>
@@ -204,7 +204,7 @@ export const MessageBubbleTimestampStatusRow = memo(function MessageBubbleTimest
                     {whatsAppUiState && (
                         <span
                             className={cn(
-                                "flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] border font-medium max-w-[190px]",
+                                "flex items-center gap-1 px-1.5 py-0.5 rounded text-xs border font-medium max-w-[190px]",
                                 toneClassName[whatsAppUiState.tone]
                             )}
                             title={whatsAppUiState.detail || whatsAppUiState.lastError || whatsAppUiState.label}
@@ -228,7 +228,7 @@ export const MessageBubbleTimestampStatusRow = memo(function MessageBubbleTimest
                     )}
                     {(!whatsAppUiState && message.status === "failed") && (
                         <div className="flex items-center gap-1">
-                            <span className="flex items-center gap-1 text-form-danger bg-form-removed-bg px-1.5 py-0.5 rounded text-[10px] border border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] font-medium">
+                            <span className="flex items-center gap-1 text-form-danger bg-form-removed-bg px-1.5 py-0.5 rounded text-xs border border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] font-medium">
                                 <AlertTriangle className="h-3 w-3" />
                                 Failed
                             </span>
@@ -239,13 +239,13 @@ export const MessageBubbleTimestampStatusRow = memo(function MessageBubbleTimest
                                         e.stopPropagation();
                                         onResendMessage(message.id);
                                     }}
-                                    className="text-[10px] text-form-accent hover:text-form-accent hover:underline px-1 py-0.5 rounded transition-colors"
+                                    className="text-xs text-form-accent hover:text-form-accent hover:underline px-1 py-0.5 rounded transition-colors"
                                 >
                                     Resend
                                 </button>
                             )}
                             {failureFallbackLabel && (
-                                <span className="text-[10px] text-form-danger px-1 py-0.5 max-w-[220px] truncate" title={failureFallbackLabel}>
+                                <span className="text-xs text-form-danger px-1 py-0.5 max-w-[220px] truncate" title={failureFallbackLabel}>
                                     {failureFallbackLabel}
                                 </span>
                             )}
@@ -256,13 +256,13 @@ export const MessageBubbleTimestampStatusRow = memo(function MessageBubbleTimest
                                         e.stopPropagation();
                                         onSendSmsFallback(message.id);
                                     }}
-                                    className="text-[10px] text-form-added-text bg-form-added-bg hover:bg-form-added-bg border border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] px-1.5 py-0.5 rounded transition-colors"
+                                    className="text-xs text-form-added-text bg-form-added-bg hover:bg-form-added-bg border border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] px-1.5 py-0.5 rounded transition-colors"
                                 >
                                     {smsFallbackLabel}
                                 </button>
                             )}
                             {smsFallbackUnavailableLabel && (
-                                <span className="text-[10px] text-form-muted bg-form-soft border border-form-line px-1.5 py-0.5 rounded">
+                                <span className="text-xs text-form-muted bg-form-soft border border-form-line px-1.5 py-0.5 rounded">
                                     {smsFallbackUnavailableLabel}
                                 </span>
                             )}
@@ -275,13 +275,13 @@ export const MessageBubbleTimestampStatusRow = memo(function MessageBubbleTimest
                                 e.stopPropagation();
                                 onResendMessage(message.id);
                             }}
-                            className="text-[10px] text-form-accent hover:text-form-accent hover:underline px-1 py-0.5 rounded transition-colors"
+                            className="text-xs text-form-accent hover:text-form-accent hover:underline px-1 py-0.5 rounded transition-colors"
                         >
                             {whatsAppUiState.label === "Send not confirmed" ? "Retry message" : "Resend"}
                         </button>
                     )}
                     {whatsAppUiState && failureFallbackLabel && (
-                        <span className="text-[10px] text-form-danger px-1 py-0.5 max-w-[220px] truncate" title={failureFallbackLabel}>
+                        <span className="text-xs text-form-danger px-1 py-0.5 max-w-[220px] truncate" title={failureFallbackLabel}>
                             {failureFallbackLabel}
                         </span>
                     )}
@@ -292,13 +292,13 @@ export const MessageBubbleTimestampStatusRow = memo(function MessageBubbleTimest
                                 e.stopPropagation();
                                 onSendSmsFallback(message.id);
                             }}
-                            className="text-[10px] text-form-added-text bg-form-added-bg hover:bg-form-added-bg border border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] px-1.5 py-0.5 rounded transition-colors"
+                            className="text-xs text-form-added-text bg-form-added-bg hover:bg-form-added-bg border border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] px-1.5 py-0.5 rounded transition-colors"
                         >
                             {smsFallbackLabel}
                         </button>
                     )}
                     {whatsAppUiState && smsFallbackUnavailableLabel && (
-                        <span className="text-[10px] text-form-muted bg-form-soft border border-form-line px-1.5 py-0.5 rounded">
+                        <span className="text-xs text-form-muted bg-form-soft border border-form-line px-1.5 py-0.5 rounded">
                             {smsFallbackUnavailableLabel}
                         </span>
                     )}

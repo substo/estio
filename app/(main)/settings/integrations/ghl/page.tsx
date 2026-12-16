@@ -48,7 +48,7 @@ export default async function GHLSettingsPage() {
                     <FormButtonLink href={reconnectHref} variant={connected ? "secondary" : "primary"}>{notConnected ? "Connect GoHighLevel" : "Reconnect"}</FormButtonLink>
                 </>}>
                 {problem ? <p role="alert" className="fm-set-status fm-set-status--error">{health.reason} Reconnect to fix it.</p> : null}
-                <SettingsRow label="Estio Location">{location.name || location.id}</SettingsRow>
+                <SettingsRow label="Estio location">{location.name || location.id}</SettingsRow>
                 <SettingsRow label="GoHighLevel location id"><span className="font-mono text-xs">{health.ghlLocationId || "-"}</span></SettingsRow>
                 {connected ? <SettingsRow label="Access expires" help="Estio renews it by itself while the connection works.">{formatIntegrationDate(health.expiresAt, { year: true })}</SettingsRow> : null}
                 <SettingsRow label="Last checked">{formatIntegrationDate(health.checkedAt, { year: true })}</SettingsRow>

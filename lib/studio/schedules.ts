@@ -2,7 +2,7 @@ import { activeSchedulesQuery } from "./schedule-queries";
 import "server-only";
 import { auth } from "@clerk/nextjs/server";
 import { getStudioAccess } from "./access";
-import { isScheduleRequest, type ScheduleDraft } from "./schedule-policy";
+import { isScheduleRequest, scheduleTimeZone, type ScheduleDraft } from "./schedule-policy";
 import { Prisma } from "@prisma/client";
 import { studioDb } from "./studio-db";
 
@@ -37,5 +37,6 @@ export async function saveStudioSchedule(locationId: string, id: string, version
   if (!isScheduleRequest(id, version)) throw new Error("Invalid schedule request.");
   return studioDb.call<StudioSchedule>("studio_save_schedule", { p_location_id: access.locationId, p_id: id,
       p_expected_version: version, p_actor_app: access.app, p_clerk_user_id: access.userId,
-      p_preset_id: draft.presetId, p_focus: draft.query, p_interval_hours: draft.intervalHours, p_daily_time: draft.dailyTime });
+      p_preset_id: draft.presetId, p_focus: draft.query, p_interval_hours: draft.intervalHours, p_daily_time: draft.dailyTime,
+      p_time_zone: scheduleTimeZone(access.timeZone) });
 }

@@ -10,7 +10,7 @@ export function LeadScoreBadge({ score }: { score: number }) {
 
     return (
         <span
-            className={cn("inline-flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-bold", tone)}
+            className={cn("inline-flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold", tone)}
             title={`Lead score: ${score}`}
             aria-label={`Lead score ${score}`}
         >

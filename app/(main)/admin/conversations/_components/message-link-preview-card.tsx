@@ -88,7 +88,7 @@ export function MessageLinkPreviewCard({ url, overflowCount = 0, theme }: Messag
                         {title}
                     </div>
                     {description ? (
-                        <div className={cn("mt-1 line-clamp-2 text-[11px] leading-snug", theme.attachmentMutedTextClassName)}>
+                        <div className={cn("mt-1 line-clamp-2 text-xs leading-snug", theme.attachmentMutedTextClassName)}>
                             {description}
                         </div>
                     ) : isLoading ? (
@@ -99,7 +99,7 @@ export function MessageLinkPreviewCard({ url, overflowCount = 0, theme }: Messag
                     ) : (
                         <div className="mt-1 h-[26px]" aria-hidden="true" />
                     )}
-                    <div className={cn("mt-auto flex min-w-0 items-center gap-1 pt-1.5 text-[10px]", theme.attachmentMutedTextClassName)}>
+                    <div className={cn("mt-auto flex min-w-0 items-center gap-1 pt-1.5 text-xs", theme.attachmentMutedTextClassName)}>
                         <ExternalLink className="h-3 w-3 shrink-0" />
                         <span className="truncate">{siteLabel || url}</span>
                         {overflowCount > 0 && <span className="shrink-0">+{overflowCount}</span>}

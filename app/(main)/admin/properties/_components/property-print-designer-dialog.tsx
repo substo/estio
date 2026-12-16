@@ -40,7 +40,6 @@ import {
     SelectValue,
 } from "@/components/ui/select";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Badge } from "@/components/ui/badge";
 import { CloudflareImage } from "@/components/media/CloudflareImage";
 import { MediaGalleryDialog } from "@/components/media/MediaGalleryDialog";
 import { AiModelSelect } from "@/components/ai/ai-model-select";
@@ -206,16 +205,16 @@ function PrintLayoutPreviewThumbnail({
             >
                 {/* Logo area */}
                 {showLogo ? (
-                    <div className="absolute right-2 top-2 h-2 w-8 rounded-sm bg-slate-300" />
+                    <div className="absolute right-2 top-2 h-2 w-8 rounded-sm bg-form-soft-hover" />
                 ) : null}
 
                 {/* Hero image placeholder */}
                 {showHero ? (
                     <div
-                        className={`absolute bg-slate-200 ${isLandscape ? "left-0 top-0 h-full w-[55%]" : "left-0 top-0 h-[45%] w-[55%]"}`}
+                        className={`absolute bg-form-soft ${isLandscape ? "left-0 top-0 h-full w-[55%]" : "left-0 top-0 h-[45%] w-[55%]"}`}
                     >
                         <div className="flex h-full w-full items-center justify-center">
-                            <div className="h-3 w-5 rounded-sm bg-slate-300" />
+                            <div className="h-3 w-5 rounded-sm bg-form-soft-hover" />
                         </div>
                     </div>
                 ) : null}
@@ -225,15 +224,15 @@ function PrintLayoutPreviewThumbnail({
                     className={`absolute flex flex-col gap-1 ${isLandscape ? "right-2 top-3 w-[38%]" : "right-2 top-2 w-[38%]"}`}
                 >
                     {/* Title */}
-                    <div className="h-1.5 w-full rounded-sm bg-slate-400" />
-                    <div className="h-1 w-3/4 rounded-sm bg-slate-300" />
+                    <div className="h-1.5 w-full rounded-sm bg-form-line" />
+                    <div className="h-1 w-3/4 rounded-sm bg-form-soft-hover" />
 
                     {/* Facts */}
                     {showFacts ? (
                         <div className="mt-1 flex gap-0.5">
-                            <div className="h-1 w-3 rounded-sm bg-slate-200" />
-                            <div className="h-1 w-3 rounded-sm bg-slate-200" />
-                            <div className="h-1 w-3 rounded-sm bg-slate-200" />
+                            <div className="h-1 w-3 rounded-sm bg-form-soft" />
+                            <div className="h-1 w-3 rounded-sm bg-form-soft" />
+                            <div className="h-1 w-3 rounded-sm bg-form-soft" />
                         </div>
                     ) : null}
 
@@ -243,8 +242,8 @@ function PrintLayoutPreviewThumbnail({
                             {Array.from({ length: Math.min(descriptor.languageCount, 2) }).map((_, i) => (
                                 <div key={i} className="mt-1 space-y-0.5">
                                     <div className="h-1 w-4 rounded-sm bg-primary/40" />
-                                    <div className="h-0.5 w-full rounded-sm bg-slate-200" />
-                                    <div className="h-0.5 w-5/6 rounded-sm bg-slate-200" />
+                                    <div className="h-0.5 w-full rounded-sm bg-form-soft" />
+                                    <div className="h-0.5 w-5/6 rounded-sm bg-form-soft" />
                                 </div>
                             ))}
                         </>
@@ -253,7 +252,7 @@ function PrintLayoutPreviewThumbnail({
 
                 {/* Footer */}
                 {showFooter ? (
-                    <div className="absolute bottom-1 left-2 right-2 h-1 rounded-sm bg-slate-200" />
+                    <div className="absolute bottom-1 left-2 right-2 h-1 rounded-sm bg-form-soft" />
                 ) : null}
 
                 {/* Supporting images */}
@@ -262,15 +261,15 @@ function PrintLayoutPreviewThumbnail({
                         className={`absolute flex gap-0.5 ${isLandscape ? "bottom-1 left-1 w-[52%]" : "bottom-6 left-1 right-1 w-auto"}`}
                     >
                         {Array.from({ length: Math.min(descriptor.imageSlots - 1, 3) }).map((_, i) => (
-                            <div key={i} className="h-3 flex-1 rounded-sm bg-slate-200" />
+                            <div key={i} className="h-3 flex-1 rounded-sm bg-form-soft" />
                         ))}
                     </div>
                 ) : null}
             </div>
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <Badge variant="outline" className="text-[10px]">
+                <span className="fm-tag fm-tag--info">
                     {paperSize} {orientation}
-                </Badge>
+                </span>
                 <span>{descriptor.templateLabel}</span>
             </div>
         </div>
@@ -714,26 +713,26 @@ export function PropertyPrintDesignerDialog({
                                             <div className="flex items-center justify-between gap-1.5">
                                                 <div className="truncate text-sm font-medium">{draft.name}</div>
                                                 {draft.isDefault ? (
-                                                    <Badge variant="secondary" className="text-[10px] shrink-0">
+                                                    <span className="fm-tag fm-tag--ok shrink-0">
                                                         <Star className="mr-0.5 h-2.5 w-2.5 fill-current" />
                                                         Default
-                                                    </Badge>
+                                                    </span>
                                                 ) : null}
                                             </div>
                                             <div className="mt-1.5 flex items-center gap-1.5">
-                                                <Badge variant="outline" className="text-[10px]">
+                                                <span className="fm-tag">
                                                     {draft.paperSize} {draft.orientation === "landscape" ? "L" : "P"}
-                                                </Badge>
-                                                <span className="text-[10px] text-muted-foreground truncate">
+                                                </span>
+                                                <span className="text-xs text-muted-foreground truncate">
                                                     {getPropertyPrintTemplate(draft.templateId).label}
                                                 </span>
                                             </div>
                                             {draft.languages.length > 0 ? (
                                                 <div className="mt-1.5 flex flex-wrap gap-1">
                                                     {draft.languages.map((language) => (
-                                                        <Badge key={language} variant="outline" className="text-[10px]">
+                                                        <span key={language} className="fm-tag">
                                                             {getReplyLanguageLabel(language) || language}
-                                                        </Badge>
+                                                        </span>
                                                     ))}
                                                 </div>
                                             ) : null}
@@ -754,7 +753,7 @@ export function PropertyPrintDesignerDialog({
                                             key={draft.id}
                                             type="button"
                                             title={draft.name}
-                                            className={`h-8 w-8 rounded-md border text-[10px] font-bold transition-colors ${draft.id === selectedDraftId ? "border-primary ring-2 ring-primary/20 bg-background" : "bg-background/60 hover:bg-background"}`}
+                                            className={`h-8 w-8 rounded-md text-xs font-semibold transition-colors ${draft.id === selectedDraftId ? "bg-form-ink text-form-canvas" : "bg-form-soft hover:bg-form-soft-hover"}`}
                                             onClick={() => setSelectedDraftId(draft.id)}
                                         >
                                             {draft.name.charAt(0).toUpperCase()}
@@ -833,7 +832,7 @@ export function PropertyPrintDesignerDialog({
                                                     <div className="text-sm font-medium text-foreground">Document</div>
                                                     <div className="grid gap-3 md:grid-cols-2">
                                                         <div className="space-y-1.5">
-                                                            <Label className="text-xs">Draft Name</Label>
+                                                            <Label className="text-xs">Draft name</Label>
                                                             <Input
                                                                 value={selectedDraft.name}
                                                                 onChange={(event) => updateCurrentDraft((draft) => ({ ...draft, name: event.target.value }))}
@@ -875,7 +874,7 @@ export function PropertyPrintDesignerDialog({
                                                     <div className="flex gap-5">
                                                         <div className="flex-1 grid gap-3 md:grid-cols-2">
                                                             <div className="space-y-1.5">
-                                                                <Label className="text-xs">Paper Size</Label>
+                                                                <Label className="text-xs">Paper size</Label>
                                                                 <Select
                                                                     value={selectedDraft.paperSize}
                                                                     onValueChange={(value) => updateCurrentDraft((draft) => ({ ...draft, paperSize: value }))}
@@ -954,7 +953,7 @@ export function PropertyPrintDesignerDialog({
                                                     </div>
                                                     <div className="grid gap-3 md:grid-cols-2">
                                                         <div className="space-y-1.5">
-                                                            <Label className="text-xs">AI Model</Label>
+                                                            <Label className="text-xs">AI model</Label>
                                                             <AiModelSelect
                                                                 value={selectedModel}
                                                                 models={availableModels}
@@ -967,7 +966,7 @@ export function PropertyPrintDesignerDialog({
                                                             </p>
                                                         </div>
                                                         <div className="space-y-1.5 md:col-span-2">
-                                                            <Label className="text-xs">Tone Instructions</Label>
+                                                            <Label className="text-xs">Tone instructions</Label>
                                                             <Textarea
                                                                 rows={3}
                                                                 value={promptSettings.toneInstructions || ""}
@@ -990,7 +989,7 @@ export function PropertyPrintDesignerDialog({
 
                                                     {designSettings.showFacts && (
                                                         <div className="pt-2 border-t border-border mt-3">
-                                                            <div className="text-xs font-semibold text-muted-foreground mb-2 uppercase tracking-wider">Visible Features</div>
+                                                            <div className="text-xs font-medium text-form-muted mb-2">Visible features</div>
                                                             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                                                                 {[
                                                                     ["bedrooms", "Bedrooms"],
@@ -1028,7 +1027,7 @@ export function PropertyPrintDesignerDialog({
 
                                                     <div className="grid gap-4 md:grid-cols-2 pt-2">
                                                         <div className="space-y-1.5">
-                                                            <Label className="text-xs">Accent Color</Label>
+                                                            <Label className="text-xs">Accent colour</Label>
                                                             <Input
                                                                 value={designSettings.accentColor || ""}
                                                                 onChange={(event) => updateCurrentDraft((draft) => ({
@@ -1042,7 +1041,7 @@ export function PropertyPrintDesignerDialog({
                                                             />
                                                         </div>
                                                         <div className="space-y-1.5">
-                                                            <Label className="text-xs">Global Font Scale</Label>
+                                                            <Label className="text-xs">Global font scale</Label>
                                                             <div className="flex items-center gap-2">
                                                                 <Input
                                                                     type="number"
@@ -1098,7 +1097,7 @@ export function PropertyPrintDesignerDialog({
                                                     <div className="grid gap-5">
                                                         <div className="grid gap-4 md:grid-cols-2">
                                                             <div className="space-y-1.5">
-                                                                <Label className="text-xs">Brochure Title</Label>
+                                                                <Label className="text-xs">Brochure title</Label>
                                                                 <Input
                                                                     value={generatedContent.title}
                                                                     onChange={(event) => updateCurrentDraft((draft) => ({
@@ -1111,7 +1110,7 @@ export function PropertyPrintDesignerDialog({
                                                                 />
                                                             </div>
                                                             <div className="space-y-1.5">
-                                                                <Label className="text-xs">Brochure Subtitle</Label>
+                                                                <Label className="text-xs">Brochure subtitle</Label>
                                                                 <Input
                                                                     value={generatedContent.subtitle}
                                                                     onChange={(event) => updateCurrentDraft((draft) => ({
@@ -1126,10 +1125,10 @@ export function PropertyPrintDesignerDialog({
                                                         </div>
                                                         <div className="space-y-1.5">
                                                             <div className="flex items-center justify-between">
-                                                                <Label className="text-xs">Feature Bullets</Label>
+                                                                <Label className="text-xs">Feature bullets</Label>
                                                                 <label className="flex items-center gap-1.5 cursor-pointer select-none">
                                                                     <Checkbox checked={designSettings.showFeatures} onCheckedChange={(v) => toggleDesignFlag("showFeatures", Boolean(v))} className="h-3.5 w-3.5" />
-                                                                    <span className="text-[10px] text-muted-foreground">Visible</span>
+                                                                    <span className="text-xs text-muted-foreground">Visible</span>
                                                                 </label>
                                                             </div>
                                                             <Textarea
@@ -1148,10 +1147,10 @@ export function PropertyPrintDesignerDialog({
                                                         <div className="grid gap-4 md:grid-cols-2">
                                                             <div className="space-y-1.5">
                                                                 <div className="flex items-center justify-between">
-                                                                    <Label className="text-xs">Footer Note</Label>
+                                                                    <Label className="text-xs">Footer note</Label>
                                                                     <label className="flex items-center gap-1.5 cursor-pointer select-none">
                                                                         <Checkbox checked={designSettings.showFooter} onCheckedChange={(v) => toggleDesignFlag("showFooter", Boolean(v))} className="h-3.5 w-3.5" />
-                                                                        <span className="text-[10px] text-muted-foreground">Visible</span>
+                                                                        <span className="text-xs text-muted-foreground">Visible</span>
                                                                     </label>
                                                                 </div>
                                                                 <Textarea
@@ -1168,7 +1167,7 @@ export function PropertyPrintDesignerDialog({
                                                                 />
                                                             </div>
                                                             <div className="space-y-1.5">
-                                                                <Label className="text-xs">Contact CTA</Label>
+                                                                <Label className="text-xs">Contact call to action</Label>
                                                                 <Textarea
                                                                     rows={2}
                                                                     value={generatedContent.contactCta}
@@ -1184,10 +1183,10 @@ export function PropertyPrintDesignerDialog({
                                                         </div>
                                                         <div className="space-y-4">
                                                             <div className="flex items-center justify-between">
-                                                                <Label className="text-xs">Language Blocks</Label>
+                                                                <Label className="text-xs">Language blocks</Label>
                                                                 <label className="flex items-center gap-1.5 cursor-pointer select-none">
                                                                     <Checkbox checked={designSettings.showLanguages} onCheckedChange={(v) => toggleDesignFlag("showLanguages", Boolean(v))} className="h-3.5 w-3.5" />
-                                                                    <span className="text-[10px] text-muted-foreground">Visible</span>
+                                                                    <span className="text-xs text-muted-foreground">Visible</span>
                                                                 </label>
                                                             </div>
                                                             {normalizePropertyPrintLanguages(selectedDraft.languages).map((language) => {
@@ -1262,7 +1261,7 @@ export function PropertyPrintDesignerDialog({
 
                                                         <div className="space-y-4 pt-4 border-t border-border mt-6">
                                                             <div className="space-y-1.5">
-                                                                <Label className="text-sm font-semibold">Manual Overrides</Label>
+                                                                <Label className="text-sm font-semibold">Manual overrides</Label>
                                                                 <div className="text-xs text-muted-foreground">
                                                                     Leave these blank to use the system default values (shown as placeholders).
                                                                 </div>
@@ -1270,10 +1269,10 @@ export function PropertyPrintDesignerDialog({
                                                             <div className="grid gap-4 md:grid-cols-2">
                                                                 <div className="space-y-1.5 flex flex-col">
                                                                     <div className="flex items-center justify-between">
-                                                                        <Label className="text-xs">Logo Image URL</Label>
+                                                                        <Label className="text-xs">Logo image URL</Label>
                                                                         <label className="flex items-center gap-1.5 cursor-pointer select-none">
                                                                             <Checkbox checked={designSettings.showLogo} onCheckedChange={(v) => toggleDesignFlag("showLogo", Boolean(v))} className="h-3.5 w-3.5" />
-                                                                            <span className="text-[10px] text-muted-foreground">Visible</span>
+                                                                            <span className="text-xs text-muted-foreground">Visible</span>
                                                                         </label>
                                                                     </div>
                                                                     <div className="flex gap-2">
@@ -1314,10 +1313,10 @@ export function PropertyPrintDesignerDialog({
                                                                 </div>
                                                                 <div className="space-y-1.5">
                                                                     <div className="flex items-center justify-between">
-                                                                        <Label className="text-xs">Price Text</Label>
+                                                                        <Label className="text-xs">Price text</Label>
                                                                         <label className="flex items-center gap-1.5 cursor-pointer select-none">
                                                                             <Checkbox checked={designSettings.showPrice} onCheckedChange={(v) => toggleDesignFlag("showPrice", Boolean(v))} className="h-3.5 w-3.5" />
-                                                                            <span className="text-[10px] text-muted-foreground">Visible</span>
+                                                                            <span className="text-xs text-muted-foreground">Visible</span>
                                                                         </label>
                                                                     </div>
                                                                     <Input
@@ -1331,7 +1330,7 @@ export function PropertyPrintDesignerDialog({
                                                                     />
                                                                 </div>
                                                                 <div className="space-y-1.5">
-                                                                    <Label className="text-xs">VAT Text Suffix</Label>
+                                                                    <Label className="text-xs">VAT text suffix</Label>
                                                                     <Input
                                                                         placeholder="e.g. + VAT"
                                                                         value={generatedContent.vatText || ""}
@@ -1358,11 +1357,11 @@ export function PropertyPrintDesignerDialog({
                                                                         <div className="flex items-center gap-3">
                                                                             <label className="flex items-center gap-1.5 cursor-pointer select-none">
                                                                                 <Checkbox checked={designSettings.showWebsite !== false} onCheckedChange={(v) => toggleDesignFlag("showWebsite", Boolean(v))} className="h-3.5 w-3.5" />
-                                                                                <span className="text-[10px] text-muted-foreground">Visible</span>
+                                                                                <span className="text-xs text-muted-foreground">Visible</span>
                                                                             </label>
                                                                             <label className="flex items-center gap-1.5 cursor-pointer select-none">
                                                                                 <Checkbox checked={designSettings.showQr} onCheckedChange={(v) => toggleDesignFlag("showQr", Boolean(v))} className="h-3.5 w-3.5" />
-                                                                                <span className="text-[10px] text-muted-foreground">QR</span>
+                                                                                <span className="text-xs text-muted-foreground">QR</span>
                                                                             </label>
                                                                         </div>
                                                                     </div>
@@ -1381,7 +1380,7 @@ export function PropertyPrintDesignerDialog({
                                                                         <Label className="text-xs">Telephone</Label>
                                                                         <label className="flex items-center gap-1.5 cursor-pointer select-none">
                                                                             <Checkbox checked={designSettings.showContact} onCheckedChange={(v) => toggleDesignFlag("showContact", Boolean(v))} className="h-3.5 w-3.5" />
-                                                                            <span className="text-[10px] text-muted-foreground">Contact</span>
+                                                                            <span className="text-xs text-muted-foreground">Contact</span>
                                                                         </label>
                                                                     </div>
                                                                     <Input
@@ -1411,7 +1410,7 @@ export function PropertyPrintDesignerDialog({
                                                                         <Label className="text-xs">Email</Label>
                                                                         <label className="flex items-center gap-1.5 cursor-pointer select-none">
                                                                             <Checkbox checked={designSettings.showEmail} onCheckedChange={(v) => toggleDesignFlag("showEmail", Boolean(v))} className="h-3.5 w-3.5" />
-                                                                            <span className="text-[10px] text-muted-foreground">Visible</span>
+                                                                            <span className="text-xs text-muted-foreground">Visible</span>
                                                                         </label>
                                                                     </div>
                                                                     <Input
@@ -1432,7 +1431,7 @@ export function PropertyPrintDesignerDialog({
 
                                             <TabsContent value="media" className="space-y-5">
                                                 <div className="space-y-1.5">
-                                                    <Label className="text-xs">Selected Images</Label>
+                                                    <Label className="text-xs">Selected images</Label>
                                                     <div className="text-sm text-muted-foreground">
                                                         This template supports up to {template.imageSlots} images. Drag to reorder the selected set.
                                                     </div>
@@ -1458,7 +1457,7 @@ export function PropertyPrintDesignerDialog({
                                                 </DndContext>
 
                                                 <div className="space-y-2">
-                                                    <Label className="text-xs">Available Property Photos</Label>
+                                                    <Label className="text-xs">Available property photos</Label>
                                                     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                                                         {imageMedia.map((image) => {
                                                             const active = selectedDraft.selectedMediaIds.includes(image.id);
@@ -1478,7 +1477,7 @@ export function PropertyPrintDesignerDialog({
                                                                     </div>
                                                                     <div className="flex items-center justify-between px-3 py-1.5 text-sm">
                                                                         <span>{active ? "Selected" : "Click to add"}</span>
-                                                                        <Badge variant={active ? "secondary" : "outline"} className="text-[10px]">{image.id.slice(-4)}</Badge>
+                                                                        <span className={active ? "fm-tag fm-tag--info" : "fm-tag"}>{image.id.slice(-4)}</span>
                                                                     </div>
                                                                 </button>
                                                             );
@@ -1494,7 +1493,7 @@ export function PropertyPrintDesignerDialog({
                                 {/* Right: Live Preview */}
                                 <div className="flex-1 min-w-0 flex flex-col overflow-hidden bg-stone-100/50">
                                     <div className="shrink-0 border-b px-4 py-2 flex items-center">
-                                        <div className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Live Preview</div>
+                                        <div className="text-xs font-medium text-form-muted">Live preview</div>
                                     </div>
                                     <div className="flex-1 min-h-0 overflow-auto p-4">
                                         {previewData ? (

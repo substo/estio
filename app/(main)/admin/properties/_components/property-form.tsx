@@ -1819,7 +1819,7 @@ export default function PropertyForm({
                             <h3 className="text-sm font-semibold text-form-ink">Project or development</h3>
                             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                                 <div className="space-y-2">
-                                    <Label htmlFor="projectName">Project Name</Label>
+                                    <Label htmlFor="projectName">Project name</Label>
                                     <div className="flex flex-col gap-2 sm:flex-row">
                                         <div className="flex-1">
                                             <SearchableSelect
@@ -1878,7 +1878,7 @@ export default function PropertyForm({
                                     <Input id="unitNumber" name="unitNumber" defaultValue={property?.unitNumber || ""} />
                                 </div>
                                 <div className="space-y-2">
-                                    <Label htmlFor="managementCompany">Management Company</Label>
+                                    <Label htmlFor="managementCompany">Management company</Label>
                                     <div className="flex flex-col gap-2 sm:flex-row">
                                         <SearchableSelect
                                             name="managementCompanyId"
@@ -1907,15 +1907,15 @@ export default function PropertyForm({
                             <h3 className="text-sm font-semibold text-form-ink">Key holder, viewings and directions</h3>
                             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                                 <div className="space-y-2">
-                                    <Label htmlFor="keyHolder">Key Holder</Label>
+                                    <Label htmlFor="keyHolder">Key holder</Label>
                                     <Input id="keyHolder" name="keyHolder" defaultValue={property?.keyHolder || ""} />
                                 </div>
                                 <div className="space-y-2">
-                                    <Label htmlFor="keyBoxCode">Keybox Passcode</Label>
+                                    <Label htmlFor="keyBoxCode">Keybox passcode</Label>
                                     <Input id="keyBoxCode" name="keyBoxCode" defaultValue={property?.keyBoxCode || ""} />
                                 </div>
                                 <div className="space-y-2">
-                                    <Label htmlFor="officeKeyNumber">Keys in Office No.</Label>
+                                    <Label htmlFor="officeKeyNumber">Keys in office no.</Label>
                                     <Input id="officeKeyNumber" name="officeKeyNumber" defaultValue={property?.officeKeyNumber || ""} />
                                 </div>
                                 <div className="space-y-2">
@@ -1923,15 +1923,15 @@ export default function PropertyForm({
                                     <Input id="occupancyStatus" name="occupancyStatus" defaultValue={property?.occupancyStatus || ""} />
                                 </div>
                                 <div className="space-y-2">
-                                    <Label htmlFor="viewingContact">Contact for Viewings</Label>
+                                    <Label htmlFor="viewingContact">Contact for viewings</Label>
                                     <Input id="viewingContact" name="viewingContact" defaultValue={property?.viewingContact || ""} />
                                 </div>
                                 <div className="space-y-2">
-                                    <Label htmlFor="viewingNotes">Notes for Viewings</Label>
+                                    <Label htmlFor="viewingNotes">Notes for viewings</Label>
                                     <Input id="viewingNotes" name="viewingNotes" defaultValue={property?.viewingNotes || ""} />
                                 </div>
                                 <div className="space-y-2 col-span-2">
-                                    <Label htmlFor="viewingDirections">Directions for Viewings</Label>
+                                    <Label htmlFor="viewingDirections">Directions for viewings</Label>
                                     <Textarea id="viewingDirections" name="viewingDirections" defaultValue={property?.viewingDirections || ""} className="min-h-[100px]" />
                                 </div>
                             </div>
@@ -1942,27 +1942,27 @@ export default function PropertyForm({
                             <h3 className="text-sm font-semibold text-form-ink">Legal and financial</h3>
                             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                                 <div className="space-y-2">
-                                    <Label htmlFor="lawyer">Property Lawyer</Label>
+                                    <Label htmlFor="lawyer">Property lawyer</Label>
                                     <Input id="lawyer" name="lawyer" defaultValue={property?.lawyer || ""} />
                                 </div>
                                 <div className="space-y-2">
-                                    <Label htmlFor="loanDetails">Property Loan</Label>
+                                    <Label htmlFor="loanDetails">Property loan</Label>
                                     <Input id="loanDetails" name="loanDetails" defaultValue={property?.loanDetails || ""} />
                                 </div>
                                 <div className="space-y-2">
-                                    <Label htmlFor="purchasePrice">Purchase Price</Label>
+                                    <Label htmlFor="purchasePrice">Purchase price</Label>
                                     <Input type="number" id="purchasePrice" name="purchasePrice" defaultValue={property?.purchasePrice} />
                                 </div>
                                 <div className="space-y-2">
-                                    <Label htmlFor="lowestOffer">Lowest Offer</Label>
+                                    <Label htmlFor="lowestOffer">Lowest offer</Label>
                                     <Input type="number" id="lowestOffer" name="lowestOffer" defaultValue={property?.lowestOffer} />
                                 </div>
                                 <div className="space-y-2">
-                                    <Label htmlFor="landSurveyValue">Land Survey Value</Label>
+                                    <Label htmlFor="landSurveyValue">Land survey value</Label>
                                     <Input type="number" id="landSurveyValue" name="landSurveyValue" defaultValue={property?.landSurveyValue} />
                                 </div>
                                 <div className="space-y-2">
-                                    <Label htmlFor="estimatedValue">Property Estimated Value</Label>
+                                    <Label htmlFor="estimatedValue">Property estimated value</Label>
                                     <Input type="number" id="estimatedValue" name="estimatedValue" defaultValue={property?.estimatedValue} />
                                 </div>
                             </div>
@@ -1973,19 +1973,19 @@ export default function PropertyForm({
                             <h3 className="text-sm font-semibold text-form-ink">Agency agreement</h3>
                             <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                                 <div className="space-y-2">
-                                    <Label htmlFor="agencyAgreement">Agency Agreement (sole/multi)</Label>
+                                    <Label htmlFor="agencyAgreement">Agency agreement (sole/multi)</Label>
                                     <Input id="agencyAgreement" name="agencyAgreement" defaultValue={property?.agencyAgreement || ""} />
                                 </div>
                                 <div className="space-y-2">
-                                    <Label htmlFor="commission">Agreed Commission</Label>
+                                    <Label htmlFor="commission">Agreed commission</Label>
                                     <Input id="commission" name="commission" defaultValue={property?.commission || ""} />
                                 </div>
                                 <div className="space-y-2">
-                                    <Label htmlFor="agreementDate">Agreement Date</Label>
+                                    <Label htmlFor="agreementDate">Agreement date</Label>
                                     <Input type="date" id="agreementDate" name="agreementDate" defaultValue={property?.agreementDate ? new Date(property.agreementDate).toISOString().split('T')[0] : ""} />
                                 </div>
                                 <div className="space-y-2 col-span-3">
-                                    <Label htmlFor="agreementNotes">Agreement Notes</Label>
+                                    <Label htmlFor="agreementNotes">Agreement notes</Label>
                                     <Textarea id="agreementNotes" name="agreementNotes" defaultValue={property?.agreementNotes || ""} className="min-h-[100px]" />
                                 </div>
                             </div>

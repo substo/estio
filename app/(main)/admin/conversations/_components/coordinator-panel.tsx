@@ -210,7 +210,7 @@ export function CoordinatorPanel({
                     <ListTodo className="h-4 w-4 text-primary" />
                     <h3 className="font-semibold text-sm text-foreground">AI Coordinator</h3>
                     {planProgressLabel && (
-                        <Badge variant="secondary" className="text-[9px] h-4 px-1">
+                        <Badge variant="secondary" className="text-xs h-4 px-1">
                             {planProgressLabel}
                         </Badge>
                     )}
@@ -242,7 +242,7 @@ export function CoordinatorPanel({
                         type="button"
                         variant={sidebarTab === "overview" ? "default" : "outline"}
                         size="sm"
-                        className="h-7 text-[11px]"
+                        className="h-7 text-xs"
                         onClick={() => setSidebarTab("overview")}
                     >
                         Overview
@@ -251,7 +251,7 @@ export function CoordinatorPanel({
                         type="button"
                         variant={sidebarTab === "tasks" ? "default" : "outline"}
                         size="sm"
-                        className="h-7 text-[11px]"
+                        className="h-7 text-xs"
                         onClick={() => setSidebarTab("tasks")}
                     >
                         Tasks{taskOpenCount > 0 ? ` (${taskOpenCount})` : ''}
@@ -260,7 +260,7 @@ export function CoordinatorPanel({
                         type="button"
                         variant={sidebarTab === "viewings" ? "default" : "outline"}
                         size="sm"
-                        className="h-7 text-[11px]"
+                        className="h-7 text-xs"
                         onClick={() => setSidebarTab("viewings")}
                     >
                         Viewings{upcomingViewingCount > 0 ? ` (${upcomingViewingCount})` : ''}
@@ -296,12 +296,12 @@ export function CoordinatorPanel({
                                             {contact.contactName || "Unknown Contact"}
                                         </span>
                                         {!!contact.unreadCount && contact.unreadCount > 0 && (
-                                            <Badge variant="secondary" className="h-4 px-1 text-[9px]">
+                                            <Badge variant="secondary" className="h-4 px-1 text-xs">
                                                 {contact.unreadCount > 99 ? "99+" : contact.unreadCount}
                                             </Badge>
                                         )}
                                     </div>
-                                    <div className="text-[10px] text-form-muted truncate mt-0.5">
+                                    <div className="text-xs text-form-muted truncate mt-0.5">
                                         {contact.contactEmail || contact.contactPhone || "No contact details"}
                                     </div>
                                 </button>

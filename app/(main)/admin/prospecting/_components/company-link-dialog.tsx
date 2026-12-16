@@ -21,7 +21,6 @@ import { Button } from '@/components/ui/button';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
-import { Badge } from '@/components/ui/badge';
 
 interface CompanyLinkDialogProps {
   prospectId: string | null;
@@ -191,11 +190,11 @@ export function CompanyLinkDialog({
     return (
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <Label className="text-xs uppercase tracking-wide text-muted-foreground">Candidate Companies</Label>
+          <Label className="text-xs font-medium text-form-muted">Candidate companies</Label>
           {hasSingleHighConfidence && (
-            <Badge variant="default" className="text-[10px]">
+            <span className="fm-tag fm-tag--ok">
               High confidence
-            </Badge>
+            </span>
           )}
         </div>
 
@@ -217,10 +216,10 @@ export function CompanyLinkDialog({
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-medium leading-tight">{candidate.name}</span>
-                  <span className="text-[11px] text-muted-foreground">{Math.round(candidate.confidence * 100)}%</span>
+                  <span className="text-xs text-muted-foreground">{Math.round(candidate.confidence * 100)}%</span>
                 </div>
-                <div className="text-[11px] text-muted-foreground">{candidate.evidence.join(' · ')}</div>
-                <div className="text-[11px] text-muted-foreground truncate">
+                <div className="text-xs text-muted-foreground">{candidate.evidence.join(' · ')}</div>
+                <div className="text-xs text-muted-foreground truncate">
                   {[candidate.website, candidate.phone, candidate.email].filter(Boolean).join(' · ') || 'No extra details'}
                 </div>
               </div>
@@ -284,14 +283,14 @@ export function CompanyLinkDialog({
                   </Button>
                 </div>
               ) : (
-                <Badge variant="outline" className="w-fit text-xs">No plausible matches found</Badge>
+                <span className="fm-tag w-fit">No plausible matches found</span>
               )}
 
               {(selectionMode === 'existing' || (options.candidates.length > 0 && hasSingleHighConfidence)) && renderCandidates()}
 
               {(selectionMode === 'create' || options.candidates.length === 0) && (
                 <div className="space-y-2 rounded-md border p-3">
-                  <Label className="text-xs uppercase tracking-wide text-muted-foreground">Create Company</Label>
+                  <Label className="text-xs font-medium text-form-muted">Create company</Label>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     <div className="sm:col-span-2">
                       <Label className="text-xs">Company name</Label>

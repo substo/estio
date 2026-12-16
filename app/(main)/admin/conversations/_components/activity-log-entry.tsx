@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { FormButton, FormDialog } from '@/components/form';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Pencil, UserPlus, Home, Merge, Import, NotebookPen, HelpCircle, Languages, ListChecks, Phone, PhoneCall, PhoneOff, ShieldCheck, Trash2, Check, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -462,7 +463,6 @@ function ActivityLogEntryComponent({ item, contactName, surfaceTheme, onActivity
     };
 
     const handleDelete = () => {
-        if (!window.confirm("Delete this activity note?")) return;
         startMutation(async () => {
             try {
                 const result = await deleteConversationActivityEntry(item.id, "Deleted by user");
@@ -475,6 +475,12 @@ function ActivityLogEntryComponent({ item, contactName, surfaceTheme, onActivity
                 toast.error(error?.message || "Failed to delete note");
             }
         });
+    };
+
+    const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+    const confirmDelete = () => {
+        setDeleteConfirmOpen(false);
+        handleDelete();
     };
 
     useEffect(() => {
@@ -524,18 +530,18 @@ function ActivityLogEntryComponent({ item, contactName, surfaceTheme, onActivity
                         <div className={cn("flex items-center justify-center p-0.5 rounded-full", iconColor)}>
                             <Icon className="w-3 h-3" />
                         </div>
-                        <span className="text-[11px] font-medium text-form-body sm:whitespace-nowrap">
+                        <span className="text-xs font-medium text-form-body sm:whitespace-nowrap">
                             {actionLabel}
                         </span>
-                        <span className="text-[10px] text-form-muted capitalize min-w-0 truncate max-w-[36vw] sm:max-w-[180px]">
+                        <span className="text-xs text-form-muted capitalize min-w-0 truncate max-w-[36vw] sm:max-w-[180px]">
                             by {userLabel}
                         </span>
                         {contactName ? (
-                            <span className="text-[10px] text-form-muted min-w-0 flex-1 truncate" title={contactName}>
+                            <span className="text-xs text-form-muted min-w-0 flex-1 truncate" title={contactName}>
                                 · {contactName}
                             </span>
                         ) : null}
-                        <span className="text-[10px] tabular-nums font-mono text-form-muted ml-1 shrink-0 sm:whitespace-nowrap">
+                        <span className="text-xs tabular-nums font-mono text-form-muted ml-1 shrink-0 sm:whitespace-nowrap">
                             {format(new Date(item.createdAt), 'MMM d, h:mm a')}
                         </span>
                     </div>
@@ -550,13 +556,13 @@ function ActivityLogEntryComponent({ item, contactName, surfaceTheme, onActivity
                         <div className="flex items-start gap-2">
                             <div className="min-w-0 flex-1 text-form-body text-xs whitespace-pre-wrap leading-snug">
                                 {manualEntryDateLabel && (
-                                    <div className="mb-1 font-mono text-[10px] text-form-muted">
+                                    <div className="mb-1 font-mono text-xs text-form-muted">
                                         {manualEntryDateLabel}
                                     </div>
                                 )}
                                 <LinkifiedText text={description} />
                                 {isPendingManualEntry && (
-                                    <div className="mt-1 text-[10px] text-form-muted">
+                                    <div className="mt-1 text-xs text-form-muted">
                                         Saving...
                                     </div>
                                 )}
@@ -579,7 +585,7 @@ function ActivityLogEntryComponent({ item, contactName, surfaceTheme, onActivity
                                         variant="ghost"
                                         size="icon"
                                         className="h-6 w-6 text-form-danger hover:text-form-danger"
-                                        onClick={handleDelete}
+                                        onClick={() => setDeleteConfirmOpen(true)}
                                         disabled={isMutating}
                                         title="Delete note"
                                     >
@@ -609,7 +615,7 @@ function ActivityLogEntryComponent({ item, contactName, surfaceTheme, onActivity
                             <div className="mt-2 grid gap-1.5">
                                 {changes.map((change, idx) => (
                                     <div key={idx} className="rounded-md border border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-[color:color-mix(in_srgb,var(--form-added-bg)_60%,var(--form-surface))] px-2.5 py-1.5">
-                                        <div className="text-[10px] font-semibold uppercase text-form-added-text">
+                                        <div className="text-xs font-medium text-form-muted">
                                             {formatHistoryFieldName(change.field)}
                                         </div>
                                         <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
@@ -701,7 +707,7 @@ function ActivityLogEntryComponent({ item, contactName, surfaceTheme, onActivity
                                 <div className="space-y-2">
                                     {Array.isArray(preview.messages) && preview.messages.length > 0 ? preview.messages.map((message: any) => (
                                         <div key={message.id} className="rounded-md border px-3 py-2 text-sm">
-                                            <div className="mb-1 flex items-center justify-between text-[11px] uppercase tracking-wide text-muted-foreground">
+                                            <div className="mb-1 flex items-center justify-between text-xs text-muted-foreground">
                                                 <span>{message.speaker}</span>
                                                 <span>{message.timestamp ? format(new Date(message.timestamp), 'MMM d, h:mm a') : ''}</span>
                                             </div>
@@ -753,6 +759,19 @@ function ActivityLogEntryComponent({ item, contactName, surfaceTheme, onActivity
                     </div>
                 </DialogContent>
             </Dialog>
+
+            <FormDialog
+                open={deleteConfirmOpen}
+                onOpenChange={setDeleteConfirmOpen}
+                title="Delete this note?"
+                description="This removes the note from the conversation. It cannot be undone."
+                actions={
+                    <>
+                        <FormButton variant="ghost" onClick={() => setDeleteConfirmOpen(false)}>Cancel</FormButton>
+                        <FormButton variant="danger" onClick={confirmDelete}>Delete note</FormButton>
+                    </>
+                }
+            />
         </div>
     );
 }

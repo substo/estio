@@ -747,7 +747,7 @@ export function ConversationComposer({
                                     type="button"
                                     variant={isNoteMode ? "ghost" : "secondary"}
                                     size="sm"
-                                    className="h-7 gap-1.5 px-2 text-[11px]"
+                                    className="h-7 gap-1.5 px-2 text-xs"
                                     onClick={() => setComposerMode("reply")}
                                 >
                                     <MessageSquare className="h-3.5 w-3.5" />
@@ -758,7 +758,7 @@ export function ConversationComposer({
                                     variant={isNoteMode ? "secondary" : "ghost"}
                                     size="sm"
                                     className={cn(
-                                        "h-7 gap-1.5 px-2 text-[11px]",
+                                        "h-7 gap-1.5 px-2 text-xs",
                                         isNoteMode && "border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg text-form-notice hover:bg-form-notice-bg"
                                     )}
                                     onClick={() => {
@@ -777,7 +777,7 @@ export function ConversationComposer({
                                 variant={suggestedResponsesCollapsed ? "secondary" : "ghost"}
                                 size="sm"
                                 className={cn(
-                                    "h-7 gap-1.5 px-2 text-[11px]",
+                                    "h-7 gap-1.5 px-2 text-xs",
                                     suggestedResponsesCollapsed && "border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-form-soft text-form-accent hover:bg-form-soft"
                                 )}
                                 onClick={onToggleSuggestedResponses}
@@ -791,19 +791,19 @@ export function ConversationComposer({
                 )}
 
                 {replyingToLabel && !isNoteMode ? (
-                    <div className="px-1 pb-1 text-[11px] text-form-muted">
+                    <div className="px-1 pb-1 text-xs text-form-muted">
                         Replying to <span className="font-medium text-form-body">{replyingToLabel}</span>
                     </div>
                 ) : null}
 
                 {(isUnavailable || sendUnavailableReason || blockedSendReason) && (
-                    <div className="px-1 pb-1 text-[11px] text-form-notice">
+                    <div className="px-1 pb-1 text-xs text-form-notice">
                         {blockedSendReason || sendUnavailableReason || "Composer unavailable until a contact is selected."}
                     </div>
                 )}
 
                 {whatsAppCallRequestError && (
-                    <div className="px-1 pb-1 text-[11px] text-form-notice">
+                    <div className="px-1 pb-1 text-xs text-form-notice">
                         {whatsAppCallRequestError}
                     </div>
                 )}
@@ -830,7 +830,7 @@ export function ConversationComposer({
                             <div className="font-medium leading-4">{whatsAppCallState.label}</div>
                             <div className="mt-0.5 leading-4 opacity-85">{whatsAppCallState.detail}</div>
                             {(whatsAppCallState.whatsappCallId || whatsAppCallState.bridgeCallId) && (
-                                <div className="mt-1 truncate font-mono text-[10px] opacity-70">
+                                <div className="mt-1 truncate font-mono text-xs opacity-70">
                                     {whatsAppCallState.whatsappCallId || whatsAppCallState.bridgeCallId}
                                 </div>
                             )}
@@ -840,7 +840,7 @@ export function ConversationComposer({
                                         type="button"
                                         variant="outline"
                                         size="sm"
-                                        className="h-7 gap-1.5 rounded-md border-current/20 bg-white/70 px-2 text-[11px] text-current hover:bg-white"
+                                        className="h-7 gap-1.5 rounded-md border-current/20 bg-white/70 px-2 text-xs text-current hover:bg-white"
                                         disabled={sending || isUnavailable}
                                         onClick={handleSendWhatsAppCallLink}
                                     >
@@ -851,7 +851,7 @@ export function ConversationComposer({
                                         href={whatsAppCallState.fallbackCallLink}
                                         target="_blank"
                                         rel="noreferrer"
-                                        className="rounded-md px-2 py-1 text-[11px] font-medium underline-offset-2 hover:underline"
+                                        className="rounded-md px-2 py-1 text-xs font-medium underline-offset-2 hover:underline"
                                     >
                                         Open link
                                     </a>
@@ -913,7 +913,7 @@ export function ConversationComposer({
 
                     {!isNoteMode && canUseWriteTranslation && hasTranslationPreview && (
                         <div className="mx-3 mb-2 rounded-md border border-form-line bg-form-soft px-2.5 py-2 text-xs">
-                            <div className="mb-1 flex items-center justify-between gap-2 text-[11px] text-form-muted">
+                            <div className="mb-1 flex items-center justify-between gap-2 text-xs text-form-muted">
                                 <span>
                                     Will send to customer
                                     {translationPreviewLanguage ? ` (${translationPreviewLanguage})` : ""}
@@ -934,7 +934,7 @@ export function ConversationComposer({
 
                     {!isNoteMode && latestAiDraftFeedback?.aiOutput && (
                         <div
-                            className="mx-2 mb-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-[color:color-mix(in_srgb,var(--form-soft)_70%,var(--form-surface))] px-2 py-1 text-[10px] text-form-accent"
+                            className="mx-2 mb-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-[color:color-mix(in_srgb,var(--form-soft)_70%,var(--form-surface))] px-2 py-1 text-xs text-form-accent"
                             title={[
                                 latestAiDraftFeedback.reasoning,
                                 formatAiDraftRouteReason(latestAiDraftFeedback.routeReason),
@@ -963,7 +963,7 @@ export function ConversationComposer({
                                     step={300}
                                     value={addNoteDate}
                                     onChange={(event) => setAddNoteDate(event.target.value)}
-                                    className="h-7 w-[190px] border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-white/80 px-2 text-[11px]"
+                                    className="h-7 w-[210px] border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-white/80 px-2 text-xs"
                                     disabled={addingNote || improvingNote}
                                 />
                                 {onGenerateDraft && (
@@ -971,7 +971,7 @@ export function ConversationComposer({
                                         type="button"
                                         variant="ghost"
                                         size="sm"
-                                        className="h-7 gap-1 px-2 text-[11px] text-form-notice hover:bg-form-notice-bg hover:text-form-notice"
+                                        className="h-7 gap-1 px-2 text-xs text-form-notice hover:bg-form-notice-bg hover:text-form-notice"
                                         onClick={handleImproveNote}
                                         disabled={improvingNote || addingNote || !noteHasDraft}
                                     >
@@ -982,7 +982,7 @@ export function ConversationComposer({
                                 <Button
                                     type="button"
                                     size="sm"
-                                    className="h-7 gap-1 rounded-lg bg-form-notice px-3 text-[11px] text-white hover:bg-form-notice"
+                                    className="h-7 gap-1 rounded-lg bg-form-notice px-3 text-xs text-white hover:bg-form-notice"
                                     onClick={handleAddNote}
                                     disabled={addingNote || improvingNote || !noteHasDraft}
                                 >
@@ -999,7 +999,7 @@ export function ConversationComposer({
                                 disabled={isUnavailable}
                             >
                                 <SelectTrigger
-                                    className={cn("h-7 w-[92px] text-[11px] border-0 px-2 sm:w-auto sm:min-w-[85px]", resolvedSurfaceTheme.composerControlClassName)}
+                                    className={cn("h-7 w-[104px] text-xs border-0 px-2 sm:w-auto sm:min-w-[96px]", resolvedSurfaceTheme.composerControlClassName)}
                                     title={channelSelectorTitle}
                                 >
                                     <SelectValue />
@@ -1022,7 +1022,7 @@ export function ConversationComposer({
                                         value={modelSelection}
                                         onValueChange={handleModelChange}
                                         disabled={isUnavailable}
-                                        triggerClassName={cn("h-7 w-[112px] text-[11px] border-0 px-2 sm:w-[110px]", resolvedSurfaceTheme.composerControlClassName)}
+                                        triggerClassName={cn("h-7 w-[124px] text-xs border-0 px-2 sm:w-[122px]", resolvedSurfaceTheme.composerControlClassName)}
                                         itemClassName="text-xs"
                                         models={availableModels}
                                     />
@@ -1032,7 +1032,7 @@ export function ConversationComposer({
                                         disabled={isUnavailable}
                                     >
                                         <SelectTrigger
-                                            className={cn("h-7 w-[96px] border-0 px-2 text-[11px]", resolvedSurfaceTheme.composerControlClassName)}
+                                            className={cn("h-7 w-[108px] border-0 px-2 text-xs", resolvedSurfaceTheme.composerControlClassName)}
                                             title="Choose how detailed the AI draft should be"
                                             aria-label="AI draft output length"
                                         >
@@ -1056,7 +1056,7 @@ export function ConversationComposer({
                                             <Button
                                                 type="button"
                                                 variant="ghost"
-                                                className={cn("h-7 w-[min(100%,172px)] min-w-[148px] justify-between text-[11px] border-0 px-2 sm:w-[144px] sm:min-w-0", resolvedSurfaceTheme.composerControlClassName)}
+                                                className={cn("h-7 w-[min(100%,184px)] min-w-[160px] justify-between text-xs border-0 px-2 sm:w-[156px] sm:min-w-0", resolvedSurfaceTheme.composerControlClassName)}
                                                 disabled={isUnavailable || !onSetReplyLanguageOverride || savingReplyLanguage}
                                             >
                                                 <span className="truncate">{selectedReplyLanguageLabel}</span>
@@ -1107,7 +1107,7 @@ export function ConversationComposer({
                                         size="sm"
                                         onClick={() => void handlePreviewTranslation()}
                                         disabled={isUnavailable || previewingTranslation || !draft.trim()}
-                                        className={cn("h-7 text-[11px] font-medium gap-1 px-1.5 sm:px-2", resolvedSurfaceTheme.composerIconButtonClassName)}
+                                        className={cn("h-7 text-xs font-medium gap-1 px-1.5 sm:px-2", resolvedSurfaceTheme.composerIconButtonClassName)}
                                     >
                                         {previewingTranslation ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
                                         {previewingTranslation ? "..." : "Preview"}
@@ -1124,7 +1124,7 @@ export function ConversationComposer({
                                             variant="ghost"
                                             size="sm"
                                             disabled={isUnavailable || generatingDraft}
-                                            className="h-7 text-[11px] font-medium text-form-accent hover:text-form-accent hover:bg-form-soft gap-1 px-1.5 sm:px-2"
+                                            className="h-7 text-xs font-medium text-form-accent hover:text-form-accent hover:bg-form-soft gap-1 px-1.5 sm:px-2"
                                         >
                                             {generatingDraft ? (
                                                 <Loader2 className="w-3 h-3 animate-spin" />
@@ -1142,7 +1142,7 @@ export function ConversationComposer({
                                                     type="button"
                                                     variant="ghost"
                                                     size="sm"
-                                                    className="h-8 justify-start px-2 text-[11px] text-form-body"
+                                                    className="h-8 justify-start px-2 text-xs text-form-body"
                                                     onClick={() => runAiDraftCommand(action === "Best next reply" ? undefined : action)}
                                                     disabled={generatingDraft}
                                                 >
@@ -1183,7 +1183,7 @@ export function ConversationComposer({
                         )}
 
                         <div className="ml-auto flex w-full min-w-0 flex-wrap items-center justify-end gap-2 pt-1 sm:gap-1.5 sm:pt-0">
-                            <span className="text-[10px] text-form-muted hidden sm:inline">⌘↵</span>
+                            <span className="text-xs text-form-muted hidden sm:inline">⌘↵</span>
                             {selectedChannel === "WhatsApp" && (
                                 <>
                                     <Button
@@ -1192,8 +1192,8 @@ export function ConversationComposer({
                                         size="sm"
                                         className={cn(MOBILE_TOOLBAR_ICON_BUTTON_CLASS, resolvedSurfaceTheme.composerIconButtonClassName)}
                                         onClick={() => void handleRequestWhatsAppCall()}
-                                        title="Start WhatsApp Call"
-                                        aria-label="Start WhatsApp Call"
+                                        title="Start WhatsApp call"
+                                        aria-label="Start WhatsApp call"
                                         disabled={isUnavailable || sending || isRecording || requestingWhatsAppCall}
                                     >
                                         {requestingWhatsAppCall ? (
@@ -1238,11 +1238,11 @@ export function ConversationComposer({
                                 </>
                             )}
                             {selectedChannel === "SMS" && draft.length > 0 && (
-                                <span className="text-[10px] text-form-muted">{draft.length}</span>
+                                <span className="text-xs text-form-muted">{draft.length}</span>
                             )}
                             {showSmsRelaySegmentInfo && (
                                 <span
-                                    className={cn("text-[10px] whitespace-nowrap", smsRelaySegmentTone)}
+                                    className={cn("text-xs whitespace-nowrap", smsRelaySegmentTone)}
                                     title={smsRelaySegmentTitle}
                                 >
                                     {smsRelaySegmentLabel}
@@ -1277,19 +1277,19 @@ export function ConversationComposer({
                                         <div className="space-y-2">
                                             <div className="flex items-center justify-between gap-2">
                                                 <div className="text-xs font-semibold text-form-ink">Schedule message</div>
-                                                <div className="text-[10px] text-form-muted">{selectedChannel}</div>
+                                                <div className="text-xs text-form-muted">{selectedChannel}</div>
                                             </div>
                                             <div className="rounded-md border border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-form-added-bg px-2.5 py-2 text-form-body">
-                                                <div className="text-[10px] font-semibold uppercase tracking-normal text-form-added-text">Will send at</div>
+                                                <div className="text-xs font-medium tracking-normal text-form-muted">Will send at</div>
                                                 <div className="text-lg font-semibold leading-6 text-form-ink">
                                                     {scheduleSendSummary.time || "Choose a time"}
                                                 </div>
-                                                <div className="text-[11px] text-form-body">
+                                                <div className="text-xs text-form-body">
                                                     {scheduleSendSummary.date || "Select a future date"}
                                                     <span className="mx-1 text-form-muted">·</span>
                                                     {scheduleSendSummary.timeZoneLabel}
                                                 </div>
-                                                <div className="mt-1 text-[10px] text-form-added-text">
+                                                <div className="mt-1 text-xs text-form-added-text">
                                                     This is the exact send time on this device.
                                                 </div>
                                             </div>
@@ -1325,12 +1325,12 @@ export function ConversationComposer({
                                                     : "No message drafted."}
                                             </div>
                                             {!scheduleError && scheduleTimingWarning && (
-                                                <div className="rounded border border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg px-2 py-1 text-[11px] text-form-notice">
+                                                <div className="rounded border border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg px-2 py-1 text-xs text-form-notice">
                                                     {scheduleTimingWarning}
                                                 </div>
                                             )}
                                             {scheduleError && (
-                                                <div className="rounded border border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg px-2 py-1 text-[11px] text-form-danger">
+                                                <div className="rounded border border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg px-2 py-1 text-xs text-form-danger">
                                                     {scheduleError}
                                                 </div>
                                             )}
@@ -1372,7 +1372,7 @@ export function ConversationComposer({
                                     aria-label={`Send in ${autoTranslateTargetLabel}`}
                                 >
                                     {sending ? <Loader2 className={cn(TOOLBAR_ICON_CLASS, "animate-spin")} /> : <Send className={TOOLBAR_ICON_CLASS} />}
-                                    <span className="ml-1 text-[11px]">Send in {autoTranslateTargetLabel}</span>
+                                    <span className="ml-1 text-xs">Send in {autoTranslateTargetLabel}</span>
                                 </Button>
                             ) : willAutoTranslate ? (
                                 <Button
@@ -1391,7 +1391,7 @@ export function ConversationComposer({
                                     aria-label={`Send in ${autoTranslateTargetLabel}`}
                                 >
                                     {sending ? <Loader2 className={cn(TOOLBAR_ICON_CLASS, "animate-spin")} /> : <Send className={TOOLBAR_ICON_CLASS} />}
-                                    <span className="text-[11px]">Send in {autoTranslateTargetLabel}</span>
+                                    <span className="text-xs">Send in {autoTranslateTargetLabel}</span>
                                 </Button>
                             ) : (
                                 <Button
@@ -1423,7 +1423,7 @@ export function ConversationComposer({
                             type="button"
                             variant="ghost"
                             size="sm"
-                            className="h-6 gap-1 px-1.5 text-[10px] text-form-muted hover:bg-form-soft hover:text-form-body"
+                            className="h-7 gap-1 px-1.5 text-xs text-form-muted hover:bg-form-soft hover:text-form-body"
                             onClick={undoAiDraft}
                             disabled={isUnavailable || generatingDraft || sending}
                             title="Restore the composer text from before the last AI draft"
@@ -1434,7 +1434,7 @@ export function ConversationComposer({
                     </div>
                 )}
                 {!isNoteMode && onGenerateDraft && (
-                    <div className="px-1 pt-1 text-[10px] text-form-muted">
+                    <div className="px-1 pt-1 text-xs text-form-muted">
                         {willAutoTranslate
                             ? `View messages in: ${resolvedViewingLanguageLabel} · Working draft: ${resolvedDraftLanguageLabel} · Will send in: ${autoTranslateTargetLabel} · ${replyLanguageSourceHint}`
                             : `View messages in: ${resolvedViewingLanguageLabel} · Working draft: ${resolvedDraftLanguageLabel} · Send replies in: ${autoTranslateTargetLabel} · ${replyLanguageSourceHint}`
@@ -1443,7 +1443,7 @@ export function ConversationComposer({
                 )}
                 {showSmsRelaySegmentInfo && smsSegmentInfo.segments > 1 && (
                     <div className={cn(
-                        "px-1 pt-1 text-[10px]",
+                        "px-1 pt-1 text-xs",
                         smsSegmentInfo.encoding === "unicode" ? "text-form-notice" : "text-form-muted"
                     )}>
                         {smsSegmentInfo.encoding === "unicode"

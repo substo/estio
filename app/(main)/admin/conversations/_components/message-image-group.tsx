@@ -53,7 +53,7 @@ export function MessageImageGroup({ group, contactName }: MessageImageGroupProps
                         <Images className="h-3.5 w-3.5 shrink-0" />
                         <span className="truncate">{group.items.length} images</span>
                     </span>
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-black/10 px-2 py-1 text-[11px] font-medium">
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-black/10 px-2 py-1 text-xs font-medium">
                         <Maximize2 className="h-3 w-3" />
                         Open
                     </span>
@@ -76,7 +76,7 @@ export function MessageImageGroup({ group, contactName }: MessageImageGroupProps
                     ))}
                 </div>
             </button>
-            <div className={cn("mt-1 px-1 text-[10px]", isOutbound ? "text-right" : "text-left", theme.timestampTextClassName)}>
+            <div className={cn("mt-1 px-1 text-xs", isOutbound ? "text-right" : "text-left", theme.timestampTextClassName)}>
                 <StudioTime value={group.messages[group.messages.length - 1]?.dateAdded || Date.now()} />
                 {!isOutbound && contactName ? ` • ${contactName}` : ""}
             </div>

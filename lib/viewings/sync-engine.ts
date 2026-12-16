@@ -25,6 +25,7 @@ export type ViewingSyncSkipReason =
     | 'google_missing_calendar'
     | 'google_missing_credentials'
     | 'ghl_missing_calendar'
+    | 'ghl_missing_contact'
     | 'ghl_missing_location_connection'
     | 'viewing_not_found';
 export type ViewingSyncProviderDecision = {
@@ -137,7 +138,11 @@ function getProviderEligibility(viewing: SyncViewingRecord): {
     const availableProviders: ViewingProvider[] = [];
     const skippedProviders: ViewingSyncProviderDecision[] = [];
 
-    if (isGhlIntegrationEnabled() && viewing.contact.location.ghlAccessToken && viewing.contact.location.ghlLocationId && viewing.user.ghlCalendarId) {
+    // A viewing can exist without a contact. GHL needs a contact, so skip GHL and keep Google working.
+    const contactLocation = viewing.contact?.location ?? null;
+    if (!viewing.contact) {
+        skippedProviders.push({ provider: 'ghl', reason: 'ghl_missing_contact' });
+    } else if (isGhlIntegrationEnabled() && contactLocation?.ghlAccessToken && contactLocation.ghlLocationId && viewing.user.ghlCalendarId) {
         availableProviders.push('ghl');
     } else {
         skippedProviders.push({
@@ -165,13 +170,16 @@ async function getViewingSyncRecord(viewingId: string, provider: ViewingProvider
 }
 
 function toProviderViewingPayload(viewing: SyncViewingRecord) {
-    const contactName = viewing.contact.name || [viewing.contact.firstName, viewing.contact.lastName].filter(Boolean).join(' ') || 'Unknown Contact';
+    const contact = viewing.contact;
+    const contactName = contact
+        ? contact.name || [contact.firstName, contact.lastName].filter(Boolean).join(' ') || 'Unknown Contact'
+        : 'Unknown Contact';
     return {
         date: viewing.date,
         notes: viewing.notes,
         status: viewing.status,
         scheduledTimeZone: (viewing as any).scheduledTimeZone || null,
-        propertyTitle: viewing.property.title,
+        propertyTitle: viewing.property?.title || undefined,
         contactName,
         userId: viewing.userId,
         title: (viewing as any).title || null,
@@ -182,8 +190,13 @@ function toProviderViewingPayload(viewing: SyncViewingRecord) {
 }
 
 async function syncViewingToGhl(job: ViewingOutbox, viewing: SyncViewingRecord): Promise<ViewingSyncOperationResult> {
-    const accessToken = viewing.contact.location.ghlAccessToken;
-    const ghlLocationId = viewing.contact.location.ghlLocationId;
+    const contact = viewing.contact;
+    if (!contact) {
+        throw new Error('Cannot sync viewing to GHL: viewing has no contact');
+    }
+
+    const accessToken = contact.location.ghlAccessToken;
+    const ghlLocationId = contact.location.ghlLocationId;
     const ghlCalendarId = viewing.user.ghlCalendarId;
 
     if (!isGhlIntegrationEnabled()) {
@@ -194,9 +207,9 @@ async function syncViewingToGhl(job: ViewingOutbox, viewing: SyncViewingRecord):
         throw new Error('GHL sync unavailable: location not connected or no calendar assigned');
     }
 
-    let ghlContactId = viewing.contact.ghlContactId;
+    let ghlContactId = contact.ghlContactId;
     if (!ghlContactId) {
-        ghlContactId = await ensureRemoteContact(viewing.contact.id, ghlLocationId, accessToken);
+        ghlContactId = await ensureRemoteContact(contact.id, ghlLocationId, accessToken);
     }
 
     if (!ghlContactId) {
@@ -454,7 +467,7 @@ export async function enqueueViewingSyncJobs(options: {
             await db.viewingOutbox.create({
                 data: {
                     viewingId: viewing.id,
-                    locationId: (viewing as any).contact.locationId || '',
+                    locationId: viewing.contact?.locationId || '',
                     provider,
                     operation: options.operation,
                     status: 'pending',

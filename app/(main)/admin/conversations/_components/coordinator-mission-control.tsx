@@ -69,17 +69,17 @@ export function CoordinatorMissionControl({
                         <div className="mb-2 p-2 bg-[color:color-mix(in_srgb,var(--form-soft)_50%,var(--form-surface))] border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] rounded text-xs space-y-1.5">
                             <div className="flex justify-between items-center border-b border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] pb-1">
                                 <span className="font-semibold text-form-accent">Analysis Complete</span>
-                                <Badge variant={orchestrationResult.requiresHumanApproval ? "destructive" : "outline"} className="text-[10px] h-4">
+                                <Badge variant={orchestrationResult.requiresHumanApproval ? "destructive" : "outline"} className="text-xs h-4">
                                     {orchestrationResult.requiresHumanApproval ? "Review Req" : "Ready"}
                                 </Badge>
                             </div>
                             <div className="grid grid-cols-2 gap-1">
                                 <div>
-                                    <span className="text-[10px] text-muted-foreground block">Intent</span>
+                                    <span className="text-xs text-muted-foreground block">Intent</span>
                                     <span className="font-medium text-form-accent">{orchestrationResult.intent}</span>
                                 </div>
                                 <div>
-                                    <span className="text-[10px] text-muted-foreground block">Sentiment</span>
+                                    <span className="text-xs text-muted-foreground block">Sentiment</span>
                                     <span className="font-medium text-form-accent">{orchestrationResult.sentiment?.emotion}</span>
                                 </div>
                             </div>
@@ -92,7 +92,7 @@ export function CoordinatorMissionControl({
                         </div>
                     )}
 
-                    <label className="text-[11px] text-muted-foreground uppercase font-medium">Coordinator Goal</label>
+                    <label className="text-xs text-form-muted font-medium">Coordinator Goal</label>
                     <Textarea
                         className="bg-muted/50 min-h-[60px] text-sm resize-none"
                         value={goal}
@@ -128,8 +128,8 @@ export function CoordinatorMissionControl({
             ) : (
                 <div className="space-y-2 bg-card border rounded-md shadow-sm overflow-hidden flex flex-col max-h-[400px]">
                     <div className="p-2 px-3 bg-[color:color-mix(in_srgb,var(--form-soft)_50%,var(--form-surface))] border-b flex justify-between items-center shrink-0">
-                        <span className="text-[11px] font-bold text-form-accent uppercase tracking-wider">Follow-up Plan</span>
-                        <Button variant="ghost" size="sm" className="h-5 p-0 text-[10px] text-muted-foreground hover:text-destructive" onClick={() => setPlan([])}>Reset</Button>
+                        <span className="text-xs font-medium text-form-accent">Follow-up Plan</span>
+                        <Button variant="ghost" size="sm" className="h-5 p-0 text-xs text-muted-foreground hover:text-destructive" onClick={() => setPlan([])}>Reset</Button>
                     </div>
                     <div className="overflow-y-auto flex-1 p-0">
                         {plan.map((task) => (
@@ -145,7 +145,7 @@ export function CoordinatorMissionControl({
                                 </div>
                                 <div className="flex-1">
                                     <div className={cn("font-medium", task.status === 'done' ? 'text-muted-foreground line-through' : 'text-foreground')}>{task.title}</div>
-                                    {task.result && <div className="text-[10px] text-muted-foreground mt-0.5 line-clamp-2">{task.result}</div>}
+                                    {task.result && <div className="text-xs text-muted-foreground mt-0.5 line-clamp-2">{task.result}</div>}
                                 </div>
                             </div>
                         ))}
@@ -203,7 +203,7 @@ export function CoordinatorMissionControl({
                                 <span className="text-xs font-medium text-form-accent">AI Reasoning</span>
                             </div>
                             <div className="flex items-center gap-2">
-                                <span className="text-[10px] text-[color:color-mix(in_srgb,var(--form-accent)_80%,transparent)]">{thinkingExpanded ? 'Hide' : 'View'}</span>
+                                <span className="text-xs text-[color:color-mix(in_srgb,var(--form-accent)_80%,transparent)]">{thinkingExpanded ? 'Hide' : 'View'}</span>
                                 {thinkingExpanded ? <ChevronUp className="h-3.5 w-3.5 text-form-accent" /> : <ChevronDown className="h-3.5 w-3.5 text-form-accent" />}
                             </div>
                         </CollapsibleTrigger>
@@ -213,15 +213,15 @@ export function CoordinatorMissionControl({
                         <CollapsibleContent>
                             {thoughtSteps.length > 0 && (
                                 <div className="border-t border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-background/40 p-2.5 space-y-2">
-                                    <div className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">Step-by-Step Thinking</div>
+                                    <div className="text-xs font-medium text-form-muted">Step-by-Step Thinking</div>
                                     {thoughtSteps.map((step) => (
                                         <div key={step.step} className="flex gap-2 text-xs">
-                                            <div className="flex-shrink-0 w-4 h-4 rounded-full bg-[color:color-mix(in_srgb,var(--form-soft)_80%,var(--form-surface))] text-form-accent flex items-center justify-center font-medium text-[9px] mt-0.5">
+                                            <div className="flex-shrink-0 w-4 h-4 rounded-full bg-[color:color-mix(in_srgb,var(--form-soft)_80%,var(--form-surface))] text-form-accent flex items-center justify-center font-medium text-xs mt-0.5">
                                                 {step.step}
                                             </div>
                                             <div className="flex-1">
-                                                <div className="text-foreground font-medium text-[11px]">{step.description}</div>
-                                                <div className="text-muted-foreground mt-0.5 text-[10px]">{step.conclusion}</div>
+                                                <div className="text-foreground font-medium text-xs">{step.description}</div>
+                                                <div className="text-muted-foreground mt-0.5 text-xs">{step.conclusion}</div>
                                             </div>
                                         </div>
                                     ))}
@@ -234,7 +234,7 @@ export function CoordinatorMissionControl({
                                         variant="ghost"
                                         size="sm"
                                         onClick={() => setTraceModalOpen(true)}
-                                        className="w-full h-6 text-[10px] text-form-accent hover:text-form-accent hover:bg-[color:color-mix(in_srgb,var(--form-soft)_50%,var(--form-surface))]"
+                                        className="w-full h-6 text-xs text-form-accent hover:text-form-accent hover:bg-[color:color-mix(in_srgb,var(--form-soft)_50%,var(--form-surface))]"
                                     >
                                         <Expand className="h-3 w-3 mr-1.5" />
                                         View Full AI Trace

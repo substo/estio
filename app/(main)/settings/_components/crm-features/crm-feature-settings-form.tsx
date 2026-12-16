@@ -218,7 +218,7 @@ function getAiModelProviderLabel(modelId: string): string {
     if (normalized.startsWith("chatgpt_subscription:")) return "ChatGPT Subscription";
     if (normalized.startsWith("openai:")) return "OpenAI API";
     if (normalized.includes("gemini")) return "Google Gemini";
-    return "Other Providers";
+    return "Other providers";
 }
 
 function AiModelSelect({
@@ -334,7 +334,7 @@ async function readJsonResponse<T>(response: Response, fallbackError: string): P
 function ConversationReplyLanguage({ initialData }: { initialData: AiSettingsInitialData }) {
     return (
         <div className="grid gap-2">
-                <Label htmlFor="defaultReplyLanguage">Default Reply Language</Label>
+                <Label htmlFor="defaultReplyLanguage">Default reply language</Label>
                 <select
                     id="defaultReplyLanguage"
                     name="defaultReplyLanguage"
@@ -464,7 +464,7 @@ function LeadIntelligenceSection({
         <div className="space-y-3">
             <div className="space-y-0.5">
                 <Label className="text-xs text-muted-foreground">
-                    Lead Intelligence
+                    Lead intelligence
                 </Label>
                 <p className="text-xs text-muted-foreground">
                     AI identifies real buyer/renter leads, keeps their requirements current, and leaves uncertain cases for review.
@@ -495,7 +495,7 @@ function LeadIntelligenceSection({
                     <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-2">
                         <div className="grid gap-2">
                             <Label htmlFor="contactProfileVerificationModel" className="text-xs text-muted-foreground">
-                                Contact Classification model
+                                Contact classification model
                             </Label>
                             <select
                                 id="contactProfileVerificationModel"
@@ -536,7 +536,7 @@ function LeadIntelligenceSection({
                 <div className="rounded-md bg-form-surface p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
-                            <div className="text-xs font-medium text-foreground">Contact Classification</div>
+                            <div className="text-xs font-medium text-foreground">Contact classification</div>
                             <div className="text-xs text-muted-foreground">Classifies contacts as buyer/renter leads, owners, agents, not leads, or needs review. Confident decisions are applied automatically.</div>
                             <div className="text-xs text-muted-foreground">Last run: {formatDateLabel(contactClassificationRun?.finishedAt || contactProfileVerificationLastRun?.finishedAt)}</div>
                             <div className="mt-1 text-xs font-medium text-foreground">{classificationProgress.statusLabel}</div>
@@ -554,7 +554,7 @@ function LeadIntelligenceSection({
                         <div className="flex flex-wrap gap-2">
                             <Button type="button" size="sm" className="min-h-11 text-xs" disabled={runningAnyContactClassification} onClick={onVerifyContactsNow}>
                                 {activeContactClassificationRun || runningVerifyContactsNow ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5" />}
-                                Verify Contacts Now
+                                Verify contacts now
                             </Button>
                             {activeContactClassificationRun ? (
                                 <Button type="button" variant="outline" size="sm" className="min-h-11 text-xs" onClick={onPauseContactClassification}>
@@ -582,11 +582,11 @@ function LeadIntelligenceSection({
                         </div>
                     </div>
                     <div className="mt-3 grid grid-cols-3 gap-2 md:grid-cols-5">
-                        <div><p className="text-xs text-muted-foreground">To Check</p><p className="text-sm font-semibold">{classificationProgress.queuedCount}</p></div>
+                        <div><p className="text-xs text-muted-foreground">To check</p><p className="text-sm font-semibold">{classificationProgress.queuedCount}</p></div>
                         <div><p className="text-xs text-muted-foreground">Eligible</p><p className="text-sm font-semibold">{classificationProgress.eligibleCount}</p></div>
                         <div><p className="text-xs text-muted-foreground">Checked</p><p className="text-sm font-semibold">{classificationProgress.checkedCount}</p></div>
-                        <div><p className="text-xs text-muted-foreground">Qualified Leads</p><p className="text-sm font-semibold">{classificationProgress.qualifiedLeads}</p></div>
-                        <div><p className="text-xs text-muted-foreground">Needs Review</p><p className="text-sm font-semibold">{pendingVerificationProposals}</p></div>
+                        <div><p className="text-xs text-muted-foreground">Qualified leads</p><p className="text-sm font-semibold">{classificationProgress.qualifiedLeads}</p></div>
+                        <div><p className="text-xs text-muted-foreground">Needs review</p><p className="text-sm font-semibold">{pendingVerificationProposals}</p></div>
                     </div>
                     <div className="mt-3">
                         <div className="h-2 overflow-hidden rounded-full bg-form-soft">
@@ -601,7 +601,7 @@ function LeadIntelligenceSection({
                         </div>
                     </div>
                     <div className="mt-2 text-xs text-muted-foreground">
-                        Verify Contacts Now queues eligible contacts, checks them one by one, applies safe decisions automatically, and leaves only uncertain contacts for review.
+                        Verify contacts now queues eligible contacts, checks them one by one, applies safe decisions automatically, and leaves only uncertain contacts for review.
                         Failed: {contactClassificationRun?.failures ?? classificationProgress.failedCount}.
                         {contactClassificationQueueUpdatedAt ? ` Last updated: ${formatDateLabel(contactClassificationQueueUpdatedAt)}.` : ""}
                     </div>
@@ -610,13 +610,13 @@ function LeadIntelligenceSection({
                 <div className="rounded-md bg-form-surface p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
-                            <div className="text-xs font-medium text-foreground">Requirement Updates</div>
+                            <div className="text-xs font-medium text-foreground">Requirement updates</div>
                             <div className="text-xs text-muted-foreground">Updates approved buyer/renter requirements from new contact messages.</div>
                             <div className="text-xs text-muted-foreground">Last run: {formatDateLabel(requirementsLastRun?.finishedAt)}</div>
                         </div>
                         <Button type="button" variant="outline" size="sm" className="min-h-11 text-xs" disabled={runningLeadIntelligence} onClick={onRunRequirementsScan}>
                             {runningLeadIntelligence ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5" />}
-                            Run Requirement Updates
+                            Run requirement updates
                         </Button>
                     </div>
                     <div className="mt-3 grid grid-cols-3 gap-2">
@@ -699,7 +699,7 @@ function AudioTranscriptPolicySection({ initialData }: { initialData: AiSettings
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div className="grid gap-2 rounded-md bg-form-surface p-3">
                 <Label htmlFor="whatsappTranscriptRetentionDays" className="text-xs text-muted-foreground">
-                    Audio: Retention Policy
+                    Audio: retention policy
                 </Label>
                 <select
                     id="whatsappTranscriptRetentionDays"
@@ -718,7 +718,7 @@ function AudioTranscriptPolicySection({ initialData }: { initialData: AiSettings
 
             <div className="grid gap-2 rounded-md bg-form-surface p-3">
                 <Label htmlFor="whatsappTranscriptVisibility" className="text-xs text-muted-foreground">
-                    Audio: Visibility Policy
+                    Audio: visibility policy
                 </Label>
                 <select
                     id="whatsappTranscriptVisibility"
@@ -795,7 +795,7 @@ function ViewingSessionPolicySection({
         <div className="space-y-3">
             <div className="space-y-0.5">
                 <Label className="text-xs text-muted-foreground">
-                    Live Assist: Policy
+                    Live Assist: policy
                 </Label>
                 <p className="text-xs text-muted-foreground">
                     Applies only to Live Assist transcripts, summaries, insights, and client join requirements.
@@ -806,7 +806,7 @@ function ViewingSessionPolicySection({
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div className="grid gap-2">
                     <Label htmlFor="viewingSessionRetentionDays" className="text-xs text-muted-foreground">
-                        Live Assist Transcript Retention
+                        Live Assist transcript retention
                     </Label>
                     <select
                         id="viewingSessionRetentionDays"
@@ -822,7 +822,7 @@ function ViewingSessionPolicySection({
 
                 <div className="grid gap-2">
                     <Label htmlFor="viewingSessionTranscriptVisibility" className="text-xs text-muted-foreground">
-                        Live Assist Transcript Visibility
+                        Live Assist transcript visibility
                     </Label>
                     <select
                         id="viewingSessionTranscriptVisibility"
@@ -873,7 +873,7 @@ function ViewingSessionPolicySection({
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div className="grid gap-2">
                     <Label htmlFor="viewingSessionAiDisclosureVersion" className="text-xs text-muted-foreground">
-                        Live Assist AI Disclosure Version
+                        Live Assist AI disclosure version
                     </Label>
                     <Input
                         id="viewingSessionAiDisclosureVersion"
@@ -888,7 +888,7 @@ function ViewingSessionPolicySection({
                 <OptionalModelSelect
                     id="viewingSessionTranslationModel"
                     name="viewingSessionTranslationModel"
-                    label="Live Assist: Translation"
+                    label="Live Assist: translation"
                     value={initialData?.viewingSessionTranslationModel}
                     models={modelOptions}
                     taskId="viewing.translation"
@@ -898,7 +898,7 @@ function ViewingSessionPolicySection({
                 <OptionalModelSelect
                     id="viewingSessionInsightsModel"
                     name="viewingSessionInsightsModel"
-                    label="Live Assist: Insights"
+                    label="Live Assist: insights"
                     value={initialData?.viewingSessionInsightsModel}
                     models={modelOptions}
                     taskId="viewing.insights"
@@ -908,7 +908,7 @@ function ViewingSessionPolicySection({
                 <OptionalModelSelect
                     id="viewingSessionSummaryModel"
                     name="viewingSessionSummaryModel"
-                    label="Live Assist: Summary"
+                    label="Live Assist: summary"
                     value={initialData?.viewingSessionSummaryModel}
                     models={modelOptions}
                     taskId="viewing.summary"
@@ -938,7 +938,7 @@ function PropertyImageEditingSection({
                         defaultChecked={initialData?.precisionRemoveEnabled === true}
                     />
                     <span className="space-y-1">
-                        <span className="block text-sm font-medium text-foreground">Enable Precision Remove</span>
+                        <span className="block text-sm font-medium text-foreground">Enable precision remove</span>
                         <span className="block text-xs text-muted-foreground">
                             Allows admins for this location to use manual mask-based object removal inside the property media editor.
                         </span>
@@ -966,7 +966,7 @@ function OutreachAssistantSection({ initialData }: { initialData: AiSettingsInit
                         className="h-4 w-4 rounded border-form-line text-form-accent focus:ring-form-accent"
                         defaultChecked={initialData?.outreachConfig?.enabled ?? false}
                     />
-                    <Label htmlFor="outreachEnabled" className="font-medium">Enable Outreach Assistant</Label>
+                    <Label htmlFor="outreachEnabled" className="font-medium">Enable outreach assistant</Label>
                 </div>
                 <p className="text-sm text-muted-foreground">
                     Automatically analyze new leads to generate Vision IDs, extract requirements, and draft agentic follow-up messages.
@@ -974,7 +974,7 @@ function OutreachAssistantSection({ initialData }: { initialData: AiSettingsInit
 
                 <div className="grid gap-4 pt-2">
                     <div className="grid gap-2">
-                        <Label htmlFor="visionIdPrompt">Vision ID & Extraction Prompt</Label>
+                        <Label htmlFor="visionIdPrompt">Vision ID & extraction prompt</Label>
                         <textarea
                             id="visionIdPrompt"
                             name="visionIdPrompt"
@@ -1000,7 +1000,7 @@ Also extract any explicit requirements (District, Bedrooms, Price, etc.) to popu
                     </div>
 
                     <div className="grid gap-2">
-                        <Label htmlFor="icebreakerPrompt">Step 1: The Icebreaker Prompt</Label>
+                        <Label htmlFor="icebreakerPrompt">Step 1: the icebreaker prompt</Label>
                         <textarea
                             id="icebreakerPrompt"
                             name="icebreakerPrompt"
@@ -1014,7 +1014,7 @@ At the end of the first message only write the exact property mentioned full url
                     </div>
 
                     <div className="grid gap-2">
-                        <Label htmlFor="qualifierPrompt">Step 2: The Qualifier Prompt</Label>
+                        <Label htmlFor="qualifierPrompt">Step 2: the qualifier prompt</Label>
                         <textarea
                             id="qualifierPrompt"
                             name="qualifierPrompt"

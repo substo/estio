@@ -46,7 +46,7 @@ export function OnboardingModal({ existingData }: OnboardingModalProps) {
         <Dialog open={open} onOpenChange={() => { }}>
             <DialogContent className="sm:max-w-md" onPointerDownOutside={(e) => e.preventDefault()}>
                 <DialogHeader>
-                    <DialogTitle>Complete Your Profile</DialogTitle>
+                    <DialogTitle>Complete your profile</DialogTitle>
                     <DialogDescription>
                         Please provide your details to get started. This information helps your team identify you.
                     </DialogDescription>
@@ -55,7 +55,7 @@ export function OnboardingModal({ existingData }: OnboardingModalProps) {
                 <form onSubmit={handleSubmit} className="space-y-4">
                     <div className="grid grid-cols-2 gap-4">
                         <div className="space-y-2">
-                            <Label htmlFor="firstName">First Name *</Label>
+                            <Label htmlFor="firstName">First name *</Label>
                             <Input
                                 id="firstName"
                                 name="firstName"
@@ -65,7 +65,7 @@ export function OnboardingModal({ existingData }: OnboardingModalProps) {
                             />
                         </div>
                         <div className="space-y-2">
-                            <Label htmlFor="lastName">Last Name *</Label>
+                            <Label htmlFor="lastName">Last name *</Label>
                             <Input
                                 id="lastName"
                                 name="lastName"
@@ -97,11 +97,11 @@ export function OnboardingModal({ existingData }: OnboardingModalProps) {
                     </div>
 
                     {error && (
-                        <p className="text-sm text-red-500">{error}</p>
+                        <p className="text-sm text-form-danger">{error}</p>
                     )}
 
                     <Button type="submit" className="w-full" disabled={isPending}>
-                        {isPending ? 'Saving...' : 'Save & Continue'}
+                        {isPending ? 'Saving...' : 'Save & continue'}
                     </Button>
                 </form>
             </DialogContent>

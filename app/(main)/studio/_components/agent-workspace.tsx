@@ -81,7 +81,7 @@ export function WritingAudiencePanel({ startSave, endSave, onSaved, onPrepared }
   const { command, busy, error } = useDraftCommand({ startSave, endSave, onSaved });
   return <section aria-label="Audience language" className="space-y-3 p-4">
     <AudienceSignals record={record} sourceId={null} command={command} busy={busy} embedded onPrepared={onPrepared} />
-    {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+    {error ? <p role="alert" className="text-sm text-form-danger">{error}</p> : null}
   </section>;
 }
 
@@ -121,7 +121,7 @@ export function DraftPanel() {
         {record ? <Link href={`/studio/content/${record.id}`} className="text-sm text-primary hover:underline">Open content record</Link> : null}
       </div>
       {filled.length === 0 && removed.length === 0 ? <p className="text-sm text-muted-foreground">Nothing is saved yet. When the assistant proposes a hook, script or shoot plan, choose <strong>Use</strong> on the proposal and it appears here. You can also ask for any part at any time.</p> : null}
-      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+      {error ? <p role="alert" className="text-sm text-form-danger">{error}</p> : null}
       {removed.map(stage => <div key={`removed-${stage}`} role="status" className="flex flex-wrap items-center gap-2 rounded-md bg-muted p-2 text-sm">
         <span>The saved {stage} was removed from this draft.</span>
         <Button type="button" variant="outline" className="min-h-9 text-xs" disabled={busy} onClick={() => void command({ action: "undo", stage })}><Undo2 aria-hidden="true" className="mr-1 h-3.5 w-3.5" />Undo last change</Button>
@@ -147,7 +147,7 @@ export function DraftPanel() {
           {picked?.stage === stage && editing !== stage ? <SelectionBar selection={picked} busy={busy} onClear={() => setPicked(null)}
             onAsk={action => { sendRef.current?.(`${action === "expand" ? "Expand" : action === "tighten" ? "Tighten" : "Rewrite"} this part of the ${stage}.`, { ...picked, action }); setPicked(null); window.getSelection()?.removeAllRanges(); }}
             onEdit={() => { setDirectEdit({ selection: picked, text: picked.text }); setPicked(null); }} /> : null}
-          {directEdit?.selection.stage === stage ? <div className="space-y-2 rounded-md border p-2">
+          {directEdit?.selection.stage === stage ? <div className="space-y-2 rounded-lg bg-form-soft p-2">
             <label className="text-xs font-medium" htmlFor={`direct-${stage}`}>Edit only the selected words</label>
             <textarea id={`direct-${stage}`} value={directEdit.text} onChange={event => setDirectEdit({ ...directEdit, text: event.target.value })} rows={3} className="block w-full rounded-md border bg-background p-2 text-sm" />
             <div className="flex gap-2"><Button type="button" disabled={busy || !directEdit.text.trim()} onClick={async () => { const d = directEdit.selection; if (await command({ action: "replace", stage, selection: { start: d.start, end: d.end, text: d.text }, text: directEdit.text })) setDirectEdit(null); }}>Replace selection</Button>
@@ -158,7 +158,7 @@ export function DraftPanel() {
             <Button type="button" variant="ghost" className="min-h-9 px-2 text-xs" onClick={() => { setEditing(stage); setText(draft.text); }}>Edit</Button>
             {draft.previous ? <Button type="button" variant="ghost" className="min-h-9 px-2 text-xs" disabled={busy} onClick={() => void command({ action: "undo", stage })}><Undo2 aria-hidden="true" className="mr-1 h-3.5 w-3.5" />Undo last change</Button> : null}
             {stage === "Script" ? <AlertDialog>
-              <AlertDialogTrigger asChild><Button type="button" variant="ghost" className="min-h-9 px-2 text-xs text-destructive" disabled={busy}><Trash2 aria-hidden="true" className="mr-1 h-3.5 w-3.5" />Remove script…</Button></AlertDialogTrigger>
+              <AlertDialogTrigger asChild><Button type="button" variant="ghost" className="min-h-9 px-2 text-xs text-form-danger" disabled={busy}><Trash2 aria-hidden="true" className="mr-1 h-3.5 w-3.5" />Remove script…</Button></AlertDialogTrigger>
               <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Remove the saved script?</AlertDialogTitle>
                 <AlertDialogDescription>The script text is emptied here and in this draft's Content record, and it stops being used as context for the assistant. Your chat history and earlier proposals stay. You can bring the script back with <strong>Undo last change</strong> until you change this stage again. The rest of the draft is untouched.</AlertDialogDescription></AlertDialogHeader>
                 <AlertDialogFooter><AlertDialogCancel>Keep script</AlertDialogCancel>
@@ -168,7 +168,7 @@ export function DraftPanel() {
         </li>;
       })}</ul>
       <AudienceSignals key={recordId} record={record} sourceId={sourceId} command={command} busy={busy} />
-      {record ? <p className="border-t pt-3 text-xs text-muted-foreground">To set this whole draft aside, archive it from its <Link href={`/studio/content/${record.id}`} className="text-primary hover:underline">Content record</Link> (Archived option). Archived drafts can be restored there, and Content's “Include archived” filter shows them.</p> : null}
+      {record ? <p className="border-t pt-3 text-xs text-muted-foreground">To set this whole draft aside, archive it from its <Link href={`/studio/content/${record.id}`} className="text-primary hover:underline">content record</Link> (Archived option). Archived drafts can be restored there, and Content's “Include archived” filter shows them.</p> : null}
     </div>
   </section>;
 }
@@ -180,7 +180,7 @@ function ScriptMeasure({ text, target }: { text: string; target: number | null }
   return <><p className="text-xs text-muted-foreground" data-script-measure>
     About {formatClock(stats.seconds)} spoken · {stats.spokenWords} spoken words{stats.cueWords ? ` (+${stats.cueWords} cue words not counted)` : ""}
     {target ? <> · requested when written: about {formatClock(target)} ({targetWords(target).min}–{targetWords(target).max} words)</> : null}
-    {fit ? <span className={fit.state === "match" ? " font-medium text-emerald-700" : " font-medium text-amber-700"}> · {fit.state === "match" ? "close to the request" : `${fit.percent}% ${fit.state}${fit.meaningful ? " — use Ask AI to " + (fit.state === "short" ? "expand" : "tighten") + " it" : ""}`}</span> : null}
+    {fit ? <span className={fit.state === "match" ? " font-medium text-form-added-text" : " font-medium text-form-notice"}> · {fit.state === "match" ? "close to the request" : `${fit.percent}% ${fit.state}${fit.meaningful ? " — use Ask AI to " + (fit.state === "short" ? "expand" : "tighten") + " it" : ""}`}</span> : null}
   </p><SectionFit text={text} target={target} /></>;
 }
 
@@ -190,13 +190,13 @@ export function SectionFit({ text, target }: { text: string; target: number | nu
   if (!sections) return null;
   return <ul className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground" data-section-fit aria-label="Fit by section">
     {sections.map(section => <li key={section.beat}>{section.beat} {section.spokenWords}{section.budgetWords ? `/${section.budgetWords}` : ""} words
-      {section.state && section.state !== "match" ? <span className="font-medium text-amber-700"> ({section.percent}% {section.state})</span> : section.state ? <span className="text-emerald-700"> ✓</span> : null}</li>)}
+      {section.state && section.state !== "match" ? <span className="font-medium text-form-notice"> ({section.percent}% {section.state})</span> : section.state ? <span className="text-form-added-text"> ✓</span> : null}</li>)}
   </ul>;
 }
 
 /** Appears under a saved stage once words are selected: ask the assistant for a scoped edit, or edit just those words directly. */
 function SelectionBar({ selection, busy, onAsk, onEdit, onClear }: { selection: AgentSelection; busy: boolean; onAsk: (action: AgentSelection["action"]) => void; onEdit: () => void; onClear: () => void }) {
-  return <div role="group" aria-label="Edit the selected words" className="flex flex-wrap items-center gap-1.5 rounded-md border bg-muted/60 p-1.5 text-xs">
+  return <div role="group" aria-label="Edit the selected words" className="flex flex-wrap items-center gap-1.5 rounded-lg bg-form-soft p-1.5 text-xs">
     <span className="px-1 text-muted-foreground">{selection.end - selection.start} characters selected</span>
     {(["expand", "tighten", "rewrite"] as const).map(action => <Button key={action} type="button" variant="outline" className="min-h-9 px-2.5 text-xs capitalize" disabled={busy} onClick={() => onAsk(action)}>{action}</Button>)}
     <Button type="button" variant="ghost" className="min-h-9 px-2.5 text-xs" onClick={onEdit}>Edit myself</Button>
@@ -293,7 +293,7 @@ function AudienceSignals({ record, sourceId, command, busy, embedded = false, on
             if (file) void openBrief(file);
           }} />
         </label>
-        {briefError ? <p role="alert" className="text-xs text-destructive">{briefError}</p> : null}
+        {briefError ? <p role="alert" className="text-xs text-form-danger">{briefError}</p> : null}
         {brief ? <div className="space-y-2" aria-label="Audience brief">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p role="status" className="text-xs text-muted-foreground">{brief.analyzed.toLocaleString()} comments read. Opening this file saves nothing.</p>
@@ -334,7 +334,7 @@ function AudienceSignals({ record, sourceId, command, busy, embedded = false, on
         </div> : null}
       </div>
       {signals.length ? <ul className="space-y-1.5">{signals.map(item => <li key={item.id} className="space-y-1 rounded-md bg-muted/60 p-2">
-        <span><span className="mr-1.5 rounded-full border px-1.5 py-0.5 text-[11px] capitalize">{item.kind}</span>{item.text}<span className="ml-1 text-xs text-muted-foreground">· {item.origin}</span></span>
+        <span><span className="mr-1.5 fm-tag capitalize">{item.kind}</span>{item.text}<span className="ml-1 text-xs text-muted-foreground">· {item.origin}</span></span>
         <div className="flex flex-wrap gap-1">
           <Button type="button" variant="outline" className="min-h-9 px-2 text-xs" onClick={() => prepareBriefMessage(audienceObservationEdit(item))}>Suggest a script edit</Button>
           <Button type="button" variant="ghost" className="min-h-9 px-2 text-xs" disabled={busy} onClick={() => void command({ action: "audience_remove", signalId: item.id })} aria-label={`Remove observation: ${item.text.slice(0, 40)}`}>Remove</Button>
@@ -357,7 +357,7 @@ function AudienceSignals({ record, sourceId, command, busy, embedded = false, on
       </div> : null}
     </div>;
   if (embedded) return controls;
-  return <details className="rounded-md border p-3 text-sm" data-audience
+  return <details className="rounded-lg bg-form-soft p-3 text-sm" data-audience
     onToggle={event => { if (event.currentTarget.open) setOpened(true); }}>
     <summary className="cursor-pointer font-medium">Audience language{signals.length ? ` · ${signals.length}` : ""} <span className="font-normal text-muted-foreground">(optional)</span></summary>
     {opened ? <div className="mt-3">{controls}</div> : null}

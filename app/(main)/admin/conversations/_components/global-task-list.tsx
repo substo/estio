@@ -6,7 +6,8 @@ import { Badge } from '@/components/ui/badge';
 import { TaskDetailDialog } from '@/components/tasks/task-detail-dialog';
 import { TaskEditorDialog } from '@/components/tasks/task-editor-dialog';
 import { notifyTasksMutated, useTasksMutatedRefresh } from '@/components/tasks/task-list-events';
-import { formatTaskDueLabel, getTaskPriorityTone, getTaskUrgencyTone } from '@/components/tasks/task-list-utils';
+import { formatTaskDueLabel, getTaskUrgencyTone } from '@/components/tasks/task-list-utils';
+import { formatTaskPriorityLabel, getTaskPriorityTagClass } from '@/components/tasks/task-tone';
 import { cn } from '@/lib/utils';
 import {
   deleteContactTask,
@@ -254,27 +255,27 @@ export function GlobalTaskList({
                   </div>
 
                   {task.description ? (
-                    <div className="text-[11px] text-muted-foreground mt-1 line-clamp-2">
+                    <div className="text-xs text-muted-foreground mt-1 line-clamp-2">
                       {task.description}
                     </div>
                   ) : null}
 
                   <div className="flex flex-wrap items-center gap-1.5 mt-2">
                     {dueLabel ? (
-                      <Badge variant="outline" className={cn('text-[10px] h-5 py-0', getTaskUrgencyTone(task.dueAt))}>
+                      <Badge variant="outline" className={cn('text-xs h-5 py-0', getTaskUrgencyTone(task.dueAt))}>
                         <Clock3 className="w-3 h-3 mr-1 shrink-0" />
                         <span className="truncate max-w-[120px]">{dueLabel}</span>
                       </Badge>
                     ) : null}
-                    <Badge variant="outline" className={cn('text-[10px] h-5 py-0 capitalize', getTaskPriorityTone(task.priority || 'medium'))}>
-                      {task.priority || 'medium'}
-                    </Badge>
+                    <span className={cn('fm-tag', getTaskPriorityTagClass(task.priority || 'medium'))}>
+                      {formatTaskPriorityLabel(task.priority || 'medium')}
+                    </span>
                     {task.assignedUser?.name || task.assignedUser?.email ? (
-                      <Badge variant="outline" className="text-[10px] h-5 py-0 bg-form-soft text-form-accent border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)]">
+                      <Badge variant="outline" className="text-xs h-5 py-0 bg-form-soft text-form-accent border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)]">
                         {task.assignedUser?.name || task.assignedUser?.email}
                       </Badge>
                     ) : (
-                      <Badge variant="outline" className="text-[10px] h-5 py-0 bg-form-soft text-form-body border-form-line">
+                      <Badge variant="outline" className="text-xs h-5 py-0 bg-form-soft text-form-body border-form-line">
                         Unassigned
                       </Badge>
                     )}

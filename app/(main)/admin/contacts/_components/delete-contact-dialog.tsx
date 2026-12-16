@@ -160,7 +160,7 @@ export function DeleteContactDialog({
                     )}
 
                     {(!contact.ghlContactId && !contact.googleContactId) && (
-                        <p className="text-sm text-gray-500 italic">
+                        <p className="text-sm text-form-muted italic">
                             This contact is only stored locally. It will be permanently removed from the database.
                         </p>
                     )}

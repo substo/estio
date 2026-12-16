@@ -41,7 +41,7 @@ function PasteLeadProgressList({ statuses }: { statuses: PasteLeadImportStatus[]
     return (
         <div className="rounded-md border bg-form-soft p-2.5 space-y-1.5">
             {traceId && (
-                <div className="truncate border-b border-form-line pb-1.5 text-[11px] font-mono text-form-muted">
+                <div className="truncate border-b border-form-line pb-1.5 text-xs font-mono text-form-muted">
                     Trace {traceId}
                 </div>
             )}
@@ -241,7 +241,7 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                             }}
                         >
                             <div>
-                                <label htmlFor="new-conversation-phone" className="text-sm font-medium text-form-body mb-1.5 block">Phone Number</label>
+                                <label htmlFor="new-conversation-phone" className="text-sm font-medium text-form-body mb-1.5 block">Phone number</label>
                                 <div className="flex flex-col gap-2 sm:flex-row">
                                     <Input
                                         id="new-conversation-phone"
@@ -263,7 +263,7 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                                         {creating ? (
                                             <><Loader2 className="w-4 h-4 animate-spin" /><span className="sr-only">Starting conversation</span></>
                                         ) : (
-                                            <>Start Chat <ArrowRight className="w-4 h-4 ml-1" /></>
+                                            <>Start chat <ArrowRight className="w-4 h-4 ml-1" /></>
                                         )}
                                     </Button>
                                 </div>
@@ -331,7 +331,7 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                                             <div className="flex items-center gap-2">
                                                 <p className="text-sm font-medium truncate">{chat.name}</p>
                                                 {chat.alreadySynced && (
-                                                    <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 shrink-0">
+                                                    <Badge variant="secondary" className="text-xs px-1.5 py-0 h-4 shrink-0">
                                                         <CheckCircle2 className="w-2.5 h-2.5 mr-0.5" />
                                                         Synced
                                                     </Badge>
@@ -363,7 +363,7 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                                 {googleNotConnected && (
                                     <div className="flex items-center gap-2 text-form-notice bg-form-notice-bg p-2 rounded text-xs border border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)]">
                                         <AlertTriangle className="h-4 w-4 shrink-0" />
-                                        <span>Google Contacts not connected. <a href="/settings/integrations/google" className="underline font-medium hover:text-form-notice">Connect now</a></span>
+                                        <span>Google contacts not connected. <a href="/settings/integrations/google" className="underline font-medium hover:text-form-notice">Connect now</a></span>
                                     </div>
                                 )}
 
@@ -372,7 +372,7 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                                     <div className="relative flex-1">
                                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-form-muted" />
                                         <Input
-                                            placeholder="Search Google Contacts..."
+                                            placeholder="Search Google contacts..."
                                             value={googleSearch}
                                             onChange={(e) => setGoogleSearch(e.target.value)}
                                             onKeyDown={async (e) => {
@@ -442,14 +442,14 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                                                         </div>
                                                         {rowOutcomeLabel && (
                                                             <div className={cn(
-                                                                "mt-1 truncate text-[11px] font-medium",
+                                                                "mt-1 truncate text-xs font-medium",
                                                                 rowOutcome?.error ? "text-form-danger" : "text-form-added-text"
                                                             )}>
                                                                 {rowOutcomeLabel}
                                                             </div>
                                                         )}
                                                         {!rowOutcomeLabel && disabledReason && (
-                                                            <div className="mt-1 text-[11px] text-form-notice">
+                                                            <div className="mt-1 text-xs text-form-notice">
                                                                 {disabledReason}
                                                             </div>
                                                         )}
@@ -586,7 +586,7 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                                     <div className="bg-form-soft border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] rounded-md p-3">
                                         <div className="flex items-center gap-2 mb-1">
                                             <MessageCircle className="w-3.5 h-3.5 text-form-accent" />
-                                            <span className="text-xs font-semibold text-form-accent">Inbound Message (Will Trigger AI)</span>
+                                            <span className="text-xs font-semibold text-form-accent">Inbound message (will trigger AI)</span>
                                         </div>
                                         <Textarea
                                             value={parsedLead.messageContent || ''}
@@ -598,7 +598,7 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                                     <div className="bg-form-notice-bg border border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] rounded-md p-3">
                                         <div className="flex items-center gap-2 mb-1">
                                             <BadgeAlert className="w-3.5 h-3.5 text-form-notice" />
-                                            <span className="text-xs font-semibold text-form-notice">Internal Notes Only (No Auto-Reply)</span>
+                                            <span className="text-xs font-semibold text-form-notice">Internal notes only (no auto-reply)</span>
                                         </div>
                                         <Textarea
                                             value={parsedLead.internalNotes || ''}

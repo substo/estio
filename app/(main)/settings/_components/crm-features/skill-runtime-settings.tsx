@@ -64,10 +64,10 @@ interface SkillRuntimeSettingsProps {
 
 const OBJECTIVE_OPTIONS = [
     { value: "nurture", label: "Nurture" },
-    { value: "book_viewing", label: "Book Viewing" },
+    { value: "book_viewing", label: "Book viewing" },
     { value: "revive", label: "Revive" },
-    { value: "listing_alert", label: "Listing Alert" },
-    { value: "deal_progress", label: "Deal Progress" },
+    { value: "listing_alert", label: "Listing alert" },
+    { value: "deal_progress", label: "Deal progress" },
 ];
 
 const AGGRESSIVENESS_OPTIONS = [
@@ -410,7 +410,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
     return (
         <div className="space-y-4">
             <div className="space-y-1">
-                <h3 className="text-lg font-medium">Skill Runtime Hub</h3>
+                <h3 className="text-lg font-medium">Skill runtime hub</h3>
                 <p className="text-sm text-muted-foreground">
                     Unified policy-driven runtime for manual drafts, semi-auto, mission orchestration, and cron follow-ups.
                 </p>
@@ -418,23 +418,23 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
 
             <div className="grid gap-3 rounded-lg border bg-form-soft p-4 md:grid-cols-4">
                 <div>
-                    <p className="text-[11px] uppercase tracking-wide text-form-muted">Enabled Policies</p>
+                    <p className="text-xs font-medium text-form-muted">Enabled policies</p>
                     <p className="text-sm font-semibold text-form-muted">
                         {derivedEnabledPolicies} / {derivedTotalPolicies}
                     </p>
                 </div>
                 <div>
-                    <p className="text-[11px] uppercase tracking-wide text-form-muted">Next Runtime Job</p>
+                    <p className="text-xs font-medium text-form-muted">Next runtime job</p>
                     <p className="text-sm font-semibold text-form-muted">{formatDateLabel(derivedNextRunAt)}</p>
                 </div>
                 <div>
-                    <p className="text-[11px] uppercase tracking-wide text-form-muted">Pending Jobs / Dead</p>
+                    <p className="text-xs font-medium text-form-muted">Pending jobs / dead</p>
                     <p className="text-sm font-semibold text-form-muted">
                         {derivedPendingJobs} / {derivedDeadJobs}
                     </p>
                 </div>
                 <div>
-                    <p className="text-[11px] uppercase tracking-wide text-form-muted">Pending Suggestions</p>
+                    <p className="text-xs font-medium text-form-muted">Pending suggestions</p>
                     <p className="text-sm font-semibold text-form-muted">{summary?.pendingSuggestions ?? 0}</p>
                 </div>
             </div>
@@ -442,7 +442,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
             <div className="flex items-center gap-2">
                 <Button type="button" onClick={runRuntimeNow} disabled={running}>
                     {running ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <PlayCircle className="mr-2 h-4 w-4" />}
-                    Run Runtime Now
+                    Run runtime now
                 </Button>
                 <Button type="button" variant="outline" onClick={refreshRuntimeData} disabled={refreshing}>
                     {refreshing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
@@ -454,9 +454,9 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                         <p className="text-sm font-medium">AI Learning</p>
-                        <p className="text-[11px] text-muted-foreground">Location-scoped prompt and knowledge proposals</p>
+                        <p className="text-xs text-muted-foreground">Location-scoped prompt and knowledge proposals</p>
                     </div>
-                    <p className="rounded-full bg-form-notice-bg px-2 py-1 text-[11px] font-medium text-form-notice">
+                    <p className="fm-tag fm-tag--notice">
                         {learningProposals.length} pending
                     </p>
                 </div>
@@ -464,7 +464,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                 <div className="grid gap-3 md:grid-cols-[180px_1fr]">
                     <div className="grid gap-2">
                         <div className="grid gap-1">
-                            <Label className="text-[11px] text-muted-foreground">Target</Label>
+                            <Label className="text-xs text-muted-foreground">Target</Label>
                             <select
                                 className="h-9 rounded-md border border-input bg-background px-2 text-xs"
                                 value={learningDraft.type}
@@ -475,7 +475,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                             </select>
                         </div>
                         <div className="grid gap-1">
-                            <Label className="text-[11px] text-muted-foreground">Skill</Label>
+                            <Label className="text-xs text-muted-foreground">Skill</Label>
                             <select
                                 className="h-9 rounded-md border border-input bg-background px-2 text-xs"
                                 value={learningDraft.skillId || policies[0]?.skillId || "general"}
@@ -490,7 +490,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                             </select>
                         </div>
                         <div className="grid gap-1">
-                            <Label className="text-[11px] text-muted-foreground">Title</Label>
+                            <Label className="text-xs text-muted-foreground">Title</Label>
                             <Input
                                 value={learningDraft.title}
                                 onChange={(event) => setLearningDraft((prev) => ({ ...prev, title: event.target.value }))}
@@ -499,7 +499,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                         </div>
                     </div>
                     <div className="grid gap-2">
-                        <Label className="text-[11px] text-muted-foreground">Learning Content</Label>
+                        <Label className="text-xs text-muted-foreground">Learning content</Label>
                         <Textarea
                             className="min-h-28 text-xs"
                             value={learningDraft.content}
@@ -509,7 +509,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                         <div className="flex justify-end">
                             <Button type="button" onClick={submitLearningProposal} disabled={submittingLearning}>
                                 {submittingLearning ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
-                                Submit Learning
+                                Submit learning
                             </Button>
                         </div>
                     </div>
@@ -524,7 +524,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                                     <div className="flex flex-wrap items-start justify-between gap-2">
                                         <div className="min-w-0">
                                             <p className="text-sm font-medium text-form-muted">{proposal.title}</p>
-                                            <p className="text-[11px] text-muted-foreground">
+                                            <p className="text-xs text-muted-foreground">
                                                 {proposal.type} · {getProposalSkillId(proposal)} · {formatDateLabel(proposal.createdAt)}
                                             </p>
                                         </div>
@@ -560,8 +560,8 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
 
             <div className="space-y-3 rounded-lg border p-4">
                 <div className="flex items-center justify-between">
-                    <p className="text-sm font-medium">Skill Policies</p>
-                    <p className="text-[11px] text-muted-foreground">Global baseline: US+EU safe, human approval only</p>
+                    <p className="text-sm font-medium">Skill policies</p>
+                    <p className="text-xs text-muted-foreground">Global baseline: US+EU safe, human approval only</p>
                 </div>
 
                 {policies.length === 0 ? (
@@ -573,7 +573,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                     <div>
                                         <p className="text-sm font-medium text-form-muted">{policy.skillId}</p>
-                                        <p className="text-[11px] text-muted-foreground">v{policy.version} · objective: {policy.objective}</p>
+                                        <p className="text-xs text-muted-foreground">v{policy.version} · objective: {policy.objective}</p>
                                     </div>
                                     <label className="inline-flex items-center gap-2 text-xs">
                                         <input
@@ -588,7 +588,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
 
                                 <div className="grid gap-3 md:grid-cols-4">
                                     <div className="grid gap-1">
-                                        <Label className="text-[11px] text-muted-foreground">Objective</Label>
+                                        <Label className="text-xs text-muted-foreground">Objective</Label>
                                         <select
                                             className="h-9 rounded-md border border-input bg-background px-2 text-xs"
                                             value={policy.objective}
@@ -600,7 +600,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                                         </select>
                                     </div>
                                     <div className="grid gap-1">
-                                        <Label className="text-[11px] text-muted-foreground">Aggressiveness</Label>
+                                        <Label className="text-xs text-muted-foreground">Aggressiveness</Label>
                                         <select
                                             className="h-9 rounded-md border border-input bg-background px-2 text-xs"
                                             value={policy.decisionPolicy.aggressiveness}
@@ -617,7 +617,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                                         </select>
                                     </div>
                                     <div className="grid gap-1">
-                                        <Label className="text-[11px] text-muted-foreground">Min Score</Label>
+                                        <Label className="text-xs text-muted-foreground">Min score</Label>
                                         <Input
                                             type="number"
                                             min={0}
@@ -633,7 +633,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                                         />
                                     </div>
                                     <div className="grid gap-1">
-                                        <Label className="text-[11px] text-muted-foreground">Cooldown (hours)</Label>
+                                        <Label className="text-xs text-muted-foreground">Cooldown (hours)</Label>
                                         <Input
                                             type="number"
                                             min={1}
@@ -651,7 +651,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
 
                                 <div className="grid gap-3 md:grid-cols-3">
                                     <div className="grid gap-1">
-                                        <Label className="text-[11px] text-muted-foreground">Style Profile</Label>
+                                        <Label className="text-xs text-muted-foreground">Style profile</Label>
                                         <Input
                                             value={policy.stylePolicy.profile}
                                             onChange={(event) => updatePolicy(policy.id, {
@@ -663,7 +663,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                                         />
                                     </div>
                                     <div className="grid gap-1">
-                                        <Label className="text-[11px] text-muted-foreground">Tone</Label>
+                                        <Label className="text-xs text-muted-foreground">Tone</Label>
                                         <Input
                                             value={policy.stylePolicy.tone}
                                             onChange={(event) => updatePolicy(policy.id, {
@@ -675,7 +675,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                                         />
                                     </div>
                                     <div className="grid gap-1">
-                                        <Label className="text-[11px] text-muted-foreground">Research Depth Budget</Label>
+                                        <Label className="text-xs text-muted-foreground">Research depth budget</Label>
                                         <Input
                                             type="number"
                                             min={1}
@@ -693,13 +693,13 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
 
                                 <div className="grid gap-2">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <Label className="text-[11px] text-muted-foreground">Custom Prompt</Label>
+                                        <Label className="text-xs text-muted-foreground">Custom prompt</Label>
                                         <div className="flex flex-wrap items-center gap-2">
                                             {promptVersions
                                                 .filter((version) => version.skillId === policy.skillId)
                                                 .slice(0, 1)
                                                 .map((version) => (
-                                                    <span key={version.id} className="text-[11px] text-muted-foreground">
+                                                    <span key={version.id} className="text-xs text-muted-foreground">
                                                         current: {version.source}
                                                     </span>
                                                 ))}
@@ -713,7 +713,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                                                 {learningBusyId === `revert:${policy.skillId}:default`
                                                     ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                                                     : <RotateCcw className="mr-2 h-4 w-4" />}
-                                                Revert Default
+                                                Revert default
                                             </Button>
                                         </div>
                                     </div>
@@ -737,7 +737,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                                         disabled={busyPolicyId === policy.id}
                                     >
                                         {busyPolicyId === policy.id ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                                        Save Policy
+                                        Save policy
                                     </Button>
                                 </div>
                             </div>
@@ -749,11 +749,11 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
             <div className="space-y-3 rounded-lg border p-4">
                 <div className="flex items-center gap-2">
                     <Sparkles className="h-4 w-4 text-form-accent" />
-                    <p className="text-sm font-medium">Decision Simulator</p>
+                    <p className="text-sm font-medium">Decision simulator</p>
                 </div>
                 <div className="grid gap-3 md:grid-cols-3">
                     <div className="grid gap-1">
-                        <Label className="text-[11px] text-muted-foreground">Conversation ID (optional)</Label>
+                        <Label className="text-xs text-muted-foreground">Conversation ID (optional)</Label>
                         <Input
                             value={simulationInput.conversationId}
                             onChange={(event) => setSimulationInput((prev) => ({ ...prev, conversationId: event.target.value }))}
@@ -761,14 +761,14 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                         />
                     </div>
                     <div className="grid gap-1">
-                        <Label className="text-[11px] text-muted-foreground">Deal ID (optional)</Label>
+                        <Label className="text-xs text-muted-foreground">Deal ID (optional)</Label>
                         <Input
                             value={simulationInput.dealId}
                             onChange={(event) => setSimulationInput((prev) => ({ ...prev, dealId: event.target.value }))}
                         />
                     </div>
                     <div className="grid gap-1">
-                        <Label className="text-[11px] text-muted-foreground">Contact ID (optional)</Label>
+                        <Label className="text-xs text-muted-foreground">Contact ID (optional)</Label>
                         <Input
                             value={simulationInput.contactId}
                             onChange={(event) => setSimulationInput((prev) => ({ ...prev, contactId: event.target.value }))}
@@ -778,7 +778,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                 <div className="flex items-center justify-between gap-2">
                     <Button type="button" variant="outline" onClick={simulateDecision} disabled={simulating}>
                         {simulating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
-                        Simulate Decision
+                        Simulate decision
                     </Button>
                     {simulationResult?.selected && (
                         <p className="text-xs text-form-added-text">
@@ -794,7 +794,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                                     <th className="px-2 py-1 text-left font-medium">Skill</th>
                                     <th className="px-2 py-1 text-left font-medium">Objective</th>
                                     <th className="px-2 py-1 text-left font-medium">Score</th>
-                                    <th className="px-2 py-1 text-left font-medium">Hold Reason</th>
+                                    <th className="px-2 py-1 text-left font-medium">Hold reason</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -814,7 +814,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
 
             <div className="grid gap-3 md:grid-cols-2">
                 <div className="space-y-2 rounded-lg border p-3">
-                    <p className="text-sm font-medium">Recent Decisions</p>
+                    <p className="text-sm font-medium">Recent decisions</p>
                     {decisions.length === 0 ? (
                         <p className="text-xs text-muted-foreground">No recent decisions yet.</p>
                     ) : (
@@ -843,7 +843,7 @@ export function SkillRuntimeSettings({ locationId, summary }: SkillRuntimeSettin
                     )}
                 </div>
                 <div className="space-y-2 rounded-lg border p-3">
-                    <p className="text-sm font-medium">Recent Runtime Jobs</p>
+                    <p className="text-sm font-medium">Recent runtime jobs</p>
                     {jobs.length === 0 ? (
                         <p className="text-xs text-muted-foreground">No recent runtime jobs yet.</p>
                     ) : (

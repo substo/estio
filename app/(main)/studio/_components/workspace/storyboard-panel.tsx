@@ -77,7 +77,7 @@ export function StoryboardPanel({ locationId, recordId, view, hasScript, archive
       finally { endSave(); }
     });
   };
-  if (!hasScript) return <section aria-label="Storyboard" className="rounded-xl border p-5 text-sm"><h2 className="font-medium">Storyboard</h2><p className="mt-1 text-muted-foreground">Save a script first (Script mode). The storyboard is planned from it.</p></section>;
+  if (!hasScript) return <section aria-label="Storyboard" className="rounded-lg bg-form-soft p-5 text-sm"><h2 className="font-medium">Storyboard</h2><p className="mt-1 text-muted-foreground">Save a script first (Script mode). The storyboard is planned from it.</p></section>;
   return (
     <section aria-label="Storyboard" className="space-y-4">
       <div className="space-y-1">
@@ -92,10 +92,10 @@ export function StoryboardPanel({ locationId, recordId, view, hasScript, archive
       </div>
       <StoryboardDrawingStatus run={view?.run ?? null} sending={sendingDraw} error={view?.run && !result.error ? view.error : null} />
       <div aria-live="polite" className="space-y-1 text-sm">
-        {result.error ? <p role="alert" className="text-destructive">{result.error}</p> : null}
-        {!result.error && !view?.run && view?.error ? <p role="alert" className="text-destructive">The last drawing did not finish: {view.error}</p> : null}
+        {result.error ? <p role="alert" className="text-form-danger">{result.error}</p> : null}
+        {!result.error && !view?.run && view?.error ? <p role="alert" className="text-form-danger">The last drawing did not finish: {view.error}</p> : null}
         {result.notice && !result.error ? <p className="text-muted-foreground">{result.notice}</p> : null}
-        {stale ? <p className="text-amber-700 dark:text-amber-400">{stale === 1 ? "One picture was drawn before the script changed" : `${stale} pictures were drawn before the script changed`}. Draw those beats again, or the video leaves them out.</p> : null}
+        {stale ? <p className="text-form-notice">{stale === 1 ? "One picture was drawn before the script changed" : `${stale} pictures were drawn before the script changed`}. Draw those beats again, or the video leaves them out.</p> : null}
         <p className="text-muted-foreground">{planned.length ? "The beats with a planned shot are ticked." : "No shots are planned yet, so every beat is ticked."} Tick the beats that need a picture.{view?.truncated ? " Only the first 40 beats can be drawn at once." : ""}</p>
       </div>
       <ol className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -108,11 +108,11 @@ export function StoryboardPanel({ locationId, recordId, view, hasScript, archive
             : requested && (!working || shot?.phase === "failed") ? "Preview missing"
               : requested && working ? shot?.phase === "drawing" ? "Drawing" : run?.status === "queued" ? "Queued" : "In this drawing batch" : null;
           return (
-          <li key={b.n} className="space-y-2 rounded-xl border p-3">
+          <li key={b.n} className="space-y-2 rounded-lg bg-form-soft p-3">
             <div className="flex aspect-video items-center justify-center overflow-hidden rounded-md bg-muted text-xs text-muted-foreground">
               {b.url ? <img src={b.url} alt={`Preview of beat ${b.n}`} className="size-full object-contain" /> : phase || "No picture yet"}
             </div>
-            <label className="flex min-h-8 items-center gap-2 text-sm font-medium"><input type="checkbox" checked={chosen.has(b.n)} onChange={() => toggle(b.n)} className="size-4" />Shot {b.n}{phase && b.url ? <span className="text-xs font-normal text-muted-foreground">{phase}{!reported ? " · previous preview shown" : ""}</span> : null}{b.stale ? <span className="ml-2 text-xs font-normal text-amber-700 dark:text-amber-400">changed since drawn</span> : null}</label>
+            <label className="flex min-h-8 items-center gap-2 text-sm font-medium"><input type="checkbox" checked={chosen.has(b.n)} onChange={() => toggle(b.n)} className="size-4" />Shot {b.n}{phase && b.url ? <span className="text-xs font-normal text-muted-foreground">{phase}{!reported ? " · previous preview shown" : ""}</span> : null}{b.stale ? <span className="ml-2 text-xs font-normal text-form-notice">changed since drawn</span> : null}</label>
             <p className="line-clamp-3 text-sm">{b.narration}</p>
             <p className="break-words text-sm">{b.direction || "No shot direction yet."}</p>
             {!archived ? <div className="flex flex-wrap gap-1">
@@ -133,7 +133,7 @@ export function StoryboardPanel({ locationId, recordId, view, hasScript, archive
             <label htmlFor="storyboard-shot-direction" className="block text-sm font-medium">Shot direction</label>
             <Textarea id="storyboard-shot-direction" rows={4} maxLength={SHOT_DIRECTION_LIMIT} value={editing.text} disabled={saving}
               onChange={event => setEditing(current => current && { ...current, text: event.target.value })} />
-            {editError ? <p role="alert" className="text-sm text-destructive">{editError}</p> : null}
+            {editError ? <p role="alert" className="text-sm text-form-danger">{editError}</p> : null}
             <DialogFooter>
               <Button type="button" variant="outline" className="min-h-11" onClick={() => setEditing(null)} disabled={saving}>Cancel</Button>
               <Button type="submit" className="min-h-11" disabled={saving}>{saving ? "Saving…" : "Save shot"}</Button>
@@ -141,11 +141,11 @@ export function StoryboardPanel({ locationId, recordId, view, hasScript, archive
           </form> : null}
         </DialogContent>
       </Dialog>
-      <section aria-label="Clips from your source videos" className="space-y-3 rounded-xl border p-4">
+      <section aria-label="Clips from your source videos" className="space-y-3 rounded-lg bg-form-soft p-4">
         <h3 className="font-medium">Clips from your source videos</h3>
         <p className="text-sm text-muted-foreground">Where a line of your script says what a moment in one of your uploaded videos says, it is suggested here with its time. Add the ones you want: they join the script as source clips and Make video places them, with their original sound.</p>
         {clips.suggestions.length ? <ul className="space-y-3">
-          {clips.suggestions.map(c => <li key={`${c.blockId}:${c.start}`} className="space-y-1 rounded-lg border p-3 text-sm">
+          {clips.suggestions.map(c => <li key={`${c.blockId}:${c.start}`} className="space-y-1 rounded-lg bg-form-soft p-3 text-sm">
             <p className="font-medium">Beat {c.beat} · {c.name} · {clock(c.start)}–{clock(c.end)}</p>
             <p className="text-muted-foreground">“{c.quote}”</p>
             <button type="button" onClick={() => approve(c)} disabled={pending || archived} className="inline-flex min-h-11 items-center rounded-md border px-3 font-medium hover:bg-accent disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">{adding === c.blockId ? "Adding…" : "Add to the script"}</button>
@@ -157,14 +157,14 @@ export function StoryboardPanel({ locationId, recordId, view, hasScript, archive
             {v.transcribed ? <span className="text-muted-foreground">Transcribed</span> : v.status === "queued" || v.status === "running"
               ? <span role="status" className="text-muted-foreground">{v.status === "running" ? "Your Mac is transcribing it…" : "Waiting for your Mac…"}</span>
               : <button type="button" onClick={() => transcribe(v.uploadId)} disabled={pending || archived} className="inline-flex min-h-11 items-center rounded-md border px-3 font-medium hover:bg-accent disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">{adding === v.uploadId ? "Starting…" : v.status === "failed" ? "Transcribe again" : "Transcribe on my Mac"}</button>}
-            {!v.transcribed && v.status === "failed" && v.error ? <span role="alert" className="text-destructive">{v.error}</span> : null}
+            {!v.transcribed && v.status === "failed" && v.error ? <span role="alert" className="text-form-danger">{v.error}</span> : null}
           </li>)}
         </ul> : null}
-        {clipResult.error ? <p role="alert" className="text-sm text-destructive">{clipResult.error}</p> : null}
+        {clipResult.error ? <p role="alert" className="text-sm text-form-danger">{clipResult.error}</p> : null}
         {clipResult.notice && !clipResult.error ? <p role="status" className="text-sm text-muted-foreground">{clipResult.notice}</p> : null}
         <p className="text-xs text-muted-foreground">Only videos you upload to this piece can be cut. Clips from related videos you approve will join this same list.</p>
       </section>
-      {drawn && !working ? <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-4 text-sm">
+      {drawn && !working ? <div className="flex flex-wrap items-center gap-3 rounded-lg bg-form-soft p-4 text-sm">
         <p className="min-w-0 flex-1">Happy with the previews? Next, upload your footage and press Make video.</p>
         <button type="button" onClick={onMake} className="inline-flex min-h-11 items-center rounded-md border px-3 font-medium hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">Go to Edit</button>
       </div> : null}

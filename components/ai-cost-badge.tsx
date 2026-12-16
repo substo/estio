@@ -182,7 +182,7 @@ export function AICostBadge() {
                             <div className="rounded-form-block bg-form-soft p-4">
                                 <div className="flex items-center gap-2 text-form-muted mb-2">
                                     <Clock className="h-4 w-4" />
-                                    <span className="text-xs font-semibold uppercase tracking-wider">Today</span>
+                                    <span className="text-xs font-medium">Today</span>
                                 </div>
                                 <div className="text-2xl font-semibold text-form-ink font-mono tabular-nums">
                                     {formatCost(combinedTodayCost)}
@@ -201,7 +201,7 @@ export function AICostBadge() {
                             <div className="rounded-form-block bg-form-soft p-4">
                                 <div className="flex items-center gap-2 text-form-muted mb-2">
                                     <Calendar className="h-4 w-4" />
-                                    <span className="text-xs font-semibold uppercase tracking-wider">This Month</span>
+                                    <span className="text-xs font-medium">This month</span>
                                 </div>
                                 <div className="text-2xl font-semibold text-form-ink font-mono tabular-nums">
                                     {formatCost(combinedThisMonthCost)}
@@ -220,7 +220,7 @@ export function AICostBadge() {
                             <div className="rounded-form-block bg-form-soft p-4">
                                 <div className="flex items-center gap-2 text-form-muted mb-2">
                                     <TrendingUp className="h-4 w-4" />
-                                    <span className="text-xs font-semibold uppercase tracking-wider">All Time</span>
+                                    <span className="text-xs font-medium">All time</span>
                                 </div>
                                 <div className="text-2xl font-semibold text-form-ink font-mono tabular-nums">
                                     {formatCost(combinedAllTimeCost)}
@@ -233,7 +233,7 @@ export function AICostBadge() {
                                         <Mic className="inline h-3 w-3 mr-0.5" />{formatTokens(displayUsage.transcription.allTime.totalTokens)} transcript • {displayUsage.transcription.allTime.transcriptCount} files
                                     </div>
                                 )}
-                                <div className="text-[11px] text-form-muted mt-1">
+                                <div className="text-xs text-form-muted mt-1">
                                     {displayUsage.allTime.conversationCount} conversations
                                 </div>
                             </div>
@@ -274,11 +274,11 @@ export function AICostBadge() {
                                                 <div className="text-sm font-mono font-medium text-form-ink">
                                                     {formatCost(conv.totalCost + (conv.transcriptCost || 0))}
                                                 </div>
-                                                <div className="text-[10px] text-form-muted font-mono">
+                                                <div className="text-xs text-form-muted font-mono">
                                                     {formatTokens(conv.totalTokens)} AI tokens
                                                 </div>
                                                 {(conv.transcriptCost || 0) > 0 && (
-                                                    <div className="text-[10px] text-form-notice font-mono flex items-center gap-0.5 justify-end">
+                                                    <div className="text-xs text-form-notice font-mono flex items-center gap-0.5 justify-end">
                                                         <Mic className="h-2.5 w-2.5" />
                                                         {formatCost(conv.transcriptCost)}
                                                     </div>

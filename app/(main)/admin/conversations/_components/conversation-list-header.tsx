@@ -99,7 +99,7 @@ export function ConversationListHeader({
                                 {selectedIds?.size || 0} selected
                             </div>
                             {hasActiveSearch && (
-                                <div className="truncate text-[10px] text-[color:color-mix(in_srgb,var(--form-accent)_70%,transparent)]">
+                                <div className="truncate text-xs text-[color:color-mix(in_srgb,var(--form-accent)_70%,transparent)]">
                                     Showing {conversations.length} search result{conversations.length === 1 ? "" : "s"}
                                 </div>
                             )}

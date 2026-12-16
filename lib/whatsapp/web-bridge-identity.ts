@@ -17,16 +17,23 @@ export type WebBridgeContactIdentityPayload = {
     source?: string | null;
 };
 
+// Bridge payloads and caller arguments are untyped. Convert to a trimmed string before the string-only identity helpers.
+function toIdentityText(value: unknown): string {
+    if (typeof value === "string") return value.trim();
+    if (typeof value === "number" || typeof value === "bigint") return String(value);
+    return "";
+}
+
 export function normalizeWebBridgeLid(value: unknown) {
-    return normalizeLidJid(value);
+    return normalizeLidJid(toIdentityText(value));
 }
 
 export function extractReliableWebBridgePhone(identity: any, fallbackJid?: unknown) {
-    const lidDigits = normalizeDigits(
+    const lidDigits = normalizeDigits(toIdentityText(
         identity?.lidJid
         || identity?.lid
         || (parseWhatsAppWebChatIdentity(fallbackJid).reason === "lid_identity" ? fallbackJid : "")
-    );
+    ));
     const candidates = [
         identity?.phoneJid,
         identity?.id?._serialized,
@@ -38,7 +45,7 @@ export function extractReliableWebBridgePhone(identity: any, fallbackJid?: unkno
 
     for (const candidate of candidates) {
         const parsed = parseWhatsAppWebChatIdentity(candidate);
-        const digits = parsed.phone || normalizeDigits(candidate);
+        const digits = parsed.phone || normalizeDigits(toIdentityText(candidate));
         if (parsed.reason === "lid_identity") continue;
         if (lidDigits && digits === lidDigits) continue;
         if (isHighConfidenceResolvedPhone(digits)) return digits;
@@ -64,7 +71,7 @@ export function getHighConfidenceWebBridgeResolvedPhone(identity: any, ownPhone?
     const resolvedDigits = normalizeDigits(identity?.phone);
     if (!isHighConfidenceResolvedPhone(resolvedDigits)) return "";
 
-    const ownDigits = normalizeDigits(String(ownPhone || ""));
+    const ownDigits = normalizeDigits(toIdentityText(ownPhone));
     if (ownDigits && resolvedDigits === ownDigits) return "";
 
     return resolvedDigits;
@@ -79,7 +86,7 @@ export function isValidatedWebBridgePhoneIdentityMatch(
     } | null | undefined,
     phone: unknown,
 ) {
-    const expectedPhone = normalizeDigits(phone);
+    const expectedPhone = normalizeDigits(toIdentityText(phone));
     if (!isHighConfidenceResolvedPhone(expectedPhone)) return false;
     if (String(identity?.confidence || "").trim().toLowerCase() !== "high") return false;
 
@@ -95,7 +102,7 @@ export async function hasValidatedWebBridgePhoneIdentity(args: {
     contactId: string;
     phone: unknown;
 }) {
-    const phone = normalizeDigits(args.phone);
+    const phone = normalizeDigits(toIdentityText(args.phone));
     if (!isHighConfidenceResolvedPhone(phone)) return false;
 
     const identity = await (db as any).whatsAppIdentityMap.findFirst({
@@ -127,7 +134,7 @@ export async function recordValidatedWebBridgePhoneIdentity(args: {
     phone: unknown;
     source?: string | null;
 }) {
-    const phone = normalizeDigits(args.phone);
+    const phone = normalizeDigits(toIdentityText(args.phone));
     if (!isHighConfidenceResolvedPhone(phone)) return null;
 
     return upsertWebBridgeIdentityMap({
@@ -148,7 +155,7 @@ export async function invalidateValidatedWebBridgePhoneIdentity(args: {
     phone: unknown;
     source?: string | null;
 }) {
-    const phone = normalizeDigits(args.phone);
+    const phone = normalizeDigits(toIdentityText(args.phone));
     if (!isHighConfidenceResolvedPhone(phone)) return 0;
 
     const result = await (db as any).whatsAppIdentityMap.updateMany({

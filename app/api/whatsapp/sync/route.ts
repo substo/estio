@@ -21,13 +21,15 @@ export async function GET(req: NextRequest) {
             const send = (data: any) => controller.enqueue(encoder.encode(JSON.stringify(data) + '\n'));
 
             try {
-                let location = await getLocationContext();
-                if (!location?.ghlAccessToken) {
+                const initialLocation = await getLocationContext();
+                if (!initialLocation?.ghlAccessToken) {
                     send({ type: 'error', message: "Unauthorized or GHL not connected" });
                     controller.close();
                     return;
                 }
 
+                // refreshGhlAccessToken is untyped (any); keep the result typed as a Location.
+                let location: NonNullable<typeof initialLocation> = initialLocation;
                 try {
                     const refreshed = await refreshGhlAccessToken(location);
                     if (refreshed) location = refreshed;

@@ -129,7 +129,7 @@ export function SuggestedResponseQueue({
                         type="button"
                         variant="ghost"
                         size="sm"
-                        className="h-7 gap-1 px-2 text-[11px] text-form-body hover:bg-white/70"
+                        className="h-7 gap-1 px-2 text-xs text-form-body hover:bg-white/70"
                         onClick={() => onCollapsedChange(true)}
                         title="Minimize AI suggestions"
                     >
@@ -142,10 +142,10 @@ export function SuggestedResponseQueue({
             {visibleItems.map((item) => (
                 <div key={item.id} className="rounded-md border bg-form-surface p-2.5 space-y-2 shadow-sm">
                     <div className="flex items-center justify-between gap-2">
-                        <div className="text-[10px] text-form-muted truncate">{formatSourceLabel(item.source)}</div>
-                        <div className="text-[10px] text-form-muted shrink-0">{formatCreatedLabel(item.createdAt)}</div>
+                        <div className="text-xs text-form-muted truncate">{formatSourceLabel(item.source)}</div>
+                        <div className="text-xs text-form-muted shrink-0">{formatCreatedLabel(item.createdAt)}</div>
                     </div>
-                    <div className="text-[10px] text-form-muted flex flex-wrap gap-2">
+                    <div className="text-xs text-form-muted flex flex-wrap gap-2">
                         {(item.decision?.selectedSkillId || item.metadata?.skillId) && (
                             <span>Skill: {item.decision?.selectedSkillId || item.metadata?.skillId}</span>
                         )}

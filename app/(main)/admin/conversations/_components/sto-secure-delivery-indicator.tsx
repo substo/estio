@@ -69,7 +69,7 @@ export function StoSecureDeliveryIndicator({ active }: { active: boolean }) {
                 <button
                     type="button"
                     className={cn(
-                        "inline-flex h-7 max-w-[210px] items-center gap-1.5 rounded-md border px-2 text-[10px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
+                        "inline-flex h-7 max-w-[210px] items-center gap-1.5 rounded-md border px-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
                         ready
                             ? "border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-form-added-bg text-form-added-text hover:bg-form-added-bg"
                             : recovering
