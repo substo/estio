@@ -151,10 +151,6 @@ test("resource admission and recovery preserve every numbered paste unit across 
     const { video } = await select<{ video: string }>(Prisma.sql`SELECT studio.studio_enqueue_video_transcription(
       ${loc},'substo',${actor},jsonb_build_object('requestKey','pressure-video','recordId',${record}::uuid,'origin','paste'))->>'jobId' AS video`);
     assert.ok(video);
-    const { diagnostic } = await select<{ diagnostic: string }>(Prisma.sql`SELECT (studio.studio_enqueue_job(
-      ${loc},'studio.diagnostic','{}','pressure-light',${actor},1)).id AS diagnostic`);
-    await client.$executeRaw`UPDATE studio.studio_jobs SET execution_target='device',device_id=${first.device}::uuid
-      WHERE id=${diagnostic}::uuid`;
     const { ask } = await select<{ ask: string }>(Prisma.sql`SELECT studio.studio_ask_knowledge(
       ${loc},'substo',${actor},gen_random_uuid(),${subject}::uuid,NULL,'Where are the stored crop weights?','subject',NULL,2)->>'jobId' AS ask`);
     const run = async (mac: typeof first, workerId: string, stopAfter: number, targetTopicId = subject) => {
@@ -185,6 +181,12 @@ test("resource admission and recovery preserve every numbered paste unit across 
               const active = resources.acquire();
               assert.equal(active.mode, "light", "Hidden maintenance cannot claim the heavy slot during Ask AI");
               active.release();
+              // Admit the diagnostic during the Ask lease. Before Ask is eligible the worker
+              // can legitimately claim a light job, but this fixture only handles Knowledge.
+              const { diagnostic } = await select<{ diagnostic: string }>(Prisma.sql`SELECT (studio.studio_enqueue_job(
+                ${loc},'studio.diagnostic','{}','pressure-light',${actor},1)).id AS diagnostic`);
+              await client.$executeRaw`UPDATE studio.studio_jobs SET execution_target='device',device_id=${first.device}::uuid
+                WHERE id=${diagnostic}::uuid`;
               const otherQueue = mac.queue();
               const [light] = await otherQueue.claim("recovery-light", 1, 120, "normal");
               assert.equal(light?.id, diagnostic, "The database admits only the light check during the Ask lease");
