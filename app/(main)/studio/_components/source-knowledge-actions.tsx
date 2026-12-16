@@ -57,9 +57,19 @@ function readStatus(view: VideoTakeawaysView | null) {
   return "Finished reading";
 }
 
-function TakeawayPoints({ points, videoId }: { points: VideoTakeawaysView["points"]; videoId?: string }) {
-  return <ul className="divide-y border-y text-sm">
-    {points.map(point => <li key={point.key} className="space-y-1 py-2 [overflow-wrap:anywhere]">
+function TakeawayPoints({ points, videoId, live = false }: { points: VideoTakeawaysView["points"]; videoId?: string; live?: boolean }) {
+  // Sections can finish out of order. Prepend only newly saved points, without repeating earlier quotes.
+  const [previous, setPrevious] = useState(points);
+  const [order, setOrder] = useState(() => points.map(point => point.key).reverse());
+  const byKey = new Map(points.map(point => [point.key, point]));
+  if (live && previous !== points) {
+    const known = new Set(order);
+    setOrder([...points.filter(point => !known.has(point.key)).map(point => point.key), ...order.filter(key => byKey.has(key))]);
+    setPrevious(points);
+  }
+  const visible = live ? order.flatMap(key => byKey.get(key) ?? []) : points;
+  return <ul aria-label="Key points" aria-live={live ? "polite" : "off"} aria-relevant="additions" className="divide-y border-y text-sm">
+    {visible.map(point => <li key={point.key} className="space-y-1 py-2 [overflow-wrap:anywhere]">
       <p className="font-medium">{point.statement}</p>
       {point.unverified ? <p className="text-xs text-muted-foreground">Claim from the source. It needs checking.</p>
         : point.kind === "example" ? <p className="text-xs text-muted-foreground">Example from the source</p> : null}
@@ -175,7 +185,8 @@ export function SourceKnowledgeActions({ evidence, view, readError = false, canS
   return <section aria-labelledby={headingId} className="min-w-0 space-y-3 rounded-lg border p-3 sm:p-4">
     <h3 id={headingId} className="font-semibold">Video takeaways</h3>
     <p className="text-sm text-muted-foreground">Key points stay with this Library video.
-      {canShare ? " Use “Add to Knowledge” to compare the video with a shared subject." : null}</p>
+      {canShare ? <> <button type="button" className="underline underline-offset-2"
+        onClick={() => document.getElementById("video-knowledge-destinations")?.focus()}>Go to sharing options</button></> : null}</p>
     <div role="status" aria-atomic="true" className={status ? "space-y-1 rounded-md bg-form-soft p-3 text-sm" : "sr-only"}>
       {status ? <p className="font-medium">{status}</p> : null}
       {!pending && !waiting && !readError && current ? <>
@@ -229,7 +240,7 @@ export function SourceKnowledgeActions({ evidence, view, readError = false, canS
     </div> : canStart && !readError ? <p className="text-sm text-muted-foreground">Save a transcript or video description to find key points.</p> : null}
     {readError || (waiting && slow) ? <Button type="button" variant="outline" size="sm" className="min-h-11"
       onClick={() => router.refresh()}>Check progress</Button> : null}
-    {current?.points.length ? <TakeawayPoints points={current.points} videoId={videoId} /> : null}
+    {current?.points.length ? <TakeawayPoints key={current.id} points={current.points} videoId={videoId} live={active} /> : null}
     {showEarlier && earlier ? <>
       <h4 className="text-sm font-medium">Key points from the previous read</h4>
       <TakeawayPoints points={earlier.points} videoId={videoId} />

@@ -476,6 +476,14 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     await quote.waitFor();
     assert.match(await panel.getByRole("link", { name: /0:45/ }).getAttribute("href") ?? "", /&t=45$/);
     assert.equal(await disclosure.evaluate(el => el === document.activeElement), true);
+    active[3] = "succeeded";
+    await show({ id: firstOutline, statuses: active });
+    const feed = panel.getByRole("list", { name: "Key points" });
+    await feed.getByText("Point found in part 4", { exact: true }).waitFor();
+    assert.equal(await feed.getAttribute("aria-live"), "polite");
+    assert.deepEqual(await feed.getByText(/^Point found in part /).allTextContents(), ["Point found in part 4", "Point found in part 10"]);
+    assert.equal(await quote.isVisible(), true);
+    assert.equal(await quote.evaluate(el => el.closest("details")?.querySelector("summary") === document.activeElement), true);
     const failed = active.map((state, index) => index === 0 ? "failed" : state === "queued" ? "succeeded" : state);
     await show({ id: firstOutline, statuses: failed });
     await status.getByText("Some parts could not be read").waitFor();

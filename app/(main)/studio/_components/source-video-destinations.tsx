@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -60,7 +60,7 @@ export function VideoDestinationLinks({ locationId, recordId, links, results, ca
   locationId: string; recordId: string; links: VideoDestinationLink[]; results: ImportResult[]; canMutate: boolean; canAdd?: boolean;
 }) {
   const router = useRouter();
-  const headingId = useId();
+  const headingId = "video-knowledge-destinations";
   const heading = useRef<HTMLHeadingElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [selected, setSelected] = useState<VideoDestinationLink>();
