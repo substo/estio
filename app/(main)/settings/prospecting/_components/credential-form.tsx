@@ -2,88 +2,89 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { FormButton } from '@/components/form/button';
+import { Field } from '@/components/form/content';
+import { SettingsCard } from '../../_components/settings-ui';
+import { SaveNote } from '../../_components/settings-controls';
 import { createScrapingCredential, updateScrapingCredential } from '../actions';
 import { BazarakiAuthButton } from './bazaraki-auth-button';
+import { CREDENTIAL_STATUS_OPTIONS } from './labels';
 
-export function CredentialForm({ connectionId, locationId, initialData = null, platform }: { connectionId: string; locationId: string; initialData?: any; platform?: string }) {
+/** Only what the form needs. The stored password and session cookies never reach the browser. */
+type CredentialData = { id: string; authUsername: string | null; status: string; hasPassword: boolean };
+
+export function CredentialForm({ connectionId, locationId, initialData = null, platform }: { connectionId: string; locationId: string; initialData?: CredentialData | null; platform?: string }) {
     const router = useRouter();
     const [loading, setLoading] = useState(false);
-    
+    const [error, setError] = useState<string | null>(null);
+    const [replacing, setReplacing] = useState(false);
+    const isBazaraki = platform === 'bazaraki';
+    const showPasswordInput = !isBazaraki && (!initialData?.hasPassword || replacing);
+
     async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
         e.preventDefault();
+        const formData = new FormData(e.currentTarget);
+        const authUsername = String(formData.get('authUsername') ?? '').trim();
+        const authPassword = String(formData.get('authPassword') ?? '');
+        if (!authUsername) { setError(isBazaraki ? 'Enter the phone number.' : 'Enter the username or email.'); return; }
+        if (!isBazaraki && !initialData?.hasPassword && !authPassword) { setError('Enter the password.'); return; }
         setLoading(true);
-        
+        setError(null);
+        const data = { authUsername, authPassword: authPassword || null, status: String(formData.get('status') || initialData?.status || 'active') };
         try {
-            const formData = new FormData(e.currentTarget);
-            const data = {
-                authUsername: formData.get('authUsername') || null,
-                authPassword: formData.get('authPassword') || null,
-                status: formData.get('status') || 'active',
-            };
-            
-            if (initialData?.id) {
-                await updateScrapingCredential(initialData.id, locationId, data);
-            } else {
-                await createScrapingCredential(connectionId, locationId, data);
-            }
-            
+            if (initialData?.id) await updateScrapingCredential(initialData.id, locationId, data);
+            else await createScrapingCredential(connectionId, locationId, data);
             router.push(`/settings/prospecting/connections/${connectionId}`);
             router.refresh();
-        } catch (error) {
-            console.error(error);
-            alert("Failed to save Credential. Check console.");
-        } finally {
+        } catch (err) {
+            setError(err instanceof Error && err.message ? err.message : 'The credential could not be saved. Try again.');
             setLoading(false);
         }
     }
-    
+
     return (
-        <form onSubmit={handleSubmit} className="space-y-6 max-w-xl bg-card p-6 border rounded-lg">
-            
-            <div className="grid gap-2">
-                <label className="text-sm font-medium">
-                    {platform === 'bazaraki' ? 'Phone Number (for WhatsApp Login)' : 'Login Username / Email'}
-                </label>
-                <Input name="authUsername" required defaultValue={initialData?.authUsername} placeholder={platform === 'bazaraki' ? "e.g. +35799123456" : "e.g. crawler1@estio.co"} />
-            </div>
+        <form onSubmit={handleSubmit} className="fm-set" noValidate>
+            <SettingsCard id="credential" title="Account" help="An account the scraper may sign in with. Tasks take turns across the accounts on a connection.">
+                <Field label={isBazaraki ? 'Phone number (WhatsApp sign-in)' : 'Username or email'}>
+                    <input name="authUsername" required defaultValue={initialData?.authUsername ?? ''} autoComplete="off" className="fm-field"
+                        placeholder={isBazaraki ? '+35799123456' : 'crawler1@example.com'} />
+                </Field>
+                {!isBazaraki && (
+                    <div className="fm-label">
+                        <span>Password</span>
+                        {showPasswordInput ? (
+                            <input name="authPassword" type="password" autoComplete="new-password" className="fm-field" aria-label="Password" placeholder={initialData?.hasPassword ? 'New password' : undefined} />
+                        ) : (
+                            <div className="fm-set-control">
+                                <span className="fm-tag fm-tag--ok">Saved</span>
+                                <FormButton size="sm" onClick={() => setReplacing(true)}>Replace</FormButton>
+                            </div>
+                        )}
+                        <span className="fm-meta">Passwords are encrypted. The saved password is never shown again.</span>
+                    </div>
+                )}
+                {initialData?.id && (
+                    <Field label="Status" hint="Set by the scraper as it runs. Change it only to put the account back in rotation or take it out.">
+                        <select name="status" defaultValue={initialData.status || 'active'} className="fm-field">
+                            {CREDENTIAL_STATUS_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                        </select>
+                    </Field>
+                )}
+            </SettingsCard>
 
-            {platform !== 'bazaraki' && (
-                <div className="grid gap-2">
-                    <label className="text-sm font-medium">Password</label>
-                    <Input name="authPassword" type="password" required={!initialData?.id} placeholder={initialData?.id ? "•••••••• (Leave blank to keep)" : "Password"} />
-                    <p className="text-xs text-muted-foreground">Passwords are securely encrypted at rest.</p>
-                </div>
-            )}
-            
-            {initialData?.id && (
-                <div className="grid gap-2">
-                    <label className="text-sm font-medium">Status Override</label>
-                    <select name="status" defaultValue={initialData?.status || 'active'} className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm">
-                        <option value="active">Active (Rotating)</option>
-                        <option value="rate_limited">Rate Limited (Cooling down)</option>
-                        <option value="banned">Banned (Do not use)</option>
-                        <option value="locked">Locked</option>
-                        <option value="needs_auth">Needs Authentication (Session Expired)</option>
-                    </select>
-                </div>
-            )}
-
-            {initialData?.id && platform === 'bazaraki' && (
-                <div className="space-y-2">
-                    {initialData?.status === 'needs_auth' && (
-                        <div className="p-3 border border-red-200 bg-red-50 text-red-800 rounded-md text-sm">
-                            ⚠️ <strong>Session Expired:</strong> You must generate a new WhatsApp QR code below and scan it to resume scraping.
-                        </div>
+            {initialData?.id && isBazaraki && (
+                <SettingsCard id="sign-in" title="Sign in" help="Bazaraki signs in with a WhatsApp code. Scan the QR code to start a new session.">
+                    {initialData.status === 'needs_auth' && (
+                        <p role="status" className="fm-panel fm-panel--danger"><strong>The session has expired.</strong> Make a new QR code below and scan it to start scraping again.</p>
                     )}
-                    <BazarakiAuthButton credentialId={initialData.id} phone={initialData.authUsername} />
-                </div>
+                    <BazarakiAuthButton credentialId={initialData.id} phone={initialData.authUsername ?? ''} />
+                </SettingsCard>
             )}
 
-            <div className="flex justify-end gap-2 pt-4 border-t">
-                <Button variant="outline" type="button" onClick={() => router.back()}>Cancel</Button>
-                <Button type="submit" disabled={loading}>{loading ? 'Saving...' : 'Save Credential'}</Button>
+            <div className="fm-set-actions">
+                <SaveNote error={error} />
+                <FormButton disabled={loading} onClick={() => router.back()}>Cancel</FormButton>
+                <FormButton type="submit" variant="primary" loading={loading}>{initialData ? 'Save account' : 'Add account'}</FormButton>
             </div>
         </form>
     );

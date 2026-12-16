@@ -61,8 +61,8 @@ async function renderSettings({ app, role, devices, code, type, impersonating }:
   const layout = loadRoute<{ children: ReactNode }>(new URL("../layout.tsx", import.meta.url), {
     ...shared,
     react: { Suspense },
-    "next/link": Link,
-    "@/components/ui/button": { Button: () => null },
+    "@/components/form/button": { FormButtonLink: () => null },
+    "@/components/form/content": { EmptyState: () => null, FormPage: ({ children }: { children: ReactNode }) => children },
     "@/app/(main)/studio/_components/studio-tenant-context": { StudioTenantProvider },
     "@/app/(main)/studio/_components/studio-shell-data": { getStudioShellData: async () => ({ app }) },
     "./_components/sections": { visibleSettingsSections },

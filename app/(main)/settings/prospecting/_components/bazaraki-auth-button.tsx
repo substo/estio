@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Button } from '@/components/ui/button';
+import { FormButton } from '@/components/form/button';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 
@@ -20,7 +20,7 @@ export function BazarakiAuthButton({ credentialId, phone, onSuccess }: BazarakiA
 
     const handleAuth = async () => {
         if (!phone) {
-            alert('Phone number is required. Save the credential first.');
+            setErrorDetails('A phone number is required. Save the account first.');
             return;
         }
 
@@ -87,45 +87,31 @@ export function BazarakiAuthButton({ credentialId, phone, onSuccess }: BazarakiA
     };
 
     return (
-        <div className="mt-4 p-4 border rounded-md bg-muted/30">
-            <h3 className="font-semibold text-sm mb-2">Remote WhatsApp Authentication</h3>
-            
+        <div style={{ display: 'grid', gap: '0.75rem' }}>
             {!qrCodeData ? (
-                <>
-                    <p className="text-xs text-muted-foreground mb-4">
-                        Click below to spin up a background headless browser. Bazaraki will generate a QR code that will stream here.
-                    </p>
-                    <Button 
-                        onClick={handleAuth} 
-                        disabled={loading || !phone}
-                        variant="default"
-                    >
-                        {loading ? 'Connecting...' : 'Generate WhatsApp QR Code'}
-                    </Button>
-                </>
+                <div className="fm-set-row">
+                    <p className="fm-meta fm-set-text">Starts a background browser. Bazaraki then shows a QR code here for you to scan with your phone.</p>
+                    <FormButton variant="primary" onClick={handleAuth} loading={loading} disabled={!phone}>
+                        {loading ? 'Connecting…' : 'Make a WhatsApp QR code'}
+                    </FormButton>
+                </div>
             ) : (
-                <div className="flex flex-col items-center p-4 bg-white border rounded shadow-sm gap-4">
-                    <p className="text-sm font-semibold text-black">Scan the QR Code with your Phone Camera</p>
-                    <img src={qrCodeData} alt="Bazaraki Auth QR Code" className="w-64 h-64 border rounded" />
-                    <p className="text-xs text-gray-600 text-center max-w-sm">
-                        Tap the link that appears on your phone screen, then hit &quot;Send&quot; in WhatsApp. 
-                        Do not close this page. Waiting for approval (up to 90s)...
+                <div className="fm-panel" style={{ justifyItems: 'center' }}>
+                    <p className="fm-h4">Scan the QR code with your phone camera</p>
+                    {/* The code must stay black on white in both themes, or phones cannot read it. */}
+                    <img src={qrCodeData} alt="QR code to sign in to Bazaraki" className="h-64 w-64 rounded bg-white p-2" />
+                    <p className="fm-meta" style={{ textAlign: 'center', maxWidth: '24rem' }}>
+                        Tap the link on your phone, then press Send in WhatsApp. Keep this page open. It waits up to 90 seconds for approval.
                     </p>
                 </div>
             )}
-            
-            {statusMessage && (
-                <p className="text-xs text-muted-foreground mt-4 italic bg-muted p-2 rounded">
-                    Status: {statusMessage}
-                </p>
-            )}
+
+            {statusMessage && <p role="status" className="fm-set-status">{statusMessage}</p>}
 
             {errorDetails && (
-                <div className="mt-4 p-3 border border-red-300 bg-red-50 rounded text-xs">
-                    <p className="font-semibold text-red-700 mb-2">Error Details (for debugging):</p>
-                    <pre className="whitespace-pre-wrap break-all max-h-64 overflow-y-auto text-red-800 bg-red-100 p-2 rounded">
-                        {errorDetails}
-                    </pre>
+                <div role="alert" className="fm-panel fm-panel--danger">
+                    <p className="fm-h4">Sign-in failed</p>
+                    <pre className="fm-meta" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: '16rem', overflowY: 'auto', color: 'inherit' }}>{errorDetails}</pre>
                 </div>
             )}
         </div>

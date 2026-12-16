@@ -1,10 +1,15 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { Button } from "@/components/ui/button";
-import { CloudflareImage } from "@/components/media/CloudflareImage";
-import { Trash2, RotateCcw, AlertTriangle, CheckCircle, Image as ImageIcon } from "lucide-react";
+import { ImageIcon } from "lucide-react";
 import { toast } from "sonner";
+import { FormButton } from "@/components/form/button";
+import { EmptyState } from "@/components/form/content";
+import { FormDialog } from "@/components/form/overlays";
+import { CloudflareImage } from "@/components/media/CloudflareImage";
+import { StudioTime } from "@/app/(main)/studio/_components/studio-time";
+import { SettingsCard } from "../_components/settings-ui";
+import { SaveNote } from "../_components/settings-controls";
 import {
   listTrashedMediaAction,
   purgeExpiredMediaAction,
@@ -26,58 +31,49 @@ export function MediaTrashClient() {
   const [expiredTotal, setExpiredTotal] = useState(0);
   const [retentionDays, setRetentionDays] = useState(30);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [purging, setPurging] = useState(false);
+  const [purgeOpen, setPurgeOpen] = useState(false);
+  const [purgeError, setPurgeError] = useState<string | null>(null);
   const [restoringId, setRestoringId] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
 
   const loadAssets = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const result = await listTrashedMediaAction();
       setAssets(result.assets);
       setTotal(result.total);
       setExpiredTotal(result.expiredTotal);
       setRetentionDays(result.retentionDays);
-    } catch (err: any) {
-      toast.error("Failed to load trashed media", {
-        description: err.message,
-      });
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "The trash could not be loaded.");
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadAssets();
+    void loadAssets();
   }, [loadAssets]);
 
+  const purgeCount = Math.min(expiredTotal, 100);
+
   const handlePurge = async () => {
-    if (expiredTotal === 0) {
-      toast.info("No expired assets", {
-        description: `All trashed images are still within the ${retentionDays}-day retention period.`,
-      });
-      return;
-    }
-
-    if (
-      !confirm(
-        `This will permanently delete up to ${Math.min(expiredTotal, 100)} of ${expiredTotal} expired image(s) from this location. This action cannot be undone.\n\nContinue?`
-      )
-    ) {
-      return;
-    }
-
     setPurging(true);
+    setPurgeError(null);
     try {
       const result = await purgeExpiredMediaAction();
-      toast.success(`Purged ${result.purgedCount} image(s)`, {
-        description:
-          result.failedCount > 0
-            ? `${result.failedCount} failed. Check server logs.`
-            : "All expired images were deleted from Cloudflare.",
+      setPurgeOpen(false);
+      toast.success(`Deleted ${result.purgedCount} image${result.purgedCount === 1 ? "" : "s"} for good`, {
+        description: result.failedCount > 0
+          ? `${result.failedCount} could not be deleted. Try again later.`
+          : "The expired images were removed from Cloudflare.",
       });
       await loadAssets();
-    } catch (err: any) {
-      toast.error("Purge failed", { description: err.message });
+    } catch (err) {
+      setPurgeError(err instanceof Error ? err.message : "The purge failed. Nothing was deleted.");
     } finally {
       setPurging(false);
     }
@@ -85,177 +81,82 @@ export function MediaTrashClient() {
 
   const handleRestore = async (cloudflareImageId: string) => {
     setRestoringId(cloudflareImageId);
+    setRestoreError(null);
     try {
       await restoreMediaAssetAction(cloudflareImageId);
-      toast.success("Image restored", {
-        description:
-          "The image has been marked as active. You can now re-attach it to a property.",
-      });
+      toast.success("Image restored", { description: "You can attach it to a property again." });
       await loadAssets();
-    } catch (err: any) {
-      toast.error("Restore failed", { description: err.message });
+    } catch (err) {
+      setRestoreError(err instanceof Error ? err.message : "The image could not be restored.");
     } finally {
       setRestoringId(null);
     }
   };
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-xl font-semibold flex items-center gap-2">
-            <Trash2 className="h-5 w-5 text-muted-foreground" />
-            Media Trash
-          </h2>
-          <p className="text-sm text-muted-foreground mt-1">
-            Images removed from properties are kept for{" "}
-            <strong>{retentionDays} days</strong> before they can be permanently
-            deleted from Cloudflare.
+    <>
+      <SettingsCard id="trash" title="Media trash"
+        help={`Removed images are kept for ${retentionDays} days. After that they can be deleted for good from Cloudflare.`}
+        actions={<FormButton variant="secondary" size="sm" loading={loading} onClick={() => void loadAssets()}>Refresh</FormButton>}>
+        {!loading && !loadError ? (
+          <p className="fm-meta" role="status">
+            {total === 0 ? "The trash is empty."
+              : `${total} in the trash${total > assets.length ? `, showing ${assets.length}` : ""}. ${expiredTotal > 0 ? `${expiredTotal} past the ${retentionDays}-day limit.` : `All are within the ${retentionDays}-day limit.`}`}
           </p>
-        </div>
-        <div className="flex gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={loadAssets}
-            disabled={loading}
-          >
-            Refresh
-          </Button>
-          <Button
-            variant="destructive"
-            size="sm"
-            onClick={handlePurge}
-            disabled={purging || loading || expiredTotal === 0}
-          >
-            {purging ? "Purging..." : `Purge expired (${expiredTotal})`}
-          </Button>
-        </div>
-      </div>
+        ) : null}
+        {restoreError ? <SaveNote error={restoreError} /> : null}
 
-      {/* Stats */}
-      {!loading && (
-        <div className="flex gap-4 text-sm">
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-muted/50 border">
-            <ImageIcon className="h-3.5 w-3.5 text-muted-foreground" />
-            <span>{total} trashed</span>
-          </div>
-          {expiredTotal > 0 && (
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-destructive/10 border border-destructive/20 text-destructive">
-              <AlertTriangle className="h-3.5 w-3.5" />
-              <span>{expiredTotal} expired</span>
-            </div>
-          )}
-          {total > 0 && expiredTotal === 0 && (
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-green-50 border border-green-200 text-green-700">
-              <CheckCircle className="h-3.5 w-3.5" />
-              <span>All within retention period</span>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Grid */}
-      {loading ? (
-        <div className="text-center py-12 text-muted-foreground">
-          Loading trashed images...
-        </div>
-      ) : assets.length === 0 ? (
-        <div className="text-center py-12 border rounded-lg bg-muted/20">
-          <Trash2 className="h-8 w-8 mx-auto text-muted-foreground mb-3" />
-          <p className="text-muted-foreground font-medium">Trash is empty</p>
-          <p className="text-sm text-muted-foreground mt-1">
-            No orphaned images to clean up.
-          </p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
-          {assets.map((asset) => {
-            const isExpired =
-              asset.expiresAt && new Date(asset.expiresAt) <= new Date();
-            const daysRemaining = asset.expiresAt
-              ? Math.max(
-                  0,
-                  Math.ceil(
-                    (new Date(asset.expiresAt).getTime() - Date.now()) /
-                      (1000 * 60 * 60 * 24)
-                  )
-                )
-              : null;
-
-            return (
-              <div
-                key={asset.id}
-                className={`relative group rounded-lg overflow-hidden border bg-gray-100 ${
-                  isExpired
-                    ? "ring-2 ring-destructive/50"
-                    : ""
-                }`}
-              >
-                {/* Image */}
-                <div className="aspect-square">
-                  {asset.cloudflareImageId ? (
-                    <CloudflareImage
-                      imageId={asset.cloudflareImageId}
-                      variant="public"
-                      className="w-full h-full object-cover opacity-60"
-                      width={200}
-                      height={200}
-                      alt="Trashed image"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-muted-foreground">
-                      <ImageIcon className="h-8 w-8" />
-                    </div>
-                  )}
-                </div>
-
-                {/* Status badge */}
-                <div className="absolute top-1.5 left-1.5">
-                  {isExpired ? (
-                    <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-destructive text-destructive-foreground">
-                      Expired
-                    </span>
-                  ) : (
-                    <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-yellow-100 text-yellow-800">
-                      {daysRemaining}d left
-                    </span>
-                  )}
-                </div>
-
-                {/* Actions overlay */}
-                <div className="absolute inset-x-0 bottom-0 p-1.5 bg-gradient-to-t from-black/60 to-transparent opacity-0 group-hover:opacity-100 transition-opacity">
-                  <div className="flex gap-1">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      className="flex-1 h-7 text-xs"
-                      onClick={() =>
-                        handleRestore(asset.cloudflareImageId)
-                      }
-                      disabled={restoringId === asset.cloudflareImageId}
-                    >
-                      <RotateCcw className="h-3 w-3 mr-1" />
-                      {restoringId === asset.cloudflareImageId
-                        ? "..."
-                        : "Restore"}
-                    </Button>
+        {loadError ? (
+          <EmptyState title="The trash could not be loaded" action={<FormButton variant="primary" onClick={() => void loadAssets()}>Try again</FormButton>}>{loadError}</EmptyState>
+        ) : loading ? (
+          <p className="fm-meta" role="status">Loading the trash…</p>
+        ) : assets.length === 0 ? (
+          <EmptyState title="The trash is empty">Images you remove from properties appear here, so you can restore them.</EmptyState>
+        ) : (
+          <ul className="fm-set-grid" style={{ listStyle: "none", margin: 0, padding: 0, gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 11rem), 1fr))" }}>
+            {assets.map((asset) => {
+              const isExpired = asset.expiresAt ? new Date(asset.expiresAt) <= new Date() : false;
+              const daysRemaining = asset.expiresAt
+                ? Math.max(0, Math.ceil((new Date(asset.expiresAt).getTime() - Date.now()) / (1000 * 60 * 60 * 24)))
+                : null;
+              const restoring = restoringId === asset.cloudflareImageId;
+              return (
+                <li key={asset.id} className="fm-set-stat" style={{ padding: "0.5rem", gap: "0.5rem" }}>
+                  <div style={{ aspectRatio: "1 / 1", overflow: "hidden", borderRadius: "var(--form-radius-field)", background: "var(--form-soft)" }}>
+                    {asset.cloudflareImageId ? (
+                      <CloudflareImage imageId={asset.cloudflareImageId} variant="public" className="h-full w-full object-cover opacity-70"
+                        width={200} height={200} alt="Image in the trash" />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center"><ImageIcon className="h-8 w-8" aria-hidden="true" /></div>
+                    )}
                   </div>
-                </div>
-
-                {/* Deleted date */}
-                {asset.deletedAt && (
-                  <div className="px-1.5 py-1 text-[10px] text-muted-foreground truncate">
-                    Deleted{" "}
-                    {new Date(asset.deletedAt).toLocaleDateString()}
+                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "0.35rem" }}>
+                    <span className={isExpired ? "fm-tag fm-tag--warn" : "fm-tag"}>{isExpired ? "Can be deleted" : `${daysRemaining ?? "?"} days left`}</span>
+                    {asset.deletedAt ? <span className="fm-meta">Removed <StudioTime value={asset.deletedAt} style="date" /></span> : null}
                   </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
+                  <FormButton size="sm" loading={restoring} onClick={() => void handleRestore(asset.cloudflareImageId)}>Restore</FormButton>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </SettingsCard>
+
+      <SettingsCard id="danger-zone" danger title="Danger zone"
+        help={expiredTotal === 0 ? `Nothing is past the ${retentionDays}-day limit yet, so there is nothing to delete for good.` : `Delete the images that are past the ${retentionDays}-day limit. This cannot be undone.`}
+        actions={<FormButton variant="danger" disabled={loading || expiredTotal === 0} onClick={() => { setPurgeError(null); setPurgeOpen(true); }}>
+          {expiredTotal > 0 ? `Delete ${expiredTotal} expired for good…` : "Delete expired for good…"}</FormButton>}>
+      </SettingsCard>
+
+      <FormDialog open={purgeOpen} onOpenChange={(next) => { if (!purging) setPurgeOpen(next); }}
+        title="Delete expired images for good?"
+        description={`This removes up to ${purgeCount} of ${expiredTotal} expired image${expiredTotal === 1 ? "" : "s"} from this location and from Cloudflare. It cannot be undone.${expiredTotal > purgeCount ? " Run it again for the rest." : ""}`}
+        actions={<>
+          <FormButton disabled={purging} onClick={() => setPurgeOpen(false)}>Cancel</FormButton>
+          <FormButton variant="danger" loading={purging} onClick={() => void handlePurge()}>Delete {purgeCount} for good</FormButton>
+        </>}>
+        {purgeError ? <p role="alert" className="fm-set-status fm-set-status--error">{purgeError}</p> : null}
+      </FormDialog>
+    </>
   );
 }

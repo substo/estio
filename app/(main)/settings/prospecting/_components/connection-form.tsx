@@ -2,70 +2,59 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { FormButton } from '@/components/form/button';
+import { Field } from '@/components/form/content';
+import { SettingsCard } from '../../_components/settings-ui';
+import { SaveNote } from '../../_components/settings-controls';
 import { createScrapingConnection, updateScrapingConnection } from '../actions';
+import { PLATFORM_OPTIONS } from './labels';
 
-export function ConnectionForm({ locationId, initialData = null }: { locationId: string; initialData?: any }) {
+type ConnectionData = { id: string; name: string; platform: string; enabled: boolean };
+
+export function ConnectionForm({ locationId, initialData = null }: { locationId: string; initialData?: ConnectionData | null }) {
     const router = useRouter();
     const [loading, setLoading] = useState(false);
-    
+    const [error, setError] = useState<string | null>(null);
+
     async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
         e.preventDefault();
+        const formData = new FormData(e.currentTarget);
+        const name = String(formData.get('name') ?? '').trim();
+        if (!name) { setError('Give the connection a name.'); return; }
         setLoading(true);
-        
+        setError(null);
+        const data = { name, platform: String(formData.get('platform') ?? 'bazaraki'), enabled: formData.get('enabled') === 'on' };
         try {
-            const formData = new FormData(e.currentTarget);
-            const data = {
-                name: formData.get('name'),
-                platform: formData.get('platform'),
-                enabled: formData.get('enabled') === 'on',
-            };
-            
-            if (initialData?.id) {
-                await updateScrapingConnection(initialData.id, locationId, data);
-            } else {
-                await createScrapingConnection(locationId, data);
-            }
-            
+            if (initialData?.id) await updateScrapingConnection(initialData.id, locationId, data);
+            else await createScrapingConnection(locationId, data);
             router.push('/settings/prospecting');
             router.refresh();
-        } catch (error) {
-            console.error(error);
-            alert("Failed to save Connection. Check console.");
-        } finally {
+        } catch (err) {
+            setError(err instanceof Error && err.message ? err.message : 'The connection could not be saved. Try again.');
             setLoading(false);
         }
     }
-    
+
     return (
-        <form onSubmit={handleSubmit} className="space-y-6 max-w-2xl bg-card p-6 border rounded-lg">
-            
-            <div className="grid gap-2">
-                <label className="text-sm font-medium">Connection Name</label>
-                <Input name="name" required defaultValue={initialData?.name} placeholder="e.g. Primary Bazaraki Account" />
-            </div>
-            
-            <div className="grid gap-2">
-                <label className="text-sm font-medium">Platform</label>
-                <select name="platform" defaultValue={initialData?.platform || 'bazaraki'} className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm">
-                    <option value="bazaraki">Bazaraki</option>
-                    <option value="facebook_marketplace">Facebook Marketplace</option>
-                    <option value="instagram">Instagram</option>
-                    <option value="spitogatos">Spitogatos</option>
-                    <option value="custom">Custom Site</option>
-                </select>
-                <p className="text-xs text-muted-foreground">Select the base platform to inherit rate-limits and authentication handling patterns.</p>
-            </div>
-
-            <div className="flex items-center gap-2 mt-4 border-t pt-4">
-                <input type="checkbox" id="enabled" name="enabled" defaultChecked={initialData ? initialData.enabled : true} className="w-4 h-4" />
-                <label htmlFor="enabled" className="text-sm font-medium">Connection Active</label>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-4">
-                <Button variant="outline" type="button" onClick={() => router.back()}>Cancel</Button>
-                <Button type="submit" disabled={loading}>{loading ? 'Saving...' : 'Save Connection'}</Button>
+        <form onSubmit={handleSubmit} className="fm-set" noValidate>
+            <SettingsCard id="connection" title="Connection" help="A site Estio signs in to, and the limits it keeps to there.">
+                <Field label="Name" hint="For example, Primary Bazaraki account.">
+                    <input name="name" required maxLength={80} defaultValue={initialData?.name} className="fm-field" autoComplete="off" />
+                </Field>
+                <Field label="Platform" hint="The platform sets the rate limits and how sign-in works.">
+                    <select name="platform" defaultValue={initialData?.platform || 'bazaraki'} className="fm-field">
+                        {PLATFORM_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                    </select>
+                </Field>
+                <label className="fm-check">
+                    <input type="checkbox" name="enabled" defaultChecked={initialData ? initialData.enabled : true} />
+                    <span><strong>Active.</strong> Tasks that use this connection run on their schedule. Clear this to pause them all.</span>
+                </label>
+            </SettingsCard>
+            <div className="fm-set-actions">
+                <SaveNote error={error} />
+                <FormButton disabled={loading} onClick={() => router.back()}>Cancel</FormButton>
+                <FormButton type="submit" variant="primary" loading={loading}>{initialData ? 'Save connection' : 'Create connection'}</FormButton>
             </div>
         </form>
     );

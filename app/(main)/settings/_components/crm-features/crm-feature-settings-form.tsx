@@ -1,11 +1,13 @@
 "use client";
 
 import { useActionState, useEffect, useState } from "react";
-import { useFormStatus } from "react-dom";
 import { Loader2, Pause, Play, Sparkles, X } from "lucide-react";
+import Link from "next/link";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { SettingsCard } from "../settings-ui";
+import { SaveButton, SaveNote } from "../settings-controls";
 import { Label } from "@/components/ui/label";
 import { DEFAULT_REPLY_LANGUAGE, REPLY_LANGUAGE_OPTIONS } from "@/lib/ai/reply-language-options";
 import { GEMINI_FLASH_LATEST_ALIAS, GEMINI_FLASH_STABLE_FALLBACK } from "@/lib/ai/models";
@@ -198,20 +200,10 @@ type AiRuntimeSummary = {
     }>;
 };
 
-function SubmitButton() {
-    const { pending } = useFormStatus();
-    return (
-        <Button type="submit" disabled={pending}>
-            {pending ? "Saving..." : "Save Changes"}
-        </Button>
-    );
-}
-
 function FormFooter({ state }: { state: CrmFeatureSettingsState }) {
-    return <div className="space-y-3">
-        {state.error && <p role="alert" className="text-sm text-destructive">{state.error}</p>}
-        {state.version !== undefined && !state.error && <p role="status" className="text-sm text-muted-foreground">Changes saved.</p>}
-        <div className="flex justify-end"><SubmitButton /></div>
+    return <div className="fm-set-actions">
+        <SaveNote error={state.error} saved={state.version !== undefined && !state.error} savedText="Changes saved." />
+        <SaveButton />
     </div>;
 }
 
@@ -266,14 +258,14 @@ function AiModelSelect({
         <div className="grid gap-2">
             <Label
                 htmlFor={id}
-                className={compactLabel ? "text-xs text-muted-foreground uppercase tracking-wider" : undefined}
+                className={compactLabel ? "text-xs text-muted-foreground" : undefined}
             >
                 {label}
             </Label>
             <select
                 id={id}
                 name={name}
-                className="flex min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                className="fm-field"
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
             >
@@ -287,7 +279,7 @@ function AiModelSelect({
                     </optgroup>
                 ))}
             </select>
-            {description ? <p className="text-[10px] text-muted-foreground">{description}</p> : null}
+            {description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
         </div>
     );
 }
@@ -346,7 +338,7 @@ function ConversationReplyLanguage({ initialData }: { initialData: AiSettingsIni
                 <select
                     id="defaultReplyLanguage"
                     name="defaultReplyLanguage"
-                    className="flex min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    className="fm-field"
                     defaultValue={String(initialData?.defaultReplyLanguage || DEFAULT_REPLY_LANGUAGE)}
                 >
                     {REPLY_LANGUAGE_OPTIONS.map((language) => (
@@ -355,7 +347,7 @@ function ConversationReplyLanguage({ initialData }: { initialData: AiSettingsIni
                         </option>
                     ))}
                 </select>
-                <p className="text-[10px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                     AI Draft `Auto` follows this location default unless the conversation picker is set to a specific language.
                 </p>
             </div>
@@ -364,12 +356,12 @@ function ConversationReplyLanguage({ initialData }: { initialData: AiSettingsIni
 
 function OnDemandTranscripts({ initialData }: { initialData: AiSettingsInitialData }) {
     return (
-        <div className="mt-4 flex items-center justify-between rounded-md border border-border bg-card px-3 py-2">
+        <div className="mt-4 flex items-center justify-between rounded-md bg-form-surface px-3 py-2">
                 <div className="space-y-0.5">
-                    <Label htmlFor="whatsappTranscriptOnDemandEnabled" className="text-xs text-muted-foreground uppercase tracking-wider">
+                    <Label htmlFor="whatsappTranscriptOnDemandEnabled" className="text-xs text-muted-foreground">
                         Audio: On-demand Controls
                     </Label>
-                    <p className="text-[10px] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                         Enables `Transcribe now`, `Regenerate transcript`, and conversation bulk backfill actions.
                     </p>
                 </div>
@@ -377,7 +369,7 @@ function OnDemandTranscripts({ initialData }: { initialData: AiSettingsInitialDa
                     id="whatsappTranscriptOnDemandEnabled"
                     name="whatsappTranscriptOnDemandEnabled"
                     type="checkbox"
-                    className="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-600"
+                    className="h-4 w-4 rounded border-form-line text-form-accent focus:ring-form-accent"
                     defaultChecked={initialData?.whatsappTranscriptOnDemandEnabled === true}
                 />
             </div>
@@ -471,44 +463,44 @@ function LeadIntelligenceSection({
     return (
         <div className="space-y-3">
             <div className="space-y-0.5">
-                <Label className="text-xs text-muted-foreground uppercase tracking-wider">
+                <Label className="text-xs text-muted-foreground">
                     Lead Intelligence
                 </Label>
-                <p className="text-[10px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                     AI identifies real buyer/renter leads, keeps their requirements current, and leaves uncertain cases for review.
                 </p>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 rounded-md border border-border bg-card p-3">
+            <div className="grid grid-cols-1 gap-4 rounded-md bg-form-surface p-3">
                 <div className="grid gap-2">
-                    <Label htmlFor="leadIntelligenceMode" className="text-xs text-muted-foreground uppercase tracking-wider">
+                    <Label htmlFor="leadIntelligenceMode" className="text-xs text-muted-foreground">
                         Mode
                     </Label>
                     <select
                         id="leadIntelligenceMode"
                         name="leadIntelligenceMode"
-                        className="flex min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm"
+                        className="fm-field"
                         defaultValue={leadMode}
                     >
                         <option value="off">Off</option>
                         <option value="manual_only">Manual only</option>
                         <option value="automatic">Automatic</option>
                     </select>
-                    <p className="text-[10px] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                         Automatic classifies new contacts and updates requirements after new contact messages.
                     </p>
                 </div>
-                <details className="rounded-md border border-border bg-muted/40 p-3">
+                <details className="rounded-md bg-form-surface p-3">
                     <summary className="cursor-pointer text-xs font-medium text-foreground">Advanced model settings</summary>
                     <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-2">
                         <div className="grid gap-2">
-                            <Label htmlFor="contactProfileVerificationModel" className="text-xs text-muted-foreground uppercase tracking-wider">
+                            <Label htmlFor="contactProfileVerificationModel" className="text-xs text-muted-foreground">
                                 Contact Classification model
                             </Label>
                             <select
                                 id="contactProfileVerificationModel"
                                 name="contactProfileVerificationModel"
-                                className="flex min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm"
+                                className="fm-field"
                                 value={contactProfileVerificationModel}
                                 onChange={(event) => onContactProfileVerificationModelChange(event.target.value)}
                             >
@@ -520,13 +512,13 @@ function LeadIntelligenceSection({
                             </select>
                         </div>
                         <div className="grid gap-2">
-                            <Label htmlFor="requirementsIntelligenceModel" className="text-xs text-muted-foreground uppercase tracking-wider">
+                            <Label htmlFor="requirementsIntelligenceModel" className="text-xs text-muted-foreground">
                                 Requirements model
                             </Label>
                             <select
                                 id="requirementsIntelligenceModel"
                                 name="requirementsIntelligenceModel"
-                                className="flex min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm"
+                                className="fm-field"
                                 defaultValue={requirementModelValue}
                             >
                                 {requirementsOptions.map((model) => (
@@ -541,20 +533,20 @@ function LeadIntelligenceSection({
             </div>
 
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                <div className="rounded-md border border-border bg-muted/40 p-3">
+                <div className="rounded-md bg-form-surface p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
                             <div className="text-xs font-medium text-foreground">Contact Classification</div>
-                            <div className="text-[10px] text-muted-foreground">Classifies contacts as buyer/renter leads, owners, agents, not leads, or needs review. Confident decisions are applied automatically.</div>
-                            <div className="text-[10px] text-muted-foreground">Last run: {formatDateLabel(contactClassificationRun?.finishedAt || contactProfileVerificationLastRun?.finishedAt)}</div>
-                            <div className="mt-1 text-[10px] font-medium text-foreground">{classificationProgress.statusLabel}</div>
+                            <div className="text-xs text-muted-foreground">Classifies contacts as buyer/renter leads, owners, agents, not leads, or needs review. Confident decisions are applied automatically.</div>
+                            <div className="text-xs text-muted-foreground">Last run: {formatDateLabel(contactClassificationRun?.finishedAt || contactProfileVerificationLastRun?.finishedAt)}</div>
+                            <div className="mt-1 text-xs font-medium text-foreground">{classificationProgress.statusLabel}</div>
                             {activeContactClassificationRun ? (
-                                <div className="text-[10px] text-muted-foreground">
+                                <div className="text-xs text-muted-foreground">
                                     Running in the background. You can refresh this page and it will keep working.
                                 </div>
                             ) : null}
                             {activeRunModelChanged ? (
-                                <div className="text-[10px] text-muted-foreground">
+                                <div className="text-xs text-muted-foreground">
                                     Current run is using {activeContactClassificationRun?.model}. Model changes apply to the next run.
                                 </div>
                             ) : null}
@@ -590,37 +582,37 @@ function LeadIntelligenceSection({
                         </div>
                     </div>
                     <div className="mt-3 grid grid-cols-3 gap-2 md:grid-cols-5">
-                        <div><p className="text-[10px] uppercase tracking-wide text-muted-foreground">To Check</p><p className="text-sm font-semibold">{classificationProgress.queuedCount}</p></div>
-                        <div><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Eligible</p><p className="text-sm font-semibold">{classificationProgress.eligibleCount}</p></div>
-                        <div><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Checked</p><p className="text-sm font-semibold">{classificationProgress.checkedCount}</p></div>
-                        <div><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Qualified Leads</p><p className="text-sm font-semibold">{classificationProgress.qualifiedLeads}</p></div>
-                        <div><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Needs Review</p><p className="text-sm font-semibold">{pendingVerificationProposals}</p></div>
+                        <div><p className="text-xs text-muted-foreground">To Check</p><p className="text-sm font-semibold">{classificationProgress.queuedCount}</p></div>
+                        <div><p className="text-xs text-muted-foreground">Eligible</p><p className="text-sm font-semibold">{classificationProgress.eligibleCount}</p></div>
+                        <div><p className="text-xs text-muted-foreground">Checked</p><p className="text-sm font-semibold">{classificationProgress.checkedCount}</p></div>
+                        <div><p className="text-xs text-muted-foreground">Qualified Leads</p><p className="text-sm font-semibold">{classificationProgress.qualifiedLeads}</p></div>
+                        <div><p className="text-xs text-muted-foreground">Needs Review</p><p className="text-sm font-semibold">{pendingVerificationProposals}</p></div>
                     </div>
                     <div className="mt-3">
-                        <div className="h-2 overflow-hidden rounded-full bg-slate-200">
+                        <div className="h-2 overflow-hidden rounded-full bg-form-soft">
                             <div
-                                className="h-full rounded-full bg-emerald-500 transition-all"
+                                className="h-full rounded-full bg-form-added-bg transition-all"
                                 style={{ width: `${classificationProgress.progressPercent}%` }}
                             />
                         </div>
-                        <div className="mt-1 flex flex-wrap justify-between gap-2 text-[10px] text-muted-foreground">
+                        <div className="mt-1 flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
                             <span>{classificationProgress.queuedCount > 0 ? `${classificationProgress.queuedCount} contact${classificationProgress.queuedCount === 1 ? "" : "s"} waiting` : "No contacts waiting"}</span>
                             <span>{classificationProgress.progressPercent}% clear</span>
                         </div>
                     </div>
-                    <div className="mt-2 text-[10px] text-muted-foreground">
+                    <div className="mt-2 text-xs text-muted-foreground">
                         Verify Contacts Now queues eligible contacts, checks them one by one, applies safe decisions automatically, and leaves only uncertain contacts for review.
                         Failed: {contactClassificationRun?.failures ?? classificationProgress.failedCount}.
                         {contactClassificationQueueUpdatedAt ? ` Last updated: ${formatDateLabel(contactClassificationQueueUpdatedAt)}.` : ""}
                     </div>
                 </div>
 
-                <div className="rounded-md border border-border bg-muted/40 p-3">
+                <div className="rounded-md bg-form-surface p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
                             <div className="text-xs font-medium text-foreground">Requirement Updates</div>
-                            <div className="text-[10px] text-muted-foreground">Updates approved buyer/renter requirements from new contact messages.</div>
-                            <div className="text-[10px] text-muted-foreground">Last run: {formatDateLabel(requirementsLastRun?.finishedAt)}</div>
+                            <div className="text-xs text-muted-foreground">Updates approved buyer/renter requirements from new contact messages.</div>
+                            <div className="text-xs text-muted-foreground">Last run: {formatDateLabel(requirementsLastRun?.finishedAt)}</div>
                         </div>
                         <Button type="button" variant="outline" size="sm" className="min-h-11 text-xs" disabled={runningLeadIntelligence} onClick={onRunRequirementsScan}>
                             {runningLeadIntelligence ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5" />}
@@ -628,19 +620,19 @@ function LeadIntelligenceSection({
                         </Button>
                     </div>
                     <div className="mt-3 grid grid-cols-3 gap-2">
-                        <div><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Checked</p><p className="text-sm font-semibold">{Number(requirementsLastRun?.stats?.contactsChecked || 0)}</p></div>
-                        <div><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Created</p><p className="text-sm font-semibold">{Number(requirementsLastRun?.stats?.proposalsCreated || 0)}</p></div>
-                        <div><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Unqualified</p><p className="text-sm font-semibold">{Number(requirementsLastRun?.stats?.skippedUnverified || 0)}</p></div>
+                        <div><p className="text-xs text-muted-foreground">Checked</p><p className="text-sm font-semibold">{Number(requirementsLastRun?.stats?.contactsChecked || 0)}</p></div>
+                        <div><p className="text-xs text-muted-foreground">Created</p><p className="text-sm font-semibold">{Number(requirementsLastRun?.stats?.proposalsCreated || 0)}</p></div>
+                        <div><p className="text-xs text-muted-foreground">Unqualified</p><p className="text-sm font-semibold">{Number(requirementsLastRun?.stats?.skippedUnverified || 0)}</p></div>
                     </div>
-                    <div className="mt-2 text-[10px] text-muted-foreground">Pending requirement proposals: {pendingRequirementProposals}</div>
+                    <div className="mt-2 text-xs text-muted-foreground">Pending requirement proposals: {pendingRequirementProposals}</div>
                 </div>
             </div>
 
-            <details className="rounded-md border border-border bg-muted/40 p-3">
+            <details className="rounded-md bg-form-surface p-3">
                 <summary className="cursor-pointer text-xs font-medium text-foreground">Advanced controls</summary>
                 <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-2">
                     <div className="grid gap-2">
-                        <Label htmlFor="requirementsActivityWaitHours" className="text-xs text-muted-foreground uppercase tracking-wider">
+                        <Label htmlFor="requirementsActivityWaitHours" className="text-xs text-muted-foreground">
                             Wait after new contact messages before updating requirements
                         </Label>
                         <Input
@@ -651,12 +643,12 @@ function LeadIntelligenceSection({
                             max={24}
                             defaultValue={String(requirementWaitHours)}
                         />
-                        <p className="text-[10px] text-muted-foreground">
+                        <p className="text-xs text-muted-foreground">
                             Hours to wait after the latest contact-sent message. Default is once per day.
                         </p>
                     </div>
                     <div className="grid gap-2">
-                        <Label htmlFor="leadIntelligenceBatchSize" className="text-xs text-muted-foreground uppercase tracking-wider">
+                        <Label htmlFor="leadIntelligenceBatchSize" className="text-xs text-muted-foreground">
                             Contacts to process per run
                         </Label>
                         <Input
@@ -667,31 +659,31 @@ function LeadIntelligenceSection({
                             max={500}
                             defaultValue={String(verification.batchSize ?? 50)}
                         />
-                        <p className="text-[10px] text-muted-foreground">
+                        <p className="text-xs text-muted-foreground">
                             Higher values finish large backlogs faster but each run takes longer.
                         </p>
                     </div>
-                    <label className="flex items-start gap-2 rounded-md border border-border bg-card px-3 py-2 md:col-span-2">
+                    <label className="flex items-start gap-2 rounded-md bg-form-surface px-3 py-2 md:col-span-2">
                         <input
                             id="leadIntelligenceAutoReprocessCampaignCandidates"
                             name="leadIntelligenceAutoReprocessCampaignCandidates"
                             type="checkbox"
-                            className="mt-0.5 h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-600"
+                            className="mt-0.5 h-4 w-4 rounded border-form-line text-form-accent focus:ring-form-accent"
                             defaultChecked={reprocessEnabled}
                         />
                         <span className="space-y-0.5">
                             <span className="block text-xs font-medium text-foreground">Update active campaign matches after lead details change</span>
-                            <span className="block text-[10px] text-muted-foreground">Only active blocked or pending candidates are rechecked. Sent, skipped, rejected, and approved candidates stay unchanged.</span>
+                            <span className="block text-xs text-muted-foreground">Only active blocked or pending candidates are rechecked. Sent, skipped, rejected, and approved candidates stay unchanged.</span>
                         </span>
                     </label>
                     <div className="grid gap-2 md:col-span-2">
-                        <Label htmlFor="requirementsAllowedPropertyDomains" className="text-xs text-muted-foreground uppercase tracking-wider">
+                        <Label htmlFor="requirementsAllowedPropertyDomains" className="text-xs text-muted-foreground">
                             Allowed property page domains
                         </Label>
                         <textarea
                             id="requirementsAllowedPropertyDomains"
                             name="requirementsAllowedPropertyDomains"
-                            className="min-h-20 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                            className="fm-field"
                             placeholder={"downtowncyprus.com\nexample-agency.com"}
                             defaultValue={(requirements.allowedPropertyDomains || []).join("\n")}
                         />
@@ -705,39 +697,39 @@ function LeadIntelligenceSection({
 function AudioTranscriptPolicySection({ initialData }: { initialData: AiSettingsInitialData }) {
     return (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <div className="grid gap-2 rounded-md border border-border bg-card p-3">
-                <Label htmlFor="whatsappTranscriptRetentionDays" className="text-xs text-muted-foreground uppercase tracking-wider">
+            <div className="grid gap-2 rounded-md bg-form-surface p-3">
+                <Label htmlFor="whatsappTranscriptRetentionDays" className="text-xs text-muted-foreground">
                     Audio: Retention Policy
                 </Label>
                 <select
                     id="whatsappTranscriptRetentionDays"
                     name="whatsappTranscriptRetentionDays"
-                    className="flex min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm"
+                    className="fm-field"
                     defaultValue={String(initialData?.whatsappTranscriptRetentionDays || 90)}
                 >
                     <option value="30">30 days</option>
                     <option value="90">90 days</option>
                     <option value="365">365 days</option>
                 </select>
-                <p className="text-[10px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                     Applies to automatic transcript cleanup jobs.
                 </p>
             </div>
 
-            <div className="grid gap-2 rounded-md border border-border bg-card p-3">
-                <Label htmlFor="whatsappTranscriptVisibility" className="text-xs text-muted-foreground uppercase tracking-wider">
+            <div className="grid gap-2 rounded-md bg-form-surface p-3">
+                <Label htmlFor="whatsappTranscriptVisibility" className="text-xs text-muted-foreground">
                     Audio: Visibility Policy
                 </Label>
                 <select
                     id="whatsappTranscriptVisibility"
                     name="whatsappTranscriptVisibility"
-                    className="flex min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm"
+                    className="fm-field"
                     defaultValue={String(initialData?.whatsappTranscriptVisibility || "team")}
                 >
                     <option value="team">Team members</option>
                     <option value="admin_only">Admins only</option>
                 </select>
-                <p className="text-[10px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                     Controls who can view transcript text and extraction payloads.
                 </p>
             </div>
@@ -771,13 +763,13 @@ function OptionalModelSelect({
 
     return (
         <div className="grid gap-2">
-            <Label htmlFor={id} className="text-xs text-muted-foreground uppercase tracking-wider">
+            <Label htmlFor={id} className="text-xs text-muted-foreground">
                 {label}
             </Label>
             <select
                 id={id}
                 name={name}
-                className="flex min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm"
+                className="fm-field"
                 defaultValue={selectedValue}
             >
                 <option value="">Use default model</option>
@@ -787,7 +779,7 @@ function OptionalModelSelect({
                     </option>
                 ))}
             </select>
-            <p className="text-[10px] text-muted-foreground">{description}</p>
+            <p className="text-xs text-muted-foreground">{description}</p>
         </div>
     );
 }
@@ -800,26 +792,26 @@ function ViewingSessionPolicySection({
     modelOptions: AiModelOption[];
 }) {
     return (
-        <div className="space-y-3 rounded-md border border-border bg-card p-3">
+        <div className="space-y-3">
             <div className="space-y-0.5">
-                <Label className="text-xs text-muted-foreground uppercase tracking-wider">
+                <Label className="text-xs text-muted-foreground">
                     Live Assist: Policy
                 </Label>
-                <p className="text-[10px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                     Applies only to Live Assist transcripts, summaries, insights, and client join requirements.
-                    Conversation inbox translation uses the Conversation: Translation model above.
+                    Translation in the Conversations inbox has its own setting.
                 </p>
             </div>
 
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div className="grid gap-2">
-                    <Label htmlFor="viewingSessionRetentionDays" className="text-xs text-muted-foreground uppercase tracking-wider">
+                    <Label htmlFor="viewingSessionRetentionDays" className="text-xs text-muted-foreground">
                         Live Assist Transcript Retention
                     </Label>
                     <select
                         id="viewingSessionRetentionDays"
                         name="viewingSessionRetentionDays"
-                        className="flex min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm"
+                        className="fm-field"
                         defaultValue={String(initialData?.viewingSessionRetentionDays || 90)}
                     >
                         <option value="30">30 days</option>
@@ -829,13 +821,13 @@ function ViewingSessionPolicySection({
                 </div>
 
                 <div className="grid gap-2">
-                    <Label htmlFor="viewingSessionTranscriptVisibility" className="text-xs text-muted-foreground uppercase tracking-wider">
+                    <Label htmlFor="viewingSessionTranscriptVisibility" className="text-xs text-muted-foreground">
                         Live Assist Transcript Visibility
                     </Label>
                     <select
                         id="viewingSessionTranscriptVisibility"
                         name="viewingSessionTranscriptVisibility"
-                        className="flex min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm"
+                        className="fm-field"
                         defaultValue={String(initialData?.viewingSessionTranscriptVisibility || "team")}
                     >
                         <option value="team">Team members</option>
@@ -845,33 +837,33 @@ function ViewingSessionPolicySection({
             </div>
 
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                <label className="flex items-start gap-2 rounded-md border border-border px-3 py-2">
+                <label className="flex items-start gap-2 rounded-md bg-form-surface px-3 py-2">
                     <input
                         id="viewingSessionAiDisclosureRequired"
                         name="viewingSessionAiDisclosureRequired"
                         type="checkbox"
-                        className="mt-0.5 h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-600"
+                        className="mt-0.5 h-4 w-4 rounded border-form-line text-form-accent focus:ring-form-accent"
                         defaultChecked={initialData?.viewingSessionAiDisclosureRequired !== false}
                     />
                     <span className="space-y-0.5">
                         <span className="block text-xs font-medium text-foreground">Require AI disclosure acceptance</span>
-                        <span className="block text-[10px] text-muted-foreground">
+                        <span className="block text-xs text-muted-foreground">
                             Clients must acknowledge AI assistance before joining.
                         </span>
                     </span>
                 </label>
 
-                <label className="flex items-start gap-2 rounded-md border border-border px-3 py-2">
+                <label className="flex items-start gap-2 rounded-md bg-form-surface px-3 py-2">
                     <input
                         id="viewingSessionRawAudioStorageEnabled"
                         name="viewingSessionRawAudioStorageEnabled"
                         type="checkbox"
-                        className="mt-0.5 h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-600"
+                        className="mt-0.5 h-4 w-4 rounded border-form-line text-form-accent focus:ring-form-accent"
                         defaultChecked={initialData?.viewingSessionRawAudioStorageEnabled === true}
                     />
                     <span className="space-y-0.5">
                         <span className="block text-xs font-medium text-foreground">Allow raw audio storage</span>
-                        <span className="block text-[10px] text-muted-foreground">
+                        <span className="block text-xs text-muted-foreground">
                             Keep disabled for v1 unless your retention policy explicitly requires raw audio.
                         </span>
                     </span>
@@ -880,7 +872,7 @@ function ViewingSessionPolicySection({
 
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div className="grid gap-2">
-                    <Label htmlFor="viewingSessionAiDisclosureVersion" className="text-xs text-muted-foreground uppercase tracking-wider">
+                    <Label htmlFor="viewingSessionAiDisclosureVersion" className="text-xs text-muted-foreground">
                         Live Assist AI Disclosure Version
                     </Label>
                     <Input
@@ -936,14 +928,13 @@ function PropertyImageEditingSection({
 }) {
     return (
         <div className="space-y-4">
-            <h3 className="text-lg font-medium">Property Image Editing</h3>
-            <div className="space-y-4 border rounded-lg p-4 bg-muted/40">
-                <label className="flex items-start gap-3 rounded-md border border-border bg-card px-4 py-3">
+            <div className="space-y-4">
+                <label className="flex items-start gap-3 rounded-md bg-form-surface px-4 py-3">
                     <input
                         id="precisionRemoveEnabled"
                         name="precisionRemoveEnabled"
                         type="checkbox"
-                        className="mt-0.5 h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-600"
+                        className="mt-0.5 h-4 w-4 rounded border-form-line text-form-accent focus:ring-form-accent"
                         defaultChecked={initialData?.precisionRemoveEnabled === true}
                     />
                     <span className="space-y-1">
@@ -951,10 +942,10 @@ function PropertyImageEditingSection({
                         <span className="block text-xs text-muted-foreground">
                             Allows admins for this location to use manual mask-based object removal inside the property media editor.
                         </span>
-                        <span className="block text-[11px] text-muted-foreground">
-                            Provider status: {hasGoogleAiApiKey
-                                ? "Gemini image editing is configured for this location."
-                                : "Add a Google Gemini AI API key before using image editing."}
+                        <span className="block text-xs text-muted-foreground">
+                            Gemini key: {hasGoogleAiApiKey
+                                ? <>Saved. <Link className="underline" href="/settings/integrations/gemini">Replace it</Link></>
+                                : <>Not added yet. Image editing needs one. <Link className="underline" href="/settings/integrations/gemini">Add a key</Link></>}
                         </span>
                     </span>
                 </label>
@@ -966,14 +957,13 @@ function PropertyImageEditingSection({
 function OutreachAssistantSection({ initialData }: { initialData: AiSettingsInitialData }) {
     return (
         <div className="space-y-4">
-            <h3 className="text-lg font-medium">Outreach Assistant</h3>
-            <div className="space-y-4 border rounded-lg p-4 bg-muted/40">
+            <div className="space-y-4">
                 <div className="flex items-center space-x-2">
                     <input
                         type="checkbox"
                         id="outreachEnabled"
                         name="outreachEnabled"
-                        className="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-600"
+                        className="h-4 w-4 rounded border-form-line text-form-accent focus:ring-form-accent"
                         defaultChecked={initialData?.outreachConfig?.enabled ?? false}
                     />
                     <Label htmlFor="outreachEnabled" className="font-medium">Enable Outreach Assistant</Label>
@@ -988,7 +978,7 @@ function OutreachAssistantSection({ initialData }: { initialData: AiSettingsInit
                         <textarea
                             id="visionIdPrompt"
                             name="visionIdPrompt"
-                            className="flex min-h-[120px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                            className="fm-field"
                             placeholder="Instructions for generating the Visual ID and extracting requirements..."
                             defaultValue={initialData?.outreachConfig?.visionIdPrompt || `Analyze Input: Identify the lead's name, whether it is a Rent or Sale inquiry, the property URL (if any), and the notes provided.
 
@@ -1014,7 +1004,7 @@ Also extract any explicit requirements (District, Bedrooms, Price, etc.) to popu
                         <textarea
                             id="icebreakerPrompt"
                             name="icebreakerPrompt"
-                            className="flex min-h-[100px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                            className="fm-field"
                             placeholder="Draft a very short message to acknowledge the inquiry..."
                             defaultValue={initialData?.outreachConfig?.icebreakerPrompt || `Goal: Get a response about a viewing.
 Content: Mention the specific property (if URL/Ref provided) or the general area.
@@ -1028,7 +1018,7 @@ At the end of the first message only write the exact property mentioned full url
                         <textarea
                             id="qualifierPrompt"
                             name="qualifierPrompt"
-                            className="flex min-h-[100px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                            className="fm-field"
                             placeholder="Draft a follow-up message to be sent after they reply..."
                             defaultValue={initialData?.outreachConfig?.qualifierPrompt || `Goal: Gather data not found in the initial lead file.
 Questions to include:
@@ -1304,28 +1294,42 @@ export function CrmFeatureSettingsForm({ section, locationId, initialData, setti
     const [extractionModel, setExtractionModel] = useState(initialData.googleAiModelExtraction || GEMINI_FLASH_LATEST_ALIAS);
     const [designModel, setDesignModel] = useState(initialData.googleAiModelDesign || GEMINI_FLASH_LATEST_ALIAS);
 
-    return <form action={action} className="space-y-6">
+    return <form action={action} className="fm-set">
         <input type="hidden" name="locationId" value={locationId} />
         <input type="hidden" name="settingsVersion" value={state.version ?? settingsVersion} />
 
         {section === "conversations" && <>
-            <ConversationReplyLanguage initialData={initialData} />
-            <AiModelSelect id="googleAiModelTranscription" name="googleAiModelTranscription" label="WhatsApp transcription model"
-                value={transcriptionModel} models={modelOptions} taskId="audio.transcription" onChange={setTranscriptionModel} />
-            <OnDemandTranscripts initialData={initialData} />
-            <AudioTranscriptPolicySection initialData={initialData} />
+            <SettingsCard id="replies" title="Replies" help="How AI drafts answer when no language is chosen.">
+                <ConversationReplyLanguage initialData={initialData} />
+            </SettingsCard>
+            <SettingsCard id="voice-notes" title="Voice notes" help="How WhatsApp voice messages become text, who sees the text and how long it is kept.">
+                <AiModelSelect id="googleAiModelTranscription" name="googleAiModelTranscription" label="Transcription model"
+                    value={transcriptionModel} models={modelOptions} taskId="audio.transcription" onChange={setTranscriptionModel} />
+                <OnDemandTranscripts initialData={initialData} />
+                <AudioTranscriptPolicySection initialData={initialData} />
+            </SettingsCard>
         </>}
         {section === "contacts" && <>
-            <LeadIntelligenceControls locationId={locationId} initialData={initialData} modelOptions={modelOptions} />
-            <OutreachAssistantSection initialData={initialData} />
+            <SettingsCard id="lead-intelligence" title="Lead intelligence" help="AI finds real buyer and renter leads, keeps their requirements current and leaves unclear cases for you to review.">
+                <LeadIntelligenceControls locationId={locationId} initialData={initialData} modelOptions={modelOptions} />
+            </SettingsCard>
+            <SettingsCard id="outreach" title="Outreach assistant" help="Drafts the first message to a new lead and the follow-up questions.">
+                <OutreachAssistantSection initialData={initialData} />
+            </SettingsCard>
         </>}
-        {section === "live-assist" && <ViewingSessionPolicySection initialData={initialData} modelOptions={modelOptions} />}
+        {section === "live-assist" && <SettingsCard id="live-assist-policy" title="Live Assist policy" help="Transcripts, AI disclosure, audio storage and the models Live Assist uses.">
+            <ViewingSessionPolicySection initialData={initialData} modelOptions={modelOptions} />
+        </SettingsCard>}
         {section === "property-media" && <>
-            <PropertyImageEditingSection initialData={initialData} hasGoogleAiApiKey={hasGoogleAiApiKey} />
-            <AiModelSelect id="googleAiModelExtraction" name="googleAiModelExtraction" label="Property import model"
-                value={extractionModel} models={modelOptions} taskId="property.import.text" onChange={setExtractionModel} />
-            <AiModelSelect id="googleAiModelDesign" name="googleAiModelDesign" label="Design and content model"
-                value={designModel} models={modelOptions} taskId="property.design" onChange={setDesignModel} />
+            <SettingsCard id="image-editing" title="Image editing" help="Tools in the property media editor.">
+                <PropertyImageEditingSection initialData={initialData} hasGoogleAiApiKey={hasGoogleAiApiKey} />
+            </SettingsCard>
+            <SettingsCard id="models" title="Models" help="Which AI model reads imported listings and writes property content.">
+                <AiModelSelect id="googleAiModelExtraction" name="googleAiModelExtraction" label="Property import model"
+                    value={extractionModel} models={modelOptions} taskId="property.import.text" onChange={setExtractionModel} />
+                <AiModelSelect id="googleAiModelDesign" name="googleAiModelDesign" label="Design and content model"
+                    value={designModel} models={modelOptions} taskId="property.design" onChange={setDesignModel} />
+            </SettingsCard>
         </>}
 
         <FormFooter state={state} />

@@ -1,9 +1,8 @@
 "use client";
 
-import { BellRing, CheckCircle2, Laptop, Loader2, ShieldAlert } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Laptop } from "lucide-react";
+import { FormButton } from "@/components/form/button";
+import { SettingsCard } from "@/app/(main)/settings/_components/settings-ui";
 import type { NotificationFeatureFlagsState, NotificationSubscriptionRecord } from "@/components/notifications/use-notification-preferences";
 
 type NotificationCurrentBrowserCardProps = {
@@ -46,19 +45,11 @@ function getStatusLabel(args: {
   return "Enable browser notifications from an explicit click.";
 }
 
-function getBadgeTone(args: {
-  browserSupported: boolean;
-  featureFlags?: NotificationFeatureFlagsState;
-  pushPermission: string;
-  pushEnabledForCurrentBrowser: boolean;
-}) {
-  if (!args.browserSupported || args.featureFlags?.webPush === false || args.pushPermission === "denied") {
-    return "bg-amber-50 text-amber-700 border-amber-200";
-  }
-  if (args.pushEnabledForCurrentBrowser) {
-    return "bg-emerald-50 text-emerald-700 border-emerald-200";
-  }
-  return "bg-blue-50 text-blue-700 border-blue-200";
+function getStateLabel(args: { browserSupported: boolean; featureFlags?: NotificationFeatureFlagsState; pushPermission: string; pushEnabledForCurrentBrowser: boolean }) {
+  if (args.pushEnabledForCurrentBrowser) return { text: "On", tone: "fm-tag fm-tag--ok" };
+  if (!args.browserSupported) return { text: "Not supported", tone: "fm-tag fm-tag--warn" };
+  if (args.pushPermission === "denied") return { text: "Blocked", tone: "fm-tag fm-tag--warn" };
+  return { text: "Off", tone: "fm-tag" };
 }
 
 export function NotificationCurrentBrowserCard({
@@ -81,39 +72,28 @@ export function NotificationCurrentBrowserCard({
     activePushDeviceCount,
   });
 
+  const state = getStateLabel({ browserSupported, featureFlags, pushPermission, pushEnabledForCurrentBrowser });
+  const blocked = !browserSupported || featureFlags?.webPush === false || pushPermission === "denied";
   const actionButton = pushEnabledForCurrentBrowser ? (
-    <Button type="button" variant="outline" size="sm" onClick={() => void onDisable()} disabled={managingBrowserPush}>
-      {managingBrowserPush ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
-      Disable
-    </Button>
+    <FormButton variant="secondary" size="sm" loading={managingBrowserPush} onClick={() => void onDisable()}>Turn off</FormButton>
   ) : (
-    <Button
-      type="button"
-      size="sm"
-      onClick={() => void onEnable()}
-      disabled={managingBrowserPush || !browserSupported || featureFlags?.webPush === false}
-    >
-      {managingBrowserPush ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
-      Enable
-    </Button>
+    <FormButton variant="primary" size="sm" loading={managingBrowserPush} disabled={blocked} onClick={() => void onEnable()}>Turn on</FormButton>
   );
+  const device = currentBrowserSubscription?.deviceLabel
+    || [currentBrowserSubscription?.browser, currentBrowserSubscription?.platform].filter(Boolean).join(" · ");
 
   if (compact) {
     return (
-      <div className="rounded-lg border bg-slate-50/70 p-3">
-        <div className="flex items-start justify-between gap-3">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <Laptop className="h-4 w-4 text-slate-500" />
-              <span className="text-sm font-medium">This browser</span>
-              <Badge variant="outline" className={getBadgeTone({ browserSupported, featureFlags, pushPermission, pushEnabledForCurrentBrowser })}>
-                {pushEnabledForCurrentBrowser ? "Enabled" : pushPermission === "denied" ? "Blocked" : !browserSupported ? "Unsupported" : "Not enabled"}
-              </Badge>
+      <div className="fm-panel">
+        <div className="fm-split">
+          <div style={{ display: "grid", gap: "0.25rem" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+              <Laptop className="h-4 w-4" aria-hidden="true" />
+              <span className="fm-h4">This browser</span>
+              <span className={state.tone}>{state.text}</span>
             </div>
-            <p className="text-xs text-muted-foreground">{statusText}</p>
-            {currentBrowserSubscription?.deviceLabel ? (
-              <p className="text-[11px] text-slate-600">{currentBrowserSubscription.deviceLabel}</p>
-            ) : null}
+            <p className="fm-meta">{statusText}</p>
+            {device ? <p className="fm-meta">{device}</p> : null}
           </div>
           {actionButton}
         </div>
@@ -122,57 +102,15 @@ export function NotificationCurrentBrowserCard({
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-xl">
-          <BellRing className="h-5 w-5 text-slate-500" />
-          This Browser
-        </CardTitle>
-        <CardDescription>
-          Manage web push on the browser you are using right now.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="flex items-start justify-between gap-4 rounded-lg border p-4">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="outline" className={getBadgeTone({ browserSupported, featureFlags, pushPermission, pushEnabledForCurrentBrowser })}>
-                {pushEnabledForCurrentBrowser ? (
-                  <span className="inline-flex items-center gap-1">
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    Enabled
-                  </span>
-                ) : pushPermission === "denied" ? (
-                  <span className="inline-flex items-center gap-1">
-                    <ShieldAlert className="h-3.5 w-3.5" />
-                    Blocked
-                  </span>
-                ) : !browserSupported ? "Unsupported" : "Not enabled"}
-              </Badge>
-              {currentBrowserSubscription?.browser || currentBrowserSubscription?.platform ? (
-                <Badge variant="outline" className="bg-white">
-                  {currentBrowserSubscription?.browser || "Browser"}
-                  {currentBrowserSubscription?.platform ? ` - ${currentBrowserSubscription.platform}` : ""}
-                </Badge>
-              ) : null}
-            </div>
-
-            <p className="text-sm text-muted-foreground">{statusText}</p>
-
-            {currentBrowserSubscription?.deviceLabel ? (
-              <p className="text-xs text-slate-600">
-                Device: {currentBrowserSubscription.deviceLabel}
-              </p>
-            ) : null}
-          </div>
-
-          {actionButton}
+    <SettingsCard id="this-browser" title="This browser" help="Push notifications on the browser you are using now. The browser asks for permission only when you press Turn on."
+      actions={<span className={state.tone}>{state.text}</span>}>
+      <div className="fm-set-row">
+        <div className="fm-set-text">
+          <p className="fm-body">{statusText}</p>
+          {device ? <p className="fm-meta">Device: {device}</p> : null}
         </div>
-
-        <div className="rounded-md bg-blue-50 p-3 text-sm text-blue-700 dark:bg-blue-900/10 dark:text-blue-300">
-          Browser permission is requested only when you click Enable.
-        </div>
-      </CardContent>
-    </Card>
+        <div className="fm-set-control">{actionButton}</div>
+      </div>
+    </SettingsCard>
   );
 }

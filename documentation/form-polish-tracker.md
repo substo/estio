@@ -18,7 +18,7 @@ Out of scope for every group: Knowledge pages (`studio/(tenant)/knowledge/**`), 
 | 6 | Conversations, Live Assist, Viewings | `admin/conversations` (+ `import`), `admin/live-assist` (+ `sessions/[id]`), `admin/viewings/sessions` (+ `[id]`) | done (see Task 6 log) |
 | 7 | Properties and Prospecting | `admin/properties` (list, `[id]`, `[id]/view`, `import`, `feed-inbox`), `admin/prospecting`, `print-preview` | done (see Task 7 log) |
 | 8 | Admin content, website and misc | `admin/content/**` (home, pages, posts, favorites, search, submissions, website, appearance, navigation), `marketing`, `admin/projects`, `admin/analytics`, `admin/page.tsx` (admin home), `admin/onboarding`, `setup`, `sim-relay` | done (see Task 8 log) |
-| 9 | Settings general | `settings` (overview), general, team, notifications, contacts, conversations, location-data, media, property-media, voices, live-assist, `prospecting/**` | todo |
+| 9 | Settings general | `settings` (overview), general, team, notifications, contacts, conversations, location-data, media, property-media, voices, live-assist, `prospecting/**` | done (see Task 9 log) |
 | 10 | Settings AI, integrations, computer | `settings/ai/**`, `settings/integrations/**`, `settings/computer`, `account/connections` | todo |
 | 11 | Platform, auth, legal | `admin/platform` and `admin/platform/build/**`, `(auth)/sign-in`, `(auth)/sign-up`, `(auth)/user-profile`, `admin/user-profile`, `privacy-policy`, `terms-of-service`, `support-access-invalid`, `whatsapp-bridge` | todo |
 
@@ -80,6 +80,13 @@ Not in any group (skipped): `studio/(tenant)/knowledge/**` (Knowledge v2 thread)
 | 2026-12-16 | `/setup` (the GoHighLevel install page) is deleted, with its `/setup` entry in `middleware.ts`. `/marketing` and `/sim-relay` are rewritten in Form without GoHighLevel, Twilio prices or the fake phone demo. The marketing footer is Form, has no dead links and shows the current year. | Rule 8: no GoHighLevel claims. No redirects: nothing links to `/setup` any more. |
 | 2026-12-16 | Admin home and Analytics use Form panels. The AI usage widget shows a failure with Try again (a failed load used to look like "no usage"), and unknown feature or action codes read as words. Analytics day labels format in UTC (they are calendar days) and conversion times use `StudioTime`. | A failed request and an empty month looked the same. |
 | 2026-12-16 | Projects: table plus phone cards, one-row filters, Form dialog buttons and an inline error in the dialog. Completion dates format in UTC (they are dates, not moments). The unused `edit-project-dialog.tsx` is deleted. | The page used date-fns-free `toLocaleDateString` in the server zone, which can show the day before. |
+
+| 2026-12-16 | One settings layout: `SettingsPage` (compact head, help line, actions) holding `SettingsCard`s (clear title, help text, rows) in `settings/_components/settings-ui.tsx`. `SettingsRow` is label and help on the left, control on the right. A card with `danger` is the danger zone. The section nav is the shell's settings menu; the `/settings` index groups the same sections (You, Brand, AI and devices, Estio CRM features, Data and storage). New CSS: `fm-set*`. | Every settings page had its own heading size, card style and feedback. One layout means one set of states. |
+| 2026-12-16 | `settings-controls.tsx`: `SaveButton` (working state), `SaveNote` (alert for a failure, status for success, next to the button) and `ConfirmFormAction` (a button that opens a `FormDialog` naming the consequence, then submits). It replaces `window.confirm` for removing a member, leaving a brand and removing a voice. | UI principles: no native prompts, report results inline. |
+| 2026-12-16 | A control that sets a state shows the state once and offers the inverse. Browser push shows an "On" tag and a "Turn off" button (or "Off" and "Turn on"). The old card showed "Enabled" beside a "Disable" button. | State shown twice was noise. |
+| 2026-12-16 | Stored secrets never reach the browser. The credential edit page passed the whole `ScrapingCredential` row (encrypted password and Playwright session cookies) to a client component. It now passes `{ id, authUsername, status, hasPassword }`. The password field shows "Saved" with a Replace button. | Principle: never show stored secrets. The cookies and ciphertext were in the page payload. |
+| 2026-12-16 | `settings/prospecting/layout.tsx` returns 404 for the Substo realm. Estio-only CRM pages (contacts, conversations, live-assist, property-media) already did. Their lead lines say "Estio CRM only". The GoHighLevel entry on Location data and the GoHighLevel calendar and email warning on Team show only when `isGhlIntegrationEnabled()` and the location is linked. | A generic Substo business must not see real-estate or GoHighLevel controls. |
+| 2026-12-16 | Prospecting forms validate on the client (name, addresses must be `http(s)`, whole-number delays, cap of 1 or more) and show failures inline. They no longer use `alert()`. Connection, account and task each have a delete in a danger zone, with a dialog naming the cascade. Stored codes read as words through `prospecting/_components/labels.ts`. | The old forms sent `NaN` for blank delays and failed silently. The delete actions existed with no UI. |
 
 ## Follow-ups for later groups
 
@@ -181,3 +188,19 @@ Fixed: delete page and delete post had no confirmation and failed silently; a po
 Not changed: the block editor, the AI actions, the appearance form's inner fields and the menu builder. They follow the Form bridge and their raw palette colours were mapped to `form-*` names by script. The public website keeps its own theme, including the page preview.
 
 Verified: see the thread report. Not verified: any page in a browser (populated, empty, phone, keyboard).
+
+### Task 9: Settings general (2026-12-16)
+
+Commit: see `git log` (subject "Polish Settings (general) to Form"). Not deployed (the next task deploys).
+
+Pages: `/settings` index, General, Team (Estio and Substo), Notifications, Conversations, Contacts, Live Assist, Property media, Location data, Media, Voices, and Prospecting (list, new and edit connection, new and edit account, new and edit task). The settings layout "Select a Location" state is Form.
+
+Fixed: credential edit page sent the encrypted password and session cookies to the browser; connection list showed "Auth Configured: No" for every connection (the fields are on credentials, not connections); prospecting forms used `alert()`, sent `NaN` for blank delays and had no way to delete a connection, account or task; Team showed a GoHighLevel email warning and calendar controls to locations without GoHighLevel; leaving or removing a member used `window.confirm`; the browser push card showed "Enabled" and a "Disable" button; quiet-hour inputs stayed active when quiet hours were off; the media trash Restore button appeared only on hover (not on touch or keyboard) and used `confirm()` to purge; Location data put the destructive analytics reset first; the Conversations page told users to look "above" for a model that was not there; property media said "add a Gemini key" without a link or a "Saved" state; raw codes (`bazaraki`, `every_6h`, `rate_limited`, `needs_auth`, `css_selectors`) read as words; raw palette colours were mapped to `form-*` names by script.
+
+Types: no TypeScript errors remain in the Group 9 folders. The only `settings` errors are `integrations/ghl/page.tsx` (two, Group 10) and the stray `tmp/check-action2.ts`.
+
+Tests updated for new markup: `location-data/page.contract.test.ts`, `computer/page.test.ts` (layout dependencies). The Team contract tests pass.
+
+Not changed: Skill runtime panel, Lead intelligence run controls, run history and deep run panels (inner parts, recoloured only), the invite, edit, offboarding and calendar dialogs, and the stray duplicate files `team/_components/* 2.tsx` (a test lists `team-member-card 2.tsx`).
+
+Verified: see the thread report. Not verified: pages in a browser (populated, empty, phone, keyboard). They need a signed-in session and a database.
