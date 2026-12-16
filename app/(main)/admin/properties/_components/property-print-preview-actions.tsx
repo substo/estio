@@ -1,8 +1,10 @@
 "use client";
 
 import { FileDown, Printer, ZoomIn, ZoomOut } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { FormScope } from "@/components/form";
+import { FormButton, FormButtonLink } from "@/components/form/button";
 
+/** The toolbar above the print preview. It is Form chrome; the paper below keeps the print design. */
 export function PropertyPrintPreviewActions({
     pdfHref,
     isZoomed,
@@ -13,28 +15,21 @@ export function PropertyPrintPreviewActions({
     onToggleZoom?: () => void;
 }) {
     return (
-        <div className="print:hidden sticky top-0 z-20 border-b bg-background/95 backdrop-blur shrink-0">
-            <div className="mx-8 flex items-center justify-end gap-2 py-3">
+        <FormScope className="print:hidden sticky top-0 z-20 shrink-0">
+            <div className="fm-toolbar flex-wrap items-center justify-end gap-2 px-4 py-3 sm:px-8">
                 {onToggleZoom && (
-                    <Button type="button" variant="ghost" onClick={onToggleZoom} className="mr-auto">
-                        {isZoomed ? (
-                            <><ZoomOut className="mr-2 h-4 w-4" /> Fit Screen</>
-                        ) : (
-                            <><ZoomIn className="mr-2 h-4 w-4" /> Zoom 100%</>
-                        )}
-                    </Button>
+                    <FormButton variant="ghost" onClick={onToggleZoom} className="mr-auto" aria-pressed={isZoomed}
+                        icon={isZoomed ? <ZoomOut aria-hidden="true" /> : <ZoomIn aria-hidden="true" />}>
+                        {isZoomed ? "Fit to screen" : "Zoom to 100%"}
+                    </FormButton>
                 )}
-                <Button type="button" variant="outline" asChild>
-                    <a href={pdfHref} target="_blank" rel="noopener noreferrer">
-                        <FileDown className="mr-2 h-4 w-4" />
-                        Download PDF
-                    </a>
-                </Button>
-                <Button type="button" onClick={() => window.print()}>
-                    <Printer className="mr-2 h-4 w-4" />
-                    Print / Save as PDF
-                </Button>
+                <FormButtonLink href={pdfHref} target="_blank" rel="noopener noreferrer" icon={<FileDown aria-hidden="true" />}>
+                    Download PDF
+                </FormButtonLink>
+                <FormButton variant="primary" onClick={() => window.print()} icon={<Printer aria-hidden="true" />}>
+                    Print or save as PDF
+                </FormButton>
             </div>
-        </div>
+        </FormScope>
     );
 }

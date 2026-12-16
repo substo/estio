@@ -13,7 +13,9 @@ export type Checkpoint = { workflow?: ThreadAction; releaseCandidate?: string; s
 export type Job = { id: string; key: string; revision: number; state: string; spec: z.infer<typeof jobSpec>; checkpoint: unknown; attempt: unknown; approval: unknown; createdAt: string; updatedAt: string };
 type Send = (command: unknown) => Promise<boolean>;
 
-export const btn = "rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-50";
+import { btn } from "./ui";
+import { ConfirmButton } from "./confirm";
+export { btn };
 export const cp = (j: Job) => (j.checkpoint ?? {}) as Checkpoint;
 export const ago = (iso: string) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(iso).toLocaleDateString(); };
 export const canMerge = (j: Job) => !["queued", "running"].includes(cp(j).workflow?.state ?? "") && !(cp(j).workflow?.state === "blocked" && cp(j).workflow?.stopped !== true) && j.spec.taskType === "implementation" && !!cp(j).t3?.branch && cp(j).evidence?.ok === true && !!cp(j).evidence?.files?.length && !["queued", "merging", "resolving", "merged"].includes(cp(j).merge?.state ?? "");
@@ -35,7 +37,7 @@ function statusLine(j: Job, release: Release | null) {
 }
 
 /** Status colours: the only colours in the list. */
-export const dot: Record<Status, string> = { idea: "bg-zinc-400 dark:bg-zinc-500", doing: "bg-amber-500", done: "bg-emerald-500" };
+export const dot: Record<Status, string> = { idea: "bg-form-muted", doing: "bg-form-notice", done: "bg-form-accent" };
 export function Dot({ status, className = "" }: { status: Status; className?: string }) {
   return <span aria-hidden className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${dot[status]} ${className}`} />;
 }
@@ -69,7 +71,7 @@ function Technical({ job, model }: { job: Job; model?: string }) {
     ...(c.nextStep && c.nextStep !== c.external?.note ? [c.nextStep] : []),
     `Scope: ${job.spec.scope.join(", ")}`, `Record ${job.id}`,
   ];
-  return <details className="rounded-md border bg-background/60 p-2 text-xs">
+  return <details className="rounded-md bg-form-soft p-2 text-xs">
     <summary className="cursor-pointer select-none font-medium text-muted-foreground">Technical details</summary>
     <ul className="mt-1.5 space-y-1 break-words text-muted-foreground">{rows.map((r, i) => <li key={i}><Rich text={r} /></li>)}</ul>
   </details>;
@@ -109,8 +111,8 @@ export function WorkflowControls({ job, busy, send }: { job: Job; busy: boolean;
   return <div className="space-y-2 text-sm">
     {action && <p role="status">{action.kind === "merge" ? "Merge" : "Deploy"}: {({ queued: "queued for this conversation", running: "running in this conversation", done: "verified complete", blocked: "needs attention" })[action.state]}{action.reason ? ` · ${action.reason}` : ""}</p>}
     {action && ["running", "blocked"].includes(action.state) && <button className={btn} disabled={busy} onClick={() => void send({ action: "check-workflow", id: job.id, revision: job.revision })}>Check conversation status</button>}
-    {action?.state === "blocked" && action.stopped === true && <div className="space-y-1"><textarea aria-label="Feedback for the blocked action" rows={2} maxLength={2000} value={note} onChange={e => setNote(e.target.value)} placeholder="Explain what to resolve or ask the conversation to continue…" className="w-full rounded border bg-background p-2" /><button className={btn} disabled={busy || note.trim().length < 3} onClick={async () => { if (await send({ action: "continue-workflow", id: job.id, revision: job.revision, text: note.trim() })) setNote(""); }}>Send and retry {action.kind}</button><p className="text-xs text-muted-foreground">Authorizes another attempt of this same {action.kind} in the linked conversation.</p></div>}
-    {!active && deploy && !(action?.state === "blocked" && action.stopped !== true) && <button className={btn} disabled={busy} onClick={() => { if (window.confirm(`Deploy the current release (${c.releaseCandidate!.slice(0, 8)}), including all work merged into it?`)) void send({ action: "deploy", id: job.id, revision: job.revision, sha: c.releaseCandidate }); }}>Deploy current release</button>}
+    {action?.state === "blocked" && action.stopped === true && <div className="space-y-1"><textarea aria-label="Feedback for the blocked action" rows={2} maxLength={2000} value={note} onChange={e => setNote(e.target.value)} placeholder="Explain what to resolve or ask the conversation to continue…" className="fm-field" /><button className={btn} disabled={busy || note.trim().length < 3} onClick={async () => { if (await send({ action: "continue-workflow", id: job.id, revision: job.revision, text: note.trim() })) setNote(""); }}>Send and retry {action.kind}</button><p className="text-xs text-muted-foreground">Authorizes another attempt of this same {action.kind} in the linked conversation.</p></div>}
+    {!active && deploy && !(action?.state === "blocked" && action.stopped !== true) && <ConfirmButton label="Deploy current release" ask title="Deploy the current release?" description={`Release ${c.releaseCandidate!.slice(0, 8)}, including all work merged into it, goes live.`} confirmLabel="Deploy" disabled={busy} onConfirm={() => void send({ action: "deploy", id: job.id, revision: job.revision, sha: c.releaseCandidate })} />}
     {c.merge?.state === "merged" && !active && action?.kind !== "deploy" && <p className="text-xs text-muted-foreground">Merged. Deployment needs your separate approval.</p>}
   </div>;
 }

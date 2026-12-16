@@ -1,5 +1,6 @@
 import React from "react";
 import PageWrapper from "@/components/wrapper/page-wrapper";
+import { FormScope } from "@/components/form";
 
 export const metadata = {
     title: "Terms of Service | Estio",
@@ -8,25 +9,21 @@ export const metadata = {
 
 export default function TermsOfServicePage() {
     return (
+        <FormScope>
         <PageWrapper>
-            <div className="min-h-screen bg-gray-50 py-12 px-4 sm:px-6 lg:px-8 w-full">
-                <div className="max-w-4xl mx-auto bg-white shadow sm:rounded-lg overflow-hidden">
-                    <div className="px-4 py-5 sm:px-6 border-b border-gray-200">
-                        <h1 className="text-3xl font-bold leading-6 text-gray-900">
-                            Terms of Service
-                        </h1>
-                        <p className="mt-1 max-w-2xl text-sm text-gray-500">
-                            Effective Date: December 26, 2025
-                        </p>
-                    </div>
-                    <div className="px-4 py-5 sm:p-6 space-y-8 text-gray-700">
+            <div className="fm-page fm-width-form py-10">
+                <header className="grid gap-1">
+                    <h1 className="fm-title fm-title--compact">Terms of Service</h1>
+                    <p className="fm-meta">Effective Date: December 26, 2025</p>
+                </header>
+                <div className="fm-legal">
                         <section>
-                            <h2 className="text-xl font-semibold text-gray-900 mb-3">
+                            <h2 className="fm-h2">
                                 1. Acceptance of Terms
                             </h2>
-                            <p className="leading-relaxed">
+                            <p>
                                 By accessing or using the Estio application ("App"), accessible from{" "}
-                                <code className="bg-gray-100 px-1 py-0.5 rounded">
+                                <code >
                                     estio.co
                                 </code>
                                 , you agree to be bound by these Terms of Service ("Terms"). If
@@ -36,10 +33,10 @@ export default function TermsOfServicePage() {
                         </section>
 
                         <section>
-                            <h2 className="text-xl font-semibold text-gray-900 mb-3">
+                            <h2 className="fm-h2">
                                 2. Description of Service
                             </h2>
-                            <p className="leading-relaxed">
+                            <p>
                                 Estio provides a Real Estate Marketplace solution integrated with
                                 GoHighLevel (GHL) to facilitate property listings, lead
                                 management, and customer relationship management for real estate
@@ -48,10 +45,10 @@ export default function TermsOfServicePage() {
                         </section>
 
                         <section>
-                            <h2 className="text-xl font-semibold text-gray-900 mb-3">
+                            <h2 className="fm-h2">
                                 3. User Accounts and Security
                             </h2>
-                            <ul className="list-disc pl-5 space-y-2">
+                            <ul>
                                 <li>
                                     <strong>Account Creation:</strong> You may register for an
                                     account using your email or Google Account ("Google Login"). You
@@ -72,10 +69,10 @@ export default function TermsOfServicePage() {
                         </section>
 
                         <section>
-                            <h2 className="text-xl font-semibold text-gray-900 mb-3">
+                            <h2 className="fm-h2">
                                 4. Google OAuth and Data Usage
                             </h2>
-                            <ul className="list-disc pl-5 space-y-2">
+                            <ul>
                                 <li>
                                     <strong>Limited Use:</strong> Our use of information received
                                     from Google APIs will adhere to the{" "}
@@ -83,7 +80,7 @@ export default function TermsOfServicePage() {
                                         href="https://developers.google.com/terms/api-services-user-data-policy"
                                         target="_blank"
                                         rel="noopener noreferrer"
-                                        className="text-blue-600 hover:text-blue-800 underline"
+                                        className="fm-link"
                                     >
                                         Google API Services User Data Policy
                                     </a>
@@ -98,10 +95,10 @@ export default function TermsOfServicePage() {
                         </section>
 
                         <section>
-                            <h2 className="text-xl font-semibold text-gray-900 mb-3">
+                            <h2 className="fm-h2">
                                 5. Third-Party Integrations
                             </h2>
-                            <ul className="list-disc pl-5 space-y-2">
+                            <ul>
                                 <li>
                                     <strong>GoHighLevel (GHL):</strong> Our App integrates with
                                     GoHighLevel. By using our services, you grant us permission to
@@ -118,10 +115,10 @@ export default function TermsOfServicePage() {
                         </section>
 
                         <section>
-                            <h2 className="text-xl font-semibold text-gray-900 mb-3">
+                            <h2 className="fm-h2">
                                 6. User Responsibilities
                             </h2>
-                            <ul className="list-disc pl-5 space-y-2">
+                            <ul>
                                 <li>
                                     <strong>Real Estate Compliance:</strong> You represent that you
                                     are authorized to list properties and that your content complies
@@ -137,10 +134,10 @@ export default function TermsOfServicePage() {
                         </section>
 
                         <section>
-                            <h2 className="text-xl font-semibold text-gray-900 mb-3">
+                            <h2 className="fm-h2">
                                 7. Intellectual Property
                             </h2>
-                            <p className="leading-relaxed">
+                            <p>
                                 The App and its original content (excluding content provided by
                                 you or other users) are and will remain the exclusive property of
                                 Estio and its licensors.
@@ -148,10 +145,10 @@ export default function TermsOfServicePage() {
                         </section>
 
                         <section>
-                            <h2 className="text-xl font-semibold text-gray-900 mb-3">
+                            <h2 className="fm-h2">
                                 8. Termination
                             </h2>
-                            <p className="leading-relaxed">
+                            <p>
                                 We may terminate or suspend your account immediately, without
                                 prior notice or liability, for any reason whatsoever, including
                                 without limitation if you breach the Terms.
@@ -159,10 +156,10 @@ export default function TermsOfServicePage() {
                         </section>
 
                         <section>
-                            <h2 className="text-xl font-semibold text-gray-900 mb-3">
+                            <h2 className="fm-h2">
                                 9. Limitation of Liability
                             </h2>
-                            <p className="leading-relaxed">
+                            <p>
                                 In no event shall Estio, nor its directors, employees, or partners,
                                 be liable for any indirect, incidental, special, consequential or
                                 punitive damages, including without limitation, loss of profits,
@@ -173,10 +170,10 @@ export default function TermsOfServicePage() {
                         </section>
 
                         <section>
-                            <h2 className="text-xl font-semibold text-gray-900 mb-3">
+                            <h2 className="fm-h2">
                                 10. "As Is" and "As Available" Disclaimer
                             </h2>
-                            <p className="leading-relaxed">
+                            <p>
                                 The Service is provided on an "AS IS" and "AS AVAILABLE" basis.
                                 The Service is provided without warranties of any kind, whether
                                 express or implied.
@@ -184,10 +181,10 @@ export default function TermsOfServicePage() {
                         </section>
 
                         <section>
-                            <h2 className="text-xl font-semibold text-gray-900 mb-3">
+                            <h2 className="fm-h2">
                                 11. Governing Law
                             </h2>
-                            <p className="leading-relaxed">
+                            <p>
                                 These Terms shall be governed and construed in accordance with the
                                 laws of [Your Jurisdiction], without regard to its conflict of law
                                 provisions.
@@ -195,10 +192,10 @@ export default function TermsOfServicePage() {
                         </section>
 
                         <section>
-                            <h2 className="text-xl font-semibold text-gray-900 mb-3">
+                            <h2 className="fm-h2">
                                 12. Changes to Terms
                             </h2>
-                            <p className="leading-relaxed">
+                            <p>
                                 We reserve the right, at our sole discretion, to modify or replace
                                 these Terms at any time. What constitutes a material change will
                                 be determined at our sole discretion.
@@ -206,17 +203,17 @@ export default function TermsOfServicePage() {
                         </section>
 
                         <section>
-                            <h2 className="text-xl font-semibold text-gray-900 mb-3">
+                            <h2 className="fm-h2">
                                 13. Contact Us
                             </h2>
-                            <p className="leading-relaxed">
+                            <p>
                                 If you have any questions about these Terms, please contact us via
                                 the support channels within the application.
                             </p>
                         </section>
-                    </div>
                 </div>
             </div>
         </PageWrapper>
+        </FormScope>
     );
 }

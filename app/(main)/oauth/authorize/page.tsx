@@ -1,8 +1,9 @@
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import PageWrapper from "@/components/wrapper/page-wrapper";
-import { AlertCircle, ArrowRight, CheckCircle, Info } from "lucide-react";
-import Link from "next/link";
+import { FormScope } from "@/components/form";
+import { FormButtonLink } from "@/components/form/button";
+import { ArrowRight } from "lucide-react";
+
+export const metadata = { title: "Connect GoHighLevel" };
 
 export default async function OAuthAuthorizePage({
     searchParams,
@@ -19,75 +20,43 @@ export default async function OAuthAuthorizePage({
     if (internalLocationId) continueParams.set("internalLocationId", internalLocationId);
     const continueUrl = `/api/oauth/start?${continueParams.toString()}`;
 
+    const steps = [
+        { title: "Start", text: "Press the button below. A new tab opens." },
+        { title: "Authorize", text: "Sign in to leadconnectorhq.com if it asks, then approve the access." },
+        { title: "Done", text: "Close that tab, come back here and refresh this page." },
+    ];
+
     return (
-        <PageWrapper>
-            <div className="flex flex-col justify-center items-center w-full min-h-[80vh] p-4">
-                <Card className="max-w-3xl w-full shadow-xl border-border/50 bg-card/50 backdrop-blur-sm">
-                    <CardHeader className="space-y-3 text-center pb-8">
-                        <div className="mx-auto p-3 bg-blue-100 dark:bg-blue-900/50 rounded-full mb-2 w-fit">
-                            <Info className="h-8 w-8 text-blue-600 dark:text-blue-400" />
-                        </div>
-                        <CardTitle className="text-3xl">One-Time Setup Required</CardTitle>
-                        <CardDescription className="text-lg mt-2 max-w-lg mx-auto">
-                            We need to connect your GoHighLevel account to enable the Estio instance.
-                        </CardDescription>
-                    </CardHeader>
+        <FormScope>
+            <PageWrapper>
+                <div className="fm-page fm-width-form gap-6 py-10">
+                    <header className="grid gap-2">
+                        <h1 className="fm-title fm-title--compact">Connect your GoHighLevel account</h1>
+                        <p className="fm-lead">Estio needs a one-time approval from GoHighLevel before this location can use it.</p>
+                    </header>
 
-                    <CardContent className="space-y-8">
-                        {/* Visual Timeline */}
-                        <div className="relative">
-                            <div className="absolute top-4 left-0 w-full h-0.5 bg-gray-200 dark:bg-gray-800" />
-                            <div className="grid grid-cols-3 gap-4 relative z-10">
-                                {/* Step 1 */}
-                                <div className="flex flex-col items-center text-center space-y-2">
-                                    <div className="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-sm shadow-lg ring-4 ring-background">1</div>
-                                    <div className="font-semibold text-sm">Start</div>
-                                    <div className="text-xs text-muted-foreground px-2">Click the button below</div>
-                                </div>
-                                {/* Step 2 */}
-                                <div className="flex flex-col items-center text-center space-y-2">
-                                    <div className="w-8 h-8 rounded-full bg-gray-200 dark:bg-gray-800 text-muted-foreground flex items-center justify-center font-bold text-sm shadow-lg ring-4 ring-background">2</div>
-                                    <div className="font-semibold text-sm">Authorize</div>
-                                    <div className="text-xs text-muted-foreground px-2">
-                                        Log in to <strong>leadconnectorhq.com</strong> if prompted
-                                    </div>
-                                </div>
-                                {/* Step 3 */}
-                                <div className="flex flex-col items-center text-center space-y-2">
-                                    <div className="w-8 h-8 rounded-full bg-gray-200 dark:bg-gray-800 text-muted-foreground flex items-center justify-center font-bold text-sm shadow-lg ring-4 ring-background">3</div>
-                                    <div className="font-semibold text-sm">Done</div>
-                                    <div className="text-xs text-muted-foreground px-2">Return here & refresh</div>
-                                </div>
-                            </div>
-                        </div>
+                    <ol className="grid gap-3 sm:grid-cols-3" aria-label="Steps">
+                        {steps.map((step, i) => (
+                            <li key={step.title} className="fm-panel">
+                                <span className="fm-eyebrow">Step {i + 1}</span>
+                                <span className="fm-h4">{step.title}</span>
+                                <span className="fm-meta">{step.text}</span>
+                            </li>
+                        ))}
+                    </ol>
 
-                        {/* Important Note */}
-                        <div className="bg-amber-50/50 dark:bg-amber-950/30 p-6 rounded-xl border border-amber-200/50 dark:border-amber-800/50">
-                            <h3 className="font-semibold text-amber-900 dark:text-amber-100 mb-3 flex items-center gap-2 text-base">
-                                <AlertCircle className="h-5 w-5" />
-                                Important: If you're already logged in, log out and then log back in to <strong>leadconnectorhq.com</strong> again.
-                            </h3>
-                            <p className="text-sm text-amber-800 dark:text-amber-200 leading-relaxed">
-                                For security, GoHighLevel uses a separate domain (<strong>leadconnectorhq.com</strong>) for authorization.
-                                {/* Since this is a different domain, you are asked to log in again, even if you are already logged into your CRM. */}
-                            </p>
-                        </div>
+                    <p className="fm-banner" style={{ borderRadius: "var(--form-radius-field)", justifyContent: "flex-start", textAlign: "left" }}>
+                        GoHighLevel signs you in on a separate domain, leadconnectorhq.com. If you are already signed in there, sign out and sign in again before you approve.
+                    </p>
 
-                        {/* Action Button */}
-                        <div className="pt-2">
-                            <Link href={continueUrl} className="w-full block" target="_blank">
-                                <Button className="w-full h-14 text-lg font-medium shadow-lg hover:shadow-xl transition-all" size="lg">
-                                    Open Authorization Page
-                                    <ArrowRight className="ml-2 h-5 w-5" />
-                                </Button>
-                            </Link>
-                            <p className="text-xs text-center text-muted-foreground mt-4">
-                                This will open a new tab. After authorizing, you can close that tab and refresh this page.
-                            </p>
-                        </div>
-                    </CardContent>
-                </Card>
-            </div>
-        </PageWrapper>
+                    <div className="grid justify-items-start gap-2">
+                        <FormButtonLink variant="primary" href={continueUrl} target="_blank" rel="noopener noreferrer" icon={<ArrowRight aria-hidden="true" />}>
+                            Open the authorization page
+                        </FormButtonLink>
+                        <p className="fm-meta">It opens in a new tab. When you finish, close that tab and refresh this page.</p>
+                    </div>
+                </div>
+            </PageWrapper>
+        </FormScope>
     );
 }

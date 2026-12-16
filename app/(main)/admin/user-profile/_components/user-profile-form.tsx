@@ -2,12 +2,10 @@
 
 import { useState, useTransition } from 'react';
 import { useClerk } from '@clerk/nextjs';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card';
+import { Field, FormButton } from '@/components/form';
+import { SettingsCard } from '@/app/(main)/settings/_components/settings-ui';
 import { completeUserProfile } from '@/app/(main)/admin/profile-actions';
-import { Loader2, ShieldCheck } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 
 interface UserProfileFormProps {
     primaryEmail: string;
@@ -39,96 +37,51 @@ export function UserProfileForm({ initialData, primaryEmail }: UserProfileFormPr
     };
 
     return (
-        <section aria-labelledby="personal-details-heading">
-            <Card className="w-full">
-                <CardHeader className="pb-4">
-                    <h2 id="personal-details-heading" className="text-xl font-semibold leading-none tracking-tight">Personal details</h2>
-                    <CardDescription>
-                        Keep your name and local time accurate across Estio.
-                    </CardDescription>
-                </CardHeader>
-                <CardContent>
-                    <form onSubmit={handleSubmit} className="space-y-4">
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div className="space-y-2">
-                            <Label htmlFor="firstName">First name</Label>
-                            <Input
-                                id="firstName"
-                                name="firstName"
-                                defaultValue={initialData.firstName}
-                                required
-                            />
-                        </div>
-                        <div className="space-y-2">
-                            <Label htmlFor="lastName">Last name</Label>
-                            <Input
-                                id="lastName"
-                                name="lastName"
-                                defaultValue={initialData.lastName}
-                                required
-                            />
-                        </div>
-                    </div>
+        <SettingsCard id="personal-details" title="Personal details" help="Keep your name and local time accurate across Estio.">
+            <form onSubmit={handleSubmit} className="grid gap-4">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <Field label="First name">
+                        <input id="firstName" name="firstName" className="fm-field" defaultValue={initialData.firstName} required autoComplete="given-name" />
+                    </Field>
+                    <Field label="Last name">
+                        <input id="lastName" name="lastName" className="fm-field" defaultValue={initialData.lastName} required autoComplete="family-name" />
+                    </Field>
+                </div>
 
-                    <div className="space-y-2">
-                        <Label htmlFor="timeZone">Time zone</Label>
-                        <Input
-                            id="timeZone"
-                            name="timeZone"
-                            defaultValue={initialData.timeZone}
-                            placeholder="For example, Europe/Nicosia"
-                            required
-                            list="common-timezones"
-                        />
-                        <datalist id="common-timezones">
-                            <option value="Europe/Nicosia" />
-                            <option value="Europe/Athens" />
-                            <option value="Europe/London" />
-                            <option value="UTC" />
-                            <option value="Asia/Dubai" />
-                            <option value="America/New_York" />
-                        </datalist>
-                        <p className="text-xs text-muted-foreground">
-                            Used to show appointments and schedules in your local time.
-                        </p>
-                    </div>
+                <Field label="Time zone" hint="Used to show appointments and schedules in your local time.">
+                    <input id="timeZone" name="timeZone" className="fm-field" defaultValue={initialData.timeZone}
+                        placeholder="For example, Europe/Nicosia" required list="common-timezones" />
+                </Field>
+                <datalist id="common-timezones">
+                    <option value="Europe/Nicosia" />
+                    <option value="Europe/Athens" />
+                    <option value="Europe/London" />
+                    <option value="UTC" />
+                    <option value="Asia/Dubai" />
+                    <option value="America/New_York" />
+                </datalist>
 
-                    <div
-                        id="account-security"
-                        className="flex scroll-mt-6 flex-col gap-4 border-t pt-4 sm:flex-row sm:items-center sm:justify-between"
-                    >
-                        <div className="min-w-0">
-                            <p className="text-sm font-medium">Primary sign-in email</p>
-                            <p className="truncate text-sm text-muted-foreground">{primaryEmail || 'Not available'}</p>
-                        </div>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            className="w-full shrink-0 sm:w-auto"
-                            aria-label="Manage sign-in and security"
-                            onClick={() => clerk.openUserProfile({ apiKeysProps: { hide: true } })}
-                        >
-                            <ShieldCheck className="mr-2 h-4 w-4" />
+                <div className="flex flex-wrap items-center justify-end gap-3">
+                    <div role={status?.type === 'error' ? 'alert' : 'status'} aria-live="polite"
+                        className={status?.type === 'error' ? 'fm-set-status fm-set-status--error' : 'fm-set-status'}>
+                        {isPending ? 'Saving your changes…' : status?.message}
+                    </div>
+                    <FormButton type="submit" variant="primary" loading={isPending}>{isPending ? 'Saving changes…' : 'Save changes'}</FormButton>
+                </div>
+
+                <div id="account-security" className="fm-set-row scroll-mt-6">
+                    <div className="fm-set-text">
+                        <p className="fm-h4">Primary sign-in email</p>
+                        <p className="fm-meta break-all">{primaryEmail || 'Not available'}</p>
+                    </div>
+                    <div className="fm-set-control">
+                        <FormButton aria-label="Manage sign-in and security" icon={<ShieldCheck aria-hidden="true" />}
+                            onClick={() => clerk.openUserProfile({ apiKeysProps: { hide: true } })}>
                             Manage sign-in and security
-                        </Button>
+                        </FormButton>
                     </div>
-
-                    <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:items-center sm:justify-between">
-                        <div
-                            role={status?.type === 'error' ? 'alert' : 'status'}
-                            aria-live="polite"
-                            className={status?.type === 'error' ? 'text-sm text-destructive' : 'text-sm text-green-700 dark:text-green-400'}
-                        >
-                            {isPending ? 'Saving your changes…' : status?.message}
-                        </div>
-                        <Button type="submit" disabled={isPending}>
-                            {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                            {isPending ? 'Saving changes…' : 'Save changes'}
-                        </Button>
-                    </div>
-                    </form>
-                </CardContent>
-            </Card>
-        </section>
+                </div>
+            </form>
+        </SettingsCard>
     );
 }

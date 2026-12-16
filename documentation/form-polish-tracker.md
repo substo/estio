@@ -20,7 +20,7 @@ Out of scope for every group: Knowledge pages (`studio/(tenant)/knowledge/**`), 
 | 8 | Admin content, website and misc | `admin/content/**` (home, pages, posts, favorites, search, submissions, website, appearance, navigation), `marketing`, `admin/projects`, `admin/analytics`, `admin/page.tsx` (admin home), `admin/onboarding`, `setup`, `sim-relay` | done (see Task 8 log) |
 | 9 | Settings general | `settings` (overview), general, team, notifications, contacts, conversations, location-data, media, property-media, voices, live-assist, `prospecting/**` | done (see Task 9 log) |
 | 10 | Settings AI, integrations, computer | `settings/ai/**`, `settings/integrations/**`, `settings/computer`, `account/connections` | done (see Task 10 log) |
-| 11 | Platform, auth, legal | `admin/platform` and `admin/platform/build/**`, `(auth)/sign-in`, `(auth)/sign-up`, `(auth)/user-profile`, `admin/user-profile`, `privacy-policy`, `terms-of-service`, `support-access-invalid`, `whatsapp-bridge` | todo |
+| 11 | Platform, auth, legal | `admin/platform` and `admin/platform/build/**`, `(auth)/sign-in`, `(auth)/sign-up`, `(auth)/user-profile`, `admin/user-profile`, `privacy-policy`, `terms-of-service`, `support-access-invalid`, `whatsapp-bridge`, `oauth/authorize` (consent UI), `print-preview` (toolbar) | done (see Task 11 log) |
 
 Not in any group (skipped): `studio/(tenant)/knowledge/**` (Knowledge v2 thread), `widget/*` (tenant themes), `sso/*` and `oauth/authorize` (plumbing), `admin/contacts/@modal` slots are part of group 5.
 
@@ -94,6 +94,11 @@ Not in any group (skipped): `studio/(tenant)/knowledge/**` (Knowledge v2 thread)
 | 2026-12-16 | The GoHighLevel integration page and its index entry show only when `isGhlIntegrationEnabled()`. The page 404s otherwise. Integrations are not in the Substo page set, so Substo never reaches them. | Realm split. |
 | 2026-12-16 | `SettingsPage` children are optional. Integrations have crumbs back to the index. `WhatsAppNav` is a client nav with `fm-tab`. The SMS Relay page keeps its own inline styles, now mapped to Form variables, inside a Form page column (`sms-relay/layout.tsx`). | One layout. The 1500-line device page was not rewritten. |
 | 2026-12-16 | Devices: "Recent work on this Mac" (speed, swap, memory) sits behind a disclosure and shows only when there is work. | Principle: no idle telemetry. |
+
+| 2026-12-16 | Build uses Form classes from `build/ui.ts` (`btn`, `solid`, `field`, `label`). Panels are `bg-form-soft`, status colours are `form-*` names, fields are `fm-field`. `window.confirm` is gone: `ConfirmButton` (`build/confirm.tsx`) opens a `FormDialog` for "Try again" on a stale lease and for Deploy. The conversation-first layout is unchanged. | Same parts as the rest of Form. Native prompts are not used. |
+| 2026-12-16 | `lib/auth/clerk-appearance.ts` themes Clerk with Form variables. It is set once on `ClerkProvider` in `auth-wrapper.tsx`, so sign-in, sign-up and the profile dialog share it. Parts in a portal outside `FormScope` use the light fallback values. | One place to change Clerk's look. |
+| 2026-12-16 | Delete location (platform) uses `FormDialog`; a failure shows in the dialog, not only a toast. The overview shows an empty state, a Clear search link and times through `StudioTime`. | UI principles. |
+| 2026-12-16 | Privacy and Terms keep their legal wording, including the GoHighLevel integration disclosures. Only their layout is Form (`fm-legal`). | Changing legal text is not a design task. |
 
 ## Follow-ups for later groups
 
@@ -225,3 +230,17 @@ Not changed: inner parts of Google, Microsoft, Old CRM, Meta and Linked phone (s
 Tests: updated `settings/computer/page.test.ts`, `whatsapp-routes.contract.test.ts`, `platform-status.test.tsx`. They pass (the platform test needs a global `React`, as before). `key-budget-forms` and `location-ai-settings` tests fail as before (`mock.module`, `server-only`).
 
 Verified: `tsc` shows no errors in the touched folders. Not verified: pages in a browser.
+
+### Task 11: Platform, auth, legal (2026-12-16)
+
+Commit: see `git log` (subject "Polish Platform, auth and legal pages to Form"). Not deployed.
+
+Pages: platform overview, Build (workspace, talk, product, progress, playbook), sign-in, sign-up, My profile, Privacy, Terms, user-session-ended page, WhatsApp bridge, GoHighLevel authorize page, print-preview toolbar. The Design page is unchanged.
+
+Fixed: Build and deploy confirms used `window.confirm`; the delete-location failure showed only in a fading toast; the WhatsApp bridge said "Login cancelled" for a missing opener and showed a dead button when the SDK did not load; the sign-in ticket error was raw red text; platform times were fixed to UTC. Emoji icons in Build rows are Lucide icons.
+
+Not changed: Clerk's own inner markup beyond `appearance`; the legacy `(auth)/user-profile` redirect (a contract test requires it).
+
+Tests: `profile.contract.test.ts` updated and passing. `substo-crm-isolation.test.ts` has 2 failures in files outside this group (settings AI actions, push subscription). `lib/build/experience.test.ts` fails on a WhatsApp route entry, not touched here. The build needs a dummy `DATABASE_URL` in a worktree without `.env`.
+
+Verified: `tsc` (no errors in touched files), tests above, full build. Not verified: pages in a browser.

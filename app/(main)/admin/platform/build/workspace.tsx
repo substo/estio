@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { CircleCheck, CircleHelp, Eye, FilePenLine, GitMerge, Lightbulb, MessageCircle, Moon, Pause, Rocket, Settings2, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { z } from "zod";
 import { difficulty, type nodeSpec, type Profile } from "@/lib/build/contract";
 import { modelGuidance, unknownGuidance } from "@/lib/build/model-guidance";
@@ -8,6 +9,9 @@ import { loop } from "@/lib/build/factory-guide";
 import { TalkEntry, TalkSheet, type PastTalk, type Talk, type TalkView } from "./talk";
 import { talkIdOfJob } from "@/lib/build/conversations";
 import { Playbook } from "./playbook";
+import { btn, solid, field, label } from "./ui";
+import { ConfirmButton } from "./confirm";
+import { Crumbs, FormPage } from "@/components/form";
 import { ago, canMerge, cp, WorkflowControls, type Checkpoint, type Job } from "./progress";
 import { AppMap, ProductList, type Focus } from "./product";
 import { productMap } from "@/lib/build/features";
@@ -23,10 +27,6 @@ type Send = (command: unknown) => Promise<boolean>;
 type CatalogModel = { provider: string; model: string; name: string };
 type Tier = "off" | "routine" | "hard";
 
-const btn = "rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-50";
-const solid = "rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50";
-const field = "rounded-md border bg-background p-2 text-sm";
-const label = "text-xs font-medium uppercase tracking-wide text-muted-foreground";
 // Profiles are generated from catalog choices, never typed. One quota bucket per provider subscription.
 const makeProfile = (m: CatalogModel, tier: "routine" | "hard", write: boolean): Profile => ({ id: `${m.provider}.${m.model}`, enabled: true, provider: m.provider, account: "default", billing: "subscription", model: m.model, options: {}, quotaBucket: m.provider, taskTypes: write ? ["inspect", "implementation", "review"] : ["inspect", "review"], tools: write ? ["git-read", "code-write"] : ["git-read"], dataScope: "estio-repository", quality: difficulty[tier], concurrency: 1, maxAttempts: 2, fallbacks: [] });
 const blockedStates = ["blocked-lease-expired", "waiting-for-capacity", "blocked-configuration", "blocked-stale-approval"];
@@ -55,18 +55,18 @@ export default function BuildWorkspace() {
   const allTalks = useMemo(() => new Map([...(data?.pastTalks ?? []), ...(data?.talks ?? [])].map(t => [t.id, t])), [data?.talks, data?.pastTalks]);
   const talkOf = (j: Job) => { const id = talkIdOfJob(j), t = id ? allTalks.get(id) : undefined; return t ? { id: t.id, title: t.title } : null; };
   const map = useMemo(() => productMap({ nodes: data?.nodes ?? [], edges: data?.edges ?? [], jobs: data?.jobs ?? [] }), [data?.nodes, data?.edges, data?.jobs]);
-  return <main className="mx-auto max-w-6xl space-y-6 p-3 sm:p-6">
-    <Link href="/admin/platform" className="text-sm underline">← Platform</Link>
+  return <FormPage width="page" frame={false} className="space-y-6">
+    <Crumbs items={[{ label: "Platform", href: "/admin/platform" }, { label: "Build" }]} />
     <header className="flex flex-wrap items-center gap-2">
-      <h1 className="mr-2 text-3xl font-semibold">Build</h1>
+      <h1 className="fm-title fm-title--compact mr-2">Build</h1>
       <Pill ok={online}>{online ? "Mac connected" : "Mac offline"}</Pill>
       <button className="contents" disabled={busy || !data} onClick={() => send({ action: "pause", paused: !paused })} title={paused ? "Resume: approved tasks start" : "Pause: nothing new starts"}><Pill ok={!paused}>{paused ? "Paused · resume" : "Running · pause"}</Pill></button>
       {Object.entries(w?.usage ?? {}).map(([bucket, u]) => <UsageGauge key={bucket} name={bucket === "claudeAgent" ? "Claude" : bucket === "codex" ? "Codex" : bucket} usage={u} />)}
       <Link href="/admin/platform/build/design" className={`${btn} ml-auto`}>Design</Link>
-      <button className={btn} onClick={() => setSettings(!settings)} aria-expanded={settings}>⚙ Settings</button>
+      <button className={btn} onClick={() => setSettings(!settings)} aria-expanded={settings}><Settings2 aria-hidden className="h-4 w-4" />Settings</button>
     </header>
-    {offline >= 2 && <p role="status" className="rounded-md border p-3 text-sm text-muted-foreground">Connection lost, retrying… Nothing you started is affected.</p>}
-    {error && <p role="alert" className="rounded-md border border-red-400 p-3 text-sm">{error}</p>}
+    {offline >= 2 && <p role="status" className="rounded-lg bg-form-soft p-3 text-sm text-muted-foreground">Connection lost, retrying… Nothing you started is affected.</p>}
+    {error && <p role="alert" className="rounded-lg bg-form-soft p-3 text-sm text-form-danger">{error}</p>}
     {!data && <p className="text-sm text-muted-foreground">Loading Build…</p>}
     {data && settings && <Settings data={data} busy={busy} send={send} close={() => setSettings(false)} />}
     {data && <TalkEntry talks={data.talks ?? []} past={data.pastTalks?.length ?? 0} open={setTalkView} />}
@@ -78,23 +78,23 @@ export default function BuildWorkspace() {
       talkOf={talkOf} openTalk={id => setTalkView({ mode: "talk", id })} />}
     {data && <AppMap map={map} nodes={data.nodes} edges={data.edges} busy={busy} send={send} ask={ask} reveal={id => setFocus({ id, n: Date.now() })} />}
     {data && <Playbook memory={w?.memory ?? []} edits={w?.playbook} docs={w?.docs?.files ?? []} busy={busy} send={send} ask={ask} />}
-  </main>;
+  </FormPage>;
 }
 
 /** Reported allowance left: the lowest of the session and weekly windows; details on hover/tap. */
 function UsageGauge({ name, usage }: { name: string; usage: Usage[string] }) {
   const stale = Date.now() - Date.parse(usage.at) > 30 * 60_000, r = Math.round(usage.remaining);
-  const color = stale ? "bg-muted-foreground" : r > 30 ? "bg-emerald-500" : r >= 10 ? "bg-amber-500" : "bg-red-500";
+  const color = stale ? "bg-form-muted" : r > 30 ? "bg-form-accent" : r >= 10 ? "bg-form-notice" : "bg-form-danger";
   const detail = usage.windows.map(w => `${w.label}: ${Math.round(w.remaining)}% left${w.resetsAt ? `, resets ${new Date(w.resetsAt).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}` : ""}`).join("\n");
-  return <details className="relative"><summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-xs">
+  return <details className="relative"><summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-full bg-form-soft px-2.5 py-1 text-xs">
     <span className="relative h-2 w-6 overflow-hidden rounded-full bg-background"><span className={`absolute inset-y-0 left-0 ${color}`} style={{ width: `${r}%` }} /></span>{name} {r}%{stale ? " (old)" : ""}</summary>
-    <div className="absolute z-10 mt-1 w-64 space-y-1 rounded-md border bg-background p-2 text-xs shadow">{usage.plan && <p className="font-medium">{name} {usage.plan}</p>}<p className="whitespace-pre-line">{detail}</p><p className="text-muted-foreground">Read {ago(usage.at)} on the Mac. Build sends new work to the subscription with more left.</p></div></details>;
+    <div className="absolute z-10 mt-1 w-64 space-y-1 rounded-md bg-form-surface p-2 text-xs shadow-lg">{usage.plan && <p className="font-medium">{name} {usage.plan}</p>}<p className="whitespace-pre-line">{detail}</p><p className="text-muted-foreground">Read {ago(usage.at)} on the Mac. Build sends new work to the subscription with more left.</p></div></details>;
 }
 function Pill({ ok, children }: { ok: boolean; children: ReactNode }) {
-  return <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-xs"><span aria-hidden className={`h-2 w-2 rounded-full ${ok ? "bg-emerald-500" : "bg-amber-500"}`} />{children}</span>;
+  return <span className="inline-flex items-center gap-1.5 rounded-full bg-form-soft px-2.5 py-1 text-xs"><span aria-hidden className={`h-2 w-2 rounded-full ${ok ? "bg-form-accent" : "bg-form-notice"}`} />{children}</span>;
 }
-function Row({ icon, title, detail, children }: { icon: string; title: ReactNode; detail?: ReactNode; children?: ReactNode }) {
-  return <div className="flex flex-wrap items-start gap-3 rounded-lg border p-3"><span aria-hidden className="text-lg leading-6">{icon}</span>
+function Row({ icon: Icon, title, detail, children }: { icon: LucideIcon; title: ReactNode; detail?: ReactNode; children?: ReactNode }) {
+  return <div className="flex flex-wrap items-start gap-3 rounded-lg bg-form-soft p-3"><Icon aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-form-muted" />
     <div className="min-w-0 flex-1"><p className="text-sm font-medium">{title}</p>{detail && <div className="text-xs text-muted-foreground">{detail}</div>}</div>
     {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}</div>;
 }
@@ -103,37 +103,36 @@ function Row({ icon, title, detail, children }: { icon: string; title: ReactNode
 function NeedsYou({ data, busy, send, online, openSettings, openTalk }: { data: Data; busy: boolean; send: Send; online: boolean; openSettings: () => void; openTalk: (id: string) => void }) {
   const rows: ReactNode[] = [];
   const retry = async (j: Job) => {
-    if (j.state === "blocked-lease-expired" && !window.confirm(`Is the T3 thread "Build: ${j.spec.title}" stopped? Only try again once it is.`)) return;
     if (await send({ action: "resume", id: j.id, revision: j.revision, stoppedEvidence: "Owner confirmed on the Build page that the previous attempt is not running" }))
       await send({ action: "approve", id: j.id, revision: j.revision + 1 });
   };
-  if (!data.control?.profiles.some(p => p.enabled)) rows.push(<Row key="models" icon="⚙️" title="Allow at least one model" detail="Nothing can run until you choose which models Build may use."><button className={solid} onClick={openSettings}>Choose models</button></Row>);
+  if (!data.control?.profiles.some(p => p.enabled)) rows.push(<Row key="models" icon={Settings2} title="Allow at least one model" detail="Nothing can run until you choose which models Build may use."><button className={solid} onClick={openSettings}>Choose models</button></Row>);
   // Conversations waiting on the owner: a plan to start, or a question asked in T3.
   for (const t of data.talks ?? []) {
     const plan = t.plan?.items.length ? t.plan : null;
-    if (plan && plan.started.length < plan.items.length) rows.push(<Row key={`t-${t.id}`} icon="💬" title={`Plan ready: ${t.title}`} detail={`${plan.items.length} task${plan.items.length === 1 ? "" : "s"} to start.`}><button className={solid} onClick={() => openTalk(t.id)}>Open</button></Row>);
-    else if (t.state === "waiting") rows.push(<Row key={`t-${t.id}`} icon="💬" title={`${t.title} is asking you something`} detail="Answer it in T3, in its Talk thread."><button className={btn} onClick={() => openTalk(t.id)}>Open</button></Row>);
+    if (plan && plan.started.length < plan.items.length) rows.push(<Row key={`t-${t.id}`} icon={MessageCircle} title={`Plan ready: ${t.title}`} detail={`${plan.items.length} task${plan.items.length === 1 ? "" : "s"} to start.`}><button className={solid} onClick={() => openTalk(t.id)}>Open</button></Row>);
+    else if (t.state === "waiting") rows.push(<Row key={`t-${t.id}`} icon={MessageCircle} title={`${t.title} is asking you something`} detail="Answer it in T3, in its Talk thread."><button className={btn} onClick={() => openTalk(t.id)}>Open</button></Row>);
   }
-  if (!online) rows.push(<Row key="mac" icon="💤" title="The Mac is offline" detail="Wake it and keep T3 Code open. Conversations and tasks continue automatically." />);
+  if (!online) rows.push(<Row key="mac" icon={Moon} title="The Mac is offline" detail="Wake it and keep T3 Code open. Conversations and tasks continue automatically." />);
   for (const j of data.jobs.filter(j => j.state === "review" && cp(j).result?.needsAnswer))
-    rows.push(<Row key={j.id} icon="❓" title={`${j.spec.title} is asking you something`} detail={`Answer in T3, in the thread "Build: ${j.spec.title}".`} />);
+    rows.push(<Row key={j.id} icon={CircleHelp} title={`${j.spec.title} is asking you something`} detail={`Answer in T3, in the thread "Build: ${j.spec.title}".`} />);
   for (const j of data.jobs.filter(j => j.state === "review" && !cp(j).result?.needsAnswer)) rows.push(<Result key={j.id} job={j} busy={busy} send={send} openTalk={openTalk} />);
   for (const j of data.jobs.filter(j => j.state === "failed")) rows.push(<Result key={j.id} job={j} busy={busy} send={send} openTalk={openTalk} failed retry={() => void retry(j)} />);
   for (const j of data.jobs.filter(j => blockedStates.includes(j.state)))
-    rows.push(<Row key={j.id} icon="⏸️" title={`${j.spec.title} is stuck`} detail={plainBlock(j)}><button className={btn} disabled={busy} onClick={() => void retry(j)}>Try again</button><button className={btn} disabled={busy} onClick={() => send({ action: "revoke", id: j.id, revision: j.revision })}>Drop it</button></Row>);
+    rows.push(<Row key={j.id} icon={Pause} title={`${j.spec.title} is stuck`} detail={plainBlock(j)}><ConfirmButton label="Try again" ask={j.state === "blocked-lease-expired"} title="Is the earlier attempt stopped?" description={`Check that the T3 thread "Build: ${j.spec.title}" has stopped. Two attempts at once would change the same files.`} confirmLabel="It has stopped, try again" disabled={busy} onConfirm={() => void retry(j)} /><button className={btn} disabled={busy} onClick={() => send({ action: "revoke", id: j.id, revision: j.revision })}>Drop it</button></Row>);
   for (const j of data.jobs.filter(j => j.state === "proposed"))
-    rows.push(<Row key={j.id} icon="💡" title={`Suggested: ${j.spec.title}`} detail={<>{j.spec.outcome}<br />{j.spec.reason}</>}><button className={solid} disabled={busy} onClick={() => send({ action: "approve", id: j.id, revision: j.revision })}>Start</button><button className={btn} disabled={busy} onClick={() => send({ action: "revoke", id: j.id, revision: j.revision })}>Not now</button></Row>);
+    rows.push(<Row key={j.id} icon={Lightbulb} title={`Suggested: ${j.spec.title}`} detail={<>{j.spec.outcome}<br />{j.spec.reason}</>}><button className={solid} disabled={busy} onClick={() => send({ action: "approve", id: j.id, revision: j.revision })}>Start</button><button className={btn} disabled={busy} onClick={() => send({ action: "revoke", id: j.id, revision: j.revision })}>Not now</button></Row>);
   for (const j of data.jobs.filter(j => j.state === "done" && (cp(j).workflow?.state === "blocked" || cp(j).workflow?.state === "running" || (cp(j).merge?.state === "merged" && deployed(cp(j).merge!, data.release) !== true))))
-    rows.push(<Row key={`flow-${j.id}`} icon="🚀" title={j.spec.title} detail={<WorkflowControls job={j} busy={busy} send={send} />}><button className={btn} onClick={() => openTalk(`job:${j.id}`)}>Open conversation</button></Row>);
+    rows.push(<Row key={`flow-${j.id}`} icon={Rocket} title={j.spec.title} detail={<WorkflowControls job={j} busy={busy} send={send} />}><button className={btn} onClick={() => openTalk(`job:${j.id}`)}>Open conversation</button></Row>);
   for (const j of data.jobs.filter(j => cp(j).merge?.state === "failed"))
-    rows.push(<Row key={`m-${j.id}`} icon="🔀" title={`${j.spec.title} didn't merge`} detail={cp(j).merge!.reason}><button className={solid} disabled={busy} onClick={() => send({ action: "merge", id: j.id, revision: j.revision })}>Try again</button></Row>);
+    rows.push(<Row key={`m-${j.id}`} icon={GitMerge} title={`${j.spec.title} didn't merge`} detail={cp(j).merge!.reason}><button className={solid} disabled={busy} onClick={() => send({ action: "merge", id: j.id, revision: j.revision })}>Try again</button></Row>);
   for (const n of data.nodes.filter(n => n.spec.draft))
-    rows.push(<Row key={n.id} icon="📝" title={`Is this right? ${n.spec.section ?? ""} › ${n.spec.name}`} detail={<>{n.spec.draft!.purpose}{n.spec.draft!.features.length ? ` Features: ${n.spec.draft!.features.map(f => f.name).join(", ")}.` : ""}</>}><button className={solid} disabled={busy} onClick={() => send({ action: "draft", id: n.id, revision: n.revision, decision: "confirm" })}>Yes</button><button className={btn} disabled={busy} onClick={() => send({ action: "draft", id: n.id, revision: n.revision, decision: "discard" })}>No</button></Row>);
+    rows.push(<Row key={n.id} icon={FilePenLine} title={`Is this right? ${n.spec.section ?? ""} › ${n.spec.name}`} detail={<>{n.spec.draft!.purpose}{n.spec.draft!.features.length ? ` Features: ${n.spec.draft!.features.map(f => f.name).join(", ")}.` : ""}</>}><button className={solid} disabled={busy} onClick={() => send({ action: "draft", id: n.id, revision: n.revision, decision: "confirm" })}>Yes</button><button className={btn} disabled={busy} onClick={() => send({ action: "draft", id: n.id, revision: n.revision, decision: "discard" })}>No</button></Row>);
   for (const n of data.nodes.filter(n => n.spec.watch?.status === "watching" && n.spec.watch.latest && n.spec.watch.latest !== n.spec.watch.seen))
-    rows.push(<Row key={n.id} icon="👀" title={`${n.spec.name} changed`} detail={n.spec.observed}><a className={btn} href={n.spec.watch!.url} target="_blank" rel="noreferrer">Open</a><button className={btn} disabled={busy} onClick={() => send({ action: "watch-update", id: n.id, seen: true })}>Seen</button></Row>);
+    rows.push(<Row key={n.id} icon={Eye} title={`${n.spec.name} changed`} detail={n.spec.observed}><a className={btn} href={n.spec.watch!.url} target="_blank" rel="noreferrer">Open</a><button className={btn} disabled={busy} onClick={() => send({ action: "watch-update", id: n.id, seen: true })}>Seen</button></Row>);
   return <section className="space-y-2">
     <h2 className={label}>Needs you{rows.length ? ` · ${rows.length}` : ""}</h2>
-    {rows.length ? <div className="space-y-2">{rows}</div> : <p className="rounded-lg border p-3 text-sm text-muted-foreground">Nothing is waiting for you.</p>}
+    {rows.length ? <div className="space-y-2">{rows}</div> : <p className="rounded-lg bg-form-soft p-3 text-sm text-muted-foreground">Nothing is waiting for you.</p>}
   </section>;
 }
 function plainBlock(j: Job) {
@@ -147,16 +146,16 @@ function Result({ job, busy, send, failed, retry, openTalk }: { openTalk: (id: s
   const [note, setNote] = useState(""), [redo, setRedo] = useState(false), [more, setMore] = useState(false);
   const c = cp(job), text = c.result?.text ?? c.reason ?? "";
   const locked = !!c.workflow && (["queued", "running"].includes(c.workflow.state) || (c.workflow.state === "blocked" && c.workflow.stopped !== true));
-  return <Row icon={failed ? "⚠️" : "✅"} title={failed ? `${job.spec.title}: ${c.evidence?.ok === false ? "verification blocked" : "attempt stopped"}` : `${job.spec.title} is ready`}
+  return <Row icon={failed ? TriangleAlert : CircleCheck} title={failed ? `${job.spec.title}: ${c.evidence?.ok === false ? "verification blocked" : "attempt stopped"}` : `${job.spec.title} is ready`}
     detail={<div className="space-y-1">
       <p>{failed ? c.reason ?? "The task failed." : job.spec.outcome}{c.t3?.branch ? ` · branch ${c.t3.branch}` : ""}</p>
-      {!failed && c.result?.decisions && c.result.decisions !== "none" && <div className="rounded-md border border-amber-400 bg-amber-50 p-2 text-foreground dark:bg-amber-950/30"><p className="font-medium">Decisions it made: check before merging</p><p className="whitespace-pre-wrap">{c.result.decisions}</p></div>}
+      {!failed && c.result?.decisions && c.result.decisions !== "none" && <div className="rounded-md bg-form-notice-bg p-2 text-form-notice"><p className="font-medium">Decisions it made: check before merging</p><p className="whitespace-pre-wrap">{c.result.decisions}</p></div>}
       {!failed && c.result?.decisions === "none" && <p>It made no decisions beyond the task.</p>}
       {failed && c.evidence?.errors?.length ? <details className="text-xs"><summary className="cursor-pointer">Verification details</summary><ul className="list-disc pl-4">{c.evidence.errors.map((error, i) => <li key={i}>{error}</li>)}</ul></details> : null}
       <WorkflowControls job={job} busy={busy} send={send} />
       {c.review?.length ? <ChangedFiles job={job} files={c.review} /> : null}
       {failed && <p className="text-xs">{c.evidence?.ok === false ? "Verification blocked this result. The changes are preserved; this is not a request for your answer. Review the conversation and verification details before retrying." : "The attempt stopped. Open the conversation to see what happened before requesting more work."}</p>}
-      {text && <><button className="underline" onClick={() => setMore(!more)}>{more ? "Hide report" : "Full report"}</button>{more && <p className="max-h-64 overflow-auto whitespace-pre-wrap rounded border bg-background p-2 text-foreground">{text}</p>}</>}
+      {text && <><button className="underline" onClick={() => setMore(!more)}>{more ? "Hide report" : "Full report"}</button>{more && <p className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-form-surface p-2 text-foreground">{text}</p>}</>}
       {redo && <div className="flex flex-wrap items-end gap-2 pt-1"><textarea autoFocus rows={3} className={`${field} min-w-60 flex-1`} placeholder="Add your comments: what should the agent change?" value={note} maxLength={2000} onChange={e => setNote(e.target.value)} /><button className={solid} disabled={busy || note.trim().length < 3} onClick={async () => { if (await send({ action: "redo", id: job.id, revision: job.revision, note: note.trim() })) { setNote(""); setRedo(false); } }}>Send</button></div>}
     </div>}>
     {!failed && canMerge(job) && <button className={solid} disabled={busy || locked} title="Accept and merge into the release branch" onClick={() => send({ action: "merge", id: job.id, revision: job.revision })}>Accept and merge</button>}
@@ -179,11 +178,11 @@ function ChangedFiles({ job, files }: { job: Job; files: NonNullable<Checkpoint[
   const mark = { added: "New", modified: "Changed", deleted: "Removed" };
   return <div className="space-y-1">
     <p className="font-medium text-foreground">Changed files · {files.length}</p>
-    <div className="flex flex-wrap gap-1.5">{files.map(f => <button key={f.path} onClick={() => void show(f.path)} className={`rounded border px-2 py-0.5 text-left ${open === f.path ? "bg-muted" : "hover:bg-muted"}`}><span className="text-muted-foreground">{mark[f.change]}</span> {f.path}</button>)}</div>
-    {open && <div className="max-h-[28rem] overflow-auto rounded border bg-background p-2 font-mono text-[11px] leading-relaxed text-foreground">
-      {error ? <p className="text-red-600">{error}</p> : text === null ? <p>Loading…</p> : files.find(f => f.path === open)?.change === "added"
+    <div className="flex flex-wrap gap-1.5">{files.map(f => <button key={f.path} onClick={() => void show(f.path)} className={`rounded-md px-2 py-0.5 text-left ${open === f.path ? "bg-form-soft-hover" : "bg-form-soft hover:bg-form-soft-hover"}`}><span className="text-muted-foreground">{mark[f.change]}</span> {f.path}</button>)}</div>
+    {open && <div className="max-h-[28rem] overflow-auto rounded-md bg-form-surface p-2 font-mono text-[11px] leading-relaxed text-foreground">
+      {error ? <p className="text-form-danger">{error}</p> : text === null ? <p>Loading…</p> : files.find(f => f.path === open)?.change === "added"
         ? <pre className="whitespace-pre-wrap">{text}</pre>
-        : text.split("\n").map((line, i) => <div key={i} className={`whitespace-pre-wrap ${line.startsWith("+") ? "bg-emerald-500/15" : line.startsWith("-") ? "bg-red-500/15" : line.startsWith("@@") ? "text-muted-foreground" : ""}`}>{line || " "}</div>)}
+        : text.split("\n").map((line, i) => <div key={i} className={`whitespace-pre-wrap ${line.startsWith("+") ? "bg-form-added-bg" : line.startsWith("-") ? "bg-form-removed-bg" : line.startsWith("@@") ? "text-muted-foreground" : ""}`}>{line || " "}</div>)}
       {files.find(f => f.path === open)?.truncated && <p className="mt-1 text-muted-foreground">Shortened here; the full file is on the branch.</p>}
     </div>}
   </div>;
@@ -199,12 +198,12 @@ function Settings({ data, busy, send, close }: { data: Data; busy: boolean; send
   // The daily review uses an allowed read-only-capable model the system picks; the owner only switches it on.
   const reviewer = approved.find(p => p.enabled && p.taskTypes.includes("review") && p.quality === difficulty.routine) ?? approved.find(p => p.enabled && p.taskTypes.includes("review"));
   const mode = w?.autoApprove?.mode ?? "off";
-  return <section className="space-y-4 rounded-lg border p-4">
+  return <section className="space-y-4 rounded-lg bg-form-soft p-4">
     <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">Settings</h2><button className={btn} onClick={close}>Done</button></div>
     <div className="space-y-2"><p className="text-sm font-medium">Models Build may use</p>
       <p className="text-xs text-muted-foreground">Build decides each task&apos;s difficulty and picks an allowed model at that level, falling back to another allowed one at a limit. The list comes from T3 on the Mac; new models appear as Not allowed.</p>
       {!catalog.length && <p className="text-sm text-muted-foreground">No list yet. Start the Mac; it reports T3&apos;s models within a minute.</p>}
-      <div className="divide-y rounded-md border">{catalog.map(m => { const key = `${m.provider}.${m.model}`, g = modelGuidance[m.model], c = pick[key] ?? current(m);
+      <div className="divide-y divide-form-line overflow-hidden rounded-lg bg-form-surface">{catalog.map(m => { const key = `${m.provider}.${m.model}`, g = modelGuidance[m.model], c = pick[key] ?? current(m);
         return <div key={key} className="flex flex-wrap items-center gap-2 p-2.5"><div className="min-w-0 flex-1"><p className="text-sm font-medium">{m.name}</p><p className="text-xs text-muted-foreground">{g?.use ?? unknownGuidance}</p></div>
           <select aria-label={`${m.name} level`} className={field} value={c.tier} onChange={e => set(key, { tier: e.target.value as Tier })}><option value="off">Not allowed</option><option value="routine">Everyday tasks</option><option value="hard">Hard tasks</option></select>
           {c.tier !== "off" && <label className="text-xs"><input type="checkbox" checked={c.write} onChange={e => set(key, { write: e.target.checked })} /> May change code</label>}</div>; })}</div>
@@ -218,7 +217,7 @@ function Settings({ data, busy, send, close }: { data: Data; busy: boolean; send
       <label className="space-y-1 text-sm"><span className="font-medium">Daily review</span><select className={`${field} block w-full`} value={w?.daily?.enabled ? "on" : "off"} disabled={busy || !reviewer} onChange={e => send({ action: "daily", enabled: e.target.value === "on", profileId: reviewer?.id ?? "none" })}><option value="off">Off</option><option value="on">On: looks at one screen a day</option></select><span className="block text-xs text-muted-foreground">Describes the screen and suggests up to three improvements. Read-only.{w?.daily?.lastRunDate ? ` Last ran ${w.daily.lastRunDate}.` : ""}</span></label>
     </div>
     <details><summary className="cursor-pointer text-sm font-medium">How Build works</summary>
-      <ol className="mt-2 grid gap-2 sm:grid-cols-3">{loop.map((l, i) => <li key={l.step} className="rounded-md border p-2 text-xs"><span className="text-muted-foreground">{i + 1} · {l.who}</span><span className="block text-sm font-medium">{l.step}</span>{l.text}</li>)}</ol>
+      <ol className="mt-2 grid gap-2 sm:grid-cols-3">{loop.map((l, i) => <li key={l.step} className="rounded-md bg-form-surface p-2 text-xs"><span className="text-muted-foreground">{i + 1} · {l.who}</span><span className="block text-sm font-medium">{l.step}</span>{l.text}</li>)}</ol>
       <p className="mt-2 text-xs text-muted-foreground">Build can merge a reviewed result; deployment is a separate release step. The full explainer is documentation/software-factory.md.</p></details>
   </section>;
 }

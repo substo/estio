@@ -14,8 +14,8 @@ const legacyRoute = read('app/(main)/(auth)/user-profile/[[...user-profile]]/pag
 const sessionLinks = read('app/(main)/settings/team/_components/access-sessions-section.tsx');
 
 test('the canonical profile page renders one Estio personal-details section without embedded or retired profile applications', () => {
-    assert.match(page, /<h1[^>]*>My profile<\/h1>/);
-    assert.equal((page.match(/<h1\b/g) || []).length, 1);
+    assert.match(page, /<SettingsPage title="My profile"/);
+    assert.doesNotMatch(page, /<h1\b/);
     assert.match(page, /<UserProfileForm initialData=\{initialData\} primaryEmail=\{primaryEmail\} \/>/);
     assert.doesNotMatch(page, /AccountSecurityCard/);
     assert.equal(existsSync(path.join(root, 'app/(main)/admin/user-profile/_components/account-security-card.tsx')), false);
@@ -29,12 +29,12 @@ test('the self-profile form submits only local personal detail fields and announ
     const submittedNames = [...form.matchAll(/name="([^"]+)"/g)].map((match) => match[1]).sort();
     assert.deepEqual(submittedNames, ['firstName', 'lastName', 'timeZone']);
     assert.doesNotMatch(form, /name="(?:email|phone|userId)"/);
-    assert.match(form, /<Label htmlFor="firstName">First name<\/Label>/);
-    assert.match(form, /<Label htmlFor="lastName">Last name<\/Label>/);
-    assert.match(form, /<Label htmlFor="timeZone">Time zone<\/Label>/);
+    assert.match(form, /<Field label="First name">/);
+    assert.match(form, /<Field label="Last name">/);
+    assert.match(form, /<Field label="Time zone"/);
     assert.match(form, /aria-live="polite"/);
     assert.match(form, /role=\{status\?\.type === 'error' \? 'alert' : 'status'\}/);
-    assert.match(form, /<h2 id="personal-details-heading"/);
+    assert.match(form, /<SettingsCard id="personal-details" title="Personal details"/);
     assert.doesNotMatch(form, /CardTitle/);
 });
 

@@ -4,20 +4,18 @@ import { applyFilters, areas, defaultFilters, kindWords, statusWords, statuses, 
 import { undescribed, type Profile } from "@/lib/build/contract";
 import { suggestedReferences } from "@/lib/build/watch-suggestions";
 import type { Release } from "@/lib/build/release";
-import { Chevron, Dot, StoryView, WorkItem, btn, type Job } from "./progress";
+import { Chevron, Dot, StoryView, WorkItem, type Job } from "./progress";
+import { btn, solid, field, label } from "./ui";
 
 type MapNode = { id: string; revision: number; spec: { kind: string; name: string; purpose: string; section?: string; route?: string; journey?: string; observed?: string; intent?: string; draft?: unknown; watch?: { status: string; url: string; latest?: string; seen?: string } } };
 type Edge = { fromId: string; toId: string; kind: string };
 type Send = (command: unknown) => Promise<boolean>;
 export type Focus = { id: string; n: number } | null;
 
-const label = "text-xs font-medium uppercase tracking-wide text-muted-foreground";
-const solid = "rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50";
-const field = "rounded-md border bg-background p-2 text-sm";
-const pill = (on: boolean) => `inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${on ? "border-foreground/70 bg-foreground/[0.06] font-medium" : "text-muted-foreground hover:bg-muted"}`;
-const select = "rounded-full border bg-background px-3 py-1.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const pill = (_on: boolean) => "fm-chip";
+const select = "fm-field !w-auto";
 const kindPlural: Record<Kind, string> = { feature: "Features", page: "Pages", process: "Background processes", technology: "Technologies" };
-const statusText: Record<Status, string> = { idea: "text-muted-foreground", doing: "text-amber-700 dark:text-amber-400", done: "text-emerald-700 dark:text-emerald-400" };
+const statusText: Record<Status, string> = { idea: "text-muted-foreground", doing: "text-form-notice", done: "text-form-accent" };
 /** Bookkeeping prefixes ("Idea:", "Owner clarified scope …:") removed from record text. */
 const clean = (text: string) => { const p = /^([^:.]{0,90}):\s+/.exec(text.trim()); return (p && /\b(idea|owner|retain|note|scope|correction)\b/i.test(p[1]) ? text.trim().slice(p[0].length) : text.trim()).replace(/^[a-z]/, c => c.toUpperCase()); };
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -54,7 +52,7 @@ export function ProductList({ map, jobs, nodes, release, profiles, busy, send, a
     <div className="space-y-2.5">
       <div className="flex flex-wrap items-center gap-2">
         <input type="search" value={filters.q ?? ""} onChange={e => set({ q: e.target.value })} placeholder="Search" aria-label="Search features, pages and technologies"
-          className="min-w-44 flex-1 rounded-full border bg-background px-4 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+          className="fm-field min-w-44 flex-1" />
         <select aria-label="App" className={select} value={filters.app ?? ""} onChange={e => set({ app: (e.target.value || undefined) as Filters["app"] })}>
           <option value="">Both apps</option><option value="estio">Estio</option><option value="substo">Substo</option></select>
         <select aria-label="Kind" className={select} value={filters.kind ?? ""} onChange={e => set({ kind: (e.target.value || undefined) as Kind | undefined })}>
@@ -169,7 +167,7 @@ export function AppMap({ map, nodes, edges, busy, send, ask, reveal }: { map: Pr
             <button onClick={() => setPage(pOpen ? null : p.id)} aria-expanded={pOpen} className="flex w-full items-center gap-3 py-2.5 pl-8 pr-4 text-left text-sm hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none">
               <span className="flex-1">{p.spec.name}</span>
               {features.length > 0 && <span className="text-xs text-muted-foreground">{plural(features.length, "feature")}</span>}
-              {status && <span className="inline-flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-400"><Dot status="doing" />in work</span>}
+              {status && <span className="inline-flex items-center gap-1.5 text-xs text-form-notice"><Dot status="doing" />in work</span>}
               {!!p.spec.draft && <span className="text-xs text-primary">description to confirm</span>}
               <Chevron open={pOpen} />
             </button>
@@ -209,8 +207,8 @@ function Watching({ nodes, edges, busy, send }: { nodes: MapNode[]; edges: Edge[
       Watching for ideas <span className="font-normal text-muted-foreground">{refs.length}</span></summary>
     <p className="mt-2 text-xs text-muted-foreground">Repos, apps and videos to learn from. GitHub repos are checked daily without using AI; when one changes, the daily review looks at its linked page with that in mind.</p>
     <div className="mt-2 space-y-1.5">{refs.map(n => { const updated = !!n.spec.watch?.latest && n.spec.watch.latest !== n.spec.watch.seen, screens = linked(n.id);
-      return <div key={n.id} className="flex flex-wrap items-start gap-2 rounded-md border p-2 text-sm"><div className="min-w-0 flex-1">
-        <a href={n.spec.watch?.url} target="_blank" rel="noreferrer" className="font-medium underline">{n.spec.name}</a>{updated && <span className="ml-1 text-xs text-amber-600">· updated</span>}
+      return <div key={n.id} className="flex flex-wrap items-start gap-2 rounded-md bg-form-soft p-2 text-sm"><div className="min-w-0 flex-1">
+        <a href={n.spec.watch?.url} target="_blank" rel="noreferrer" className="font-medium underline">{n.spec.name}</a>{updated && <span className="ml-1 text-xs text-form-notice">· updated</span>}
         <p className="text-xs">Why: {n.spec.intent}</p><p className="text-xs text-muted-foreground">{screens.length ? `For: ${screens.join(", ")}` : "Not linked to a page yet; ask in Talk which page it fits"}</p></div>
         <select aria-label="Status" className={`${field} !p-1 text-xs`} value={n.spec.watch?.status} disabled={busy} onChange={e => send({ action: "watch-update", id: n.id, status: e.target.value })}><option value="watching">Watching</option><option value="adopted">Adopted</option><option value="rejected">Not for us</option></select></div>; })}</div>
     {adding ? <form className="mt-2 flex flex-wrap gap-2" onSubmit={async e => { e.preventDefault(); const f = new FormData(e.currentTarget); if (await send({ action: "watch", url: String(f.get("url")).trim(), note: String(f.get("note") ?? "").trim() || undefined, screenIds: [] })) setAdding(false); }}>

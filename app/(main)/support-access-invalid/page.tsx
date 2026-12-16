@@ -2,24 +2,35 @@
 
 import { useState } from "react";
 import { useAuth, useClerk } from "@clerk/nextjs";
-import { Button } from "@/components/ui/button";
+import { FormButton, FormPage, FormScope } from "@/components/form";
 
+/** Shown when a platform admin's "sign in as this user" session ended or the user left the location. */
 export default function InvalidMasterLoginPage() {
   const { sessionId } = useAuth();
   const clerk = useClerk();
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   async function exit() {
     setBusy(true);
-    await fetch("/api/platform/impersonation/end", { method: "POST" }).catch(() => undefined);
-    await clerk.signOut({ sessionId: sessionId || undefined, redirectUrl: "/sign-in" });
+    setFailed(false);
+    try {
+      await fetch("/api/platform/impersonation/end", { method: "POST" }).catch(() => undefined);
+      await clerk.signOut({ sessionId: sessionId || undefined, redirectUrl: "/sign-in" });
+    } catch {
+      setFailed(true);
+      setBusy(false);
+    }
   }
 
   return (
-    <main className="mx-auto flex min-h-[60vh] max-w-xl flex-col items-center justify-center gap-4 p-6 text-center">
-      <h1 className="text-2xl font-semibold">User session ended</h1>
-      <p className="text-muted-foreground">This login expired or the selected user no longer belongs to the location. Sign out before continuing.</p>
-      <Button onClick={exit} disabled={busy}>{busy ? "Signing out…" : "Sign out user"}</Button>
-    </main>
+    <FormScope>
+      <FormPage width="narrow" className="min-h-[70vh] content-center justify-items-center gap-4 py-10 text-center">
+        <h1 className="fm-title fm-title--compact">This user session has ended</h1>
+        <p className="fm-lead">The sign-in expired, or the user no longer belongs to the location. Sign out of this user to go back to your own account.</p>
+        <FormButton variant="primary" loading={busy} onClick={exit}>Sign out of this user</FormButton>
+        {failed ? <p role="alert" className="fm-note">Signing out did not work. Try again.</p> : null}
+      </FormPage>
+    </FormScope>
   );
 }

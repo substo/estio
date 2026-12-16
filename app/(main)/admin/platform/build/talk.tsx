@@ -5,6 +5,7 @@ import { withoutPlan } from "@/lib/build/playbook";
 import { jobsOfTalk, talkWords } from "@/lib/build/conversations";
 import { workStatus } from "@/lib/build/features";
 import type { TalkMessage, TalkPlan } from "@/lib/build/talk";
+import { btn, solid } from "./ui";
 import { cp, Dot, stateWord, WorkflowControls, type Job } from "./progress";
 
 export type Talk = { id: string; title: string; state: string; threadId: string | null; profile: { id?: string; model?: string } | null; messages: TalkMessage[]; plan: TalkPlan | null; error: string | null; updatedAt: string };
@@ -12,8 +13,6 @@ export type PastTalk = Pick<Talk, "id" | "title" | "state" | "threadId" | "plan"
 /** What the conversation sheet shows: one conversation, a new one (optionally seeded), or the archived list. */
 export type TalkView = { mode: "talk"; id: string } | { mode: "new"; seed?: string; n: number } | { mode: "past" } | null;
 
-const btn = "rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-50";
-const solid = "rounded-md bg-foreground px-3 py-1.5 text-sm font-medium text-background disabled:opacity-40";
 const day = (iso: string) => new Date(iso).toLocaleDateString([], { day: "numeric", month: "short" });
 const live = (t: Pick<Talk, "state">) => ["queued", "thinking"].includes(t.state);
 const needsYou = (t: Talk) => t.state === "waiting" || t.state === "error" || (!!t.plan?.items.length && t.plan.started.length < t.plan.items.length);
@@ -25,7 +24,7 @@ const needsYou = (t: Talk) => t.state === "waiting" || t.state === "error" || (!
 export function TalkEntry({ talks, past, open }: { talks: Talk[]; past: number; open: (view: TalkView) => void }) {
   return <section aria-label="Talk to Build" className="space-y-2">
     <div className="flex items-center gap-3">
-      <button onClick={() => open({ mode: "new", n: Date.now() })} className="flex min-w-0 flex-1 items-center gap-3 rounded-full border bg-background px-4 py-2.5 text-left text-sm text-muted-foreground hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <button onClick={() => open({ mode: "new", n: Date.now() })} className="flex min-w-0 flex-1 items-center gap-3 rounded-full bg-form-soft px-4 py-2.5 text-left text-sm text-form-muted hover:bg-form-soft-hover focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[var(--form-focus)]">
         <svg aria-hidden viewBox="0 0 20 20" className="h-4 w-4 shrink-0"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h7A2.5 2.5 0 0 1 16 5.5v5a2.5 2.5 0 0 1-2.5 2.5H9l-3.5 3v-3A2.5 2.5 0 0 1 4 10.5z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" /></svg>
         <span className="truncate">Talk to Build: what do you want to build or change?</span>
       </button>
@@ -33,7 +32,7 @@ export function TalkEntry({ talks, past, open }: { talks: Talk[]; past: number; 
     </div>
     {talks.length > 0 && <div className="flex flex-wrap items-center gap-1.5 px-1 text-sm"><span className="mr-1 text-xs text-muted-foreground">Open:</span>
       {talks.map(t => <button key={t.id} onClick={() => open({ mode: "talk", id: t.id })} title={talkWords(t)}
-        className="inline-flex max-w-[22rem] items-center gap-1.5 rounded-full border px-3 py-1 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        className="inline-flex max-w-[22rem] items-center gap-1.5 rounded-full bg-form-soft px-3 py-1 hover:bg-form-soft-hover focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[var(--form-focus)]">
         <Dot status={live(t) || needsYou(t) ? "doing" : "idea"} /><span className="truncate">{t.title}</span>
         {(live(t) || needsYou(t)) && <span className="shrink-0 text-xs text-muted-foreground">{live(t) ? "replying" : "needs you"}</span>}</button>)}
     </div>}
@@ -94,7 +93,7 @@ export function TalkSheet({ view, setView, talks, past, jobs, paused, blocker, r
       {view?.mode === "talk" && talk && <Conversation talk={talk} jobs={jobs} busy={busy} paused={paused} blocker={blocker} models={models} post={post} reveal={reveal} openTalk={id => setView({ mode: "talk", id })}
         archive={async () => { if (await post({ action: "talk-archive", id: talk.id })) setView(null); }}
         reopen={async () => { const r = await post({ action: "talk-reopen", id: talk.id }); if (r) setLoaded({ ...talk, ...r } as Talk); }} />}
-      {error && <p role="alert" className="border-t px-5 py-2 text-sm text-red-600">{error}</p>}
+      {error && <p role="alert" className="border-t px-5 py-2 text-sm text-form-danger">{error}</p>}
     </SheetContent>
   </Sheet>;
 }
@@ -114,10 +113,10 @@ function Composer({ seed, busy, models, onSend, reply, maxLength = 8000, minLeng
   return <div className={`space-y-2 px-5 py-4 ${reply ? "border-t" : ""}`}>
     <div className="flex items-end gap-2">
       <textarea ref={input} aria-label="Message" rows={reply ? 2 : 4} value={text} maxLength={maxLength} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send(); } }}
-        placeholder={reply ? "Reply…" : "What do you want to build or change?"} className="min-h-[2.75rem] flex-1 resize-y rounded-lg border bg-background p-2.5 text-sm" />
-      <button disabled={busy || text.trim().length < minLength} onClick={() => void send()} className="rounded-lg bg-foreground px-4 py-2.5 text-sm font-medium text-background disabled:opacity-40">Send</button>
+        placeholder={reply ? "Reply…" : "What do you want to build or change?"} className="fm-field flex-1" />
+      <button disabled={busy || text.trim().length < minLength} onClick={() => void send()} className={solid}>Send</button>
     </div>
-    {!reply && models.length > 1 && <select aria-label="Model for this conversation" className="rounded-full border bg-background px-2 py-1 text-xs" value={model} onChange={e => setModel(e.target.value)}><option value="auto">Model: Auto</option>{models.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}</select>}
+    {!reply && models.length > 1 && <select aria-label="Model for this conversation" className="fm-field !min-h-8 !w-auto text-xs" value={model} onChange={e => setModel(e.target.value)}><option value="auto">Model: Auto</option>{models.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}</select>}
   </div>;
 }
 
@@ -145,9 +144,9 @@ function Conversation({ talk, jobs, busy, paused, blocker, models, post, reveal,
         {(talk.plan.historyLimit ?? 60) < 1000 && !archived ? <button disabled={busy} className={btn} onClick={() => void post({ action: "talk-history", id: talk.id })}>Load earlier messages</button> : <p>Earlier messages are available in T3.</p>}
       </div>}
       {talk.plan?.historyShortened && <p className="text-xs text-muted-foreground">Very long messages are shortened here. Open in T3 to read them in full.</p>}
-      {talk.messages.map(m => { const shown = m.role === "agent" && !execution ? withoutPlan(m.text) : m.text; return shown && <div key={m.id} className={`max-w-[88%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm ${m.role === "owner" ? "ml-auto bg-foreground text-background" : "border bg-background"}`}>{shown}</div>; })}
+      {talk.messages.map(m => { const shown = m.role === "agent" && !execution ? withoutPlan(m.text) : m.text; return shown && <div key={m.id} className={`max-w-[88%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm ${m.role === "owner" ? "ml-auto bg-form-ink text-form-canvas" : "bg-form-soft"}`}>{shown}</div>; })}
       {!talk.messages.length && <p className="text-sm text-muted-foreground">Waiting for the Mac to sync this conversation…</p>}
-      {(plan || started.length > 0) && <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
+      {(plan || started.length > 0) && <div className="space-y-2 rounded-lg bg-form-soft p-3">
         <p className="text-sm font-medium">{plan ? `Plan · ${plan.items.length} task${plan.items.length === 1 ? "" : "s"}` : "Work it started"}</p>
         {started.length > 0 || !plan ? <ul className="space-y-1">{started.map(j => <li key={j.id} className="flex items-start gap-2.5 text-sm">
           <Dot status={workStatus(j) ?? "idea"} className="mt-1.5" />
