@@ -161,7 +161,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   </header>;
   const breadcrumb = <nav aria-label="Breadcrumb" className="fm-crumbs"><Link href="/studio/library">Research library</Link><span aria-hidden="true">/</span><span className="truncate" aria-current="page">{isSource ? "Source" : "Channel"}</span></nav>;
   const footer = <>
-    {record.payload.discovery ? <details className={card}><summary className="cursor-pointer font-medium">Recorded discovery provenance</summary><p className="mt-2 text-sm text-muted-foreground">Historical source information, preserved for review.</p><pre className="mt-2 overflow-auto whitespace-pre-wrap rounded-lg border p-4 text-xs">{JSON.stringify(record.payload.discovery, null, 2)}</pre></details> : null}
+    {record.payload.discovery ? <details className={card}><summary className="cursor-pointer font-medium">Recorded discovery provenance</summary><p className="mt-2 text-sm text-muted-foreground">Historical source information, preserved for review.</p><pre className="mt-2 overflow-auto whitespace-pre-wrap rounded-form-field bg-form-soft p-4 text-xs">{JSON.stringify(record.payload.discovery, null, 2)}</pre></details> : null}
     {citedInKnowledge > 0 ? <p className="text-sm text-muted-foreground">Cited in Knowledge · {citedInKnowledge === 1 ? "1 takeaway" : `${citedInKnowledge} takeaways`}</p> : null}
     <section aria-label="Linked records and files" className={card}>
       <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-medium">Linked records</h2><Link href={`/studio/records/${recordId}/links`} className="text-sm font-medium text-primary hover:underline">Manage linked records</Link></div>
@@ -184,7 +184,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
   const onScreen = fromAgent?.onScreen ?? fromKnowledge?.onScreen ?? false;
   const passage = quotation && !onScreen && !fromKnowledge?.versionedSpeech ? transcriptPassage(value("transcript"), quotation, fromAgent?.offset ?? null) : null;
   const returnToProposal = fromAgent ? `/studio/content/create?draft=${fromAgent.recordId}&${proposalFocusQuery(fromAgent.focus)}` : null;
-  const citationPanel = savedCitationRequested ? <SavedTranscriptProof citation={savedTranscript} /> : citationRequested ? <section aria-label="Cited passage" className="space-y-2 rounded-lg border bg-card p-4 text-sm">
+  const citationPanel = savedCitationRequested ? <SavedTranscriptProof citation={savedTranscript} /> : citationRequested ? <section aria-label="Cited passage" className="space-y-2 rounded-form-block bg-form-soft p-4 text-sm">
     <h3 className="font-medium">Cited passage</h3>
     {passage ? <p className="whitespace-pre-wrap break-words leading-relaxed">{passage.before}<mark className="fm-mark">{passage.quote}</mark>{passage.after}</p>
       : quotation ? <>
@@ -221,8 +221,8 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
       {transcriptionCard}
       {((!video && importKnowledge) || sourceImportResults.length > 0) ? <div id="knowledge-import" className="scroll-mt-24 space-y-2 empty:hidden">{importSummary}</div> : null}
     </div>
-    {query.knowledgeSetup === "no_subject" ? <p role="status" className="rounded-lg border px-3 py-2 text-sm">Create a subject first, then use Add to subject.</p> : null}
-    {query.knowledgeSetup === "unavailable" ? <p role="status" className="rounded-lg border px-3 py-2 text-sm">Knowledge could not start for this import. Use Add to subject to try again.</p> : null}
+    {query.knowledgeSetup === "no_subject" ? <p role="status" className="rounded-form-field bg-form-soft px-3 py-2 text-sm">Create a subject first, then use Add to subject.</p> : null}
+    {query.knowledgeSetup === "unavailable" ? <p role="status" className="rounded-form-field bg-form-soft px-3 py-2 text-sm">Knowledge could not start for this import. Use Add to subject to try again.</p> : null}
     <SummarySection locationId={locationId} recordId={recordId} view={summary} failure={summaryFailure}
       evidence={`${hasTranscript ? "t" : ""}${value('description').trim() ? "d" : ""}`} deferWhenHidden={video} />
     <HighlightsSection />
@@ -234,11 +234,11 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
       <p className="text-xs text-muted-foreground">A transcript is what the video actually says. Check it against the original before relying on its claims.</p>
       {hasTranscript ? <><TranscriptLines text={value('transcript')} videoId={youtube?.videoId ?? null} corrections={correction?.changes}
           scope={correction ? { locationId, recordId, revision: correction.id, canUndo: active } : undefined} />
-          {value('previousTranscript').trim() ? <details className="rounded-lg border p-3 text-sm"><summary className="cursor-pointer font-medium">Earlier saved transcript (replaced by the Mac transcript)</summary><p className="mt-2 whitespace-pre-wrap break-words text-muted-foreground">{value('previousTranscript')}</p></details> : null}</>
+          {value('previousTranscript').trim() ? <details className="rounded-form-block bg-form-soft p-3 text-sm"><summary className="cursor-pointer font-medium">Earlier saved transcript (replaced by the Mac transcript)</summary><p className="mt-2 whitespace-pre-wrap break-words text-muted-foreground">{value('previousTranscript')}</p></details> : null}</>
         : videoStatus?.transcriptPreview ? <div className="space-y-2">
           <p className="text-sm font-medium">Preview while your Mac transcribes</p>
           <p className="whitespace-pre-wrap break-words text-sm">{videoStatus.transcriptPreview}</p>
-        </div> : <details id="paste-source-transcript" className="rounded-lg border p-3 text-sm"><summary className="cursor-pointer font-medium">Paste a transcript instead</summary><div className="mt-3"><LibraryRecordForm locationId={locationId} recordId={recordId} version={record.version} kind={record.kind} title={record.title} payload={record.payload} transcriptOnly /></div></details>}
+        </div> : <details id="paste-source-transcript" className="rounded-form-block bg-form-soft p-3 text-sm"><summary className="cursor-pointer font-medium">Paste a transcript instead</summary><div className="mt-3"><LibraryRecordForm locationId={locationId} recordId={recordId} version={record.version} kind={record.kind} title={record.title} payload={record.payload} transcriptOnly /></div></details>}
     </Section>
     {videoStatus?.frames.length && videoStatus.framesFrom ? <VideoSlidesSection status={videoStatus} transcript={correction?.transcript ?? value('transcript')} videoId={youtube?.videoId} focusFrame={searchSlide} /> : <Section id="slides" title="Slides" defaultOpen={false}><p className="text-sm text-muted-foreground">No slides saved.</p></Section>}
     {savedCitationRequested || searchAt !== null || searchSlide !== null ? <SourceSearchTarget at={searchAt} slide={searchSlide}
@@ -279,7 +279,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     </details> : null}
   </div>;
   const notesPanel = <NotesPanel locationId={locationId} sourceId={recordId} version={record.version} notes={notes} archived={record.archived} />;
-  const moreLinks = <details className="rounded-lg border p-3 text-sm"><summary className="cursor-pointer font-medium">Linked records and files</summary><div className="mt-3 space-y-5">{footer}</div></details>;
+  const moreLinks = <details className="rounded-form-block bg-form-soft p-3 text-sm"><summary className="cursor-pointer font-medium">Linked records and files</summary><div className="mt-3 space-y-5">{footer}</div></details>;
   const tabs: SourceTab[] = [
     { id: "transcript", label: "Source", panel: sourcePanel },
     ...(active ? [

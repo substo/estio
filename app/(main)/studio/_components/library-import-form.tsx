@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowRight, Plus } from "lucide-react";
 import { FormButton } from "@/components/form/button";
-import { Input } from "@/components/ui/input";
 import { readVideoNotQueuedReason } from "@/lib/studio/video-state-text";
 import { recordLinkId } from "@/lib/studio/record-link-policy";
 import { isLibraryVideo, type VideoDestinationConfirmation } from "@/lib/studio/video-destination-policy";
@@ -75,9 +74,9 @@ export function LibraryImportForm({ locationId, inputRef, deferRefresh }: {
   }
   const busy = pending !== null || opening;
   return <form onSubmit={submit} className="min-w-0 space-y-3" aria-label="Add to library" aria-busy={busy}>
-    <label htmlFor={inputId} className="block text-sm font-medium">Source URL or @handle</label>
+    <label htmlFor={inputId} className="fm-label block">Source URL or @handle</label>
     <div className="flex min-w-0 flex-col gap-3">
-      <Input ref={inputRef} id={inputId} value={input} onChange={event => { setInput(event.target.value); setError(""); setDestination(null); setAddingDestination(false); }} required maxLength={20000} disabled={busy} placeholder="Paste a video, post, channel URL or @handle" className="min-w-0 flex-1" />
+      <input ref={inputRef} id={inputId} value={input} onChange={event => { setInput(event.target.value); setError(""); setDestination(null); setAddingDestination(false); }} required maxLength={20000} disabled={busy} placeholder="Paste a video, post, channel URL or @handle" className="fm-field disabled:opacity-50" />
       {ambiguous ? <select aria-label="Handle platform" required value={platform} disabled={busy} onChange={event => setPlatform(event.target.value)} className="fm-field"><option value="">Choose platform</option>{LIBRARY_PLATFORMS.filter(item => item !== "other").map(item => <option key={item} value={item}>{platformLabels[item]}</option>)}</select> : null}
       {isLibraryVideo(input.trim()) ? <>
         <FormButton type="button" className="w-fit max-w-full" variant="ghost" aria-expanded={addingDestination} disabled={busy}

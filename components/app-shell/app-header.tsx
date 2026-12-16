@@ -75,7 +75,7 @@ export function AppHeader({
             <ProductSwitcher active={product} targets={productConfig.targets} />
             <AdminNavigationGroups variant="mobile" groups={groups ?? productConfig.navGroups} locationAdmin={locationAdmin} />
           </div>
-          {footerGroups ? <div className="shrink-0 border-t border-form-line p-3"><AdminNavigationGroups variant="mobile" label="Settings" groups={footerGroups} /></div> : null}
+          {footerGroups ? <div className="shrink-0 bg-form-soft p-3"><AdminNavigationGroups variant="mobile" label="Settings" groups={footerGroups} /></div> : null}
         </SheetContent>
       </Sheet>
       <TenantHeaderSelector app={app} product={product} activeLocationId={activeLocationId} locations={locations} platformLoginLocations={platformLoginLocations} />

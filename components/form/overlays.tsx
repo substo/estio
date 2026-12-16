@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
-import { Dialog, DialogClose, DialogDescription, DialogOverlay, DialogPortal, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogDescription, DialogOverlay, DialogPortal, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { FormButton } from "./button";
 import { useFormScopeClass } from "./scope";
@@ -12,8 +12,9 @@ import { useFormScopeClass } from "./scope";
  * Form dialog on the app's Radix Dialog: visible title, description, close control, focus trap, Escape, focus return.
  * It portals to <body>, so it re-applies the surrounding FormScope's theme and motion classes. A bottom sheet on phones.
  */
-export function FormDialog({ open, onOpenChange, title, description, children, actions, initialFocus, onCloseAutoFocus, wide }: {
+export function FormDialog({ open, onOpenChange, title, description, children, actions, trigger, initialFocus, onCloseAutoFocus, wide }: {
   open: boolean; onOpenChange: (open: boolean) => void; title: string; description?: ReactNode; children?: ReactNode; actions?: ReactNode;
+  trigger?: ReactNode;
   initialFocus?: RefObject<HTMLElement | null>;
   /** Where focus goes on close, when the opener is not a Radix trigger. Call `event.preventDefault()` first. */
   onCloseAutoFocus?: (event: Event) => void;
@@ -22,6 +23,7 @@ export function FormDialog({ open, onOpenChange, title, description, children, a
 }) {
   const scope = useFormScopeClass();
   return <Dialog open={open} onOpenChange={onOpenChange}>
+    {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
     <DialogPortal>
       <div className={scope} style={{ background: "transparent" }}>
         <DialogOverlay className="fm-dialog-overlay bg-[var(--form-scrim)]" />

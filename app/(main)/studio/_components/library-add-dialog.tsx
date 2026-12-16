@@ -19,12 +19,10 @@ export function LibraryAddDialog({ locationId, empty = false }: { locationId: st
     refreshAfterClose.current = null;
     refresh?.();
   };
-  return <>
-    <FormButton variant="primary" size="sm" aria-haspopup="dialog" aria-expanded={open} data-state={open ? "open" : "closed"} icon={<Plus aria-hidden="true" />} onClick={() => change(true)}>
+  return <FormDialog open={open} onOpenChange={change} title="Add a source" description="Paste a video, post or channel URL, or choose a platform for an @handle." initialFocus={input}
+    trigger={<FormButton variant={empty ? "secondary" : "primary"} icon={<Plus aria-hidden="true" />}>
       {empty ? "Add your first source" : "Add source"}
-    </FormButton>
-    <FormDialog open={open} onOpenChange={change} title="Add a source" description="Paste a video, post or channel URL, or choose a platform for an @handle." initialFocus={input}>
-      <LibraryImportForm locationId={locationId} inputRef={input} deferRefresh={refresh => { if (isOpen.current) refreshAfterClose.current = refresh; else refresh(); }} />
-    </FormDialog>
-  </>;
+    </FormButton>}>
+    <LibraryImportForm locationId={locationId} inputRef={input} deferRefresh={refresh => { if (isOpen.current) refreshAfterClose.current = refresh; else refresh(); }} />
+  </FormDialog>;
 }

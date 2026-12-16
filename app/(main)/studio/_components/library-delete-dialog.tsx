@@ -75,8 +75,8 @@ export function LibraryDeleteDialog({ locationId, recordId, title, open, onOpenC
     onCloseAutoFocus={event => { if (returnFocus) { event.preventDefault(); returnFocus(); } }}
     actions={<>
       <FormButton variant="ghost" disabled={pending} onClick={() => onOpenChange(false)}>Cancel</FormButton>
-      <FormButton disabled={!cascade?.impactVersion || loading || blocked || (pending && forever)} loading={pending && !forever} onClick={() => confirm(false)}>Move to Bin</FormButton>
-      <FormButton variant="danger" disabled={!cascade?.impactVersion || loading || blocked || (pending && !forever)} loading={pending && forever} onClick={() => confirm(true)}>Delete forever</FormButton>
+      <FormButton disabled={!cascade?.impactVersion || loading || blocked || pending} loading={pending && !forever} onClick={() => confirm(false)}>{pending && !forever ? "Moving…" : "Move to Bin"}</FormButton>
+      <FormButton variant="danger" disabled={!cascade?.impactVersion || loading || blocked || pending} loading={pending && forever} onClick={() => confirm(true)}>{pending && forever ? "Deleting…" : "Delete forever"}</FormButton>
     </>}>
       <div className="fm-body grid gap-3" aria-live="polite" aria-busy={loading}>
         {loading ? <p className="fm-meta">Checking what belongs to this source…</p> : null}
@@ -100,7 +100,7 @@ export function LibraryDeleteDialog({ locationId, recordId, title, open, onOpenC
               ? "Saved answers and exact citations stay available. Citations show when the original has been removed."
               : pointsRejectedWithoutKeep(cascade) > 0
                 ? `${plural(pointsRejectedWithoutKeep(cascade), "point")} that rely only on this item may retire when you delete forever. Moving to the Bin keeps Knowledge.`
-                : `${plural(cascade.impact?.soleSupport ?? 0, "Statement")} may retire when you delete forever. Moving to the Bin keeps Knowledge.`}</p>
+                : `${plural(cascade.impact?.soleSupport ?? 0, "statement")} may retire when you delete forever. Moving to the Bin keeps Knowledge.`}</p>
           </section> : null}
           {cascade.scripts.length ? <section aria-label="Scripts and content" className="fm-panel">
             <h3 className="fm-h4">Scripts and content made from it</h3>

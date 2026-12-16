@@ -30,7 +30,7 @@ export function BinPurgeButton({ locationId, kind, id, name, detail, purgeStarte
   }
 
   return <>
-    <FormButton variant="danger" size="sm" aria-haspopup="dialog" aria-label={`Delete ${name} forever`} onClick={() => { setError(null); setOpen(true); }}>{purgeStarted ? "Retry deletion" : "Delete forever"}</FormButton>
+    <FormButton size="sm" aria-haspopup="dialog" aria-label={`Delete ${name} forever`} onClick={() => { setError(null); setOpen(true); }}>{purgeStarted ? "Retry deletion" : "Delete forever"}</FormButton>
     <FormDialog open={open} onOpenChange={next => { if (!pending) setOpen(next); }} title={`Delete “${name}” forever?`}
       description={<>{kind === "library"
         ? "This permanently removes the source, its stored files, and any scripts that moved to the Bin with it. Saved Knowledge excerpts and citations stay."

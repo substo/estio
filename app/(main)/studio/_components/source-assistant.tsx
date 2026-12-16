@@ -261,21 +261,21 @@ Source quote: “${quote}”` : ""}`;
       <AnalysisRouteNote route={route} />
       {knowledgeActions}
     </div>
-    <div className="shrink-0 space-y-2 border-t p-3">
+    <div className="shrink-0 space-y-2 bg-form-canvas p-3">
       {archived ? <p className="text-xs text-muted-foreground">This source is archived, so notes and ideas are read-only.</p> : null}
-      {selectedIdea ? <div className="flex flex-wrap items-center gap-2 rounded-md border px-2 text-sm">
+      {selectedIdea ? <div className="flex flex-wrap items-center gap-2 rounded-form-field bg-form-soft px-2 text-sm">
         <span>{selectedIdea.selections.length} selected finding references</span>
         <Button type="button" variant="ghost" onClick={() => setFindingSelection(null)} disabled={asking}>Clear selection</Button>
       </div> : null}
       <label htmlFor={`${fieldId}-source`} className="sr-only">Message about this source</label>
       <textarea id={`${fieldId}-source`} data-assistant-field value={text} maxLength={REACTION_LIMIT} rows={2} disabled={archived} placeholder={selectedIdea ? "Optional: add your reaction or filming angle" : taskMode ? "Optional: nothing to type for this task." : "Ask a question about this source…"} onChange={event => setText(event.target.value)}
         onKeyDown={event => { if (event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.nativeEvent.isComposing || event.keyCode === 229) return; event.preventDefault(); if (!event.repeat) void ask(); }}
-        className="block w-full resize-none rounded-md border bg-background p-2 text-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring sm:text-sm" />
-      <details className="rounded-md border px-2">
+        className="fm-field block !min-h-0 resize-none p-2 text-base sm:text-sm" />
+      <details className="rounded-form-field bg-form-soft px-2">
         <summary className="cursor-pointer py-2 text-xs font-medium">Assistant options{mode !== "discuss" ? ` · ${INTENTS.find(item => item.value === mode)?.label}` : ""}</summary>
         <fieldset className="pb-2" disabled={asking || archived || (!hasEvidence && !selectedIdea)}>
           <legend className="sr-only">{ASK_AI} mode</legend>
-          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={`${ASK_AI} mode`}>{INTENTS.filter(item => item.value !== "template" || canTemplate).map(item => <label key={item.value} title={item.hint} className={`inline-flex min-h-9 cursor-pointer items-center rounded-full border px-3 text-xs font-medium transition-colors duration-150 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary ${mode === item.value ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-muted"}`}><input type="radio" className="sr-only" name={`mode-${fieldId}`} checked={mode === item.value} onChange={() => setMode(item.value)} />{item.label}</label>)}</div>
+          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={`${ASK_AI} mode`}>{INTENTS.filter(item => item.value !== "template" || canTemplate).map(item => <label key={item.value} title={item.hint} className={`inline-flex min-h-9 cursor-pointer items-center rounded-full px-3 text-xs font-medium transition-colors duration-150 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary ${mode === item.value ? "bg-form-ink text-form-canvas" : "bg-form-soft hover:bg-form-ink/10"}`}><input type="radio" className="sr-only" name={`mode-${fieldId}`} checked={mode === item.value} onChange={() => setMode(item.value)} />{item.label}</label>)}</div>
         </fieldset>
         <div className="flex flex-wrap gap-1 pb-1">
           <Button type="button" variant="ghost" onClick={draftIdea} disabled={archived} className="min-h-11 px-2 text-xs"><Lightbulb aria-hidden="true" className="size-4" />Draft idea from my words</Button>

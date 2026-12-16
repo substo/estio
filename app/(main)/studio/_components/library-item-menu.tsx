@@ -20,28 +20,32 @@ export function LibraryItemActions({ locationId, recordId, title, archived, afte
   const [pending, start] = useTransition();
   const toggleArchive = () => start(async () => {
     setError(null);
-    const result = await archiveLibraryItemAction(locationId, recordId, !archived);
-    if (!result.ok) { setError(result.error); return; }
-    router.refresh();
+    try {
+      const result = await archiveLibraryItemAction(locationId, recordId, !archived);
+      if (!result.ok) { setError(result.error); return; }
+      router.refresh();
+    } catch {
+      setError("Studio could not update this source. Refresh the Library to check its status.");
+    }
   });
-  return <span className={`relative inline-flex items-center ${className}`}>
+  return <span className={`inline-flex max-w-full flex-wrap items-center justify-end ${error ? "w-full" : ""} ${className}`}>
     <TooltipProvider>
       <Tooltip>
         <TooltipTrigger asChild>
-          <FormButton variant="ghost" size="icon-sm" disabled={pending} aria-label={`${archived ? "Unarchive" : "Archive"} ${title}`} onClick={toggleArchive}
+          <FormButton variant="ghost" size="icon" disabled={pending} aria-label={`${archived ? "Unarchive" : "Archive"} ${title}`} onClick={toggleArchive}
             icon={archived ? <ArchiveRestore aria-hidden="true" /> : <Archive aria-hidden="true" />} />
         </TooltipTrigger>
         <TooltipContent>{archived ? "Unarchive" : "Archive"}</TooltipContent>
       </Tooltip>
       <Tooltip>
         <TooltipTrigger asChild>
-          <FormButton ref={trigger} variant="ghost" size="icon-sm" disabled={pending} aria-label={`Delete ${title}`} onClick={() => setDeleting(true)} icon={<Trash2 aria-hidden="true" />} />
+          <FormButton ref={trigger} variant="ghost" size="icon" disabled={pending} aria-label={`Delete ${title}`} onClick={() => setDeleting(true)} icon={<Trash2 aria-hidden="true" />} />
         </TooltipTrigger>
         <TooltipContent>Delete</TooltipContent>
       </Tooltip>
     </TooltipProvider>
     <KnowledgeErasureControl locationId={locationId} kind="library" originalId={recordId} name={title} compact />
-    {error ? <span role="alert" className="fm-note absolute right-0 top-full z-10 mt-1 w-56 rounded-form-field bg-form-surface p-2 shadow-[var(--form-shadow-floating)]">{error}</span> : null}
+    {error ? <span role="alert" className="fm-note w-full [overflow-wrap:anywhere]">{error}</span> : null}
     <LibraryDeleteDialog locationId={locationId} recordId={recordId} title={title} open={deleting} onOpenChange={setDeleting} afterDelete={afterDelete} returnFocus={() => trigger.current?.focus()} />
   </span>;
 }

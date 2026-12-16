@@ -49,7 +49,7 @@ export default async function StudioContentPage({ params, searchParams }: {
           <option value="all">All stages</option>{[...CONTENT_STAGES, "unclassified" as const].map(stage => <option key={stage} value={stage}>{contentStageLabel(stage)}</option>)}
         </select>
         <label className="fm-check" style={{ alignItems: "center" }}><input name="archived" value="1" type="checkbox" defaultChecked={showArchived} />Include archived</label>
-        <button type="submit" className={formButtonClass({ variant: "primary", size: "sm" })}>Apply</button>
+        <button type="submit" className={formButtonClass({ variant: "surface", size: "sm" })}>Apply</button>
         {filtered ? <Link href={`${root}/content`} className={formButtonClass({ variant: "ghost", size: "sm" })}>Reset</Link> : null}
       </form>
       {result.records.length === 0 ? <EmptyState title="No content yet" action={create}>Start with an idea. Studio helps you research it, write the script and make the video.</EmptyState>
