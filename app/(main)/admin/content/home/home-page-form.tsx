@@ -1,14 +1,12 @@
 "use client";
 
 import { useState, useActionState } from "react";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
 import { updateHomeConfig } from "@/app/(main)/admin/content/actions";
-import { useFormStatus } from "react-dom";
 import { BlockEditor } from "@/app/(main)/admin/content/pages/_components/block-editor";
+import { FormButton } from "@/components/form/button";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
+import { saveFailureText } from "../_components/content-text";
 
 import {
     DropdownMenu,
@@ -16,11 +14,6 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-
-function SubmitButton() {
-    const { pending } = useFormStatus();
-    return <Button disabled={pending}>{pending ? "Saving Configuration..." : "Save Home Page"}</Button>;
-}
 
 const initialState = {
     message: "",
@@ -49,17 +42,7 @@ export function HomePageForm({ initialBlocks, siteConfig, realEstateEnabled = tr
         });
     });
 
-    // @ts-ignore
-    const [state, formAction] = useActionState(async (prevState: any, formData: FormData) => {
-        const blocksJson = formData.get('blocks');
-        console.log("Submitting Blocks:", blocksJson);
-        const result = await updateHomeConfig(prevState, formData);
-        if (result?.message) {
-            if (result.success) toast.success(result.message);
-            else toast.error(result.message);
-        }
-        return result;
-    }, initialState);
+    const [state, formAction, pending] = useActionState(updateHomeConfig, initialState);
 
     const addSystemBlock = (type: "featured-properties" | "trusted-partners" | "categories") => {
         if (blocks.some(b => b.type === type)) {
@@ -78,56 +61,42 @@ export function HomePageForm({ initialBlocks, siteConfig, realEstateEnabled = tr
     }
 
     return (
-        <div className="space-y-8 max-w-4xl">
-            <div className="p-4 border rounded-lg bg-blue-50/50 space-y-2">
-                <h3 className="font-medium text-blue-900">Home Page Configuration</h3>
-                <p className="text-sm text-blue-700">
-                    Control the layout and content of your public home page.
-                    <br />
-                    Use the blocks below to reorder sections.
-                </p>
-            </div>
-
-            <form action={formAction} className="space-y-6">
+        <div className="grid gap-4">
+            <form action={formAction} className="grid gap-4">
                 <input type="hidden" name="locationId" value={siteConfig.locationId} />
                 <input type="hidden" name="blocks" value={JSON.stringify(blocks)} />
 
-                <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                        <Label>Page Sections</Label>
-                        <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                                <Button size="sm" variant="outline">
-                                    <Plus className="w-4 h-4 mr-2" /> Add Section
-                                </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                                <DropdownMenuItem onClick={addHeroBlock}>Hero Section</DropdownMenuItem>
-                                {realEstateEnabled && <>
-                                <DropdownMenuItem onClick={() => addSystemBlock("categories")}>Categories (Search Grid)</DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => addSystemBlock("featured-properties")}>Featured Properties</DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => addSystemBlock("trusted-partners")}>Trusted Partners</DropdownMenuItem>
-                                </>}
-                                {["text", "features", "feature-section", "stats", "cta", "testimonials", "pricing", "accordion", "gallery", "form"].map(type => <DropdownMenuItem key={type} onClick={() => setBlocks(previous => [...previous, { type, enabled: true, title: "New section", animation: "none" }])}>{type.replaceAll("-", " ")}</DropdownMenuItem>)}
-                            </DropdownMenuContent>
-                        </DropdownMenu>
-                    </div>
-
-                    <BlockEditor
-                        blocks={blocks}
-                        onChange={setBlocks}
-                        onPreview={() => window.open(siteConfig.domain?.startsWith("/") ? siteConfig.domain : `${siteConfig.domain?.includes("localhost") ? "http" : "https"}://${siteConfig.domain}`, "_blank", "noopener,noreferrer")}
-                        siteConfig={siteConfig}
-                    />
+                <div className="fm-toolbar" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+                    <h2 className="fm-h3">Page sections</h2>
+                    <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                            <FormButton variant="surface" icon={<Plus aria-hidden="true" />}>Add section</FormButton>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                            <DropdownMenuItem onClick={addHeroBlock}>Hero section</DropdownMenuItem>
+                            {realEstateEnabled && <>
+                            <DropdownMenuItem onClick={() => addSystemBlock("categories")}>Categories (search grid)</DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => addSystemBlock("featured-properties")}>Featured properties</DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => addSystemBlock("trusted-partners")}>Trusted partners</DropdownMenuItem>
+                            </>}
+                            {["text", "features", "feature-section", "stats", "cta", "testimonials", "pricing", "accordion", "gallery", "form"].map(type => <DropdownMenuItem key={type} onClick={() => setBlocks(previous => [...previous, { type, enabled: true, title: "New section", animation: "none" }])}>{type.replaceAll("-", " ")}</DropdownMenuItem>)}
+                        </DropdownMenuContent>
+                    </DropdownMenu>
                 </div>
 
-                {state?.message && !state?.success && (
-                    <div className="p-3 rounded bg-red-100 border border-red-200 text-red-700 text-sm">
-                        {state.message}
-                    </div>
-                )}
+                <BlockEditor
+                    blocks={blocks}
+                    onChange={setBlocks}
+                    onPreview={() => window.open(siteConfig.domain?.startsWith("/") ? siteConfig.domain : `${siteConfig.domain?.includes("localhost") ? "http" : "https"}://${siteConfig.domain}`, "_blank", "noopener,noreferrer")}
+                    siteConfig={siteConfig}
+                />
 
-                <SubmitButton />
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.75rem" }}>
+                    <FormButton type="submit" variant="primary" loading={pending}>Save home page</FormButton>
+                    {state?.message && !pending
+                        ? <p role={state.success ? "status" : "alert"} className={state.success ? "fm-meta" : "fm-note"}>{state.success ? state.message : saveFailureText(state.message)}</p>
+                        : null}
+                </div>
             </form>
         </div>
     );

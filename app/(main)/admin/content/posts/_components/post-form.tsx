@@ -1,91 +1,61 @@
 "use client";
 
-import { useState } from "react";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
+import { useActionState, useState } from "react";
+import Image from "next/image";
 import { RichTextEditor } from "@/components/editor/rich-text-editor";
 import { upsertPost } from "@/app/(main)/admin/content/actions";
-import { useFormStatus, useFormState } from "react-dom";
 import { CloudflareImageUploader } from "@/components/media/CloudflareImageUploader";
 import { getImageDeliveryUrl } from "@/lib/cloudflareImages";
-import Image from "next/image";
-
-function SubmitButton() {
-    const { pending } = useFormStatus();
-    return <Button disabled={pending}>{pending ? "Saving..." : "Save Post"}</Button>;
-}
-
-const initialState = {
-    message: "",
-};
+import { FormButton, FormButtonLink } from "@/components/form/button";
+import { Field } from "@/components/form/content";
+import { saveFailureText } from "../../_components/content-text";
 
 export function PostForm({ initialData, locationId }: { initialData?: any, locationId: string }) {
     const [content, setContent] = useState(initialData?.content || "");
     const [coverImageId, setCoverImageId] = useState(initialData?.coverImage || "");
-    // @ts-ignore
-    const [state, formAction] = useFormState(upsertPost, initialState);
+    const [state, formAction, pending] = useActionState(upsertPost, { message: "" } as { message?: string });
 
     return (
-        <form action={formAction} className="space-y-6 max-w-3xl">
+        <form action={formAction} className="grid gap-4">
             <input type="hidden" name="id" value={initialData?.id || ""} />
             <input type="hidden" name="locationId" value={locationId} />
 
-            <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                    <Label>Post Title</Label>
-                    <Input name="title" defaultValue={initialData?.title} required placeholder="e.g. Market Analysis" />
+            <section className="fm-panel" style={{ gap: "0.9rem", padding: "1.1rem 1.25rem" }}>
+                <div style={{ display: "grid", gap: "0.9rem", gridTemplateColumns: "repeat(auto-fit, minmax(14rem, 1fr))" }}>
+                    <Field label="Post title"><input className="fm-field" name="title" defaultValue={initialData?.title} required placeholder="Market analysis" /></Field>
+                    <Field label="Address" hint="Shown as /blog/your-address. Letters, numbers and dashes."><input className="fm-field" name="slug" defaultValue={initialData?.slug} required placeholder="market-analysis" /></Field>
                 </div>
-                <div className="space-y-2">
-                    <Label>URL Slug</Label>
-                    <Input name="slug" defaultValue={initialData?.slug} required placeholder="e.g. market-analysis" />
-                </div>
-            </div>
 
-            <div className="space-y-2">
-                <Label>Cover Image</Label>
-                <div className="border border-dashed rounded-lg p-4 bg-gray-50">
-                    {coverImageId && (
-                        <div className="mb-4 relative h-40 w-full rounded-md overflow-hidden bg-white border">
-                            <Image src={getImageDeliveryUrl(coverImageId, 'public')} alt="Preview" fill className="object-cover" />
-                            <Button
-                                type="button"
-                                variant="destructive"
-                                size="sm"
-                                className="absolute top-2 right-2"
-                                onClick={() => setCoverImageId("")}
-                            >Remove</Button>
+                <div className="fm-label">
+                    <span>Cover image</span>
+                    {coverImageId ? (
+                        <div style={{ position: "relative", height: "10rem", borderRadius: "var(--form-radius-field)", overflow: "hidden" }}>
+                            <Image src={getImageDeliveryUrl(coverImageId, "public")} alt="Cover preview" fill sizes="(max-width: 54rem) 100vw, 54rem" className="object-cover" />
+                            <FormButton variant="surface" size="sm" onClick={() => setCoverImageId("")} style={{ position: "absolute", top: "0.5rem", right: "0.5rem" }}>Remove cover</FormButton>
                         </div>
+                    ) : (
+                        <CloudflareImageUploader locationId={locationId} onUploaded={(id) => setCoverImageId(id)} />
                     )}
-                    {!coverImageId && (
-                        <CloudflareImageUploader
-                            locationId={locationId}
-                            onUploaded={(id) => setCoverImageId(id)}
-                        />
-                    )}
+                    <input type="hidden" name="coverImage" value={coverImageId} />
                 </div>
-                <input type="hidden" name="coverImage" value={coverImageId} />
-            </div>
+            </section>
 
-            <div className="space-y-2">
-                <Label>Content</Label>
+            <section className="fm-panel" style={{ gap: "0.5rem", padding: "1.1rem 1.25rem" }}>
+                <span className="fm-label"><span>Content</span></span>
                 <RichTextEditor value={content} onChange={setContent} />
                 <input type="hidden" name="content" value={content} />
+            </section>
+
+            <label className="fm-check">
+                <input type="checkbox" name="published" defaultChecked={initialData?.published} />
+                <span>Publish on the blog. Leave unticked to keep it as a draft.</span>
+            </label>
+
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.75rem" }}>
+                <FormButton type="submit" variant="primary" loading={pending}>Save post</FormButton>
+                <FormButtonLink href="/admin/content/posts" variant="surface">Cancel</FormButtonLink>
+                {state?.message && !pending ? <p role="alert" className="fm-note">{saveFailureText(state.message)}</p> : null}
             </div>
-
-            <div className="flex items-center space-x-2">
-                <Switch name="published" defaultChecked={initialData?.published} id="published" />
-                <Label htmlFor="published">Publish (Visible on Blog)</Label>
-            </div>
-
-            {state?.message && (
-                <div className="p-3 rounded bg-red-100 border border-red-200 text-red-700 text-sm">
-                    {state.message}
-                </div>
-            )}
-
-            <SubmitButton />
         </form>
     );
 }

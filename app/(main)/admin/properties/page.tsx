@@ -1,6 +1,6 @@
 import { Suspense } from 'react';
 import db from '@/lib/db';
-import { listProperties } from '@/lib/properties/repository';
+import { listProperties, listPropertyOwners } from '@/lib/properties/repository';
 import { PropertyTable } from '@/components/properties/property-table';
 import { PropertyFilters } from '@/components/properties/property-filters';
 import Link from 'next/link';
@@ -79,11 +79,13 @@ export default async function PropertiesPage(props: PageProps) {
     const condition = typeof searchParams.condition === 'string' ? searchParams.condition : undefined;
     const source = typeof searchParams.source === 'string' ? searchParams.source : undefined;
     const filterBy = typeof searchParams.filterBy === 'string' ? searchParams.filterBy : undefined;
-    // const owner = typeof searchParams.owner === 'string' ? searchParams.owner : undefined; // REMOVED
+    const ownerId = typeof searchParams.owner === 'string' ? searchParams.owner : undefined;
+    const reference = typeof searchParams.reference === 'string' ? searchParams.reference : undefined;
 
     let data: any[] = [];
     let total = 0;
     let covers: Record<string, PropertyCover> = {};
+    let owners: { id: string; name: string }[] = [];
     const timeZone = (await db.location.findUnique({ where: { id: location.id }, select: { timeZone: true } }))?.timeZone ?? null;
     let error = null;
 
@@ -120,12 +122,14 @@ export default async function PropertiesPage(props: PageProps) {
                 condition,
                 source,
                 filterBy,
-                // owner, // REMOVED
+                ownerId,
+                reference,
             },
             location.id
         );
 
-        // Fetch Dropdown Data in parallel
+        owners = await listPropertyOwners(location.id).catch(() => []);
+
         // Fetch Dropdown Data in parallel using direct DB calls for performance (skip redundant auth check)
         const [contacts, developers, management, projects] = await Promise.all([
             db.contact.findMany({
@@ -226,7 +230,7 @@ export default async function PropertiesPage(props: PageProps) {
     const layout = searchParams.layout === 'list' ? 'list' : 'grid';
     const hasFilters = Boolean(
         q || (view && view !== 'inventory') || publicationStatus || status || goal || locationFilter || locations || areas || min_price || max_price
-        || min_bedrooms || bedrooms || category || subtype || categories || types || features || condition || source || filterBy
+        || min_bedrooms || bedrooms || category || subtype || categories || types || features || condition || source || filterBy || ownerId?.trim() || reference?.trim()
     );
     const shown = total === 0 ? 'No properties shown' : `${total} ${total === 1 ? 'property' : 'properties'}${hasFilters ? ' match' : ''}`;
 
@@ -245,7 +249,7 @@ export default async function PropertiesPage(props: PageProps) {
                 </div>
             </header>
 
-            <PropertyFilters layout={layout} />
+            <PropertyFilters layout={layout} owners={owners} />
 
             {error ? (
                 <div className="fm-panel fm-panel--danger" role="alert">

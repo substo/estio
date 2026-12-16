@@ -92,7 +92,7 @@ export function HtmlInput({ value, onChange, placeholder, className, multiline =
     return (
         <div className="relative group">
             {/* Floating Toolbar */}
-            <div className="absolute right-0 top-[-30px] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity flex gap-1 bg-white border shadow-sm rounded-md p-0.5 z-10">
+            <div className="absolute right-0 top-[-30px] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity flex gap-1 bg-form-surface border shadow-sm rounded-md p-0.5 z-10">
                 {colors.map((color) => (
                     <button
                         key={color.name}
@@ -102,8 +102,8 @@ export function HtmlInput({ value, onChange, placeholder, className, multiline =
                             toggleColor(color.class);
                         }}
                         className={cn(
-                            "w-5 h-5 rounded-full border border-slate-200 hover:scale-110 transition-transform flex items-center justify-center",
-                            editor.isActive('brandColor', { class: color.class }) && "ring-2 ring-offset-1 ring-slate-400"
+                            "w-5 h-5 rounded-full border border-form-line hover:scale-110 transition-transform flex items-center justify-center",
+                            editor.isActive('brandColor', { class: color.class }) && "ring-2 ring-offset-1 ring-form-line"
                         )}
                         title={`Apply ${color.name} Color`}
                         style={{ backgroundColor: color.hex }}

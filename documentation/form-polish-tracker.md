@@ -17,7 +17,7 @@ Out of scope for every group: Knowledge pages (`studio/(tenant)/knowledge/**`), 
 | 5 | CRM Contacts and Companies | `admin/contacts/**` (list, view, edit, modal routes), `admin/companies/**` | done (see Task 5 log) |
 | 6 | Conversations, Live Assist, Viewings | `admin/conversations` (+ `import`), `admin/live-assist` (+ `sessions/[id]`), `admin/viewings/sessions` (+ `[id]`) | done (see Task 6 log) |
 | 7 | Properties and Prospecting | `admin/properties` (list, `[id]`, `[id]/view`, `import`, `feed-inbox`), `admin/prospecting`, `print-preview` | done (see Task 7 log) |
-| 8 | Admin content, website and misc | `admin/content/**` (home, pages, posts, favorites, search, submissions, website, appearance, navigation), `marketing`, `admin/projects`, `admin/analytics`, `admin/page.tsx` (admin home), `admin/onboarding`, `setup`, `sim-relay` | todo |
+| 8 | Admin content, website and misc | `admin/content/**` (home, pages, posts, favorites, search, submissions, website, appearance, navigation), `marketing`, `admin/projects`, `admin/analytics`, `admin/page.tsx` (admin home), `admin/onboarding`, `setup`, `sim-relay` | done (see Task 8 log) |
 | 9 | Settings general | `settings` (overview), general, team, notifications, contacts, conversations, location-data, media, property-media, voices, live-assist, `prospecting/**` | todo |
 | 10 | Settings AI, integrations, computer | `settings/ai/**`, `settings/integrations/**`, `settings/computer`, `account/connections` | todo |
 | 11 | Platform, auth, legal | `admin/platform` and `admin/platform/build/**`, `(auth)/sign-in`, `(auth)/sign-up`, `(auth)/user-profile`, `admin/user-profile`, `privacy-policy`, `terms-of-service`, `support-access-invalid`, `whatsapp-bridge` | todo |
@@ -65,7 +65,7 @@ Not in any group (skipped): `studio/(tenant)/knowledge/**` (Knowledge v2 thread)
 | 2026-12-16 | Contacts show as cards on phones (`ContactCard`, `fm-phone-cards`); the table stays from 620 px up (container query on the frame). The cards omit the Google sync button. | A sideways-scrolling table is unusable on a phone. |
 
 | 2026-12-16 | Properties list: image-led cards are the default, a dense table is the option (`?layout=list`). On phones the list option also shows cards (container query). Search is live (debounced) and sits on one row with the views, Status, Sale or rent and More filters. Phones get a Filters sheet. Page size is 12. | Properties are visual. The old table hid the photo and showed raw codes. |
-| 2026-12-16 | Removed two dead property filters: Owner (the owner list is always empty, `getUniqueOwners` returns `[]`) and Ref. No. (the page never read `reference`). Search already matches title, slug and reference. | A filter that does nothing is worse than no filter. |
+| 2026-12-16 | Removed two dead property filters: Owner (the owner list is always empty, `getUniqueOwners` returns `[]`) and Ref. No. (the page never read `reference`). **Reversed in Task 8** (see below): both are back and now work. | A filter that does nothing is worse than no filter. The owner said not to remove useful real-estate filters. |
 | 2026-12-16 | Added `lib/properties/property-labels.ts`: plain words for status (Available, Under offer), website visibility (On website, Needs review, Hidden), source and feed check, plus price and rooms formatting. Prospecting has `prospectingReviewLabel` and `sellerTypeLabel`. Pages never show `ACTIVE`, `PENDING`, `FEED` or `processed`. | Raw codes were unclear. One mapping in one place. |
 | 2026-12-16 | Added `fm-property-grid`, `fm-property-card`, `fm-property-media` and `fm-thumb` to `form.css`. The card title link covers the whole card (`::after`); the action row sits above it. | One card for the list, feed inbox thumbnails and prospecting. |
 | 2026-12-16 | Delete property uses `FormDialog` and names the real consequence: photos, contact and company links, and viewings (the action also deletes viewings). Failure shows inside the dialog. | The old text said only that links were removed. |
@@ -73,13 +73,20 @@ Not in any group (skipped): `studio/(tenant)/knowledge/**` (Knowledge v2 thread)
 | 2026-12-16 | Prospecting is two soft panels (feed and detail). On phones the page scrolls and the detail panel sits under the feed. The title lives in the layout; the triage view has no `h1`. The Contacts tab is called Sellers. | The old 45/55 split clipped on phones. |
 | 2026-12-16 | The import page shows progress only once something runs. A stream that ends with no result shows "stopped before it finished" with Dismiss. The draft is already saved when the result arrives, so the button says "Review and edit the draft". The unused `onUpload` and its `uploadToCrm` call are gone. | A dropped stream left the page waiting for ever. The old button said Upload but only opened the edit dialog. |
 
+| 2026-12-16 | Properties list: the **Owner** and **Ref. No.** filters are back under More filters (and in the phone sheet) and work on the server. Owner is the contact id (`?owner=`). It matches the contact's owner role in any letter case. The list comes from `listPropertyOwners` (contacts with an owner role on a property of this Location, at most 1000). Ref. No. is `?reference=`, partial and case-insensitive. The rules are one pure function, `ownerAndReferenceClauses` in `lib/properties/owner-reference-filter.ts`, with a test. `getUniqueOwners` is gone. | Owners are Contacts, so the filter needs the contact id, not a name string. |
+| 2026-12-16 | Website content pages (`admin/content/**`) share `_components/content-head.tsx` (title, breadcrumb, actions), `content-client.tsx` (`DeleteContentButton`, `HeroImageField`) and `content-text.ts` (`saveFailureText`, `liveBase`). Favorites, Search and Submissions use one `ConfigPageForm`. Save results show next to the Save button, not only in a toast. | Four forms were copies of each other. The result was lost when the toast faded. |
+| 2026-12-16 | Delete page and delete post ask first in a `FormDialog`, name the item, say its address stops working, and show a failure in the dialog. Before, one click on a red icon deleted at once and a failure was silent. Releasing a public domain uses a `FormDialog` with a typed RELEASE, not `window.prompt`. | UI principles: no native prompts, name the consequence, report failures inline. |
+| 2026-12-16 | Saving a published post no longer resets its publish date. It keeps the first date and only unpublish then publish sets a new one. | Every save moved the post to the top of the blog. |
+| 2026-12-16 | `/setup` (the GoHighLevel install page) is deleted, with its `/setup` entry in `middleware.ts`. `/marketing` and `/sim-relay` are rewritten in Form without GoHighLevel, Twilio prices or the fake phone demo. The marketing footer is Form, has no dead links and shows the current year. | Rule 8: no GoHighLevel claims. No redirects: nothing links to `/setup` any more. |
+| 2026-12-16 | Admin home and Analytics use Form panels. The AI usage widget shows a failure with Try again (a failed load used to look like "no usage"), and unknown feature or action codes read as words. Analytics day labels format in UTC (they are calendar days) and conversion times use `StudioTime`. | A failed request and an empty month looked the same. |
+| 2026-12-16 | Projects: table plus phone cards, one-row filters, Form dialog buttons and an inline error in the dialog. Completion dates format in UTC (they are dates, not moments). The unused `edit-project-dialog.tsx` is deleted. | The page used date-fns-free `toLocaleDateString` in the server zone, which can show the day before. |
+
 ## Follow-ups for later groups
 
-- Group 8: `/setup` (GoHighLevel install copy) and `/marketing` still carry old marketing copy and styles. `components/wrapper/footer.tsx` still uses shadcn parts.
 - Group 6, 7: pages that pass `className` to `QuickAssistStartButton` (`contact-viewing-manager.tsx`) may need a Form variant.
 - Every group: pages now sit inside the Form bridge. Replace one-off colours (`bg-blue-50`, `text-slate-*`, gradients) with `form-*` names as each page is polished.
 
-- Group 8 (CRM `admin/onboarding`): check the Form `OnboardingScreen` at CRM widths when that group is polished.
+- CRM `admin/onboarding`: `OnboardingScreen` sets its height with `100dvh - 4.5rem`. The CRM frame adds its own padding, so check in a browser that the page does not scroll by a few pixels.
 - Database: schedule daily times need a per-Location zone (`studio_save_schedule` takes none). Until then the form names the zone.
 - The Bin erasure receipts (`knowledge-erasure-status.tsx`), `SubjectRemoval`, `SourceLifecycleButton` and `KnowledgeErasureControl` are Knowledge parts and keep their old styles. Restyle them with the Knowledge pages.
 
@@ -160,3 +167,17 @@ Tests: new `lib/properties/property-labels.test.ts`. `lib/leads/prospecting-ui-c
 Not changed: `PropertyForm`, the AI image enhance dialog, mask editor, print designer and print preview, translation panel, and the inner prospecting detail panels (`prospect-detail-panel`, `contact-detail-panel`, `scrape-listing-dialog`, `company-link-dialog`). They follow the Form bridge; their raw palette colours were mapped to `form-*` names by script and their seller-type colours were dropped (the label carries the meaning). The photo viewer on the edit form keeps its own layout. Public site links still use `http://` (as before).
 
 Verified: `tsc` (8 GB heap) shows no errors in `admin/properties`, `admin/prospecting`, `components/properties`, `lib/leads` or `components/form`. Form, label and prospecting tests pass. `npm run build` passes (compile, lint, all pages) with a dummy `DATABASE_URL` and a placeholder Clerk publishable key (`pk_test_Y2xlcmsuZXhhbXBsZS5jb20k`), which fixes the `/sso/handshake` stop noted in Task 5. Not verified: pages in a browser (populated, empty, phone, keyboard). They need a signed-in session and a database.
+
+### Task 8: Admin content, website and misc (2026-12-16)
+
+Commit: see `git log` (subject "Polish admin content, website and misc to Form"). Deploy with group 7: see the report in the thread.
+
+Pages: Pages list, page editor (with AI import behind a disclosure and a preview), Home editor, Favorites, Search and Submissions editors, Blog posts list and editor, Website publishing (Estio domains and Substo address), Website appearance, Website menus, Projects, Analytics, admin home with the AI usage widget, `/marketing`, `/sim-relay`, the marketing footer. Added `admin/content` loading and error pages. `admin/onboarding` already renders the Form `OnboardingScreen`.
+
+Follow-up from group 7: Owner and Ref. No. filters on `admin/properties`, server side, with a test (`lib/properties/owner-reference-filter.test.ts`).
+
+Fixed: delete page and delete post had no confirmation and failed silently; a post's publish date reset on every save; a post id that did not exist opened a blank "New Post" form; releasing a domain used `window.prompt`; raw domain codes (PENDING, CANONICAL); a failed AI-usage load looked like "no usage"; stored the Favorites, Search and Submissions result only in a toast; a dead `/setup` link on `sim-relay`; GoHighLevel and Twilio claims; a fabricated "98% online" device demo; footer links that went nowhere; the Switch for public listings had no name.
+
+Not changed: the block editor, the AI actions, the appearance form's inner fields and the menu builder. They follow the Form bridge and their raw palette colours were mapped to `form-*` names by script. The public website keeps its own theme, including the page preview.
+
+Verified: see the thread report. Not verified: any page in a browser (populated, empty, phone, keyboard).

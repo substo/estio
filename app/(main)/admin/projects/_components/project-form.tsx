@@ -138,8 +138,8 @@ export default function ProjectForm({ project, locationId }: { project?: Project
 
                     <TabsContent value="stakeholders" className="space-y-6 py-4 data-[state=inactive]:hidden" forceMount={true}>
                         {/* Developer Section */}
-                        <div className="space-y-2 p-4 bg-gray-50 dark:bg-gray-900 rounded-lg border">
-                            <Label className="text-lg font-semibold text-gray-700 dark:text-gray-300">{vocabulary.projectCompany} Details</Label>
+                        <div className="space-y-2 p-4 bg-form-soft rounded-lg border">
+                            <Label className="text-lg font-semibold text-form-ink">{vocabulary.projectCompany} Details</Label>
                             <div className="space-y-2">
                                 <Label>Select {vocabulary.projectCompany}</Label>
                                 <div className="flex gap-2">
@@ -161,7 +161,7 @@ export default function ProjectForm({ project, locationId }: { project?: Project
                                         }}
                                     />
                                 </div>
-                                <p className="text-xs text-gray-500">
+                                <p className="text-xs text-form-muted">
                                     Selecting a {vocabulary.projectCompanyLower} will link its name to this project.
                                 </p>
                             </div>

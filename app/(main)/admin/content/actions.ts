@@ -259,17 +259,16 @@ export async function upsertPost(prevState: any, formData: FormData) {
         if (id) {
             const existing = await db.blogPost.findFirst({
                 where: { id, locationId },
-                select: { id: true },
+                select: { id: true, publishedAt: true },
             });
             if (!existing) {
                 return { message: "Unauthorized" };
             }
 
-            // Don't overwrite publishedAt if already set, unless unpublishing? 
-            // Simplified: Just update fields
+            // Saving a post that is already published keeps its original publish date.
             await db.blogPost.update({
                 where: { id },
-                data: { title, slug, content, coverImage, published, publishedAt: published ? new Date() : null },
+                data: { title, slug, content, coverImage, published, publishedAt: published ? (existing.publishedAt ?? new Date()) : null },
             });
         } else {
             await db.blogPost.create({ data });

@@ -107,14 +107,14 @@ function SortableLinkItem({
             ref={setNodeRef}
             style={style}
             className={cn(
-                "group relative border rounded-lg bg-white transition-colors",
-                isDragging ? "z-50 shadow-xl ring-2 ring-primary/20" : "hover:border-gray-300",
+                "group relative border rounded-lg bg-form-surface transition-colors",
+                isDragging ? "z-50 shadow-xl ring-2 ring-primary/20" : "hover:border-form-line",
                 depth > 0 ? "ml-8 mt-2 border-l-4 border-l-primary/20" : "mb-2"
             )}
         >
             <div className="flex gap-2 items-start p-3">
                 <div
-                    className="cursor-grab active:cursor-grabbing pt-2.5 text-gray-400 hover:text-gray-600 touch-none"
+                    className="cursor-grab active:cursor-grabbing pt-2.5 text-form-muted hover:text-form-muted touch-none"
                     {...attributes}
                     {...listeners}
                 >
@@ -125,7 +125,7 @@ function SortableLinkItem({
                     <div className="flex items-center gap-2">
                         {isCategory && (
                             <div
-                                className="p-2 rounded bg-orange-50 text-orange-600 cursor-pointer hover:bg-orange-100 transition-colors"
+                                className="p-2 rounded bg-form-notice-bg text-form-notice cursor-pointer hover:bg-form-notice-bg transition-colors"
                                 onClick={() => updateLink(link.id, 'isOpen', !link.isOpen)}
                             >
                                 {link.isOpen ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
@@ -138,13 +138,13 @@ function SortableLinkItem({
                             placeholder={isCategory ? "Category Name" : "Label"}
                             className={cn(
                                 "h-9 flex-1 font-medium",
-                                isCategory && "text-orange-900 placeholder:text-orange-300"
+                                isCategory && "text-form-notice placeholder:text-form-notice"
                             )}
                         />
 
                         {!isCategory ? (
-                            <div className="flex items-center gap-1 text-xs text-muted-foreground bg-gray-50 border rounded px-2 h-9 min-w-fit">
-                                <FileText className={cn("w-3 h-3 transition-colors", isPage ? "text-blue-500" : "text-gray-300")} />
+                            <div className="flex items-center gap-1 text-xs text-muted-foreground bg-form-soft border rounded px-2 h-9 min-w-fit">
+                                <FileText className={cn("w-3 h-3 transition-colors", isPage ? "text-form-accent" : "text-form-muted")} />
                                 <Switch
                                     checked={!isPage} // Checked = Custom
                                     onCheckedChange={(checked) => {
@@ -154,12 +154,12 @@ function SortableLinkItem({
                                             updateLink(link.id, 'href', '');
                                         }
                                     }}
-                                    className="scale-75 data-[state=checked]:bg-blue-500"
+                                    className="scale-75 data-[state=checked]:bg-form-accent"
                                 />
-                                <LinkIcon className={cn("w-3 h-3 transition-colors", !isPage ? "text-blue-500" : "text-gray-300")} />
+                                <LinkIcon className={cn("w-3 h-3 transition-colors", !isPage ? "text-form-accent" : "text-form-muted")} />
                             </div>
                         ) : (
-                            <div className="flex items-center px-3 h-9 bg-orange-50 text-orange-600 text-xs font-semibold uppercase tracking-wider rounded border border-orange-100">
+                            <div className="flex items-center px-3 h-9 bg-form-notice-bg text-form-notice text-xs font-semibold uppercase tracking-wider rounded border border-form-line">
                                 Folder
                             </div>
                         )}
@@ -198,7 +198,7 @@ function SortableLinkItem({
                     variant="ghost"
                     size="icon"
                     onClick={() => removeLink(link.id)}
-                    className="text-gray-400 hover:text-red-600 hover:bg-red-50"
+                    className="text-form-muted hover:text-form-danger hover:bg-form-removed-bg"
                 >
                     <Trash className="w-4 h-4" />
                 </Button>
@@ -508,7 +508,7 @@ export function MenuBuilder({
         >
             <div className={cn("space-y-2", depth === 0 ? "min-h-[100px]" : "min-h-[10px]")}>
                 {items.length === 0 && depth > 0 && (
-                    <div className="text-xs text-muted-foreground p-3 border border-dashed rounded bg-gray-50/50">
+                    <div className="text-xs text-muted-foreground p-3 border border-dashed rounded bg-form-soft">
                         Empty category. Drop items here.
                     </div>
                 )}
@@ -526,7 +526,7 @@ export function MenuBuilder({
                         />
                         {/* Recursive Render for Open Categories */}
                         {link.type === 'category' && link.children && link.isOpen && (
-                            <div className="pl-6 border-l-2 border-dashed border-gray-100 ml-4 mb-4 mt-2">
+                            <div className="pl-6 border-l-2 border-dashed border-form-line ml-4 mb-4 mt-2">
                                 {renderSortableList(link.children, link.id, depth + 1)}
                                 <Button
                                     variant="ghost"
@@ -547,21 +547,21 @@ export function MenuBuilder({
 
     return (
         <div className="max-w-2xl mx-auto">
-            <div className="border rounded-xl p-6 space-y-6 bg-white shadow-sm">
+            <div className="fm-panel space-y-6">
                 <div className="flex justify-between items-center border-b pb-4">
                     <div className="space-y-1">
                         <h3 className="font-bold text-lg flex items-center gap-2">
                             {type === 'nav' ? 'Main Menu' : type === 'footer' ? 'Footer Menu' : 'Legal Menu'}
-                            <span className="text-xs font-normal text-muted-foreground bg-gray-100 px-2 py-0.5 rounded-full">
+                            <span className="text-xs font-normal text-muted-foreground bg-form-soft px-2 py-0.5 rounded-full">
                                 {links.reduce((acc, item) => acc + 1 + (item.children?.length || 0), 0)} items
                             </span>
                         </h3>
-                        <p className="text-sm text-gray-500">
+                        <p className="text-sm text-form-muted">
                             Drag and drop to reorder. Use "Add Category" to create dropdowns.
                         </p>
                     </div>
 
-                    <Button onClick={handleSave} disabled={saving} className="bg-black text-white hover:bg-gray-800 shadow-sm">
+                    <Button onClick={handleSave} disabled={saving} className="bg-black text-white hover:bg-form-ink shadow-sm">
                         {saving ? "Saving..." : <><Save className="w-4 h-4 mr-2" /> Save Changes</>}
                     </Button>
                 </div>
@@ -583,7 +583,7 @@ export function MenuBuilder({
                     <DragOverlay dropAnimation={dropAnimation}>
                         {activeId ? (
                             <div className="opacity-90 rotate-2 cursor-grabbing">
-                                <div className="p-4 bg-white border rounded-lg shadow-xl ring-2 ring-primary">
+                                <div className="p-4 bg-form-surface border rounded-lg shadow-xl ring-2 ring-primary">
                                     Moving Item...
                                 </div>
                             </div>
@@ -595,7 +595,7 @@ export function MenuBuilder({
                     <Button variant="outline" className="border-dashed h-10" onClick={() => addLink()}>
                         <Plus className="w-4 h-4 mr-2" /> Add Simple Link
                     </Button>
-                    <Button variant="outline" className="border-dashed bg-orange-50 hover:bg-orange-100 border-orange-200 text-orange-700 h-10" onClick={addCategory}>
+                    <Button variant="outline" className="border-dashed bg-form-notice-bg hover:bg-form-notice-bg border-form-line text-form-notice h-10" onClick={addCategory}>
                         <Folder className="w-4 h-4 mr-2" /> Add Category
                     </Button>
                 </div>

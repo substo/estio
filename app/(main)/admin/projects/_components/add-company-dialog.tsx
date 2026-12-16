@@ -84,7 +84,7 @@ export function AddCompanyDialog({ locationId, type = 'Management', onSuccess }:
                         <Label htmlFor="name" className="text-right">Name</Label>
                         <div className="col-span-3">
                             <Input id="name" name="name" required />
-                            {state.errors?.name && <p className="text-sm text-red-500 mt-1">{state.errors.name.join(', ')}</p>}
+                            {state.errors?.name && <p className="text-sm text-form-danger mt-1">{state.errors.name.join(', ')}</p>}
                         </div>
                     </div>
 
@@ -92,7 +92,7 @@ export function AddCompanyDialog({ locationId, type = 'Management', onSuccess }:
                         <Label htmlFor="email" className="text-right">Email</Label>
                         <div className="col-span-3">
                             <Input id="email" name="email" type="email" />
-                            {state.errors?.email && <p className="text-sm text-red-500 mt-1">{state.errors.email.join(', ')}</p>}
+                            {state.errors?.email && <p className="text-sm text-form-danger mt-1">{state.errors.email.join(', ')}</p>}
                         </div>
                     </div>
 
@@ -100,7 +100,7 @@ export function AddCompanyDialog({ locationId, type = 'Management', onSuccess }:
                         <Label htmlFor="phone" className="text-right">Phone</Label>
                         <div className="col-span-3">
                             <Input id="phone" name="phone" type="tel" />
-                            {state.errors?.phone && <p className="text-sm text-red-500 mt-1">{state.errors.phone.join(', ')}</p>}
+                            {state.errors?.phone && <p className="text-sm text-form-danger mt-1">{state.errors.phone.join(', ')}</p>}
                         </div>
                     </div>
 
@@ -108,7 +108,7 @@ export function AddCompanyDialog({ locationId, type = 'Management', onSuccess }:
                         <Label htmlFor="website" className="text-right">Website</Label>
                         <div className="col-span-3">
                             <Input id="website" name="website" type="url" placeholder="https://" />
-                            {state.errors?.website && <p className="text-sm text-red-500 mt-1">{state.errors.website.join(', ')}</p>}
+                            {state.errors?.website && <p className="text-sm text-form-danger mt-1">{state.errors.website.join(', ')}</p>}
                         </div>
                     </div>
 

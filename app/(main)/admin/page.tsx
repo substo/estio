@@ -3,13 +3,26 @@ import { appIdentity } from "@/lib/branding/app-identity";
 import Link from "next/link";
 import { ArrowRight, BarChart3, ShieldCheck } from "lucide-react";
 import { GlobalAiUsageWidget } from "./_components/global-ai-usage-widget";
-import { Card, CardContent } from "@/components/ui/card";
+import { FormPage } from "@/components/form/content";
 import { auth } from "@clerk/nextjs/server";
 import { getLocationContext } from "@/lib/auth/location-context";
 import { verifyUserIsLocationAdmin } from "@/lib/auth/permissions";
 import { getPlatformAdminContext } from "@/lib/auth/platform-access";
 import { redirect } from "next/navigation";
 import { onboardingRedirectFor } from "@/lib/onboarding/auto-open";
+
+function DashboardTile({ href, icon, title, text }: { href: string; icon: React.ReactNode; title: string; text: string }) {
+  return (
+    <Link href={href} className="fm-panel" style={{ gridAutoFlow: "column", gridTemplateColumns: "auto 1fr auto", alignItems: "start", gap: "0.9rem", padding: "1.1rem 1.25rem", textDecoration: "none", color: "inherit" }}>
+      <span aria-hidden="true" style={{ color: "var(--form-muted)" }}>{icon}</span>
+      <span style={{ display: "grid", gap: "0.2rem" }}>
+        <span className="fm-h3">{title}</span>
+        <span className="fm-meta">{text}</span>
+      </span>
+      <ArrowRight aria-hidden="true" style={{ width: "1rem", height: "1rem", marginTop: "0.25rem", color: "var(--form-muted)" }} />
+    </Link>
+  );
+}
 
 export default async function Dashboard() {
   const realm = await getRequestAuthRealm();
@@ -28,50 +41,28 @@ export default async function Dashboard() {
   if (onboarding) redirect(onboarding);
 
   return (
-    <div className="p-6 space-y-6 max-w-5xl">
-      <div>
-        <h1 className="text-2xl font-bold">Dashboard</h1>
-        <p className="text-muted-foreground">Welcome to the {appIdentity(realm).name} Dashboard.</p>
-      </div>
+    <FormPage width="page">
+      <header className="fm-page-head">
+        <div style={{ display: "grid", gap: "0.25rem" }}>
+          <h1 className="fm-title fm-title--compact">Dashboard</h1>
+          <p className="fm-meta">Welcome to {appIdentity(realm).name}.</p>
+        </div>
+      </header>
 
       {(isLocationAdmin || platformAdmin) && (
-        <div className="grid gap-4 md:grid-cols-2">
-          {isLocationAdmin && realm === "estio" ? <Link href="/admin/analytics" className="group block">
-            <Card className="h-full transition-colors hover:border-gray-400">
-              <CardContent className="flex h-full items-start justify-between gap-4 p-5">
-                <div className="min-w-0">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-md border bg-muted/30">
-                    <BarChart3 className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
-                  </div>
-                  <h2 className="mt-4 text-base font-semibold">Analytics</h2>
-                  <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-                    Review visitors, sessions, listing views, traffic sources, leads, and admin usage.
-                  </p>
-                </div>
-                <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-              </CardContent>
-            </Card>
-          </Link> : null}
-          {platformAdmin ? <Link href="/admin/platform" className="group block">
-            <Card className="h-full transition-colors hover:border-gray-400">
-              <CardContent className="flex h-full items-start justify-between gap-4 p-5">
-                <div className="min-w-0">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-md border bg-muted/30">
-                    <ShieldCheck className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
-                  </div>
-                  <h2 className="mt-4 text-base font-semibold">Platform overview</h2>
-                  <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-                    Review a simple breakdown of locations, memberships, contacts, properties, and recent activity.
-                  </p>
-                </div>
-                <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-              </CardContent>
-            </Card>
-          </Link> : null}
+        <div style={{ display: "grid", gap: "0.75rem", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 20rem), 1fr))" }}>
+          {isLocationAdmin && realm === "estio" ? (
+            <DashboardTile href="/admin/analytics" icon={<BarChart3 style={{ width: "1.4rem", height: "1.4rem" }} />} title="Analytics"
+              text="Visitors, sessions, listing views, traffic sources, leads and team usage." />
+          ) : null}
+          {platformAdmin ? (
+            <DashboardTile href="/admin/platform" icon={<ShieldCheck style={{ width: "1.4rem", height: "1.4rem" }} />} title="Platform overview"
+              text="A simple breakdown of Locations, memberships, contacts, properties and recent activity." />
+          ) : null}
         </div>
       )}
 
       <GlobalAiUsageWidget canViewLocationUsage={isLocationAdmin} />
-    </div>
+    </FormPage>
   );
 }

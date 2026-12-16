@@ -20,6 +20,7 @@ import { PropertyTypeFilter } from './property-type-filter';
 import { LocationFilter } from './location-filter';
 import { BedroomsFilter } from './bedrooms-filter';
 import { FeaturesFilter } from './features-filter';
+import { OwnerFilter } from './owner-filter';
 
 const VIEWS = [
     { value: 'inventory', label: 'Inventory' },
@@ -33,7 +34,7 @@ type ViewValue = (typeof VIEWS)[number]['value'];
 /** Query keys that count as an active filter (not search, view or layout). */
 const FILTER_KEYS = [
     'publicationStatus', 'status', 'goal', 'condition', 'min_bedrooms', 'bedrooms', 'filterBy', 'source',
-    'categories', 'category', 'types', 'subtype', 'locations', 'location', 'areas', 'features', 'min_price', 'max_price',
+    'categories', 'category', 'types', 'subtype', 'locations', 'location', 'areas', 'features', 'min_price', 'max_price', 'owner', 'reference',
 ] as const;
 
 function list(value: string | null): string[] {
@@ -44,17 +45,20 @@ function list(value: string | null): string[] {
  * Search, views and filters. Everything lives in the URL, so a filtered list can be shared and survives a reload.
  * Wide screens: one row (search, views, the two most used filters, More filters, layout). Phones: search plus a Filters sheet.
  */
-export function PropertyFilters({ layout = 'grid' }: { layout?: 'grid' | 'list' }) {
+export function PropertyFilters({ layout = 'grid', owners = [] }: { layout?: 'grid' | 'list'; owners?: { id: string; name: string }[] }) {
     const router = useRouter();
     const pathname = usePathname();
     const searchParams = useSearchParams();
     const [isPending, startTransition] = useTransition();
     const [moreOpen, setMoreOpen] = useState(false);
     const [query, setQuery] = useState(searchParams.get('q') || '');
+    const [refText, setRefText] = useState(searchParams.get('reference') || '');
 
     // Keep the box in step when the URL changes from elsewhere (Clear, back button).
     const urlQuery = searchParams.get('q') || '';
     useEffect(() => { setQuery(urlQuery); }, [urlQuery]);
+    const urlReference = searchParams.get('reference') || '';
+    useEffect(() => { setRefText(urlReference); }, [urlReference]);
 
     const push = (params: URLSearchParams) => {
         params.delete('skip');
@@ -72,6 +76,7 @@ export function PropertyFilters({ layout = 'grid' }: { layout?: 'grid' | 'list' 
     };
 
     const onSearch = useDebouncedCallback((term: string) => update({ q: term.trim() || null }), 350);
+    const onReference = useDebouncedCallback((term: string) => update({ reference: term.trim() || null }), 350);
 
     const rawView = searchParams.get('view');
     const currentView: ViewValue = VIEWS.some((v) => v.value === rawView) ? (rawView as ViewValue) : 'inventory';
@@ -118,6 +123,7 @@ export function PropertyFilters({ layout = 'grid' }: { layout?: 'grid' | 'list' 
 
     const clearAll = () => {
         setQuery('');
+        setRefText('');
         setMoreOpen(false);
         startTransition(() => router.push(layout === 'list' ? `${pathname}?layout=list` : pathname));
     };
@@ -151,6 +157,15 @@ export function PropertyFilters({ layout = 'grid' }: { layout?: 'grid' | 'list' 
 
     const renderMore = () => (
         <>
+            <OwnerFilter owners={owners} selectedId={searchParams.get('owner')} onChange={(ownerId) => update({ owner: ownerId })} />
+            <input
+                type="search"
+                aria-label="Reference number"
+                placeholder="Ref. No. (part of it is enough)"
+                value={refText}
+                onChange={(e) => { setRefText(e.target.value); onReference(e.target.value); }}
+                className={cn('fm-field h-9 w-full text-xs', !refText && 'text-muted-foreground')}
+            />
             <Select value={searchParams.get('publicationStatus') || 'all'} onValueChange={(v) => update({ publicationStatus: v })}>
                 <SelectTrigger aria-label="Website visibility" className={trigger(Boolean(searchParams.get('publicationStatus')), 'w-full')}><SelectValue placeholder="Website visibility" /></SelectTrigger>
                 <SelectContent>

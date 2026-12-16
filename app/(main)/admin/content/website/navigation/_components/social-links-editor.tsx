@@ -65,11 +65,11 @@ export function SocialLinksEditor({ locationId, initialLinks = [] }: { locationI
     };
 
     return (
-        <div className="border rounded-md p-4 space-y-4 bg-white shadow-sm">
+        <div className="fm-panel space-y-4">
             <div className="flex justify-between items-center border-b pb-4">
                 <h3 className="font-semibold capitalize flex items-center gap-2">
                     Social Media Links
-                    <span className="text-xs font-normal text-muted-foreground bg-gray-100 px-2 py-0.5 rounded-full">{links.length} links</span>
+                    <span className="text-xs font-normal text-muted-foreground bg-form-soft px-2 py-0.5 rounded-full">{links.length} links</span>
                 </h3>
                 <Button size="sm" onClick={handleSave} disabled={saving}>
                     {saving ? "Saving..." : <><Save className="w-3 h-3 mr-2" /> Save</>}
@@ -86,8 +86,8 @@ export function SocialLinksEditor({ locationId, initialLinks = [] }: { locationI
                     const PlatformIcon = PLATFORMS.find(p => p.value === link.platform)?.icon || LinkIcon;
 
                     return (
-                        <div key={index} className="flex gap-2 items-start p-2 border rounded-lg bg-gray-50/50">
-                            <div className="pt-2 text-gray-400">
+                        <div key={index} className="flex gap-2 items-start p-2 border rounded-lg bg-form-soft">
+                            <div className="pt-2 text-form-muted">
                                 <PlatformIcon className="w-4 h-4" />
                             </div>
                             <div className="flex-1 flex gap-2">
@@ -118,7 +118,7 @@ export function SocialLinksEditor({ locationId, initialLinks = [] }: { locationI
                                 />
                             </div>
 
-                            <Button variant="ghost" size="icon" onClick={() => removeLink(index)} className="text-red-500 hover:text-red-700 hover:bg-red-50">
+                            <Button variant="ghost" size="icon" onClick={() => removeLink(index)} className="text-form-danger hover:text-form-danger hover:bg-form-removed-bg">
                                 <Trash className="w-4 h-4" />
                             </Button>
                         </div>

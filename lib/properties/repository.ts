@@ -31,10 +31,12 @@ export interface ListPropertiesParams {
     condition?: string; // New: Condition
     source?: string; // New: Source (Estio or GHL)
     filterBy?: string; // New: Special filters
-    // owner?: string; // REMOVED
+    ownerId?: string; // Contact id of the property's owner
+    reference?: string; // Partial, case-insensitive match on the reference number
 }
 
 import { getCategoryForSubtype } from '@/lib/properties/constants';
+import { ownerAndReferenceClauses } from '@/lib/properties/owner-reference-filter';
 
 // ... imports
 
@@ -252,9 +254,7 @@ export async function listProperties(
         finalWhere.AND.push({ source: params.source });
     }
 
-    // if (params.owner && params.owner !== 'all') {
-    //     finalWhere.AND.push({ ownerName: params.owner });
-    // }
+    finalWhere.AND.push(...ownerAndReferenceClauses(params));
 
     if (params.filterBy) {
         switch (params.filterBy) {
@@ -395,9 +395,24 @@ export async function getPropertyById(
     return property ? mapPrismaToGHL(property) : null;
 }
 
-export async function getUniqueOwners(locationId: string): Promise<string[]> {
-    // Deprecated: Owners are now Contacts
-    return [];
+/** Contacts that own at least one property in this Location, for the Owner filter. */
+export async function listPropertyOwners(locationId: string): Promise<{ id: string; name: string }[]> {
+    const roles = await db.contactPropertyRole.findMany({
+        where: {
+            role: { equals: 'owner', mode: 'insensitive' },
+            property: { locationId },
+            contact: { locationId },
+        },
+        select: { contact: { select: { id: true, name: true, firstName: true, lastName: true } } },
+        distinct: ['contactId'],
+        take: 1000,
+    });
+    return roles
+        .map(({ contact }) => ({
+            id: contact.id,
+            name: contact.name?.trim() || [contact.firstName, contact.lastName].filter(Boolean).join(' ').trim() || 'Unnamed contact',
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export async function getPropertyByReference(
