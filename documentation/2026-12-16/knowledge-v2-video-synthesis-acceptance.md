@@ -45,3 +45,11 @@ The existing destination picker compares the complete video. Keep the scope clea
 On 16 December a read-only query applied the evidence span check to all 62 findings across the 16 saved parts. All 47 speech references and 15 on-screen references resolved. The candidate input shape measured 36,359 bytes in PostgreSQL, including field names and separators. This exceeds the ordinary 24,000-byte Mac snapshot limit.
 
 With the initial 20,000-byte grouping limit, the first 36 points measured 19,592 bytes. The next 26 measured 16,767 bytes. This predicts two intermediate passes and one combined result. It is an input calculation. No model ran and no output was accepted. Check that the combined result connects an early principle to the later feedback and revision example. Check the source links from both parts. Revisit this estimate if the contract changes.
+
+## First integration
+
+Merge `2cf98a78` combines [the server](knowledge-v2-video-synthesis-server-verification.md) and [the reader](knowledge-v2-video-synthesis-reader.md). Commit `5955be37` connects the new video extraction command to synthesis. The button explains the subscription use for extraction, organization and creative suggestions. The browser test checked the request, consent and identical replay after an uncertain response. Earlier completed reads retain their separate action.
+
+The 56 combined tests passed including both offline browser suites. Scoped strict TypeScript passed for 24 changed entries and their imports. This check predates the full creative context handoff.
+
+The routine inventory left the shared volume below its 22,884,901,888-byte build reserve. The Form checkout had three local commits. Under the owner's one-time exception the coordinator checked the completed session, exact revision, clean tree, idle processes and seven compiler packs twice. Only the server production cache was cleared. Free space rose from 21,418,483,712 to 24,803,962,880 bytes. The preview ID, build output and commits remained intact.
