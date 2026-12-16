@@ -6,7 +6,6 @@ import { FormButton } from "@/components/form/button";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useDebouncedCallback } from "use-debounce";
 import { useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
 import { X, Check, ChevronsUpDown } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -96,16 +95,16 @@ export function ProjectFilters({ developers = [] }: ProjectFiltersProps) {
 
             <Popover open={developerOpen} onOpenChange={setDeveloperOpen}>
                 <PopoverTrigger asChild>
-                    <Button
-                        variant="outline"
+                    <FormButton
+                        variant="surface"
                         role="combobox"
                         aria-expanded={developerOpen}
                         aria-label={vocabulary.projectCompany}
-                        className={cn("h-10 w-full justify-between sm:w-56 font-normal", !developer && "text-muted-foreground")}
+                        className={cn("w-full justify-between sm:w-56", !developer && "text-form-muted")}
                     >
                         <span className="truncate">{developer || `Any ${vocabulary.projectCompanyLower}`}</span>
                         <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" aria-hidden="true" />
-                    </Button>
+                    </FormButton>
                 </PopoverTrigger>
                 <PopoverContent className="w-[var(--radix-popover-trigger-width)] min-w-[14rem] p-0" align="start">
                     <Command>

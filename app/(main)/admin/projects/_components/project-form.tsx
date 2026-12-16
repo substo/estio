@@ -138,7 +138,7 @@ export default function ProjectForm({ project, locationId }: { project?: Project
 
                     <TabsContent value="stakeholders" className="space-y-6 py-4 data-[state=inactive]:hidden" forceMount={true}>
                         {/* Developer Section */}
-                        <div className="space-y-2 p-4 bg-form-soft rounded-lg border">
+                        <div className="space-y-2 p-4 bg-form-soft rounded-lg">
                             <Label className="text-lg font-semibold text-form-ink">{vocabulary.projectCompany} Details</Label>
                             <div className="space-y-2">
                                 <Label>Select {vocabulary.projectCompany}</Label>
