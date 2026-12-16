@@ -205,6 +205,8 @@ The post-build cleanup check deferred this active checkout and cleared zero byte
 
 ### Phase 4 video integration on 16 December
 
+The clean candidate `a4244145` reached the release branch in one fast-forward from `fa998663`. The remote tip and clean canonical checkout matched. The owner approved this candidate. The guarded deployment started at 10:00 UTC. Both Library jobs were inactive. The paired device reported three older queued repository checks. None had a current watch token or lease. No job was cancelled or restarted.
+
 The second full build passed at `d48cdc9f`. Merge `6394d2b7` adds the shared Form styling from `fa998663`. The Form attributes exposed an attribute-order assumption in a Review test. The assertion now checks whether Skip is enabled. [Combined release checks](2026-12-16/knowledge-v2-settings-unlink-integration.md#shared-controls) passed. Keep the shorter video unlinked.
 
 [Live results at 05:25 UTC](2026-12-16/knowledge-v2-video-rollout.md#final-result-on-companion-99) on `98f45bc5`, build `HjkvvRfG9OSr5xfDkORkE`. Correction finished on both videos. Section learning stopped on one segment per video. The two jobs recorded zero additions, updates or Review changes. Nine Codex comparisons used 1,026,079 tokens and zero paid calls. The original AI order was verified at version 69. Row 4.6 needs smaller requests. Row 4.7a still needs live citations.
@@ -236,6 +238,8 @@ After Phase 4 integration the superseded Phase 3 build was in private temporary 
 | 5.7 | Owner acceptance test (§16 Phase 5) | blocked | Tier 1 + owner | Worker and SQL fixtures cover the five questions and an incremental change on synthetic data. [Independent replay after 6.1](2026-12-14/knowledge-v2-phase6-topic-identity.md#project-learning-after-the-topic-migration) ranked all five expected Statements first and reopened six current citations. Live Ask AI and real project acceptance remain open. [Scheduled import](2026-12-16/knowledge-v2-natural-conversation-check.md) has no committed batch or new receipt to verify. |
 
 ### Phase 5 integration
+
+16 December. The [47-read regression](2026-12-16/knowledge-v2-conversation-round-budget.md) passed on local commit `eaa42baa`. The test covered all 33 synthetic turns in order and preserved the usage limit. The earlier simulation had only 11 full reads. The recorded attempt made 28. Live model usage remains unknown for the new plan. This change is outside `a4244145`. The existing live stop stays in place.
 
 **Deployment hold on 7448ae80.** A post-integration [final-schema regression test](2026-12-14/knowledge-v2-phase6-conflict-baseline.md) found that project validation blocks pasted contradictions. The local 6.3 fix passed independent replay. Only release a candidate that includes the fix after integrated verification.
 
