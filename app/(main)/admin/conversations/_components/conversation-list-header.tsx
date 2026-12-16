@@ -394,7 +394,7 @@ export function ConversationListHeader({
                                     <Button
                                         variant="ghost"
                                         size="icon"
-                                        className="h-8 w-8 shrink-0 p-0 text-form-body hover:text-form-ink dark:hover:text-white"
+                                        className="h-8 w-8 shrink-0 p-0 text-form-body hover:text-form-ink"
                                         onClick={() => setIsSearchExpanded(true)}
                                         aria-label="Search contacts"
                                     >
@@ -473,7 +473,7 @@ export function ConversationListHeader({
                                             <Button
                                                 variant="default"
                                                 size="icon"
-                                                className="h-8 w-8 shrink-0 bg-form-added text-white hover:bg-form-added"
+                                                className="h-8 w-8 shrink-0"
                                                 onClick={onNewConversationClick}
                                                 disabled={!onNewConversationClick}
                                             >

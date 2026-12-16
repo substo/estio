@@ -306,7 +306,7 @@ export function SyncAllChatsDialog({ open, onOpenChange, onComplete }: SyncAllCh
                     {status === 'idle' && (
                         <>
                             <Button variant="outline" onClick={handleClose}>Cancel</Button>
-                            <Button onClick={handleSync} className="bg-form-added hover:bg-form-added">
+                            <Button onClick={handleSync}>
                                 <CloudDownload className="w-4 h-4 mr-2" />
                                 Start Sync
                             </Button>
