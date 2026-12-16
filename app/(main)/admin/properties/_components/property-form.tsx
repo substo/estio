@@ -803,12 +803,12 @@ export default function PropertyForm({
                             <div className="space-y-2">
                                 <Label htmlFor="status">Status</Label>
                                 <Select name="status" defaultValue={property?.status || "ACTIVE"}>
-                                    <SelectTrigger>
+                                    <SelectTrigger id="status">
                                         <SelectValue placeholder="Select status" />
                                     </SelectTrigger>
                                     <SelectContent>
-                                        <SelectItem value="ACTIVE">Active</SelectItem>
-                                        <SelectItem value="RESERVED">Reserved</SelectItem>
+                                        <SelectItem value="ACTIVE">Available</SelectItem>
+                                        <SelectItem value="RESERVED">Under offer</SelectItem>
                                         <SelectItem value="SOLD">Sold</SelectItem>
                                         <SelectItem value="RENTED">Rented</SelectItem>
                                         <SelectItem value="WITHDRAWN">Withdrawn</SelectItem>
@@ -819,12 +819,12 @@ export default function PropertyForm({
                             <div className="space-y-2">
                                 <Label htmlFor="goal">Goal</Label>
                                 <Select name="goal" defaultValue={property?.goal || "SALE"}>
-                                    <SelectTrigger>
+                                    <SelectTrigger id="goal">
                                         <SelectValue placeholder="Select goal" />
                                     </SelectTrigger>
                                     <SelectContent>
-                                        <SelectItem value="SALE">For Sale</SelectItem>
-                                        <SelectItem value="RENT">For Rent</SelectItem>
+                                        <SelectItem value="SALE">For sale</SelectItem>
+                                        <SelectItem value="RENT">For rent</SelectItem>
                                     </SelectContent>
                                 </Select>
                             </div>
@@ -832,14 +832,14 @@ export default function PropertyForm({
                             <div className="space-y-2">
                                 <Label htmlFor="publicationStatus">Publication status</Label>
                                 <Select name="publicationStatus" defaultValue={property?.publicationStatus || "PUBLISHED"}>
-                                    <SelectTrigger>
+                                    <SelectTrigger id="publicationStatus">
                                         <SelectValue placeholder="Select status" />
                                     </SelectTrigger>
                                     <SelectContent>
-                                        <SelectItem value="PUBLISHED">Published</SelectItem>
-                                        <SelectItem value="PENDING">Pending</SelectItem>
+                                        <SelectItem value="PUBLISHED">On website</SelectItem>
+                                        <SelectItem value="PENDING">Needs review</SelectItem>
                                         <SelectItem value="DRAFT">Draft</SelectItem>
-                                        <SelectItem value="UNLISTED">Unlisted</SelectItem>
+                                        <SelectItem value="UNLISTED">Hidden</SelectItem>
                                     </SelectContent>
                                 </Select>
                             </div>
@@ -854,7 +854,7 @@ export default function PropertyForm({
                                         setSelectedType(""); // Reset type when category changes
                                     }}
                                 >
-                                    <SelectTrigger>
+                                    <SelectTrigger id="category">
                                         <SelectValue placeholder="Select category" />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -875,7 +875,7 @@ export default function PropertyForm({
                                     onValueChange={setSelectedType}
                                     disabled={!selectedCategory}
                                 >
-                                    <SelectTrigger>
+                                    <SelectTrigger id="type">
                                         <SelectValue placeholder="Select type" />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -895,7 +895,7 @@ export default function PropertyForm({
                             <div className="space-y-2">
                                 <Label htmlFor="condition">Condition</Label>
                                 <Select name="condition" defaultValue={property?.condition || ""}>
-                                    <SelectTrigger>
+                                    <SelectTrigger id="condition">
                                         <SelectValue placeholder="Select condition" />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -911,7 +911,7 @@ export default function PropertyForm({
                             <div className="space-y-2">
                                 <Label htmlFor="source">Source</Label>
                                 <Select name="source" defaultValue={property?.source || "Estio"}>
-                                    <SelectTrigger>
+                                    <SelectTrigger id="source">
                                         <SelectValue placeholder="Select source" />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -957,7 +957,7 @@ export default function PropertyForm({
                             <div className="space-y-2">
                                 <Label htmlFor="currency">Currency</Label>
                                 <Select name="currency" defaultValue={property?.currency || "EUR"}>
-                                    <SelectTrigger>
+                                    <SelectTrigger id="currency">
                                         <SelectValue placeholder="Select currency" />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -970,7 +970,7 @@ export default function PropertyForm({
                             <div className="space-y-2">
                                 <Label htmlFor="rentalPeriod">Rental period</Label>
                                 <Select name="rentalPeriod" defaultValue={property?.rentalPeriod || "n/a"}>
-                                    <SelectTrigger>
+                                    <SelectTrigger id="rentalPeriod">
                                         <SelectValue placeholder="Select period" />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -1038,7 +1038,7 @@ export default function PropertyForm({
                                         setSelectedArea(""); // Reset area when district changes
                                     }}
                                 >
-                                    <SelectTrigger>
+                                    <SelectTrigger id="propertyLocation">
                                         <SelectValue placeholder="Select district" />
                                     </SelectTrigger>
                                     <SelectContent>
