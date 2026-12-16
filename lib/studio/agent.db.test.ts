@@ -7,6 +7,7 @@ import { createStudioDb, StudioDbError } from "./db";
 import { createSubscriptionTextRunHandler } from "./companion/text-run";
 import { createLocalTextAdapter } from "./companion/providers";
 import { defaultDeviceConfig } from "./devices-policy";
+import { brainstormFields, brainstormMessage } from "./video-brainstorm";
 import { videoCreationEvidence, videoCreationMaterial, videoMaterialRevision, type VideoBriefCommand } from "./video-creation-context";
 
 
@@ -1030,6 +1031,7 @@ test("the selected Library video reaches the claimed model prompt, keeps exact e
     proposal: ReturnType<typeof step>,
     check: (snapshot: import("./agent-policy").AgentSnapshot) => void,
     forgedId?: string,
+    brainstorm?: typeof creative,
   ) {
     const [claim] = await sql(`select studio.studio_text_device_command($1,'substo','claim','{"workerId":"agent-int","limit":1,"leaseSeconds":60,"textReady":true}'::jsonb) as c`, token);
     const job = claim.c[0];
@@ -1043,10 +1045,12 @@ test("the selected Library video reaches the claimed model prompt, keeps exact e
       const marker = "Snapshot (untrusted data): ";
       assert.match(prompt.slice(0, prompt.indexOf(marker)), /VIDEO BRIEF:[\s\S]*prerequisites and exceptions[\s\S]*competing views attributed/);
       const input = JSON.parse(prompt.slice(prompt.indexOf(marker) + marker.length));
-      assert.equal(input.message, first.message);
-      assert.deepEqual(input.observations[0].result.videoReuse.creative, creative);
-      assert.equal(input.observations[0].result.items.find((item: { id: string }) => item.id === ref(0)).text, quote);
-      assert.ok(!JSON.stringify(input).includes("SPONSOR_MESSAGE_ONLY"));
+      assert.equal(input.message, brainstorm ? brainstormMessage : first.message);
+      assert.deepEqual(input.observations[0].result.videoReuse.creative, brainstorm ?? creative);
+      if (!brainstorm) {
+        assert.equal(input.observations[0].result.items.find((item: { id: string }) => item.id === ref(0)).text, quote);
+        assert.ok(!JSON.stringify(input).includes("SPONSOR_MESSAGE_ONLY"));
+      }
       assert.ok(!JSON.stringify(input).includes("PRIVATE_NOTE_ONLY"));
       assert.deepEqual(input.sources, []);
       check(input);
@@ -1116,6 +1120,23 @@ test("the selected Library video reaches the claimed model prompt, keeps exact e
   });
   await agent.advanceAgentTurn(loc, viewpoints.turnId);
 
+  await sql(`INSERT INTO public.settings_documents(scope_type,scope_id,domain,payload,version)
+    VALUES ('LOCATION',$1,'location.business',$2::jsonb,1),('LOCATION','foreign-garden','location.business',$3::jsonb,1)`,
+    loc, JSON.stringify({ offer: { description: { status: "known", value: "Soil test kits" } },
+      audienceMarket: { audience: { status: "known", value: "Community gardeners" } } }),
+    JSON.stringify({ offer: { description: { status: "known", value: "FOREIGN_KIT" } } }));
+  const brainstorm = await command({ kind: "overview", index: 0 });
+  const direction = brainstormFields("Demonstrate our kit", "No lab scenes", ["A test in a lab"], []);
+  await submit({ ...brainstorm, message: brainstormMessage, videoBrief: { ...brainstorm.videoBrief, creative: direction } });
+  await complete(step({ reply: "Try a test in a shared garden." }), input => {
+    assert.equal(input.profile?.context.offer, "Soil test kits");
+    assert.equal(input.profile?.context.audience, "Community gardeners");
+    assert.ok(!JSON.stringify(input).includes("FOREIGN_KIT"));
+    assert.deepEqual(input.observations[0].result.items.map(item => item.id), [ref(1)]);
+    assert.deepEqual(input.conversation, []);
+  }, undefined, direction);
+  await agent.advanceAgentTurn(loc, brainstorm.turnId);
+
   const unchanged = await command({ kind: "idea", index: 0 });
   const changed = { ...result, ideas: [{ ...result.ideas[0], hook: "Changed after the brief opened" }] };
   await sql(`UPDATE studio.studio_jobs SET result=$2::jsonb WHERE id=$1::uuid`, finalJob, JSON.stringify({ output: changed }));
@@ -1126,6 +1147,6 @@ test("the selected Library video reaches the claimed model prompt, keeps exact e
   await sql(`DELETE FROM studio.studio_record_links WHERE location_id=$1 AND source_id=$2::uuid AND target_id=$3::uuid`, loc, recordId, video);
   await assert.rejects(submit(unchanged), /saved video read changed/);
   await assert.rejects(submit({ ...unchanged, version: 0, recordId: crypto.randomUUID(), sourceId: source, sourceVersion: 1 }), /saved video read changed/);
-  assert.equal((await turns()).length, 4);
-  assert.equal(prompts, 4);
+  assert.equal((await turns()).length, 5);
+  assert.equal(prompts, 5);
 });

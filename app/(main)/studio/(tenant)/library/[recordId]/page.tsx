@@ -267,6 +267,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     {video ? <>
       <SourceKnowledgeActions key={recordId} evidence={extraction} view={takeaways} readError={outline === "unavailable"}
         canStart={!session.actor} canShare={canAddVideoToKnowledge} canCreate={Boolean(creation) && !session.actor}
+        brandScope={JSON.stringify([access.app, locationId, access.userId])} brandName={access.locationName}
         personalScope={`${access.app}:${locationId}:${access.userId}:${recordId}`} videoId={youtube?.videoId} summary={summary} />
       <VideoDestinationLinks locationId={locationId} recordId={recordId} links={videoDestinations}
         results={importResults.filter(result => result.destinationId || !result.bindingId)} canMutate={!session.actor}

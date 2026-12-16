@@ -11,7 +11,7 @@ import type {
 
 export type { SynthesisBlock, SynthesisConcept, VideoSynthesisRead };
 
-export type VideoCreationChoice = { kind: "concept" | "idea"; index: number };
+export type VideoCreationChoice = { kind: "concept" | "idea" | "overview"; index: number };
 export const VIDEO_BRIEF_FIELD_LIMITS = { goal: 300, audience: 300, direction: 2800, constraints: 350, example: 250 };
 export type VideoBriefFields = Record<keyof typeof VIDEO_BRIEF_FIELD_LIMITS, string>;
 export type VideoBriefCommand = VideoCreationChoice & {
@@ -24,7 +24,7 @@ export function readVideoBriefCommand(value: unknown): VideoBriefCommand {
   if (typeof outlineId !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(outlineId)
     || typeof sourceVersion !== "number" || !Number.isSafeInteger(sourceVersion) || sourceVersion < 1
     || typeof revision !== "string" || !/^[a-f0-9]{64}$/.test(revision)
-    || (kind !== "concept" && kind !== "idea") || typeof index !== "number" || !Number.isSafeInteger(index) || index < 0
+    || (kind !== "concept" && kind !== "idea" && !(kind === "overview" && index === 0)) || typeof index !== "number" || !Number.isSafeInteger(index) || index < 0
     || !creative || typeof creative !== "object" || Array.isArray(creative)) throw invalid();
   const fields = creative as VideoBriefFields;
   for (const key of Object.keys(VIDEO_BRIEF_FIELD_LIMITS) as Array<keyof VideoBriefFields>) {
@@ -59,6 +59,11 @@ export function videoCreationMaterial(result: NonNullable<VideoSynthesisRead["re
   function conceptMaterial(concept: SynthesisConcept) {
     return { kind: concept.kind, title: concept.title, text: concept.text, refs: concept.refs, details: concept.details,
       steps: concept.kind === "method" ? concept.steps : [] };
+  }
+  if (choice.kind === "overview") {
+    const overview = result.overview;
+    return choice.index === 0 ? { title: overview.title, refs: overview.refs,
+      concepts: [conceptMaterial({ ...overview, kind: "idea", steps: [], details: [] })], proposal: null } : null;
   }
   if (choice.kind === "concept") {
     const concept = result.concepts[choice.index];

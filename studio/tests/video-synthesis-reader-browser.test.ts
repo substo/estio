@@ -63,7 +63,7 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
         const view = state.none ? null : videoTakeawaysView(outline);
         const readOnly = Boolean(state.readOnly);
         const knowledge = <SourceKnowledgeActions evidence={state.none ? null : evidence} view={view} readError={Boolean(state.error)}
-          canStart={!readOnly} canCreate={!readOnly} canShare={!readOnly} personalScope="fixture:user:video" videoId="fixture0001" />;
+          canStart={!readOnly} canCreate={!readOnly} canShare={!readOnly} brandScope="fixture:user" brandName="Exhibit Works" personalScope="fixture:user:video" videoId="fixture0001" />;
         root.render(<FormScope theme={state.dark ? "dark" : "light"}><StudioTenantProvider locationId="fixture">
           <SourceWorkspaceProvider videoBriefScope={!readOnly && !state.error ? videoReuseScope(view) : null}>
             <AgentDraftProvider sourceId={source.id} recordId={draftId} initialRecord={draft} initialPlan={[]} sessionKey="fixture-draft">
@@ -107,9 +107,10 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
   const css = (await readFile("components/form/tokens.css", "utf8")) + globals.css + (await readFile("components/form/form.css", "utf8"));
   const browser = await chromium.launch({ channel: "chrome" });
   try {
-    for (const viewport of [{ width: 1280, height: 850 }, { width: 360, height: 700 }, { width: 320, height: 640 }]) {
+    for (const viewport of [{ width: 1280, height: 850 }, { width: 1024, height: 768 }, { width: 360, height: 700 }, { width: 320, height: 640 }]) {
       const phone = viewport.width < 400;
-      const page = await browser.newPage({ viewport, hasTouch: phone, isMobile: phone, reducedMotion: "reduce" });
+      const touch = phone || viewport.width === 1024;
+      const page = await browser.newPage({ viewport, hasTouch: touch, isMobile: phone, reducedMotion: "reduce" });
       page.setDefaultTimeout(7500);
       await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin });
       const errors: string[] = [];
@@ -154,6 +155,17 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       });
       const show = (state: object) => page.evaluate(value => (globalThis as any).display(value), state);
       const noOverflow = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+      await page.addInitScript(() => {
+        (window as any).SpeechRecognition = class {
+          onresult!: (event: unknown) => void;
+          onend!: () => void;
+          stop() { this.onend(); }
+          start() {
+            this.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: "Avoid evening visits." }], { isFinal: true })] });
+            this.onend();
+          }
+        };
+      });
       await page.goto(origin);
       const overview = page.getByRole("region", { name: "Video overview" });
       const concepts = page.getByRole("region", { name: "Connected concepts" });
@@ -166,7 +178,7 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       assert.equal(await overview.getByRole("button", { name: /^Quote/ }).count(), 2);
 
       const laterQuote = overview.getByRole("button", { name: "Quote 30", exact: true });
-      if (phone) await laterQuote.tap(); else await laterQuote.hover();
+      if (touch) await laterQuote.tap(); else await laterQuote.hover();
       const quoteDialog = page.getByRole("dialog", { name: "Quote 30" });
       await quoteDialog.getByText("“Exact sample passage 30.”").waitFor();
       const bounds = (await quoteDialog.boundingBox())!;
@@ -226,6 +238,7 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       await short.waitFor();
       await page.waitForFunction(() => document.querySelector('[aria-label="Shortlist Test a blank gallery"]')?.getAttribute("aria-pressed") === "true");
       assert.equal(writes.length, 0);
+      await brainstorm.getByText("Needs another quote", { exact: true }).click();
       await brainstorm.getByRole("article").filter({ hasText: "Needs another quote" }).getByRole("button", { name: "Develop this idea" }).click();
       const incompleteBrief = page.getByRole("dialog", { name: "Needs another quote" });
       assert.equal(await incompleteBrief.getByRole("button", { name: "Open in Studio" }).isDisabled(), true);
@@ -239,6 +252,7 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       await page.getByRole("tab", { name: "Knowledge" }).click();
       const selected = brainstorm.getByRole("article").filter({ hasText: "Test a blank gallery" });
       const develop = selected.getByRole("button", { name: "Develop this idea" });
+      await selected.locator("summary").click();
       await develop.click();
       const brief = page.getByRole("dialog", { name: "Test a blank gallery" });
       const briefGoal = brief.getByRole("textbox", { name: "Goal", exact: true });
@@ -275,6 +289,7 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       await page.getByRole("tab", { name: "My notes" }).click();
       assert.equal(await notes.inputValue(), "My unsaved note");
       await page.getByRole("tab", { name: "Knowledge" }).click();
+      await selected.locator("summary").click();
       await develop.click();
       await brief.getByRole("button", { name: "Open in Studio" }).click();
       await composer.waitFor();
@@ -314,6 +329,69 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
         await page.keyboard.press("Escape");
         await page.locator('[role="dialog"][data-ask-ai]').waitFor({ state: "hidden" });
       }
+      const evening = brainstorm.getByText("Test evening access", { exact: true });
+      const dismiss = brainstorm.getByRole("button", { name: "Dismiss Test evening access" });
+      await dismiss.click();
+      await evening.waitFor({ state: "hidden" });
+      await brainstorm.getByRole("button", { name: "Undo" }).click();
+      await evening.waitFor();
+      if (touch) {
+        const session = await page.context().newCDPSession(page);
+        await evening.scrollIntoViewIfNeeded();
+        const rect = (await evening.boundingBox())!;
+        const point = { x: rect.x + rect.width - 6, y: rect.y + rect.height / 2 };
+        await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+        await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ ...point, x: point.x - 78 }] });
+        await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await session.detach();
+      } else {
+        await dismiss.focus();
+        await page.keyboard.press("Enter");
+      }
+      await dismiss.waitFor({ state: "hidden" });
+      await brainstorm.getByRole("button", { name: "Dismiss Needs another quote" }).click();
+      await brainstorm.getByRole("button", { name: "Dismiss Test a blank gallery" }).click();
+      await brainstorm.getByText("All ideas dismissed.").waitFor();
+      await brainstorm.getByRole("button", { name: "Undo" }).click();
+      assert.equal(await short.getAttribute("aria-pressed"), "true");
+      await brainstorm.getByRole("button", { name: "Undo" }).click();
+      const beforeBrainstorm = writes.length;
+      await page.reload();
+      await brainstorm.getByText("Dismissed (1)").waitFor();
+      await brainstorm.getByRole("button", { name: "Tell Ask AI why" }).click();
+      const direction = page.getByRole("dialog", { name: "New ideas for Exhibit Works" });
+      await direction.getByLabel("What should we promote?", { exact: true }).fill("Our portable exhibit kit");
+      await direction.getByRole("button", { name: "Remember for this brand in this browser" }).click();
+      await direction.getByLabel("What would you change?", { exact: true }).fill("Show families.");
+      await direction.getByRole("button", { name: "Dictate What would you change?" }).click();
+      assert.equal(await direction.getByLabel("What would you change?", { exact: true }).inputValue(), "Show families. Avoid evening visits.");
+      assert.equal(await noOverflow(), true);
+      await direction.getByRole("button", { name: "Continue in Ask AI" }).click();
+      await page.getByText("Brainstorm for my brand", { exact: true }).waitFor();
+      await page.getByText("Review brief", { exact: true }).click();
+      await page.getByText(/Avoid these angles.*Test evening access/).waitFor();
+      await page.getByText(/My feedback.*Avoid evening visits/).waitFor();
+      assert.equal(writes.length, beforeBrainstorm);
+      await page.getByRole("button", { name: "Send", exact: true }).click();
+      await page.getByText("Review this script.", { exact: true }).waitFor();
+      const request = writes.filter(write => write.action === "send").at(-1)!;
+      assert.match(String(request.message), /Brainstorm three new video ideas for my brand/);
+      const handoff = request.videoBrief as typeof sentBrief;
+      assert.equal(handoff.kind, "overview");
+      assert.match(handoff.creative.goal, /Exhibit Works/);
+      assert.equal(handoff.creative.example, "Our portable exhibit kit");
+      assert.match(handoff.creative.direction, /Shortlist|What I liked.*Test a blank gallery/);
+      assert.match(handoff.creative.direction, /Show families. Avoid evening visits/);
+      if (phone) {
+        await page.keyboard.press("Escape");
+        await page.locator('[role="dialog"][data-ask-ai]').waitFor({ state: "hidden" });
+      }
+      await page.goto(origin);
+      await brainstorm.getByRole("button", { name: "Brainstorm with Ask AI" }).click();
+      assert.equal(await direction.getByLabel("What should we promote?", { exact: true }).inputValue(), "Our portable exhibit kit");
+      await direction.getByRole("button", { name: "Forget direction" }).click();
+      await page.keyboard.press("Escape");
+      await direction.waitFor({ state: "hidden" });
       const priorWrites = writes.length;
       await show({ dark: phone });
       const organize = page.getByRole("button", { name: "Organize saved points", exact: true });
@@ -336,7 +414,9 @@ test("saved synthesis, connected evidence and the existing Studio script flow wo
       await page.getByText("Waiting to organize key points").waitFor();
       await page.clock.install();
       await show({ status: "running" });
-      await page.getByText("1 of 3 parts organized").waitFor();
+      await page.getByText("1 of 3 stages complete").waitFor();
+      await page.getByText(/Studio will connect 62 saved points/).waitFor();
+      assert.equal(await page.getByText("Finished reading").count(), 0);
       const refreshes = () => page.evaluate(() => (globalThis as any).refreshes ?? 0);
       const before = await refreshes();
       await page.clock.runFor(4500);

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { Bookmark, ChevronDown } from "lucide-react";
+import { VideoBrainstormDialog } from "./video-brainstorm-dialog";
+import { Bookmark, ChevronDown, X } from "lucide-react";
 import {
   videoBriefFits, videoBriefObservation, videoCreationMaterial, videoMaterialRefs, videoMaterialRevision,
   VIDEO_BRIEF_FIELD_LIMITS, VIDEO_BRIEF_TOO_LARGE, type VideoBriefFields, type VideoCreationChoice,
@@ -219,58 +220,129 @@ function Concept({ concept, result, evidence, scope, canReuse, canCreate, drafts
   </details>;
 }
 
-function Brainstorm({ result, scope, storageKey, canReuse, canCreate, evidence, drafts }: {
-  result: Synthesis; scope: string; storageKey?: string; canReuse: boolean; canCreate: boolean; evidence: Evidence; drafts: BriefDrafts;
+function Brainstorm({ result, scope, storageKey, brandName, brandScope, canReuse, canCreate, evidence, drafts }: {
+  result: Synthesis; scope: string; storageKey?: string; brandName?: string; brandScope?: string; canReuse: boolean; canCreate: boolean; evidence: Evidence; drafts: BriefDrafts;
 }) {
   const { ideas } = result;
   const heading = useId();
   const [shortlist, setShortlist] = useState<number[]>([]);
+  const [dismissed, setDismissed] = useState<number[]>([]);
+  const [notice, setNotice] = useState("");
+  const undo = useRef<HTMLButtonElement>(null);
+  const swipe = useRef<{ id: number; index: number; x: number; y: number } | null>(null);
+  const dismissKey = storageKey && storageKey + ":dismissed";
   useEffect(() => {
-    if (!storageKey) return;
-    try {
-      const saved: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
-      if (Array.isArray(saved)) setShortlist(saved.filter(index => Number.isInteger(index) && index >= 0 && index < ideas.length));
-    } catch { /* Optional browser storage. */ }
-  }, [storageKey, ideas.length]);
+    function read(key?: string) {
+      if (!key) return [];
+      try {
+        const saved: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
+        if (Array.isArray(saved)) return [...new Set<number>(saved.filter(index => Number.isInteger(index) && index >= 0 && index < ideas.length))];
+      } catch { /* Optional browser storage. */ }
+      return [];
+    }
+    const hidden = read(dismissKey);
+    setDismissed(hidden);
+    setShortlist(read(storageKey));
+  }, [storageKey, dismissKey, ideas.length]);
+  function store(key: string | undefined, list: number[]) {
+    if (!key) return;
+    try { localStorage.setItem(key, JSON.stringify(list)); }
+    catch { setNotice("Your choices will only last until you leave this page."); }
+  }
   function toggle(index: number) {
     const next = shortlist.includes(index) ? shortlist.filter(item => item !== index) : [...shortlist, index];
     setShortlist(next);
-    if (storageKey) {
-      try { localStorage.setItem(storageKey, JSON.stringify(next)); } catch { /* Keep the current shortlist on this page. */ }
-    }
+    store(storageKey, next);
   }
-
-  return <section aria-labelledby={heading} className="space-y-2">
-    <header>
-      <h4 id={heading} className="font-semibold">Brainstorm</h4>
-      <p className="text-sm text-form-muted">New directions inspired by the source.{!ideas.length ? " No suggestions are available for this read." : ""}</p>
-    </header>
-    {shortlist.length && canReuse ? <p role="status" className="text-xs text-form-muted">{shortlist.length} on your shortlist in this browser</p> : null}
-    {ideas.map((idea, index) => <article key={index} className="space-y-2 rounded-form-block border border-form-line p-3 text-sm [overflow-wrap:anywhere]">
-      <h5 className="font-semibold">{idea.title}</h5>
-      <p>{idea.angle}</p>
-      <dl className="space-y-1">
-        <div><dt className="inline font-medium">Hook</dt>{" · "}<dd className="inline">{idea.hook}</dd></div>
-        <div><dt className="inline font-medium">Payoff</dt>{" · "}<dd className="inline">{idea.payoff}</dd></div>
-      </dl>
-      <div className="flex flex-wrap items-center gap-x-1 text-xs text-form-muted">
-        Source inspiration <References refs={idea.refs} {...evidence} />
+  function dismiss(index: number) {
+    const next = [...dismissed, index];
+    setDismissed(next);
+    store(dismissKey, next);
+    requestAnimationFrame(() => undo.current?.focus({ preventScroll: true }));
+  }
+  function restore(index: number) {
+    const next = dismissed.filter(i => i !== index);
+    setDismissed(next);
+    store(dismissKey, next);
+    requestAnimationFrame(() => document.getElementById(heading + "-" + index)?.focus({ preventScroll: true }));
+  }
+  const activeShortlist = shortlist.filter(index => !dismissed.includes(index));
+  const last = dismissed.at(-1);
+  return <section aria-labelledby={heading} className="min-w-0 space-y-2">
+    <header className="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h4 id={heading} className="font-semibold">Brainstorm</h4>
+        <p className="text-sm text-form-muted">{canReuse && canCreate ? "Use your brand profile and feedback to get new ideas in chat." : "Ideas inspired by this video."}</p>
       </div>
-      {canReuse ? <div className="flex flex-wrap items-center gap-2">
-        <ReuseBrief choice={{ kind: "idea", index }} result={result}
-          evidence={evidence} scope={scope} canCreate={canCreate} drafts={drafts} />
-        <Button type="button" variant="ghost" size="sm" aria-pressed={shortlist.includes(index)} aria-label={`Shortlist ${idea.title}`}
-          className="min-h-11" onClick={() => toggle(index)}>
-          <Bookmark aria-hidden="true" className={shortlist.includes(index) ? "fill-current" : undefined} />{shortlist.includes(index) ? "Shortlisted" : "Shortlist"}
-        </Button>
-      </div> : null}
-    </article>)}
+      {canReuse && canCreate ? <VideoBrainstormDialog triggerId={heading + "-chat"} brandName={brandName} brandScope={brandScope} result={result} evidence={evidence} scope={scope}
+        dismissed={dismissed.map(index => ideas[index].title)} shortlist={activeShortlist.map(index => ideas[index].title)} /> : null}
+    </header>
+    {activeShortlist.length && canReuse ? <p role="status" className="text-xs text-form-muted">{activeShortlist.length} on your shortlist in this browser</p> : null}
+    {ideas.length > dismissed.length ? <div className="divide-y divide-form-line border-y border-form-line">
+      {ideas.map((idea, index) => dismissed.includes(index) ? null : <article key={index} className="relative min-w-0 text-sm [overflow-wrap:anywhere]">
+        <details className="group">
+          <summary id={heading + "-" + index} className={disclosure + " flex min-h-12 touch-pan-y touch-pinch-zoom list-none items-center gap-2 py-2 font-medium [&::-webkit-details-marker]:hidden " + (canReuse ? "mr-24" : "")}
+            onPointerDown={event => {
+              if (!canReuse || !event.isPrimary || event.pointerType !== "touch") return;
+              swipe.current = { id: event.pointerId, index, x: event.clientX, y: event.clientY };
+              event.currentTarget.setPointerCapture?.(event.pointerId);
+            }}
+            onPointerCancel={() => { swipe.current = null; }}
+            onPointerUp={event => {
+              const start = swipe.current;
+              swipe.current = null;
+              if (!canReuse || !start || start.id !== event.pointerId || start.index !== index) return;
+              const dx = start.x - event.clientX;
+              if (dx > 60 && dx > 2 * Math.abs(event.clientY - start.y)) {
+                event.preventDefault();
+                dismiss(index);
+              }
+            }}>
+            <ChevronDown aria-hidden="true" className="size-4 shrink-0 -rotate-90 group-open:rotate-0" />
+            <span>{idea.title}</span>
+          </summary>
+          <div className="max-w-[72ch] space-y-2 pb-3 pl-6">
+            <p>{idea.angle}</p>
+            <dl className="space-y-1">
+              <div><dt className="inline font-medium">Hook</dt>{" · "}<dd className="inline">{idea.hook}</dd></div>
+              <div><dt className="inline font-medium">Payoff</dt>{" · "}<dd className="inline">{idea.payoff}</dd></div>
+            </dl>
+            <div className="flex flex-wrap items-center gap-x-1 text-xs text-form-muted">
+              Source inspiration <References refs={idea.refs} {...evidence} />
+            </div>
+            {canReuse ? <ReuseBrief choice={{ kind: "idea", index }} result={result}
+              evidence={evidence} scope={scope} canCreate={canCreate} drafts={drafts} /> : null}
+          </div>
+        </details>
+        {canReuse ? <div className="absolute right-0 top-0.5 flex">
+          <Button type="button" variant="ghost" size="icon" aria-pressed={shortlist.includes(index)} aria-label={`Shortlist ${idea.title}`}
+            title="Shortlist" className="size-11" onClick={() => toggle(index)}>
+            <Bookmark aria-hidden="true" className={shortlist.includes(index) ? "size-4 fill-current" : "size-4"} />
+          </Button>
+          <Button type="button" variant="ghost" size="icon" aria-label={`Dismiss ${idea.title}`} title="Dismiss idea"
+            className="size-11" onClick={() => dismiss(index)}><X aria-hidden="true" className="size-4" /></Button>
+        </div> : null}
+      </article>)}
+    </div> : <p className="text-sm text-form-muted">{ideas.length ? "All ideas dismissed." : "No suggestions are available for this read."}</p>}
+    {last !== undefined && canReuse ? <div className="flex flex-wrap items-center gap-2 text-sm text-form-muted">
+      <details className="min-w-0 [overflow-wrap:anywhere]">
+        <summary className={disclosure + " py-2"}>Dismissed ({dismissed.length})</summary>
+        {dismissed.map(index => <div key={index} className="flex items-center justify-between gap-2">
+          {ideas[index].title}
+          <Button type="button" size="sm" variant="ghost" onClick={() => restore(index)}>Restore</Button>
+        </div>)}
+      </details>
+      <Button ref={undo} type="button" size="sm" variant="ghost" onClick={() => restore(last)}>Undo</Button>
+      {canCreate && evidence.source ? <Button type="button" size="sm" variant="outline"
+        onClick={() => document.getElementById(heading + "-chat")?.click()}>Tell Ask AI why</Button> : null}
+    </div> : null}
+    {notice ? <p role="status">{notice}</p> : null}
   </section>;
 }
 
-export function VideoSynthesisReader({ result, citations, findings, source, outlineId, videoId, scope, personalScope, canReuse, canCreate, drafts, remember }: {
+export function VideoSynthesisReader({ result, citations, findings, source, outlineId, videoId, scope, personalScope, brandScope, brandName, canReuse, canCreate, drafts, remember }: {
   result: Synthesis; citations: VideoEvidence; findings: Evidence["findings"]; source?: Evidence["source"];
-  outlineId: string; videoId?: string; scope: string; personalScope?: string; canReuse: boolean; canCreate: boolean; drafts: BriefDrafts;
+  outlineId: string; videoId?: string; scope: string; personalScope?: string; brandScope?: string; brandName?: string; canReuse: boolean; canCreate: boolean; drafts: BriefDrafts;
   remember?: (index: number, title: string) => React.ReactNode;
 }) {
   const evidence = { citations, findings, source, videoId, outlineId };
@@ -284,7 +356,7 @@ export function VideoSynthesisReader({ result, citations, findings, source, outl
       <h4 className="font-semibold">Connected concepts</h4>
       {result.concepts.map((concept, index) => <Concept key={index} concept={concept} result={result} evidence={evidence} scope={scope} canReuse={canReuse} canCreate={canCreate} drafts={drafts} index={index} remember={remember?.(index, concept.title)} />)}
     </section> : null}
-    <Brainstorm result={result} scope={scope} canReuse={canReuse} canCreate={canCreate} evidence={evidence} drafts={drafts}
+    <Brainstorm brandScope={brandScope} brandName={brandName} result={result} scope={scope} canReuse={canReuse} canCreate={canCreate} evidence={evidence} drafts={drafts}
       storageKey={personalScope ? `studio:video-shortlist:${personalScope}:${scope}` : undefined} />
   </div>;
 }

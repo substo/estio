@@ -156,7 +156,7 @@ async function views(access: StudioAccess, turns: TurnRow[], pending: Map<string
       ],
         // Length checks and kept-original outcomes are separate from reads: they say what the server measured, not what the model looked at.
         checks: turn.rounds.filter(r => !r.tool && r.observation?.summary).map(r => r.observation!.summary!),
-        context: ["Your message", "The current draft stages", "Business profile as voice context, not as the publisher",
+        context: ["Your message", "The current draft stages", videoBrief ? "Available brand profile fields and your choice of publisher" : "Business profile as voice context, not as the publisher",
           ...(turn.message.includes(KNOWLEDGE_FOCUS_MARK) ? ["Selected Knowledge context"] : []),
           ...(videoBrief ? ["Your edited goal and proposed direction", "Selected context and video quotes", "Prior exchange when it used this same brief"] : []),
           ...(chosen === null && !videoBrief ? ["Earlier choices and the last six exchanges", "Linked source list (text only through reads)"] : [])] } };

@@ -26,6 +26,7 @@ import { useOptionalSourceWorkspace, type SourceVideoBrief } from "./source-work
 import { AgentEvidenceChoice, type EvidenceMode, type EvidenceSourceFocus } from "./agent-evidence-choice";
 import { RelatedYoutubeVideos } from "./related-youtube-videos";
 import { SubjectCreation } from "./subject-creation";
+import { brainstormMessage } from "@/lib/studio/video-brainstorm";
 import { useDictation } from "./use-dictation";
 
 const API = "/studio/assistant/agent/api";
@@ -239,7 +240,7 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
   const videoBrief = source ? workspace?.videoBrief : null;
   const attachedBrief = workspace?.videoBriefCurrent && source && videoBrief?.sourceId === source.id
     && source.version === videoBrief.command.sourceVersion ? videoBrief : null;
-  const composerMessage = text.trim() || (attachedBrief ? "Develop the selected video brief." : "");
+  const composerMessage = text.trim() || (attachedBrief?.brainstorm ? brainstormMessage : attachedBrief ? "Develop the selected video brief." : "");
   const briefBlocked = Boolean(videoBrief && (!attachedBrief || focus));
   useEffect(() => { if (attachedBrief) setResearchOpen(false); }, [attachedBrief]);
 
@@ -475,8 +476,9 @@ export function AgentChat({ locationId, source, initialTurns, provider, onProvid
       </> : null}
       </>}
       {attachedBrief ? <div className="space-y-1 rounded-form-field border border-form-line p-2 text-sm [overflow-wrap:anywhere]">
-        <p className="font-semibold">Brief from Knowledge</p>
+        <p className="font-semibold">{attachedBrief.brainstorm ? "Brainstorm for my brand" : "Brief from Knowledge"}</p>
         <p>{attachedBrief.title}</p>
+        {attachedBrief.brainstorm ? <p className="text-xs text-form-muted">{text.trim() ? "Your message will include the selected source and your feedback." : brainstormMessage}</p> : null}
         <p className="text-xs text-form-muted">Include this selection when you send a message. Remove it to use other source evidence.</p>
         <details>
           <summary className="cursor-pointer">Review brief</summary>

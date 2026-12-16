@@ -6,6 +6,10 @@ All seven phases are live for internal use. **Video learning is partially verifi
 
 [Open Studio → Knowledge](https://substo.com/studio/knowledge) · [Detailed tracker](knowledge-v2-progress.md) · [Original acceptance tests](knowledge-v2-architecture.md#phase-1--prove-the-learning-loop)
 
+## Local update · Brainstorm with Ask AI
+
+[Brand-aware brainstorming](2026-12-16/knowledge-v2-video-brainstorm.md) is in the task checkout. The live page still has the original expanded suggestions. The new reader shows compact titles and lets you dismiss or restore ideas. Ask AI can use your feedback, product direction, selected video material and the active brand profile. New ideas stay in the conversation. The automated test used a simulated model. Live creative quality remains unverified.
+
 ## Live web release · Library synthesis and reuse
 
 **[The owner’s retry finished at 20:21 Cyprus time](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#owner-retry-and-tablet-review).** Studio organized all 62 saved points into an overview, two methods and three content ideas. All 16 distinct references in the result match saved points. The video stayed unlinked. All three jobs used Codex on the paired Mac. There were zero paid API attempts.

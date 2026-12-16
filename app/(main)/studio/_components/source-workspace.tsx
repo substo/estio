@@ -4,7 +4,7 @@ import type { VideoBriefCommand } from "@/lib/studio/video-creation-context";
 import type { FindingSelection } from "@/lib/studio/knowledge-outline";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
-export type SourceVideoBrief = { scope: string; title: string; sourceId: string; command: VideoBriefCommand };
+export type SourceVideoBrief = { brainstorm?: boolean; scope: string; title: string; sourceId: string; command: VideoBriefCommand };
 
 export type IdeaProposal = { title: string; summary: string; ai?: boolean; draftReviewId?: string; limitations?: string[]; evidence?: Array<{ href: string; label: string; quote: string }> };
 export const DISCUSS_KNOWLEDGE_EVENT = "studio:discuss-knowledge";

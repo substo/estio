@@ -64,9 +64,9 @@ function readStatus(view: VideoTakeawaysView | null) {
 
 type AcknowledgedRead = { outlineId: string; reviewId?: string };
 
-export function SourceKnowledgeActions({ evidence, view, readError = false, canStart, canShare = false, canCreate = false, personalScope, videoId, summary }: {
+export function SourceKnowledgeActions({ evidence, view, readError = false, canStart, canShare = false, canCreate = false, personalScope, brandScope, brandName, videoId, summary }: {
   evidence: ExtractionInputs | null; view: VideoTakeawaysView | null; readError?: boolean;
-  canStart: boolean; canShare?: boolean; canCreate?: boolean; personalScope?: string; videoId?: string; summary?: Pick<SummaryView, "text" | "basis" | "status">;
+  canStart: boolean; canShare?: boolean; canCreate?: boolean; personalScope?: string; brandScope?: string; brandName?: string; videoId?: string; summary?: Pick<SummaryView, "text" | "basis" | "status">;
 }) {
   const router = useRouter();
   const locationId = useStudioTenantHeaders()["X-Studio-Tenant"];
@@ -242,7 +242,7 @@ export function SourceKnowledgeActions({ evidence, view, readError = false, canS
   return <section aria-labelledby={headingId} className="min-w-0 space-y-3">
     <h3 id={headingId} className="sr-only">Video takeaways</h3>
     {readError ? progress : null}
-    {result && reuseScope ? <VideoSynthesisReader key={reuseScope} result={result} scope={reuseScope} personalScope={personalScope}
+    {result && reuseScope ? <VideoSynthesisReader key={reuseScope} result={result} scope={reuseScope} personalScope={personalScope} brandScope={brandScope} brandName={brandName}
       citations={current!.citations} findings={current!.findings} source={evidence?.source} outlineId={current!.id} videoId={videoId} canReuse={allowAction} canCreate={canCreate} drafts={briefDrafts.current}
       remember={allowAction && canShare && evidence && rememberReadId ? (index, title) =>
         <VideoRememberDialog key={rememberReadId} locationId={locationId} conceptTitle={title}
@@ -252,7 +252,8 @@ export function SourceKnowledgeActions({ evidence, view, readError = false, canS
     {synthesisNotice ? <div role="status" className="space-y-1 rounded-form-field bg-form-soft p-3 text-sm">
       <p className="font-medium">{synthesisNotice}</p>
       {organizing && current?.synthesis?.total && typeof current.synthesis.completed === "number"
-        ? <p className="text-form-muted">{current.synthesis.completed} of {current.synthesis.total} parts organized</p> : null}
+        ? <p className="text-form-muted">{current.synthesis.completed} of {current.synthesis.total} stages complete</p> : null}
+      {organizing ? <p className="text-form-muted">Studio will connect {current?.pointCount} saved points into an overview, related concepts and ideas to explore in Ask AI.</p> : null}
     </div> : null}
     {blockedScope === scope ? <p role="alert" className="text-sm text-destructive">This read is no longer available to organize. Check the latest access and results.</p> : null}
     {offerOrganize ? <div className="space-y-1">
@@ -270,7 +271,7 @@ export function SourceKnowledgeActions({ evidence, view, readError = false, canS
       </summary>
       <div className="pt-2"><VideoKnowledgeMap view={map} videoId={videoId} /></div>
     </details> : null}
-    {attention || result ? null : progress}
+    {attention || result || organizing ? null : progress}
     {requestError ? <p role="alert" className="break-words text-sm text-destructive">
       {sameRequest ? "Studio could not confirm the request. Retry to check the same request." : requestError}
     </p> : null}
