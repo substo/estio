@@ -37,3 +37,11 @@ Commit `4e2b622c` adds guidance for video extraction and optional Knowledge comp
 The [59 focused tests and strict compilation](knowledge-v2-video-method-generation.md#coordinator-review) passed. This is a local implementation. A live model run was not part of this check.
 
 After the ordering safeguard, the same saved read still had 62 distinct keys and 62 numbered references. All ten sections had time ranges. Twelve examples matched a method in the same section. Eleven points retained their claim warning. Every point appeared in its topic draft. The presenter did not infer a mandatory procedure from 28 method labels. It kept the recording order and topic groups instead. The longest topic draft contained 56 points and 9,093 characters. It is suitable as full source context. It would be too long for a quick explanation.
+
+## Map review and release preparation
+
+Commit `943b97c5` added the [summary, topic map, numbered quote previews and local draft](knowledge-v2-video-map-verification.md). The first draft copied every item under the selected topic. The follow-up addresses the 9,093-character case by keeping a short outline, one section and the full context available separately. No fresh analysis of the recording is required.
+
+The generation, routing, agent, outline and source tests passed together on the integrated code (109 tests). The hosted worker and Companion import checks both passed with network access limited to the local fixture. No schema or migration file changed relative to `4c4d12e1`.
+
+The routine prebuild check left 22,185,058,304 bytes, 699,843,584 bytes below the required reserve. Two local commits in the Form checkout prevented automatic cleanup. With one-time approval, the coordinator verified the idle checkout and the seven compiler packs twice. Only its webpack server production cache was cleared. The measured gain was 3,387,953,152 bytes. The local commits, preview build ID and build output remained in place.
