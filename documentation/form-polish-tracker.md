@@ -247,3 +247,5 @@ Not changed: Clerk's own inner markup beyond `appearance`; the legacy `(auth)/us
 Tests: `profile.contract.test.ts` updated and passing. `substo-crm-isolation.test.ts` has 2 failures in files outside this group (settings AI actions, push subscription). `lib/build/experience.test.ts` fails on a WhatsApp route entry, not touched here. The build needs a dummy `DATABASE_URL` in a worktree without `.env`.
 
 Verified: `tsc` (no errors in touched files), tests above, full build. Not verified: pages in a browser.
+
+Contact Google and Outlook sync dialogs (`admin/contacts/_components/{google-sync-manager,google-contact-import-dialog,outlook-sync-manager}.tsx`, shared `sync-notice.tsx`): done (Polish contact Google and Outlook sync dialogs to Form). Fixed dead `/admin/integrations` links, brand name per realm, unlink confirm.

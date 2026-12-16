@@ -363,7 +363,7 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                                 {googleNotConnected && (
                                     <div className="flex items-center gap-2 text-form-notice bg-form-notice-bg p-2 rounded text-xs border border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)]">
                                         <AlertTriangle className="h-4 w-4 shrink-0" />
-                                        <span>Google Contacts not connected. <a href="/admin/integrations" className="underline font-medium hover:text-form-notice">Connect now</a></span>
+                                        <span>Google Contacts not connected. <a href="/settings/integrations/google" className="underline font-medium hover:text-form-notice">Connect now</a></span>
                                     </div>
                                 )}
 

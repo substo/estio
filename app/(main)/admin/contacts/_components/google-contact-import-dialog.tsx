@@ -2,8 +2,9 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
+import Link from "next/link";
+import { FormButton, FormDialog } from "@/components/form";
+import { SyncNotice } from "./sync-notice";
 import { Input } from "@/components/ui/input";
 import { Loader2, Search, ArrowRight, MessageCircle, AlertTriangle } from "lucide-react";
 import { searchGoogleContactsAction, importNewGoogleContactAction, warmupGoogleContactsSearchAction } from "../actions";
@@ -66,7 +67,7 @@ export function GoogleContactImportDialog({
                 setSearchResults([]);
             } else {
                 setSearchResults([]);
-                toast({ title: "Search Failed", description: res.message, variant: "destructive" });
+                toast({ title: "Search failed", description: res.message, variant: "destructive" });
             }
         } catch (e) {
             console.error(e);
@@ -122,119 +123,120 @@ export function GoogleContactImportDialog({
 
     const getStatusHeader = () => {
         if (authExpired) return (
-            <div className="flex items-center gap-2 text-red-700 bg-red-50 p-3 rounded-md mb-4 border border-red-200">
-                <AlertTriangle className="h-5 w-5" />
-                <div className="text-sm">
-                    <span className="font-semibold block">Google Session Expired</span>
-                    <span>Your connection to Google has expired. </span>
-                    <a href="/api/google/auth" className="underline font-medium hover:text-red-900">Reconnect Account</a>
-                </div>
-            </div>
+            <SyncNotice tone="error" title="Google session expired" icon={<AlertTriangle />}>
+                <span>Your connection to Google has expired. </span>
+                <a href="/api/google/auth" className="font-medium underline">Reconnect Google</a>
+            </SyncNotice>
         );
         if (notConnected) return (
-            <div className="flex items-center gap-2 text-orange-700 bg-orange-50 p-3 rounded-md mb-4 border border-orange-200">
-                <AlertTriangle className="h-5 w-5" />
-                <div className="text-sm">
-                    <span className="font-semibold block">Google Not Connected</span>
-                    <span>This feature requires Google Contacts integration. </span>
-                    <a href="/admin/integrations" className="underline font-medium hover:text-orange-900">Connect in Integrations</a>
-                </div>
-            </div>
+            <SyncNotice tone="notice" title="Google not connected" icon={<AlertTriangle />}>
+                <span>This feature requires Google Contacts integration. </span>
+                <Link href="/settings/integrations/google" className="font-medium underline">Connect Google</Link>
+            </SyncNotice>
         );
         return null;
     };
 
     return (
-        <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="sm:max-w-[600px]">
-                <DialogHeader>
-                    <DialogTitle>Import from Google Contacts</DialogTitle>
-                    <DialogDescription>
-                        Search your Google Contacts and import them as new leads.
-                    </DialogDescription>
-                </DialogHeader>
-
+        <FormDialog
+            open={open}
+            onOpenChange={onOpenChange}
+            title="Import from Google Contacts"
+            description="Search your Google Contacts and import them as new leads."
+            actions={
+                <>
+                    <span className="mr-auto text-xs text-form-muted">Powered by Google People API</span>
+                    <FormButton variant="secondary" onClick={() => onOpenChange(false)}>Close</FormButton>
+                </>
+            }
+        >
+            <div className="space-y-4">
                 {getStatusHeader()}
 
                 {/* Search Area */}
-                <div className="border rounded-md p-4 bg-white dark:bg-gray-900 mt-2">
-                    <div className="flex gap-2 mb-4">
+                <div className="rounded-lg bg-form-soft p-4">
+                    <div className="mb-4 flex gap-2">
                         <Input
                             value={searchQuery}
                             onChange={e => setSearchQuery(e.target.value)}
                             onKeyDown={e => e.key === 'Enter' && handleSearch(searchQuery)}
-                            placeholder="Search by name, email, or phone..."
+                            placeholder="Search by name, email or phone…"
                             autoFocus
                         />
-                        <Button type="button" onClick={() => handleSearch(searchQuery)} disabled={loading || !searchQuery.trim()}>
-                            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
-                        </Button>
+                        <FormButton
+                            variant="primary"
+                            aria-label="Search"
+                            onClick={() => handleSearch(searchQuery)}
+                            disabled={loading || !searchQuery.trim()}
+                            loading={loading}
+                            icon={<Search aria-hidden="true" />}
+                        />
                     </div>
 
-                    <div className="max-h-[300px] overflow-y-auto space-y-2">
+                    <div className="max-h-[300px] space-y-2 overflow-y-auto">
                         {searchResults.map((res: any) => {
                             const isImportingThis = importingId === res.resourceName;
                             const hasExisting = !!res.existingContactId;
                             const canStartConversation = canStartContactConversation(res);
 
                             return (
-                                <div key={res.resourceName} className="flex flex-col sm:flex-row justify-between items-start sm:items-center p-3 border rounded hover:bg-gray-50 gap-2">
+                                <div key={res.resourceName} className="flex flex-col items-start justify-between gap-2 rounded-lg bg-form-surface p-3 sm:flex-row sm:items-center">
                                     <div className="flex items-center gap-3 overflow-hidden">
                                         {res.photo ? (
-                                            <img src={res.photo} alt={res.name} className="w-10 h-10 rounded-full object-cover shrink-0" />
+                                            <img src={res.photo} alt={res.name} className="h-10 w-10 shrink-0 rounded-full object-cover" />
                                         ) : (
-                                            <div className="w-10 h-10 rounded-full bg-slate-200 flex items-center justify-center shrink-0">
-                                                <span className="text-slate-500 font-medium">{res.name?.charAt(0) || '?'}</span>
+                                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-form-soft">
+                                                <span className="font-medium text-form-muted">{res.name?.charAt(0) || '?'}</span>
                                             </div>
                                         )}
                                         <div className="min-w-0">
-                                            <div className="font-medium truncate">{res.name || 'Unnamed'}</div>
-                                            <div className="text-xs text-muted-foreground truncate flex gap-2">
+                                            <div className="truncate font-medium text-form-ink">{res.name || 'Unnamed'}</div>
+                                            <div className="flex gap-2 truncate text-xs text-form-muted">
                                                 {res.email && <span>{res.email}</span>}
                                                 {res.phone && <span>{res.phone}</span>}
                                             </div>
                                         </div>
                                     </div>
 
-                                    <div className="flex items-center gap-2 w-full sm:w-auto mt-2 sm:mt-0">
+                                    <div className="mt-2 flex w-full items-center gap-2 sm:mt-0 sm:w-auto">
                                         {hasExisting ? (
-                                            <Button
-                                                type="button"
+                                            <FormButton
                                                 size="sm"
-                                                variant="outline"
+                                                variant="secondary"
                                                 className="w-full sm:w-auto"
                                                 onClick={() => {
                                                     onOpenChange(false);
                                                     router.push(`/admin/contacts/${res.existingContactId}/view`);
                                                 }}
                                             >
-                                                View Existing
-                                            </Button>
+                                                View existing
+                                            </FormButton>
                                         ) : (
                                             <>
-                                                <Button
-                                                    type="button"
+                                                <FormButton
                                                     size="sm"
                                                     variant="secondary"
                                                     disabled={importingId !== null}
+                                                    loading={isImportingThis}
                                                     onClick={() => handleImport(res.resourceName, false)}
                                                     className="flex-1 sm:flex-none"
                                                     title="Import contact and view profile"
+                                                    icon={<ArrowRight aria-hidden="true" />}
                                                 >
-                                                    {isImportingThis ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <ArrowRight className="h-4 w-4 mr-2" />}
                                                     Import
-                                                </Button>
-                                                <Button
-                                                    type="button"
+                                                </FormButton>
+                                                <FormButton
                                                     size="sm"
+                                                    variant="primary"
                                                     disabled={importingId !== null || !canStartConversation}
+                                                    loading={isImportingThis}
                                                     onClick={() => handleImport(res.resourceName, true)}
                                                     className="flex-1 sm:flex-none"
                                                     title={canStartConversation ? "Import and start conversation" : "Phone or email required for messaging"}
+                                                    icon={<MessageCircle aria-hidden="true" />}
                                                 >
-                                                    {isImportingThis ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <MessageCircle className="h-4 w-4 mr-2" />}
                                                     Message
-                                                </Button>
+                                                </FormButton>
                                             </>
                                         )}
                                     </div>
@@ -243,23 +245,18 @@ export function GoogleContactImportDialog({
                         })}
 
                         {searchResults.length === 0 && !loading && searchQuery && (
-                            <div className="text-center py-8 text-muted-foreground">
+                            <div className="py-8 text-center text-sm text-form-muted">
                                 No contacts found matching "{searchQuery}".
                             </div>
                         )}
                         {searchResults.length === 0 && !loading && !searchQuery && (
-                            <div className="text-center py-8 text-muted-foreground text-sm">
+                            <div className="py-8 text-center text-sm text-form-muted">
                                 Enter a name or number to search your Google Contacts.
                             </div>
                         )}
                     </div>
                 </div>
-
-                <DialogFooter className="sm:justify-between mt-4 text-xs text-muted-foreground">
-                    <div>Powered by Google People API</div>
-                    <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>Close</Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
+            </div>
+        </FormDialog>
     );
 }
