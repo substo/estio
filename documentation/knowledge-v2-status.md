@@ -6,6 +6,10 @@ All seven phases are live for internal use. **Video learning is partially verifi
 
 [Open Studio → Knowledge](https://substo.com/studio/knowledge) · [Detailed tracker](knowledge-v2-progress.md) · [Original acceptance tests](knowledge-v2-architecture.md#phase-1--prove-the-learning-loop)
 
+## Library key points
+
+**Video finished.** [The existing request](2026-12-16/knowledge-v2-video-takeaway-progress.md#completed-library-request) saved 62 key points and 62 quotes across all 16 parts. The video remained unlinked. The original page could show progress before the Mac started reading. The improved display and retry controls are in release testing. The first browser error remains unidentified.
+
 ## Settings and unlink update
 
 **Live and verified.** [The shared rollout](2026-12-16/knowledge-v2-settings-unlink-integration.md#signed-in-release-checks) shipped `a4244145` in `94780d8b`. Green build `igPzZtktk-A1Me84t7EU4` passed health and version checks. All five signed-in Substo pages passed. The shorter video says “No Knowledge destinations linked.” Its former row is absent from Accepted sources. The seven additions and one update made before unlinking remain in the subject.

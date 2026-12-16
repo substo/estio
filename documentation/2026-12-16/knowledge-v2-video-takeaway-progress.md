@@ -28,3 +28,23 @@ The first verification used the outline reader in a read-only transaction. Its s
 [The Library panel](knowledge-v2-video-takeaways-ui.md) entered the task at `9166a981`. The [queue and request checks](knowledge-v2-video-takeaways-server.md) entered at `c16cc0ff`. The stored provider preference is `location_order`. Actual jobs use the paired Mac. The UI now takes the server's device flag into account. A progress bar counts saved parts, including parts with zero points. The active time range comes from the current part. Checked text appears before the full read finishes. The action and the result are separate from sharing a video with a subject.
 
 The review also checked the served Library input path. It reads corrected speech alongside available slide text. It does not derive points from the saved summary. The earlier settings report described the old page copy. That description was incorrect for the transcript selection. The unrelated Phase 5 comparison candidate stays on its own branch. This release requires no Mac restart.
+
+## Completed Library request
+
+At 12:10:06 UTC, all 16 parts of the original request had succeeded. Each job needed one attempt. The updated presenter read the saved parts in memory without modifying production. It showed 55 points after 14 parts, 60 after 15 and 62 at completion. All 62 had a saved quote. This counts quoted results. It does not evaluate the accuracy of each conclusion.
+
+The request took 35 minutes and 41 seconds from acceptance. That includes the initial wait of about 13 minutes for the first saved part. The video still had zero active Knowledge destinations. This was the owner's request on the earlier release. No test submission, forced retry or sharing action ran in production.
+
+## Combined verification
+
+The updated view shows a point when Studio saves its part. It does not stream unfinished model text. The active list puts incoming points first and keeps the open quote in place. The finished list uses video order.
+
+Seven focused checks passed, including phone and desktop Chrome tests with synthetic data. They covered waiting, reading, out-of-order results, quote focus, retries and a finished read with no points. Strict TypeScript passed for the changed entries and their imports.
+
+The first combined database run found a test device token already in use by another fixture. Commit `45a48fa8` gives the disposable device a unique token. The production pairing rules stayed unchanged.
+
+The production rehearsal applied the one pending claim compatibility migration inside a transaction. The function check passed. Explicit rollback finished in 899 ms. A fresh connection confirmed unchanged schema, permissions, migration ledger, 102 Knowledge tables and all 366 exact saved citations.
+
+Routine cleanup left 19,361,091,584 bytes free. The minimum was 22,884,901,888 bytes. With one-time permission, the release coordinator verified and removed only the 23 November webpack server production cache files in the shared checkout. The measured gain was 4,447,703,040 bytes. The next preflight measured 25,171,382,272 bytes free. The paired Mac reported Companion 101, no running jobs and no leased embeddings. Three repository checks remained queued. Neither edition reported a paid hold or recent settlement.
+
+The combined run passed all SQL assertions on disposable PostgreSQL 17 with pgvector. Of 147 Node tests, 146 passed on the first run past the token collision. The final Website fixture did not model the Estio platform administrator lookup introduced by `91d58afe`. Commit `91443fb9` adds that lookup and keeps separate assertions for each realm. All 12 tests in the final group passed on replay. The product permission checks did not change.
