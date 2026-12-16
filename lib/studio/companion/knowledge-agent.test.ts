@@ -477,8 +477,8 @@ async function contextFixture(provider: LocalProvider, fixture: {
   }
 }
 
-test("Library receipts commit only after the native turn and every tool result fits the lease", async () => {
-  for (const mode of ["success", "before-launch", "large-read", "native-limit", "token-limit"] as const) {
+test("Library receipts require complete evidence and measured native usage within the lease", async () => {
+  for (const mode of ["success", "before-launch", "large-read", "native-limit", "token-limit", "missing-usage"] as const) {
     const calls: string[] = [];
     const unitTokens = mode === "before-launch" ? 1 : 96_000;
     const run = createKnowledgeAgentHandler({
@@ -486,18 +486,19 @@ test("Library receipts commit only after the native turn and every tool result f
       fetcher: async (_url, init) => {
         const { tool } = JSON.parse(String(init?.body));
         calls.push(tool);
-        assert.equal(tool, "read_thread");
-        return Response.json({ ok: true, data: { parts: [{ partId: id, text: mode === "large-read" ? "𐐀".repeat(18_000) : "Seed trays have a serial plate." }],
-          related: [{ frameIndex: 1, text: "Serial plate dimensions" }], coverage: "complete", nextCursor: null } });
+        const data = tool === "read_thread" ? {
+          parts: [{ partId: id, text: mode === "large-read" ? "𐐀".repeat(18_000) : "Seed trays have a serial plate." }],
+          related: [{ frameIndex: 1, text: "Serial plate dimensions" }], coverage: "complete", nextCursor: null,
+        } : tool === "list_outline" ? { items: [], approvedCount: 0 } : { items: [] };
+        assert.ok(["read_thread", "list_outline", "search_knowledge"].includes(tool));
+        return Response.json({ ok: true, data });
       },
       adapter: () => ({
         provider: "codex",
         readiness: async () => ({ installed: true, authenticated: true, ready: true, loginMethod: "chatgpt", models: [] }),
         generate: async request => {
           assert.notEqual(mode, "before-launch");
-          assert.match(request.prompt, /current Library video section/);
-          assert.match(request.prompt, /related speech or slide OCR is timed context/);
-          assert.ok(JSON.parse(request.prompt).budget.contextBytes < 64_000);
+          assert.match(request.knowledgeAgent!.skill, /Related speech or slide OCR is timed context only/);
           const socket = createConnection(request.knowledgeAgent!.args.at(-1)!);
           try {
             const call = async (name: string, args: object) => {
@@ -506,18 +507,22 @@ test("Library receipts commit only after the native turn and every tool result f
               const [bytes] = await response;
               return JSON.parse(JSON.parse(String(bytes)).result.content[0].text);
             };
-            assert.equal((await call("complete_intake", skip)).error, "incomplete_coverage");
-            const read = await call("read_thread", {});
+            const checkpoint = { changes: [], coverage: { partId: id, skipReason: skip.skipReason } };
+            assert.equal((await call("read_source_chunk", { sourceRevisionId: id })).error, "unknown_tool");
+            assert.equal((await call("stage_library_section", checkpoint)).error, "incomplete_coverage");
+            const read = await call("open_library_section", {});
             if (mode === "large-read") {
               assert.equal(read.error, "knowledge_context_limit");
-              assert.equal(read.parts, undefined);
+              assert.equal(read.section, undefined);
               throw new InvalidProviderResult("turn_failed");
             }
-            assert.deepEqual(read.related, [{ frameIndex: 1, text: "Serial plate dimensions" }]);
-            assert.equal((await call("complete_intake", skip)).completionPending, true);
-            assert.deepEqual(calls, ["read_thread"]);
+            assert.deepEqual(read.section.related, [{ frameIndex: 1, text: "Serial plate dimensions" }]);
+            assert.equal((await call("stage_library_section", checkpoint)).error, "incomplete_coverage");
+            assert.equal((await call("read_library_context", { reads: [{ tool: "search_knowledge", input: { query: "serial plate" } }] })).error, undefined);
+            assert.equal((await call("stage_library_section", checkpoint)).completionPending, true);
+            assert.deepEqual(calls, ["read_thread", "list_outline", "search_knowledge"]);
             if (mode === "native-limit") throw new InvalidProviderResult("context_limit");
-            request.onUsage?.({ input: mode === "token-limit" ? 96_000 : 1100, cached: 0, output: 100 });
+            if (mode !== "missing-usage") request.onUsage?.({ input: mode === "token-limit" ? 96_000 : 1100, cached: 0, output: 100 });
             return request.validate("Finished the saved section.");
           } finally {
             socket.destroy();
@@ -534,8 +539,10 @@ test("Library receipts commit only after the native turn and every tool result f
       assert.ok("sourceCheckpoint" in receipt);
       assert.deepEqual(receipt.sourceCheckpoint, skip);
       assert.deepEqual(receipt.usage, { input: 1100, cached: 0, output: 100 });
-    } else await assert.rejects(result, { code: mode === "token-limit" ? "knowledge_token_limit" : "knowledge_context_limit" });
-    assert.deepEqual(calls, mode === "before-launch" ? [] : ["read_thread"]);
+    } else await assert.rejects(result, { code: mode === "token-limit" ? "knowledge_token_limit"
+      : mode === "missing-usage" ? "knowledge_usage_missing" : "knowledge_context_limit" });
+    assert.deepEqual(calls, mode === "before-launch" ? [] : mode === "large-read" ? ["read_thread"]
+      : ["read_thread", "list_outline", "search_knowledge"]);
   }
 });
 

@@ -199,6 +199,15 @@ const comparisonWrite = z.discriminatedUnion("tool", [
 ]);
 
 export const scheduledComparisonTools = ["open_comparison", "read_comparison_context", "stage_comparison"] as const;
+export const libraryComparisonTools = ["open_library_section", "read_library_context", "stage_library_section"] as const;
+export const knowledgeLibraryComparisonVersion = "studio.knowledge-library-comparison.v1";
+const librarySearch = searchKnowledge.input.omit({ asOf: true });
+const libraryRead = readSection.input.omit({ asOf: true, level: true });
+const libraryChange = deviceTools.propose_change.input.innerType().omit({ structure: true, projectClaim: true, conflict: true })
+  .extend({
+    operation: z.enum(["insert", "revise", "merge", "corroborate", "flag_conflict"]),
+    evidenceRefs: pasteEvidence,
+  }).pipe(deviceTools.propose_change.input);
 export const knowledgeAgentTools = {
   ...deviceTools,
   open_comparison: tool("Read the authorized conversation in order, together with the initial approved outline on the last page. Repeat with nextCursor until sourceComplete. Each part ID anchors exact quotes.", { cursor }),
@@ -209,6 +218,18 @@ export const knowledgeAgentTools = {
     changes: z.array(comparisonWrite).max(20),
     coverage: deviceTools.complete_intake.input.omit({ supersededProposalIds: true })
       .extend({ proposalIds: z.array(id).max(20).optional() }).optional(),
+  }),
+  open_library_section: tool("Read the entire current video section, timed context, pending leads and initial outline.", {}),
+  read_library_context: tool("Batch current searches, exact full revisions and outline pages. Results follow request order. The first error stops the batch.", {
+    reads: z.array(z.discriminatedUnion("tool", [
+      z.object({ tool: z.literal("search_knowledge"), input: librarySearch, includeFull: z.boolean().optional() }).strict(),
+      z.object({ tool: z.literal("read_section"), input: libraryRead }).strict(),
+      z.object({ tool: z.literal("list_outline"), input: deviceTools.list_outline.input }).strict(),
+    ])).min(1).max(16),
+  }),
+  stage_library_section: tool("Stage exact cited changes and request this section's checkpoint. Studio checks native usage and the lease before saving.", {
+    changes: z.array(libraryChange).max(20),
+    coverage: z.object({ partId: id, proposalIds: z.array(id).max(20).optional(), skipReason: text(400).optional() }).strict().optional(),
   }),
 } as const;
 
@@ -226,7 +247,7 @@ export const knowledgeAgentToolsFor = (conversation: boolean, setup = false, lea
   && (paste ? name !== "propose_change" && name !== "read_thread" && name !== "read_code" : name !== "propose_paste_change"
     && (conversation ? name !== "read_source_chunk" : name !== "read_thread" && name !== "link")));
 /** Tools that write; every other tool only reads. */
-export const knowledgeAgentWriteTools = new Set<KnowledgeAgentTool>(["propose_change", "propose_paste_change", "complete_intake", "link", "propose_setup", "suggest_sources", "save_project_progress", "stage_comparison"]);
+export const knowledgeAgentWriteTools = new Set<KnowledgeAgentTool>(["propose_change", "propose_paste_change", "complete_intake", "link", "propose_setup", "suggest_sources", "save_project_progress", "stage_comparison", "stage_library_section"]);
 export const knowledgeAgentMcpTools = allKnowledgeAgentToolNames.map(name => ({
   name,
   description: knowledgeAgentTools[name].description,
