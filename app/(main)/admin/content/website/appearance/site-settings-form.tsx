@@ -169,7 +169,7 @@ export function SiteSettingsForm({
     return (
         <div className="space-y-8">
             {/* AI DESIGNER PANEL */}
-            <div className="bg-gradient-to-r from-indigo-50 to-purple-50 border border-form-line rounded-xl p-6 relative overflow-hidden">
+            <div className="bg-form-soft border border-form-line rounded-xl p-6 relative overflow-hidden">
                 <div className="absolute top-0 right-0 p-4 opacity-10">
                     <Sparkles className="w-24 h-24 text-form-accent" />
                 </div>

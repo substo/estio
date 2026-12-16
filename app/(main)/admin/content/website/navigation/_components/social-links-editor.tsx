@@ -118,8 +118,8 @@ export function SocialLinksEditor({ locationId, initialLinks = [] }: { locationI
                                 />
                             </div>
 
-                            <Button variant="ghost" size="icon" onClick={() => removeLink(index)} className="text-form-danger hover:text-form-danger hover:bg-form-removed-bg">
-                                <Trash className="w-4 h-4" />
+                            <Button variant="ghost" size="icon" onClick={() => removeLink(index)} aria-label="Remove social link" className="text-form-danger hover:text-form-danger hover:bg-form-removed-bg">
+                                <Trash className="w-4 h-4" aria-hidden="true" />
                             </Button>
                         </div>
                     );
