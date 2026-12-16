@@ -81,3 +81,7 @@ All 149 Node tests and SQL assertions passed on disposable PostgreSQL 17.10 with
 At 15:12 UTC the hosted manifest, API, HTML and canonical build agreed on blue `54124a50`, build `KmKMCgxWN1IGT3lqj7HYF`. Health passed. The web, Studio and scrape workers were online. Substo reported one paired Companion 102 and Estio had none. Both showed zero paid holds and zero recent settlements. There were no active jobs or leased embeddings. Three queued repository records had no current watch token. The check did not change them.
 
 After the database suite exited, the shared volume still needed 675 MB for the build reserve. The owner approved this specific exception. The coordinator verified the clean canonical checkout, unchanged preview, running processes, open files, ownership and four regular single-link compiler packs. Clearing only those server production packs increased free space from 22,209,753,088 to 25,327,398,912 bytes. The preview ID remained unchanged.
+
+## Remember integration
+
+Merge `e514eeea` combines [Remember](knowledge-v2-video-remember-verification.md) with the creation handoff. Both changes used the same concept card. The merged reader passes the current findings and source to the creation brief. It also passes the saved synthesis job and concept index to the Remember preview when the user can share. A Brainstorm suggestion cannot open the Remember preview. The separate whole-video command still requires confirmation. The disposable routing database applies the synthesis, creation and Remember migrations in order.
