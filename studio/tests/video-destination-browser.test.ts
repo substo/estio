@@ -335,6 +335,11 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
       import { createRoot } from "react-dom/client";
       import { SourceKnowledgeActions } from "./app/(main)/studio/_components/source-knowledge-actions";
       import { StudioTenantProvider } from "./app/(main)/studio/_components/studio-tenant-context";
+      import { SourceTabs } from "./app/(main)/studio/_components/source-tabs";
+      import { SummarySection } from "./app/(main)/studio/_components/source-sections";
+      import { summaryView } from "./lib/studio/source-highlights";
+      import { FormScope } from "./components/form/scope";
+      import { exhibitSummary, skewedVideoOutline, orderedVideoOutline, discussionVideoOutline } from "./studio/tests/video-knowledge-fixtures";
       import { videoTakeawaysView } from "./app/(main)/studio/_components/video-takeaways-view";
       const source = { id: "fixture-video", version: 1, title: "Video" };
       const inputs = [
@@ -359,9 +364,20 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
               ] } : null,
             };
           }) } : null;
-        root.render(<StudioTenantProvider locationId="fixture"><SourceKnowledgeActions evidence={state.noInput ? null : { source, inputs }}
-          view={outline ? videoTakeawaysView(outline) : null} readError={readError} canStart={!state.readOnly}
-          videoId="fixture0001" canShare={!state.readOnly} /></StudioTenantProvider>);
+        const sample = state.sample === "skew" ? skewedVideoOutline(id) : state.sample === "discussion" ? discussionVideoOutline(id)
+          : state.sample === "ordered" ? orderedVideoOutline(id) : outline;
+        const knowledge = <><SourceKnowledgeActions evidence={state.noInput ? null : { source, inputs }}
+          view={sample ? videoTakeawaysView(sample) : null} readError={readError} canStart={!state.readOnly}
+          videoId="fixture0001" canShare={!state.readOnly}
+          summary={state.sample ? exhibitSummary : undefined} />
+          <h3 id="video-knowledge-destinations" tabIndex={-1}>Sharing</h3></>;
+        root.render(<FormScope theme={state.dark ? "dark" : "light"}><StudioTenantProvider locationId="fixture">
+          {state.shell ? <SourceTabs tabs={[
+            { id: "transcript", label: "Source", panel: <SummarySection locationId="fixture" recordId={source.id}
+                view={summaryView({}, true, false)} failure={null} evidence="t" deferWhenHidden /> },
+            { id: "knowledge", label: "Knowledge", panel: knowledge },
+          ]} /> : knowledge}
+        </StudioTenantProvider></FormScope>);
       }
       globalThis.show = (state) => { sessionStorage.setItem("snapshot", JSON.stringify(state)); show(state); };
       show(JSON.parse(sessionStorage.getItem("snapshot") || "{}"));
@@ -382,11 +398,15 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     }],
   });
 
+  const tokens = await readFile("components/form/tokens.css", "utf8");
   const queued = Array<string>(16).fill("queued");
-  for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 667 }]) {
-    const page = await browser.newPage({ viewport });
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 667 }, { width: 320, height: 640 }]) {
+    const phone = viewport.width < 400;
+    const page = await browser.newPage({ viewport, hasTouch: phone, isMobile: phone, reducedMotion: "reduce" });
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin });
     const errors: string[] = [];
     const requests: Record<string, unknown>[] = [];
+    let summaryRequests = 0;
     let response: { status?: number; json: object } = { status: 409, json: { error: "Open Studio Companion on your Mac." } };
     let releaseResponse: (() => void) | undefined;
     page.on("pageerror", error => errors.push(error.message));
@@ -394,7 +414,11 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
       const url = new URL(route.request().url());
       if (url.origin !== origin) return route.abort();
       if (url.pathname === "/fixture.js") return route.fulfill({ contentType: "text/javascript", body: bundle.outputFiles[0].text });
-      if (url.pathname === "/style.css") return route.fulfill({ contentType: "text/css", body: css });
+      if (url.pathname === "/style.css") return route.fulfill({ contentType: "text/css", body: tokens + css });
+      if (url.pathname === "/api/studio/library/source") {
+        summaryRequests++;
+        return route.fulfill({ json: { ok: true } });
+      }
       if (url.pathname === "/studio/knowledge/extractions/api") {
         requests.push(route.request().postDataJSON());
         if (requests.length === 1) await new Promise<void>(resolve => { releaseResponse = resolve; });
@@ -465,31 +489,30 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     await status.getByText("1 of 16 parts read", { exact: false }).waitFor();
     assert.equal(await progress.getAttribute("aria-valuenow"), "1");
     await status.getByText("1 key point found so far").waitFor();
-    await panel.getByText("Point found in part 10", { exact: true }).waitFor();
+    await panel.getByRole("list", { name: "Source points" }).getByText("Point found in part 10", { exact: true }).waitFor();
     assert.equal(await panel.getByText("Uncited draft").count(), 0);
     await panel.getByText("Example from the source").waitFor();
-    const quote = panel.getByText("Original words from part 10", { exact: false });
+    const map = panel.getByRole("region", { name: "Video map" });
+    const disclosure = map.getByRole("button", { name: "Quote 1", exact: true });
+    const quote = page.getByText("Original words from part 10", { exact: false });
     assert.equal(await quote.isVisible(), false);
-    const disclosure = panel.getByText("Show quote", { exact: true });
     await disclosure.focus();
-    await page.keyboard.press("Enter");
     await quote.waitFor();
-    assert.match(await panel.getByRole("link", { name: /0:45/ }).getAttribute("href") ?? "", /&t=45$/);
+    assert.match(await page.getByRole("link", { name: /0:45/ }).getAttribute("href") ?? "", /&t=45$/);
     assert.equal(await disclosure.evaluate(el => el === document.activeElement), true);
     active[3] = "succeeded";
     await show({ id: firstOutline, statuses: active });
-    const feed = panel.getByRole("list", { name: "Key points" });
-    await feed.getByText("Point found in part 4", { exact: true }).waitFor();
-    assert.equal(await feed.getAttribute("aria-live"), "polite");
-    assert.deepEqual(await feed.getByText(/^Point found in part /).allTextContents(), ["Point found in part 4", "Point found in part 10"]);
-    assert.equal(await quote.isVisible(), true);
-    assert.equal(await quote.evaluate(el => el.closest("details")?.querySelector("summary") === document.activeElement), true);
+    const points = map.getByRole("list", { name: "Source points" });
+    await points.getByText("Point found in part 4", { exact: true }).waitFor();
+    assert.deepEqual(await points.getByText(/^Point found in part /).allTextContents(), ["Point found in part 4", "Point found in part 10"]);
+    await quote.waitFor();
+    assert.equal(await map.getByRole("button", { name: "Quote 2", exact: true }).evaluate(el => el === document.activeElement), true);
+    await page.keyboard.press("Escape");
+    await quote.waitFor({ state: "hidden" });
     const failed = active.map((state, index) => index === 0 ? "failed" : state === "queued" ? "succeeded" : state);
     await show({ id: firstOutline, statuses: failed });
     await status.getByText("Some parts could not be read").waitFor();
     await status.getByText("15 of 16 parts read · 1 stopped", { exact: false }).waitFor();
-    await quote.waitFor();
-    assert.equal(await quote.evaluate(el => el.closest("details")?.querySelector("summary") === document.activeElement), true);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
     const retryPart = panel.getByRole("button", { name: "Retry part 1" });
     response = { json: { outlineId: firstOutline, reviewId: firstOutline + ":0:retry" } };
@@ -500,7 +523,7 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     assert.equal(requests[3].reviewId, firstOutline + ":0");
     await show({ id: firstOutline, statuses: failed.map((state, i) => i ? state : "queued"), retried: true });
     await status.getByText("15 of 16 parts read · 1 waiting", { exact: false }).waitFor();
-    await quote.waitFor();
+    await map.getByRole("button", { name: "Draft a brief" }).waitFor();
 
     await show({ id: firstOutline, statuses: failed.map(() => "succeeded"), retried: true });
     await status.getByText("Finished reading").waitFor();
@@ -511,14 +534,14 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     assert.equal(await page.evaluate(() => (globalThis as any).refreshes), finishedRefreshes);
     await show({ id: firstOutline, statuses: failed.map(() => "succeeded"), stale: true, retried: true });
     await status.getByText("These results use an earlier version of the saved text.").waitFor();
-    await quote.waitFor();
+    await map.getByRole("button", { name: "Draft a brief" }).waitFor();
     await show({ readError: true });
     await status.getByText("Studio could not check the latest progress").waitFor();
-    await quote.waitFor();
+    await map.getByRole("button", { name: "Draft a brief" }).waitFor();
     await show({ id: secondOutline, statuses: ["queued"], input: "description" });
     await status.getByText("Video description · 0 of 1 part read · 1 waiting").waitFor();
     await panel.getByText("Key points from the previous read").waitFor();
-    await panel.getByText("Point found in part 10", { exact: true }).waitFor();
+    await map.getByRole("button", { name: "Draft a brief" }).waitFor();
     await show({ id: secondOutline, statuses: ["failed"], input: "description" });
     await status.getByText("Reading stopped").waitFor();
     await show({ id: secondOutline, statuses: ["succeeded"], input: "description", empty: true });
@@ -530,8 +553,151 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     await show({ noInput: true });
     await panel.getByText("Save a transcript or video description to find key points.").waitFor();
     await show({ id: firstOutline, statuses: failed, readOnly: true });
-    await panel.getByText("Point found in part 10", { exact: true }).waitFor();
-    assert.equal(await panel.getByRole("button").count(), 0);
+    await map.getByRole("button", { name: "Draft a brief" }).waitFor();
+    assert.equal(await panel.getByRole("button", { name: /Retry|Find key points|sharing/ }).count(), 0);
+    await page.clock.resume();
+
+    const beforeReading = requests.length;
+    await show({ id: secondOutline, sample: "skew", dark: phone });
+    const summary = panel.getByRole("region", { name: "Video summary" });
+    const outcome = summary.getByText("The video explains how to set up a community exhibit with limited space. It covers selection, layout and labels.", { exact: true });
+    await outcome.waitFor();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const summaryBottom = (await summary.boundingBox())!;
+    const mapTop = (await map.boundingBox())!.y;
+    assert.ok(summaryBottom.y < mapTop && mapTop < viewport.height);
+    assert.equal(await summary.getByText(/later questions/).isVisible(), false);
+    await summary.getByText("Full summary", { exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await summary.getByText(/later questions/).waitFor();
+    const topics = map.getByRole("navigation", { name: "Video topics" });
+    assert.deepEqual(await topics.getByRole("button").allTextContents(), ["Plan an exhibit", "Visitor questions", "Storage"]);
+    assert.equal(await map.locator("details").count() > 5, true);
+    assert.equal(await map.locator("details[open]").count(), 0);
+    assert.equal(await map.getByRole("button", { name: /^Quote/ }).count(), 0);
+    assert.equal(await map.getByText("Workflow from the video", { exact: false }).count(), 0);
+
+    const mainTopic = topics.getByRole("button", { name: "Plan an exhibit" });
+    const questions = topics.getByRole("button", { name: "Visitor questions" });
+    await questions.focus();
+    await page.keyboard.press("Enter");
+    await map.getByRole("heading", { name: "Visitor questions" }).waitFor();
+    assert.equal(await questions.getAttribute("aria-pressed"), "true");
+    await topics.getByRole("button", { name: "Storage" }).click();
+    await map.getByRole("list", { name: "Source points" }).getByText("Saved exhibit point 62.", { exact: true }).waitFor();
+    await mainTopic.click();
+    await map.getByRole("heading", { name: "Plan an exhibit" }).waitFor();
+    const stage = map.locator("details").first();
+    await stage.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    await stage.getByRole("list", { name: "Related examples" }).first().waitFor();
+    const chip = stage.getByRole("button", { name: "Quote 1", exact: true });
+    const popup = page.getByRole("dialog", { name: "Quote 1" });
+    if (phone) {
+      await chip.tap();
+      await popup.waitFor();
+      assert.equal(await stage.evaluate(el => (el as HTMLDetailsElement).open), true);
+      const bounds = (await popup.boundingBox())!;
+      assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= viewport.width + 1);
+      const outside = panel.getByRole("button", { name: "Go to sharing options" });
+      await outside.tap();
+      await popup.waitFor({ state: "hidden" });
+      assert.equal(await page.locator("#video-knowledge-destinations").evaluate(el => el === document.activeElement), true);
+    } else {
+      await chip.hover();
+      await popup.waitFor();
+      await popup.getByRole("link", { name: /0:00/ }).hover();
+      assert.equal(await popup.isVisible(), true);
+      await stage.locator("summary").hover();
+      await popup.waitFor({ state: "hidden" });
+      await chip.click();
+      await popup.waitFor();
+      await stage.locator("summary").click();
+      await popup.waitFor({ state: "hidden" });
+      await stage.locator("summary").click();
+    }
+    await stage.locator("summary").focus();
+    await page.keyboard.press("Tab");
+    assert.equal(await chip.evaluate(el => el === document.activeElement), true);
+    await popup.waitFor();
+    assert.match(await popup.innerText(), /Exact sample passage 1\./);
+    await page.keyboard.press("Enter");
+    assert.equal(await popup.getByRole("link", { name: /0:00/ }).evaluate(el => el === document.activeElement), true);
+    await page.keyboard.press("Escape");
+    await popup.waitFor({ state: "hidden" });
+    assert.equal(await chip.evaluate(el => el === document.activeElement), true);
+
+    const draftButton = map.getByRole("button", { name: "Draft a brief", exact: true });
+    await draftButton.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Draft a brief from this video" });
+    const draft = dialog.getByLabel("Editable prompt");
+    await draft.waitFor();
+    assert.equal(await draft.evaluate(el => el === document.activeElement), true);
+    const prefill = await draft.inputValue();
+    assert.match(prefill, /My tool and constraints:[\s\S]*Saved source material — Plan an exhibit/);
+    assert.match(prefill, /Source example: Saved exhibit point 2\./);
+    assert.equal(await dialog.getByRole("button", { name: "Copy prompt" }).isEnabled(), true);
+    const edited = prefill.replace("[Enter your app, inputs and limits.]", "Use a slide editor with fixed templates.");
+    await draft.fill(edited);
+    await dialog.getByRole("button", { name: "Copy prompt" }).click();
+    await dialog.getByText("Copied.", { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), edited);
+    await page.keyboard.press("Shift+Tab");
+    assert.equal(await dialog.evaluate(el => el.contains(document.activeElement)), true);
+    await page.evaluate(`Object.defineProperty(navigator.clipboard, "writeText", {
+        configurable: true, value: () => Promise.reject(new Error("Fixture clipboard denial")),
+      })`);
+    await dialog.getByRole("button", { name: "Copy prompt" }).click();
+    await dialog.getByText("Copy is unavailable.", { exact: false }).waitFor();
+    assert.equal(await draft.evaluate(el => el instanceof HTMLTextAreaElement && el === document.activeElement
+      && el.selectionStart === 0 && el.selectionEnd === el.value.length), true);
+    await page.evaluate(() => Reflect.deleteProperty(navigator.clipboard, "writeText"));
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(await draftButton.evaluate(el => el === document.activeElement), true);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
+
+    await show({ id: firstOutline, sample: "discussion", readOnly: true });
+    await map.getByRole("heading", { name: "Use of the square" }).waitFor();
+    await map.locator("summary").click();
+    await map.getByRole("list", { name: "Source points" }).getByText(/Ren says later hours/).waitFor();
+    await map.getByRole("list", { name: "Source points" }).getByText(/Alba says the square/).waitFor();
+    await map.getByRole("list", { name: "Source points" }).getByText(/estimate excludes weekday events/).waitFor();
+    assert.equal(await map.getByText("Claim from the source. It needs checking.").count(), 2);
+    assert.equal(await map.getByRole("list", { name: "Workflow steps" }).count(), 0);
+    assert.equal(await panel.getByRole("button", { name: /Find key points|sharing/ }).count(), 0);
+    assert.equal(await map.getByRole("button", { name: "Draft a brief" }).isEnabled(), true);
+
+    await show({ id: secondOutline, sample: "ordered" });
+    const useWorkflow = map.getByRole("button", { name: "Use this workflow" });
+    await useWorkflow.waitFor();
+    const steps = map.getByRole("list", { name: "Workflow steps" });
+    await steps.getByText("Cuenta las piezas disponibles.", { exact: true }).waitFor();
+    assert.equal(await steps.getByText("La autora utiliza tres piezas.", { exact: true }).isVisible(), true);
+    await useWorkflow.click();
+    const workflow = page.getByRole("dialog", { name: "Adapt this workflow" });
+    await workflow.getByLabel("Editable prompt").waitFor();
+    assert.match(await workflow.getByLabel("Editable prompt").inputValue(), /1\. Cuenta[\s\S]*2\. Asigna/);
+    await page.keyboard.press("Escape");
+    await workflow.waitFor({ state: "hidden" });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
+    assert.equal(requests.length, beforeReading);
+
+    await page.evaluate(() => history.replaceState(null, "", "#knowledge"));
+    await show({ id: secondOutline, sample: "skew", shell: true });
+    const knowledgeTab = page.getByRole("tab", { name: "Knowledge", exact: true });
+    await knowledgeTab.waitFor();
+    await page.reload();
+    await map.getByRole("heading", { name: "Plan an exhibit" }).waitFor();
+    assert.equal(new URL(page.url()).hash, "#knowledge");
+    assert.equal(await knowledgeTab.getAttribute("aria-selected"), "true");
+    assert.equal(summaryRequests, 0);
+    await Promise.all([
+      page.waitForResponse(response => response.url().endsWith("/api/studio/library/source")),
+      page.getByRole("tab", { name: "Source", exact: true }).click(),
+    ]);
+    assert.equal(summaryRequests, 1);
     assert.deepEqual(errors, []);
     await page.close();
   }

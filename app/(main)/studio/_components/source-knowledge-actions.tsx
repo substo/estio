@@ -1,14 +1,15 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { recordLinkId } from "@/lib/studio/record-link-policy";
 import { studioTextConsent } from "@/lib/studio/text-provider";
 import type { ExtractionInputs } from "@/lib/studio/knowledge-extraction";
-import { evidenceTime } from "@/lib/studio/knowledge-outline";
+import type { SummaryView } from "@/lib/studio/source-highlights";
 import { useStudioCommand } from "./use-studio-command";
 import { useBackoffRefresh } from "./auto-refresh";
+import { VideoKnowledgeMap, VideoSavedSummary } from "./video-knowledge-reading";
 import type { VideoTakeawaysView } from "./video-takeaways-view";
 
 type Input = ExtractionInputs["inputs"][number];
@@ -53,54 +54,15 @@ function readStatus(view: VideoTakeawaysView | null) {
   if (view.queued) return view.usesMac ? "Waiting for your Mac" : "Waiting to read the saved text";
   if (view.stopped || !view.total) return view.saved ? "Some parts could not be read" : "Reading stopped";
   if (view.stale) return "The saved text has changed";
-  if (!view.points.length) return "Finished. No key points found.";
+  if (!view.pointCount) return "Finished. No key points found.";
   return "Finished reading";
-}
-
-function TakeawayPoints({ points, videoId, live = false }: { points: VideoTakeawaysView["points"]; videoId?: string; live?: boolean }) {
-  // Sections can finish out of order. Prepend only newly saved points, without repeating earlier quotes.
-  const [previous, setPrevious] = useState(points);
-  const [order, setOrder] = useState(() => points.map(point => point.key).reverse());
-  const byKey = new Map(points.map(point => [point.key, point]));
-  if (live && previous !== points) {
-    const known = new Set(order);
-    setOrder([...points.filter(point => !known.has(point.key)).map(point => point.key), ...order.filter(key => byKey.has(key))]);
-    setPrevious(points);
-  }
-  const visible = live ? order.flatMap(key => byKey.get(key) ?? []) : points;
-  return <ul aria-label="Key points" aria-live={live ? "polite" : "off"} aria-relevant="additions" className="divide-y border-y text-sm">
-    {visible.map(point => <li key={point.key} className="space-y-1 py-2 [overflow-wrap:anywhere]">
-      <p className="font-medium">{point.statement}</p>
-      {point.unverified ? <p className="text-xs text-muted-foreground">Claim from the source. It needs checking.</p>
-        : point.kind === "example" ? <p className="text-xs text-muted-foreground">Example from the source</p> : null}
-      <details>
-        <summary className="min-h-11 w-fit cursor-pointer content-center rounded text-muted-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--form-focus)]">
-          {point.citations.length === 1 ? "Show quote" : "Show quotes"}
-        </summary>
-        <ul className="space-y-2 pb-2">{point.citations.map(citation => {
-          const time = evidenceTime(citation.start, citation.end);
-          return <li key={`${citation.index}:${citation.quote}`} className="space-y-1 border-l-2 pl-3">
-            <blockquote className="whitespace-pre-wrap">“{citation.quote}”</blockquote>
-            <p className="text-xs text-muted-foreground">
-              {citation.type === "ocr" ? "On-screen text" : citation.type === "speech" ? "Transcript" : "Saved text"}
-              {time ? <> · {videoId && citation.start !== null
-                ? <a href={`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&t=${Math.floor(citation.start)}`}
-                    target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center text-primary underline">
-                    {time}<span className="sr-only"> in the video (new tab)</span>
-                  </a> : time}</> : null}
-            </p>
-          </li>;
-        })}</ul>
-      </details>
-    </li>)}
-  </ul>;
 }
 
 type AcknowledgedRead = { outlineId: string; reviewId?: string };
 
-export function SourceKnowledgeActions({ evidence, view, readError = false, canStart, canShare = false, videoId, children }: {
+export function SourceKnowledgeActions({ evidence, view, readError = false, canStart, canShare = false, videoId, summary }: {
   evidence: ExtractionInputs | null; view: VideoTakeawaysView | null; readError?: boolean;
-  canStart: boolean; canShare?: boolean; videoId?: string; children?: ReactNode;
+  canStart: boolean; canShare?: boolean; videoId?: string; summary?: Pick<SummaryView, "text" | "basis" | "status">;
 }) {
   const router = useRouter();
   const headingId = useId();
@@ -116,7 +78,7 @@ export function SourceKnowledgeActions({ evidence, view, readError = false, canS
   const [last, setLast] = useState(view);
   const [earlier, setEarlier] = useState<VideoTakeawaysView | null>(null);
   if (!readError && view !== last) {
-    if (view?.id !== last?.id && last?.points.length) setEarlier(last);
+    if (view?.id !== last?.id && last?.pointCount) setEarlier(last);
     setLast(view);
   }
   const current = readError ? last : view;
@@ -159,8 +121,9 @@ export function SourceKnowledgeActions({ evidence, view, readError = false, canS
   const status = pending ? "Sending request…"
     : waiting ? slow ? "Still checking for your request" : "Request received. Checking progress…"
     : readError ? "Studio could not check the latest progress" : readStatus(current);
-  const showEarlier = Boolean(earlier?.points.length && current && !current.points.length
+  const showEarlier = Boolean(earlier?.pointCount && current && !current.pointCount
     && (busy || current.stopped || !current.total));
+  const map = current?.pointCount ? current : showEarlier ? earlier : null;
 
   async function findPoints(restart = false) {
     if (!canStart || !evidence || !input || busy || readError) return;
@@ -182,12 +145,7 @@ export function SourceKnowledgeActions({ evidence, view, readError = false, canS
     } else if (result?.status === 409) router.refresh();
   }
 
-  return <section aria-labelledby={headingId} className="min-w-0 space-y-3 rounded-lg border p-3 sm:p-4">
-    <h3 id={headingId} className="font-semibold">Video takeaways</h3>
-    <p className="text-sm text-muted-foreground">Key points stay with this Library video.
-      {canShare ? <> <button type="button" className="underline underline-offset-2"
-        onClick={() => document.getElementById("video-knowledge-destinations")?.focus()}>Go to sharing options</button></> : null}</p>
-    <div role="status" aria-atomic="true" className={status ? "space-y-1 rounded-md bg-form-soft p-3 text-sm" : "sr-only"}>
+  const progress = <div role="status" aria-atomic="true" className={status ? "space-y-1 rounded-md bg-form-soft p-3 text-sm" : "sr-only"}>
       {status ? <p className="font-medium">{status}</p> : null}
       {!pending && !waiting && !readError && current ? <>
         {current.total > 0 ? <p className="text-muted-foreground">
@@ -206,12 +164,21 @@ export function SourceKnowledgeActions({ evidence, view, readError = false, canS
         </div> : null}
         {current.readingTime ? <p>Reading {current.readingTime}</p> : null}
         {current.usesMac && current.queued > 0 && !reading ? <p className="text-muted-foreground">{waitDetail(current.waitReason)}</p> : null}
-        {current.points.length > 0 ? <p className="text-muted-foreground">
-          {current.points.length} {current.points.length === 1 ? "key point" : "key points"} found{active ? " so far" : ""}
+        {current.pointCount > 0 ? <p className="text-muted-foreground">
+          {current.pointCount} {current.pointCount === 1 ? "key point" : "key points"} found{active ? " so far" : ""}
         </p> : null}
         {current.stale ? <p className="text-muted-foreground">These results use an earlier version of the saved text.</p> : null}
       </> : null}
-    </div>
+    </div>;
+
+  const attention = busy || readError || Boolean(current?.stale || current?.stopped);
+  return <section aria-labelledby={headingId} className="min-w-0 space-y-3">
+    <h3 id={headingId} className="sr-only">Video takeaways</h3>
+    {summary ? <VideoSavedSummary summary={summary} /> : null}
+    {attention ? progress : null}
+    {showEarlier ? <h4 className="text-sm font-medium">Key points from the previous read</h4> : null}
+    {map ? <VideoKnowledgeMap key={map.id} view={map} videoId={videoId} /> : null}
+    {attention ? null : progress}
     {requestError ? <p role="alert" className="break-words text-sm text-destructive">
       {sameRequest ? "Studio could not confirm the request. Retry to check the same request." : requestError}
     </p> : null}
@@ -240,11 +207,7 @@ export function SourceKnowledgeActions({ evidence, view, readError = false, canS
     </div> : canStart && !readError ? <p className="text-sm text-muted-foreground">Save a transcript or video description to find key points.</p> : null}
     {readError || (waiting && slow) ? <Button type="button" variant="outline" size="sm" className="min-h-11"
       onClick={() => router.refresh()}>Check progress</Button> : null}
-    {current?.points.length ? <TakeawayPoints key={current.id} points={current.points} videoId={videoId} live={active} /> : null}
-    {showEarlier && earlier ? <>
-      <h4 className="text-sm font-medium">Key points from the previous read</h4>
-      <TakeawayPoints points={earlier.points} videoId={videoId} />
-    </> : null}
-    {children}
+    {canShare ? <button type="button" className="fm-btn fm-btn--link !min-h-10"
+      onClick={() => document.getElementById("video-knowledge-destinations")?.focus()}>Go to sharing options</button> : null}
   </section>;
 }

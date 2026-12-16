@@ -223,7 +223,8 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     </div>
     {query.knowledgeSetup === "no_subject" ? <p role="status" className="rounded-lg border px-3 py-2 text-sm">Create a subject first, then use Add to subject.</p> : null}
     {query.knowledgeSetup === "unavailable" ? <p role="status" className="rounded-lg border px-3 py-2 text-sm">Knowledge could not start for this import. Use Add to subject to try again.</p> : null}
-    <SummarySection locationId={locationId} recordId={recordId} view={summary} failure={summaryFailure} evidence={`${hasTranscript ? "t" : ""}${value('description').trim() ? "d" : ""}`} />
+    <SummarySection locationId={locationId} recordId={recordId} view={summary} failure={summaryFailure}
+      evidence={`${hasTranscript ? "t" : ""}${value('description').trim() ? "d" : ""}`} deferWhenHidden={video} />
     <HighlightsSection />
     {citationPanel}
     <SourceDetailsPanel key={`${locationId}:${recordId}:${view.url}`} locationId={locationId} recordId={recordId} initial={sourceDetails}
@@ -259,18 +260,13 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     <header className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
         <h2 className="text-lg font-semibold">Knowledge</h2>
-        <p className="break-words text-sm text-muted-foreground">{record.title}{view.creator ? ` · ${view.creator}` : ""}</p>
+        {!video ? <p className="break-words text-sm text-muted-foreground">{record.title}{view.creator ? ` · ${view.creator}` : ""}</p> : null}
       </div>
       {addToSubject}
     </header>
     {video ? <>
       <SourceKnowledgeActions key={recordId} evidence={extraction} view={takeaways} readError={outline === "unavailable"}
-        canStart={!session.actor} canShare={canAddVideoToKnowledge} videoId={youtube?.videoId}>
-        {summary.text ? <details className="text-sm"><summary className="cursor-pointer font-medium">Saved summary</summary>
-          <p className="mt-2 whitespace-pre-wrap break-words">{summary.text}</p>
-          {summary.basis ? <p className="mt-1 text-muted-foreground">{summary.basis}</p> : null}
-        </details> : null}
-      </SourceKnowledgeActions>
+        canStart={!session.actor} canShare={canAddVideoToKnowledge} videoId={youtube?.videoId} summary={summary} />
       <VideoDestinationLinks locationId={locationId} recordId={recordId} links={videoDestinations}
         results={importResults.filter(result => result.destinationId || !result.bindingId)} canMutate={!session.actor}
         canAdd={canAddVideoToKnowledge} />
@@ -287,7 +283,7 @@ export default async function StudioLibraryRecordPage({ params, searchParams }: 
     { id: "transcript", label: "Source", panel: sourcePanel },
     ...(active ? [
       { id: "knowledge", label: "Knowledge", pending: knowledgePending || Boolean(takeaways?.reading || takeaways?.queued),
-        badge: takeaways?.points.length ? String(takeaways.points.length) : findings.length ? String(findings.length) : undefined,
+        badge: takeaways?.pointCount ? String(takeaways.pointCount) : findings.length ? String(findings.length) : undefined,
         panel: knowledgePanel },
       { id: "script", label: "Script", badge: contentLinks.length ? String(contentLinks.length) : undefined, panel: scriptPanel },
       { id: "related", label: "Related videos", panel: <RelatedYoutubeVideos key={`${locationId}:${recordId}`} anchorId={recordId} /> },
