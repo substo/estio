@@ -9,7 +9,7 @@ const inter = localFont({
 });
 
 export const metadata = {
-    title: "Securing Connection...",
+    title: "Signing in",
     description: "SSO Verification",
 };
 
@@ -21,11 +21,7 @@ export default function SSOLayout({
     return (
         <ClerkProvider>
             <html lang="en">
-                <body className={inter.className}>
-                    <div className="min-h-screen bg-gray-50 flex flex-col justify-center items-center">
-                        {children}
-                    </div>
-                </body>
+                <body className={inter.className}>{children}</body>
             </html>
         </ClerkProvider>
     );

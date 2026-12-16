@@ -1,11 +1,12 @@
-
 import { auth, clerkClient } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
+import { SsoStatus } from "@/app/(main)/sso/_components/sso-status";
+import { resolveSsoHandshakeTarget } from "@/lib/auth/sso-handshake-target";
 
 export default async function SSOHandshakePage({
     searchParams,
 }: {
-    searchParams: Promise<{ redirect_url: string }>;
+    searchParams: Promise<{ redirect_url?: string }>;
 }) {
     const { userId } = await auth();
     const { redirect_url } = await searchParams;
@@ -18,15 +19,19 @@ export default async function SSOHandshakePage({
 
     // 2. Validate redirect_url
     if (!redirect_url) {
-        return <div>Error: Missing redirect_url</div>;
+        return <SsoStatus tone="error" title="This sign-in link is missing its destination." />;
     }
 
-    let verifyUrl: string | undefined;
+    // Only verified tenant public-site domains may receive a ticket.
+    const targetUrl = await resolveSsoHandshakeTarget(redirect_url);
+    if (!targetUrl) {
+        console.warn(`SSO handshake rejected target host: ${safeHostname(redirect_url)}`);
+        return <SsoStatus tone="error" title="This sign-in link is not valid." />;
+    }
+
+    let verifyUrl: string;
 
     try {
-        const targetUrl = new URL(redirect_url);
-        // TODO: Add strict domain whitelist check here for security
-
         // 3. Generate Ticket
         const client = await clerkClient();
         const token = await client.signInTokens.createSignInToken({
@@ -40,17 +45,18 @@ export default async function SSOHandshakePage({
         vUrl.searchParams.set("redirect_url", targetUrl.pathname + targetUrl.search);
 
         verifyUrl = vUrl.toString();
-
-    } catch (error: any) {
-        console.error("SSO Handshake Error:", error);
-        // Log detailed Clerk errors if available
-        if (error.errors) {
-            console.error("Clerk Errors:", JSON.stringify(error.errors, null, 2));
-        }
-        return <div>SSO Error: Could not generate ticket. Check server logs.</div>;
+    } catch (error: unknown) {
+        console.error("SSO Handshake Error:", error instanceof Error ? error.message : "Unknown error");
+        return <SsoStatus tone="error" title="Could not sign you in. Try again later." />;
     }
 
-    if (verifyUrl) {
-        return redirect(verifyUrl);
+    return redirect(verifyUrl);
+}
+
+function safeHostname(raw: string): string {
+    try {
+        return new URL(raw).hostname;
+    } catch {
+        return "(unparseable)";
     }
 }
