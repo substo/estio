@@ -49,7 +49,7 @@ function friendlyTime(value: string | null | undefined) {
 }
 
 function statusBadgeClass(tone: FriendlyLinkedPhoneStatus["tone"]) {
-    if (tone === "success") return "bg-form-added-bg text-white";
+    if (tone === "success") return "bg-form-added-bg text-form-added-text";
     if (tone === "warning") return "bg-form-notice-bg text-form-notice";
     if (tone === "error") return "bg-form-removed-bg text-form-danger";
     return "";

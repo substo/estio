@@ -19,10 +19,10 @@ export function getDeviceHeaderStatus(
     if (loading) {
         return {
             label: "CHECKING",
-            background: "#eff6ff",
-            borderColor: "#bfdbfe",
-            color: "#2563eb",
-            dotColor: "#60a5fa",
+            background: "var(--form-soft)",
+            borderColor: "var(--form-line)",
+            color: "var(--form-accent)",
+            dotColor: "var(--form-accent)",
             pulse: false,
         };
     }
@@ -30,10 +30,10 @@ export function getDeviceHeaderStatus(
     if (devices.some((device) => device.paired && device.status.toLowerCase() === "online")) {
         return {
             label: "LIVE",
-            background: "#f0fdf4",
-            borderColor: "#bbf7d0",
-            color: "#16a34a",
-            dotColor: "#22c55e",
+            background: "var(--form-added-bg)",
+            borderColor: "var(--form-line)",
+            color: "var(--form-added-text)",
+            dotColor: "var(--form-added-text)",
             pulse: true,
         };
     }
@@ -41,20 +41,20 @@ export function getDeviceHeaderStatus(
     if (devices.some((device) => device.paired)) {
         return {
             label: "OFFLINE",
-            background: "#fffbeb",
-            borderColor: "#fde68a",
-            color: "#b45309",
-            dotColor: "#f59e0b",
+            background: "var(--form-notice-bg)",
+            borderColor: "var(--form-line)",
+            color: "var(--form-notice)",
+            dotColor: "var(--form-notice)",
             pulse: false,
         };
     }
 
     return {
         label: "NO DEVICES",
-        background: "#f8fafc",
-        borderColor: "#cbd5e1",
-        color: "#64748b",
-        dotColor: "#94a3b8",
+        background: "var(--form-soft)",
+        borderColor: "var(--form-line)",
+        color: "var(--form-muted)",
+        dotColor: "var(--form-muted)",
         pulse: false,
     };
 }
