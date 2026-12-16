@@ -40,7 +40,7 @@ export function QuickAssistUsagePanel({ usage, error }: { usage: QuickAssistUsag
                                 <span className="font-mono shrink-0">{record.status === "subscription" ? "Subscription" : record.status === "unavailable" ? "Cost unavailable" : formatQuickAssistCost(record.cost)}</span>
                             </div>
                             <div className="text-muted-foreground">
-                                <StudioTime value={record.recordedAt} style="time" /> · {record.provider} · {record.inputAudioSeconds > 0
+                                <StudioTime value={record.recordedAt} style="time" /> · {humanizeCode(record.provider)} · {record.inputAudioSeconds > 0
                                     ? `${record.inputAudioSeconds.toFixed(2)} seconds`
                                     : `${record.inputTokens} input / ${record.outputTokens} output tokens`}
                             </div>
