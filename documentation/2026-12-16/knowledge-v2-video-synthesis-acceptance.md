@@ -167,3 +167,25 @@ The owner authorized one synthesis on the existing read. The coordinator used th
 | Scope and spend | The one recorded job ran on the paired device using Codex. The paid attempt count was zero. No paid reservation or settlement was recorded for the run. The video stayed unlinked with no new extraction, shared Knowledge write, message or script edit. |
 
 A later read found an eligible route. This does not establish route eligibility at the instant of completion. The next check is a disposable replay of the actual completion transaction, including the device report, with only one allowed subscription. Preserve the existing first digest. Do not retry the live video under the spent authorization.
+
+## Owner retry and tablet review
+
+On 16 December the owner selected **Organize again**. A read-only check at 18:23 UTC confirmed a current, ready result. Studio reused the completed first stage. No additional read or retry was started for this check.
+
+| Stage | Saved result | Completed UTC |
+|---|---|---|
+| First group | 36 points, three intermediate notes | 18:08:20 |
+| Second group | 26 points, four intermediate notes. The retry queued this group at 18:14:11. | 18:20:37 |
+| Combined result | One overview, two methods with seven steps in total, three proposed content ideas | 18:21:27 |
+
+The 16 extraction parts and 62 points remain available. The two groups contained 62 distinct point references. The final output cited 16 distinct points. All references matched inputs. This checks reference identity only. It does not establish that each statement follows from its citation.
+
+The paired Mac completed three Codex subscription jobs, each in one attempt. No paid API attempts or current Knowledge links appeared. The original provider order had already been restored. The [local timing fix](knowledge-v2-video-synthesis-handoff.md) was absent from this run. The fixture reproduces one possible cause of the earlier stop.
+
+The two screenshots show the waiting state at 20:19 and 20:20 Cyprus time. The result finished at 20:21:27. The deployed reader places the overview, **Connected concepts** and **Brainstorm** above **All saved points**. The completed tablet rendering and the signed-in creation and Review actions remain unverified.
+
+### Layout findings
+
+The summary, timestamps and compact citations support quick checks. Two separate progress counts make the next step hard to predict. The strongest button shares the entire video. The expanded list mixes setup, examples and the method across wide lines. It works as a reference index.
+
+Show one progress message with the expected result. Lead with the transferable lesson, keep tool setup in details and make reuse the primary action. Keep whole-video sharing separate. These are review recommendations.
