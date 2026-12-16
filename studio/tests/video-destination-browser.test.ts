@@ -178,7 +178,8 @@ test("Library destinations, retries and video takeaways work at desktop and phon
       await dialog.waitFor({ state: "hidden" });
       assert.equal(await page.evaluate(() => (globalThis as any).confirmations[0].confirmation.choice.expectedPath), path);
 
-      await page.getByRole("button", { name: "Add source", exact: true }).click();
+      const addSource = page.getByRole("button", { name: "Add source", exact: true });
+      await addSource.click();
       await dialog.getByLabel("Source URL or @handle").fill("https://youtu.be/fixture0001");
       await dialog.getByRole("button", { name: "Save and add another" }).click();
       await dialog.getByText("Source saved.", { exact: false }).waitFor();
@@ -215,6 +216,8 @@ test("Library destinations, retries and video takeaways work at desktop and phon
         { kind: "subject", name: "Seed inventory", template: "platform" });
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
+      // Radix restores the trigger after unmount. Finish that keyboard interaction before moving on.
+      await addSource.and(page.locator(":focus")).waitFor();
       assert.equal(await page.getByText("Run allowance exhausted. Completed sections are saved.").count(), 2);
       const renew = page.getByRole("button", { name: "Renew allowance", exact: true });
       assert.equal(await renew.count(), 1);

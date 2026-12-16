@@ -42,6 +42,12 @@ Run from another checkout of this repository. The first command is a read-only p
 
 Run `python3 scripts/deploy-local-space.py` from the build checkout for a read-only inventory. Use `--reclaim-cache` to apply verified cache cleanup before a standalone prebuild. The owned deploy does the same before acquiring the production lease. The default threshold is 32,884,901,888 bytes (20 decimal GB plus 12 GiB). Set `--min-free-bytes` on a standalone preflight if the applied companion floor or measured headroom calls for a higher target. Verify remaining space under the companion continuity checks below.
 
+#### Release compiler cache on the companion Mac
+
+The owner approved one exception on 16 December 2026 for this and future builds. If routine cleanup still leaves a shortfall, the release coordinator may clear only the idle `~/Projects/Estio-release/.next/cache/webpack/server-production` compiler cache. Keep the canonical checkout excluded from automatic cleanup.
+
+Check the local gate, deployment processes and open files first. Confirm the clean release branch, build ID, real path and ownership. Verify that only disposable, untracked compiler packs are present. Defer on links, mount boundaries, unexpected files or activity. Recheck idleness and free space immediately before clearing the packs. Preserve the preview, rollback files, other caches and source. Verify the build ID afterward and record the space recovered.
+
 ### Checkout retirement and full build artifacts
 
 After pushing verified integration, record **retire** for a completed task or **keep** when the checkout will continue. Review the whole checkout for credentials, local files, build artifacts and release evidence. Keep any ambiguous preserved work pending a human decision. Keep the checkout if it holds local files or shared dependency links that should survive. Preview and apply from another checkout.

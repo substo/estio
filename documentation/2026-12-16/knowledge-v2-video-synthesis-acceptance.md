@@ -114,4 +114,14 @@ The production rehearsal ran migrations `20261219287000`, `20261219288000` and `
 
 The clean prebuild of `10f0afa2` started at 16:07:27 UTC with 24,267,517,952 free bytes. It overlapped a separate checkout's TypeScript work. The monitor recorded a minimum of 17,783,205,888 free bytes. At the owner's request the coordinator gave priority to the other release and stopped this prebuild. The launcher exited at 16:21:26 UTC. The follow-up process check found that npm and Next.js remained in the original group. After verifying the group, executable and working directory, the coordinator stopped the remaining Next.js process. The group was empty at 16:22:54 UTC. The other checkout was untouched. This partial build cannot be pushed or deployed.
 
-Before resuming, check active local processes and wait for the other rollout. Fetch the new release tip. Preserve both changes to the Library page and the source Assistant. Recheck the exact candidate before the full build and release. A server lease alone does not guard this local compilation step.
+The other rollout completed on green at `1dd96eba`, build `36RZcojWmCT5Yb9CCXH1M`. Merge `f1be614f` preserved that release and the [shared Mac gate](local-heavy-work-gate.md) from `eb4962f4`. There were no upstream Prisma changes since the three-migration rehearsal. The parent repeated all eight gate tests. A lightweight probe waited for an actual deployment. A later check identified both a build and a typecheck in an older checkout. The guarded Knowledge check waited for them to exit.
+
+The changed-entry TypeScript check passed after the merge. The browser fixture timed out opening Renew allowance after closing Add source. The first run passed 56 of 57 checks. The revised test waits for the Form dialog to return focus to Add source before it moves to the next control.
+
+### Merged keyboard and resource checks
+
+All 57 checks passed after the fixture waited for keyboard focus. The strict check passed for 44 entries and their imports. The shared gate waited for an older build and typecheck. Another legacy build started four seconds after the browser fixture began. The guarded TypeScript command waited for the later build. This confirms why every checkout needs the guarded entry points.
+
+With no active heavy commands, the ordinary space check reported 17,541,537,792 free bytes. The paired Mac reported Companion 102, Setup 14 and E5. Neither edition had a paid hold or a recent settlement. There were no active jobs or leased embeddings. The three older repository checks still had no current token.
+
+The owner authorized the release checkout's idle server compiler cache when needed, including future builds. The coordinator held the local gate and verified the clean canonical checkout, exact green build, ownership, file identity, process inventory and open handles twice. It cleared four disposable packs totaling 3,116,857,485 bytes. Free space rose from 17,535,496,192 to 20,657,225,728 bytes. The build ID remained unchanged. The 22,884,901,888-byte preflight still needed 2,227,676,160 bytes.

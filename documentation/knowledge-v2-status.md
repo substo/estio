@@ -12,6 +12,8 @@ The [new reader and creation workflow](2026-12-16/knowledge-v2-video-synthesis-a
 
 The [concurrent Send fix](2026-12-16/knowledge-v2-video-send-concurrency.md) reproduced the original database deadlock. Two identical submissions now returned the same turn and one job in the disposable test. The new reader and single-concept Review remain in integration.
 
+The [release checks](2026-12-16/knowledge-v2-video-synthesis-acceptance.md#mac-contention-and-release-order) now use one shared Mac gate for builds, full typechecks and deployments. An older checkout can still start work independently.
+
 ## Library key points
 
 **[The map is live](2026-12-16/knowledge-v2-video-map-acceptance.md#production-verification).** Open the Library video and select Knowledge. Start at the summary. Choose a topic and expand a section. Hover, focus or tap a number for the quote.
