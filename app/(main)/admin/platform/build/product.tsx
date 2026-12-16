@@ -64,7 +64,7 @@ export function ProductList({ map, jobs, nodes, release, profiles, busy, send, a
         <div role="group" aria-label="Status" className="flex flex-wrap gap-1.5">{statuses.map(s => { const on = filters.statuses.includes(s);
           return <button key={s} aria-pressed={on} className={pill(on)} onClick={() => set({ statuses: on ? filters.statuses.filter(x => x !== s) : [...filters.statuses, s] })}>
             <Dot status={s} />{statusWords[s]}<span className="tabular-nums text-muted-foreground">{counts[s]}</span></button>; })}</div>
-        <span aria-hidden className="hidden h-5 w-px bg-border sm:block" />
+        <span aria-hidden className="hidden h-5 w-px bg-form-line sm:block" />
         <div role="group" aria-label="Area" className="flex flex-wrap gap-1.5">
           {[undefined, ...areas].map(a => <button key={a ?? "all"} aria-pressed={filters.area === a} className={pill(filters.area === a)} onClick={() => set({ area: a })}>{a ?? "All areas"}</button>)}
         </div>
@@ -72,15 +72,15 @@ export function ProductList({ map, jobs, nodes, release, profiles, busy, send, a
       </div>
     </div>
 
-    {!map.features.length ? <p className="rounded-xl border p-6 text-center text-sm text-muted-foreground">Nothing here yet. The Mac maps the code when it connects; new ideas start in Talk.</p>
-      : !shown.length ? <div className="space-y-2 rounded-xl border p-6 text-center text-sm">
+    {!map.features.length ? <p className="rounded-xl bg-form-soft p-6 text-center text-sm text-muted-foreground">Nothing here yet. The Mac maps the code when it connects; new ideas start in Talk.</p>
+      : !shown.length ? <div className="space-y-2 rounded-xl bg-form-soft p-6 text-center text-sm">
         <p>Nothing matches{filtered ? " these filters" : ""}.</p>
         <div className="flex flex-wrap justify-center gap-2">
           {filtered && <button className={btn} onClick={() => setFilters({ statuses: filters.statuses })}>Clear filters</button>}
           {doneHidden && counts.done > 0 && <button className={btn} onClick={() => set({ statuses: [...filters.statuses, "done"] })}>Show done · {counts.done}</button>}
           {!filtered && !filters.statuses.length && <button className={btn} onClick={() => setFilters(defaultFilters)}>Show what&apos;s open</button>}
         </div></div>
-      : <ul className="divide-y overflow-hidden rounded-xl border">{shown.map(f => <li key={f.id} id={`item-${f.id}`} className="scroll-mt-24">
+      : <ul className="divide-y divide-form-line overflow-hidden rounded-xl bg-form-soft">{shown.map(f => <li key={f.id} id={`item-${f.id}`} className="scroll-mt-24">
         <button onClick={() => toggle(f.id)} aria-expanded={open.has(f.id)} aria-controls={`detail-${f.id}`}
           className="flex w-full items-start gap-3 px-4 py-3.5 text-left hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-none">
           <Dot status={f.status} className="mt-[7px]" />
@@ -154,7 +154,7 @@ export function AppMap({ map, nodes, edges, busy, send, ask, reveal }: { map: Pr
   const workOn = useMemo(() => { const m = new Map<string, Feature[]>(); for (const f of map.features) for (const p of f.workPageIds) m.set(p, [...(m.get(p) ?? []), f]); return m; }, [map]);
   return <section aria-labelledby="app-heading" className="space-y-3">
     <h2 id="app-heading" className={label}>The app</h2>
-    <ul className="divide-y overflow-hidden rounded-xl border">{sections.map(s => { const list = pages.filter(p => p.spec.section === s), isOpen = section === s;
+    <ul className="divide-y divide-form-line overflow-hidden rounded-xl bg-form-soft">{sections.map(s => { const list = pages.filter(p => p.spec.section === s), isOpen = section === s;
       const doing = list.filter(p => workOn.get(p.id)?.some(f => f.status === "doing")).length;
       return <li key={s}>
         <button onClick={() => { setSection(isOpen ? null : s); setPage(null); }} aria-expanded={isOpen} className="flex w-full items-center gap-3 px-4 py-3.5 text-left hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-none">
@@ -168,7 +168,7 @@ export function AppMap({ map, nodes, edges, busy, send, ask, reveal }: { map: Pr
               <span className="flex-1">{p.spec.name}</span>
               {features.length > 0 && <span className="text-xs text-muted-foreground">{plural(features.length, "feature")}</span>}
               {status && <span className="inline-flex items-center gap-1.5 text-xs text-form-notice"><Dot status="doing" />in work</span>}
-              {!!p.spec.draft && <span className="text-xs text-primary">description to confirm</span>}
+              {!!p.spec.draft && <span className="text-xs text-form-accent">description to confirm</span>}
               <Chevron open={pOpen} />
             </button>
             {pOpen && <PageDetail page={p} features={features.map(id => map.byId.get(id)!).filter(Boolean)} work={here} nodes={nodes} edges={edges} ask={ask} reveal={reveal} />}
@@ -201,7 +201,7 @@ function Watching({ nodes, edges, busy, send }: { nodes: MapNode[]; edges: Edge[
   const refs = nodes.filter(n => n.spec.kind === "reference" && n.spec.watch?.status !== "rejected");
   const linked = (id: string) => edges.filter(e => e.fromId === id && e.kind === "inspires").map(e => nodes.find(n => n.id === e.toId)?.spec.name).filter(Boolean);
   const suggestions = suggestedReferences.filter(r => !nodes.some(n => n.spec.watch?.url === r.url));
-  return <details className="group rounded-xl border px-4 py-3">
+  return <details className="group rounded-xl bg-form-soft px-4 py-3">
     <summary className="flex cursor-pointer list-none items-center gap-1.5 text-sm font-medium [&::-webkit-details-marker]:hidden">
       <svg aria-hidden viewBox="0 0 20 20" className="h-3.5 w-3.5 text-muted-foreground transition-transform group-open:rotate-90"><path d="M7.5 5l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
       Watching for ideas <span className="font-normal text-muted-foreground">{refs.length}</span></summary>
