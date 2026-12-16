@@ -1276,7 +1276,7 @@ export function PropertyMatchCampaignsDialog({
                         <div className="flex items-center justify-between gap-2">
                             <div>
                                 <div className="text-sm font-semibold text-form-ink">Campaigns</div>
-                                <div className="text-[11px] text-form-muted">{campaigns.length} shown</div>
+                                <div className="text-xs text-form-muted">{campaigns.length} shown</div>
                             </div>
                             <Button
                                 type="button"
@@ -1370,18 +1370,18 @@ export function PropertyMatchCampaignsDialog({
                                                 >
                                                     <div className="flex items-center justify-between gap-2">
                                                         <div className="truncate font-medium text-form-ink">{property.title}</div>
-                                                        {property.reference ? <Badge variant="outline" className="h-5 shrink-0 px-1.5 text-[10px]">{property.reference}</Badge> : null}
+                                                        {property.reference ? <Badge variant="outline" className="h-5 shrink-0 px-1.5 text-xs">{property.reference}</Badge> : null}
                                                     </div>
-                                                    <div className="truncate text-[11px] text-form-muted">
+                                                    <div className="truncate text-xs text-form-muted">
                                                         {[property.type, property.bedrooms != null ? `${property.bedrooms} bed` : null, property.propertyLocation || property.city, formatMoney(property.price)].filter(Boolean).join(" · ")}
                                                     </div>
                                                 </button>
                                             ))}
                                             {!propertySearchLoading && propertyQuery.trim().length === 1 ? (
-                                                <div className="rounded-md border border-dashed px-2 py-2 text-[11px] text-form-muted">Type one more character.</div>
+                                                <div className="rounded-md border border-dashed px-2 py-2 text-xs text-form-muted">Type one more character.</div>
                                             ) : null}
                                             {!propertySearchLoading && propertyQuery.trim().length !== 1 && properties.length === 0 ? (
-                                                <div className="rounded-md border border-dashed px-2 py-2 text-[11px] text-form-muted">
+                                                <div className="rounded-md border border-dashed px-2 py-2 text-xs text-form-muted">
                                                     {propertyQuery.trim() ? "No matching database properties." : "No recent database properties found."}
                                                 </div>
                                             ) : null}
@@ -1417,13 +1417,13 @@ export function PropertyMatchCampaignsDialog({
                                     <summary className="cursor-pointer px-2 py-2 text-xs font-medium text-form-body">
                                         <span className="flex items-center justify-between gap-2">
                                             <span>AI choice</span>
-                                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${defaultCampaignUsesSubscription ? "bg-form-added-bg text-form-added-text" : "bg-form-notice-bg text-form-notice"}`}>
+                                            <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${defaultCampaignUsesSubscription ? "bg-form-added-bg text-form-added-text" : "bg-form-notice-bg text-form-notice"}`}>
                                                 {defaultCampaignUsesSubscription ? "Included" : "Pay per use"}
                                             </span>
                                         </span>
                                     </summary>
                                     <div className="grid gap-2 border-t p-2">
-                                        <label className="text-[11px] font-medium text-form-body">How should this campaign use AI?</label>
+                                        <label className="text-xs font-medium text-form-body">How should this campaign use AI?</label>
                                         <AiModelSelect
                                             value={selectedCampaignModel || defaultCampaignModel}
                                             models={campaignModelOptions}
@@ -1433,14 +1433,14 @@ export function PropertyMatchCampaignsDialog({
                                             itemClassName="text-xs"
                                             placeholder={modelCatalogLoading ? "Loading models..." : "AI model"}
                                         />
-                                        <div className={`rounded-md border px-2 py-2 text-[11px] leading-snug ${defaultCampaignUsesSubscription ? "border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-form-added-bg text-form-added-text" : "border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg text-form-notice"}`}>
+                                        <div className={`rounded-md border px-2 py-2 text-xs leading-snug ${defaultCampaignUsesSubscription ? "border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-form-added-bg text-form-added-text" : "border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg text-form-notice"}`}>
                                             {defaultCampaignUsesSubscription
                                                 ? "Included with your existing ChatGPT subscription. This campaign adds no pay-per-use charge."
                                                 : "Pay per use. The AI service charges according to how much is used."}
                                         </div>
                                         {defaultCampaignUsesSubscription ? (
                                             <>
-                                                <label className="mt-1 text-[11px] font-medium text-form-body">If the included AI is unavailable</label>
+                                                <label className="mt-1 text-xs font-medium text-form-body">If the included AI is unavailable</label>
                                                 <select
                                                     value={campaignFallbackPolicy}
                                                     onChange={(event) => handleDefaultFallbackPolicyChange(event.target.value as FallbackPolicy)}
@@ -1450,14 +1450,14 @@ export function PropertyMatchCampaignsDialog({
                                                     <option value="same_provider">Keep using my subscription</option>
                                                     <option value="allow_paid">Continue with pay-per-use backup</option>
                                                 </select>
-                                                <div className="text-[10px] leading-snug text-form-muted">
+                                                <div className="text-xs leading-snug text-form-muted">
                                                     {campaignFallbackPolicy === "allow_paid"
                                                         ? "If subscription attempts fail, the campaign can continue using a service that charges by usage."
                                                         : "If there is a problem, the campaign will retry without switching to pay-per-use billing."}
                                                 </div>
                                             </>
                                         ) : (
-                                            <div className="text-[10px] leading-snug text-form-muted">
+                                            <div className="text-xs leading-snug text-form-muted">
                                                 If there is a problem, the campaign retries the selected pay-per-use service.
                                             </div>
                                         )}
@@ -1508,11 +1508,11 @@ export function PropertyMatchCampaignsDialog({
                                                 <div className="flex items-center justify-between gap-2">
                                                     <div className="truncate font-medium text-form-ink">{campaignLabel(campaign)}</div>
                                                     {campaign.property?.reference ? (
-                                                        <span className="shrink-0 font-mono text-[10px] text-form-muted">{campaign.property.reference}</span>
+                                                        <span className="shrink-0 font-mono text-xs text-form-muted">{campaign.property.reference}</span>
                                                     ) : null}
                                                 </div>
-                                                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-form-muted">
-                                                    <Badge variant="outline" className="h-5 px-1.5 text-[10px]">{campaign.status}</Badge>
+                                                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-form-muted">
+                                                    <Badge variant="outline" className="h-5 px-1.5 text-xs">{campaign.status}</Badge>
                                                     <span>{campaign.processedCandidates}/{campaign.totalCandidates} checked</span>
                                                     <span>
                                                         {campaign.queueCounts
@@ -1658,11 +1658,11 @@ export function PropertyMatchCampaignsDialog({
                                                     ) : null}
                                                     <span className="truncate">{activeProcessingStage}</span>
                                                 </div>
-                                                <div className="shrink-0 text-[11px] text-form-accent tabular-nums">
+                                                <div className="shrink-0 text-xs text-form-accent tabular-nums">
                                                     {activeElapsedTime} · {activeProgressPercent}% overall
                                                 </div>
                                             </div>
-                                            <div className="mt-1 text-[11px] leading-snug text-form-accent">
+                                            <div className="mt-1 text-xs leading-snug text-form-accent">
                                                 Checking recent contacts first. Good prospects go to Review; unclear contacts go to Missing info; poor fits go to Not suitable.
                                             </div>
                                             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-form-surface">
@@ -1671,25 +1671,25 @@ export function PropertyMatchCampaignsDialog({
                                                     style={{ width: `${activeProgressPercent}%` }}
                                                 />
                                             </div>
-                                            <div className="mt-2 grid grid-cols-2 gap-2 text-[11px] text-form-accent sm:grid-cols-4">
+                                            <div className="mt-2 grid grid-cols-2 gap-2 text-xs text-form-accent sm:grid-cols-4">
                                                 <div className="rounded border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-white/70 px-2 py-1">
-                                                    <div className="text-[10px] uppercase text-form-accent">Found prospects</div>
+                                                    <div className="text-xs text-form-accent">Found prospects</div>
                                                     <div className="font-medium tabular-nums">{activeQueueCounts.reviewCount} to review</div>
                                                 </div>
                                                 <div className="rounded border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-white/70 px-2 py-1">
-                                                    <div className="text-[10px] uppercase text-form-accent">Completed live</div>
+                                                    <div className="text-xs text-form-accent">Completed live</div>
                                                     <div className="font-medium tabular-nums">+{activeBatchProgress.analyzed} reviewed</div>
                                                 </div>
                                                 <div className="rounded border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-white/70 px-2 py-1">
-                                                    <div className="text-[10px] uppercase text-form-accent">Live activity</div>
+                                                    <div className="text-xs text-form-accent">Live activity</div>
                                                     <div className="font-medium tabular-nums">{activeVisibleWaitingCount} waiting · {activeVisibleProcessingCount} reviewing</div>
                                                 </div>
                                                 <div className="rounded border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-white/70 px-2 py-1">
-                                                    <div className="text-[10px] uppercase text-form-accent">Missing info</div>
+                                                    <div className="text-xs text-form-accent">Missing info</div>
                                                     <div className="font-medium tabular-nums">{activeQueueCounts.needsProfileVerificationCount} contacts</div>
                                                 </div>
                                             </div>
-                                            <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-form-accent">
+                                            <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-form-accent">
                                                 <span>{activeBatchProgress.message}</span>
                                                 <span>
                                                     {activeBatchProgress.pollCount > 0
@@ -1770,7 +1770,7 @@ export function PropertyMatchCampaignsDialog({
                                                 <div className="grid grid-cols-4 gap-1.5">
                                                     {QUEUE_OPTIONS.filter((item) => item.value !== "all").map((item) => (
                                                         <div key={item.value} className="rounded-md border bg-form-soft px-1.5 py-1.5">
-                                                            <div className="truncate text-[9px] uppercase text-form-muted">{item.label}</div>
+                                                            <div className="truncate text-xs text-form-muted">{item.label}</div>
                                                             <div className="mt-0.5 text-base font-semibold leading-none text-form-ink">
                                                                 {activeCountsAreExact ? campaignQueueCounts(activeCampaign)[item.countKey] : "…"}
                                                             </div>
@@ -1806,41 +1806,41 @@ export function PropertyMatchCampaignsDialog({
                                                         <div className="min-w-0">
                                                             <div className="flex min-w-0 flex-wrap items-center gap-2">
                                                                 <div className="truncate text-sm font-medium text-form-ink">{candidate.contact?.name || "Unnamed contact"}</div>
-                                                                <Badge variant="outline" className="h-5 text-[10px]">
+                                                                <Badge variant="outline" className="h-5 text-xs">
                                                                     {candidate.reviewerStatus}
                                                                 </Badge>
-                                                                <Badge variant={candidate.aiVerdict === "yes" ? "default" : candidate.aiVerdict === "maybe" ? "secondary" : "outline"} className="h-5 text-[10px]">
+                                                                <Badge variant={candidate.aiVerdict === "yes" ? "default" : candidate.aiVerdict === "maybe" ? "secondary" : "outline"} className="h-5 text-xs">
                                                                     {candidate.aiVerdict} {confidenceLabel(candidate.confidence)}
                                                                 </Badge>
-                                                                {candidate.aiReviewStatus ? <Badge variant="outline" className="h-5 text-[10px]">AI {candidate.aiReviewStatus}</Badge> : null}
+                                                                {candidate.aiReviewStatus ? <Badge variant="outline" className="h-5 text-xs">AI {candidate.aiReviewStatus}</Badge> : null}
                                                                 {needsProfileVerification ? (
-                                                                    <Badge variant="outline" className="h-5 border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg text-[10px] text-form-notice">
+                                                                    <Badge variant="outline" className="h-5 border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg text-xs text-form-notice">
                                                                         Needs info
                                                                     </Badge>
                                                                 ) : null}
                                                                 {candidate.contact?.profileVerificationStatus ? (
-                                                                    <Badge variant="outline" className="h-5 text-[10px]">
+                                                                    <Badge variant="outline" className="h-5 text-xs">
                                                                         {candidate.contact.profileVerificationStatus}
                                                                     </Badge>
                                                                 ) : null}
-                                                                {candidate.preferredChannel ? <Badge variant="outline" className="h-5 text-[10px]">{candidate.preferredChannel}</Badge> : null}
+                                                                {candidate.preferredChannel ? <Badge variant="outline" className="h-5 text-xs">{candidate.preferredChannel}</Badge> : null}
                                                             </div>
                                                             <div className="mt-1 text-xs text-form-muted">
                                                                 {candidateRequirementLine(candidate)}
                                                             </div>
                                                             {decisionDate ? (
-                                                                <div className="mt-1 text-[11px] text-form-muted">
+                                                                <div className="mt-1 text-xs text-form-muted">
                                                                     {candidate.sentAt ? "Sent" : "Reviewed"} {formatDecisionDate(decisionDate)}
                                                                 </div>
                                                             ) : null}
                                                             {aiRun?.modelUsed ? (
-                                                                <div className="mt-1 text-[11px] text-form-muted">
+                                                                <div className="mt-1 text-xs text-form-muted">
                                                                     AI model: {aiRun.modelUsed}
                                                                     {aiRun.modelRequested && aiRun.modelRequested !== aiRun.modelUsed ? ` (requested ${aiRun.modelRequested})` : ""}
                                                                     {aiRun.provider ? ` · ${aiRun.provider}` : ""}
                                                                 </div>
                                                             ) : null}
-                                                            <div className="mt-1 grid gap-1 text-[11px] text-form-muted sm:grid-cols-3">
+                                                            <div className="mt-1 grid gap-1 text-xs text-form-muted sm:grid-cols-3">
                                                                 {candidate.contact?.createdAt ? <span>Created {formatDecisionDate(candidate.contact.createdAt)}</span> : null}
                                                                 {candidate.conversation?.lastMessageAt ? <span>Last message {formatDecisionDate(candidate.conversation.lastMessageAt)}</span> : null}
                                                                 {candidate.contact?.updatedAt ? <span>Updated {formatDecisionDate(candidate.contact.updatedAt)}</span> : null}
@@ -1899,9 +1899,9 @@ export function PropertyMatchCampaignsDialog({
                                                                     >
                                                                         <div className="flex items-center justify-between gap-2">
                                                                             <span className="truncate font-medium">{dimension.label}</span>
-                                                                            <span className="shrink-0 text-[10px] uppercase">{dimension.status || "unknown"}</span>
+                                                                            <span className="shrink-0 text-xs">{dimension.status || "unknown"}</span>
                                                                         </div>
-                                                                        <div className="mt-0.5 truncate text-[11px] opacity-85">
+                                                                        <div className="mt-0.5 truncate text-xs opacity-85">
                                                                             {formatDimensionValue(dimension.propertyValue)} vs {formatDimensionValue(dimension.requirementValue)}
                                                                         </div>
                                                                     </div>
@@ -1911,26 +1911,26 @@ export function PropertyMatchCampaignsDialog({
                                                         {candidate.evidence?.decisionContext ? (
                                                             <div className="mt-2 grid gap-2 lg:grid-cols-2">
                                                                 <details className="group rounded border bg-form-surface">
-                                                                    <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-2 py-2 text-[10px] font-semibold uppercase text-form-body">
+                                                                    <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-2 py-2 text-xs font-medium text-form-body">
                                                                         <span>Contact requirements & history</span>
                                                                         <span className="flex shrink-0 items-center gap-1 normal-case font-normal text-form-muted">
                                                                             View
                                                                             <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
                                                                         </span>
                                                                     </summary>
-                                                                    <div className="border-t px-2 py-2 whitespace-pre-wrap text-[11px] leading-relaxed text-form-body">
+                                                                    <div className="border-t px-2 py-2 whitespace-pre-wrap text-xs leading-relaxed text-form-body">
                                                                         {candidate.evidence.decisionContext.contactSummary}
                                                                     </div>
                                                                 </details>
                                                                 <details className="group rounded border bg-form-surface">
-                                                                    <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-2 py-2 text-[10px] font-semibold uppercase text-form-body">
+                                                                    <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-2 py-2 text-xs font-medium text-form-body">
                                                                         <span>Property summary</span>
                                                                         <span className="flex shrink-0 items-center gap-1 normal-case font-normal text-form-muted">
                                                                             View
                                                                             <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
                                                                         </span>
                                                                     </summary>
-                                                                    <div className="border-t px-2 py-2 whitespace-pre-wrap text-[11px] leading-relaxed text-form-body">
+                                                                    <div className="border-t px-2 py-2 whitespace-pre-wrap text-xs leading-relaxed text-form-body">
                                                                         {candidate.evidence.decisionContext.propertySummary}
                                                                     </div>
                                                                 </details>

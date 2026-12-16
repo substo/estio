@@ -196,7 +196,7 @@ export function ContactVerificationProposals({
                                     type="button"
                                     size="sm"
                                     variant="ghost"
-                                    className="h-6 px-1.5 text-[11px]"
+                                    className="h-6 px-1.5 text-xs"
                                     disabled={!resolvedContactId || busyId === "verified"}
                                     onClick={markVerified}
                                     aria-label="Mark contact verified"
@@ -211,7 +211,7 @@ export function ContactVerificationProposals({
                         type="button"
                         size="sm"
                         variant="ghost"
-                        className="h-6 px-1.5 text-[11px]"
+                        className="h-6 px-1.5 text-xs"
                         disabled={!resolvedContactId || scanning}
                         onClick={scan}
                         title="Scan name, role, goal, requirements, and recent messages"
@@ -223,7 +223,7 @@ export function ContactVerificationProposals({
             </div>
 
             {visibleItems.length === 0 ? (
-                <div className="text-[11px] text-form-muted">No pending profile corrections.</div>
+                <div className="text-xs text-form-muted">No pending profile corrections.</div>
             ) : (
                 <div className="space-y-2">
                     {visibleItems.map((proposal) => {
@@ -231,21 +231,21 @@ export function ContactVerificationProposals({
                         return (
                             <div key={proposal.id} className="rounded-md border border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-[color:color-mix(in_srgb,var(--form-notice-bg)_60%,var(--form-surface))] p-2 text-xs text-form-body">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <Badge variant="outline" className={`h-5 text-[10px] ${statusClass(proposal.proposedSummary)}`}>
+                                    <Badge variant="outline" className={`h-5 text-xs ${statusClass(proposal.proposedSummary)}`}>
                                         {statusLabel(proposal.proposedSummary)}
                                     </Badge>
                                     {Number.isFinite(Number(proposal.confidence)) ? (
-                                        <span className="text-[10px] text-form-muted">{Math.round(Number(proposal.confidence) * 100)}%</span>
+                                        <span className="text-xs text-form-muted">{Math.round(Number(proposal.confidence) * 100)}%</span>
                                     ) : null}
                                 </div>
                                 <div className="mt-1 font-medium">{patchSummary(proposal.proposedPatch)}</div>
-                                {proposal.reasoning ? <div className="mt-1 text-[11px] text-form-body">{proposal.reasoning}</div> : null}
+                                {proposal.reasoning ? <div className="mt-1 text-xs text-form-body">{proposal.reasoning}</div> : null}
                                 <div className="mt-2 flex flex-wrap gap-1.5">
-                                    <Button type="button" size="sm" className="h-7 px-2 text-[11px]" disabled={isBusy} onClick={() => apply(proposal)}>
+                                    <Button type="button" size="sm" className="h-7 px-2 text-xs" disabled={isBusy} onClick={() => apply(proposal)}>
                                         {isBusy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Check className="mr-1.5 h-3.5 w-3.5" />}
                                         Apply correction
                                     </Button>
-                                    <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[11px]" disabled={isBusy} onClick={() => reject(proposal)}>
+                                    <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={isBusy} onClick={() => reject(proposal)}>
                                         <X className="mr-1.5 h-3.5 w-3.5" />
                                         Reject suggestion
                                     </Button>

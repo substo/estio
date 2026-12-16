@@ -101,7 +101,7 @@ export function CoordinatorTraceModal({
                                                 </div>
                                             </div>
                                             {typeof execution.usage?.cost === "number" && (
-                                                <div className="mt-0.5 font-mono text-[10px] text-[color:color-mix(in_srgb,var(--form-added-text)_80%,transparent)]">
+                                                <div className="mt-0.5 font-mono text-xs text-[color:color-mix(in_srgb,var(--form-added-text)_80%,transparent)]">
                                                     ${execution.usage.cost.toFixed(5)}
                                                 </div>
                                             )}
@@ -153,11 +153,11 @@ export function CoordinatorTraceModal({
                                                 <Activity className="h-3.5 w-3.5" />
                                                 <span className="font-mono">{typeof rawTrace.latencyMs === "number" ? `${rawTrace.latencyMs}ms` : "N/A"}</span>
                                             </div>
-                                            <span className="min-w-0 truncate font-mono text-[10px]">{rawTrace.traceId || "No trace ID"}</span>
+                                            <span className="min-w-0 truncate font-mono text-xs">{rawTrace.traceId || "No trace ID"}</span>
                                         </div>
                                     </div>
                                     <div className="min-w-0 sm:text-right">
-                                        <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-form-muted">Model</div>
+                                        <div className="mb-1 text-xs font-medium text-form-muted">Model</div>
                                         <Badge variant="outline" className="max-w-full truncate bg-form-soft font-mono text-xs">
                                             {rawTrace.usage?.model || "unknown-model"}
                                         </Badge>
@@ -173,20 +173,20 @@ export function CoordinatorTraceModal({
                                                     Prompt & Response
                                                 </CardTitle>
                                                 {rawTrace?.preview?.truncated && (
-                                                    <Badge variant="outline" className="w-fit text-[10px]">Preview capped</Badge>
+                                                    <Badge variant="outline" className="w-fit text-xs">Preview capped</Badge>
                                                 )}
                                             </div>
                                         </CardHeader>
                                         <CardContent className="grid gap-3 p-3 sm:grid-cols-2 sm:p-4">
                                             <div className="min-w-0">
-                                                <div className="mb-1 text-[10px] font-bold uppercase text-form-muted">Request</div>
-                                                <pre className="max-h-[42dvh] overflow-auto whitespace-pre-wrap break-words rounded bg-form-ink p-3 font-mono text-[11px] leading-relaxed text-form-canvas sm:max-h-[360px]">
+                                                <div className="mb-1 text-xs font-medium text-form-muted">Request</div>
+                                                <pre className="max-h-[42dvh] overflow-auto whitespace-pre-wrap break-words rounded bg-form-ink p-3 font-mono text-xs leading-relaxed text-form-canvas sm:max-h-[360px]">
                                                     {promptPreview}
                                                 </pre>
                                             </div>
                                             <div className="min-w-0">
-                                                <div className="mb-1 text-[10px] font-bold uppercase text-form-muted">Response</div>
-                                                <pre className="max-h-[42dvh] overflow-auto whitespace-pre-wrap break-words rounded bg-form-ink p-3 font-mono text-[11px] leading-relaxed text-form-canvas sm:max-h-[360px]">
+                                                <div className="mb-1 text-xs font-medium text-form-muted">Response</div>
+                                                <pre className="max-h-[42dvh] overflow-auto whitespace-pre-wrap break-words rounded bg-form-ink p-3 font-mono text-xs leading-relaxed text-form-canvas sm:max-h-[360px]">
                                                     {responsePreview}
                                                 </pre>
                                             </div>
@@ -253,7 +253,7 @@ export function CoordinatorTraceModal({
                                                     <div key={insight.id} className="rounded border bg-form-soft p-2 text-xs text-form-body">
                                                         <div className="flex justify-between gap-2">
                                                             <span className="font-semibold capitalize text-form-ink">{insight.category}</span>
-                                                            <span className="shrink-0 text-[10px] text-form-muted">{new Date(insight.createdAt).toLocaleDateString()}</span>
+                                                            <span className="shrink-0 text-xs text-form-muted">{new Date(insight.createdAt).toLocaleDateString()}</span>
                                                         </div>
                                                         {insight.text}
                                                     </div>
@@ -318,7 +318,7 @@ export function CoordinatorTraceModal({
                                         View Raw JSON
                                     </CollapsibleTrigger>
                                     <CollapsibleContent>
-                                        <pre className="mt-2 overflow-auto rounded-lg bg-form-ink p-3 font-mono text-[10px] text-form-canvas">
+                                        <pre className="mt-2 overflow-auto rounded-lg bg-form-ink p-3 font-mono text-xs text-form-canvas">
                                             {JSON.stringify(rawTrace, null, 2)}
                                         </pre>
                                     </CollapsibleContent>
@@ -347,12 +347,12 @@ function UsageStat({
 }) {
     return (
         <div className="rounded border bg-form-surface p-3">
-            <div className="flex items-center gap-1 text-[10px] font-bold uppercase text-form-muted">
+            <div className="flex items-center gap-1 text-xs font-medium text-form-muted">
                 {icon}
                 {label}
             </div>
             <div className={cn("font-mono text-sm font-semibold", valueClassName)}>{value}</div>
-            {description && <div className="text-[10px] text-form-muted">{description}</div>}
+            {description && <div className="text-xs text-form-muted">{description}</div>}
         </div>
     );
 }

@@ -13,12 +13,6 @@ export function formatTaskDueLabel(input?: Date | string | null, pattern = 'PPp'
   return format(date, pattern);
 }
 
-export function getTaskPriorityTone(priority: string) {
-  if (priority === 'high') return 'bg-red-100 text-red-700 border-red-200';
-  if (priority === 'low') return 'bg-slate-100 text-slate-700 border-slate-200';
-  return 'bg-amber-100 text-amber-700 border-amber-200';
-}
-
 export function getTaskUrgencyTone(dueAt: Date | string | null) {
   if (!dueAt) return 'bg-slate-50 text-slate-700 border-slate-200';
 

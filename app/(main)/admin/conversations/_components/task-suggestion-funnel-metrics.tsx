@@ -101,7 +101,7 @@ export function TaskSuggestionFunnelMetrics({
                         <div className="text-xs font-semibold text-form-ink">
                             Suggestion Funnel Metrics
                         </div>
-                        <Badge variant="outline" className="h-5 text-[10px] uppercase">
+                        <Badge variant="outline" className="h-5 text-xs">
                             {effectiveScope === "conversation" ? "Conversation" : "Location"}
                         </Badge>
                     </div>
@@ -110,7 +110,7 @@ export function TaskSuggestionFunnelMetrics({
                         type="button"
                         variant="ghost"
                         size="sm"
-                        className="h-7 gap-1.5 px-2 text-[11px]"
+                        className="h-7 gap-1.5 px-2 text-xs"
                         onClick={loadMetrics}
                         disabled={loading}
                     >
@@ -124,7 +124,7 @@ export function TaskSuggestionFunnelMetrics({
                         type="button"
                         variant={effectiveScope === "location" ? "secondary" : "ghost"}
                         size="sm"
-                        className="h-6 px-2 text-[10px]"
+                        className="h-6 px-2 text-xs"
                         onClick={() => setScope("location")}
                     >
                         Location
@@ -133,20 +133,20 @@ export function TaskSuggestionFunnelMetrics({
                         type="button"
                         variant={effectiveScope === "conversation" ? "secondary" : "ghost"}
                         size="sm"
-                        className="h-6 px-2 text-[10px]"
+                        className="h-6 px-2 text-xs"
                         disabled={!canUseConversationScope}
                         onClick={() => setScope("conversation")}
                     >
                         Conversation
                     </Button>
-                    <span className="mx-1 text-[10px] text-form-muted">|</span>
+                    <span className="mx-1 text-xs text-form-muted">|</span>
                     {[7, 30, 90].map((windowDays) => (
                         <Button
                             key={windowDays}
                             type="button"
                             variant={days === windowDays ? "secondary" : "ghost"}
                             size="sm"
-                            className="h-6 px-2 text-[10px]"
+                            className="h-6 px-2 text-xs"
                             onClick={() => setDays(windowDays as WindowDays)}
                         >
                             {windowDays}d
@@ -155,7 +155,7 @@ export function TaskSuggestionFunnelMetrics({
                 </div>
 
                 {error ? (
-                    <div className="rounded-md border border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg px-2 py-1.5 text-[11px] text-form-danger">
+                    <div className="rounded-md border border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg px-2 py-1.5 text-xs text-form-danger">
                         {error}
                     </div>
                 ) : null}
@@ -171,32 +171,32 @@ export function TaskSuggestionFunnelMetrics({
                     <div className="space-y-3">
                         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                             <div className="rounded border bg-form-surface p-2">
-                                <div className="text-[10px] uppercase text-form-muted">Generates</div>
+                                <div className="text-xs text-form-muted">Generates</div>
                                 <div className="text-sm font-semibold text-form-ink">
                                     {formatCount(data.totals.generateRequested)}
                                 </div>
                             </div>
                             <div className="rounded border bg-form-surface p-2">
-                                <div className="text-[10px] uppercase text-form-muted">Suggestions</div>
+                                <div className="text-xs text-form-muted">Suggestions</div>
                                 <div className="text-sm font-semibold text-form-ink">
                                     {formatCount(data.totals.suggestionsGenerated)}
                                 </div>
                             </div>
                             <div className="rounded border bg-form-surface p-2">
-                                <div className="text-[10px] uppercase text-form-muted">Apply Clicks</div>
+                                <div className="text-xs text-form-muted">Apply Clicks</div>
                                 <div className="text-sm font-semibold text-form-ink">
                                     {formatCount(data.totals.applyRequested)}
                                 </div>
                             </div>
                             <div className="rounded border bg-form-surface p-2">
-                                <div className="text-[10px] uppercase text-form-muted">Tasks Created</div>
+                                <div className="text-xs text-form-muted">Tasks Created</div>
                                 <div className="text-sm font-semibold text-form-ink">
                                     {formatCount(data.totals.tasksCreated)}
                                 </div>
                             </div>
                         </div>
 
-                        <div className="grid grid-cols-1 gap-2 text-[11px] sm:grid-cols-3">
+                        <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-3">
                             <div className="rounded border bg-form-surface px-2 py-1.5 text-form-body">
                                 Generate success: <span className="font-semibold">{formatPercent(data.rates.generateSuccessRate)}</span>
                             </div>
@@ -208,7 +208,7 @@ export function TaskSuggestionFunnelMetrics({
                             </div>
                         </div>
 
-                        <div className="grid grid-cols-1 gap-2 text-[11px] sm:grid-cols-3">
+                        <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-3">
                             <div className="rounded border bg-form-surface px-2 py-1.5 text-form-body">
                                 Avg suggestions / generate: <span className="font-semibold">{formatAvg(data.averages.suggestionsPerGeneration)}</span>
                             </div>
@@ -222,12 +222,12 @@ export function TaskSuggestionFunnelMetrics({
 
                         {recentDailyRows.length > 0 ? (
                             <div className="rounded border bg-form-surface">
-                                <div className="border-b px-2 py-1.5 text-[10px] font-semibold uppercase text-form-muted">
+                                <div className="border-b px-2 py-1.5 text-xs font-medium text-form-muted">
                                     Daily Trend (latest 8 days with events)
                                 </div>
                                 <div className="max-h-44 overflow-y-auto">
                                     {recentDailyRows.map((row) => (
-                                        <div key={row.date} className="grid grid-cols-5 gap-2 px-2 py-1.5 text-[11px] border-b last:border-b-0">
+                                        <div key={row.date} className="grid grid-cols-5 gap-2 px-2 py-1.5 text-xs border-b last:border-b-0">
                                             <span className="font-medium text-form-body">{formatDateLabel(row.date)}</span>
                                             <span className="text-form-body">Gen {row.generateRequested}</span>
                                             <span className="text-form-body">Sug {row.suggestionsGenerated}</span>
@@ -238,19 +238,19 @@ export function TaskSuggestionFunnelMetrics({
                                 </div>
                             </div>
                         ) : (
-                            <div className="rounded border bg-form-surface px-2 py-1.5 text-[11px] text-form-muted">
+                            <div className="rounded border bg-form-surface px-2 py-1.5 text-xs text-form-muted">
                                 No telemetry events in the selected time window.
                             </div>
                         )}
 
                         {data.failures.length > 0 ? (
                             <div className="rounded border bg-form-surface px-2 py-1.5">
-                                <div className="mb-1 text-[10px] font-semibold uppercase text-form-muted">Top Failures</div>
+                                <div className="mb-1 text-xs font-medium text-form-muted">Top Failures</div>
                                 <div className="space-y-1">
                                     {data.failures.map((failure) => (
-                                        <div key={failure.reason} className="flex items-start justify-between gap-2 text-[11px]">
+                                        <div key={failure.reason} className="flex items-start justify-between gap-2 text-xs">
                                             <span className="text-form-body">{failure.reason}</span>
-                                            <Badge variant="outline" className="h-5 text-[10px]">
+                                            <Badge variant="outline" className="h-5 text-xs">
                                                 {failure.count}
                                             </Badge>
                                         </div>
