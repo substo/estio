@@ -125,13 +125,13 @@ export function SiteSettingsForm({
     const ThemePreview = () => (
         <div className="border rounded-xl overflow-hidden shadow-sm mt-6">
             <div className="bg-form-soft border-b px-4 py-2 text-xs font-medium text-form-muted flex justify-between items-center">
-                <span>Theme Preview</span>
-                <span className="bg-form-surface px-2 py-0.5 rounded border text-xs">Live Updates</span>
+                <span>Theme preview</span>
+                <span className="bg-form-surface px-2 py-0.5 rounded border text-xs">Live updates</span>
             </div>
             {/* Mock Header */}
             <div className="border-b px-6 py-4 flex justify-between items-center" style={{ backgroundColor: backgroundColor }}>
                 <div>
-                    <h4 className="font-bold text-lg leading-tight" style={{ color: primaryColor }}>{brandName || "Brand Name"}</h4>
+                    <h4 className="font-bold text-lg leading-tight" style={{ color: primaryColor }}>{brandName || "Brand name"}</h4>
                     {brandTagline && <p className="text-xs" style={{ color: textColor }}>{brandTagline}</p>}
                 </div>
                 <nav className="hidden md:flex gap-4 text-sm font-medium" style={{ color: textColor }}>
@@ -145,7 +145,7 @@ export function SiteSettingsForm({
             <div className="relative h-64 flex flex-col items-center justify-center text-center px-4 overflow-hidden" style={{ backgroundColor: accentColor }}>
                 {hero.backgroundImage && <img src={hero.backgroundImage} className="absolute inset-0 w-full h-full object-cover opacity-20" alt="Hero BG" />}
                 <div className="relative z-10 max-w-lg space-y-3">
-                    <h2 className="text-3xl font-extrabold tracking-tight" style={{ color: textColor }}>{hero.headline || "Your Main Headline"}</h2>
+                    <h2 className="text-3xl font-extrabold tracking-tight" style={{ color: textColor }}>{hero.headline || "Your main headline"}</h2>
                     <p className="text-lg opacity-80" style={{ color: textColor }}>{hero.subheadline || "Subheadline goes here describing the value proposition."}</p>
                     <div className="pt-2">
                         <button className="px-6 py-2.5 rounded-lg text-white font-medium shadow-md hover:opacity-90 transition-opacity" style={{ backgroundColor: primaryColor }}>
@@ -176,7 +176,7 @@ export function SiteSettingsForm({
                 <div className="relative z-10">
                     <div className="flex items-center gap-2 mb-2 text-form-accent">
                         <Sparkles className="w-5 h-5" />
-                        <h3 className="text-lg font-bold">AI Theme Designer</h3>
+                        <h3 className="text-lg font-bold">AI theme designer</h3>
                     </div>
 
                     <div className="space-y-4">
@@ -193,7 +193,7 @@ export function SiteSettingsForm({
                                 onChange={(e) => setUseResearchUrl(e.target.checked)}
                             />
                             <label htmlFor="useResearchUrl" className="text-sm font-medium text-form-accent cursor-pointer select-none">
-                                Research details from "Existing Website URL"
+                                Research details from "Existing website URL"
                             </label>
                         </div>
 
@@ -247,9 +247,9 @@ export function SiteSettingsForm({
                 {realEstateEnabled && <>
                 {/* Domain Section */}
                 <div className="space-y-4">
-                    <h3 className="text-lg font-medium">Domain Configuration</h3>
+                    <h3 className="text-lg font-medium">Domain configuration</h3>
                     <div className="grid gap-2">
-                        <Label htmlFor="locationName">Location Name</Label>
+                        <Label htmlFor="locationName">Location name</Label>
                         <Input
                             id="locationName"
                             name="locationName"
@@ -261,7 +261,7 @@ export function SiteSettingsForm({
                         </p>
                     </div>
                     <div className="grid gap-2">
-                        <Label htmlFor="locationTimeZone">Default Location Timezone (IANA)</Label>
+                        <Label htmlFor="locationTimeZone">Default location timezone (IANA)</Label>
                         <Input
                             id="locationTimeZone"
                             name="locationTimeZone"
@@ -291,7 +291,7 @@ export function SiteSettingsForm({
                 {/* Location Market Context */}
                 <div className="space-y-4">
                     <div>
-                        <h3 className="text-lg font-medium">Property Market</h3>
+                        <h3 className="text-lg font-medium">Property market</h3>
                         <p className="text-sm text-muted-foreground">
                             Defines the geography, currency, and languages used when matching campaign properties for this location only.
                         </p>
@@ -410,7 +410,7 @@ export function SiteSettingsForm({
                     {/* Brand Identity */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <div className="space-y-4">
-                            <Label>Brand Logo</Label>
+                            <Label>Brand logo</Label>
                             {logoUrl ? (
                                 <div className="relative w-full h-32 rounded-lg overflow-hidden border bg-form-soft flex items-center justify-center">
                                     <img src={logoUrl} alt="Brand Logo" className="max-w-full max-h-full object-contain p-2" />
@@ -428,15 +428,15 @@ export function SiteSettingsForm({
                                 <MediaUploader
                                     locationId={locationId}
                                     onUploadComplete={(url) => setLogoUrl(url)}
-                                    label="Upload Logo"
+                                    label="Upload logo"
                                     maxSizeMB={5}
                                 />
                             )}
-                            <p className="text-xs text-muted-foreground">Main Logo (Dark Color) - Used on White Header.</p>
+                            <p className="text-xs text-muted-foreground">Main logo (dark colour) - used on white header.</p>
                         </div>
 
                         <div className="space-y-4">
-                            <Label>Alternative Logo (Light/White)</Label>
+                            <Label>Alternative logo (light/white)</Label>
                             {lightLogoUrl ? (
                                 <div className="relative w-full h-32 rounded-lg overflow-hidden border bg-form-ink flex items-center justify-center">
                                     <img src={lightLogoUrl} alt="Light Logo" className="max-w-full max-h-full object-contain p-2" />
@@ -454,16 +454,16 @@ export function SiteSettingsForm({
                                 <MediaUploader
                                     locationId={locationId}
                                     onUploadComplete={(url) => setLightLogoUrl(url)}
-                                    label="Upload Light Logo"
+                                    label="Upload light logo"
                                     maxSizeMB={5}
                                 />
                             )}
-                            <p className="text-xs text-muted-foreground">Used on Transparent Header (Dark Backgrounds).</p>
+                            <p className="text-xs text-muted-foreground">Used on transparent header (dark backgrounds).</p>
                         </div>
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                             <div className="space-y-4">
-                                <Label>Brand Icon (UI)</Label>
+                                <Label>Brand icon (UI)</Label>
                                 {iconUrl ? (
                                     <div className="relative w-full h-32 rounded-lg overflow-hidden border bg-form-soft flex items-center justify-center">
                                         <img src={iconUrl} alt="Brand Icon" className="max-w-full max-h-full object-contain p-2" />
@@ -481,7 +481,7 @@ export function SiteSettingsForm({
                                     <MediaUploader
                                         locationId={locationId}
                                         onUploadComplete={(url) => setIconUrl(url)}
-                                        label="Upload Icon"
+                                        label="Upload icon"
                                         maxSizeMB={2}
                                     />
                                 )}
@@ -489,7 +489,7 @@ export function SiteSettingsForm({
                             </div>
 
                             <div className="space-y-4">
-                                <Label>Favicon (Browser Tab)</Label>
+                                <Label>Favicon (browser tab)</Label>
                                 {faviconUrl ? (
                                     <div className="relative w-full h-32 rounded-lg overflow-hidden border bg-form-soft flex items-center justify-center">
                                         <img src={faviconUrl} alt="Favicon" className="max-w-full max-h-full object-contain p-2" />
@@ -507,7 +507,7 @@ export function SiteSettingsForm({
                                     <MediaUploader
                                         locationId={locationId}
                                         onUploadComplete={(url) => setFaviconUrl(url)}
-                                        label="Upload Favicon"
+                                        label="Upload favicon"
                                         maxSizeMB={1}
                                     />
                                 )}
@@ -517,7 +517,7 @@ export function SiteSettingsForm({
 
                         <div className="space-y-4">
                             <div className="grid gap-2">
-                                <Label htmlFor="brandName">Brand Name (Top Line)</Label>
+                                <Label htmlFor="brandName">Brand name (top line)</Label>
                                 <Input
                                     id="brandName"
                                     name="brandName"
@@ -527,7 +527,7 @@ export function SiteSettingsForm({
                                 />
                             </div>
                             <div className="grid gap-2">
-                                <Label htmlFor="brandTagline">Tagline (Bottom Line)</Label>
+                                <Label htmlFor="brandTagline">Tagline (bottom line)</Label>
                                 <Input
                                     id="brandTagline"
                                     name="brandTagline"
@@ -541,7 +541,7 @@ export function SiteSettingsForm({
 
                     <div className="grid grid-cols-2 gap-4 pt-4">
                         <div className="grid gap-2">
-                            <Label htmlFor="primaryColor">Primary Brand Color</Label>
+                            <Label htmlFor="primaryColor">Primary brand colour</Label>
                             <div className="flex gap-2">
                                 <Input
                                     id="primaryColor"
@@ -571,7 +571,7 @@ export function SiteSettingsForm({
                     >
                         <CollapsibleTrigger asChild>
                             <Button variant="ghost" size="sm" className="w-full justify-between p-0 hover:bg-transparent">
-                                <span className="text-sm font-semibold text-form-ink">Advanced Color Palette</span>
+                                <span className="text-sm font-semibold text-form-ink">Advanced colour palette</span>
                                 {isAdvancedColorsOpen ? (
                                     <ChevronUp className="h-4 w-4 text-form-muted" />
                                 ) : (
@@ -582,7 +582,7 @@ export function SiteSettingsForm({
                         <CollapsibleContent className="space-y-4 pt-4">
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <div className="grid gap-2">
-                                    <Label htmlFor="secondaryColor">Secondary Color</Label>
+                                    <Label htmlFor="secondaryColor">Secondary colour</Label>
                                     <div className="flex gap-2">
                                         <Input
                                             id="secondaryColor"
@@ -602,7 +602,7 @@ export function SiteSettingsForm({
                                 </div>
 
                                 <div className="grid gap-2">
-                                    <Label htmlFor="accentColor">Accent / Hero Background</Label>
+                                    <Label htmlFor="accentColor">Accent / hero background</Label>
                                     <div className="flex gap-2">
                                         <Input
                                             id="accentColor"
@@ -622,7 +622,7 @@ export function SiteSettingsForm({
                                 </div>
 
                                 <div className="grid gap-2">
-                                    <Label htmlFor="backgroundColor">Page Background</Label>
+                                    <Label htmlFor="backgroundColor">Page background</Label>
                                     <div className="flex gap-2">
                                         <Input
                                             id="backgroundColor"
@@ -641,7 +641,7 @@ export function SiteSettingsForm({
                                 </div>
 
                                 <div className="grid gap-2">
-                                    <Label htmlFor="textColor">Main Text Color</Label>
+                                    <Label htmlFor="textColor">Main text colour</Label>
                                     <div className="flex gap-2">
                                         <Input
                                             id="textColor"
@@ -668,7 +668,7 @@ export function SiteSettingsForm({
 
                 {/* Contact Information Section */}
                 <div className="space-y-4">
-                    <h3 className="text-lg font-medium">Contact Information (Footer)</h3>
+                    <h3 className="text-lg font-medium">Contact information (footer)</h3>
                     <div className="grid gap-4">
                         <div className="grid gap-2">
                             <Label htmlFor="contactAddress">Address</Label>
@@ -680,7 +680,7 @@ export function SiteSettingsForm({
                             />
                         </div>
                         <div className="grid gap-2">
-                            <Label htmlFor="contactMapsLink">Google Maps Link</Label>
+                            <Label htmlFor="contactMapsLink">Google Maps link</Label>
                             <Input
                                 id="contactMapsLink"
                                 name="contactMapsLink"
@@ -689,7 +689,7 @@ export function SiteSettingsForm({
                             />
                         </div>
                         <div className="grid gap-2">
-                            <Label htmlFor="contactMapsLinkTitle">Google Maps Link Title (SEO)</Label>
+                            <Label htmlFor="contactMapsLinkTitle">Google Maps link title (SEO)</Label>
                             <Input
                                 id="contactMapsLinkTitle"
                                 name="contactMapsLinkTitle"
@@ -702,7 +702,7 @@ export function SiteSettingsForm({
                         </div>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div className="grid gap-2">
-                                <Label htmlFor="contactMobile">Mobile Number</Label>
+                                <Label htmlFor="contactMobile">Mobile number</Label>
                                 <Input
                                     id="contactMobile"
                                     name="contactMobile"
@@ -711,7 +711,7 @@ export function SiteSettingsForm({
                                 />
                             </div>
                             <div className="grid gap-2">
-                                <Label htmlFor="contactLandline">Landline Number</Label>
+                                <Label htmlFor="contactLandline">Landline number</Label>
                                 <Input
                                     id="contactLandline"
                                     name="contactLandline"
@@ -736,10 +736,10 @@ export function SiteSettingsForm({
 
                 {/* Header Style Section */}
                 <div className="space-y-4">
-                    <h3 className="text-lg font-medium">Header Configuration</h3>
+                    <h3 className="text-lg font-medium">Header configuration</h3>
                     <div className="grid gap-4">
                         <div className="grid gap-2">
-                            <Label htmlFor="headerStyle">Default Header Style</Label>
+                            <Label htmlFor="headerStyle">Default header style</Label>
                             <select
                                 id="headerStyle"
                                 name="headerStyle"
@@ -748,7 +748,7 @@ export function SiteSettingsForm({
                                 onChange={(e) => setHeaderStyle(e.target.value)}
                             >
                                 <option value="transparent">Transparent (Overlay)</option>
-                                <option value="solid">Solid Color (Background)</option>
+                                <option value="solid">Solid colour (background)</option>
                             </select>
                             <p className="text-sm text-muted-foreground">
                                 <strong>Transparent:</strong> Header background is clear, overlaying the hero image. Becomes solid on scroll.<br />
@@ -765,9 +765,9 @@ export function SiteSettingsForm({
                         <ExternalLink className="w-5 h-5" />
                     </div>
                     <div>
-                        <h4 className="font-semibold text-sm">Navigation Menu</h4>
+                        <h4 className="font-semibold text-sm">Navigation menu</h4>
                         <p className="text-xs text-muted-foreground">
-                            Manage your site&apos;s header and footer links in the dedicated <Link href="/admin/content/website/navigation" className="text-form-accent hover:underline">Navigation Builder</Link>.
+                            Manage your site&apos;s header and footer links in the dedicated <Link href="/admin/content/website/navigation" className="text-form-accent hover:underline">Navigation builder</Link>.
                         </p>
                     </div>
                 </div>
