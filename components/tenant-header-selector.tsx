@@ -23,7 +23,7 @@ export function TenantHeaderSelector({ app, product, activeLocationId, locations
   }
   return <div className="min-w-0" aria-label={`${app === "substo" ? "Substo" : "Estio"} tenant`}>
     {platformLoginLocations && activeLocationId
-      ? <PlatformLocationLoginSwitcher activeLocationId={activeLocationId} locations={platformLoginLocations} product={product} directLocationIds={locations.map((location) => location.id)} onDirectSelection={select} />
+      ? <PlatformLocationLoginSwitcher activeLocationId={activeLocationId} locations={platformLoginLocations} product={product} />
       : <TenantSelector activeLocationId={activeLocationId} locations={locations} noun={app === "substo" ? "brand" : "location"} onSelect={select} />}
   </div>;
 }

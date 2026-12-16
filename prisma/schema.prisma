@@ -75,6 +75,7 @@ model Location {
   userNotifications             UserNotification[]
   locationSessionActivities     LocationSessionActivity[]
   impersonationAudits           ImpersonationAudit[]
+  platformLocationAccessAudits  PlatformLocationAccessAudit[]
   taskReminderJobs              TaskReminderJob[]
   scheduledMessages             ScheduledMessage[]
   scrapingConnections           ScrapingConnection[]
@@ -287,6 +288,7 @@ model User {
   locationSessionActivities    LocationSessionActivity[]
   impersonationsStarted        ImpersonationAudit[] @relation("ImpersonationActor")
   impersonationsReceived       ImpersonationAudit[] @relation("ImpersonationTarget")
+  platformLocationAccesses     PlatformLocationAccessAudit[]
   locationInvitationsSent      LocationInvitation[] @relation("LocationInvitationInvitedBy")
   locationInvitationsAccepted  LocationInvitation[] @relation("LocationInvitationAcceptedBy")
   taskReminderJobs             TaskReminderJob[]
@@ -1214,6 +1216,19 @@ model ImpersonationAudit {
   @@index([targetUserId, createdAt(sort: Desc)])
   @@index([locationId, createdAt(sort: Desc)])
   @@index([status, sessionExpiresAt])
+}
+
+model PlatformLocationAccessAudit {
+  id          String   @id @default(cuid())
+  createdAt   DateTime @default(now())
+  actorUserId String
+  locationId  String
+
+  actor    User     @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  location Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
+
+  @@index([actorUserId, createdAt(sort: Desc)])
+  @@index([locationId, createdAt(sort: Desc)])
 }
 
 model UserOffboardingAudit {

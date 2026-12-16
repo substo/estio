@@ -8,7 +8,7 @@ import db from "@/lib/db";
 import {
   chooseActiveLocation,
   intersectAuthorizedLocations,
-  scopeDirectLocationsForSession,
+  sessionLocationsFor,
   type AuthorizedLocation,
 } from "@/lib/auth/active-location-policy";
 import { extractImpersonationClaim } from "@/lib/auth/impersonation-policy";
@@ -38,7 +38,7 @@ export type ActiveLocationResolution = {
   status: "unauthenticated" | "no_access" | "selection_required" | "authorized";
   clerkUserId: string | null;
   user: LocalIdentity | null;
-  location: (Location & { membershipRole: AuthorizedLocation["role"]; contactAccessScope: AuthorizedLocation["contactAccessScope"] }) | null;
+  location: (Location & { membershipRole: AuthorizedLocation["role"]; contactAccessScope: AuthorizedLocation["contactAccessScope"]; access: AuthorizedLocation["access"] }) | null;
   role: AuthorizedLocation["role"] | null;
   availableLocations: AuthorizedLocation[];
   locationCount: number;
@@ -80,7 +80,11 @@ export const resolveActiveLocation = cache(async (): Promise<ActiveLocationResol
   if (authState.actor && !impersonation) {
     return { status: "no_access", clerkUserId, user: null, location: null, role: null, availableLocations: [], locationCount: 0 };
   }
-  const sessionLocations = scopeDirectLocationsForSession(authorizedLocations, {
+  // Only a platform administrator in the Estio realm needs the realm's full Location list.
+  const allRealmLocations = user.platformRole === "PLATFORM_ADMIN" && realm === "estio" && !impersonation
+    ? await db.location.findMany({ where: { authRealm: realm }, select: { id: true, name: true, isPlatformMaster: true } })
+    : [];
+  const sessionLocations = sessionLocationsFor(authorizedLocations, allRealmLocations, {
     platformRole: user.platformRole,
     isImpersonating: Boolean(impersonation),
   });
@@ -88,7 +92,10 @@ export const resolveActiveLocation = cache(async (): Promise<ActiveLocationResol
     ? sessionLocations.filter((location) => location.id === impersonation.locationId)
     : sessionLocations;
   const requestedLocationId = impersonation?.locationId ?? (await cookies()).get(ACTIVE_LOCATION_COOKIE)?.value;
-  const selection = chooseActiveLocation(availableLocations, requestedLocationId);
+  const platformDefaultId = user.platformRole === "PLATFORM_ADMIN" && !impersonation
+    ? availableLocations.find((location) => location.isPlatformMaster)?.id
+    : undefined;
+  const selection = chooseActiveLocation(availableLocations, requestedLocationId, platformDefaultId);
   const localIdentity: LocalIdentity = {
     id: user.id, clerkId: user.clerkId, firstName: user.firstName, lastName: user.lastName,
     phone: user.phone, timeZone: user.timeZone, platformRole: user.platformRole,
@@ -103,7 +110,7 @@ export const resolveActiveLocation = cache(async (): Promise<ActiveLocationResol
   }
   return {
     status: "authorized", clerkUserId, user: localIdentity,
-    location: { ...fullLocation, membershipRole: selection.location.role, contactAccessScope: selection.location.contactAccessScope },
+    location: { ...fullLocation, membershipRole: selection.location.role, contactAccessScope: selection.location.contactAccessScope, access: selection.location.access },
     role: selection.location.role, availableLocations, locationCount: availableLocations.length,
   };
 });
@@ -120,7 +127,7 @@ export const validateActiveLocationSelection = cache(async (locationId: string):
   if (!fullLocation || fullLocation.authRealm !== await getRequestAuthRealm()) return { ...resolution, status: "no_access", location: null, role: null };
   return {
     ...resolution, status: "authorized",
-    location: { ...fullLocation, membershipRole: selected.role, contactAccessScope: selected.contactAccessScope },
+    location: { ...fullLocation, membershipRole: selected.role, contactAccessScope: selected.contactAccessScope, access: selected.access },
     role: selected.role,
   };
 });

@@ -24,6 +24,10 @@ export async function getAppShellData({ app, resolution, studioLocationId, imper
     location ? getLocationConfig(location.id) : null,
     platformAdmin ? listPlatformLocationLoginOptions(platformAdmin.internalUserId) : null,
   ]);
+  const platformMaster = resolution.availableLocations.find((option) => option.isPlatformMaster);
+  const platformAccess = location?.access === "platform" && platformMaster && !impersonation
+    ? { locationName: location.name || "this Location", platformLocationId: platformMaster.id, platformLocationName: platformMaster.name || "platform Location" }
+    : null;
   const theme = siteConfig?.theme as { logo?: { url?: string; lightUrl?: string } } | null | undefined;
   return {
     app,
@@ -31,6 +35,7 @@ export async function getAppShellData({ app, resolution, studioLocationId, imper
     locations: resolution.availableLocations.map((option) => ({ id: option.id, name: option.name })),
     platformLoginLocations,
     impersonation,
+    platformAccess,
     logoUrl: theme?.logo?.url,
     lightUrl: theme?.logo?.lightUrl,
     // Same rule as getLocationAiUsageSummary: location-wide spend is for location admins.

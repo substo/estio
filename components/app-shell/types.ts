@@ -1,4 +1,5 @@
 import type { ImpersonationBannerData } from "@/app/(main)/admin/_components/impersonation-banner"
+import type { PlatformAccessBannerData } from "@/app/(main)/admin/_components/platform-access-banner"
 import type { PlatformLocationLoginOption } from "@/lib/auth/platform-location-options"
 import type { TenantOption } from "@/components/tenant-selector"
 
@@ -12,6 +13,8 @@ export type AppShellData = {
   locations: TenantOption[]
   platformLoginLocations: PlatformLocationLoginOption[] | null
   impersonation: ImpersonationBannerData | null
+  /** Set when a platform administrator views a Location they are not a member of. */
+  platformAccess: PlatformAccessBannerData | null
   logoUrl?: string
   lightUrl?: string
   /** Location-wide AI spend is admin-only; known up front so its header slot never pops in or out. */

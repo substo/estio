@@ -68,14 +68,18 @@ export function buildLocationChatGptConnectionPayload(input: {
 
 const defaultDependencies: ProvisioningDependencies = {
     authorize: async ({ locationId, actorUserId }) => {
-        const [location, role] = await Promise.all([
-            db.location.findUnique({ where: { id: locationId }, select: { id: true } }),
+        const [location, role, actor] = await Promise.all([
+            db.location.findUnique({ where: { id: locationId }, select: { id: true, authRealm: true } }),
             db.userLocationRole.findUnique({
                 where: { userId_locationId: { userId: actorUserId, locationId } },
                 select: { role: true },
             }),
+            db.user.findUnique({ where: { id: actorUserId }, select: { platformRole: true, authRealm: true } }),
         ]);
-        return Boolean(location?.id) && role?.role === "ADMIN";
+        if (!location?.id) return false;
+        if (role?.role === "ADMIN") return true;
+        // A platform administrator acts as ADMIN in every Estio Location (no membership row).
+        return actor?.platformRole === "PLATFORM_ADMIN" && actor.authRealm === "estio" && location.authRealm === "estio";
     },
     validate: async (accessToken) => {
         const status = await validateChatGptSubscriptionConnection({ accessToken });

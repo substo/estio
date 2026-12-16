@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chooseActiveLocation, intersectAuthorizedLocations, scopeDirectLocationsForSession } from "./active-location-policy";
+import { chooseActiveLocation, intersectAuthorizedLocations, sessionLocationsFor } from "./active-location-policy";
 
 const adminRole = { role: "ADMIN" as const, contactAccessScope: "LOCATION_WIDE" as const };
 
@@ -45,22 +45,53 @@ test("connections and roles are both required and removed membership invalidates
   assert.equal(chooseActiveLocation(afterRemoval, "valid").location?.id, "other");
 });
 
-test("a platform administrator opens only the Estio master location directly", () => {
-  const locations = intersectAuthorizedLocations({
-    connectedLocations: [
-      { id: "customer", name: "Customer", isPlatformMaster: false },
-      { id: "estio", name: "Estio", isPlatformMaster: true },
-    ],
+const realmLocations = [
+  { id: "customer", name: "Customer", isPlatformMaster: false },
+  { id: "estio", name: "Estio", isPlatformMaster: true },
+  { id: "other", name: "Other", isPlatformMaster: false },
+];
+
+function adminMemberships() {
+  return intersectAuthorizedLocations({
+    connectedLocations: [realmLocations[0], realmLocations[1]],
     roles: [
-      { locationId: "customer", ...adminRole },
+      { locationId: "customer", role: "MEMBER", contactAccessScope: "ASSIGNED_ONLY" },
       { locationId: "estio", ...adminRole },
     ],
   });
+}
 
-  assert.deepEqual(
-    scopeDirectLocationsForSession(locations, { platformRole: "PLATFORM_ADMIN", isImpersonating: false }).map((location) => location.id),
-    ["estio"],
-  );
-  assert.equal(scopeDirectLocationsForSession(locations, { platformRole: "PLATFORM_ADMIN", isImpersonating: true }).length, 2);
-  assert.equal(scopeDirectLocationsForSession(locations, { platformRole: "STANDARD", isImpersonating: false }).length, 2);
+test("a user who is not a platform administrator keeps only their memberships", () => {
+  const memberships = adminMemberships();
+  assert.deepEqual(sessionLocationsFor(memberships, realmLocations, { platformRole: "STANDARD", isImpersonating: false }), memberships);
+  assert.ok(memberships.every((location) => location.access === "member"));
+});
+
+test("an impersonating platform administrator keeps only the memberships passed in", () => {
+  const memberships = adminMemberships();
+  assert.deepEqual(sessionLocationsFor(memberships, realmLocations, { platformRole: "PLATFORM_ADMIN", isImpersonating: true }), memberships);
+});
+
+test("a platform administrator keeps real roles for memberships and is ADMIN with platform access elsewhere", () => {
+  const result = sessionLocationsFor(adminMemberships(), realmLocations, { platformRole: "PLATFORM_ADMIN", isImpersonating: false });
+  assert.deepEqual(result.map((location) => location.id), ["customer", "estio", "other"]);
+  const customer = result.find((location) => location.id === "customer");
+  assert.deepEqual([customer?.role, customer?.contactAccessScope, customer?.access], ["MEMBER", "ASSIGNED_ONLY", "member"]);
+  const other = result.find((location) => location.id === "other");
+  assert.deepEqual([other?.role, other?.contactAccessScope, other?.access], ["ADMIN", "LOCATION_WIDE", "platform"]);
+  assert.equal(result.find((location) => location.id === "estio")?.access, "member");
+});
+
+test("a platform administrator with no memberships still opens every realm location", () => {
+  const result = sessionLocationsFor([], realmLocations, { platformRole: "PLATFORM_ADMIN", isImpersonating: false });
+  assert.equal(result.length, 3);
+  assert.ok(result.every((location) => location.role === "ADMIN" && location.access === "platform"));
+});
+
+test("a fallback location is used only when the cookie names no available location", () => {
+  const result = sessionLocationsFor(adminMemberships(), realmLocations, { platformRole: "PLATFORM_ADMIN", isImpersonating: false });
+  assert.equal(chooseActiveLocation(result, null).status, "selection_required");
+  assert.equal(chooseActiveLocation(result, null, "estio").location?.id, "estio");
+  assert.equal(chooseActiveLocation(result, "other", "estio").location?.id, "other");
+  assert.equal(chooseActiveLocation(result, "forged", "estio").location?.id, "estio");
 });

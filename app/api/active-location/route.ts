@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { APP_URL } from "@/lib/app-config";
+import db from "@/lib/db";
 import { isAllowedRequestOrigin } from "@/lib/auth/request-origin-policy";
 import {
   ACTIVE_LOCATION_COOKIE,
@@ -32,17 +33,23 @@ export async function POST(request: NextRequest) {
   const returnTo = safeReturnTo(body.returnTo);
   const resolution = await validateActiveLocationSelection(locationId);
 
-  if (resolution.status !== "authorized" || resolution.location?.id !== locationId) {
+  const location = resolution.location;
+  if (resolution.status !== "authorized" || !location || location.id !== locationId) {
     const status = resolution.status === "unauthenticated" ? 401 : 403;
     return isJson
       ? NextResponse.json({ ok: false, error: "You do not have access to that location." }, { status })
       : NextResponse.redirect(new URL(`/select-location?error=access`, request.url), 303);
   }
 
+  // A platform administrator opening a Location they are not a member of is recorded.
+  if (location.access === "platform" && resolution.user) {
+    await db.platformLocationAccessAudit.create({ data: { actorUserId: resolution.user.id, locationId: location.id } });
+  }
+
   revalidatePath("/admin", "layout");
   const response = isJson
     ? NextResponse.json({ ok: true })
     : NextResponse.redirect(new URL(returnTo, request.url), 303);
-  response.cookies.set(ACTIVE_LOCATION_COOKIE, resolution.location.id, ACTIVE_LOCATION_COOKIE_OPTIONS);
+  response.cookies.set(ACTIVE_LOCATION_COOKIE, location.id, ACTIVE_LOCATION_COOKIE_OPTIONS);
   return response;
 }

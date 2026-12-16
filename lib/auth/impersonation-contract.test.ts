@@ -59,7 +59,7 @@ test("master login is direct, does not require a support reason, and allows norm
   assert.match(service, /IMPERSONATION_SESSION_MAX_SECONDS = 8 \* 60 \* 60/);
   assert.doesNotMatch(service, /normalizeSupportReason/);
   assert.match(form, /window\.location\.assign\(result\.launchUrl\)/);
-  assert.match(form, /Log in as user/);
+  assert.match(form, /impersonation\/start/);
   assert.doesNotMatch(form, /Textarea|reason|clipboard|one-time support link/i);
   assert.doesNotMatch(middleware, /isRestrictedImpersonationRequest/);
 });
