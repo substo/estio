@@ -36,7 +36,7 @@ test('list scope and changed accessibility controls remain explicit', () => {
   assert.match(rowSource, /href=\{`\/admin\/contacts\/\$\{contact\.id\}\/view`\}/);
   assert.doesNotMatch(rowSource, /<tr onClick=/);
   assert.match(formSource, /<Label htmlFor=\{fieldId\}>/);
-  assert.match(formSource, /SelectTrigger aria-label="Assigned agent"/);
+  assert.match(formSource, /SelectTrigger aria-label=\{vocabulary\.assignedPerson\}/);
   assert.match(rowSource, /aria-label=\{hasError/);
   assert.match(pageSource, /canViewLocationContacts\(access\)/);
   assert.match(pageSource, /canManage=\{canManageContact\(access, contact\.assignedUserId\)\}/);
@@ -87,7 +87,7 @@ test('Team ADMIN can grant the approved MEMBER Contact visibility scope', () => 
   assert.match(teamActionSource, /LOCATION_WIDE/);
   assert.match(teamPageSource, /contactAccessScope: true/);
   assert.doesNotMatch(teamPageSource, /isAdmin = true[^;]*Default|fallback to allowing all location users/);
-  assert.match(teamPageSource, /resolveStrictAdminLocation/);
+  assert.match(teamPageSource, /resolveActiveLocation[\s\S]{0,600}active\.role !== "ADMIN"/);
 });
 
 test('Companies project only contacts visible through the shared Contact predicate', () => {
