@@ -287,7 +287,10 @@ STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_vid
   2>&1 | sed -E 's#postgres(ql)?://[^ ]+#[redacted]#g'
 "${routing_psql[@]}" --dbname=knowledge_video_allowance --single-transaction \
   --file=prisma/migrations/20261219286000_studio_transcript_takeaway_claim/migration.sql
-"${routing_psql[@]}" --dbname=knowledge_video_allowance --file=studio/tests/knowledge-video-takeaways-assertions.sql
+"${routing_psql[@]}" --dbname=knowledge_video_allowance \
+  --file=prisma/migrations/20261219287000_studio_video_synthesis/migration.sql \
+  --file=studio/tests/knowledge-video-takeaways-assertions.sql \
+  --file=studio/tests/video-synthesis-assertions.sql
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_video_allowance?host=$routing_test_dir/socket" \
   npx tsx --experimental-test-module-mocks --test studio/tests/knowledge-video-takeaways.db.test.ts
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_video_allowance?host=$routing_test_dir/socket" \

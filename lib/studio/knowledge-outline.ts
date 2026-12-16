@@ -1,6 +1,7 @@
 import { StudioCommandError } from "./command-error";
 import { resolveFindingEvidence, type EvidenceRole, type KnowledgeExtractionResult, type KnowledgeExtractionSnapshot } from "./knowledge-extraction-policy";
 import { hasStudioTextConsent, readStudioTextProvider } from "./text-provider";
+import type { VideoSynthesisState } from "./video-synthesis";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const invalid = (message: string): never => { throw new StudioCommandError(message); };
@@ -24,14 +25,24 @@ export function readKnowledgeOutlineCommand(body: Record<string, unknown>) {
       || !hasStudioTextConsent(provider, body)) {
       return invalid("Choose saved evidence and authorize its processing.");
     }
+    if (body.synthesizeVideo === true && provider !== "subscription") {
+      return invalid("Authorize your paired Mac subscription to synthesize this read.");
+    }
     const subjectId = body.subjectId === undefined ? undefined : readId(body.subjectId);
     return { action: "enqueueOutline" as const, requestId, sourceId, expectedVersion: Number(body.expectedVersion),
-      mode, inputId, curationVersion: 1, ...(subjectId ? { subjectId, authority: "community" } : {}), provider, confirmPaid: provider === "openai", confirmSubscription: provider === "subscription" };
+      mode, inputId, curationVersion: 1, ...(body.synthesizeVideo === true ? { synthesizeVideo: true } : {}),
+      ...(subjectId ? { subjectId, authority: "community" } : {}), provider, confirmPaid: provider === "openai", confirmSubscription: provider === "subscription" };
   }
   if (body.action === "intake") {
     return { action: "intake" as const, requestId, sourceId: readId(body.sourceId), subjectId: readId(body.subjectId) };
   }
   const outlineId = readId(body.outlineId);
+  if (body.action === "synthesizeVideo") {
+    if (body.provider !== "subscription" || !hasStudioTextConsent("subscription", body)) {
+      return invalid("Authorize your paired Mac subscription to synthesize this read.");
+    }
+    return { action: "synthesizeVideo" as const, requestId, outlineId, provider: "subscription" as const, confirmSubscription: true };
+  }
   if (body.action === "curate") {
     return { action: "curate" as const, requestId, outlineId, subjectId: readId(body.subjectId), applyNow: body.applyNow === true };
   }
@@ -122,6 +133,7 @@ export interface KnowledgeOutline {
   stale: boolean;
   provider: "location_order" | "openai" | "subscription";
   batches: OutlineBatch[];
+  synthesis?: VideoSynthesisState;
   usesMac?: boolean;
   waitReason?: "memory_pressure" | "cpu_pressure" | "resource_check" | "offline" | "paused" | "capacity" | "busy";
   annotations: Record<string, OutlineAnnotation>;

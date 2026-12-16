@@ -14,6 +14,7 @@ import { runLocalRoute } from "./route";
 import type { Usage } from "../../build/contract";
 import { modelPattern, type LocalProvider, type LocalTextAdapter } from "./providers";
 import type { StudioDeviceConfig } from "../devices-policy";
+import { VIDEO_SYNTHESIS_PROMPT, validateVideoSynthesis, videoSynthesisInput, videoSynthesisInstructions, videoSynthesisSchema } from "../video-synthesis";
 const synthesisSpec = {
   workflow: "knowledge_synthesis", promptVersion: KNOWLEDGE_SYNTHESIS_PROMPT, instructions: synthesisInstructions,
   schema: synthesisSchema, validate: validateSynthesisOutput, instructionContext: "knowledge_synthesis",
@@ -51,12 +52,22 @@ export function createSubscriptionTextRunHandler(deps: {
     const legacySelectionChanged = job.route == null && (p.provider !== config.textProvider || (p.model ?? null) !== config.textModel);
     if (!config.features.text || p.configVersion !== deps.configVersion() || legacySelectionChanged)
       throw new StudioJobError("text_provider_changed", "Mac text settings changed. Start a new request.", false);
+    const videoSynthesis = p.workflow === "video_synthesis" && p.promptVersion === VIDEO_SYNTHESIS_PROMPT;
     const synthesis = p.workflow === "brand_profile" && (p.promptVersion === KNOWLEDGE_SYNTHESIS_PROMPT || p.promptVersion === LEGACY_KNOWLEDGE_SYNTHESIS_PROMPT);
     const readingLevels = p.workflow === "brand_profile" && (p.promptVersion === READING_LEVELS_PROMPT || p.promptVersion === LEGACY_READING_LEVELS_PROMPT || p.promptVersion === CASCADE_READING_LEVELS_PROMPT);
-    if (p.provider !== "codex" && p.provider !== "claude" || (!synthesis && !readingLevels && !Object.hasOwn(specs, String(p.workflow))) || p.model != null && (typeof p.model !== "string" || !modelPattern.test(p.model)))
+    if (p.provider !== "codex" && p.provider !== "claude" || (!videoSynthesis && !synthesis && !readingLevels && !Object.hasOwn(specs, String(p.workflow))) || p.model != null && (typeof p.model !== "string" || !modelPattern.test(p.model)))
       throw new StudioJobError("invalid_job_payload", "Unsupported subscription workflow.", false);
     const workflow = p.workflow === "knowledge_extract" || p.workflow === "script_brief" ? p.workflow : "idea_review";
-    const spec = readingLevels ? (p.promptVersion === CASCADE_READING_LEVELS_PROMPT ? cascadeReadingLevelsSpec : p.promptVersion === READING_LEVELS_PROMPT ? readingLevelsSpec : legacyReadingLevelsSpec) : synthesis ? (p.promptVersion === KNOWLEDGE_SYNTHESIS_PROMPT ? synthesisSpec : legacySynthesisSpec) : workflow === "knowledge_extract" ? sourceAnalysisSpecFor(p.snapshot)
+    const parsedVideo = videoSynthesis ? videoSynthesisInput.safeParse(p.snapshot) : null;
+    if (parsedVideo && !parsedVideo.success) throw new StudioJobError("invalid_job_payload", "Invalid saved video synthesis input.", false);
+    const videoInput = parsedVideo?.data;
+    const spec = videoInput ? {
+      promptVersion: VIDEO_SYNTHESIS_PROMPT,
+      instructions: videoSynthesisInstructions(videoInput.stage),
+      schema: videoSynthesisSchema(videoInput.stage),
+      validate: (value: unknown) => validateVideoSynthesis(value, videoInput),
+      instructionContext: "video_synthesis" as const,
+    } : readingLevels ? (p.promptVersion === CASCADE_READING_LEVELS_PROMPT ? cascadeReadingLevelsSpec : p.promptVersion === READING_LEVELS_PROMPT ? readingLevelsSpec : legacyReadingLevelsSpec) : synthesis ? (p.promptVersion === KNOWLEDGE_SYNTHESIS_PROMPT ? synthesisSpec : legacySynthesisSpec) : workflow === "knowledge_extract" ? sourceAnalysisSpecFor(p.snapshot)
       : workflow === "script_brief" ? scriptBriefSpecFor(p.snapshot, typeof p.promptVersion === "string" ? p.promptVersion : undefined) : ideaReviewSpecFor(p.snapshot, typeof p.promptVersion === "string" ? p.promptVersion : undefined);
     if (p.promptVersion !== spec.promptVersion || Buffer.byteLength(JSON.stringify(p.snapshot)) > (readingLevels ? 56_000 : snapshotByteLimit(p.snapshot)))
       throw new StudioJobError("text_run_version_unsupported", "Update the companion for this workflow version.", false);
@@ -93,9 +104,19 @@ export function createSubscriptionTextRunHandler(deps: {
         });
         let output;
         try { output = await generate(""); } catch (error) {
-          if (tooLong === null || executionStage(error) !== "result_validation") throw error;
-          const limit = agentReplyLimit(spec.promptVersion);
-          output = await generate(`\nLength check by the server: your previous reply was ${tooLong} characters but reply may be at most ${limit}. Return the same JSON step again with reply under ${Math.floor(limit * 0.75)} characters: keep the most relevant citations and drop the rest.`);
+          if (videoInput && error instanceof ResultValidationError) {
+            // The first generation already ran. A correction cannot request fallback or replay.
+            try {
+              output = await generate(`\nValidation failed (${error.issueCodes.join(", ")}). Return one corrected JSON result. Use only supplied finding keys, omit unsupported text, and keep the result within the listed bounds.`);
+            } catch (correctionError) {
+              if (correctionError instanceof ResultValidationError) throw correctionError;
+              throw new StudioJobError("text_execution_uncertain", "Video synthesis stopped during its correction attempt.", false);
+            }
+          } else {
+            if (tooLong === null || executionStage(error) !== "result_validation") throw error;
+            const limit = agentReplyLimit(spec.promptVersion);
+            output = await generate(`\nLength check by the server: your previous reply was ${tooLong} characters but reply may be at most ${limit}. Return the same JSON step again with reply under ${Math.floor(limit * 0.75)} characters: keep the most relevant citations and drop the rest.`);
+          }
         }
         return { output, ...(webSources ? { webSources } : {}) };
       } catch (error) {
