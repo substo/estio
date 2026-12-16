@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { Loader2 } from 'lucide-react';
+import { SsoStatus } from '../_components/sso-status';
 
 export default function PopupCallbackPage() {
     useEffect(() => {
@@ -17,10 +17,6 @@ export default function PopupCallbackPage() {
     }, []);
 
     return (
-        <div className="flex flex-col items-center justify-center min-h-screen bg-gray-50 p-4">
-            <Loader2 className="h-12 w-12 text-green-600 animate-spin mb-4" />
-            <h1 className="text-xl font-semibold text-gray-900">Authentication Successful</h1>
-            <p className="text-gray-500 mt-2">Closing window...</p>
-        </div>
+        <SsoStatus tone="success" title="Authentication successful" body="Closing window..." />
     );
 }

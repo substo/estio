@@ -116,7 +116,7 @@ export function PropertyMessageAssist({
                     variant="ghost"
                     size="sm"
                     disabled={disabled || generatingDraft}
-                    className="h-7 text-[11px] font-medium text-form-added-text hover:text-form-added-text hover:bg-form-added-bg gap-1 px-1.5 sm:px-2"
+                    className="h-7 text-xs font-medium text-form-added-text hover:text-form-added-text hover:bg-form-added-bg gap-1 px-1.5 sm:px-2"
                     title="Turn property details into a conversational message"
                 >
                     {generatingDraft ? (
@@ -142,7 +142,7 @@ export function PropertyMessageAssist({
                         className="min-h-[76px] resize-y text-xs"
                     />
                     {parsedUrls.urls.length > 0 || parsedUrls.overflowCount > 0 ? (
-                        <div className="text-[11px] text-form-muted">
+                        <div className="text-xs text-form-muted">
                             {parsedUrls.urls.length} URL{parsedUrls.urls.length === 1 ? "" : "s"} detected
                             {parsedUrls.overflowCount > 0 ? `, ${parsedUrls.overflowCount} extra ignored` : ""}
                         </div>

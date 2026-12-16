@@ -82,16 +82,16 @@ function EmailProviderBadge({ provider }: { provider: EmailProviderStatus }) {
                     ) : (
                         <SiMicrosoftoutlook className="h-3.5 w-3.5" />
                     )}
-                    <span className={`absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full ring-2 ring-white ${healthDotClass(provider.health)}`} />
+                    <span className={`absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full ring-2 ring-form-surface ${healthDotClass(provider.health)}`} />
                 </Link>
             </HoverCardTrigger>
             <HoverCardContent side="bottom" align="start" className="w-72 p-3">
                 <div className="space-y-2 text-xs">
                     <div className="flex items-center justify-between gap-2">
                         <div className="font-semibold text-sm">
-                            {provider.provider === 'gmail' ? 'Gmail Sync' : 'Outlook Sync'}
+                            {provider.provider === 'gmail' ? 'Gmail sync' : 'Outlook sync'}
                         </div>
-                        <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                        <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
                             provider.health === 'healthy'
                                 ? 'bg-form-added-bg text-form-added-text'
                                 : provider.health === 'warning'
@@ -329,7 +329,7 @@ export function WhatsAppStatus() {
                         <Button
                             variant="outline"
                             size="sm"
-                            className="h-6 text-[10px] px-2 gap-1 border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] text-form-danger hover:bg-form-removed-bg shrink-0"
+                            className="h-6 text-xs px-2 gap-1 border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] text-form-danger hover:bg-form-removed-bg shrink-0"
                             onClick={() => {
                                 if (!qrCode) handleConnect();
                             }}
@@ -357,7 +357,7 @@ export function WhatsAppStatus() {
                                         <p className="mt-1 text-xs leading-5 text-form-body">
                                             {isPairing
                                                 ? 'WhatsApp accepted the scan. Keep this window open while Estio confirms the linked device. This can take up to a minute.'
-                                                : <>Open WhatsApp on your phone, go to <strong>Linked Devices</strong>, and scan this code.</>}
+                                                : <>Open WhatsApp on your phone, go to <strong>Linked devices</strong>, and scan this code.</>}
                                         </p>
                                         <p className="mt-1 text-xs leading-5 text-form-muted">
                                             Do not remove the active Estio linked device. Remove old duplicate Estio linked devices only if WhatsApp says the linked-device limit is reached.

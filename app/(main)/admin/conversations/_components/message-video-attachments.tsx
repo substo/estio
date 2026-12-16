@@ -38,7 +38,7 @@ export function MessageVideoAttachments({
                             <p className="truncate text-xs font-medium">
                                 {attachment.fileName || `Video ${i + 1}`}
                             </p>
-                            <p className={cn("truncate text-[11px]", theme.attachmentMutedTextClassName)}>
+                            <p className={cn("truncate text-xs", theme.attachmentMutedTextClassName)}>
                                 {attachment.mimeType || "Video attachment"}
                             </p>
                         </div>
@@ -46,7 +46,7 @@ export function MessageVideoAttachments({
                             href={getDownloadUrl(attachment.url)}
                             download={attachment.fileName || `video-${i + 1}`}
                             className={cn(
-                                "inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] hover:bg-black/10",
+                                "inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-xs hover:bg-black/10",
                                 theme.attachmentDownloadClassName
                             )}
                             title="Download video"
@@ -59,7 +59,7 @@ export function MessageVideoAttachments({
                             target="_blank"
                             rel="noreferrer"
                             className={cn(
-                                "inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] hover:bg-black/10",
+                                "inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-xs hover:bg-black/10",
                                 theme.attachmentDownloadClassName
                             )}
                             title="Open video"

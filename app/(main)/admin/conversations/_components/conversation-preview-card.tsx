@@ -21,7 +21,7 @@ export function ConversationPreviewCard({ conversation }: ConversationPreviewCar
             {/* Header: Contact name + timestamp */}
             <div className="flex justify-between items-start mb-3">
                 <h4 className="font-semibold text-sm truncate mr-2">
-                    {conversation.contactName || conversation.contactId || "Unknown Contact"}
+                    {conversation.contactName || conversation.contactId || "Unknown contact"}
                 </h4>
                 <span className="text-xs text-form-muted shrink-0">
                     {conversation.lastMessageDate
@@ -33,12 +33,12 @@ export function ConversationPreviewCard({ conversation }: ConversationPreviewCar
             {/* Channel + Status badges */}
             <div className="flex items-center gap-2 mb-3">
                 <span className={cn(
-                    "text-[10px] px-1.5 py-0.5 rounded-full font-medium uppercase",
+                    "text-xs px-1.5 py-0.5 rounded-full font-medium uppercase",
                     lifecycle.badgeClassName
                 )}>
                     {lifecycle.label}
                 </span>
-                <span className={cn("text-[10px] px-1.5 py-0.5 rounded flex items-center gap-1", channel.color)}>
+                <span className={cn("text-xs px-1.5 py-0.5 rounded flex items-center gap-1", channel.color)}>
                     {channel.icon}
                     {channel.name}
                 </span>

@@ -134,12 +134,12 @@ export function LiveDeployGuard({ initialBuildId }: { initialBuildId: string | n
 
     return (
         <div className="fixed inset-x-0 top-2 z-[120] flex justify-center px-3">
-            <div className="flex items-center gap-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 shadow-lg">
+            <div className="flex items-center gap-3 rounded-md border border-form-notice bg-form-notice-bg px-3 py-2 text-sm text-form-notice shadow-lg">
                 <span>We updated the app. Please refresh this page to keep everything working smoothly.</span>
                 <Button
                     type="button"
                     size="sm"
-                    className="h-7 bg-amber-600 px-3 text-white hover:bg-amber-700"
+                    className="h-7 bg-form-notice px-3 text-white hover:bg-form-notice"
                     onClick={() => window.location.reload()}
                 >
                     Refresh page
