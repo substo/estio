@@ -51,3 +51,11 @@ The existing deployment finished on blue at `6fe95c99` with public build `EEByyI
 At 06:11:42 UTC the temporary AI order changed from version 69 to 70. The only Knowledge candidate was Codex. Both retries queued in a rollback rehearsal. An independent check confirmed the original two failed jobs and their positions. The supported Jobs retry then queued those same two jobs in a single transaction. There was no second renewal, new destination or transcript correction.
 
 The first short-video segment saved its receipt at 54,427 tokens. The previous attempt used 108,489 tokens on this segment. At 06:43 UTC, 13 distinct section receipts covered all of the first 51 speech segments. Six sections had effects and seven recorded a reason for no change. Four lease overruns split the unfinished interval and retained the earlier receipts. The first 13 citations all matched their excerpts and the exact positions in the corrected revision. One used “Mobbin”. These are interim observations.
+
+## Unlink and retry
+
+At 07:00 UTC, the shorter video stopped on speech segment 76 after saving 18 sections. The job added seven Statements, updated one and confirmed two. The 16 citations matched the saved excerpts and source positions. Two included the corrected spelling. The 28 leases used 2,550,671 tokens. The final attempt reported 116,679 tokens across eight searches, twelve Statement reads, a source read, an outline, a proposal and completion. The next [populated-subject test](knowledge-v2-library-comparison-companion-101.md) targets these reads.
+
+The owner unlinked the shorter record at 07:37:29 UTC. The binding had a revocation timestamp. Do not restore that link or resume this job. The original source and previous Knowledge remain available by design.
+
+A signed-in, read-only browser check reproduced two stale rows. Subject settings listed the item under Accepted sources with “Unlinked · 16 excerpts” and a Relink button. The heading said “Knowledge settings”. The Library page showed the previous destination with “Learning stopped” and a separate “Extract takeaways” control. No buttons were activated.

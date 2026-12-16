@@ -19,7 +19,7 @@ The main orchestrator thread owns this file. Update it after every slice merges,
 
 ## Model and thread policy
 
-**Current policy from 2026-12-13.** Astra 6.3 coordinates directly. Use Sol 6.2 for implementation, with low effort for routine work and medium for coupled changes. Pause Claude for two days. Use Astra 6.3 low or medium as a delegate only if comparable work shows a lower total cost. T3 lists Luna and Sol 6.2, but no Sol 6.3. Keep one development agent. Count retries, review and rework when assessing savings. Do not start a parallel trial on the owner's allowance.
+**Current policy from 2026-12-16.** Astra 6.3 coordinates directly. Use Sol 6.2 for implementation, with low effort for routine work and medium for coupled changes. Pause Claude for two days. Use Astra 6.3 low or medium as a delegate only if comparable work shows a lower total cost. T3 lists Luna and Sol 6.2, but no Sol 6.3. Use up to two development agents on independent changes. Keep each change in its own worktree. Share one integration build and one release coordinator. Count retries, review and rework when assessing savings.
 
 The original staffing table and provider fallback below apply only where consistent with this policy and the Phase 2 execution decision.
 
@@ -36,7 +36,7 @@ Rules:
 - Use the cheapest tier that can do the slice well. Escalate one tier after one failed attempt.
 - At a usage limit, switch to the other provider at the same tier. Record the switch below.
 - One deployer per batch. Other agents stand down during a deploy.
-- **One sub-agent at a time (owner, 2026-12-12).** Run delegated tasks strictly in sequence, never in parallel, so a usage limit stops at most one task. A Tier 2 sub-orchestrator may run at most one child at a time and waits for it before it starts the next.
+- **Up to two concurrent agents (owner, 2026-12-16).** Assign separate files and tests to each agent. This replaces the earlier one-agent limit. Keep one deployer and avoid competing builds on the paired Mac.
 
 ## Phase 0 — Baseline and gap analysis
 
@@ -200,6 +200,8 @@ The post-build cleanup check deferred this active checkout and cleared zero byte
 | 4.7a | Corrected Knowledge quotes and selective replay | doing | Sol | Local ef822a75. [Corrected quotes and selective replay](2026-12-15/knowledge-v2-corrected-video.md) passed 145 focused tests, PostgreSQL and Companion 99 batch fixtures. Production quote checks remain. |
 | 4.7b | Continue large correction checks | done | Sol | [Read-only matcher replay](2026-12-15/knowledge-v2-video-intake-baseline.md#candidate-replay-against-the-two-saved-captures) found 101 and 105 spans. Local 6867d9d5 fixed 14 invalid scores. All 49 focused tests passed. Local 67ecb2a6. [Companion 99](2026-12-15/knowledge-v2-transcript-correction-batches.md) handled 111 groups in four batches per fixture. 103 focused tests passed. [Read-only replay](2026-12-15/knowledge-v2-video-intake-baseline.md#batch-coverage-on-the-approved-recordings) delivered all 249 choices across eight batches. All eight live Codex batches finished. The two captures received eight corrections and zero corrections respectively. |
 | 4.8 | Keep video learning on the record until the user chooses a destination | doing | Sol + coordinator | [Owner decision, implementation and tests](2026-12-15/knowledge-v2-video-destinations.md). Local d4e3caa7. [Saved destination and consent checks](2026-12-15/knowledge-v2-video-destination-verification.md) passed 102 focused tests, disposable PostgreSQL and keyboard checks at two widths. No shared work before consent. Both live records stayed out of new comparisons until explicit confirmation. Both destinations were checked. Signed-in picker verification remains open. |
+| 4.9 | Remove unlinked items from active sources and destinations | doing | Sol | [Signed-in reproduction](2026-12-16/knowledge-v2-library-comparison-companion-100.md#unlink-and-retry). Separate Library takeaways, explicit sharing, pause and retry. Preserve old citations and never restart a revoked destination. |
+| 4.10 | Separate subject and Location settings | doing | Sol | Name the subject in Subject settings. Add general Knowledge settings at `/settings/knowledge`. Connect the Knowledge page and Settings menu. |
 
 ### Phase 4 video integration on 16 December
 
@@ -417,6 +419,8 @@ The clean canonical checkout matched the remote tip. Both standalone checks and 
 
 | Date | Decision | Source |
 |---|---|---|
+| 2026-12-16 | Allow two independent subagents. Keep one coordinated build and deployment. Separate general Knowledge settings from the current subject. Unlink removes the active row immediately. | Owner |
+| 2026-12-16 | Respect the manual unlink of the 19-minute video. Do not retry its old destination. The separate 40-minute video retains Ask first. | Owner action |
 | 2026-12-15 | Keep imported video findings on the video until the user selects or creates a Knowledge destination. Offer searchable suggestions. The owner delegated the 40-minute test destination. Use a separate Ask first subject and leave proposals pending. | Owner and coordinator |
 | 2026-12-15 | Implement, test and deploy 4.6 and 4.7. Correct the specified 19-minute video before learning. Verify the Knowledge outcome for both approved videos. | Owner via release coordinator |
 | 2026-12-15 | Deploy Knowledge commit `f2d475db` and verify in the signed-in browser. Cancel the removal preview. Do not delete anything. | Owner |
