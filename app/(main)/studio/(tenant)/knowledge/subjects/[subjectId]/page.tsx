@@ -120,7 +120,7 @@ export default async function KnowledgeSubjectPage({ params, searchParams }: {
   const overview = activeTopic === subjectId ? brief : null;
   const nameById = new Map(options.map(({ node, path }) => [node.id, node.name || path.at(-1) || "Overview"]));
   const sectionOf = (item: NonNullable<typeof result>["takeaways"][number]): OutlineSection => ({
-    id: item.id, text: presentKnowledgeStatement(item.statement), evidence: item.evidence,
+    id: item.id, text: item.videoConcept ? item.statement : presentKnowledgeStatement(item.statement), evidence: item.evidence,
     topicId: item.topicId, topicLabel: item.topicId === (allTopics ? "" : activeTopic) || item.topicId === subjectId ? undefined : nameById.get(item.topicId),
     headline: item.outline?.headline, bullets: item.outline?.bullets, bulletCitations: item.bulletCitations, freshness: item.freshness,
     status: item.ownerConfirmed ? "Confirmed" as const : item.unconfirmed || item.codeVerification && item.codeVerification.state !== "verified" ? "Unconfirmed" as const

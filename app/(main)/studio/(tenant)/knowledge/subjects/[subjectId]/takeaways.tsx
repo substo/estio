@@ -12,7 +12,7 @@ function Takeaway({ takeaway }: { takeaway: KnowledgeTakeaway }) {
     <summary className={`${disclosureClass} items-start py-2`}>
       <span className="mt-1">{disclosureIcon}</span>
       <span className="min-w-0 space-y-1.5">
-        <span className="block whitespace-pre-wrap break-words font-medium leading-relaxed">{presentKnowledgeStatement(takeaway.statement)}</span>
+        <span className="block whitespace-pre-wrap break-words font-medium leading-relaxed">{takeaway.videoConcept ? takeaway.statement : presentKnowledgeStatement(takeaway.statement)}</span>
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
           <span>{takeaway.evidenceCount} {takeaway.evidenceCount === 1 ? "quote" : "quotes"}</span>
           {takeaway.authority ? <span className="rounded-full border px-2.5 py-0.5 font-semibold capitalize text-foreground">{takeaway.authority}</span> : null}

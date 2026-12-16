@@ -60,7 +60,10 @@ const authorities: readonly string[] = ["official", "internal", "expert", "commu
 const asAuthority = (value: unknown): KnowledgeAuthority | null =>
   typeof value === "string" && authorities.includes(value) ? value as KnowledgeAuthority : null;
 
+const VIDEO_CONCEPT_CITATION_LIMIT = (1 + 8 + 5) * 8;
+
 type Receipt = {
+  videoConcept?: unknown;
   input?: { operation?: string; text?: string; targetIds?: string[]; targetTopicId?: string; baseVersions?: Record<string, number>; levels?: unknown; effectiveDate?: string; effectiveUntil?: string };
   edit?: { text?: string };
   evidence?: Array<{ authority?: string; title?: string; origin?: string; citation?: Record<string, unknown> & { quote?: string; ordinal?: number } }>;
@@ -72,12 +75,12 @@ function pastePosition(ordinal: unknown) {
 }
 
 /** The cited quotes of one saved revision, read from its sealed evidence rows and exact anchors. */
-async function revisionQuotes(access: NonNullable<Awaited<ReturnType<typeof getStudioAccess>>>, statementId: string, revision: number): Promise<V2Quote[]> {
+async function revisionQuotes(access: NonNullable<Awaited<ReturnType<typeof getStudioAccess>>>, statementId: string, revision: number, limit = 20): Promise<V2Quote[]> {
   const rows = await studioDb.rows<{ id: string; saved: import("./knowledge-evidence-policy").SavedEvidence & { status: string } }>(Prisma.sql`
     SELECT e.evidence_id AS id,studio.studio_knowledge_resolve_evidence(${access.locationId},${access.app},${access.userId},e.statement_id,e.revision_no,e.evidence_id) AS saved
     FROM studio.studio_knowledge_statement_evidence e
     WHERE (e.location_id,e.statement_id,e.revision_no)=(${access.locationId},${statementId}::uuid,${revision})
-    ORDER BY e.captured_at NULLS FIRST,e.evidence_id LIMIT 20`);
+    ORDER BY e.captured_at NULLS FIRST,e.evidence_id LIMIT ${limit}`);
   return rows.flatMap(({ id, saved }) => saved.status === "ok" ? [{
     id, quote: saved.quote, title: saved.source.name || "Saved source", authority: asAuthority(saved.authority),
     anchored: saved.positionStatus === "verified_native" || saved.positionStatus === "verified_text",
@@ -121,12 +124,12 @@ export async function getV2Change(locationId: string, subjectId: string, receipt
   if (!row) return null;
   const receipt = asReceipt(row.receipt);
   const input = receipt.input ?? {};
-  const base: Pick<V2Change, "id" | "kind" | "reason" | "automatic" | "why" | "createdAt" | "decidedAt" | "attribution" | "route" | "localPaste" | "localProject" | "canResolveConflict" | "effectiveFrom" | "effectiveUntil"> = {
+  const base: Pick<V2Change, "id" | "kind" | "reason" | "automatic" | "why" | "createdAt" | "decidedAt" | "attribution" | "route" | "localPaste" | "localProject" | "videoConcept" | "canResolveConflict" | "effectiveFrom" | "effectiveUntil"> = {
     id: row.receiptId, kind: row.kind, reason: reasonOf(row), automatic: row.mode === "auto" && row.status === "applied",
-    localPaste: row.localPaste, localProject: row.localProject, canResolveConflict: row.canResolveConflict,
+    localPaste: row.localPaste, localProject: row.localProject, videoConcept: Boolean(receipt.videoConcept), canResolveConflict: row.canResolveConflict,
     effectiveFrom: input.effectiveDate, effectiveUntil: input.effectiveUntil,
     attribution: row.mine ? "You" : row.actorName || "Location account",
-    route: row.localPaste ? "Paste processed by Ollama" : row.localProject ? "Project processed by Ollama" : row.mode !== "auto" ? "Subject review"
+    route: receipt.videoConcept ? "Saved video concept" : row.localPaste ? "Paste processed by Ollama" : row.localProject ? "Project processed by Ollama" : row.mode !== "auto" ? "Subject review"
       : receipt.evidence?.[0]?.origin === "owner_decision" ? "Ask AI on paired Mac"
         : receipt.evidence?.[0]?.origin === "source_intake" ? "Source read on paired Mac" : "Paste on paired Mac",
     why: row.why, createdAt: new Date(row.createdAt).toISOString(), decidedAt: row.decidedAt ? new Date(row.decidedAt).toISOString() : null,
@@ -137,7 +140,7 @@ export async function getV2Change(locationId: string, subjectId: string, receipt
       p_location: locationId, p_app: access.app, p_user: access.userId, p_subject: subjectId, p_receipt: receiptId,
     });
     const targetVisible = (receipt.evidence?.length ?? 0) > 0 && readable.length === receipt.evidence?.length;
-    if (!targetVisible && access.role !== "ADMIN") return null;
+    if (!targetVisible && (receipt.videoConcept || access.role !== "ADMIN")) return null;
     const targets = (input.targetIds ?? []).filter(isKnowledgeId);
     const heads = targets.length ? await studioDb.rows<Head>(Prisma.sql`
       SELECT h.id,h.statement,h.version::int AS version,h.topic_id AS "topicId",h.status,h.levels->>'headline' AS headline
@@ -156,9 +159,10 @@ export async function getV2Change(locationId: string, subjectId: string, receipt
     const pendingTopic = input.targetTopicId && isKnowledgeId(input.targetTopicId) ? input.targetTopicId : first?.topicId ?? subjectId;
     const topic = await reviewTopic(locationId, subjectId, pendingTopic);
     const stale = staleRevision || !!first && first.topicId !== topic.topicId;
+    const levels = cleanPreparedReadingLevels(input.levels);
     return {
-      ...base, ...topic, state: row.status, undone: false, stale, priorQuotes, draftScope: access.userId, levels: cleanPreparedReadingLevels(input.levels),
-      headline: first?.headline?.trim() || null,
+      ...base, ...topic, state: row.status, undone: false, stale, priorQuotes, draftScope: access.userId, levels,
+      headline: receipt.videoConcept ? levels?.headline ?? null : first?.headline?.trim() || null,
       before: row.kind === "add" || row.kind === "link" ? null : first?.statement ?? null,
       after: edits ? input.text ?? null : row.kind === "confirm" ? first?.statement ?? null : null,
       linked: row.kind === "link" ? byId.get(targets[1] ?? "")?.statement ?? null : null,
@@ -166,7 +170,7 @@ export async function getV2Change(locationId: string, subjectId: string, receipt
       quotes: (receipt.evidence ?? []).flatMap((item, index) => item.citation?.quote && readable.includes(item.citation.quote) ? [{
         id: `${row.receiptId}:${index}`, quote: item.citation.quote, title: item.title ?? "Pasted text", authority: asAuthority(item.authority),
         anchored: true, href: null, position: item.origin === "owner_decision" ? "Saved Ask AI message"
-          : item.origin === "source_intake" ? describeEvidencePosition({
+          : (item.origin === "source_intake" || item.origin === "video_concept") ? describeEvidencePosition({
             position: item.citation, positionStatus: "verified_text", byteRange: null,
           }) ?? "Saved quote" : pastePosition(item.citation.ordinal),
       }] : []),
@@ -202,7 +206,7 @@ export async function getV2Change(locationId: string, subjectId: string, receipt
   const linkedById = new Map(linkedHeads.map(head => [head.id, head]));
   const topicId = main?.topicId ?? (input.targetTopicId && isKnowledgeId(input.targetTopicId) ? input.targetTopicId : linkedById.get(linkOther[0] ?? "")?.topicId ?? subjectId);
   const linkHeadline = linkedById.get(linkOther[0] ?? "")?.headline;
-  const quotes = main ? await revisionQuotes(access, main.statementId, main.next) : [];
+  const quotes = main ? await revisionQuotes(access, main.statementId, main.next, receipt.videoConcept ? VIDEO_CONCEPT_CITATION_LIMIT : undefined) : [];
   if (main && !quotes.length && access.role !== "ADMIN") return null;
   return {
     ...base, ...await reviewTopic(locationId, subjectId, topicId), state: "applied", undone: !!row.undoneBy, stale, edited: !!receipt.edit, levels: cleanReadingLevels(main?.levels),
@@ -242,6 +246,7 @@ export async function executeV2Change(locationId: string, subjectId: string, act
     if (error.code === "P0002") throw new StudioCommandError("This change is no longer available.", 404);
     if (error.code === "40001" || error.code === "40P01") throw new StudioCommandError("Knowledge changed. Reload and review the current state before retrying.", 409);
     if (error.code === "KW001" || error.code === "KW002") throw new StudioCommandError("Knowledge changes are not ready for this action yet.", 409);
+    if (error.code === "KA004" && action === "edit") throw new StudioCommandError("Keep the saved video concept as written, or skip it.");
     if (error.code === "22023" && action === "edit") throw new StudioCommandError("Check the edited takeaway and try again.");
     if (error.code === "23505") throw new StudioCommandError("This request is already in use. Reload and review the current state.", 409);
     throw error;

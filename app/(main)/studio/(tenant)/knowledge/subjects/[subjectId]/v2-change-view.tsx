@@ -45,7 +45,7 @@ function Marked({ parts, side }: { parts: DiffPart[]; side: "removed" | "added" 
 
 function ChangeBlocks({ change }: { change: V2Change }) {
   const before = change.before ? presentKnowledgeStatement(change.before) : "";
-  const after = change.after ? presentKnowledgeStatement(change.after) : "";
+  const after = change.after ? (change.videoConcept ? change.after : presentKnowledgeStatement(change.after)) : "";
   if (change.kind === "link") return <div className="kf-blocks" data-testid="v2-link">
     {before && <div className="kf-block" data-tone="plain"><span className="kf-block-label">Takeaway</span><p>{before}</p></div>}
     <p className="kf-block-label">Links to</p>
@@ -107,12 +107,12 @@ export function V2ChangeView({ change, subjectName, path, canDecide, busy = null
       </div>
     </div>
 
-    {changed ? <ChangeBlocks change={change} /> : <div className="kf-blocks"><div className="kf-block" data-tone="plain"><p>{presentKnowledgeStatement(change.after ?? change.before ?? "")}</p></div></div>}
+    {changed ? <ChangeBlocks change={change} /> : <div className="kf-blocks"><div className="kf-block" data-tone="plain"><p>{change.videoConcept ? change.after : presentKnowledgeStatement(change.after ?? change.before ?? "")}</p></div></div>}
 
     {change.levels && <details className="kf-block min-w-0" data-tone="plain">
       <summary className="cursor-pointer text-sm font-medium">Reading levels</summary>
       <p className="my-1 break-words font-medium">{change.levels.headline}</p>
-      <ul>{change.levels.bullets.map((bullet, index) => <li key={index}>{presentKnowledgeStatement(readingBulletText(bullet))}</li>)}</ul>
+      <ul>{change.levels.bullets.map((bullet, index) => <li key={index}>{change.videoConcept ? readingBulletText(bullet) : presentKnowledgeStatement(readingBulletText(bullet))}</li>)}</ul>
     </details>}
     {(change.effectiveFrom || change.effectiveUntil) && <p className="kf-reason">
       {change.effectiveFrom && <>Effective from <time dateTime={change.effectiveFrom}>{change.effectiveFrom}</time>. </>}

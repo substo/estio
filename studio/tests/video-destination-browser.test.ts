@@ -58,6 +58,7 @@ test("Library destinations, retries and video takeaways work at desktop and phon
       name: "video-destination-actions",
       setup(plugin) {
         const mocks: Record<string, string> = {
+          "./video-remember-dialog": "export const VideoRememberDialog = () => null;",
           "next/navigation": "export const useRouter = () => ({ refresh() {}, push() {} });",
           "next/link": 'import { createElement } from "react"; export default props => createElement("a", props);',
           "./source-controls": "export const SourceButtons = () => null, SourceDialog = () => null, SourceTypeIcon = () => null;",
@@ -389,6 +390,8 @@ async function checkTakeawayProgress(browser: Browser, css: string) {
     plugins: [{
       name: "takeaways-router",
       setup(plugin) {
+        plugin.onResolve({ filter: /^\.\/video-remember-dialog$/ }, () => ({ path: "remember", namespace: "fixture" }));
+        plugin.onLoad({ filter: /^remember$/, namespace: "fixture" }, () => ({ contents: "export const VideoRememberDialog = () => null;" }));
         plugin.onResolve({ filter: /^next\/(image|link)$/ }, () => ({ path: "unused-form-media", namespace: "fixture" }));
         plugin.onLoad({ filter: /^unused-form-media$/, namespace: "fixture" }, () => ({
           contents: "export default () => null;",

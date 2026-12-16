@@ -28,6 +28,7 @@ export type V2Quote = {
 export type V2Change = {
   localPaste?: boolean;
   localProject?: boolean;
+  videoConcept?: boolean;
   /** The receipt ID. Every command uses it. */
   id: string;
   kind: V2Kind;

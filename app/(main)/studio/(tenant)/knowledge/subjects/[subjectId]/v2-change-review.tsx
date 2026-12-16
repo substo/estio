@@ -117,7 +117,7 @@ export function V2ChangeReview({ change, locationId, subjectId, subjectName, pat
   const canReview = canDecide && (change.reason !== "conflict" || change.canResolveConflict !== false);
   const waiting = change.state === "pending" && canReview && feedback?.tone !== "done";
   const keepable = waiting && !v2KeepDisabledReason(change, canDecide);
-  const editable = keepable && !!change.after && ["add", "revise", "merge"].includes(change.kind);
+  const editable = keepable && !change.videoConcept && !!change.after && ["add", "revise", "merge"].includes(change.kind);
 
   useEffect(() => {
     if (!waiting || editing || confirmUndo) return;

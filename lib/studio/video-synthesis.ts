@@ -15,6 +15,7 @@ export type VideoSynthesis = {
 export type VideoSynthesisState = {
   status: "queued" | "running" | "ready" | "failed" | "stale" | "unavailable";
   result?: VideoSynthesis;
+  rememberReadId?: string;
   completed?: number;
   total?: number;
 };

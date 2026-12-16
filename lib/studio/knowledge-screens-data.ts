@@ -44,6 +44,7 @@ export interface KnowledgeTakeaway {
   id: string;
   topicId: string;
   statement: string;
+  videoConcept?: boolean;
   version?: string;
   outline?: ReadingLevels | null;
   bulletCitations?: Record<string, KnowledgeBulletCitation>;
@@ -125,7 +126,7 @@ export async function listSubjectTakeaways(locationId: string, subjectId: string
       ORDER BY valid_from DESC NULLS LAST,id LIMIT ${takeawaysPageSize + 1} OFFSET ${page * takeawaysPageSize}
     )
     SELECT i.id,i.topic_id AS "topicId",i.statement,i.version::text AS version,i.kind,i.lens,i.authority,i.unconfirmed,i."ownerConfirmed",
-      i.levels AS outline,i.freshness,
+      i.levels AS outline,i.levels->>'format'='video_concept' AS "videoConcept",i.freshness,
       coalesce(entities.items,'[]') AS entities,coalesce(evidence.items,'[]') AS evidence,
       evidence.total AS "evidenceCount",coalesce(evidence.supported,false) AS "independentlySupported",
       evidence."codeVerification"

@@ -13,6 +13,8 @@ import { VideoKnowledgeMap, VideoSavedSummary } from "./video-knowledge-reading"
 import { videoReadComplete, videoReuseScope, videoSynthesisReady, type VideoTakeawaysView } from "./video-takeaways-view";
 import type { VideoBriefFields } from "@/lib/studio/video-creation-context";
 import { VideoSynthesisReader } from "./video-synthesis-reader";
+import { VideoRememberDialog } from "./video-remember-dialog";
+import { useStudioTenantHeaders } from "./studio-tenant-context";
 
 type Input = ExtractionInputs["inputs"][number];
 const inputKey = (input: Pick<Input, "mode" | "inputId">) => `${input.mode}:${input.inputId}`;
@@ -67,6 +69,7 @@ export function SourceKnowledgeActions({ evidence, view, readError = false, canS
   canStart: boolean; canShare?: boolean; canCreate?: boolean; personalScope?: string; videoId?: string; summary?: Pick<SummaryView, "text" | "basis" | "status">;
 }) {
   const router = useRouter();
+  const locationId = useStudioTenantHeaders()["X-Studio-Tenant"];
   const headingId = useId();
   const consentId = useId();
   const organizeConsentId = useId();
@@ -161,6 +164,7 @@ export function SourceKnowledgeActions({ evidence, view, readError = false, canS
   const map = current?.pointCount ? current : showEarlier ? earlier : null;
   const result = videoSynthesisReady(current);
   const reuseScope = videoReuseScope(current);
+  const rememberReadId = current?.synthesis?.rememberReadId;
   const allowAction = canStart && blockedScope !== scope && !readError;
   const organizeError = allowAction && organizeSubmitted?.scope === scope && organizeSubmitted.status === synthesisStatus
     ? organize.error : null;
@@ -239,7 +243,10 @@ export function SourceKnowledgeActions({ evidence, view, readError = false, canS
     <h3 id={headingId} className="sr-only">Video takeaways</h3>
     {readError ? progress : null}
     {result && reuseScope ? <VideoSynthesisReader key={reuseScope} result={result} scope={reuseScope} personalScope={personalScope}
-      citations={current!.citations} findings={current!.findings} source={evidence?.source} outlineId={current!.id} videoId={videoId} canReuse={allowAction} canCreate={canCreate} drafts={briefDrafts.current} />
+      citations={current!.citations} findings={current!.findings} source={evidence?.source} outlineId={current!.id} videoId={videoId} canReuse={allowAction} canCreate={canCreate} drafts={briefDrafts.current}
+      remember={allowAction && canShare && evidence && rememberReadId ? (index, title) =>
+        <VideoRememberDialog key={rememberReadId} locationId={locationId} conceptTitle={title}
+          concept={{ sourceId: evidence.source.id, outlineId: current!.id, synthesisId: rememberReadId, index }} /> : undefined} />
       : summary ? <VideoSavedSummary summary={summary} /> : null}
     {attention && !readError ? progress : null}
     {synthesisNotice ? <div role="status" className="space-y-1 rounded-form-field bg-form-soft p-3 text-sm">

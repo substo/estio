@@ -292,6 +292,9 @@ STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_vid
   --file=prisma/migrations/20261219288000_studio_video_creation_context/migration.sql \
   --file=studio/tests/knowledge-video-takeaways-assertions.sql \
   --file=studio/tests/video-synthesis-assertions.sql
+"${routing_psql[@]}" --dbname=knowledge_video_allowance --single-transaction \
+  --file=prisma/migrations/20261219289000_knowledge_v2_remember_video_concept/migration.sql
+"${routing_psql[@]}" --dbname=knowledge_video_allowance --file=studio/tests/video-remember-assertions.sql
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_video_allowance?host=$routing_test_dir/socket" \
   npx tsx --experimental-test-module-mocks --test studio/tests/knowledge-video-takeaways.db.test.ts
 STUDIO_TEST_DATABASE_URL="postgresql://studio_test@localhost:55439/knowledge_video_allowance?host=$routing_test_dir/socket" \

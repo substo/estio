@@ -118,6 +118,14 @@ export function cleanReadingLevels(value: unknown): ReadingLevels | null {
   const { headline, bullets, format } = value as { headline?: unknown; bullets?: unknown; format?: unknown };
   if (typeof headline !== "string" || !Array.isArray(bullets)) return null;
   const cleaned = bullets.map(bullet => typeof bullet === "string" ? stripCitationTokens(bullet) : bullet);
+  if (format === "video_concept") {
+    const literalBullet = citedBullet.extend({ text: z.string().min(1).refine(text => Array.from(text).length <= 710 && clean(text)) });
+    const parsed = readingLevels.extend({
+      headline: z.string().min(1).refine(text => Array.from(text).length <= 100 && clean(text)),
+      bullets: z.array(literalBullet).min(1).max(14),
+    }).safeParse({ headline, bullets });
+    return parsed.success ? parsed.data : null;
+  }
   const schema = format === "exact_edit" ? readingLevels.extend({ bullets: z.array(citedBullet).length(1) }) : readingLevels;
   const parsed = schema.safeParse({ headline: stripCitationTokens(headline), bullets: cleaned.filter(bullet => bullet !== "") });
   return parsed.success ? parsed.data : null;
