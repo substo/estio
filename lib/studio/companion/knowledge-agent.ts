@@ -1,7 +1,7 @@
 import { readKnowledgeFailureUsage } from "../knowledge-failure-usage";
 import type { ConversationRecovery } from "./knowledge-conversation-recovery";
 import { conversationComparison, conversationComparisonGuide, scheduledComparisonGuide, scheduledComparisonInstructions } from "./knowledge-conversation-comparison";
-import { comparisonContextBudget } from "./knowledge-comparison-context";
+import { libraryContextBudget } from "./knowledge-library-context";
 import { createKnowledgeMaintenanceHandler } from "./knowledge-maintenance";
 import { projectAccessGrant, projectOid, projectTopicScope, type projectTurnAnchor } from "../knowledge-agent/project-policy";
 import { knowledgeEmbedding } from "../../ai/knowledge-embedding";
@@ -65,8 +65,8 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
   fetcher?: typeof fetch;
   conversationHome?: string;
   conversationRecovery?: ConversationRecovery;
-  /** Select a historical model contract in the disposable scheduler fixture. */
-  legacyScheduledComparison?: true | 92 | 93;
+  /** Reproduce the previous model contract in the disposable scheduler fixture. */
+  legacyScheduledComparison?: true | 92;
   ollama?: KnowledgeOllama;
   encodeQuery?: (query: string, signal: AbortSignal) => Promise<number[]>;
   /** Content-free call summary (tool, operation, error code) so a run can be diagnosed without storing source text. */
@@ -123,7 +123,6 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     const scheduledComparison = meteredConversation && sourceKind === "watch";
     const groupedComparison = scheduledComparison && deps.legacyScheduledComparison !== true;
     const focusedComparison = groupedComparison && deps.legacyScheduledComparison !== 92;
-    const boundedConversation = focusedComparison && deps.legacyScheduledComparison !== 93;
     if (structuredAnswer && (!legacyAnswer || !input.data.question || !input.data.answerScope)) {
       throw new StudioJobError("invalid_job_payload", "Invalid Knowledge answer job.", false);
     }
@@ -139,7 +138,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
     const nativeSkill = async () => librarySection
       ? `${knowledgeLibraryComparisonVersion}\n\n${aiWorkflowInstructions("knowledge_library_comparison")}`
       : groupedComparison
-      ? `${knowledgeAgentVersion}\n\n${aiWorkflowInstructions("knowledge_agent", focusedComparison)}\n\n${scheduledComparisonInstructions(boundedConversation)}`
+      ? `${knowledgeAgentVersion}\n\n${aiWorkflowInstructions("knowledge_agent", focusedComparison)}\n\n${scheduledComparisonInstructions}`
       : knowledgeAgentPrompt(structuredAnswer ? aiWorkflowInstructions(contextAnswer ? "knowledge_answer_context" : "knowledge_answer")
       : `${aiWorkflowInstructions("knowledge_agent")}\n\n${await readFile(new URL("../knowledge-agent/skill.md", import.meta.url), "utf8")}`, [...tools], conversationOnly, meteredConversation);
     const localTools = pasteSubmissionId ? tools.filter(tool => tool !== "read_source_chunk") : tools;
@@ -298,8 +297,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       const comparison = !local && (meteredConversation || librarySection)
         ? conversationComparison(remainingContext, timeLeft, meteredConversation && sourceKind === "watch" && Boolean(deps.conversationRecovery), librarySection)
         : undefined;
-      const rounds = librarySection || boundedConversation
-        ? comparisonContextBudget(budget!.unitTokens, librarySection ? "Library" : "conversation") : undefined;
+      const rounds = librarySection ? libraryContextBudget(budget!.unitTokens) : undefined;
       readComparison = comparison;
       const dispatch = async (tool: KnowledgeAgentTool, args: unknown): Promise<Record<string, unknown>> => {
         signal.throwIfAborted();
@@ -519,9 +517,8 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
           review: input.data.sourceIntakeVersion === 1 ? "Studio applies the saved source and subject approval settings."
             : sourceKind === "watch" && conversationOnly ? "Studio applies eligible changes according to the saved approval settings. Conflicts and protected facts require review."
             : project ? "Studio applies the saved source and subject approval settings and enforces evidence authority." : "Owner review required" }) });
-        if (rounds && !rounds.start(skill, prompt, knowledgeAgentMcpTools.filter(tool => sessionTools.some(name => name === tool.name)))) {
-          throw new StudioJobError("knowledge_context_limit",
-            `The allowance cannot hold the required ${librarySection ? "Library" : "conversation"} comparison rounds.`, false);
+        if (rounds && !rounds.start(skill, prompt, knowledgeAgentMcpTools.filter(tool => libraryComparisonTools.some(name => name === tool.name)))) {
+          throw new StudioJobError("knowledge_context_limit", "The allowance cannot hold the required Library comparison rounds.", false);
         }
         if (comparison && !comparison.chargePrompt(prompt)) {
           throw new StudioJobError("knowledge_context_limit", "The Knowledge prompt and completion reserve leave too little room to read the source.", false);
@@ -599,8 +596,7 @@ export function createKnowledgeAgentHandler(deps: LocalRouteDeps & {
       contextLimit ??= comparison?.blocker;
       if (contextLimit) throw new StudioJobError("knowledge_context_limit", contextLimit, false);
       if (overBudget()) throw tokenLimit();
-      if (rounds && !observed.usage) throw new StudioJobError("knowledge_usage_missing",
-        `The provider did not report native usage for the ${librarySection ? "Library section" : "conversation comparison"}.`, false);
+      if (librarySection && !observed.usage) throw new StudioJobError("knowledge_usage_missing", "The provider did not report native usage for the Library section.", false);
       if (projectToolError) throw new StudioJobError("knowledge_project_incomplete", "A required project read failed before the overview finished.", true);
       if (stagedIntake) {
         if (overview) {

@@ -12,7 +12,7 @@ import {
 import { StudioJobError } from "../worker/handlers";
 import { createKnowledgeAgentHandler } from "./knowledge-agent";
 import { conversationComparison } from "./knowledge-conversation-comparison";
-import { comparisonContextBudget } from "./knowledge-comparison-context";
+import { libraryContextBudget } from "./knowledge-library-context";
 import { createLocalTextAdapter, type LocalProvider } from "./providers";
 
 const uuid = (n: number) => `ac000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
@@ -506,7 +506,7 @@ test("Library rechecks search across rounds and uses the latest exact target rev
 });
 
 test("The Library context guard charges prior results again on each round", () => {
-  const guard = comparisonContextBudget(cap, "Library");
+  const guard = libraryContextBudget(cap);
   assert.equal(guard.start("skill", "prompt", []), true);
   const result = { text: "a".repeat(18_000) };
   for (let index = 0; index < 3; index++) {
