@@ -65,3 +65,18 @@ A signed-in, read-only browser check reproduced two stale rows. Subject settings
 The Mac missed its lease deadline during section 27. The longer job stopped with `worker_lease_expired`. It had 26 distinct committed sections over speech segments 1–175 of 311. Eighteen sections had effects. Eight recorded a reason for no change. All 74 proposals remained pending in Ask first. The 99 citations matched both their stored excerpts and their exact speech ranges. No slide intake had started.
 
 The 26 closed attempts with reported usage consumed 1,272,568 tokens in total. The expired attempt had no reported usage. The paid ledger showed zero reservations during these tests. The retry did not change the original transcripts. Both test jobs had stopped. The original AI order was restored at version 71. A subsequent read confirmed an exact match to the prior settings after two connection timeouts.
+
+### Longer video completed
+
+The existing job returned to the queue with its 26 receipts intact. The coordinator submitted no manual retry or allowance renewal after the lease expiry. A fresh check confirmed that only the 40-minute video still had an active destination. The temporary route at version 72 allowed only Codex for Knowledge. The job resumed at speech segment 176.
+
+At 08:54:32 UTC on 16 December, the Mac finished the last slide section. Both jobs succeeded. All 60 section IDs and completion leases were distinct within their parts. Each section had either a saved effect or a reason for no change.
+
+| Part | Source coverage | Committed sections | Sections with effects | With a skip reason | Verified quotes |
+|---|---:|---:|---:|---:|---:|
+| Transcript | 311 of 311 segments | 41 of 41 | 31 | 10 | 171 of 171 |
+| Slides | 35 of 35 slides | 19 of 19 | 15 | 4 | 102 of 102 |
+
+Each of the 273 saved excerpts matched the cited quote and the exact range in the appropriate source version. The original speech, capture, slides and timing still matched the baseline digests. The two jobs recorded **0 added, 0 updated and 215 pending additions**. The test did not approve any proposed changes. Comparing the proposed texts found 212 distinct values. Three pairs had identical wording from different sections and distinct evidence. The test did not merge or delete those proposals. Grouping identical suggestions while preserving their evidence would reduce review work.
+
+Companion 100 recorded 2,175,289 transcript tokens and 1,050,683 slide tokens. These totals count cached input once. All 61 usage reports identified Codex. The one expired lease had unknown usage. One over-limit comparison split the remaining interval automatically. No paid reservations were recorded during the test. The original AI order returned at version 73. A separate read verified the entire original settings payload. No new Knowledge job ran on the unlinked recording.
