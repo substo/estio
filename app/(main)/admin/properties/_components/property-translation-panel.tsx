@@ -3,12 +3,11 @@
 import { useState, useEffect } from "react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
+import { FormButton } from "@/components/form";
 import { RichTextEditor } from "@/components/ui/rich-text-editor";
 import { Sparkles, Loader2, CheckCircle2 } from "lucide-react";
 import { translatePropertyFields, savePropertyTranslation, getPropertyTranslations } from "../translation-actions";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
 
 interface PropertyTranslationPanelProps {
     propertyId: string;
@@ -144,33 +143,40 @@ export function PropertyTranslationPanel({
         }
     };
 
+    const languageName = (() => {
+        try {
+            return new Intl.DisplayNames(["en"], { type: "language" }).of(language) || language.toUpperCase();
+        } catch {
+            return language.toUpperCase();
+        }
+    })();
+
     if (isLoading) {
         return (
-            <div className="flex flex-col items-center justify-center p-8 border rounded-lg bg-gray-50/50 col-span-2">
-                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-                <p className="text-sm text-muted-foreground mt-2">Loading {language.toUpperCase()} translation...</p>
+            <div className="flex flex-col items-center justify-center p-8 rounded-lg bg-form-soft col-span-2">
+                <Loader2 className="h-6 w-6 animate-spin text-form-muted" />
+                <p className="text-sm text-form-muted mt-2">Loading {language.toUpperCase()} translation...</p>
             </div>
         );
     }
 
     if (!hasTranslation && !isTranslating) {
         return (
-            <div className="col-span-2 flex flex-col items-center justify-center p-8 border border-dashed rounded-lg bg-blue-50/30">
-                <p className="text-sm text-gray-500 mb-4">No {language.toUpperCase()} localization found.</p>
-                <Button onClick={handleAITranslate} variant="default" className="bg-blue-600 hover:bg-blue-700 text-white gap-2">
-                    <Sparkles className="h-4 w-4" />
-                    Translate automatically with AI
-                </Button>
+            <div className="col-span-2 rounded-lg bg-form-soft p-8 text-center">
+                <p className="text-sm text-form-muted mb-4">No {languageName} version yet.</p>
+                <FormButton variant="primary" onClick={handleAITranslate} loading={isTranslating} icon={<Sparkles className="h-4 w-4" aria-hidden="true" />}>
+                    Translate with AI
+                </FormButton>
             </div>
         );
     }
 
     return (
-        <div className="col-span-2 space-y-4 p-4 border rounded-lg bg-blue-50/10 relative">
+        <div className="col-span-2 space-y-4 rounded-lg bg-form-surface p-4 relative">
             {isTranslating && (
-                <div className="absolute inset-0 bg-white/50 backdrop-blur-[1px] flex items-center justify-center z-10 rounded-lg">
-                    <div className="flex items-center gap-2 bg-white px-4 py-2 rounded-full shadow-sm border">
-                        <Sparkles className="h-4 w-4 text-blue-500 animate-pulse" />
+                <div className="absolute inset-0 bg-form-surface/60 flex items-center justify-center z-10 rounded-lg">
+                    <div className="flex items-center gap-2 bg-form-surface px-4 py-2 rounded-full border border-form-line">
+                        <Sparkles className="h-4 w-4 text-form-accent animate-pulse" />
                         <span className="text-sm font-medium">Translating to {language.toUpperCase()}...</span>
                     </div>
                 </div>
@@ -178,37 +184,33 @@ export function PropertyTranslationPanel({
             
             <div className="flex items-center justify-between mb-4">
                 <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-semibold text-gray-700 uppercase tracking-wider">{language} Localization</h3>
+                    <h3 className="fm-h3">{languageName} version</h3>
                     {isAiGenerated ? (
-                        <Badge variant="secondary" className="bg-amber-100 text-amber-800 hover:bg-amber-100 text-[10px] uppercase font-semibold">
-                            AI Generated - Review Needed
-                        </Badge>
+                        <span className="fm-tag fm-tag--notice">AI generated, needs review</span>
                     ) : (
-                         <Badge variant="outline" className="border-green-200 text-green-700 bg-green-50 text-[10px] uppercase font-semibold gap-1">
-                            <CheckCircle2 className="h-3 w-3" /> Human Verified
-                        </Badge>
+                         <span className="fm-tag fm-tag--ok gap-1"><CheckCircle2 className="h-3 w-3" aria-hidden="true" /> Reviewed</span>
                     )}
                 </div>
                 <div className="flex gap-2">
                     {hasTranslation && (
-                        <Button 
-                            onClick={handleAITranslate} 
-                            variant="outline" 
-                            size="sm" 
-                            className="text-xs gap-1 opacity-70 hover:opacity-100"
+                        <FormButton
+                            onClick={handleAITranslate}
+                            variant="secondary"
+                            size="sm"
                             title="Re-translate from English"
+                            icon={<Sparkles className="h-3 w-3" aria-hidden="true" />}
                         >
-                            <Sparkles className="h-3 w-3" /> Re-translate
-                        </Button>
+                            Re-translate
+                        </FormButton>
                     )}
-                    <Button 
-                        onClick={() => handleSave()} 
+                    <FormButton
+                        onClick={() => handleSave()}
                         disabled={isSaving || isTranslating}
-                        size="sm" 
+                        size="sm"
                         variant="secondary"
                     >
-                        {isSaving ? "Saving..." : "Save Draft"}
-                    </Button>
+                        {isSaving ? "Saving..." : "Save draft"}
+                    </FormButton>
                 </div>
             </div>
 
@@ -219,13 +221,13 @@ export function PropertyTranslationPanel({
                     value={title} 
                     onChange={(e) => { setTitle(e.target.value); markHumanEdit(); }} 
                     onBlur={() => handleSave()}
-                    className={isAiGenerated ? "border-amber-200 focus-visible:ring-amber-500" : ""}
+                    className={isAiGenerated ? "bg-form-notice-bg" : ""}
                 />
             </div>
 
             <div className="space-y-2">
                 <Label htmlFor={`trans-desc-${language}`}>Description ({language.toUpperCase()})</Label>
-                <div className={isAiGenerated ? "ring-1 ring-amber-200 rounded-md" : ""}>
+                <div className={isAiGenerated ? "rounded-md bg-form-notice-bg" : ""}>
                     <RichTextEditor
                         content={description}
                         onChange={(val) => { setDescription(val); markHumanEdit(); }}
@@ -235,9 +237,9 @@ export function PropertyTranslationPanel({
                 </div>
             </div>
             
-            <div className="grid grid-cols-2 gap-4 mt-6 pt-4 border-t border-blue-100/50">
+            <div className="grid grid-cols-2 gap-4 mt-6 pt-4 border-t border-form-line">
                 <div className="space-y-2">
-                    <Label htmlFor={`trans-meta-${language}`}>Meta Title ({language.toUpperCase()})</Label>
+                    <Label htmlFor={`trans-meta-${language}`}>Meta title ({language.toUpperCase()})</Label>
                     <Input 
                         id={`trans-meta-${language}`}
                         value={metaTitle} 
@@ -247,7 +249,7 @@ export function PropertyTranslationPanel({
                     />
                 </div>
                 <div className="space-y-2">
-                    <Label htmlFor={`trans-meta-desc-${language}`}>Meta Description ({language.toUpperCase()})</Label>
+                    <Label htmlFor={`trans-meta-desc-${language}`}>Meta description ({language.toUpperCase()})</Label>
                     <Input 
                         id={`trans-meta-desc-${language}`}
                         value={metaDescription} 

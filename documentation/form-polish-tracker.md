@@ -255,3 +255,5 @@ Contact merge dialogs (`admin/contacts/_components/{merge-contact-dialog,crm-mer
 Property form frame and Details, Pricing, Location, Specs, Publish tabs (`admin/properties/_components/property-form.tsx`): done (Polish property form frame and first five tabs to Form). Shared `formTabsListClass`/`formTabTriggerClass` moved to `components/form/tabs.ts`. Media, Stakeholders and Notes tabs still to do. Not verified in a browser.
 
 Property form Media, Stakeholders and Notes tabs (`admin/properties/_components/property-form.tsx`): done (Polish property form media, stakeholders and notes to Form). Whole file now free of raw palette colours. Replaced a tenant domain in a placeholder with example.com. Not verified in a browser.
+
+Property form helper panels (`admin/properties/_components/{property-translation-panel,add-company-dialog,contact-dialog}.tsx`): done (Polish property translation panel and quick-add dialogs to Form). Quick-add dialogs now use FormDialog with Form buttons; a custom `trigger` on ContactDialog is wrapped in a click-forwarding span. Not verified in a browser.
