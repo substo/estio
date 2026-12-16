@@ -20,3 +20,11 @@ The combined merge `19c04ff2` passed the full disposable Studio routing suite on
 The production rehearsal ran migration `20261219284000_knowledge_library_unlink` in a bounded rollback transaction against the schema at `ad69484e`. It took 970 ms. Existing import fields matched inside the rehearsal. Revocation and registration checks passed. A fresh connection verified matching schema, privileges, migration ledger, 102 Knowledge tables and 366 exact saved citations. The rehearsal did not apply a permanent production change.
 
 The clean production build generated 108 pages, including `/settings/knowledge`. Task build `Yo3KeO4bUrorMuXc9_r9A` retained the existing protobufjs warning. Free space reached a low of 15,371,788,288 bytes and ended at 20,107,935,744 bytes. Clearing its idle compiler cache released 3,670,396,928 bytes. The code at `ebfe8da2` also includes the subsequent Support, My connections and SSO release `b589fad6`. The six SSO policy tests passed. No Knowledge or migration inputs changed in that merge.
+
+## Shared controls
+
+The second clean build at `d48cdc9f` generated 108 pages. The task build ID was `d3Bq0f7PM9EShsXu-TYQk`. Shared free space measured 23,034,949,632 bytes before the build, 20,099,575,808 at the low point and 21,685,469,184 at exit. The idle task compiler cache released 3,753,484,288 bytes. Both builds retained their output. The earlier preparation reclaimed 1,023,807,488 bytes from 17 obsolete standalone previews. Lossless compression saved 777,449,472 allocated bytes across the four approved idle test copies. File verification passed. Logs and unclean copies stayed untouched.
+
+Merge `6394d2b7` retained the shared Form controls from `fa998663`. The migration and Knowledge runtime files matched the rehearsed merge. The desktop and phone browser fixtures passed after the merge. The initial render command omitted the module mocks and JSX configuration. With the test configuration restored, the new button attributes exposed a check that expected class first. The markup confirmed that Keep was disabled and Skip remained available. The revised test checks the disabled attribute independently of ordering.
+
+All 101 focused checks passed with the repository JSX test configuration and module mocks. The browser checks ran separately. No live confirmation, retry, relink or approval ran for these checks.

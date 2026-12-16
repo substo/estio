@@ -440,7 +440,7 @@ test("a stale proposal explains itself, turns Keep off and leaves Skip available
   assert.match(html, /data-testid="v2-stale"[^>]*>[^]*changed after the proposal was written/);
   assert.match(html, /Out of date/);
   assert.match(html, /<button[^>]*disabled=""[^>]*>Keep /);
-  assert.match(html, /<button class="(?:(?!disabled="")[^>])*">Skip /);
+  assert.match(html, /<button\b(?![^>]*\sdisabled(?:=|\s|>))[^>]*>Skip /);
   // The answer to a Keep that raced a newer change is shown in place, and the page is told to refresh.
   const answered = renderToStaticMarkup(<V2ChangeView canDecide subjectName="Platform" change={{ ...v2Base, stale: true }}
     feedback={{ tone: "refresh", refresh: true, message: "This takeaway changed after the proposal was written. Nothing was saved. The current text is shown." }} />);

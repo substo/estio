@@ -6,6 +6,19 @@ All seven phases are live for internal use. **Video learning is partially verifi
 
 [Open Studio → Knowledge](https://substo.com/studio/knowledge) · [Detailed tracker](knowledge-v2-progress.md) · [Original acceptance tests](knowledge-v2-architecture.md#phase-1--prove-the-learning-loop)
 
+## Settings and unlink update
+
+The [combined fixes](2026-12-16/knowledge-v2-settings-unlink-integration.md#shared-controls) passed local tests. Production rollout and signed-in checks remain open.
+
+| Task | Where to go | What it changes |
+|---|---|---|
+| Set review rules for the Location | Settings → Knowledge or Knowledge home → Knowledge settings | Admins can change shared rules. Members can read them. |
+| Manage one subject | Open the subject → Subject settings | The heading names the subject. Sources, schedules, approvals and reading levels apply there. |
+| Save notes on a video | Library → Video takeaways | Extract from selected saved text, including the whole transcript when selected. The results stay on the video. |
+| Share evidence | Library → Add to Knowledge | Search for a subject or topic, or create one. Confirm the destination to compare the transcript and slides. |
+| Resume a failed comparison | Library → Retry comparison | Requires an active link. A spent allowance requires explicit renewal. |
+| End learning | Unlink the destination and confirm | Remove the active row and stop linked work. Keep accepted Knowledge, citations and video takeaways. Linking again requires a new selection. |
+
 ## Library video update
 
 **Companion 100 is live.** [Transcript correction](2026-12-16/knowledge-v2-video-rollout.md#live-video-acceptance) changed eight passages on the 19-minute video, including both “Maubin” mentions. The 40-minute check made no corrections. Both original transcripts and slide sets stayed intact.
@@ -35,7 +48,7 @@ All seven phases are live for internal use. **Video learning is partially verifi
 - **Earlier signed-in checks.** Search opened the exact sixteen-day Statement and its revision 2 evidence. Back restored the query. All takeaways selected All findings. Some result snippets showed literal `**` formatting marks.
 - **Production.** The [green deployment](2026-12-16/knowledge-v2-natural-conversation-check.md#production-checks) matched the clean canonical release, public HTML and version endpoint. Health, the web process and both workers passed.
 - **Mac.** Substo [updated to Companion 100](2026-12-16/knowledge-v2-library-comparison-companion-100.md#live-retry) with Setup 14 and E5. Processing was enabled. Estio had no paired Mac.
-- **Evidence.** [Earlier citation checks](2026-12-15/knowledge-v2-subject-release-checks.md) verified exact saved quotes. This import produced no new evidence for review.
+- **Evidence.** [Earlier citation checks](2026-12-15/knowledge-v2-subject-release-checks.md) verified exact saved quotes. The video tests verified 289 exact quotes. The separate automatic conversation import produced no new evidence for Review.
 
 ## Results against the seven goals
 
@@ -59,7 +72,7 @@ The [live Codex comparison](2026-12-16/knowledge-v2-natural-conversation-check.m
 
 ## What will close acceptance
 
-1. **Reduce repeated video input.** Verify the populated comparison on disposable data. Keep the unlinked recording out of any retry.
+1. **Reduce repeated video input.** Populated [disposable comparisons](2026-12-16/knowledge-v2-library-comparison-companion-101.md) passed. Live model usage remains unverified. Keep the unlinked recording out of any retry.
 2. **Resolve the first exchange.** Reproduce the 47 reads on disposable evidence. Verify the next natural comparison after a tested change. At 08:58 UTC, the next eligible check was 19:35 UTC on 16 December. Eligibility does not guarantee completion. Check all 33 turns, exact quotes, Ask first and duplicate prevention before closing Phase 5.
 3. **Close the remaining acceptance checks** in the table under the [agreed test scope](2026-12-14/knowledge-v2-release-acceptance.md). The [quality targets](knowledge-v2-architecture.md#17-how-i-would-measure-quality) for duplicate detection, claim support and planned versus implemented features remain unproven across the full evaluation set.
 4. **Keep privacy erasure off** until separate approval and [recovery verification](knowledge-erasure-recovery.md). Ordinary source removal preserves citations. It does not erase every copy.

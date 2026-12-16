@@ -6,7 +6,7 @@ Source of truth for the Knowledge v2 build. Scope: [knowledge-v2-architecture.md
 
 The main orchestrator thread owns this file. Update it after every slice merges, deploys or fails.
 
-**16 December 2026.** [The two live video tests](2026-12-16/knowledge-v2-video-rollout.md#live-video-acceptance) confirmed transcript correction, but section learning remains blocked by native input usage. [Production checks](2026-12-16/knowledge-v2-natural-conversation-check.md#production-checks) confirmed the green build and both workers. The later web deployment includes the video release. Substo [runs Companion 99](2026-12-16/knowledge-v2-video-rollout.md#later-release-and-mac-verification). [Phase 5 remains blocked](2026-12-16/knowledge-v2-natural-conversation-check.md). The automatic comparison saved zero of 33 turns. Three subsequent collections stopped before dispatch. [Combined acceptance](2026-12-14/knowledge-v2-release-acceptance.md) remains open. Production erasure stays off by owner decision.
+**16 December 2026.** [The two video tests](2026-12-16/knowledge-v2-library-comparison-companion-100.md) verified 289 exact citations on Companion 100. The longer test completed. The shorter video stopped after 75 segments and stays unlinked. The original AI order is back in place. [Settings and unlink](2026-12-16/knowledge-v2-settings-unlink-integration.md#release-gates) passed combined checks. [Phase 5 remains blocked](2026-12-16/knowledge-v2-natural-conversation-check.md). The automatic comparison saved zero of 33 turns. [Combined acceptance](2026-12-14/knowledge-v2-release-acceptance.md) remains open. Production erasure stays off by owner decision.
 
 **Reader and removal release.** Rows 2.12–2.18 shipped from `f2d475db` in `92da9e66`, build `VWkoEoCBZ5yLZnGR5Xd_f`. [Signed-in evidence and limits](2026-12-15/knowledge-v2-subject-release-checks.md#signed-in-harbour-library). Cancel closed the preview. No live subject or file was deleted. Search excerpts still show literal Markdown markers.
 
@@ -204,6 +204,8 @@ The post-build cleanup check deferred this active checkout and cleared zero byte
 | 4.10 | Separate subject and Location settings | doing | Sol | Local 88ba1e8a and merge 19c04ff2 name the subject. [General settings](2026-12-16/knowledge-v2-settings-verification.md) at `/settings/knowledge` are linked from Knowledge and the Settings menu. Verify signed-in behavior. |
 
 ### Phase 4 video integration on 16 December
+
+The second full build passed at `d48cdc9f`. Merge `6394d2b7` adds the shared Form styling from `fa998663`. The Form attributes exposed an attribute-order assumption in a Review test. The assertion now checks whether Skip is enabled. [Combined release checks](2026-12-16/knowledge-v2-settings-unlink-integration.md#shared-controls) passed. Keep the shorter video unlinked.
 
 [Live results at 05:25 UTC](2026-12-16/knowledge-v2-video-rollout.md#final-result-on-companion-99) on `98f45bc5`, build `HjkvvRfG9OSr5xfDkORkE`. Correction finished on both videos. Section learning stopped on one segment per video. The two jobs recorded zero additions, updates or Review changes. Nine Codex comparisons used 1,026,079 tokens and zero paid calls. The original AI order was verified at version 69. Row 4.6 needs smaller requests. Row 4.7a still needs live citations.
 
