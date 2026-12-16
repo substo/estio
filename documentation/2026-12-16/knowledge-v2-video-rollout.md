@@ -25,3 +25,15 @@ The green manifest and the public version still identified `beddd00b` and `p1pTo
 Two independent remote Git reads on the existing SSH connection also stalled. A separate SSH control path returned the expected full SHA in 2.789 seconds, then 0.821 and 0.864 seconds. Keep the existing lease expiry, heartbeat and identity checks. Use a separate SSH connection for Git on an approved retry.
 
 The post-failure check verified public HTML, version, health, the green manifest and the PM2 app and workers. All 15 lease-client tests and 11 server-guard tests passed. A final space reading showed 23.89 GB free. None of the four stopped temporary database copies needed compression.
+
+## Later release and Mac verification
+
+The owner approved a retry. By 04:55 UTC on 16 December, a later release already contained the candidate. A new SSH connection verified the clean canonical and remote tip `98f45bc5`. Git confirmed `357bf3b1` was an ancestor. The companion scripts, companion modules and migration files had no differences between those two revisions.
+
+The green manifest, public HTML, version endpoint and canonical build agreed on `HjkvvRfG9OSr5xfDkORkE`. Health passed. The application, Studio worker, scraper and relay were online. The migration ledger showed 282 completed migrations including all six video migrations. No repeat deployment was needed. No temporary database copies were compressed.
+
+At 04:56:43 UTC the idle Mac restarted from the verified canonical LaunchAgent. The same Substo device reported Companion 99 with processing enabled, Setup 14 and local E5. Both CLI startup checks passed. The original owner, Location, subject link, speech and slide digests matched. Neither video had a new destination or correction job. The 19-minute video retained its old subject link. The 40-minute video still had none.
+
+The correction command marked both videos eligible in a transaction that rolled back. A separate read-only check ran the released matcher on both applied captures. It returned 101 and 105 candidate groups in four batches each. All 249 candidate choices reached their batches once and stayed within the size limit. Both reported “Maubin” occurrences had “Mobbin” as a choice in the second batch. These are candidates. The check did not publish corrections or start learning.
+
+The shared order still allowed Claude as fallback. The supported correction and comparison commands use this order. The preview browser required sign-in. No credentials were entered. Signed-in acceptance, actual corrections, destination confirmation and accepted or pending counts remain open.

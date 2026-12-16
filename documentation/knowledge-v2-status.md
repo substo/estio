@@ -8,7 +8,7 @@ All seven phases are live for internal use. **[Phase 5 remains blocked](2026-12-
 
 ## Library video update
 
-The [first deployment](2026-12-16/knowledge-v2-video-rollout.md) stopped before cutover. A [later web release](2026-12-16/knowledge-v2-natural-conversation-check.md#production-checks) includes the [video changes](2026-12-16/knowledge-v2-video-integration.md) and all six migrations. The paired Mac still runs Companion 96. The new video workflow needs Companion 99 and live checks on both recordings.
+**[The video release and Companion 99 are live](2026-12-16/knowledge-v2-video-rollout.md#later-release-and-mac-verification).** Both records passed the eligibility check. The matcher found both reported spelling candidates. Live correction and Knowledge counts remain unverified. The browser required sign-in.
 
 ## Reader and cleanup update
 
@@ -23,7 +23,7 @@ The [first deployment](2026-12-16/knowledge-v2-video-rollout.md) stopped before 
 
 - **Earlier signed-in checks.** Search opened the exact sixteen-day Statement and its revision 2 evidence. Back restored the query. All takeaways selected All findings. Some result snippets showed literal `**` formatting marks.
 - **Production.** The [green deployment](2026-12-16/knowledge-v2-natural-conversation-check.md#production-checks) matched the clean canonical release, public HTML and version endpoint. Health, the web process and both workers passed.
-- **Mac.** Substo reported Companion 96, Setup 14 and E5. Processing was enabled. Estio had no paired Mac.
+- **Mac.** Substo [updated to Companion 99](2026-12-16/knowledge-v2-video-rollout.md#later-release-and-mac-verification) with Setup 14 and E5. Processing was enabled. Estio had no paired Mac.
 - **Evidence.** [Earlier citation checks](2026-12-15/knowledge-v2-subject-release-checks.md) verified exact saved quotes. This import produced no new evidence for review.
 
 ## Results against the seven goals
@@ -35,7 +35,7 @@ Earlier live results identify the actual workflows tested. Disposable tests used
 | 1. Learn and revise facts · `59418892` | [Live gate passed](2026-12-13/knowledge-v2-phase1-acceptance-run-4.md). Ten facts stayed ten after a repeat and a paraphrase. Two new facts raised the count to twelve. Correction, Undo, conflict review and Ask first passed. | The core gate is closed. Broader screen checks are tracked below. |
 | 2. Read, ask and review · `da9a59c1` | [Six live questions](2026-12-14/knowledge-v2-phase2-acceptance-run-3.md) followed the correction from twelve to sixteen days. The affected summaries updated. The old citation survived removal of its original. [Signed-in Back navigation](2026-12-15/knowledge-v2-companion-92-live.md#signed-in-citation-return) passed all six desktop and mobile cases. | Verify multi-item Review, multiple categories and dark mode together while signed in. Cross-Location isolation passed with disposable accounts. |
 | 3. Run reliably and control spending · `d8b977ff` | Live device startup and budget enforcement worked. [Recovery tests](2026-12-14/knowledge-v2-phase3-recovery-verification.md) recovered all 14 sections from 3,300 numbered records without duplicate changes. | Verify a physical sleep, disconnect and restart during work. Live local-model generation and provider reordering remain unverified. |
-| 4. Learn from Library and websites · `cbd5aa7d` | [Disposable imports](2026-12-14/knowledge-v2-phase4-external-sources.md) handled repeated videos, new items, feed changes and timestamp citations. | No approved live channel was used. Long slide processing and automatic recovery still need live confirmation. |
+| 4. Learn from Library and websites · `cbd5aa7d` | [Disposable imports](2026-12-14/knowledge-v2-phase4-external-sources.md) handled repeated videos, new items, feed changes and timestamp citations. | [Both recordings passed preflight](2026-12-16/knowledge-v2-video-rollout.md#later-release-and-mac-verification). Confirm actual corrections, progress and saved changes. No live channel was tested. |
 | 5. Learn software projects · `7448ae80` | [Disposable project tests](2026-12-15/knowledge-v2-final-source-readers.md) ranked the expected Statement first for all five searches. Code and conversation evidence reopened at the saved revisions. | **[Live acceptance blocked](2026-12-16/knowledge-v2-natural-conversation-check.md).** No batch committed. Verify all 33 turns in order and inspect the pending evidence. Real repository learning was excluded by the agreed disposable-source scope. |
 | 6. Maintain subjects · `9812e357` | [Overlap tests](2026-12-14/knowledge-v2-phase6-overlap.md) covered 120 pastes and 60 Statements. [Large-outline tests](2026-12-14/knowledge-v2-phase6-maintenance-sections.md) covered 78 topics. | Observe organization, saved links, preferences and reversals over several days. Independently score the [quality cases](2026-12-14/knowledge-v2-phase6-quality.md). |
 | 7. Use Knowledge across the product · `c90703db` | Disposable tests covered [video outlines](2026-12-14/knowledge-v2-phase7-subject-creation.md), [staff CRM lookup](2026-12-14/knowledge-v2-phase7-crm-lookup.md) and [approved Website snapshots](2026-12-14/knowledge-v2-phase7-website-publication.md). Private edits left the approved page unchanged. | Live draft creation and signed-in CRM use still need acceptance. No Knowledge page was published in production. |
