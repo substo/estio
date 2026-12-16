@@ -43,7 +43,7 @@ export default async function ProspectingSettingsPage() {
             runsByTask[task.id] = await getScrapingRuns(task.id, locationId, 15);
         }),
         ...connections.map(async (conn: any) => {
-            const accounts = await getScrapingCredentials(conn.id);
+            const accounts = await getScrapingCredentials(conn.id, locationId);
             accountsByConnection[conn.id] = {
                 total: accounts.length,
                 ready: accounts.filter((a: any) => a.status === 'active').length,

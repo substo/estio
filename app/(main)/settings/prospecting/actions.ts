@@ -254,18 +254,48 @@ export async function deleteScrapingConnection(id: string, locationId: string) {
 
 // --- CREDENTIALS ---
 
-export async function getScrapingCredentials(connectionId: string) {
+/** Account fields that may leave the server. The password and the session cookies never do. */
+function toSafeCredential(cred: any) {
+    return {
+        id: cred.id,
+        connectionId: cred.connectionId,
+        authUsername: cred.authUsername,
+        status: cred.status,
+        healthScore: cred.healthScore,
+        lastUsedAt: cred.lastUsedAt,
+        createdAt: cred.createdAt,
+        hasPassword: Boolean(cred.authPassword),
+        sessionState: Boolean(cred.sessionState),
+    };
+}
+
+async function requireCredentialInLocation(id: string, locationId: string) {
+    const owned = await db.scrapingCredential.findFirst({
+        where: { id, connection: { locationId } },
+        select: { id: true },
+    });
+    if (!owned) throw new Error('Account not found');
+}
+
+export async function getScrapingCredentials(connectionId: string, locationId: string) {
     await assertCrmActionAllowed("settings/prospecting/actions.ts", "getScrapingCredentials");
-    if (!connectionId) return [];
-    return await db.scrapingCredential.findMany({
-        where: { connectionId },
+    if (!connectionId || !locationId) return [];
+    // Read-only and redacted: the caller must be working in this Location, which is the one the page loaded.
+    const { getLocationContext } = await import('@/lib/auth/location-context');
+    if ((await getLocationContext())?.id !== locationId) return [];
+    const credentials = await db.scrapingCredential.findMany({
+        where: { connectionId, connection: { locationId } },
         orderBy: { createdAt: 'desc' }
     });
+    return credentials.map(toSafeCredential);
 }
 
 export async function createScrapingCredential(connectionId: string, locationId: string, data: any) {
     await assertCrmActionAllowed("settings/prospecting/actions.ts", "createScrapingCredential");
     await requireProspectingLocationAdmin(locationId);
+
+    const connection = await db.scrapingConnection.findFirst({ where: { id: connectionId, locationId }, select: { id: true } });
+    if (!connection) throw new Error('Connection not found');
 
     let encryptedPassword = null;
     if (data.authPassword) {
@@ -282,12 +312,13 @@ export async function createScrapingCredential(connectionId: string, locationId:
     });
 
     revalidatePath('/settings/prospecting');
-    return cred;
+    return toSafeCredential(cred);
 }
 
 export async function updateScrapingCredential(id: string, locationId: string, data: any) {
     await assertCrmActionAllowed("settings/prospecting/actions.ts", "updateScrapingCredential");
     await requireProspectingLocationAdmin(locationId);
+    await requireCredentialInLocation(id, locationId);
 
     const updateData: any = {
         authUsername: data.authUsername,
@@ -299,17 +330,18 @@ export async function updateScrapingCredential(id: string, locationId: string, d
     }
 
     const cred = await db.scrapingCredential.update({
-        where: { id }, // connection handles tenant implicit
+        where: { id },
         data: updateData
     });
 
     revalidatePath('/settings/prospecting');
-    return cred;
+    return toSafeCredential(cred);
 }
 
 export async function deleteScrapingCredential(id: string, locationId: string) {
     await assertCrmActionAllowed("settings/prospecting/actions.ts", "deleteScrapingCredential");
     await requireProspectingLocationAdmin(locationId);
+    await requireCredentialInLocation(id, locationId);
 
     await db.scrapingCredential.delete({
         where: { id }
