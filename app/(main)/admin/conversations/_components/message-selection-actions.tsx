@@ -1239,13 +1239,13 @@ export function MessageSelectionActions({
                         <div className="space-y-4">
                             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                 <Card className="p-3 bg-form-soft space-y-1">
-                                    <div className="text-xs font-medium text-form-muted uppercase">Contact</div>
+                                    <div className="text-xs font-medium text-form-muted">Contact</div>
                                     <div className="font-medium text-sm">{parsedLead.contact?.name || "Unknown Name"}</div>
                                     <div className="text-sm">{parsedLead.contact?.phone || "No Phone"}</div>
                                     <div className="text-xs text-form-muted">{parsedLead.contact?.email || "No Email"}</div>
                                 </Card>
                                 <Card className="p-3 bg-form-soft space-y-1">
-                                    <div className="text-xs font-medium text-form-muted uppercase">Requirements</div>
+                                    <div className="text-xs font-medium text-form-muted">Requirements</div>
                                     <div className="text-sm font-medium">{parsedLead.requirements?.type || "Any Type"}</div>
                                     <div className="text-xs">{parsedLead.requirements?.location || "Any Location"}</div>
                                     <div className="text-xs">
@@ -1378,12 +1378,12 @@ export function MessageSelectionActions({
                                                         {getDisplayName(contact)}
                                                     </span>
                                                     {contact.matchReason ? (
-                                                        <Badge variant="secondary" className="h-5 px-2 text-[10px]">
+                                                        <Badge variant="secondary" className="h-5 px-2 text-xs">
                                                             {contact.matchReason}
                                                         </Badge>
                                                     ) : null}
                                                     {hasConversation ? (
-                                                        <Badge variant="outline" className="h-5 px-2 text-[10px]">
+                                                        <Badge variant="outline" className="h-5 px-2 text-xs">
                                                             Has Conversation
                                                         </Badge>
                                                     ) : null}
@@ -1412,7 +1412,7 @@ export function MessageSelectionActions({
                                                         type="button"
                                                         size="sm"
                                                         variant="outline"
-                                                        className="h-7 px-2 text-[11px]"
+                                                        className="h-7 px-2 text-xs"
                                                         onClick={(e) => {
                                                             e.preventDefault();
                                                             e.stopPropagation();
@@ -1424,7 +1424,7 @@ export function MessageSelectionActions({
                                                     <Button
                                                         type="button"
                                                         size="sm"
-                                                        className="h-7 px-2 text-[11px]"
+                                                        className="h-7 px-2 text-xs"
                                                         disabled={!canOpenOrStartConversation || isOpeningThisConversation}
                                                         onClick={(e) => {
                                                             e.preventDefault();
@@ -1506,7 +1506,7 @@ export function MessageSelectionActions({
                                 value={taskDueAtInput}
                                 onChange={(event) => setTaskDueAtInput(event.target.value)}
                             />
-                            <p className="text-[11px] text-form-muted">
+                            <p className="text-xs text-form-muted">
                                 Task reminders appear only after a due date exists and a reminder time is reached.
                             </p>
                         </div>
@@ -1571,7 +1571,7 @@ export function MessageSelectionActions({
                                             type="button"
                                             variant="ghost"
                                             size="sm"
-                                            className="h-7 px-2 text-[11px]"
+                                            className="h-7 px-2 text-xs"
                                             onClick={onClearSelectionBatch}
                                         >
                                             Clear Batch
@@ -1581,8 +1581,8 @@ export function MessageSelectionActions({
                                 <div className="max-h-36 space-y-1 overflow-y-auto">
                                     {selectionBatch.map((item, index) => (
                                         <div key={item.id} className="flex items-start gap-1 rounded border border-form-line bg-form-soft px-2 py-1">
-                                            <span className="mt-0.5 shrink-0 text-[10px] font-semibold text-form-muted">{index + 1}.</span>
-                                            <span className="flex-1 text-[11px] text-form-body">{getSelectionPreview(item.text)}</span>
+                                            <span className="mt-0.5 shrink-0 text-xs font-semibold text-form-muted">{index + 1}.</span>
+                                            <span className="flex-1 text-xs text-form-body">{getSelectionPreview(item.text)}</span>
                                             {onRemoveSelectionBatchItem ? (
                                                 <Button
                                                     type="button"
@@ -1658,13 +1658,13 @@ export function MessageSelectionActions({
                                                 <span className="text-xs font-medium text-form-body">Suggestion {index + 1}</span>
                                             </label>
 
-                                            <Badge variant="outline" className="text-[10px]">
+                                            <Badge variant="outline" className="text-xs">
                                                 {Math.round((suggestion.confidence || 0.5) * 100)}% confidence
                                             </Badge>
                                         </div>
 
                                         <div className="space-y-1">
-                                            <label className="text-[11px] font-medium text-form-body">Task title</label>
+                                            <label className="text-xs font-medium text-form-body">Task title</label>
                                             <Input
                                                 value={suggestion.title}
                                                 onChange={(event) => handlePatchSuggestion(suggestion.id, { title: event.target.value })}
@@ -1673,7 +1673,7 @@ export function MessageSelectionActions({
                                         </div>
 
                                         <div className="space-y-1">
-                                            <label className="text-[11px] font-medium text-form-body">Task notes</label>
+                                            <label className="text-xs font-medium text-form-body">Task notes</label>
                                             <Textarea
                                                 value={suggestion.description || ""}
                                                 onChange={(event) => handlePatchSuggestion(suggestion.id, { description: event.target.value })}
@@ -1684,7 +1684,7 @@ export function MessageSelectionActions({
 
                                         <div className="grid grid-cols-2 gap-2">
                                             <div className="space-y-1">
-                                                <label className="text-[11px] font-medium text-form-body">Priority</label>
+                                                <label className="text-xs font-medium text-form-body">Priority</label>
                                                 <select
                                                     value={suggestion.priority}
                                                     onChange={(event) => handlePatchSuggestion(suggestion.id, { priority: event.target.value as "low" | "medium" | "high" })}
@@ -1697,7 +1697,7 @@ export function MessageSelectionActions({
                                             </div>
 
                                             <div className="space-y-1">
-                                                <label className="text-[11px] font-medium text-form-body">Due at</label>
+                                                <label className="text-xs font-medium text-form-body">Due at</label>
                                                 <Input
                                                     type="datetime-local"
                                                     step={300}
@@ -1709,7 +1709,7 @@ export function MessageSelectionActions({
                                         </div>
 
                                         {suggestion.reason ? (
-                                            <div className="rounded border border-form-line bg-form-soft px-2 py-1.5 text-[11px] text-form-body">
+                                            <div className="rounded border border-form-line bg-form-soft px-2 py-1.5 text-xs text-form-body">
                                                 <span className="font-medium text-form-body">Why:</span> {suggestion.reason}
                                             </div>
                                         ) : null}
@@ -1779,7 +1779,7 @@ export function MessageSelectionActions({
                                             type="button"
                                             variant="ghost"
                                             size="sm"
-                                            className="h-7 px-2 text-[11px]"
+                                            className="h-7 px-2 text-xs"
                                             onClick={onClearSelectionBatch}
                                         >
                                             Clear Batch
@@ -1789,8 +1789,8 @@ export function MessageSelectionActions({
                                 <div className="max-h-36 space-y-1 overflow-y-auto">
                                     {selectionBatch.map((item, index) => (
                                         <div key={item.id} className="flex items-start gap-1 rounded border border-form-line bg-form-soft px-2 py-1">
-                                            <span className="mt-0.5 shrink-0 text-[10px] font-semibold text-form-muted">{index + 1}.</span>
-                                            <span className="flex-1 text-[11px] text-form-body">{getSelectionPreview(item.text)}</span>
+                                            <span className="mt-0.5 shrink-0 text-xs font-semibold text-form-muted">{index + 1}.</span>
+                                            <span className="flex-1 text-xs text-form-body">{getSelectionPreview(item.text)}</span>
                                             {onRemoveSelectionBatchItem ? (
                                                 <Button
                                                     type="button"
@@ -1849,7 +1849,7 @@ export function MessageSelectionActions({
                                         type="button"
                                         variant="ghost"
                                         size="sm"
-                                        className="h-6 gap-1 px-2 text-[10px] text-form-added-text hover:bg-form-added-bg hover:text-form-added-text"
+                                        className="h-7 gap-1 px-2 text-xs text-form-added-text hover:bg-form-added-bg hover:text-form-added-text"
                                         onClick={() => {
                                             navigator.clipboard.writeText(summarySavedEntry);
                                             toast.success("Copied to clipboard");
@@ -1910,7 +1910,7 @@ export function MessageSelectionActions({
                                             type="button"
                                             variant="ghost"
                                             size="sm"
-                                            className="h-7 px-2 text-[11px]"
+                                            className="h-7 px-2 text-xs"
                                             onClick={onClearSelectionBatch}
                                         >
                                             Clear Batch
@@ -1920,8 +1920,8 @@ export function MessageSelectionActions({
                                 <div className="max-h-36 space-y-1 overflow-y-auto">
                                     {selectionBatch.map((item, index) => (
                                         <div key={item.id} className="flex items-start gap-1 rounded border border-form-line bg-form-soft px-2 py-1">
-                                            <span className="mt-0.5 shrink-0 text-[10px] font-semibold text-form-muted">{index + 1}.</span>
-                                            <span className="flex-1 text-[11px] text-form-body">{getSelectionPreview(item.text)}</span>
+                                            <span className="mt-0.5 shrink-0 text-xs font-semibold text-form-muted">{index + 1}.</span>
+                                            <span className="flex-1 text-xs text-form-body">{getSelectionPreview(item.text)}</span>
                                             {onRemoveSelectionBatchItem ? (
                                                 <Button
                                                     type="button"

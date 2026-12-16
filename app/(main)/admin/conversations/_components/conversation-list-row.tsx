@@ -133,7 +133,7 @@ export function ConversationListRow({
                     </h4>
                     <div className="ml-2 mr-0.5 flex-none shrink-0 flex items-center gap-1">
                         {conversation.unreadCount > 0 && (
-                            <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-form-danger text-white text-[10px] leading-[18px] text-center font-semibold">
+                            <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-form-danger text-white text-xs leading-[18px] text-center font-semibold">
                                 {conversation.unreadCount > 99 ? "99+" : conversation.unreadCount}
                             </span>
                         )}
@@ -148,13 +148,13 @@ export function ConversationListRow({
                 <div className="mt-1 flex min-w-0 items-center gap-1.5">
                     <div className="flex min-w-0 items-center gap-1 text-form-muted">
                         {channel.icon}
-                        <span className="truncate text-[10px]">{channel.name}</span>
+                        <span className="truncate text-xs">{channel.name}</span>
                     </div>
                     <span
                         aria-label={`Contact type: ${contactTypeLabel}`}
                         title={`Contact type: ${contactTypeLabel}`}
                         className={cn(
-                            "inline-flex h-4 max-w-[92px] shrink-0 items-center rounded border px-1.5 text-[9px] font-semibold leading-none",
+                            "inline-flex h-4 max-w-[104px] shrink-0 items-center rounded border px-1.5 text-xs font-semibold leading-none",
                             contactTypeTone
                         )}
                     >
@@ -164,7 +164,7 @@ export function ConversationListRow({
                         <span
                             title={scheduledSummary?.nextBody || "Scheduled message"}
                             className={cn(
-                                "inline-flex h-4 max-w-[150px] shrink-0 items-center gap-1 rounded border px-1.5 text-[9px] font-semibold leading-none",
+                                "inline-flex h-4 max-w-[164px] shrink-0 items-center gap-1 rounded border px-1.5 text-xs font-semibold leading-none",
                                 scheduledSummary?.reviewRecommended
                                     ? "border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg text-form-notice"
                                     : "border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] bg-form-soft text-form-accent"
@@ -181,7 +181,7 @@ export function ConversationListRow({
                             type="button"
                             aria-label={`Open recommended property ${conversation.propertyRecommendation.label}`}
                             title={`Recommended property: ${conversation.propertyRecommendation.label}`}
-                            className="inline-flex h-4 max-w-[170px] shrink-0 items-center gap-1 rounded border border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-form-added-bg px-1.5 text-[9px] font-semibold leading-none text-form-added-text hover:bg-form-added-bg"
+                            className="inline-flex h-4 max-w-[184px] shrink-0 items-center gap-1 rounded border border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-form-added-bg px-1.5 text-xs font-semibold leading-none text-form-added-text hover:bg-form-added-bg"
                             onClick={(event) => {
                                 event.stopPropagation();
                                 onOpenPropertyCampaign?.(
