@@ -1,5 +1,6 @@
 import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
+import { getRequestAuthRealm } from "@/lib/auth/request-realm";
 import { NotificationSettingsPage } from "@/components/notifications/notification-settings-page";
 import {
   getCurrentUserTaskReminderPreference,
@@ -17,9 +18,12 @@ export default async function UserNotificationSettingsPage() {
     listCurrentUserWebPushSubscriptions(),
   ]);
 
+  const tasksHref = (await getRequestAuthRealm()) === "substo" ? null : "/admin/conversations?view=tasks";
+
   return (
     <>
       <NotificationSettingsPage
+        tasksHref={tasksHref}
         initialFeatureFlags={preferenceResult.featureFlags}
         initialPreference={{
           enabled: preferenceResult.preference.enabled,
