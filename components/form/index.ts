@@ -10,3 +10,4 @@ export { SubjectCard, SubjectArtwork, formArtwork, ListRow, ListRowButton, Citat
 export { ReviewBar, Diff, DiffBlock, EvidenceCard } from "./review";
 export { FormDialog, FormToastRegion, useFormToast, type FormToastMessage } from "./overlays";
 export { isSlashShortcut, isTypingTarget, nextSegmentIndex, reviewKeyAction, type ReviewAction } from "./keyboard";
+export { formTabsListClass, formTabTriggerClass } from "./tabs";

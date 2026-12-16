@@ -14,7 +14,7 @@ import { PROPERTY_TYPES } from "@/lib/properties/constants";
 import { PROPERTY_LOCATIONS } from "@/lib/properties/locations";
 import { PROPERTY_CONDITIONS, FEATURE_CATEGORIES, PROPERTY_SOURCES } from "@/lib/properties/filter-constants";
 import { MediaUploader } from "@/components/ui/media-uploader";
-import { Grip, Lock, X, Plus, Minus, Pencil, Sparkles, ZoomIn, ZoomOut } from "lucide-react";
+import { ChevronRight, Grip, Lock, X, Plus, Minus, Pencil, Sparkles, ZoomIn, ZoomOut } from "lucide-react";
 import { RichTextEditor } from "@/components/ui/rich-text-editor";
 import { SearchableSelect } from "../../contacts/_components/searchable-select";
 import { MultiPropertySelect } from "../../contacts/_components/multi-property-select";
@@ -67,6 +67,7 @@ import {
 import { PropertyAiUsageBadge } from "./property-ai-usage-badge";
 import { PropertyTranslationPanel } from "./property-translation-panel";
 import { cn } from "@/lib/utils";
+import { FormButton, formTabsListClass, formTabTriggerClass } from "@/components/form";
 
 interface SortableImageProps {
     id: string;
@@ -704,29 +705,35 @@ export default function PropertyForm({
 
             {/* Import Block */}
             {(!property?.id || property.id === 'new') && (
-                <div className="flex flex-col gap-3 border-b bg-blue-50 p-3 sm:flex-row sm:items-center sm:p-4">
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                        <Label htmlFor="importId" className="whitespace-nowrap">Pull from Old CRM (ID):</Label>
-                        <Input
-                            id="importId"
-                            value={importId}
-                            onChange={(e) => setImportId(e.target.value)}
-                            placeholder="e.g. 2981"
-                            className="w-32 bg-white"
-                        />
+                <details className="group border-b border-form-line px-3 py-2 sm:px-4">
+                    <summary className="flex cursor-pointer list-none items-center gap-1.5 text-sm text-form-muted [&::-webkit-details-marker]:hidden">
+                        <ChevronRight className="h-4 w-4 transition-transform group-open:rotate-90" aria-hidden="true" />
+                        Import from old CRM
+                    </summary>
+                    <div className="mt-2 flex flex-col gap-3 rounded-lg bg-form-soft p-3 sm:flex-row sm:items-center">
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                            <Label htmlFor="importId" className="whitespace-nowrap">Old CRM ID</Label>
+                            <Input
+                                id="importId"
+                                value={importId}
+                                onChange={(e) => setImportId(e.target.value)}
+                                placeholder="e.g. 2981"
+                                className="w-32"
+                            />
+                        </div>
+                        <Button
+                            onClick={handlePull}
+                            disabled={isPulling || !importId}
+                            variant="secondary"
+                            size="sm"
+                        >
+                            {isPulling ? "Pulling..." : "Pull data"}
+                        </Button>
+                        <p className="text-xs text-form-muted sm:ml-2">
+                            Fetches details, pricing, and images. Review before saving.
+                        </p>
                     </div>
-                    <Button
-                        onClick={handlePull}
-                        disabled={isPulling || !importId}
-                        variant="secondary"
-                        size="sm"
-                    >
-                        {isPulling ? "Pulling..." : "Pull Data"}
-                    </Button>
-                    <p className="text-xs text-muted-foreground sm:ml-2">
-                        Fetches details, pricing, and images. Review before saving.
-                    </p>
-                </div>
+                </details>
             )}
 
             {property?.id && property.id !== 'new' && (
@@ -738,22 +745,22 @@ export default function PropertyForm({
             <Tabs defaultValue="details" className="flex min-h-0 flex-1 flex-col overflow-hidden">
                 <div className="flex flex-col gap-2 px-0 pt-1 sm:px-1 lg:flex-row lg:items-center lg:justify-between">
                     <div className="-mx-3 overflow-x-auto px-3 pb-1 sm:-mx-1 sm:px-1">
-                    <TabsList className="inline-grid min-w-max grid-cols-8 lg:w-full">
-                        <TabsTrigger value="details">Details</TabsTrigger>
-                        <TabsTrigger value="pricing">Pricing</TabsTrigger>
-                        <TabsTrigger value="location">Location</TabsTrigger>
-                        <TabsTrigger value="specs">Specs</TabsTrigger>
-                        <TabsTrigger value="publish">Publish</TabsTrigger>
-                        <TabsTrigger value="media">Media</TabsTrigger>
-                        <TabsTrigger value="stakeholders">Stakeholders</TabsTrigger>
-                        <TabsTrigger value="notes">Notes</TabsTrigger>
+                    <TabsList className={formTabsListClass}>
+                        <TabsTrigger value="details" className={formTabTriggerClass}>Details</TabsTrigger>
+                        <TabsTrigger value="pricing" className={formTabTriggerClass}>Pricing</TabsTrigger>
+                        <TabsTrigger value="location" className={formTabTriggerClass}>Location</TabsTrigger>
+                        <TabsTrigger value="specs" className={formTabTriggerClass}>Specs</TabsTrigger>
+                        <TabsTrigger value="publish" className={formTabTriggerClass}>Publish</TabsTrigger>
+                        <TabsTrigger value="media" className={formTabTriggerClass}>Media</TabsTrigger>
+                        <TabsTrigger value="stakeholders" className={formTabTriggerClass}>Stakeholders</TabsTrigger>
+                        <TabsTrigger value="notes" className={formTabTriggerClass}>Notes</TabsTrigger>
                     </TabsList>
                     </div>
                     
                     <div className="flex items-center gap-2 px-1 lg:mr-2">
-                        <Label className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">Editing:</Label>
+                        <Label className="text-xs text-form-muted">Editing language</Label>
                         <Select value={activeLanguage} onValueChange={setActiveLanguage}>
-                            <SelectTrigger className="h-9 w-[160px] bg-blue-50 text-xs font-semibold border-blue-200 sm:h-8 sm:w-[140px]">
+                            <SelectTrigger className="h-9 w-[160px] bg-form-soft text-xs font-semibold border-form-line sm:h-8 sm:w-[140px]">
                                 <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
@@ -784,12 +791,12 @@ export default function PropertyForm({
 
                         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                             <div className={`space-y-2 col-span-2 ${activeLanguage !== 'en' ? 'hidden' : ''}`}>
-                                <Label htmlFor="title">Property Title</Label>
+                                <Label htmlFor="title">Property title</Label>
                                 <Input id="title" name="title" defaultValue={property?.title} required />
                             </div>
 
                             <div className="space-y-2">
-                                <Label htmlFor="reference">Ref. No.</Label>
+                                <Label htmlFor="reference">Reference no.</Label>
                                 <Input id="reference" name="reference" defaultValue={property?.reference || ""} placeholder="e.g. REF-001" />
                             </div>
 
@@ -823,7 +830,7 @@ export default function PropertyForm({
                             </div>
 
                             <div className="space-y-2">
-                                <Label htmlFor="publicationStatus">Publication Status</Label>
+                                <Label htmlFor="publicationStatus">Publication status</Label>
                                 <Select name="publicationStatus" defaultValue={property?.publicationStatus || "PUBLISHED"}>
                                     <SelectTrigger>
                                         <SelectValue placeholder="Select status" />
@@ -919,13 +926,13 @@ export default function PropertyForm({
                             </div>
 
                             <div className="space-y-2">
-                                <Label htmlFor="sortOrder">Sort Order</Label>
+                                <Label htmlFor="sortOrder">Sort order</Label>
                                 <Input type="number" id="sortOrder" name="sortOrder" defaultValue={property?.sortOrder || 0} />
                             </div>
 
                             <div className="flex items-center space-x-2 pt-8">
                                 <Checkbox id="featured" name="featured" defaultChecked={property?.featured} />
-                                <Label htmlFor="featured">Featured Property</Label>
+                                <Label htmlFor="featured">Featured property</Label>
                             </div>
                         </div>
 
@@ -961,7 +968,7 @@ export default function PropertyForm({
                                 </Select>
                             </div>
                             <div className="space-y-2">
-                                <Label htmlFor="rentalPeriod">Price Type (Rental Period)</Label>
+                                <Label htmlFor="rentalPeriod">Rental period</Label>
                                 <Select name="rentalPeriod" defaultValue={property?.rentalPeriod || "n/a"}>
                                     <SelectTrigger>
                                         <SelectValue placeholder="Select period" />
@@ -976,27 +983,27 @@ export default function PropertyForm({
                                 </Select>
                             </div>
                             <div className="space-y-2">
-                                <Label htmlFor="communalFees">Communal Fees</Label>
+                                <Label htmlFor="communalFees">Communal fees</Label>
                                 <div className="flex items-center gap-2">
                                     <Input type="number" id="communalFees" name="communalFees" defaultValue={property?.communalFees} />
-                                    <span className="text-sm text-gray-500">/mo</span>
+                                    <span className="text-sm text-form-muted">/mo</span>
                                 </div>
                             </div>
                             <div className="space-y-2">
-                                <Label htmlFor="deposit">Deposit (Text)</Label>
+                                <Label htmlFor="deposit">Deposit (text)</Label>
                                 <Input id="deposit" name="deposit" defaultValue={property?.deposit || ""} placeholder="e.g. 2 months rent" />
                             </div>
                             <div className="space-y-2">
-                                <Label htmlFor="depositValue">Deposit Amount</Label>
+                                <Label htmlFor="depositValue">Deposit amount</Label>
                                 <Input type="number" id="depositValue" name="depositValue" defaultValue={property?.depositValue} />
                             </div>
                             <div className="flex items-center space-x-2 pt-8">
                                 <Checkbox id="priceIncludesCommunalFees" name="priceIncludesCommunalFees" defaultChecked={property?.priceIncludesCommunalFees} />
-                                <Label htmlFor="priceIncludesCommunalFees">Price includes Communal Fees</Label>
+                                <Label htmlFor="priceIncludesCommunalFees">Price includes communal fees</Label>
                             </div>
                             <div className="flex items-center space-x-2 pt-8">
                                 <Checkbox id="billsTransferable" name="billsTransferable" defaultChecked={property?.billsTransferable} />
-                                <Label htmlFor="billsTransferable">Bills are Transferable</Label>
+                                <Label htmlFor="billsTransferable">Bills are transferable</Label>
                             </div>
                         </div>
                     </TabsContent>
@@ -1006,11 +1013,11 @@ export default function PropertyForm({
                     <TabsContent value="location" className="space-y-4 py-4 data-[state=inactive]:hidden" forceMount={true}>
                         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                             <div className="space-y-2 col-span-2">
-                                <Label htmlFor="addressLine1">Address Line 1</Label>
+                                <Label htmlFor="addressLine1">Address line 1</Label>
                                 <Input id="addressLine1" name="addressLine1" defaultValue={property?.addressLine1 || ""} />
                             </div>
                             <div className="space-y-2 col-span-2">
-                                <Label htmlFor="addressLine2">Address Line 2</Label>
+                                <Label htmlFor="addressLine2">Address line 2</Label>
                                 <Input id="addressLine2" name="addressLine2" defaultValue={property?.addressLine2 || ""} />
                             </div>
                             <div className="space-y-2">
@@ -1018,11 +1025,11 @@ export default function PropertyForm({
                                 <Input id="city" name="city" defaultValue={property?.city || ""} />
                             </div>
                             <div className="space-y-2">
-                                <Label htmlFor="postalCode">Postal Code</Label>
+                                <Label htmlFor="postalCode">Postal code</Label>
                                 <Input id="postalCode" name="postalCode" defaultValue={property?.postalCode || ""} />
                             </div>
                             <div className="space-y-2">
-                                <Label htmlFor="propertyLocation">District/Region</Label>
+                                <Label htmlFor="propertyLocation">District or region</Label>
                                 <Select
                                     name="propertyLocation"
                                     value={selectedDistrict}
@@ -1044,7 +1051,7 @@ export default function PropertyForm({
                                 </Select>
                             </div>
                             <div className="space-y-2">
-                                <Label htmlFor="propertyArea">Area/Village</Label>
+                                <Label htmlFor="propertyArea">Area or village</Label>
                                 <SearchableSelect
                                     name="propertyArea"
                                     value={selectedArea}
@@ -1095,31 +1102,31 @@ export default function PropertyForm({
                                 <Input type="number" id="bathrooms" name="bathrooms" defaultValue={property?.bathrooms} />
                             </div>
                             <div className="space-y-2">
-                                <Label htmlFor="areaSqm">Total Covered Area (sqm)</Label>
+                                <Label htmlFor="areaSqm">Total covered area (m²)</Label>
                                 <Input type="number" id="areaSqm" name="areaSqm" defaultValue={property?.areaSqm} />
                             </div>
                             <div className="space-y-2">
-                                <Label htmlFor="coveredAreaSqm">Internal Covered (sqm)</Label>
+                                <Label htmlFor="coveredAreaSqm">Internal covered (m²)</Label>
                                 <Input type="number" id="coveredAreaSqm" name="coveredAreaSqm" defaultValue={property?.coveredAreaSqm} />
                             </div>
                             <div className="space-y-2">
-                                <Label htmlFor="coveredVerandaSqm">Covered Veranda (sqm)</Label>
+                                <Label htmlFor="coveredVerandaSqm">Covered veranda (m²)</Label>
                                 <Input type="number" id="coveredVerandaSqm" name="coveredVerandaSqm" defaultValue={property?.coveredVerandaSqm} />
                             </div>
                             <div className="space-y-2">
-                                <Label htmlFor="uncoveredVerandaSqm">Uncovered Veranda (sqm)</Label>
+                                <Label htmlFor="uncoveredVerandaSqm">Uncovered veranda (m²)</Label>
                                 <Input type="number" id="uncoveredVerandaSqm" name="uncoveredVerandaSqm" defaultValue={property?.uncoveredVerandaSqm} />
                             </div>
                             <div className="space-y-2">
-                                <Label htmlFor="basementSqm">Basement (sqm)</Label>
+                                <Label htmlFor="basementSqm">Basement (m²)</Label>
                                 <Input type="number" id="basementSqm" name="basementSqm" defaultValue={property?.basementSqm} />
                             </div>
                             <div className="space-y-2">
-                                <Label htmlFor="plotAreaSqm">Plot Area (sqm)</Label>
+                                <Label htmlFor="plotAreaSqm">Plot area (m²)</Label>
                                 <Input type="number" id="plotAreaSqm" name="plotAreaSqm" defaultValue={property?.plotAreaSqm} />
                             </div>
                             <div className="space-y-2">
-                                <Label htmlFor="buildYear">Build Year</Label>
+                                <Label htmlFor="buildYear">Build year</Label>
                                 <Input type="number" id="buildYear" name="buildYear" defaultValue={property?.buildYear} />
                             </div>
                             <div className="space-y-2">
@@ -1128,12 +1135,12 @@ export default function PropertyForm({
                             </div>
                         </div>
 
-                        <div className="space-y-4 pt-4 border-t">
-                            <Label className="text-lg font-semibold">Features</Label>
+                        <div className="space-y-4 pt-4 border-t border-form-line">
+                            <h3 className="text-sm font-semibold text-form-ink">Features</h3>
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                                 {FEATURE_CATEGORIES.map((category) => (
                                     <div key={category.label} className="space-y-3">
-                                        <h4 className="font-medium text-sm text-muted-foreground">{category.label}</h4>
+                                        <h3 className="text-sm font-semibold text-form-ink">{category.label}</h3>
                                         <div className="grid grid-cols-1 gap-2">
                                             {category.items.map((feature) => (
                                                 <div key={feature.key} className="flex items-center space-x-2">
@@ -1163,56 +1170,56 @@ export default function PropertyForm({
                     <TabsContent value="publish" className="space-y-4 py-4 data-[state=inactive]:hidden" forceMount={true}>
                         <div className="space-y-4">
                             <div className="space-y-2">
-                                <Label htmlFor="slug">Slug (URL Path)</Label>
+                                <Label htmlFor="slug">Slug (URL path)</Label>
                                 <Input id="slug" name="slug" defaultValue={property?.slug || ""} placeholder="auto-generated-if-empty" />
                             </div>
                             <div className={`space-y-2 ${activeLanguage !== 'en' ? 'hidden' : ''}`}>
-                                <Label htmlFor="metaTitle">Meta Title</Label>
+                                <Label htmlFor="metaTitle">Meta title</Label>
                                 <Input id="metaTitle" name="metaTitle" defaultValue={property?.metaTitle || ""} />
                             </div>
                             <div className="space-y-2">
-                                <Label htmlFor="metaKeywords">Meta Keywords</Label>
+                                <Label htmlFor="metaKeywords">Meta keywords</Label>
                                 <Input id="metaKeywords" name="metaKeywords" defaultValue={property?.metaKeywords || ""} placeholder="comma, separated, keywords" />
                             </div>
                             <div className={`space-y-2 ${activeLanguage !== 'en' ? 'hidden' : ''}`}>
-                                <Label htmlFor="metaDescription">Meta Description</Label>
+                                <Label htmlFor="metaDescription">Meta description</Label>
                                 <Textarea id="metaDescription" name="metaDescription" defaultValue={property?.metaDescription || ""} />
                             </div>
                         </div>
 
-                        <div className="space-y-4 pt-4 border-t">
-                            <Label className="text-lg font-semibold text-gray-700">Publishing Information</Label>
+                        <div className="space-y-4 pt-4 border-t border-form-line">
+                            <h3 className="text-sm font-semibold text-form-ink">Publishing information</h3>
                             <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
                                 {/* Created By Column */}
                                 <div className="space-y-2">
-                                    <Label className="text-muted-foreground text-xs uppercase tracking-wider">Created By</Label>
+                                    <Label className="text-xs text-form-muted">Created by</Label>
 
                                     {/* Display Logic: Prioritize Original Creator if imported */}
                                     <div className="font-medium text-sm">
                                         {property?.creator?.name ? (
                                             // Case 1: Linked to a real System User
-                                            <span className="text-green-600 flex items-center gap-1">
+                                            <span className="text-form-added-text flex items-center gap-1">
                                                 {property.creator.name}
-                                                <span className="text-xs text-green-500 font-normal">(Linked)</span>
+                                                <span className="text-xs text-form-added-text font-normal">(Linked)</span>
                                             </span>
                                         ) : originalCreatorName ? (
                                             // Case 2: Imported Name exists (Unlinked)
-                                            <span className="text-gray-900">
+                                            <span className="text-form-ink">
                                                 {originalCreatorName}
-                                                <span className="block text-xs text-orange-500 font-normal">Imported (Unlinked)</span>
+                                                <span className="block text-xs text-form-muted font-normal">Imported (Unlinked)</span>
                                             </span>
                                         ) : (
                                             // Case 3: Standard System Creation
-                                            <span className="text-gray-500">System / Current User</span>
+                                            <span className="text-form-muted">System / Current User</span>
                                         )}
                                     </div>
 
                                     {/* Edit Import Details - Always allow editing metadata to facilitate future linking */}
-                                    <div className="p-3 bg-gray-50 rounded-md border space-y-2">
-                                        <Label className="text-xs font-semibold">Legacy CRM Data</Label>
+                                    <div className="p-3 bg-form-soft rounded-lg space-y-2">
+                                        <Label className="text-xs font-semibold">Legacy CRM data</Label>
                                         <div className="space-y-4">
                                             <div>
-                                                <Label className="text-xs text-muted-foreground">Original Name</Label>
+                                                <Label className="text-xs text-form-muted">Original name</Label>
                                                 <Input
                                                     value={originalCreatorName}
                                                     onChange={(e) => setOriginalCreatorName(e.target.value)}
@@ -1223,7 +1230,7 @@ export default function PropertyForm({
                                                 />
                                             </div>
                                             <div>
-                                                <Label className="text-xs text-muted-foreground">Original Email (for linking)</Label>
+                                                <Label className="text-xs text-form-muted">Original email (for linking)</Label>
                                                 <Input
                                                     value={originalCreatorEmail}
                                                     onChange={(e) => setOriginalCreatorEmail(e.target.value)}
@@ -1232,7 +1239,7 @@ export default function PropertyForm({
                                                     placeholder="e.g. john@example.com"
                                                     disabled={!!property?.creator}
                                                 />
-                                                <p className="text-[10px] text-muted-foreground pt-1">
+                                                <p className="text-xs text-form-muted pt-1">
                                                     {property?.creator?.name
                                                         ? "User linked. Fields are locked."
                                                         : "Enter email and save property to auto-link user."}
@@ -1240,20 +1247,20 @@ export default function PropertyForm({
                                             </div>
                                         </div>
                                         <div>
-                                            <Label className="text-xs text-muted-foreground">
-                                                Original Date
+                                            <Label className="text-xs text-form-muted">
+                                                Original date
                                             </Label>
                                             {originalCreatedAt ? (
                                                 <Input
                                                     name="originalCreatedAt_display"
                                                     value={new Date(originalCreatedAt).toLocaleString()}
                                                     readOnly
-                                                    className="h-8 text-sm bg-gray-100 text-gray-500"
+                                                    className="h-8 text-sm bg-form-soft text-form-muted"
                                                 />
                                             ) : property?.createdAt ? (
-                                                <div className="text-sm text-muted-foreground">System: {new Date(property.createdAt).toLocaleString()}</div>
+                                                <div className="text-sm text-form-muted">System: {new Date(property.createdAt).toLocaleString()}</div>
                                             ) : (
-                                                <div className="text-sm text-muted-foreground">Not available</div>
+                                                <div className="text-sm text-form-muted">Not available</div>
                                             )}
                                             {/* Hidden input to ensure value is submitted if not changed */}
                                             <input type="hidden" name="originalCreatedAt" value={originalCreatedAt} />
@@ -1263,28 +1270,28 @@ export default function PropertyForm({
 
                                 {/* Updated By Column */}
                                 <div className="space-y-2">
-                                    <Label className="text-muted-foreground text-xs uppercase tracking-wider">Updated By</Label>
+                                    <Label className="text-xs text-form-muted">Updated by</Label>
                                     <div className="font-medium text-sm">{property?.updater?.name || "System/Unknown"}</div>
 
                                     {/* Edit Import Details (Updated At) */}
                                     {originalUpdatedAt && (
-                                        <div className="p-3 bg-gray-50 rounded-md border space-y-2 mt-6">
+                                        <div className="p-3 bg-form-soft rounded-lg space-y-2 mt-6">
                                             <div>
-                                                <Label className="text-xs text-muted-foreground">
-                                                    Original Last Update
+                                                <Label className="text-xs text-form-muted">
+                                                    Original last update
                                                 </Label>
                                                 <Input
                                                     name="originalUpdatedAt_display"
                                                     value={new Date(originalUpdatedAt).toLocaleString()}
                                                     readOnly
-                                                    className="h-8 text-sm bg-gray-100 text-gray-500"
+                                                    className="h-8 text-sm bg-form-soft text-form-muted"
                                                 />
                                                 <input type="hidden" name="originalUpdatedAt" value={originalUpdatedAt} />
                                             </div>
                                         </div>
                                     )}
                                     {!originalUpdatedAt && property?.updatedAt && (
-                                        <div className="text-sm text-muted-foreground">System: {new Date(property.updatedAt).toLocaleString()}</div>
+                                        <div className="text-sm text-form-muted">System: {new Date(property.updatedAt).toLocaleString()}</div>
                                     )}
                                 </div>
                             </div>
@@ -1988,24 +1995,24 @@ export default function PropertyForm({
                 </div>
             </Tabs>
 
-            <div className="mt-auto flex shrink-0 flex-col gap-2 border-t bg-background px-1 pb-3 pt-3 sm:flex-row sm:gap-4 sm:pb-4">
-                <Button id="save-property-button" type="submit" disabled={isSubmitting} className="w-full sm:w-auto">
-                    {isSubmitting ? "Saving..." : "Save Property"}
-                </Button>
-                <Button variant="outline" type="button" onClick={() => onSuccess?.()} disabled={isSubmitting} className="w-full sm:w-auto">
+            <div className="mt-auto flex shrink-0 flex-col gap-2 border-t border-form-line bg-background px-1 pb-3 pt-3 sm:flex-row sm:gap-4 sm:pb-4">
+                <FormButton id="save-property-button" type="submit" variant="primary" disabled={isSubmitting} className="w-full sm:w-auto">
+                    {isSubmitting ? "Saving…" : "Save property"}
+                </FormButton>
+                <FormButton variant="ghost" type="button" onClick={() => onSuccess?.()} disabled={isSubmitting} className="w-full sm:w-auto">
                     Cancel
-                </Button>
+                </FormButton>
 
                 {property?.id && property.id !== 'new' && (
-                    <Button
+                    <FormButton
                         type="button"
-                        variant="secondary"
-                        className="w-full bg-orange-100 text-orange-900 hover:bg-orange-200 border-orange-200 sm:ml-auto sm:w-auto"
+                        variant="ghost"
+                        className="w-full sm:ml-auto sm:w-auto"
                         onClick={handlePushToCrm}
                         disabled={isPushing || isSubmitting}
                     >
-                        {isPushing ? "Pushing..." : "Push to Old CRM"}
-                    </Button>
+                        {isPushing ? "Pushing…" : "Push to old CRM"}
+                    </FormButton>
                 )}
             </div>
         </form>

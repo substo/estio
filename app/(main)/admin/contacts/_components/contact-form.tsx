@@ -1,6 +1,7 @@
 'use client';
 
 import { crmGoalLabel, crmGoalValues, crmStageLabel, crmContactTypeLabel, SUBSTO_CONTACT_TYPES } from '@/lib/branding/crm-vocabulary';
+import { formTabsListClass, formTabTriggerClass } from '@/components/form';
 import { useCrmVocabulary } from '../../_components/crm-realm';
 import { useCrmRealm } from '../../_components/crm-realm';
 
@@ -205,10 +206,6 @@ const RenderField = ({
         </div>
     );
 };
-
-/** One horizontal Form tab row. It scrolls on narrow screens and never wraps. */
-export const contactTabListClass = 'fm-tabs !flex h-auto w-full flex-nowrap justify-start gap-0.5 overflow-x-auto rounded-none bg-transparent p-0';
-export const contactTabTriggerClass = 'fm-tab shrink-0 whitespace-nowrap rounded-full border-0 px-3.5 shadow-none data-[state=active]:bg-form-ink data-[state=active]:text-form-canvas data-[state=active]:shadow-none';
 
 interface ContactFormProps {
     initialMode?: 'create' | 'edit' | 'view';
@@ -1032,18 +1029,18 @@ export function ContactForm({ initialMode = 'create', contact: initialContact, l
                     onValueChange={setActiveTab}
                     className="w-full"
                 >
-                    <TabsList className={contactTabListClass}>
+                    <TabsList className={formTabsListClass}>
                         {currentConfig.visibleTabs.includes('details') && (
-                            <TabsTrigger value="details" className={contactTabTriggerClass}>Details</TabsTrigger>
+                            <TabsTrigger value="details" className={formTabTriggerClass}>Details</TabsTrigger>
                         )}
                         {currentConfig.visibleTabs.includes('requirements') && (
-                            <TabsTrigger value="requirements" className={contactTabTriggerClass}>Requirements</TabsTrigger>
+                            <TabsTrigger value="requirements" className={formTabTriggerClass}>Requirements</TabsTrigger>
                         )}
                         {currentConfig.visibleTabs.includes('matching') && (
-                            <TabsTrigger value="matching" className={contactTabTriggerClass}>Matching</TabsTrigger>
+                            <TabsTrigger value="matching" className={formTabTriggerClass}>Matching</TabsTrigger>
                         )}
                         {currentConfig.visibleTabs.includes('properties') && (
-                            <TabsTrigger value="properties" className={contactTabTriggerClass}>Properties</TabsTrigger>
+                            <TabsTrigger value="properties" className={formTabTriggerClass}>Properties</TabsTrigger>
                         )}
                         {additionalTabs}
                     </TabsList>

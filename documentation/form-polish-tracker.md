@@ -251,3 +251,5 @@ Verified: `tsc` (no errors in touched files), tests above, full build. Not verif
 Contact Google and Outlook sync dialogs (`admin/contacts/_components/{google-sync-manager,google-contact-import-dialog,outlook-sync-manager}.tsx`, shared `sync-notice.tsx`): done (Polish contact Google and Outlook sync dialogs to Form). Fixed dead `/admin/integrations` links, brand name per realm, unlink confirm.
 
 Contact merge dialogs (`admin/contacts/_components/{merge-contact-dialog,crm-merge-dialog}.tsx`): done (Polish contact merge dialogs to Form). Deleted unused `ai-contact-analyzer.tsx`. Not verified in a browser.
+
+Property form frame and Details, Pricing, Location, Specs, Publish tabs (`admin/properties/_components/property-form.tsx`): done (Polish property form frame and first five tabs to Form). Shared `formTabsListClass`/`formTabTriggerClass` moved to `components/form/tabs.ts`. Media, Stakeholders and Notes tabs still to do. Not verified in a browser.
