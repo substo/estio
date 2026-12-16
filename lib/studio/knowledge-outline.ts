@@ -122,6 +122,8 @@ export interface KnowledgeOutline {
   stale: boolean;
   provider: "location_order" | "openai" | "subscription";
   batches: OutlineBatch[];
+  usesMac?: boolean;
+  waitReason?: "memory_pressure" | "cpu_pressure" | "resource_check" | "offline" | "paused" | "capacity" | "busy";
   annotations: Record<string, OutlineAnnotation>;
   triage?: TriageMap;
   agentTriage?: Record<string, { decision: "keep" | "skip"; reason: string; confirmed: boolean; model?: string | null }>;
