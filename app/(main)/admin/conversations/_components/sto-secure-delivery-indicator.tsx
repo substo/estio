@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { formatStudioTime } from "@/lib/studio/format-time";
 import Link from "next/link";
 import { ChevronRight, Clock3, Loader2, ShieldAlert, ShieldCheck, Smartphone, Wifi } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -59,7 +60,7 @@ export function StoSecureDeliveryIndicator({ active }: { active: boolean }) {
             ? "mobile data"
             : status.networkType || "Connection checking";
     const lastHeartbeat = status.lastSeenAt
-        ? new Date(status.lastSeenAt).toLocaleString()
+        ? formatStudioTime(status.lastSeenAt)
         : "Not yet recorded";
 
     return (
@@ -70,10 +71,10 @@ export function StoSecureDeliveryIndicator({ active }: { active: boolean }) {
                     className={cn(
                         "inline-flex h-7 max-w-[210px] items-center gap-1.5 rounded-md border px-2 text-[10px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
                         ready
-                            ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                            ? "border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-form-added-bg text-form-added-text hover:bg-form-added-bg"
                             : recovering
-                                ? "border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100"
-                                : "border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
+                                ? "border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg text-form-notice hover:bg-form-notice-bg"
+                                : "border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg text-form-danger hover:bg-form-removed-bg"
                     )}
                     aria-label={`${status.label}. Click to learn about STO Secure Delivery.`}
                 >
@@ -88,23 +89,23 @@ export function StoSecureDeliveryIndicator({ active }: { active: boolean }) {
                 sideOffset={8}
                 className="w-[min(360px,calc(100vw-2rem))] p-0"
             >
-                <div className="border-b bg-slate-50/80 p-4">
+                <div className="border-b bg-[color:color-mix(in_srgb,var(--form-soft)_80%,var(--form-surface))] p-4">
                     <div className="flex items-start gap-3">
                         <span className={cn(
                             "mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full",
                             ready
-                                ? "bg-emerald-100 text-emerald-700"
+                                ? "bg-form-added-bg text-form-added-text"
                                 : recovering
-                                    ? "bg-amber-100 text-amber-700"
-                                    : "bg-red-100 text-red-700"
+                                    ? "bg-form-notice-bg text-form-notice"
+                                    : "bg-form-removed-bg text-form-danger"
                         )}>
                             <Icon className={cn("h-4 w-4", recovering && "animate-spin")} />
                         </span>
                         <div className="min-w-0">
-                            <div className="text-sm font-semibold text-slate-900">STO Secure Delivery</div>
+                            <div className="text-sm font-semibold text-form-ink">STO Secure Delivery</div>
                             <div className={cn(
                                 "mt-1 text-xs font-semibold",
-                                ready ? "text-emerald-700" : recovering ? "text-amber-700" : "text-red-700"
+                                ready ? "text-form-added-text" : recovering ? "text-form-notice" : "text-form-danger"
                             )}>
                                 {status.label}
                             </div>
@@ -112,7 +113,7 @@ export function StoSecureDeliveryIndicator({ active }: { active: boolean }) {
                     </div>
                 </div>
 
-                <div className="space-y-4 p-4 text-xs text-slate-600">
+                <div className="space-y-4 p-4 text-xs text-form-body">
                     <p className="leading-relaxed">
                         Your WhatsApp message is sent through your connected STO device, using that
                         device&apos;s internet connection and protected WhatsApp session.
@@ -121,54 +122,54 @@ export function StoSecureDeliveryIndicator({ active }: { active: boolean }) {
                     <div className={cn(
                         "rounded-md border px-3 py-2 leading-relaxed",
                         ready
-                            ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                            ? "border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-form-added-bg text-form-added-text"
                             : recovering
-                                ? "border-amber-200 bg-amber-50 text-amber-800"
-                                : "border-red-200 bg-red-50 text-red-800"
+                                ? "border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg text-form-notice"
+                                : "border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg text-form-danger"
                     )}>
                         {status.detail}
                     </div>
 
-                    <div className="space-y-2 rounded-md border border-slate-200 bg-white p-3">
+                    <div className="space-y-2 rounded-md border border-form-line bg-form-surface p-3">
                         <div className="flex items-center gap-2">
-                            <Smartphone className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                            <span className="text-slate-500">Device</span>
-                            <span className="ml-auto max-w-[180px] truncate font-medium text-slate-800">
+                            <Smartphone className="h-3.5 w-3.5 shrink-0 text-form-muted" />
+                            <span className="text-form-muted">Device</span>
+                            <span className="ml-auto max-w-[180px] truncate font-medium text-form-ink">
                                 {status.deviceAlias || "Connected STO device"}
                             </span>
                         </div>
                         <div className="flex items-center gap-2">
-                            <Wifi className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                            <span className="text-slate-500">Connection</span>
-                            <span className="ml-auto font-medium text-slate-800">{network}</span>
+                            <Wifi className="h-3.5 w-3.5 shrink-0 text-form-muted" />
+                            <span className="text-form-muted">Connection</span>
+                            <span className="ml-auto font-medium text-form-ink">{network}</span>
                         </div>
                         <div className="flex items-center gap-2">
-                            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                            <span className="text-slate-500">WhatsApp session</span>
-                            <span className="ml-auto font-medium text-slate-800">
+                            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-form-muted" />
+                            <span className="text-form-muted">WhatsApp session</span>
+                            <span className="ml-auto font-medium text-form-ink">
                                 {status.protectedSession ? "Protected" : "Being verified"}
                             </span>
                         </div>
                         <div className="flex items-center gap-2">
-                            <Clock3 className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                            <span className="text-slate-500">Last relay heartbeat</span>
-                            <span className="ml-auto max-w-[180px] truncate font-medium text-slate-800">
+                            <Clock3 className="h-3.5 w-3.5 shrink-0 text-form-muted" />
+                            <span className="text-form-muted">Last relay heartbeat</span>
+                            <span className="ml-auto max-w-[180px] truncate font-medium text-form-ink">
                                 {lastHeartbeat}
                             </span>
                         </div>
                     </div>
 
-                    <p className="leading-relaxed text-slate-500">
+                    <p className="leading-relaxed text-form-muted">
                         If the device disconnects, messages wait safely. Estio will not switch them
                         to a server internet connection.
                     </p>
 
                     <Link
                         href={CONNECTED_DEVICES_PATH}
-                        className="flex items-center justify-between rounded-md border border-slate-200 px-3 py-2.5 font-semibold text-slate-800 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="flex items-center justify-between rounded-md border border-form-line px-3 py-2.5 font-semibold text-form-ink transition-colors hover:bg-form-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                         <span>View STO settings and device</span>
-                        <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                        <ChevronRight className="h-3.5 w-3.5 text-form-muted" />
                     </Link>
                 </div>
             </PopoverContent>

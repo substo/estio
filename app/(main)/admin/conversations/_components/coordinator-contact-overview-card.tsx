@@ -27,7 +27,7 @@ import { ContactVerificationProposals } from "./contact-verification-proposals";
 const EditContactDialog = dynamic(
     () => import("../../contacts/_components/edit-contact-dialog").then((mod) => mod.EditContactDialog),
     {
-        loading: () => <div className="h-10 rounded-md bg-slate-100 animate-pulse" />,
+        loading: () => <div className="h-10 rounded-md bg-form-soft animate-pulse" />,
     }
 );
 
@@ -245,7 +245,7 @@ function RecommendedPropertiesSection({
         try {
             const result = await sendPropertyMatchCandidateAction(item.candidateId, draft);
             if (!result.success) {
-                setError(result.error || "Could not send recommendation.");
+                setError(typeof result.error === "string" && result.error ? result.error : "Could not send recommendation.");
                 return;
             }
             await reloadRecommendations();
@@ -260,13 +260,13 @@ function RecommendedPropertiesSection({
         <div className="pt-1.5 border-t">
             <span className="text-[10px] text-muted-foreground font-medium mb-1 block">Recommended Properties</span>
             {loading && items.length === 0 ? (
-                <div className="rounded border border-dashed border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] text-slate-500">
+                <div className="rounded border border-dashed border-form-line bg-form-soft px-2 py-1.5 text-[11px] text-form-muted">
                     Loading recommendations...
                 </div>
             ) : (
                 <div className="space-y-1.5">
                     {error ? (
-                        <div className="rounded border border-red-200 bg-red-50 px-2 py-1.5 text-[11px] text-red-700">
+                        <div className="rounded border border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg px-2 py-1.5 text-[11px] text-form-danger">
                             {error}
                         </div>
                     ) : null}
@@ -285,7 +285,7 @@ function RecommendedPropertiesSection({
                             && item.reviewerStatus !== "sent";
                         const canSend = item.reviewerStatus === "approved" && !!savedDraft && !draftChanged;
                         return (
-                            <div key={item.candidateId} className="rounded-md border border-emerald-100 bg-emerald-50/40 p-2 text-[11px] text-foreground">
+                            <div key={item.candidateId} className="rounded-md border border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-[color:color-mix(in_srgb,var(--form-added-bg)_40%,var(--form-surface))] p-2 text-[11px] text-foreground">
                                 <div className="flex min-w-0 items-start justify-between gap-2">
                                     <div className="min-w-0">
                                         {property.id ? (
@@ -315,10 +315,10 @@ function RecommendedPropertiesSection({
                                     </div>
                                 </div>
                                 {item.matchSummary ? (
-                                    <div className="mt-1 leading-snug text-slate-700">{item.matchSummary}</div>
+                                    <div className="mt-1 leading-snug text-form-body">{item.matchSummary}</div>
                                 ) : null}
                                 {warnings.length > 0 ? (
-                                    <div className="mt-1 rounded border border-amber-200 bg-amber-50 px-1.5 py-1 text-[10px] leading-snug text-amber-800">
+                                    <div className="mt-1 rounded border border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg px-1.5 py-1 text-[10px] leading-snug text-form-notice">
                                         {warnings[0]}
                                     </div>
                                 ) : null}
@@ -327,7 +327,7 @@ function RecommendedPropertiesSection({
                                         type="button"
                                         size="sm"
                                         variant="outline"
-                                        className="mt-2 h-7 w-full border-emerald-200 bg-white text-[10px] text-emerald-800 hover:bg-emerald-50"
+                                        className="mt-2 h-7 w-full border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-form-surface text-[10px] text-form-added-text hover:bg-form-added-bg"
                                         onClick={() => onOpenCampaign(item.campaignId, item.candidateId)}
                                     >
                                         Open campaign match
@@ -342,7 +342,7 @@ function RecommendedPropertiesSection({
                                                 [item.candidateId]: event.target.value,
                                             }))}
                                             rows={3}
-                                            className="min-h-16 bg-white text-[11px]"
+                                            className="min-h-16 bg-form-surface text-[11px]"
                                             placeholder="Generate or edit the recommendation draft"
                                             disabled={item.reviewerStatus === "sent" || isBusy}
                                         />
@@ -472,7 +472,7 @@ export function CoordinatorContactOverviewCard({
                                     </div>
                                 </div>
                                 {isShellContact && loadingContext && (
-                                    <div className="rounded border border-dashed border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] leading-snug text-slate-500">
+                                    <div className="rounded border border-dashed border-form-line bg-form-soft px-2 py-1.5 text-[11px] leading-snug text-form-muted">
                                         Loading full contact details from the CRM database. Property associations and search criteria appear after this finishes.
                                     </div>
                                 )}
@@ -546,8 +546,8 @@ export function CoordinatorContactOverviewCard({
                                                     <span className="text-[10px] text-muted-foreground font-medium mb-1 block">Company Relations</span>
                                                     <div className="space-y-1">
                                                         {companyRoles.map((role: any) => (
-                                                            <div key={role.id} className="text-[11px] flex items-center gap-1.5 p-1 bg-emerald-50/50 rounded border border-emerald-100/60 text-foreground">
-                                                                <Users className="w-3 h-3 text-emerald-600" />
+                                                            <div key={role.id} className="text-[11px] flex items-center gap-1.5 p-1 bg-[color:color-mix(in_srgb,var(--form-added-bg)_50%,var(--form-surface))] rounded border border-[color:color-mix(in_srgb,var(--form-added-text)_60%,transparent)] text-foreground">
+                                                                <Users className="w-3 h-3 text-form-added-text" />
                                                                 <Link
                                                                     href={`/admin/companies/${encodeURIComponent(role.company.id)}/view`}
                                                                     className="truncate flex-1 text-primary hover:underline"
@@ -569,8 +569,8 @@ export function CoordinatorContactOverviewCard({
                                                     <span className="text-[10px] text-muted-foreground font-medium mb-1 block">Property Associations</span>
                                                     <div className="space-y-1">
                                                         {propertyRoles.map((role: any) => (
-                                                            <div key={role.id} className="text-[11px] flex items-center gap-1.5 p-1 bg-blue-50/50 rounded border border-blue-100/60 text-foreground">
-                                                                <Home className="w-3 h-3 text-blue-600" />
+                                                            <div key={role.id} className="text-[11px] flex items-center gap-1.5 p-1 bg-[color:color-mix(in_srgb,var(--form-soft)_50%,var(--form-surface))] rounded border border-[color:color-mix(in_srgb,var(--form-accent)_60%,transparent)] text-foreground">
+                                                                <Home className="w-3 h-3 text-form-accent" />
                                                                 <Link
                                                                     href={`/admin/properties/${encodeURIComponent(role.property.id)}/view`}
                                                                     className="truncate flex-1 text-primary hover:underline"
@@ -592,8 +592,8 @@ export function CoordinatorContactOverviewCard({
                                                     <span className="text-[10px] text-muted-foreground font-medium mb-1 block">Interested</span>
                                                     <div className="space-y-1">
                                                         {interestedProperties.map((property: any) => (
-                                                            <div key={property.id} className="text-[11px] flex items-center gap-1.5 p-1 bg-blue-50/50 rounded border border-blue-100/60 text-foreground">
-                                                                <Home className="w-3 h-3 text-blue-600" />
+                                                            <div key={property.id} className="text-[11px] flex items-center gap-1.5 p-1 bg-[color:color-mix(in_srgb,var(--form-soft)_50%,var(--form-surface))] rounded border border-[color:color-mix(in_srgb,var(--form-accent)_60%,transparent)] text-foreground">
+                                                                <Home className="w-3 h-3 text-form-accent" />
                                                                 <Link
                                                                     href={`/admin/properties/${encodeURIComponent(property.id)}/view`}
                                                                     className="truncate flex-1 text-primary hover:underline"
@@ -612,8 +612,8 @@ export function CoordinatorContactOverviewCard({
                                                     <span className="text-[10px] text-muted-foreground font-medium mb-1 block">Inspected</span>
                                                     <div className="space-y-1">
                                                         {inspectedProperties.map((property: any) => (
-                                                            <div key={property.id} className="text-[11px] flex items-center gap-1.5 p-1 bg-amber-50/60 rounded border border-amber-100/80 text-foreground">
-                                                                <Home className="w-3 h-3 text-amber-600" />
+                                                            <div key={property.id} className="text-[11px] flex items-center gap-1.5 p-1 bg-[color:color-mix(in_srgb,var(--form-notice-bg)_60%,var(--form-surface))] rounded border border-[color:color-mix(in_srgb,var(--form-notice)_80%,transparent)] text-foreground">
+                                                                <Home className="w-3 h-3 text-form-notice" />
                                                                 <Link
                                                                     href={`/admin/properties/${encodeURIComponent(property.id)}/view`}
                                                                     className="truncate flex-1 text-primary hover:underline"
@@ -661,7 +661,7 @@ export function CoordinatorContactOverviewCard({
                                                             </div>
                                                         )}
                                                         {contact.requirementSummary && (
-                                                            <p className="text-[11px] leading-snug text-slate-600 whitespace-pre-wrap">
+                                                            <p className="text-[11px] leading-snug text-form-body whitespace-pre-wrap">
                                                                 {contact.requirementSummary}
                                                             </p>
                                                         )}

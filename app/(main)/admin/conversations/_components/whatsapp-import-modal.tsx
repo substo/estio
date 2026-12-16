@@ -184,7 +184,7 @@ export function WhatsAppImportModal({
                 </DialogHeader>
 
                 {error && (
-                    <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-lg flex items-center justify-between text-sm">
+                    <div className="p-3 bg-form-removed-bg border border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] text-form-danger rounded-lg flex items-center justify-between text-sm">
                         <span>{error}</span>
                         <button onClick={() => setError(null)}><X className="w-4 h-4" /></button>
                     </div>
@@ -196,7 +196,7 @@ export function WhatsAppImportModal({
                         <div
                             className={cn(
                                 "border-2 border-dashed rounded-xl p-8 text-center cursor-pointer transition-colors",
-                                fileContent ? 'border-green-300 bg-green-50' : 'border-gray-300 hover:border-blue-400 hover:bg-blue-50/50'
+                                fileContent ? 'border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-form-added-bg' : 'border-form-line hover:border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] hover:bg-[color:color-mix(in_srgb,var(--form-soft)_50%,var(--form-surface))]'
                             )}
                             onDragOver={(e) => e.preventDefault()}
                             onDrop={handleDrop}
@@ -212,20 +212,20 @@ export function WhatsAppImportModal({
 
                             {fileContent ? (
                                 <div className="space-y-2">
-                                    <FileText className="w-10 h-10 mx-auto text-green-500" />
-                                    <p className="font-medium text-green-700">{fileName}</p>
-                                    <p className="text-xs text-gray-500">Click or drag to replace</p>
+                                    <FileText className="w-10 h-10 mx-auto text-form-added-text" />
+                                    <p className="font-medium text-form-added-text">{fileName}</p>
+                                    <p className="text-xs text-form-muted">Click or drag to replace</p>
                                 </div>
                             ) : (
                                 <div className="space-y-2">
-                                    <Upload className="w-10 h-10 mx-auto text-gray-400" />
+                                    <Upload className="w-10 h-10 mx-auto text-form-muted" />
                                     <p className="font-medium">Drop your .txt file here</p>
-                                    <p className="text-xs text-gray-500">or click to browse</p>
+                                    <p className="text-xs text-form-muted">or click to browse</p>
                                 </div>
                             )}
                         </div>
 
-                        <p className="text-xs text-gray-500">
+                        <p className="text-xs text-form-muted">
                             Export from WhatsApp: Open chat → More → Export Chat → Without Media
                         </p>
 
@@ -243,14 +243,14 @@ export function WhatsAppImportModal({
                     <div className="space-y-4">
                         {/* Preview */}
                         {preview.length > 0 && (
-                            <div className="p-3 bg-slate-50 rounded-lg">
-                                <h4 className="text-xs font-medium text-gray-500 mb-2">Preview</h4>
+                            <div className="p-3 bg-form-soft rounded-lg">
+                                <h4 className="text-xs font-medium text-form-muted mb-2">Preview</h4>
                                 <div className="space-y-1 max-h-24 overflow-y-auto text-xs">
                                     {preview.map((msg, i) => (
                                         <div key={i} className="flex gap-2">
-                                            <span className="text-gray-400 shrink-0">{format(new Date(msg.date), 'PP')}</span>
-                                            <span className="font-medium text-blue-600 shrink-0">{msg.author}:</span>
-                                            <span className="text-gray-600 truncate">{msg.message}</span>
+                                            <span className="text-form-muted shrink-0">{format(new Date(msg.date), 'PP')}</span>
+                                            <span className="font-medium text-form-accent shrink-0">{msg.author}:</span>
+                                            <span className="text-form-body truncate">{msg.message}</span>
                                         </div>
                                     ))}
                                 </div>
@@ -269,12 +269,12 @@ export function WhatsAppImportModal({
                                             onClick={() => setOwnerAuthor(author)}
                                             className={cn(
                                                 "w-full flex items-center justify-between p-3 border rounded-lg transition-colors text-left",
-                                                isOwner ? "bg-indigo-50 border-indigo-300" : "hover:bg-gray-50"
+                                                isOwner ? "bg-form-soft border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)]" : "hover:bg-form-soft"
                                             )}
                                         >
                                             <span className="font-medium truncate">{author}</span>
                                             {isOwner && (
-                                                <Badge className="bg-indigo-600 text-white shrink-0">
+                                                <Badge className="bg-form-accent text-white shrink-0">
                                                     <UserCircle className="w-3 h-3 mr-1" /> This is me
                                                 </Badge>
                                             )}
@@ -299,15 +299,15 @@ export function WhatsAppImportModal({
                 {/* Step 3: Complete */}
                 {step === 'complete' && importResult && (
                     <div className="space-y-4 text-center py-4">
-                        <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto">
-                            <CheckCircle className="w-8 h-8 text-green-600" />
+                        <div className="w-16 h-16 bg-form-added-bg rounded-full flex items-center justify-center mx-auto">
+                            <CheckCircle className="w-8 h-8 text-form-added-text" />
                         </div>
                         <div>
-                            <p className="font-medium text-green-700">
+                            <p className="font-medium text-form-added-text">
                                 {importResult.importedCount} messages imported
                             </p>
                             {importResult.skippedCount > 0 && (
-                                <p className="text-sm text-gray-500">
+                                <p className="text-sm text-form-muted">
                                     {importResult.skippedCount} duplicates skipped
                                 </p>
                             )}

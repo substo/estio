@@ -13,22 +13,22 @@ export function getChannelInfo(type: string): { name: string; icon: React.ReactN
     const typeUpper = type?.toUpperCase() || '';
 
     if (typeUpper.includes('EMAIL')) {
-        return { name: 'Email', icon: <Mail className="w-3 h-3" />, color: 'bg-purple-50 text-purple-600' };
+        return { name: 'Email', icon: <Mail className="w-3 h-3" />, color: 'bg-form-soft text-form-accent' };
     }
     if (typeUpper.includes('NOTE')) {
-        return { name: 'Note', icon: <MessageSquare className="w-3 h-3" />, color: 'bg-slate-50 text-slate-600' };
+        return { name: 'Note', icon: <MessageSquare className="w-3 h-3" />, color: 'bg-form-soft text-form-body' };
     }
     if (typeUpper.includes('WHATSAPP')) {
-        return { name: 'WhatsApp', icon: <MessageCircle className="w-3 h-3" />, color: 'bg-green-50 text-green-600' };
+        return { name: 'WhatsApp', icon: <MessageCircle className="w-3 h-3" />, color: 'bg-form-added-bg text-form-added-text' };
     }
     if (typeUpper.includes('PHONE') || typeUpper.includes('SMS') || typeUpper.includes('CALL')) {
-        return { name: 'SMS', icon: <MessageSquare className="w-3 h-3" />, color: 'bg-blue-50 text-blue-600' };
+        return { name: 'SMS', icon: <MessageSquare className="w-3 h-3" />, color: 'bg-form-soft text-form-accent' };
     }
     if (typeUpper.includes('WEBCHAT') || typeUpper.includes('LIVE')) {
-        return { name: 'Live Chat', icon: <MessageSquare className="w-3 h-3" />, color: 'bg-orange-50 text-orange-600' };
+        return { name: 'Live Chat', icon: <MessageSquare className="w-3 h-3" />, color: 'bg-form-notice-bg text-form-notice' };
     }
     // Fallback
-    return { name: type || 'Unknown', icon: <MessageSquare className="w-3 h-3" />, color: 'bg-gray-50 text-gray-600' };
+    return { name: type || 'Unknown', icon: <MessageSquare className="w-3 h-3" />, color: 'bg-form-soft text-form-body' };
 }
 
 export function getConversationChannelInfo(
@@ -39,7 +39,7 @@ export function getConversationChannelInfo(
         return {
             name: getConversationDisplayChannelLabel(channel),
             icon: <MessageSquare className="w-3 h-3" />,
-            color: "bg-cyan-50 text-cyan-700",
+            color: "bg-form-soft text-form-accent",
             channel,
         };
     }

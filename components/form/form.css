@@ -435,3 +435,10 @@ select.fm-field { width: auto; padding-right: 1.5rem; }
 .fm-kv dt { font: var(--form-weight-heading) var(--form-text-small) / 1.3 var(--form-font); color: var(--form-muted); }
 .fm-kv dd { margin: 0; overflow-wrap: anywhere; }
 .fm-kv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 1rem 1.5rem; margin: 0; }
+
+/* Contacts: a table on wide screens, cards on phones. */
+.fm-phone-cards { display: none; }
+@container fm-frame (max-width: 620px) {
+  .fm-table-wrap--cards { display: none; }
+  .fm-phone-cards { display: grid; gap: 0.5rem; }
+}

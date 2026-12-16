@@ -153,7 +153,7 @@ function ActivityLogEntryComponent({ item, contactName, surfaceTheme, onActivity
     // Determine config based on action
     let Icon = HelpCircle;
     const resolvedSurfaceTheme = surfaceTheme || getConversationSurfaceTheme(null);
-    let iconColor = "text-slate-500 bg-slate-100";
+    let iconColor = "text-form-muted bg-form-soft";
     let actionLabel = item.action;
     let description = "";
 
@@ -180,19 +180,19 @@ function ActivityLogEntryComponent({ item, contactName, surfaceTheme, onActivity
             
         case 'CREATED':
             Icon = UserPlus;
-            iconColor = "text-emerald-600 bg-emerald-100";
+            iconColor = "text-form-added-text bg-form-added-bg";
             actionLabel = "Contact Created";
             break;
             
         case 'CREATED_FROM_GOOGLE':
             Icon = Import;
-            iconColor = "text-teal-600 bg-teal-100";
+            iconColor = "text-form-added-text bg-form-added-bg";
             actionLabel = "Imported from Google";
             break;
             
         case 'UPDATED':
             Icon = Pencil;
-            iconColor = "text-amber-600 bg-amber-100";
+            iconColor = "text-form-notice bg-form-notice-bg";
             actionLabel = "Contact Updated";
             if (changes.length > 0) {
                 description = `${changes.length} field${changes.length > 1 ? 's' : ''} modified`;
@@ -201,7 +201,7 @@ function ActivityLogEntryComponent({ item, contactName, surfaceTheme, onActivity
             
         case 'VIEWING_ADDED':
             Icon = Home;
-            iconColor = "text-purple-600 bg-purple-100";
+            iconColor = "text-form-accent bg-form-soft";
             actionLabel = "Viewing Scheduled";
             
             const p = changes.find(c => c.field === 'property')?.new;
@@ -213,7 +213,7 @@ function ActivityLogEntryComponent({ item, contactName, surfaceTheme, onActivity
             
         case 'VIEWING_UPDATED':
             Icon = Home;
-            iconColor = "text-purple-600 bg-purple-100";
+            iconColor = "text-form-accent bg-form-soft";
             actionLabel = "Viewing Updated";
             const whenUpdated = formatViewingWhen(changes as any);
             if (whenUpdated) description = whenUpdated;
@@ -221,7 +221,7 @@ function ActivityLogEntryComponent({ item, contactName, surfaceTheme, onActivity
 
         case 'VIEWING_SCHEDULED':
             Icon = Home;
-            iconColor = "text-purple-600 bg-purple-100";
+            iconColor = "text-form-accent bg-form-soft";
             actionLabel = "Viewing Scheduled";
             const propertyScheduled = String(changes.find(c => c.field === 'property')?.new || '');
             const whenScheduled = formatViewingWhen(changes as any);
@@ -231,49 +231,49 @@ function ActivityLogEntryComponent({ item, contactName, surfaceTheme, onActivity
 
         case 'VIEWING_COMPLETED':
             Icon = Home;
-            iconColor = "text-emerald-600 bg-emerald-100";
+            iconColor = "text-form-added-text bg-form-added-bg";
             actionLabel = "Viewing Completed";
             description = String(changes.find(c => c.field === 'property')?.new || '');
             break;
 
         case 'VIEWING_CANCELLED':
             Icon = Home;
-            iconColor = "text-rose-600 bg-rose-100";
+            iconColor = "text-form-danger bg-form-removed-bg";
             actionLabel = "Viewing Cancelled";
             description = String(changes.find(c => c.field === 'property')?.new || '');
             break;
 
         case 'VIEWING_SESSION_SAVED':
             Icon = Languages;
-            iconColor = "text-cyan-700 bg-cyan-100";
+            iconColor = "text-form-accent bg-form-soft";
             actionLabel = "Quick Session Saved";
             description = `${formatQuickSessionKind(String(changeMap.sessionKind || ""))} transcript saved`;
             break;
 
         case 'VIEWING_SESSION_ATTACHED':
             Icon = Languages;
-            iconColor = "text-indigo-700 bg-indigo-100";
+            iconColor = "text-form-accent bg-form-soft";
             actionLabel = "Quick Session Attached";
             description = `${formatQuickSessionKind(String(changeMap.sessionKind || ""))} linked back into CRM context`;
             break;
 
         case 'AI_REQUIREMENTS_UPDATED':
             Icon = ListChecks;
-            iconColor = "text-emerald-700 bg-emerald-100";
+            iconColor = "text-form-added-text bg-form-added-bg";
             actionLabel = "Requirements Updated";
             description = summarizeRequirementChanges(changes);
             break;
 
         case 'CONTACT_VERIFIED':
             Icon = ShieldCheck;
-            iconColor = "text-emerald-700 bg-emerald-100";
+            iconColor = "text-form-added-text bg-form-added-bg";
             actionLabel = "Contact Verified";
             description = "Marked as a verified buyer/renter lead";
             break;
 
         case 'AI_CONTACT_VERIFICATION_AUTO_APPLIED':
             Icon = ShieldCheck;
-            iconColor = "text-emerald-700 bg-emerald-100";
+            iconColor = "text-form-added-text bg-form-added-bg";
             actionLabel = "Contact Verification Applied";
             const verificationStatus = formatVerificationStatus(rawPayload?.status);
             const verificationConfidence = rawPayload?.confidence;
@@ -290,14 +290,14 @@ function ActivityLogEntryComponent({ item, contactName, surfaceTheme, onActivity
 
         case 'WHATSAPP_CALL_REQUESTED':
             Icon = Phone;
-            iconColor = "text-cyan-700 bg-cyan-100";
+            iconColor = "text-form-accent bg-form-soft";
             actionLabel = "WhatsApp Call Requested";
             description = String(changes.find(c => c.field === 'prompt')?.new || '');
             break;
 
         case 'WHATSAPP_CALL_READINESS_CHECKED':
             Icon = Phone;
-            iconColor = "text-sky-700 bg-sky-100";
+            iconColor = "text-form-accent bg-form-soft";
             actionLabel = "WhatsApp Calling Readiness Checked";
             description = String(
                 changes.find(c => c.field === 'provider')?.new
@@ -309,14 +309,14 @@ function ActivityLogEntryComponent({ item, contactName, surfaceTheme, onActivity
 
         case 'WHATSAPP_CALL_CONSENTED':
             Icon = PhoneCall;
-            iconColor = "text-emerald-700 bg-emerald-100";
+            iconColor = "text-form-added-text bg-form-added-bg";
             actionLabel = "WhatsApp Call Consent";
             description = String(changes.find(c => c.field === 'reply')?.new || '');
             break;
 
         case 'WHATSAPP_CALL_ATTEMPTED':
             Icon = PhoneCall;
-            iconColor = "text-blue-700 bg-blue-100";
+            iconColor = "text-form-accent bg-form-soft";
             actionLabel = "WhatsApp Call Offer Attempted";
             description = String(
                 changes.find(c => c.field === 'mediaStatus')?.new
@@ -327,7 +327,7 @@ function ActivityLogEntryComponent({ item, contactName, surfaceTheme, onActivity
 
         case 'WHATSAPP_CALL_SIGNALING_STARTED':
             Icon = PhoneCall;
-            iconColor = "text-blue-700 bg-blue-100";
+            iconColor = "text-form-accent bg-form-soft";
             actionLabel = "WhatsApp Call Signaling Started";
             description = String(
                 changes.find(c => c.field === 'event')?.new
@@ -338,91 +338,91 @@ function ActivityLogEntryComponent({ item, contactName, surfaceTheme, onActivity
 
         case 'WHATSAPP_CALL_RINGING':
             Icon = PhoneCall;
-            iconColor = "text-sky-700 bg-sky-100";
+            iconColor = "text-form-accent bg-form-soft";
             actionLabel = "WhatsApp Call Ringing";
             description = String(changes.find(c => c.field === 'callId')?.new || '');
             break;
 
         case 'WHATSAPP_CALL_ACCEPTED':
             Icon = PhoneCall;
-            iconColor = "text-emerald-700 bg-emerald-100";
+            iconColor = "text-form-added-text bg-form-added-bg";
             actionLabel = "WhatsApp Call Accepted";
             description = String(changes.find(c => c.field === 'callId')?.new || '');
             break;
 
         case 'WHATSAPP_CALL_REJECTED':
             Icon = PhoneOff;
-            iconColor = "text-rose-700 bg-rose-100";
+            iconColor = "text-form-danger bg-form-removed-bg";
             actionLabel = "WhatsApp Call Rejected";
             description = String(changes.find(c => c.field === 'callId')?.new || '');
             break;
 
         case 'WHATSAPP_CALL_TIMEOUT':
             Icon = PhoneOff;
-            iconColor = "text-amber-700 bg-amber-100";
+            iconColor = "text-form-notice bg-form-notice-bg";
             actionLabel = "WhatsApp Call Timeout";
             description = String(changes.find(c => c.field === 'callId')?.new || '');
             break;
 
         case 'WHATSAPP_CALL_MEDIA_UNKNOWN':
             Icon = Phone;
-            iconColor = "text-amber-700 bg-amber-100";
+            iconColor = "text-form-notice bg-form-notice-bg";
             actionLabel = "WhatsApp Call Media Unknown";
             description = String(changes.find(c => c.field === 'mediaStatus')?.new || 'signaling_only');
             break;
 
         case 'WHATSAPP_CALL_MEDIA_CONNECTED':
             Icon = PhoneCall;
-            iconColor = "text-emerald-700 bg-emerald-100";
+            iconColor = "text-form-added-text bg-form-added-bg";
             actionLabel = "WhatsApp Call Audio Connected";
             description = String(changes.find(c => c.field === 'callId')?.new || '');
             break;
 
         case 'WHATSAPP_CALL_PROVIDER_RESULT':
             Icon = PhoneCall;
-            iconColor = "text-emerald-700 bg-emerald-100";
+            iconColor = "text-form-added-text bg-form-added-bg";
             actionLabel = "WhatsApp Call Bridge Event";
             description = String(changes.find(c => c.field === 'status')?.new || '');
             break;
 
         case 'WHATSAPP_CALL_STARTED':
             Icon = PhoneCall;
-            iconColor = "text-emerald-700 bg-emerald-100";
+            iconColor = "text-form-added-text bg-form-added-bg";
             actionLabel = "WhatsApp Call Started";
             description = String(changes.find(c => c.field === 'providerCallId')?.new || changes.find(c => c.field === 'status')?.new || '');
             break;
 
         case 'WHATSAPP_CALL_ENDED':
             Icon = PhoneOff;
-            iconColor = "text-slate-700 bg-slate-100";
+            iconColor = "text-form-body bg-form-soft";
             actionLabel = "WhatsApp Call Ended";
             description = String(changes.find(c => c.field === 'status')?.new || '');
             break;
 
         case 'WHATSAPP_CALL_FAILED':
             Icon = PhoneOff;
-            iconColor = "text-rose-700 bg-rose-100";
+            iconColor = "text-form-danger bg-form-removed-bg";
             actionLabel = "WhatsApp Call Failed";
             description = String(changes.find(c => c.field === 'errorMessage')?.new || changes.find(c => c.field === 'status')?.new || '');
             break;
 
         case 'TASK_OPEN':
             Icon = NotebookPen;
-            iconColor = "text-amber-700 bg-amber-100";
+            iconColor = "text-form-notice bg-form-notice-bg";
             actionLabel = "Task Open";
             description = String(changes.find(c => c.field === 'title')?.new || '');
             break;
 
         case 'TASK_DONE':
             Icon = NotebookPen;
-            iconColor = "text-emerald-700 bg-emerald-100";
+            iconColor = "text-form-added-text bg-form-added-bg";
             actionLabel = "Task Done";
             description = String(changes.find(c => c.field === 'title')?.new || '');
             break;
             
         case 'MERGED_FROM':
             Icon = Merge;
-            iconColor = "text-slate-600 bg-slate-100";
+            iconColor = "text-form-body bg-form-soft";
             actionLabel = "Contact Merged";
             
             const sourceName = changes.find(c => c.field === 'sourceName')?.new;
@@ -524,18 +524,18 @@ function ActivityLogEntryComponent({ item, contactName, surfaceTheme, onActivity
                         <div className={cn("flex items-center justify-center p-0.5 rounded-full", iconColor)}>
                             <Icon className="w-3 h-3" />
                         </div>
-                        <span className="text-[11px] font-medium text-slate-700 sm:whitespace-nowrap">
+                        <span className="text-[11px] font-medium text-form-body sm:whitespace-nowrap">
                             {actionLabel}
                         </span>
-                        <span className="text-[10px] text-slate-400 capitalize min-w-0 truncate max-w-[36vw] sm:max-w-[180px]">
+                        <span className="text-[10px] text-form-muted capitalize min-w-0 truncate max-w-[36vw] sm:max-w-[180px]">
                             by {userLabel}
                         </span>
                         {contactName ? (
-                            <span className="text-[10px] text-slate-400 min-w-0 flex-1 truncate" title={contactName}>
+                            <span className="text-[10px] text-form-muted min-w-0 flex-1 truncate" title={contactName}>
                                 · {contactName}
                             </span>
                         ) : null}
-                        <span className="text-[10px] tabular-nums font-mono text-slate-400 ml-1 shrink-0 sm:whitespace-nowrap">
+                        <span className="text-[10px] tabular-nums font-mono text-form-muted ml-1 shrink-0 sm:whitespace-nowrap">
                             {format(new Date(item.createdAt), 'MMM d, h:mm a')}
                         </span>
                     </div>
@@ -548,15 +548,15 @@ function ActivityLogEntryComponent({ item, contactName, surfaceTheme, onActivity
                 <div className={cn("mt-1.5 max-w-[80%] mx-auto relative z-10 w-full animate-in fade-in slide-in-from-top-2 duration-200 text-sm border shadow-sm rounded-lg px-2.5 py-1.5", resolvedSurfaceTheme.activityContentClassName)}>
                     {description && isManualEntry && (
                         <div className="flex items-start gap-2">
-                            <div className="min-w-0 flex-1 text-slate-700 text-xs whitespace-pre-wrap leading-snug">
+                            <div className="min-w-0 flex-1 text-form-body text-xs whitespace-pre-wrap leading-snug">
                                 {manualEntryDateLabel && (
-                                    <div className="mb-1 font-mono text-[10px] text-slate-400">
+                                    <div className="mb-1 font-mono text-[10px] text-form-muted">
                                         {manualEntryDateLabel}
                                     </div>
                                 )}
                                 <LinkifiedText text={description} />
                                 {isPendingManualEntry && (
-                                    <div className="mt-1 text-[10px] text-slate-400">
+                                    <div className="mt-1 text-[10px] text-form-muted">
                                         Saving...
                                     </div>
                                 )}
@@ -578,7 +578,7 @@ function ActivityLogEntryComponent({ item, contactName, surfaceTheme, onActivity
                                         type="button"
                                         variant="ghost"
                                         size="icon"
-                                        className="h-6 w-6 text-red-600 hover:text-red-700"
+                                        className="h-6 w-6 text-form-danger hover:text-form-danger"
                                         onClick={handleDelete}
                                         disabled={isMutating}
                                         title="Delete note"
@@ -591,7 +591,7 @@ function ActivityLogEntryComponent({ item, contactName, surfaceTheme, onActivity
                     )}
                     
                     {description && !isManualEntry && !expanded && (
-                         <div className="text-slate-500 text-xs text-center cursor-pointer" onClick={() => setExpanded(true)}>
+                         <div className="text-form-muted text-xs text-center cursor-pointer" onClick={() => setExpanded(true)}>
                             {description}
                         </div>
                     )}
@@ -608,35 +608,35 @@ function ActivityLogEntryComponent({ item, contactName, surfaceTheme, onActivity
                         isRequirementsUpdate ? (
                             <div className="mt-2 grid gap-1.5">
                                 {changes.map((change, idx) => (
-                                    <div key={idx} className="rounded-md border border-emerald-100 bg-emerald-50/60 px-2.5 py-1.5">
-                                        <div className="text-[10px] font-semibold uppercase text-emerald-700">
+                                    <div key={idx} className="rounded-md border border-[color:color-mix(in_srgb,var(--form-added-text)_40%,transparent)] bg-[color:color-mix(in_srgb,var(--form-added-bg)_60%,var(--form-surface))] px-2.5 py-1.5">
+                                        <div className="text-[10px] font-semibold uppercase text-form-added-text">
                                             {formatHistoryFieldName(change.field)}
                                         </div>
                                         <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
-                                            <span className="max-w-full break-words text-slate-400 line-through [overflow-wrap:anywhere]">{formatHistoryValue(change.old)}</span>
-                                            <span className="text-emerald-600">→</span>
-                                            <span className="max-w-full break-words font-medium text-slate-800 [overflow-wrap:anywhere]">{formatHistoryValue(change.new)}</span>
+                                            <span className="max-w-full break-words text-form-muted line-through [overflow-wrap:anywhere]">{formatHistoryValue(change.old)}</span>
+                                            <span className="text-form-added-text">→</span>
+                                            <span className="max-w-full break-words font-medium text-form-ink [overflow-wrap:anywhere]">{formatHistoryValue(change.new)}</span>
                                         </div>
                                     </div>
                                 ))}
                             </div>
                         ) : (
-                            <div className="text-xs space-y-1 mt-1 border-l-2 border-slate-200 pl-2">
+                            <div className="text-xs space-y-1 mt-1 border-l-2 border-form-line pl-2">
                                 {changes.map((change, idx) => (
                                     <div key={idx} className="flex flex-col gap-0.5">
                                         {item.action === 'UPDATED' ? (
                                             <div className="grid min-w-0 grid-cols-[minmax(72px,auto)_minmax(0,1fr)] sm:grid-cols-[minmax(100px,auto)_minmax(0,1fr)] items-baseline gap-2">
-                                                <span className="font-semibold text-slate-500 min-w-[72px] sm:min-w-[100px] text-right">{isContactVerificationUpdate ? formatContactVerificationFieldName(change.field) : formatHistoryFieldName(change.field)}:</span>
+                                                <span className="font-semibold text-form-muted min-w-[72px] sm:min-w-[100px] text-right">{isContactVerificationUpdate ? formatContactVerificationFieldName(change.field) : formatHistoryFieldName(change.field)}:</span>
                                                 <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-                                                    <span className="text-slate-400 line-through break-words [overflow-wrap:anywhere]">{formatHistoryValue(change.old)}</span>
-                                                    <span className="text-slate-400">→</span>
-                                                    <span className="text-slate-700 font-medium break-words [overflow-wrap:anywhere]">{formatHistoryValue(change.new)}</span>
+                                                    <span className="text-form-muted line-through break-words [overflow-wrap:anywhere]">{formatHistoryValue(change.old)}</span>
+                                                    <span className="text-form-muted">→</span>
+                                                    <span className="text-form-body font-medium break-words [overflow-wrap:anywhere]">{formatHistoryValue(change.new)}</span>
                                                 </div>
                                             </div>
                                         ) : (
                                             <div className="grid min-w-0 grid-cols-[minmax(72px,auto)_minmax(0,1fr)] sm:grid-cols-[minmax(100px,auto)_minmax(0,1fr)] items-baseline gap-2">
-                                                <span className="font-semibold text-slate-500 min-w-[72px] sm:min-w-[100px] text-right">{isContactVerificationUpdate ? formatContactVerificationFieldName(change.field) : formatHistoryFieldName(change.field)}:</span>
-                                                <span className="text-slate-700 font-medium break-words [overflow-wrap:anywhere]">{formatHistoryValue(change.new)}</span>
+                                                <span className="font-semibold text-form-muted min-w-[72px] sm:min-w-[100px] text-right">{isContactVerificationUpdate ? formatContactVerificationFieldName(change.field) : formatHistoryFieldName(change.field)}:</span>
+                                                <span className="text-form-body font-medium break-words [overflow-wrap:anywhere]">{formatHistoryValue(change.new)}</span>
                                             </div>
                                         )}
                                     </div>
@@ -661,7 +661,7 @@ function ActivityLogEntryComponent({ item, contactName, surfaceTheme, onActivity
                     )}
 
                     {previewError && (
-                        <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                        <div className="rounded-md border border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg px-3 py-2 text-sm text-form-danger">
                             {previewError}
                         </div>
                     )}

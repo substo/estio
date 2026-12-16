@@ -39,7 +39,7 @@ export function resolveComposerPreviewSendPayload(args: {
     translationPreviewLanguage?: string | null;
     translationPreviewDetectedSource?: string | null;
     selectedReplyLanguage: string;
-    selectedModel: string;
+    selectedModel?: string;
     autoReplyLanguageValue: string;
 }): ComposerSendPayload {
     const sourceText = String(args.sourceText || "").trim();
@@ -70,6 +70,7 @@ interface UseConversationComposerSendArgs {
     isRecording: boolean | RefObject<boolean>;
     selectedChannel: ComposerChannel;
     selectedReplyLanguage: string;
+    selectedModel: string;
     autoReplyLanguageValue: string;
     resolvedSendLanguage: string | null;
     agentWorkingLanguage: string | null;

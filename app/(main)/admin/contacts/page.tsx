@@ -7,6 +7,7 @@ import { hasGoogleTokens } from "@/lib/google/credentials";
 
 import { AddContactDialog } from "./_components/add-contact-dialog";
 import { ContactRow } from "./_components/contact-row";
+import { ContactCard } from "./_components/contact-card";
 import { ContactFilters } from "./_components/contact-filters";
 import { GoogleContactImportDialogTrigger } from "./_components/google-contact-import-dialog-trigger";
 import { PipelineBoard } from "./_components/pipeline-board";
@@ -380,7 +381,8 @@ export default async function LeadsPage(props: { searchParams: Promise<ContactSe
                         : "Use Add contact to create the first one, or import them from Google."}
                 </EmptyState>
             ) : (
-                <div className="fm-table-wrap">
+                <>
+                <div className="fm-table-wrap fm-table-wrap--cards">
                     <table className="fm-table min-w-[1292px] table-fixed">
                         <caption className="fm-sr">Contacts in the active Location, with contact details, type, roles, score, sync status and actions.</caption>
                         <thead>
@@ -413,6 +415,20 @@ export default async function LeadsPage(props: { searchParams: Promise<ContactSe
                         </tbody>
                     </table>
                 </div>
+                <ul className="fm-phone-cards" aria-label="Contacts" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+                    {contacts.map((contact) => (
+                        <ContactCard
+                            key={contact.id}
+                            contact={contact as any}
+                            canManage={canManageContact(access, contact.assignedUserId)}
+                            leadSources={leadSourceNames}
+                            isGoogleConnected={isGoogleConnected}
+                            isGhlConnected={!!location.ghlAccessToken}
+                            timeZone={timeZone}
+                        />
+                    ))}
+                </ul>
+                </>
             )}
         </FormPage>
     );

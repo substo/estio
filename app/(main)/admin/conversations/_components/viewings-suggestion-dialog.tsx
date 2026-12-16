@@ -263,7 +263,7 @@ export function ViewingsSuggestionDialog({ open, onOpenChange, selectionText, co
             <DialogContent className="sm:max-w-lg max-h-[90vh] flex flex-col overflow-hidden">
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-2">
-                        <Home className="h-4 w-4 text-purple-600" />
+                        <Home className="h-4 w-4 text-form-accent" />
                         AI Viewing Suggestions
                     </DialogTitle>
                     <DialogDescription>
@@ -272,20 +272,20 @@ export function ViewingsSuggestionDialog({ open, onOpenChange, selectionText, co
                 </DialogHeader>
 
                 <div className="space-y-3 flex-1 overflow-y-auto pr-2">
-                    <div className="rounded-md border bg-slate-50 p-2 text-xs text-slate-600">
-                        <span className="font-medium text-slate-800">Selected text:</span>{" "}
+                    <div className="rounded-md border bg-form-soft p-2 text-xs text-form-body">
+                        <span className="font-medium text-form-ink">Selected text:</span>{" "}
                         {selectionText.length > 140 ? `${selectionText.substring(0, 140)}...` : selectionText}
                     </div>
 
                     {isSuggesting ? (
-                        <div className="flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
-                            <Loader2 className="h-4 w-4 animate-spin text-slate-500" />
+                        <div className="flex items-center gap-2 rounded-md border border-form-line bg-form-soft px-3 py-2 text-xs text-form-body">
+                            <Loader2 className="h-4 w-4 animate-spin text-form-muted" />
                             Generating viewing suggestions...
                         </div>
                     ) : null}
 
                     {!isSuggesting && suggestions.length === 0 ? (
-                        <div className="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                        <div className="rounded-md border border-dashed border-form-line bg-form-soft px-3 py-2 text-xs text-form-body">
                             No viewings found in selection.
                         </div>
                     ) : null}
@@ -293,7 +293,7 @@ export function ViewingsSuggestionDialog({ open, onOpenChange, selectionText, co
                     {suggestions.length > 0 ? (
                         <div className="space-y-2">
                             {suggestions.map((suggestion, index) => (
-                                <div key={suggestion.id} className="rounded-md border bg-white p-2.5 space-y-2">
+                                <div key={suggestion.id} className="rounded-md border bg-form-surface p-2.5 space-y-2">
                                     <div className="flex items-start justify-between gap-2">
                                         <label className="flex items-start gap-2 flex-1 cursor-pointer">
                                             <input
@@ -302,17 +302,17 @@ export function ViewingsSuggestionDialog({ open, onOpenChange, selectionText, co
                                                 onChange={(e) => handlePatchSuggestion(suggestion.id, { selected: e.target.checked })}
                                                 className="mt-0.5"
                                             />
-                                            <span className="text-xs font-medium text-slate-700">Suggestion {index + 1}</span>
+                                            <span className="text-xs font-medium text-form-body">Suggestion {index + 1}</span>
                                         </label>
                                     </div>
 
                                     <div className="space-y-1">
-                                        <label className="text-[11px] font-medium text-slate-600">Extracted Property Description</label>
-                                        <div className="text-xs bg-slate-50 border p-1.5 rounded">{suggestion.propertyDescription}</div>
+                                        <label className="text-[11px] font-medium text-form-body">Extracted Property Description</label>
+                                        <div className="text-xs bg-form-soft border p-1.5 rounded">{suggestion.propertyDescription}</div>
                                     </div>
 
                                     <div className="space-y-1">
-                                        <label className="text-[11px] font-medium text-slate-600">Select Property <span className="text-red-500">*</span></label>
+                                        <label className="text-[11px] font-medium text-form-body">Select Property <span className="text-form-danger">*</span></label>
                                         <SearchableSelect
                                             options={propertyOptions}
                                             value={suggestion.propertyId || ""}
@@ -320,13 +320,13 @@ export function ViewingsSuggestionDialog({ open, onOpenChange, selectionText, co
                                             placeholder="-- Select Property --"
                                             searchPlaceholder="Search by title or ref..."
                                             emptyMessage="No property found."
-                                            className="w-full text-xs bg-white rounded-md"
+                                            className="w-full text-xs bg-form-surface rounded-md"
                                         />
                                     </div>
 
                                     <div className="grid grid-cols-2 gap-2">
                                         <div className="space-y-1">
-                                            <label className="text-[11px] font-medium text-slate-600">Date</label>
+                                            <label className="text-[11px] font-medium text-form-body">Date</label>
                                             <Input
                                                 type="date"
                                                 className="h-8 text-xs"
@@ -335,7 +335,7 @@ export function ViewingsSuggestionDialog({ open, onOpenChange, selectionText, co
                                             />
                                         </div>
                                         <div className="space-y-1">
-                                            <label className="text-[11px] font-medium text-slate-600">Time</label>
+                                            <label className="text-[11px] font-medium text-form-body">Time</label>
                                             <Input
                                                 type="time"
                                                 step={300}
@@ -347,7 +347,7 @@ export function ViewingsSuggestionDialog({ open, onOpenChange, selectionText, co
                                     </div>
 
                                     <div className="space-y-1">
-                                        <label className="text-[11px] font-medium text-slate-600">Duration</label>
+                                        <label className="text-[11px] font-medium text-form-body">Duration</label>
                                         <div className="flex items-center gap-2">
                                             <Button
                                                 type="button"
@@ -359,7 +359,7 @@ export function ViewingsSuggestionDialog({ open, onOpenChange, selectionText, co
                                             >
                                                 <Minus className="h-3.5 w-3.5" />
                                             </Button>
-                                            <div className="flex h-8 min-w-[90px] items-center justify-center rounded-md border bg-slate-50 px-2 text-xs font-medium text-slate-700">
+                                            <div className="flex h-8 min-w-[90px] items-center justify-center rounded-md border bg-form-soft px-2 text-xs font-medium text-form-body">
                                                 {formatViewingDuration(suggestion.duration)}
                                             </div>
                                             <Button
@@ -376,9 +376,9 @@ export function ViewingsSuggestionDialog({ open, onOpenChange, selectionText, co
                                     </div>
 
                                     <div className="space-y-1">
-                                        <label className="text-[11px] font-medium text-slate-600">Assign To <span className="text-red-500">*</span></label>
+                                        <label className="text-[11px] font-medium text-form-body">Assign To <span className="text-form-danger">*</span></label>
                                         <select
-                                            className="w-full text-xs rounded border p-1.5 h-8 bg-white"
+                                            className="w-full text-xs rounded border p-1.5 h-8 bg-form-surface"
                                             value={suggestion.userId || ""}
                                             onChange={(e) => handlePatchSuggestion(suggestion.id, { userId: e.target.value })}
                                         >
@@ -391,7 +391,7 @@ export function ViewingsSuggestionDialog({ open, onOpenChange, selectionText, co
 
                                     <div className="space-y-1">
                                         <div className="flex items-center justify-between gap-2">
-                                            <label className="text-[11px] font-medium text-slate-600">Notes / Instructions</label>
+                                            <label className="text-[11px] font-medium text-form-body">Notes / Instructions</label>
                                             <Button
                                                 type="button"
                                                 variant="outline"

@@ -39,9 +39,9 @@ function PasteLeadProgressList({ statuses }: { statuses: PasteLeadImportStatus[]
     const traceId = [...statuses].reverse().find((status) => status.pasteLeadTraceId)?.pasteLeadTraceId;
 
     return (
-        <div className="rounded-md border bg-slate-50 p-2.5 space-y-1.5">
+        <div className="rounded-md border bg-form-soft p-2.5 space-y-1.5">
             {traceId && (
-                <div className="truncate border-b border-slate-200 pb-1.5 text-[11px] font-mono text-slate-500">
+                <div className="truncate border-b border-form-line pb-1.5 text-[11px] font-mono text-form-muted">
                     Trace {traceId}
                 </div>
             )}
@@ -57,16 +57,16 @@ function PasteLeadProgressList({ statuses }: { statuses: PasteLeadImportStatus[]
                     <div key={step.key} className="flex items-start gap-2 text-xs">
                         <Icon className={cn(
                             "mt-0.5 h-3.5 w-3.5 shrink-0",
-                            step.state === "completed" && "text-green-600",
-                            step.state === "failed" && "text-red-600",
-                            step.state === "running" && "animate-spin text-blue-600",
-                            step.state === "pending" && "text-slate-300",
-                            step.state === "skipped" && "text-slate-400"
+                            step.state === "completed" && "text-form-added-text",
+                            step.state === "failed" && "text-form-danger",
+                            step.state === "running" && "animate-spin text-form-accent",
+                            step.state === "pending" && "text-form-canvas",
+                            step.state === "skipped" && "text-form-muted"
                         )} />
                         <div className="min-w-0">
-                            <div className="font-medium text-slate-700">{step.label}</div>
+                            <div className="font-medium text-form-body">{step.label}</div>
                             {step.detail && (
-                                <div className="truncate text-slate-500">{step.detail}</div>
+                                <div className="truncate text-form-muted">{step.detail}</div>
                             )}
                         </div>
                     </div>
@@ -197,7 +197,7 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
             )}>
                 <DialogHeader className="shrink-0 pr-6">
                     <DialogTitle className="flex items-center gap-2">
-                        <MessageCirclePlus className="w-5 h-5 text-green-600" />
+                        <MessageCirclePlus className="w-5 h-5 text-form-added-text" />
                         New Conversation
                     </DialogTitle>
                     <DialogDescription>
@@ -241,7 +241,7 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                             }}
                         >
                             <div>
-                                <label htmlFor="new-conversation-phone" className="text-sm font-medium text-gray-700 mb-1.5 block">Phone Number</label>
+                                <label htmlFor="new-conversation-phone" className="text-sm font-medium text-form-body mb-1.5 block">Phone Number</label>
                                 <div className="flex flex-col gap-2 sm:flex-row">
                                     <Input
                                         id="new-conversation-phone"
@@ -258,7 +258,7 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                                     <Button
                                         type="submit"
                                         disabled={!phoneInput.trim() || creating}
-                                        className="w-full bg-green-600 hover:bg-green-700 sm:w-auto sm:shrink-0"
+                                        className="w-full bg-form-added hover:bg-form-added sm:w-auto sm:shrink-0"
                                     >
                                         {creating ? (
                                             <><Loader2 className="w-4 h-4 animate-spin" /><span className="sr-only">Starting conversation</span></>
@@ -267,7 +267,7 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                                         )}
                                     </Button>
                                 </div>
-                                <p id="new-conversation-phone-hint" className="text-xs text-gray-500 mt-1.5">
+                                <p id="new-conversation-phone-hint" className="text-xs text-form-muted mt-1.5">
                                     Include country code (e.g., +357 for Cyprus, +44 for UK)
                                 </p>
                             </div>
@@ -279,7 +279,7 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                         <div className="space-y-3">
                             {/* Search */}
                             <div className="relative">
-                                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-form-muted" />
                                 <Input
                                     placeholder="Search by name or phone..."
                                     value={search}
@@ -292,14 +292,14 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                             {/* Chat List */}
                             <div className="max-h-[min(320px,42dvh)] overflow-y-auto border rounded-lg divide-y">
                                 {loadingChats && (
-                                    <div className="flex items-center justify-center py-8 gap-2 text-gray-500">
+                                    <div className="flex items-center justify-center py-8 gap-2 text-form-muted">
                                         <Loader2 className="w-5 h-5 animate-spin" />
                                         <span className="text-sm">Loading chats from WhatsApp...</span>
                                     </div>
                                 )}
 
                                 {!loadingChats && filteredChats.length === 0 && chatsLoaded && (
-                                    <div className="py-8 text-center text-gray-500 text-sm">
+                                    <div className="py-8 text-center text-form-muted text-sm">
                                         {search ? 'No chats match your search' : 'No WhatsApp chats found'}
                                     </div>
                                 )}
@@ -308,7 +308,7 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                                     <button
                                         key={chat.jid}
                                         className={cn(
-                                            "w-full flex items-center gap-3 p-3 text-left hover:bg-slate-50 transition-colors",
+                                            "w-full flex items-center gap-3 p-3 text-left hover:bg-form-soft transition-colors",
                                             creating && "opacity-50 pointer-events-none"
                                         )}
                                         onClick={() => pickChat(chat)}
@@ -317,7 +317,7 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                                         {/* Avatar */}
                                         <div className={cn(
                                             "w-9 h-9 rounded-full flex items-center justify-center shrink-0",
-                                            chat.isGroup ? "bg-blue-100 text-blue-600" : "bg-green-100 text-green-600"
+                                            chat.isGroup ? "bg-form-soft text-form-accent" : "bg-form-added-bg text-form-added-text"
                                         )}>
                                             {chat.isGroup ? (
                                                 <Users className="w-4 h-4" />
@@ -337,13 +337,13 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                                                     </Badge>
                                                 )}
                                             </div>
-                                            <p className="text-xs text-gray-500 truncate">
+                                            <p className="text-xs text-form-muted truncate">
                                                 {chat.phone || (chat.identityPending ? "Phone pending" : "WhatsApp identity pending")}
                                             </p>
                                         </div>
 
                                         {/* Action */}
-                                        <ArrowRight className="w-4 h-4 text-gray-400 shrink-0" />
+                                        <ArrowRight className="w-4 h-4 text-form-muted shrink-0" />
                                     </button>
                                 ))}
                             </div>
@@ -355,22 +355,22 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                         <TabsContent value="google" className="mt-4 min-h-0 overflow-y-auto pr-1">
                             <div className="space-y-3">
                                 {googleAuthExpired && (
-                                    <div className="flex items-center gap-2 text-red-700 bg-red-50 p-2 rounded text-xs border border-red-200">
+                                    <div className="flex items-center gap-2 text-form-danger bg-form-removed-bg p-2 rounded text-xs border border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)]">
                                         <AlertTriangle className="h-4 w-4 shrink-0" />
-                                        <span>Your Google connection expired. <a href="/api/google/auth" className="underline font-medium hover:text-red-900">Reconnect</a></span>
+                                        <span>Your Google connection expired. <a href="/api/google/auth" className="underline font-medium hover:text-form-danger">Reconnect</a></span>
                                     </div>
                                 )}
                                 {googleNotConnected && (
-                                    <div className="flex items-center gap-2 text-orange-700 bg-orange-50 p-2 rounded text-xs border border-orange-200">
+                                    <div className="flex items-center gap-2 text-form-notice bg-form-notice-bg p-2 rounded text-xs border border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)]">
                                         <AlertTriangle className="h-4 w-4 shrink-0" />
-                                        <span>Google Contacts not connected. <a href="/admin/integrations" className="underline font-medium hover:text-orange-900">Connect now</a></span>
+                                        <span>Google Contacts not connected. <a href="/admin/integrations" className="underline font-medium hover:text-form-notice">Connect now</a></span>
                                     </div>
                                 )}
 
                                 {/* Search */}
                                 <div className="flex gap-2">
                                     <div className="relative flex-1">
-                                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-form-muted" />
                                         <Input
                                             placeholder="Search Google Contacts..."
                                             value={googleSearch}
@@ -395,24 +395,24 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                                 {/* Results List */}
                                 <div className="max-h-[min(320px,42dvh)] overflow-y-auto border rounded-lg divide-y">
                                     {loadingGoogle && (
-                                        <div className="flex items-center justify-center py-8 gap-2 text-gray-500">
+                                        <div className="flex items-center justify-center py-8 gap-2 text-form-muted">
                                             <Loader2 className="w-5 h-5 animate-spin" />
                                             <span className="text-sm">Searching Google...</span>
                                         </div>
                                     )}
 
                                     {!loadingGoogle && googleResults.length === 0 && googleSearch && googleSearched && (
-                                        <div className="py-8 text-center text-gray-500 text-sm">
+                                        <div className="py-8 text-center text-form-muted text-sm">
                                             No Google contacts found.
                                         </div>
                                     )}
                                     {!loadingGoogle && googleResults.length === 0 && googleSearch && !googleSearched && (
-                                        <div className="py-8 text-center text-gray-500 text-sm">
+                                        <div className="py-8 text-center text-form-muted text-sm">
                                             Searching after you stop typing.
                                         </div>
                                     )}
                                     {!loadingGoogle && googleResults.length === 0 && !googleSearch && (
-                                        <div className="py-8 text-center text-gray-500 text-sm">
+                                        <div className="py-8 text-center text-form-muted text-sm">
                                             Search by name, email, or phone.
                                         </div>
                                     )}
@@ -424,13 +424,13 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                                         const canStartConversation = canStartGoogleContactConversation(contact);
 
                                         return (
-                                            <div key={contact.resourceName} className="w-full flex flex-col gap-3 p-3 hover:bg-slate-50 transition-colors sm:flex-row sm:items-center sm:justify-between">
+                                            <div key={contact.resourceName} className="w-full flex flex-col gap-3 p-3 hover:bg-form-soft transition-colors sm:flex-row sm:items-center sm:justify-between">
                                                 <div className="flex w-full min-w-0 items-center gap-3 overflow-hidden">
                                                     {contact.photo ? (
                                                         <img src={contact.photo} alt={contact.name || 'Google contact'} className="w-9 h-9 rounded-full object-cover shrink-0" />
                                                     ) : (
-                                                        <div className="w-9 h-9 rounded-full bg-slate-200 flex items-center justify-center shrink-0">
-                                                            <span className="text-slate-500 font-medium text-xs">{contact.name?.charAt(0) || '?'}</span>
+                                                        <div className="w-9 h-9 rounded-full bg-form-soft-hover flex items-center justify-center shrink-0">
+                                                            <span className="text-form-muted font-medium text-xs">{contact.name?.charAt(0) || '?'}</span>
                                                         </div>
                                                     )}
                                                     <div className="min-w-0 flex-1">
@@ -443,13 +443,13 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                                                         {rowOutcomeLabel && (
                                                             <div className={cn(
                                                                 "mt-1 truncate text-[11px] font-medium",
-                                                                rowOutcome?.error ? "text-red-600" : "text-green-700"
+                                                                rowOutcome?.error ? "text-form-danger" : "text-form-added-text"
                                                             )}>
                                                                 {rowOutcomeLabel}
                                                             </div>
                                                         )}
                                                         {!rowOutcomeLabel && disabledReason && (
-                                                            <div className="mt-1 text-[11px] text-amber-700">
+                                                            <div className="mt-1 text-[11px] text-form-notice">
                                                                 {disabledReason}
                                                             </div>
                                                         )}
@@ -480,7 +480,7 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                         {!parsedLead ? (
                             <div className="space-y-3">
                                 <div className="space-y-1">
-                                    <label className="block text-sm font-medium text-gray-700">AI Model</label>
+                                    <label className="block text-sm font-medium text-form-body">AI Model</label>
                                     <AiModelSelect
                                         value={selectedPasteLeadModel}
                                         onValueChange={selectPasteLeadModel}
@@ -499,7 +499,7 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                                     onPaste={handleLeadTextareaPaste}
                                     disabled={isAnalyzing}
                                 />
-                                <div className="flex flex-col gap-2 text-xs text-gray-500 px-1 sm:flex-row sm:items-center sm:justify-between">
+                                <div className="flex flex-col gap-2 text-xs text-form-muted px-1 sm:flex-row sm:items-center sm:justify-between">
                                     <span className="min-w-0">
                                         AI will extract contact & requirements
                                         {pasteLeadCanImportOldCrmProperties
@@ -520,7 +520,7 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                                 <Button
                                     onClick={importLead}
                                     disabled={!leadText.trim() || isAnalyzing || creating}
-                                    className="w-full bg-green-600 hover:bg-green-700 gap-2"
+                                    className="w-full bg-form-added hover:bg-form-added gap-2"
                                 >
                                     {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowRight className="w-4 h-4" />}
                                     Import Lead
@@ -532,85 +532,85 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                         ) : (
                             <div className="space-y-4 animate-in fade-in slide-in-from-bottom-2 duration-300">
                                 {pasteLeadHasFailedAfterParse && (
-                                    <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                                    <div className="rounded-md border border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] bg-form-notice-bg p-3 text-sm text-form-notice">
                                         Import failed after parsing. The extracted fields are still available below; fix anything missing and save the reviewed lead.
                                     </div>
                                 )}
                                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                                    <Card className="p-3 bg-slate-50 space-y-2">
-                                        <div className="text-xs font-medium text-gray-500 uppercase">Contact</div>
+                                    <Card className="p-3 bg-form-soft space-y-2">
+                                        <div className="text-xs font-medium text-form-muted uppercase">Contact</div>
                                         <Input
                                             value={parsedLead.contact?.name || ''}
                                             onChange={(e) => updateParsedLeadContact('name', e.target.value)}
                                             placeholder="Name"
-                                            className="h-8 bg-white text-sm"
+                                            className="h-8 bg-form-surface text-sm"
                                         />
                                         <Input
                                             value={parsedLead.contact?.phone || ''}
                                             onChange={(e) => updateParsedLeadContact('phone', e.target.value)}
                                             placeholder="Phone"
-                                            className="h-8 bg-white text-sm"
+                                            className="h-8 bg-form-surface text-sm"
                                         />
                                         <Input
                                             value={parsedLead.contact?.email || ''}
                                             onChange={(e) => updateParsedLeadContact('email', e.target.value)}
                                             placeholder="Email"
-                                            className="h-8 bg-white text-sm"
+                                            className="h-8 bg-form-surface text-sm"
                                         />
                                     </Card>
-                                    <Card className="p-3 bg-slate-50 space-y-2">
-                                        <div className="text-xs font-medium text-gray-500 uppercase">Requirements</div>
+                                    <Card className="p-3 bg-form-soft space-y-2">
+                                        <div className="text-xs font-medium text-form-muted uppercase">Requirements</div>
                                         <Input
                                             value={parsedLead.requirements?.type || ''}
                                             onChange={(e) => updateParsedLeadRequirements('type', e.target.value)}
                                             placeholder="Property type"
-                                            className="h-8 bg-white text-sm"
+                                            className="h-8 bg-form-surface text-sm"
                                         />
                                         <Input
                                             value={parsedLead.requirements?.location || ''}
                                             onChange={(e) => updateParsedLeadRequirements('location', e.target.value)}
                                             placeholder="Location"
-                                            className="h-8 bg-white text-sm"
+                                            className="h-8 bg-form-surface text-sm"
                                         />
                                         <Input
                                             value={parsedLead.requirements?.budget || ''}
                                             onChange={(e) => updateParsedLeadRequirements('budget', e.target.value)}
                                             placeholder="Budget"
-                                            className="h-8 bg-white text-sm"
+                                            className="h-8 bg-form-surface text-sm"
                                         />
                                     </Card>
                                 </div>
 
                                 {/* Message vs Notes Distinction */}
                                 {parsedLead.messageContent ? (
-                                    <div className="bg-indigo-50 border border-indigo-100 rounded-md p-3">
+                                    <div className="bg-form-soft border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] rounded-md p-3">
                                         <div className="flex items-center gap-2 mb-1">
-                                            <MessageCircle className="w-3.5 h-3.5 text-indigo-600" />
-                                            <span className="text-xs font-semibold text-indigo-900">Inbound Message (Will Trigger AI)</span>
+                                            <MessageCircle className="w-3.5 h-3.5 text-form-accent" />
+                                            <span className="text-xs font-semibold text-form-accent">Inbound Message (Will Trigger AI)</span>
                                         </div>
                                         <Textarea
                                             value={parsedLead.messageContent || ''}
                                             onChange={(e) => updateParsedLeadField('messageContent', e.target.value)}
-                                            className="min-h-[72px] bg-white text-sm text-indigo-900"
+                                            className="min-h-[72px] bg-form-surface text-sm text-form-accent"
                                         />
                                     </div>
                                 ) : (
-                                    <div className="bg-amber-50 border border-amber-100 rounded-md p-3">
+                                    <div className="bg-form-notice-bg border border-[color:color-mix(in_srgb,var(--form-notice)_40%,transparent)] rounded-md p-3">
                                         <div className="flex items-center gap-2 mb-1">
-                                            <BadgeAlert className="w-3.5 h-3.5 text-amber-600" />
-                                            <span className="text-xs font-semibold text-amber-900">Internal Notes Only (No Auto-Reply)</span>
+                                            <BadgeAlert className="w-3.5 h-3.5 text-form-notice" />
+                                            <span className="text-xs font-semibold text-form-notice">Internal Notes Only (No Auto-Reply)</span>
                                         </div>
                                         <Textarea
                                             value={parsedLead.internalNotes || ''}
                                             onChange={(e) => updateParsedLeadField('internalNotes', e.target.value)}
                                             placeholder="No notes extracted"
-                                            className="min-h-[72px] bg-white text-sm text-amber-900"
+                                            className="min-h-[72px] bg-form-surface text-sm text-form-notice"
                                         />
                                     </div>
                                 )}
 
                                 {(parsedLead.contact?.phone === undefined || parsedLead.contact?.phone === null) && (
-                                    <div className="flex items-center gap-2 text-xs text-amber-600 bg-amber-50 p-2 rounded">
+                                    <div className="flex items-center gap-2 text-xs text-form-notice bg-form-notice-bg p-2 rounded">
                                         <AlertTriangle className="w-3 h-3" />
                                         Warning: No phone number detected. Contact creation may fail if required.
                                     </div>
@@ -622,7 +622,7 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
                                         size="sm"
                                         onClick={confirmParsedLeadImport}
                                         disabled={creating}
-                                        className="bg-green-600 hover:bg-green-700"
+                                        className="bg-form-added hover:bg-form-added"
                                     >
                                         {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : "Save Reviewed Lead"}
                                     </Button>
@@ -637,7 +637,7 @@ export function NewConversationDialog({ open, onOpenChange, onConversationCreate
 
                 {/* Error Display */}
                 {error && (
-                    <div id="new-conversation-error" role="alert" aria-live="assertive" className="max-h-24 shrink-0 overflow-y-auto rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                    <div id="new-conversation-error" role="alert" aria-live="assertive" className="max-h-24 shrink-0 overflow-y-auto rounded-lg border border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg p-3 text-sm text-form-danger">
                         {error}
                     </div>
                 )}

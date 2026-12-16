@@ -50,10 +50,10 @@ type WhatsAppWebBridgeStatus = {
 };
 
 function healthDotClass(health: ProviderHealth) {
-    if (health === 'healthy') return 'bg-green-500';
-    if (health === 'warning') return 'bg-amber-500';
-    if (health === 'stale') return 'bg-orange-500';
-    return 'bg-red-500';
+    if (health === 'healthy') return 'bg-form-added';
+    if (health === 'warning') return 'bg-form-notice';
+    if (health === 'stale') return 'bg-form-notice';
+    return 'bg-form-danger';
 }
 
 function healthLabel(health: ProviderHealth) {
@@ -74,7 +74,7 @@ function EmailProviderBadge({ provider }: { provider: EmailProviderStatus }) {
             <HoverCardTrigger asChild>
                 <Link
                     href={provider.settingsPath}
-                    className="relative inline-flex h-6 w-6 items-center justify-center rounded border bg-white text-gray-600 hover:bg-slate-50 hover:text-gray-900 shrink-0 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300 dark:hover:bg-slate-900 dark:hover:text-white"
+                    className="relative inline-flex h-6 w-6 items-center justify-center rounded border bg-form-surface text-form-body hover:bg-form-soft hover:text-form-ink shrink-0 dark:hover:text-white"
                     aria-label={`${provider.provider} sync status`}
                 >
                     {provider.provider === 'gmail' ? (
@@ -93,12 +93,12 @@ function EmailProviderBadge({ provider }: { provider: EmailProviderStatus }) {
                         </div>
                         <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${
                             provider.health === 'healthy'
-                                ? 'bg-green-50 text-green-700'
+                                ? 'bg-form-added-bg text-form-added-text'
                                 : provider.health === 'warning'
-                                    ? 'bg-amber-50 text-amber-700'
+                                    ? 'bg-form-notice-bg text-form-notice'
                                     : provider.health === 'stale'
-                                        ? 'bg-orange-50 text-orange-700'
-                                        : 'bg-red-50 text-red-700'
+                                        ? 'bg-form-notice-bg text-form-notice'
+                                        : 'bg-form-removed-bg text-form-danger'
                         }`}>
                             {healthLabel(provider.health)}
                         </span>
@@ -134,13 +134,13 @@ function EmailProviderBadge({ provider }: { provider: EmailProviderStatus }) {
                     ) : null}
 
                     {provider.provider === 'gmail' && watchExpiryDate && (
-                        <div className={provider.watchExpired ? 'text-amber-700' : 'text-muted-foreground'}>
+                        <div className={provider.watchExpired ? 'text-form-notice' : 'text-muted-foreground'}>
                             Gmail watch {provider.watchExpired ? 'expired' : 'expires'} {formatDistanceToNow(watchExpiryDate, { addSuffix: true })}
                         </div>
                     )}
 
                     {provider.provider === 'outlook' && provider.method === 'puppeteer' && sessionExpiryDate && (
-                        <div className={provider.sessionExpired ? 'text-red-700' : 'text-muted-foreground'}>
+                        <div className={provider.sessionExpired ? 'text-form-danger' : 'text-muted-foreground'}>
                             Session {provider.sessionExpired ? 'expired' : 'expires'} {formatDistanceToNow(sessionExpiryDate, { addSuffix: true })}
                         </div>
                     )}
@@ -152,13 +152,13 @@ function EmailProviderBadge({ provider }: { provider: EmailProviderStatus }) {
                     )}
 
                     {provider.provider === 'outlook' && provider.method === 'oauth' && subscriptionExpiryDate && (
-                        <div className={provider.subscriptionExpired ? 'text-amber-700' : 'text-muted-foreground'}>
+                        <div className={provider.subscriptionExpired ? 'text-form-notice' : 'text-muted-foreground'}>
                             Webhook subscription {provider.subscriptionExpired ? 'expired' : 'expires'} {formatDistanceToNow(subscriptionExpiryDate, { addSuffix: true })}
                         </div>
                     )}
 
                     <div className="pt-1">
-                        <Link href={provider.settingsPath} className="text-blue-600 hover:underline">
+                        <Link href={provider.settingsPath} className="text-form-accent hover:underline">
                             Open integration settings
                         </Link>
                     </div>
@@ -303,10 +303,10 @@ export function WhatsAppStatus() {
     if (!canViewWhatsAppStatus) return null;
 
     return (
-        <div className="flex items-center gap-2 text-xs px-2 py-1 bg-slate-50 border-b dark:border-slate-800 dark:bg-slate-950">
-            <div className={`w-2 h-2 rounded-full ${isConnected ? 'bg-green-500' : isError ? 'bg-red-500' : 'bg-yellow-500 animate-pulse'}`} />
+        <div className="flex items-center gap-2 text-xs px-2 py-1 bg-form-soft border-b">
+            <div className={`w-2 h-2 rounded-full ${isConnected ? 'bg-form-added' : isError ? 'bg-form-danger' : 'bg-form-notice animate-pulse'}`} />
 
-            <span className="text-gray-500 font-medium truncate min-w-0 dark:text-slate-400">
+            <span className="text-form-muted font-medium truncate min-w-0">
                 {statusLabel}
             </span>
             {visibleEmailProviders.length > 0 && (
@@ -318,7 +318,7 @@ export function WhatsAppStatus() {
             )}
 
             {/* Refresh Button */}
-            <Button variant="ghost" size="icon" className="h-6 w-6 text-gray-400 hover:text-gray-600 shrink-0 dark:text-slate-500 dark:hover:text-slate-300" onClick={handleRefresh} disabled={loading}>
+            <Button variant="ghost" size="icon" className="h-6 w-6 text-form-muted hover:text-form-body shrink-0" onClick={handleRefresh} disabled={loading}>
                 <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
             </Button>
 
@@ -329,7 +329,7 @@ export function WhatsAppStatus() {
                         <Button
                             variant="outline"
                             size="sm"
-                            className="h-6 text-[10px] px-2 gap-1 border-red-200 text-red-600 hover:bg-red-50 shrink-0"
+                            className="h-6 text-[10px] px-2 gap-1 border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] text-form-danger hover:bg-form-removed-bg shrink-0"
                             onClick={() => {
                                 if (!qrCode) handleConnect();
                             }}
@@ -343,27 +343,27 @@ export function WhatsAppStatus() {
                             <DialogTitle>Connect WhatsApp</DialogTitle>
                         </DialogHeader>
                         <div className="flex flex-col items-center justify-center p-4 space-y-4">
-                            <div className="w-full rounded-md border bg-slate-50 p-3">
+                            <div className="w-full rounded-md border bg-form-soft p-3">
                                 <div className="flex items-start gap-3">
                                     <div className={`mt-0.5 flex h-8 w-8 items-center justify-center rounded-full ${
-                                        isPairing ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-600'
+                                        isPairing ? 'bg-form-soft text-form-accent' : 'bg-form-soft text-form-body'
                                     }`}>
                                         {isPairing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Smartphone className="h-4 w-4" />}
                                     </div>
                                     <div className="min-w-0 flex-1">
-                                        <p className="text-sm font-medium text-slate-900">
+                                        <p className="text-sm font-medium text-form-ink">
                                             {isPairing ? 'Finishing WhatsApp connection' : 'Scan with WhatsApp'}
                                         </p>
-                                        <p className="mt-1 text-xs leading-5 text-slate-600">
+                                        <p className="mt-1 text-xs leading-5 text-form-body">
                                             {isPairing
                                                 ? 'WhatsApp accepted the scan. Keep this window open while Estio confirms the linked device. This can take up to a minute.'
                                                 : <>Open WhatsApp on your phone, go to <strong>Linked Devices</strong>, and scan this code.</>}
                                         </p>
-                                        <p className="mt-1 text-xs leading-5 text-slate-500">
+                                        <p className="mt-1 text-xs leading-5 text-form-muted">
                                             Do not remove the active Estio linked device. Remove old duplicate Estio linked devices only if WhatsApp says the linked-device limit is reached.
                                         </p>
                                         {phone ? (
-                                            <p className="mt-1 text-xs text-slate-500">Connected phone: {phone}</p>
+                                            <p className="mt-1 text-xs text-form-muted">Connected phone: {phone}</p>
                                         ) : null}
                                     </div>
                                 </div>
@@ -379,19 +379,19 @@ export function WhatsAppStatus() {
                                     />
                                     {(isConnecting || isPairing) && (
                                         <div className="absolute inset-0 bg-white/75 flex flex-col items-center justify-center text-center">
-                                            <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
-                                            <p className="mt-3 max-w-40 text-xs font-medium text-slate-700">
+                                            <Loader2 className="w-8 h-8 animate-spin text-form-accent" />
+                                            <p className="mt-3 max-w-40 text-xs font-medium text-form-body">
                                                 {isPairing ? 'Pairing device...' : 'Preparing QR...'}
                                             </p>
                                         </div>
                                     )}
                                 </div>
                             ) : (
-                                <div className="w-64 h-64 flex flex-col items-center justify-center bg-gray-50 rounded-lg border border-dashed">
+                                <div className="w-64 h-64 flex flex-col items-center justify-center bg-form-soft rounded-lg border border-dashed">
                                     {isConnecting ? (
                                         <>
-                                            <Loader2 className="w-8 h-8 animate-spin text-purple-600 mb-2" />
-                                            <p className="text-xs text-gray-400">Generating QR...</p>
+                                            <Loader2 className="w-8 h-8 animate-spin text-form-accent mb-2" />
+                                            <p className="text-xs text-form-muted">Generating QR...</p>
                                         </>
                                     ) : (
                                         <Button onClick={handleConnect}>Generate QR Code</Button>
@@ -399,22 +399,22 @@ export function WhatsAppStatus() {
                                 </div>
                             )}
                             {statusError && (
-                                <p className="max-w-xs text-center text-xs text-red-600">{statusError}</p>
+                                <p className="max-w-xs text-center text-xs text-form-danger">{statusError}</p>
                             )}
-                            <div className="flex w-full max-w-xs items-center justify-between rounded-md border bg-white px-3 py-2 text-xs">
+                            <div className="flex w-full max-w-xs items-center justify-between rounded-md border bg-form-surface px-3 py-2 text-xs">
                                 <div className="flex items-center gap-2">
                                     {isAwaitingScan ? (
-                                        <QrIcon className="h-3.5 w-3.5 text-slate-500" />
+                                        <QrIcon className="h-3.5 w-3.5 text-form-muted" />
                                     ) : isPairing ? (
-                                        <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin text-form-accent" />
                                     ) : (
-                                        <CheckCircle2 className="h-3.5 w-3.5 text-green-600" />
+                                        <CheckCircle2 className="h-3.5 w-3.5 text-form-added-text" />
                                     )}
-                                    <span className="font-medium text-slate-700">
+                                    <span className="font-medium text-form-body">
                                         {isAwaitingScan ? 'Waiting for scan' : isPairing ? 'Confirming connection' : statusLabel}
                                     </span>
                                 </div>
-                                <span className="text-slate-400">{status}</span>
+                                <span className="text-form-muted">{status}</span>
                             </div>
 
                             <div className="flex gap-2">

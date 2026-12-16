@@ -193,7 +193,7 @@ export function useNewConversationPasteLead(args: {
             } else {
                 const recoverableParsedLead = getPasteLeadRecoverableParsedLead(res);
                 if (recoverableParsedLead) {
-                    setParsedLead(recoverableParsedLead);
+                    setParsedLead(recoverableParsedLead as unknown as ParsedLeadData);
                     args.setError(buildPasteLeadRecoverableImportError(res));
                 } else {
                     args.setError(res.error || 'Failed to import lead');
@@ -235,7 +235,7 @@ export function useNewConversationPasteLead(args: {
             } else {
                 const recoverableParsedLead = getPasteLeadRecoverableParsedLead(res);
                 if (recoverableParsedLead) {
-                    setParsedLead(recoverableParsedLead);
+                    setParsedLead(recoverableParsedLead as unknown as ParsedLeadData);
                     args.setError(buildPasteLeadRecoverableImportError(res));
                 } else {
                     args.setError(res.error || 'Failed to create conversation');

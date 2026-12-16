@@ -200,8 +200,8 @@ export function GlobalTaskList({
                 setTimeout(() => onSelectTask?.(task.id, convId), 0);
               }}
               className={cn(
-                'p-3 border-b cursor-pointer transition-colors hover:bg-slate-50 relative group',
-                isTaskSelected && 'bg-slate-50 border-l-4 border-l-blue-600 pl-2',
+                'p-3 border-b cursor-pointer transition-colors hover:bg-form-soft relative group',
+                isTaskSelected && 'bg-form-soft border-l-4 border-l-form-accent pl-2',
                 !isTaskSelected && 'border-l-4 border-l-transparent pl-2',
                 isBusy && 'opacity-60 pointer-events-none'
               )}
@@ -209,7 +209,7 @@ export function GlobalTaskList({
               <div className="flex items-start gap-3">
                 <button
                   type="button"
-                  className="mt-0.5 text-slate-400 hover:text-emerald-600 transition-colors"
+                  className="mt-0.5 text-form-muted hover:text-form-added-text transition-colors"
                   onClick={(event) => handleToggleComplete(event, task.id, true)}
                   disabled={isBusy}
                 >
@@ -228,7 +228,7 @@ export function GlobalTaskList({
                     <div className="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
                       <button
                         type="button"
-                        className="p-1 rounded hover:bg-slate-200 text-slate-400 hover:text-slate-700 transition-colors"
+                        className="p-1 rounded hover:bg-form-soft-hover text-form-muted hover:text-form-body transition-colors"
                         onClick={(event) => {
                           event.stopPropagation();
                           setEditorTask(task);
@@ -239,7 +239,7 @@ export function GlobalTaskList({
                       </button>
                       <button
                         type="button"
-                        className="p-1 rounded hover:bg-red-100 text-slate-400 hover:text-red-600 transition-colors"
+                        className="p-1 rounded hover:bg-form-removed-bg text-form-muted hover:text-form-danger transition-colors"
                         onClick={(event) => handleDelete(event, task.id)}
                         title="Delete task"
                         disabled={isBusy}
@@ -270,11 +270,11 @@ export function GlobalTaskList({
                       {task.priority || 'medium'}
                     </Badge>
                     {task.assignedUser?.name || task.assignedUser?.email ? (
-                      <Badge variant="outline" className="text-[10px] h-5 py-0 bg-violet-50 text-violet-700 border-violet-200">
+                      <Badge variant="outline" className="text-[10px] h-5 py-0 bg-form-soft text-form-accent border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)]">
                         {task.assignedUser?.name || task.assignedUser?.email}
                       </Badge>
                     ) : (
-                      <Badge variant="outline" className="text-[10px] h-5 py-0 bg-zinc-50 text-zinc-700 border-zinc-200">
+                      <Badge variant="outline" className="text-[10px] h-5 py-0 bg-form-soft text-form-body border-form-line">
                         Unassigned
                       </Badge>
                     )}
@@ -288,7 +288,7 @@ export function GlobalTaskList({
           <div className="p-3">
             <button
               type="button"
-              className="flex h-8 w-full items-center justify-center rounded border text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+              className="flex h-8 w-full items-center justify-center rounded border text-xs font-medium text-form-body transition-colors hover:bg-form-soft disabled:cursor-not-allowed disabled:opacity-60"
               onClick={() => void loadTasks({ append: true })}
               disabled={loadingMore}
             >

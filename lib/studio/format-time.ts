@@ -5,11 +5,12 @@ export function validTimeZone(value: string | null | undefined): value is string
   try { new Intl.DateTimeFormat("en-GB", { timeZone: value }); return true; } catch { return false; }
 }
 
-export type StudioTimeStyle = "short" | "long" | "date";
+export type StudioTimeStyle = "short" | "long" | "date" | "time";
 const options: Record<StudioTimeStyle, Intl.DateTimeFormatOptions> = {
   short: { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZoneName: "short" },
   long: { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", timeZoneName: "short" },
   date: { day: "numeric", month: "short", year: "numeric" },
+  time: { hour: "2-digit", minute: "2-digit", second: "2-digit" },
 };
 
 /** Format an instant. `timeZone` omitted (or invalid) uses the runtime's zone: on the server that is UTC, so show the zone name. */

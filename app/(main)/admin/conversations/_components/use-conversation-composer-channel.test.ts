@@ -96,7 +96,7 @@ test("provisional channel state allows Android SMS from local evidence", () => {
         lastMessageType: "TYPE_WHATSAPP",
         lastMessageChannel: "WhatsApp",
         lastMessageId: null,
-    } as Conversation, { smsRelayEnabled: true });
+    } as unknown as Conversation, { smsRelayEnabled: true });
 
     assert.equal(capabilities.SMS_RELAY.available, true);
     assert.equal(capabilities.WhatsApp.available, false);

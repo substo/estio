@@ -97,7 +97,7 @@ export function ContactSearchSelect({
                                 </span>
                             </div>
                         ) : value === null ? (
-                            <span className="text-gray-400">— Skip —</span>
+                            <span className="text-form-muted">— Skip —</span>
                         ) : (
                             placeholder
                         )}
@@ -125,7 +125,7 @@ export function ContactSearchSelect({
                                                 value === null ? "opacity-100" : "opacity-0"
                                             )}
                                         />
-                                        <span className="text-gray-400">— Skip this sender —</span>
+                                        <span className="text-form-muted">— Skip this sender —</span>
                                     </CommandItem>
                                 )}
                                 {contacts.map((contact) => (
@@ -146,12 +146,12 @@ export function ContactSearchSelect({
                                         />
                                         <div className="flex flex-col min-w-0 flex-1">
                                             <div className="flex items-center gap-2">
-                                                <User className="h-3 w-3 text-gray-400 shrink-0" />
+                                                <User className="h-3 w-3 text-form-muted shrink-0" />
                                                 <span className="font-medium truncate text-foreground">
                                                     {getDisplayName(contact)}
                                                 </span>
                                             </div>
-                                            <div className="flex items-center gap-3 text-xs text-gray-500">
+                                            <div className="flex items-center gap-3 text-xs text-form-muted">
                                                 {contact.phone && (
                                                     <span className="flex items-center gap-1">
                                                         <Phone className="h-3 w-3" />

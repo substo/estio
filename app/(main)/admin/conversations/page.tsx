@@ -9,6 +9,7 @@ import { getConversationFeatureFlags } from '@/lib/feature-flags';
 import { canViewLocationContacts, getActiveContactsAccess } from '@/lib/contacts/active-location-access';
 import { resolveConversationScope } from '@/lib/conversations/contact-assignment-access';
 import Link from 'next/link';
+import { EmptyState, FormPage } from '@/components/form/content';
 
 // Force dynamic because we fetch real-time data
 export const dynamic = 'force-dynamic';
@@ -22,7 +23,11 @@ export default async function ConversationsPage({ searchParams }: { searchParams
     ]);
 
     if (!location || !access || location.id !== access.locationId) {
-        return <div className="p-8">Unauthorized. Please login.</div>;
+        return (
+            <FormPage width="narrow">
+                <EmptyState title="Sign in to see conversations">Your session has ended or no Location is selected. Sign in again, or choose a Location, then come back.</EmptyState>
+            </FormPage>
+        );
     }
 
     const resolvedSearchParams =
@@ -68,22 +73,22 @@ export default async function ConversationsPage({ searchParams }: { searchParams
     return (
         <div className="h-full min-h-0 w-full max-w-full min-w-0 overflow-hidden flex flex-col">
             <h1 className="sr-only">Conversations</h1>
-            <div className="flex flex-wrap items-center gap-2 border-b bg-background px-3 py-2 text-sm">
-                <span className="text-muted-foreground">Scope</span>
+            <nav aria-label="Conversation scope" className="flex flex-wrap items-center gap-1 bg-form-soft px-3 py-1.5">
+                <span className="fm-meta pr-1">Show</span>
                 {canViewLocationContacts(access) ? (
                     <>
-                        <Link className={conversationScope === 'my' ? 'font-semibold underline' : ''} href="/admin/conversations?scope=my">My assignments</Link>
-                        <Link className={conversationScope === 'location' ? 'font-semibold underline' : ''} href="/admin/conversations?scope=location">{vocabulary.allContacts}</Link>
+                        <Link className="fm-tab" aria-current={conversationScope === 'my' ? 'page' : undefined} href="/admin/conversations?scope=my">My assignments</Link>
+                        <Link className="fm-tab" aria-current={conversationScope === 'location' ? 'page' : undefined} href="/admin/conversations?scope=location">{vocabulary.allContacts}</Link>
                     </>
                 ) : (
-                    <span className="font-medium">My assignments</span>
+                    <span className="fm-tab" aria-current="page">My assignments</span>
                 )}
                 {realm === 'estio' && access.role === 'ADMIN' && (
-                    <Link className="ml-auto inline-flex min-h-11 items-center font-medium text-primary hover:underline" href="/settings/conversations?from=crm">Conversation settings</Link>
+                    <Link className="fm-link-strong ml-auto inline-flex min-h-11 items-center" href="/settings/conversations?from=crm">Conversation settings</Link>
                 )}
-            </div>
+            </nav>
             <main className="flex-1 min-h-0 overflow-hidden relative">
-                <Suspense fallback={<div>Loading Interface...</div>}>
+                <Suspense fallback={<p role="status" className="fm-meta p-4">Loading conversations…</p>}>
                     <ConversationInterface
                         locationId={location.id}
                         accountId={access.userId}

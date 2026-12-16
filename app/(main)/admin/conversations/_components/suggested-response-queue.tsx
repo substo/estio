@@ -120,16 +120,16 @@ export function SuggestedResponseQueue({
     return (
         <div className={cn("px-3 py-2 space-y-2", resolvedSurfaceTheme.suggestedQueueClassName, className)}>
             <div className="flex items-center justify-between gap-2">
-                <div className="text-xs font-semibold text-slate-700">
+                <div className="text-xs font-semibold text-form-body">
                     AI Suggestions
-                    <span className="ml-1 font-normal text-slate-500">({visibleItems.length})</span>
+                    <span className="ml-1 font-normal text-form-muted">({visibleItems.length})</span>
                 </div>
                 {onCollapsedChange && (
                     <Button
                         type="button"
                         variant="ghost"
                         size="sm"
-                        className="h-7 gap-1 px-2 text-[11px] text-slate-600 hover:bg-white/70"
+                        className="h-7 gap-1 px-2 text-[11px] text-form-body hover:bg-white/70"
                         onClick={() => onCollapsedChange(true)}
                         title="Minimize AI suggestions"
                     >
@@ -140,12 +140,12 @@ export function SuggestedResponseQueue({
             </div>
 
             {visibleItems.map((item) => (
-                <div key={item.id} className="rounded-md border bg-white p-2.5 space-y-2 shadow-sm">
+                <div key={item.id} className="rounded-md border bg-form-surface p-2.5 space-y-2 shadow-sm">
                     <div className="flex items-center justify-between gap-2">
-                        <div className="text-[10px] text-slate-500 truncate">{formatSourceLabel(item.source)}</div>
-                        <div className="text-[10px] text-slate-400 shrink-0">{formatCreatedLabel(item.createdAt)}</div>
+                        <div className="text-[10px] text-form-muted truncate">{formatSourceLabel(item.source)}</div>
+                        <div className="text-[10px] text-form-muted shrink-0">{formatCreatedLabel(item.createdAt)}</div>
                     </div>
-                    <div className="text-[10px] text-slate-500 flex flex-wrap gap-2">
+                    <div className="text-[10px] text-form-muted flex flex-wrap gap-2">
                         {(item.decision?.selectedSkillId || item.metadata?.skillId) && (
                             <span>Skill: {item.decision?.selectedSkillId || item.metadata?.skillId}</span>
                         )}
@@ -163,13 +163,13 @@ export function SuggestedResponseQueue({
                             <span className="font-mono">Trace: {item.traceId.slice(0, 10)}...</span>
                         )}
                     </div>
-                    <p className="text-xs text-slate-800 whitespace-pre-wrap break-words">{item.body}</p>
+                    <p className="text-xs text-form-ink whitespace-pre-wrap break-words">{item.body}</p>
                     <div className="flex items-center justify-end gap-1.5">
                         <Button
                             type="button"
                             variant="ghost"
                             size="sm"
-                            className="h-7 px-2 text-xs text-slate-600 hover:text-red-700 hover:bg-red-50"
+                            className="h-7 px-2 text-xs text-form-body hover:text-form-danger hover:bg-form-removed-bg"
                             disabled={busyId === item.id}
                             onClick={() =>
                                 run(item.id, async () => {

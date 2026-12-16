@@ -195,7 +195,7 @@ import { buildSendReplyApiPayload } from '@/lib/conversations/send-reply-contrac
 const CoordinatorPanel = dynamic(
     () => import('./coordinator-panel').then((mod) => mod.CoordinatorPanel),
     {
-        loading: () => <div className="h-full animate-pulse bg-slate-50 dark:bg-slate-950" />,
+        loading: () => <div className="h-full animate-pulse bg-form-soft" />,
     }
 );
 
@@ -2017,7 +2017,7 @@ export function ConversationInterface({ locationId, accountId, scope, initialCon
                         translationSourceText: options?.translationSourceText || null,
                         translationTargetLanguage: options?.translationTargetLanguage || null,
                         translationDetectedSourceLanguage: options?.translationDetectedSourceLanguage || null,
-                        agentFeedback: options?.agentFeedback || null,
+                        agentFeedback: options?.agentFeedback || undefined,
                     });
 
             if (!res.success) {
@@ -3289,7 +3289,7 @@ export function ConversationInterface({ locationId, accountId, scope, initialCon
                 onContactMerged={(targetId, targetConvId) => handleContactMerged(activeConversation.id, targetId, targetConvId)}
                 onOpenPropertyCampaign={openPropertyCampaignMatch}
             />
-        ) : <div className="h-full bg-slate-50 dark:bg-slate-950" />
+        ) : <div className="h-full bg-form-soft" />
     ) : (
         dealMissionConversation ? (
             <CoordinatorPanel
@@ -3316,7 +3316,7 @@ export function ConversationInterface({ locationId, accountId, scope, initialCon
                 onSelectDealConversation={(conversationId) => setActiveId(conversationId)}
             />
         ) : (
-            <div className="h-full bg-slate-50 p-4 text-center text-gray-400 text-xs flex flex-col items-center justify-center dark:bg-slate-950 dark:text-slate-500">
+            <div className="h-full bg-form-soft p-4 text-center text-form-muted text-xs flex flex-col items-center justify-center">
                 {loadingDealContext
                     ? 'Loading deal context...'
                     : !dealTimelineInitialPainted
@@ -3499,7 +3499,7 @@ export function ConversationInterface({ locationId, accountId, scope, initialCon
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                         <AlertDialogCancel>Cancel</AlertDialogCancel>
-                        <AlertDialogAction onClick={executeDelete} className="bg-orange-600 hover:bg-orange-700">
+                        <AlertDialogAction onClick={executeDelete} className="bg-form-notice hover:bg-form-notice">
                             Move to Trash
                         </AlertDialogAction>
                     </AlertDialogFooter>
@@ -3516,7 +3516,7 @@ export function ConversationInterface({ locationId, accountId, scope, initialCon
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                         <AlertDialogCancel>Cancel</AlertDialogCancel>
-                        <AlertDialogAction onClick={executePermanentDelete} className="bg-red-600 hover:bg-red-700">
+                        <AlertDialogAction onClick={executePermanentDelete} className="bg-form-danger hover:bg-form-danger">
                             Delete Forever
                         </AlertDialogAction>
                     </AlertDialogFooter>
@@ -3533,7 +3533,7 @@ export function ConversationInterface({ locationId, accountId, scope, initialCon
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                         <AlertDialogCancel>Cancel</AlertDialogCancel>
-                        <AlertDialogAction onClick={executeEmptyTrash} className="bg-red-600 hover:bg-red-700">
+                        <AlertDialogAction onClick={executeEmptyTrash} className="bg-form-danger hover:bg-form-danger">
                             Empty Trash
                         </AlertDialogAction>
                     </AlertDialogFooter>

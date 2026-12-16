@@ -71,7 +71,7 @@ export function useChatWindowActivityNote({
                 text: sourceText,
                 noteType: "activity",
                 conversationId,
-                contactId,
+                contactId: contactId ?? undefined,
             });
             if (!result.success) {
                 toast.error(result.error || "Failed to improve note");

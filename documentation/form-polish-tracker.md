@@ -15,7 +15,7 @@ Out of scope for every group: Knowledge pages (`studio/(tenant)/knowledge/**`), 
 | 3 | Studio Content | `studio/(tenant)/content/**` (create, idea-reviews, script-briefs, templates, `[recordId]`, shoot) | done (see Task 3 log) |
 | 4 | Studio other | Studio home (`studio/(tenant)/page.tsx`), `youtube`, `schedules/**`, `jobs/**`, `bin`, `brand-profile`, `onboarding`, `related-history`, `records/**`, `studio/invite/[token]` | done (f5b80c73) |
 | 5 | CRM Contacts and Companies | `admin/contacts/**` (list, view, edit, modal routes), `admin/companies/**` | done (see Task 5 log) |
-| 6 | Conversations, Live Assist, Viewings | `admin/conversations` (+ `import`), `admin/live-assist` (+ `sessions/[id]`), `admin/viewings/sessions` (+ `[id]`) | todo |
+| 6 | Conversations, Live Assist, Viewings | `admin/conversations` (+ `import`), `admin/live-assist` (+ `sessions/[id]`), `admin/viewings/sessions` (+ `[id]`) | done (see Task 6 log) |
 | 7 | Properties and Prospecting | `admin/properties` (list, `[id]`, `[id]/view`, `import`, `feed-inbox`), `admin/prospecting`, `print-preview` | todo |
 | 8 | Admin content, website and misc | `admin/content/**` (home, pages, posts, favorites, search, submissions, website, appearance, navigation), `marketing`, `admin/projects`, `admin/analytics`, `admin/page.tsx` (admin home), `admin/onboarding`, `setup`, `sim-relay` | todo |
 | 9 | Settings general | `settings` (overview), general, team, notifications, contacts, conversations, location-data, media, property-media, voices, live-assist, `prospecting/**` | todo |
@@ -58,6 +58,11 @@ Not in any group (skipped): `studio/(tenant)/knowledge/**` (Knowledge v2 thread)
 | 2026-12-16 | Pipeline cards have a "Move to" select, so a stage can change without dragging. A failed move shows an error and the card returns to its old stage. | Drag and drop was mouse only, and a failed save was silent. |
 | 2026-12-16 | Company names in the list link to the company page (there was no link). Company not found shows an empty state, not a bare 404. | The company page was unreachable from the list. |
 | 2026-12-16 | `ContactModal` shows a failure state with Try again and Close when the contact cannot load. | A missing contact closed the dialog but left the `@modal` URL in place. |
+
+| 2026-12-16 | `StudioTime` and `formatStudioTime` have a `time` style (hours, minutes, seconds). Conversation, Live Assist and cockpit times use them. | One time helper. `toLocaleString()` rendered in the server zone first and could mismatch on hydration. |
+| 2026-12-16 | The legacy redirect pages `admin/viewings/sessions` and `admin/viewings/sessions/[id]` are deleted. The sidebar's Live Assist entry now matches `/admin/live-assist` only. Their `_components` and `actions.ts` stay. | No redirects, clean moves. Nothing linked to the old URLs. |
+| 2026-12-16 | A scripted recolour replaced raw palette colours (`bg-red-50`, `text-slate-500`, `dark:` pairs) in Conversations, Live Assist and Viewings with `form-*` names. `message-bubble-theme.ts` was reverted: WhatsApp green and SMS blue are channel identity and its tests assert them. | Principles: no one-off colours. Channel colours carry meaning. |
+| 2026-12-16 | Contacts show as cards on phones (`ContactCard`, `fm-phone-cards`); the table stays from 620 px up (container query on the frame). The cards omit the Google sync button. | A sideways-scrolling table is unusable on a phone. |
 
 ## Follow-ups for later groups
 
@@ -116,3 +121,17 @@ Fixed: five TypeScript errors in `admin/contacts` (`contact-form.tsx` x2, `actio
 Not changed: `ContactForm` fields (shadcn parts that follow the bridge), Google and Outlook sync managers, merge dialogs, `contact-types.ts` stage colours, and the XML feed wizard. The contact page has no message timeline (WhatsApp messages live in Conversations, Group 6). The list is a table with horizontal scroll on phones, not a card list.
 
 Verified: `tsc` shows no errors in touched files (the only `admin/contacts` hit is the stray `tmp/test_check_contacts.ts`). Form token tests pass. `npm run build` compiles, lints and collects page data. It stops at static export of `/sso/handshake` because this worktree has no Clerk keys (`.env` is absent, a placeholder `DATABASE_URL` was used). `lib/contacts/contact-page-contract.test.ts` had two failures at HEAD ("All location" copy and the Team page test). Both remain. Not verified: pages in a browser (populated, empty, phone, keyboard).
+
+### Task 6: Conversations, Live Assist, Viewings (2026-12-16)
+
+Commit: see `git log` (subject "Polish Conversations, Live Assist and Viewings to Form"). Deploy with group 5: see the report in the thread.
+
+Pages: inbox shell (scope bar, empty list states per view, loading and error pages), WhatsApp import wizard (`conversations/import`), Live Assist list (Form tabs, rows, plain status words, trash dialog, loading and error), Live Assist session and the viewing cockpit (recoloured, plain words for consent, mode and connection, shared times). Follow-ups from group 5: the contact view has a Conversations section that opens the latest conversation in the inbox; Contacts show as cards on phones.
+
+Fixed: types only in `admin/conversations` (see below); the realtime hook never destructured `onScheduledMessagesChanged`, so the first scheduled-message event would throw a ReferenceError; `message-image-group` read a theme field that did not exist; raw codes (`not_required`, `assistantLiveTranslate`, transport status) on the session pages; the Live Assist trash action used `AlertDialog`/tooltip parts and showed raw status; the import wizard's upload area could not be reached by keyboard, accepted only lower-case `.txt`, and counted the sender who exported as skipped. Removed stray `tmp/test_check_contacts.ts` (no references).
+
+Type fixes (no behaviour change except the two noted): `selectedModel` on the composer send args, `ActivityLogEntry` handler type, draft stream result narrowing, `Submitted` outbound label, `decisionContext` on campaign evidence, nullable `contactId`, nullable `chat.phone`, Google and paste-lead result casts, contact rows typed in `actions.ts`, viewing contact and property non-null, regex `s` flag replaced by `[\s\S]`, tests cast through `unknown`. Noted: media kind `video` is cast to `WhatsAppOutboundKind` (a type gap, the sender may not support it); `ghl_integration_paused` is cast to `ChannelUnavailableReason`.
+
+Not fixed: five `app/api/admin/conversations/**/processing/route.ts` type errors (outside the page group). Not changed: the inner inbox parts (composer, bubbles, coordinator, campaigns dialog, selection actions) only follow the Form bridge and recolour; `quick-field-assist` and the cockpit layouts.
+
+Verified: `tsc` shows no errors in `admin/conversations`, `live-assist`, `viewings` or `contacts` (only stale `.next/types` for the two deleted pages, which a build regenerates). Theme, body and format-time tests pass. Test files that need a database or `server-only` fail as before (`use-chat-window-selection-batch`, `use-conversation-composer-channel`, `use-conversation-realtime-events`, `workspace-core-loading`); the STO indicator test expects an `/admin/settings` path the component never had. Not verified: pages in a browser (populated, empty, phone, keyboard).

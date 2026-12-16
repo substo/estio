@@ -237,8 +237,8 @@ export function MessageBubbleActionsMenu({
                         className={cn(
                             "h-6 w-6 rounded-full flex items-center justify-center transition-colors",
                             isOutbound
-                                ? "bg-blue-500/40 hover:bg-blue-500/60 text-white"
-                                : "bg-gray-100 hover:bg-gray-200 text-gray-500"
+                                ? "bg-[color:color-mix(in_srgb,var(--form-accent)_40%,var(--form-surface))] hover:bg-[color:color-mix(in_srgb,var(--form-accent)_60%,var(--form-surface))] text-white"
+                                : "bg-form-soft hover:bg-form-soft-hover text-form-muted"
                         )}
                         onClick={(e) => e.stopPropagation()}
                         title="Message actions"
@@ -258,7 +258,7 @@ export function MessageBubbleActionsMenu({
                     {canTranslate && (
                         <>
                             <DropdownMenuSeparator />
-                            <DropdownMenuItem onClick={onTranslateMessage} className="gap-2 text-xs text-blue-600 focus:text-blue-700">
+                            <DropdownMenuItem onClick={onTranslateMessage} className="gap-2 text-xs text-form-accent focus:text-form-accent">
                                 <Languages className="h-3.5 w-3.5" />
                                 Translate Message
                             </DropdownMenuItem>

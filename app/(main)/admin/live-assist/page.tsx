@@ -1,10 +1,10 @@
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
 import { getStudioAccess } from "@/lib/studio/access";
 import { getLocationContext } from "@/lib/auth/location-context";
 import db from "@/lib/db";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { EmptyState, FormPage } from "@/components/form/content";
+import { formButtonClass } from "@/components/form/button";
+import { StudioTime } from "@/app/(main)/studio/_components/studio-time";
 import { QuickAssistStartButton } from "@/app/(main)/admin/viewings/sessions/_components/quick-assist-start-button";
 import { VIEWING_SESSION_KINDS, VIEWING_SESSION_MODES, VIEWING_SESSION_QUICK_START_SOURCES } from "@/lib/viewings/sessions/types";
 import { SessionCard } from "@/app/(main)/admin/live-assist/_components/session-card";
@@ -35,14 +35,9 @@ export default async function ViewingSessionsIndexPage({ searchParams }: PagePro
 
     if (!locationId) {
         return (
-            <div className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-6 sm:px-6">
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Live Assist</CardTitle>
-                        <CardDescription>Select a location to start or review sessions.</CardDescription>
-                    </CardHeader>
-                </Card>
-            </div>
+            <FormPage width="page">
+                <EmptyState title="Choose a Location first">Live Assist sessions belong to a Location. Pick one, then come back to start or review sessions.</EmptyState>
+            </FormPage>
         );
     }
 
@@ -94,7 +89,9 @@ export default async function ViewingSessionsIndexPage({ searchParams }: PagePro
         orderBy: { label: "asc" },
         take: 50,
     })]);
-    const canConfigureLiveAssist = (await getStudioAccess(locationId))?.role === "ADMIN";
+    const studioAccess = await getStudioAccess(locationId);
+    const canConfigureLiveAssist = studioAccess?.role === "ADMIN";
+    const timeZone = locationContext?.timeZone ?? studioAccess?.timeZone ?? null;
     const hasNextPage = sessions.length > PAGE_SIZE;
     const visibleSessions = sessions.slice(0, PAGE_SIZE);
     const pageHref = (targetPage: number) => {
@@ -113,105 +110,91 @@ export default async function ViewingSessionsIndexPage({ searchParams }: PagePro
         return `/admin/live-assist${search ? `?${search}` : ""}`;
     };
 
+    const chip = () => "fm-tab";
+    const sessionTitle = (session: (typeof visibleSessions)[number]) => session.label || session.primaryProperty?.title || session.contact?.name || session.contact?.firstName || session.clientName || "Live Assist session";
+    const statusLabel = (session: (typeof visibleSessions)[number]) => session.transportStatus === "connected" ? "Listening"
+        : session.status === "active" ? "Ready"
+        : session.status === "completed" || session.status === "expired" ? "Can continue"
+        : session.status === "paused" ? "Paused"
+        : session.status === "scheduled" ? "Scheduled"
+        : "Open";
+
     return (
-        <div className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-6 sm:px-6">
-            <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                    <h1 className="text-2xl font-semibold tracking-tight">Live Assist</h1>
-                    {canConfigureLiveAssist && <Button asChild variant="outline"><Link href="/settings/live-assist?from=crm">Live Assist settings</Link></Button>}
+        <FormPage width="page">
+            <header className="fm-page-head">
+                <h1 className="fm-title fm-title--compact">Live Assist</h1>
+                <div className="fm-toolbar">
+                    {canConfigureLiveAssist && <Link className={formButtonClass({ variant: "surface", size: "sm" })} href="/settings/live-assist?from=crm">Settings</Link>}
+                    <QuickAssistStartButton
+                        label="Start session"
+                        locationId={locationId}
+                        sessionKind={VIEWING_SESSION_KINDS.twoWayInterpreter}
+                        mode={VIEWING_SESSION_MODES.assistantLiveTranslate}
+                        quickStartSource={VIEWING_SESSION_QUICK_START_SOURCES.global}
+                        size="sm"
+                        icon="languages"
+                    />
                 </div>
-                <p className="text-sm text-muted-foreground">
-                    Translate, transcribe, or ask AI during a conversation. Link a contact or property when you need its context.
-                </p>
-            </div>
+            </header>
+            <p className="fm-lead">Translate, transcribe or ask AI during a conversation. Choose the mode after you open a session. Link a contact or property when you need its context.</p>
 
-            <div className="grid gap-4">
-                <Card>
-                    <CardHeader className="pb-3">
-                        <CardTitle className="text-base">Start a session</CardTitle>
-                        <CardDescription>Choose Translate, Transcribe, or Ask AI after opening the session.</CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                        <QuickAssistStartButton
-                            label="Start session"
-                            locationId={locationId}
-                            sessionKind={VIEWING_SESSION_KINDS.twoWayInterpreter}
-                            mode={VIEWING_SESSION_MODES.assistantLiveTranslate}
-                            quickStartSource={VIEWING_SESSION_QUICK_START_SOURCES.global}
-                            size="default"
-                            className="w-full"
-                            icon="languages"
-                        />
-                    </CardContent>
-                </Card>
-            </div>
+            <nav aria-label="Filter sessions" className="fm-tabs">
+                <Link href="/admin/live-assist" aria-current={filter === "all" ? "page" : undefined} className={chip()}>All</Link>
+                <Link href="/admin/live-assist?filter=unlinked" aria-current={filter === "unlinked" ? "page" : undefined} className={chip()}>Needs linking</Link>
+                <Link href="/admin/live-assist?filter=trash" aria-current={filter === "trash" ? "page" : undefined} className={chip()}>Trash</Link>
+            </nav>
+            {filter !== "trash" && labelOptions.length > 0 && (
+                <nav aria-label="Session labels" className="fm-tabs">
+                    <Link href={labelHref("")} aria-current={!labelFilter ? "page" : undefined} className={chip()}>All labels</Link>
+                    {labelOptions.map(({ label }) => label && <Link key={label} href={labelHref(label)} aria-current={labelFilter === label ? "page" : undefined} className={chip()}>{label}</Link>)}
+                </nav>
+            )}
+            {filter === "trash" && <p className="fm-meta">Restore sessions within {VIEWING_SESSION_TRASH_DAYS} days. After that, content is removed. Usage totals stay in analytics.</p>}
 
-            <Card>
-                <CardHeader className="space-y-3 pb-3">
-                    <div>
-                        <CardTitle className="text-base">Sessions</CardTitle>
-                        <CardDescription>Open any session to continue it. Final transcript text and replies save automatically.</CardDescription>
-                    </div>
-                    <nav aria-label="Filter sessions" className="flex flex-wrap gap-2">
-                        <Link href="/admin/live-assist" aria-current={filter === "all" ? "page" : undefined} className={`rounded-md border px-3 py-1.5 text-sm font-medium transition hover:bg-muted ${filter === "all" ? "bg-muted text-foreground" : "text-muted-foreground"}`}>
-                            All
-                        </Link>
-                        <Link href="/admin/live-assist?filter=unlinked" aria-current={filter === "unlinked" ? "page" : undefined} className={`rounded-md border px-3 py-1.5 text-sm font-medium transition hover:bg-muted ${filter === "unlinked" ? "bg-muted text-foreground" : "text-muted-foreground"}`}>
-                            Unlinked
-                        </Link>
-                        <Link href="/admin/live-assist?filter=trash" aria-current={filter === "trash" ? "page" : undefined} className={`rounded-md border px-3 py-1.5 text-sm font-medium transition hover:bg-muted ${filter === "trash" ? "bg-muted text-foreground" : "text-muted-foreground"}`}>
-                            Trash
-                        </Link>
-                    </nav>
-                    {filter !== "trash" && labelOptions.length > 0 && <nav aria-label="Session labels" className="flex flex-wrap gap-2">
-                        <Link href={labelHref("")} aria-current={!labelFilter ? "page" : undefined} className={`rounded-md border px-3 py-1.5 text-sm ${!labelFilter ? "bg-muted text-foreground" : "text-muted-foreground"}`}>All labels</Link>
-                        {labelOptions.map(({ label }) => label && <Link key={label} href={labelHref(label)} aria-current={labelFilter === label ? "page" : undefined} className={`rounded-md border px-3 py-1.5 text-sm ${labelFilter === label ? "bg-muted text-foreground" : "text-muted-foreground"}`}>{label}</Link>)}
-                    </nav>}
-                    {filter === "trash" && <CardDescription>Restore sessions within {VIEWING_SESSION_TRASH_DAYS} days. After that, content is removed; usage totals remain in analytics.</CardDescription>}
-                </CardHeader>
-                <CardContent className="space-y-3">
-                    {visibleSessions.length === 0 && (
-                        <div className="rounded-lg border border-dashed px-4 py-6 text-sm text-muted-foreground">
-                            {page > 1 ? "No sessions on this page." : filter === "trash" ? "Trash is empty." : filter === "unlinked" ? "No active or saved sessions need linking." : "No sessions yet. Start one above."}
-                        </div>
-                    )}
-                    {visibleSessions.map((session) => (
-                        <SessionCard
-                            key={session.id}
-                            id={session.id}
-                            trashed={filter === "trash"}
-                            openSession={session.status !== "completed" && session.status !== "expired"}
-                            trashDays={VIEWING_SESSION_TRASH_DAYS}
-                            details={<>
-                                <div className="font-medium">
-                                    {filter === "trash" ? (session.label || session.primaryProperty?.title || session.contact?.name || session.contact?.firstName || session.clientName || "Live Assist session") : <Link className="hover:underline" href={`/admin/live-assist/sessions/${session.id}?review=1`}>{session.label || session.primaryProperty?.title || session.contact?.name || session.contact?.firstName || session.clientName || "Live Assist session"}</Link>}
-                                </div>
-                                <div className="text-sm text-muted-foreground">
-                                    {formatSessionKindLabel(session.sessionKind)} • {session.participantMode === "agent_only" ? "Private" : "Shared"}
-                                </div>
-                                <div className="text-xs text-muted-foreground">
-                                    {session.contact?.name || session.contact?.firstName || "No contact attached"} • {session.deletedAt ? `Deleted ${new Date(session.deletedAt).toLocaleString()} · Recover until ${new Date(session.deletedAt.getTime() + VIEWING_SESSION_TRASH_DAYS * 86400000).toLocaleString()}` : `Updated ${new Date(session.updatedAt).toLocaleString()}`}
-                                </div>
-                            </>}
-                            badges={<>
-                                {session.assignmentStatus === "unassigned" && session.savePolicy !== "discard_on_close" && (
-                                    <Badge variant="secondary">Needs linking</Badge>
-                                )}
-                                <Badge variant={session.transportStatus === "connected" ? "default" : "outline"}>
-                                    {session.transportStatus === "connected" ? "Listening" : session.status === "active" ? "Ready" : session.status === "completed" || session.status === "expired" ? "Can continue" : session.status}
-                                </Badge>
-                            </>}
-                        />
-                    ))}
-                    {(page > 1 || hasNextPage) && (
-                        <nav aria-label="Session pages" className="flex items-center justify-between gap-3 pt-2 text-sm">
-                            {page > 1 ? <Link href={pageHref(page - 1)} className="rounded-md border px-3 py-1.5 hover:bg-muted">Previous</Link> : <span />}
-                            <span className="text-muted-foreground">Page {page}</span>
-                            {hasNextPage ? <Link href={pageHref(page + 1)} className="rounded-md border px-3 py-1.5 hover:bg-muted">Next</Link> : <span />}
-                        </nav>
-                    )}
-                </CardContent>
-            </Card>
-        </div>
+            {visibleSessions.length === 0 ? (
+                <EmptyState title={page > 1 ? "No sessions on this page" : filter === "trash" ? "Trash is empty" : filter === "unlinked" ? "Nothing needs linking" : labelFilter ? `No sessions labelled "${labelFilter}"` : "No sessions yet"}>
+                    {page > 1 ? "Go back to the previous page." : filter === "trash" ? "Sessions you move to Trash wait here for restore." : filter === "unlinked" ? "Every active or saved session is linked to a contact or property." : labelFilter ? "Choose All labels to see every session." : "Start a session to translate, transcribe or ask AI. It saves as you go."}
+                </EmptyState>
+            ) : (
+                <div className="grid gap-2">
+                    {visibleSessions.map((session) => {
+                        const title = sessionTitle(session);
+                        return (
+                            <SessionCard
+                                key={session.id}
+                                id={session.id}
+                                trashed={filter === "trash"}
+                                openSession={session.status !== "completed" && session.status !== "expired"}
+                                trashDays={VIEWING_SESSION_TRASH_DAYS}
+                                details={<>
+                                    <div className="fm-row-title">
+                                        {filter === "trash" ? title : <Link className="fm-link-strong" href={`/admin/live-assist/sessions/${session.id}?review=1`}>{title}</Link>}
+                                    </div>
+                                    <div className="fm-meta">
+                                        {formatSessionKindLabel(session.sessionKind)} · {session.participantMode === "agent_only" ? "Private" : "Shared"} · {session.contact?.name || session.contact?.firstName || "No contact attached"}
+                                    </div>
+                                    <div className="fm-meta">
+                                        {session.deletedAt
+                                            ? <>Deleted <StudioTime value={session.deletedAt} timeZone={timeZone} /> · Restore until <StudioTime value={new Date(session.deletedAt.getTime() + VIEWING_SESSION_TRASH_DAYS * 86400000)} timeZone={timeZone} /></>
+                                            : <>Updated <StudioTime value={session.updatedAt} timeZone={timeZone} /></>}
+                                    </div>
+                                </>}
+                                badges={<>
+                                    {session.assignmentStatus === "unassigned" && session.savePolicy !== "discard_on_close" && <span className="fm-tag fm-tag--warn">Needs linking</span>}
+                                    <span className={`fm-tag${session.transportStatus === "connected" ? " fm-tag--ok" : ""}`}>{statusLabel(session)}</span>
+                                </>}
+                            />
+                        );
+                    })}
+                </div>
+            )}
+            {(page > 1 || hasNextPage) && (
+                <nav aria-label="Session pages" className="fm-split">
+                    {page > 1 ? <Link href={pageHref(page - 1)} className={formButtonClass({ variant: "surface", size: "sm" })}>Previous</Link> : <span />}
+                    <span className="fm-meta">Page {page}</span>
+                    {hasNextPage ? <Link href={pageHref(page + 1)} className={formButtonClass({ variant: "surface", size: "sm" })}>Next</Link> : <span />}
+                </nav>
+            )}
+        </FormPage>
     );
 }

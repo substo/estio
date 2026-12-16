@@ -93,12 +93,12 @@ export function TaskSuggestionFunnelMetrics({
     }, [data]);
 
     return (
-        <Card className={cn("border-slate-200 bg-slate-50/60 p-3", className)}>
+        <Card className={cn("border-form-line bg-[color:color-mix(in_srgb,var(--form-soft)_60%,var(--form-surface))] p-3", className)}>
             <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                        <BarChart3 className="h-4 w-4 text-slate-700" />
-                        <div className="text-xs font-semibold text-slate-800">
+                        <BarChart3 className="h-4 w-4 text-form-body" />
+                        <div className="text-xs font-semibold text-form-ink">
                             Suggestion Funnel Metrics
                         </div>
                         <Badge variant="outline" className="h-5 text-[10px] uppercase">
@@ -139,7 +139,7 @@ export function TaskSuggestionFunnelMetrics({
                     >
                         Conversation
                     </Button>
-                    <span className="mx-1 text-[10px] text-slate-400">|</span>
+                    <span className="mx-1 text-[10px] text-form-muted">|</span>
                     {[7, 30, 90].map((windowDays) => (
                         <Button
                             key={windowDays}
@@ -155,13 +155,13 @@ export function TaskSuggestionFunnelMetrics({
                 </div>
 
                 {error ? (
-                    <div className="rounded-md border border-red-200 bg-red-50 px-2 py-1.5 text-[11px] text-red-700">
+                    <div className="rounded-md border border-[color:color-mix(in_srgb,var(--form-danger)_40%,transparent)] bg-form-removed-bg px-2 py-1.5 text-[11px] text-form-danger">
                         {error}
                     </div>
                 ) : null}
 
                 {loading && !data ? (
-                    <div className="flex items-center gap-2 py-2 text-xs text-slate-500">
+                    <div className="flex items-center gap-2 py-2 text-xs text-form-muted">
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                         Loading funnel metrics...
                     </div>
@@ -170,86 +170,86 @@ export function TaskSuggestionFunnelMetrics({
                 {data ? (
                     <div className="space-y-3">
                         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                            <div className="rounded border bg-white p-2">
-                                <div className="text-[10px] uppercase text-slate-500">Generates</div>
-                                <div className="text-sm font-semibold text-slate-900">
+                            <div className="rounded border bg-form-surface p-2">
+                                <div className="text-[10px] uppercase text-form-muted">Generates</div>
+                                <div className="text-sm font-semibold text-form-ink">
                                     {formatCount(data.totals.generateRequested)}
                                 </div>
                             </div>
-                            <div className="rounded border bg-white p-2">
-                                <div className="text-[10px] uppercase text-slate-500">Suggestions</div>
-                                <div className="text-sm font-semibold text-slate-900">
+                            <div className="rounded border bg-form-surface p-2">
+                                <div className="text-[10px] uppercase text-form-muted">Suggestions</div>
+                                <div className="text-sm font-semibold text-form-ink">
                                     {formatCount(data.totals.suggestionsGenerated)}
                                 </div>
                             </div>
-                            <div className="rounded border bg-white p-2">
-                                <div className="text-[10px] uppercase text-slate-500">Apply Clicks</div>
-                                <div className="text-sm font-semibold text-slate-900">
+                            <div className="rounded border bg-form-surface p-2">
+                                <div className="text-[10px] uppercase text-form-muted">Apply Clicks</div>
+                                <div className="text-sm font-semibold text-form-ink">
                                     {formatCount(data.totals.applyRequested)}
                                 </div>
                             </div>
-                            <div className="rounded border bg-white p-2">
-                                <div className="text-[10px] uppercase text-slate-500">Tasks Created</div>
-                                <div className="text-sm font-semibold text-slate-900">
+                            <div className="rounded border bg-form-surface p-2">
+                                <div className="text-[10px] uppercase text-form-muted">Tasks Created</div>
+                                <div className="text-sm font-semibold text-form-ink">
                                     {formatCount(data.totals.tasksCreated)}
                                 </div>
                             </div>
                         </div>
 
                         <div className="grid grid-cols-1 gap-2 text-[11px] sm:grid-cols-3">
-                            <div className="rounded border bg-white px-2 py-1.5 text-slate-700">
+                            <div className="rounded border bg-form-surface px-2 py-1.5 text-form-body">
                                 Generate success: <span className="font-semibold">{formatPercent(data.rates.generateSuccessRate)}</span>
                             </div>
-                            <div className="rounded border bg-white px-2 py-1.5 text-slate-700">
+                            <div className="rounded border bg-form-surface px-2 py-1.5 text-form-body">
                                 Apply start: <span className="font-semibold">{formatPercent(data.rates.applyStartRate)}</span>
                             </div>
-                            <div className="rounded border bg-white px-2 py-1.5 text-slate-700">
+                            <div className="rounded border bg-form-surface px-2 py-1.5 text-form-body">
                                 Selected to created: <span className="font-semibold">{formatPercent(data.rates.selectedToTaskConversion)}</span>
                             </div>
                         </div>
 
                         <div className="grid grid-cols-1 gap-2 text-[11px] sm:grid-cols-3">
-                            <div className="rounded border bg-white px-2 py-1.5 text-slate-700">
+                            <div className="rounded border bg-form-surface px-2 py-1.5 text-form-body">
                                 Avg suggestions / generate: <span className="font-semibold">{formatAvg(data.averages.suggestionsPerGeneration)}</span>
                             </div>
-                            <div className="rounded border bg-white px-2 py-1.5 text-slate-700">
+                            <div className="rounded border bg-form-surface px-2 py-1.5 text-form-body">
                                 Avg tasks / apply: <span className="font-semibold">{formatAvg(data.averages.tasksPerApply)}</span>
                             </div>
-                            <div className="rounded border bg-white px-2 py-1.5 text-slate-700">
+                            <div className="rounded border bg-form-surface px-2 py-1.5 text-form-body">
                                 Avg generation latency: <span className="font-semibold">{formatAvg(data.averages.generationLatencyMs)}ms</span>
                             </div>
                         </div>
 
                         {recentDailyRows.length > 0 ? (
-                            <div className="rounded border bg-white">
-                                <div className="border-b px-2 py-1.5 text-[10px] font-semibold uppercase text-slate-500">
+                            <div className="rounded border bg-form-surface">
+                                <div className="border-b px-2 py-1.5 text-[10px] font-semibold uppercase text-form-muted">
                                     Daily Trend (latest 8 days with events)
                                 </div>
                                 <div className="max-h-44 overflow-y-auto">
                                     {recentDailyRows.map((row) => (
                                         <div key={row.date} className="grid grid-cols-5 gap-2 px-2 py-1.5 text-[11px] border-b last:border-b-0">
-                                            <span className="font-medium text-slate-700">{formatDateLabel(row.date)}</span>
-                                            <span className="text-slate-600">Gen {row.generateRequested}</span>
-                                            <span className="text-slate-600">Sug {row.suggestionsGenerated}</span>
-                                            <span className="text-slate-600">Apply {row.applyRequested}</span>
-                                            <span className="text-slate-600">Create {row.tasksCreated}</span>
+                                            <span className="font-medium text-form-body">{formatDateLabel(row.date)}</span>
+                                            <span className="text-form-body">Gen {row.generateRequested}</span>
+                                            <span className="text-form-body">Sug {row.suggestionsGenerated}</span>
+                                            <span className="text-form-body">Apply {row.applyRequested}</span>
+                                            <span className="text-form-body">Create {row.tasksCreated}</span>
                                         </div>
                                     ))}
                                 </div>
                             </div>
                         ) : (
-                            <div className="rounded border bg-white px-2 py-1.5 text-[11px] text-slate-500">
+                            <div className="rounded border bg-form-surface px-2 py-1.5 text-[11px] text-form-muted">
                                 No telemetry events in the selected time window.
                             </div>
                         )}
 
                         {data.failures.length > 0 ? (
-                            <div className="rounded border bg-white px-2 py-1.5">
-                                <div className="mb-1 text-[10px] font-semibold uppercase text-slate-500">Top Failures</div>
+                            <div className="rounded border bg-form-surface px-2 py-1.5">
+                                <div className="mb-1 text-[10px] font-semibold uppercase text-form-muted">Top Failures</div>
                                 <div className="space-y-1">
                                     {data.failures.map((failure) => (
                                         <div key={failure.reason} className="flex items-start justify-between gap-2 text-[11px]">
-                                            <span className="text-slate-600">{failure.reason}</span>
+                                            <span className="text-form-body">{failure.reason}</span>
                                             <Badge variant="outline" className="h-5 text-[10px]">
                                                 {failure.count}
                                             </Badge>

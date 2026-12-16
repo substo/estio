@@ -162,7 +162,7 @@ export function SyncAllChatsDialog({ open, onOpenChange, onComplete }: SyncAllCh
             <DialogContent className="sm:max-w-md">
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-2">
-                        <CloudDownload className="w-5 h-5 text-green-600" />
+                        <CloudDownload className="w-5 h-5 text-form-added-text" />
                         Sync WhatsApp Chats
                     </DialogTitle>
                     <DialogDescription>
@@ -173,9 +173,9 @@ export function SyncAllChatsDialog({ open, onOpenChange, onComplete }: SyncAllCh
                 <div className="py-4">
                     {status === 'idle' && (
                         <div className="space-y-4">
-                            <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm text-blue-800">
+                            <div className="bg-form-soft border border-[color:color-mix(in_srgb,var(--form-accent)_40%,transparent)] rounded-lg p-3 text-sm text-form-accent">
                                 <p className="font-medium mb-1">What this does:</p>
-                                <ul className="list-disc list-inside space-y-1 text-blue-700">
+                                <ul className="list-disc list-inside space-y-1 text-form-accent">
                                     <li>Fetches all chats from your WhatsApp</li>
                                     <li>Imports recent messages (up to 30 per chat)</li>
                                     <li>Creates contacts automatically</li>
@@ -183,7 +183,7 @@ export function SyncAllChatsDialog({ open, onOpenChange, onComplete }: SyncAllCh
                                 </ul>
                             </div>
 
-                            <div className="flex items-center space-x-2 bg-slate-50 p-3 rounded-md border border-slate-200">
+                            <div className="flex items-center space-x-2 bg-form-soft p-3 rounded-md border border-form-line">
                                 <Checkbox
                                     id="full-sync"
                                     checked={isFullSync}
@@ -203,7 +203,7 @@ export function SyncAllChatsDialog({ open, onOpenChange, onComplete }: SyncAllCh
                         <div className="space-y-6 py-2">
                             {/* Progress Bar & Stats */}
                             <div className="space-y-2">
-                                <div className="flex justify-between text-sm text-gray-600">
+                                <div className="flex justify-between text-sm text-form-body">
                                     <span>Progress</span>
                                     <span className="font-medium">{stats.processed} / {stats.total} chats</span>
                                 </div>
@@ -211,19 +211,19 @@ export function SyncAllChatsDialog({ open, onOpenChange, onComplete }: SyncAllCh
                             </div>
 
                             {/* Current Activity */}
-                            <div className="bg-slate-50 border rounded-lg p-4 flex items-start gap-3">
-                                <Loader2 className="w-5 h-5 text-green-600 animate-spin shrink-0 mt-0.5" />
+                            <div className="bg-form-soft border rounded-lg p-4 flex items-start gap-3">
+                                <Loader2 className="w-5 h-5 text-form-added-text animate-spin shrink-0 mt-0.5" />
                                 <div className="min-w-0 flex-1">
-                                    <p className="text-sm font-medium text-gray-900 truncate">
+                                    <p className="text-sm font-medium text-form-ink truncate">
                                         {currentChat ? `Processing: ${currentChat}` : 'Connecting...'}
                                     </p>
-                                    <div className="flex gap-3 mt-1.5 text-xs text-gray-500">
+                                    <div className="flex gap-3 mt-1.5 text-xs text-form-muted">
                                         <span className="flex items-center gap-1">
-                                            <CheckCircle2 className="w-3 h-3 text-green-600" />
+                                            <CheckCircle2 className="w-3 h-3 text-form-added-text" />
                                             {stats.imported} imported
                                         </span>
                                         <span className="flex items-center gap-1">
-                                            <CheckCircle2 className="w-3 h-3 text-gray-400" />
+                                            <CheckCircle2 className="w-3 h-3 text-form-muted" />
                                             {stats.skipped} skipped
                                         </span>
                                     </div>
@@ -234,33 +234,33 @@ export function SyncAllChatsDialog({ open, onOpenChange, onComplete }: SyncAllCh
 
                     {status === 'done' && result && (
                         <div className="space-y-4">
-                            <div className="flex items-center gap-3 text-green-700 bg-green-50 rounded-lg p-3">
+                            <div className="flex items-center gap-3 text-form-added-text bg-form-added-bg rounded-lg p-3">
                                 <CheckCircle2 className="w-6 h-6 shrink-0" />
                                 <div className="flex-1">
                                     <p className="font-medium">Sync Complete!</p>
-                                    <p className="text-sm text-green-600 mt-0.5">
+                                    <p className="text-sm text-form-added-text mt-0.5">
                                         Processed {result.chatsProcessed} chats successfully.
                                     </p>
                                 </div>
                             </div>
 
                             <div className="grid grid-cols-2 gap-3">
-                                <div className="bg-slate-50 rounded-lg p-3 text-center">
-                                    <div className="flex items-center justify-center gap-1 text-gray-500 mb-1">
+                                <div className="bg-form-soft rounded-lg p-3 text-center">
+                                    <div className="flex items-center justify-center gap-1 text-form-muted mb-1">
                                         <MessageCircle className="w-3.5 h-3.5" />
                                         <span className="text-xs">Chats</span>
                                     </div>
-                                    <p className="text-2xl font-bold text-gray-900">{result.chatsProcessed || 0}</p>
-                                    <p className="text-xs text-gray-500">total processed</p>
+                                    <p className="text-2xl font-bold text-form-ink">{result.chatsProcessed || 0}</p>
+                                    <p className="text-xs text-form-muted">total processed</p>
                                 </div>
 
-                                <div className="bg-slate-50 rounded-lg p-3 text-center">
-                                    <div className="flex items-center justify-center gap-1 text-gray-500 mb-1">
+                                <div className="bg-form-soft rounded-lg p-3 text-center">
+                                    <div className="flex items-center justify-center gap-1 text-form-muted mb-1">
                                         <Users className="w-3.5 h-3.5" />
                                         <span className="text-xs">Messages</span>
                                     </div>
-                                    <p className="text-2xl font-bold text-green-600">{result.messagesImported || 0}</p>
-                                    <p className="text-xs text-gray-500">{result.messagesSkipped || 0} skipped</p>
+                                    <p className="text-2xl font-bold text-form-added-text">{result.messagesImported || 0}</p>
+                                    <p className="text-xs text-form-muted">{result.messagesSkipped || 0} skipped</p>
                                 </div>
                             </div>
                         </div>
@@ -268,31 +268,31 @@ export function SyncAllChatsDialog({ open, onOpenChange, onComplete }: SyncAllCh
 
                     {status === 'stopped' && (
                         <div className="space-y-4">
-                            <div className="flex items-center gap-3 text-amber-700 bg-amber-50 rounded-lg p-3">
+                            <div className="flex items-center gap-3 text-form-notice bg-form-notice-bg rounded-lg p-3">
                                 <StopCircle className="w-6 h-6 shrink-0" />
                                 <div className="flex-1">
                                     <p className="font-medium">Sync Stopped</p>
-                                    <p className="text-sm text-amber-600 mt-0.5">
+                                    <p className="text-sm text-form-notice mt-0.5">
                                         Stopped after {stats.processed} / {stats.total} chats.
                                     </p>
                                 </div>
                             </div>
 
                             <div className="grid grid-cols-2 gap-3">
-                                <div className="bg-slate-50 rounded-lg p-3 text-center">
-                                    <p className="text-2xl font-bold text-green-600">{stats.imported}</p>
-                                    <p className="text-xs text-gray-500">imported</p>
+                                <div className="bg-form-soft rounded-lg p-3 text-center">
+                                    <p className="text-2xl font-bold text-form-added-text">{stats.imported}</p>
+                                    <p className="text-xs text-form-muted">imported</p>
                                 </div>
-                                <div className="bg-slate-50 rounded-lg p-3 text-center">
-                                    <p className="text-2xl font-bold text-gray-400">{stats.skipped}</p>
-                                    <p className="text-xs text-gray-500">skipped</p>
+                                <div className="bg-form-soft rounded-lg p-3 text-center">
+                                    <p className="text-2xl font-bold text-form-muted">{stats.skipped}</p>
+                                    <p className="text-xs text-form-muted">skipped</p>
                                 </div>
                             </div>
                         </div>
                     )}
 
                     {status === 'error' && result && (
-                        <div className="flex items-start gap-3 text-red-700 bg-red-50 rounded-lg p-3">
+                        <div className="flex items-start gap-3 text-form-danger bg-form-removed-bg rounded-lg p-3">
                             <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
                             <div>
                                 <p className="font-medium">Sync Failed</p>
@@ -306,7 +306,7 @@ export function SyncAllChatsDialog({ open, onOpenChange, onComplete }: SyncAllCh
                     {status === 'idle' && (
                         <>
                             <Button variant="outline" onClick={handleClose}>Cancel</Button>
-                            <Button onClick={handleSync} className="bg-green-600 hover:bg-green-700">
+                            <Button onClick={handleSync} className="bg-form-added hover:bg-form-added">
                                 <CloudDownload className="w-4 h-4 mr-2" />
                                 Start Sync
                             </Button>

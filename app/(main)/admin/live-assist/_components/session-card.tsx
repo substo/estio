@@ -2,19 +2,9 @@
 
 import { useRef, useState, type ReactNode, type TouchEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, RotateCcw, Trash2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { RotateCcw, Trash2 } from "lucide-react";
+import { FormButton } from "@/components/form/button";
+import { FormDialog } from "@/components/form/overlays";
 
 type SessionCardProps = {
     id: string;
@@ -89,24 +79,25 @@ export function SessionCard({ id, trashed, openSession, trashDays, details, badg
         }
     }
 
+    const actionLabel = trashed ? "Restore session" : openSession ? "End and move to Trash" : "Move to Trash";
     return (
-        <div className="relative overflow-hidden rounded-lg">
+        <div className="relative overflow-hidden" style={{ borderRadius: "var(--form-radius-field)" }}>
             {canSwipe && (
-                <button
-                    type="button"
+                <FormButton
+                    variant="danger"
                     aria-label="Move session to Trash"
                     aria-hidden={!revealed}
                     tabIndex={revealed ? 0 : -1}
                     disabled={pending}
-                    className="absolute inset-y-0 right-0 flex w-[88px] items-center justify-center gap-1 bg-destructive text-xs font-medium text-destructive-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-white"
+                    className="absolute inset-y-0 right-0 w-[88px] rounded-none"
+                    icon={<Trash2 aria-hidden="true" />}
                     onClick={handleAction}
                 >
-                    <Trash2 className="h-4 w-4" aria-hidden="true" />
                     Delete
-                </button>
+                </FormButton>
             )}
             <div
-                className={`relative flex flex-col gap-2 rounded-lg border bg-card px-4 py-3 transition-transform duration-200 sm:flex-row sm:items-center sm:justify-between sm:gap-3 ${revealed ? "-translate-x-[88px]" : ""} ${canSwipe ? "touch-pan-y" : ""}`}
+                className={`fm-panel relative flex flex-col gap-2 transition-transform duration-200 sm:flex-row sm:items-center sm:justify-between sm:gap-3 ${revealed ? "-translate-x-[88px]" : ""} ${canSwipe ? "touch-pan-y" : ""}`}
                 onTouchStart={handleTouchStart}
                 onTouchEnd={handleTouchEnd}
                 onTouchCancel={() => { touchStart.current = null; }}
@@ -124,61 +115,45 @@ export function SessionCard({ id, trashed, openSession, trashDays, details, badg
                     }
                 }}
             >
-                <div className="min-w-0 space-y-1">{details}</div>
+                <div className="min-w-0 grid gap-1">{details}</div>
                 <div className="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">
                     {badges}
-                    <TooltipProvider delayDuration={200}>
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <Button
-                                    type="button"
-                                    size="icon"
-                                    variant="ghost"
-                                    disabled={pending}
-                                    aria-label={trashed ? "Restore session" : openSession ? "End session and move to Trash" : "Move session to Trash"}
-                                    className="ml-auto h-11 w-11 shrink-0 text-muted-foreground hover:text-destructive sm:ml-0"
-                                    onClick={handleAction}
-                                >
-                                    {pending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : trashed ? <RotateCcw className="h-4 w-4" aria-hidden="true" /> : <Trash2 className="h-4 w-4" aria-hidden="true" />}
-                                </Button>
-                            </TooltipTrigger>
-                            <TooltipContent>{trashed ? "Restore session" : openSession ? "End and move to Trash" : "Move to Trash"}</TooltipContent>
-                        </Tooltip>
-                    </TooltipProvider>
+                    <FormButton
+                        variant="ghost"
+                        size="icon"
+                        loading={pending}
+                        aria-label={actionLabel}
+                        title={actionLabel}
+                        className="ml-auto sm:ml-0"
+                        icon={trashed ? <RotateCcw aria-hidden="true" /> : <Trash2 aria-hidden="true" />}
+                        onClick={handleAction}
+                    />
                 </div>
-                {trashed && error && <p role="alert" className="text-xs text-destructive sm:basis-full">{error}</p>}
+                {trashed && error && <p role="alert" className="fm-meta sm:basis-full" style={{ color: "var(--form-danger)" }}>{error}</p>}
             </div>
 
             {!trashed && (
-                <AlertDialog open={dialogOpen} onOpenChange={(open) => {
-                    if (pending) return;
-                    setDialogOpen(open);
-                    if (!open) setError("");
-                }}>
-                    <AlertDialogContent>
-                        <AlertDialogHeader>
-                            <AlertDialogTitle>Move session to Trash?</AlertDialogTitle>
-                            <AlertDialogDescription>
-                                {openSession ? "This session is still open. Moving it to Trash will end it for everyone and stop new live connections. " : ""}
-                                Sessions in Trash can be restored for {trashDays} days. After that, their content is removed automatically.
-                            </AlertDialogDescription>
-                        </AlertDialogHeader>
-                        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-                        <AlertDialogFooter>
-                            <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-                            <AlertDialogAction
-                                disabled={pending}
-                                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                                onClick={(event) => {
-                                    event.preventDefault();
-                                    void updateSession();
-                                }}
-                            >
-                                {pending ? (openSession ? "Ending and moving…" : "Moving…") : openSession ? "End and Move to Trash" : "Move to Trash"}
-                            </AlertDialogAction>
-                        </AlertDialogFooter>
-                    </AlertDialogContent>
-                </AlertDialog>
+                <FormDialog
+                    open={dialogOpen}
+                    onOpenChange={(open) => {
+                        if (pending) return;
+                        setDialogOpen(open);
+                        if (!open) setError("");
+                    }}
+                    title="Move session to Trash?"
+                    description={<>
+                        {openSession ? "This session is still open. Moving it to Trash ends it for everyone and stops new live connections. " : ""}
+                        You can restore it from Trash for {trashDays} days. After that, its content is removed.
+                    </>}
+                    actions={<>
+                        <FormButton variant="surface" disabled={pending} onClick={() => setDialogOpen(false)}>Cancel</FormButton>
+                        <FormButton variant="danger" loading={pending} onClick={() => void updateSession()}>
+                            {openSession ? "End and move to Trash" : "Move to Trash"}
+                        </FormButton>
+                    </>}
+                >
+                    {error && <p role="alert" className="fm-meta" style={{ color: "var(--form-danger)" }}>{error}</p>}
+                </FormDialog>
             )}
         </div>
     );

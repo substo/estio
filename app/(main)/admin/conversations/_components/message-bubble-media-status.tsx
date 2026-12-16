@@ -89,7 +89,7 @@ function MessageBubbleMediaStatusComponent({
             ))}
 
             {hasUnstoredWebBridgeMedia && webBridgeMedia && (
-                <div className={cn("px-4 pb-2 mt-2", isEmail && "bg-gray-50 pt-2 border-t")}>
+                <div className={cn("px-4 pb-2 mt-2", isEmail && "bg-form-soft pt-2 border-t")}>
                     <div className={cn(
                         "rounded-md border px-3 py-2 text-xs",
                         theme.mediaUnavailableCardClassName

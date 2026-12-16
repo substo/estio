@@ -409,8 +409,8 @@ export function MessageBubble({
                     "group relative rounded-2xl text-sm shadow-sm overflow-hidden w-full transition-all duration-200",
                     isEmail ? "p-0" : "px-3 py-2",
                     theme.bubbleClassName,
-                    isEmail && "border-l-4 border-l-orange-400 overflow-hidden", // Email styling distinction
-                    isEmail && !isExpanded && "cursor-pointer hover:shadow-md hover:border-l-orange-500" // Clickable indication
+                    isEmail && "border-l-4 border-l-form-notice overflow-hidden", // Email styling distinction
+                    isEmail && !isExpanded && "cursor-pointer hover:shadow-md hover:border-l-form-notice" // Clickable indication
                 )}
                 onClick={() => {
                     if (isEmail && !isExpanded) {
@@ -444,7 +444,7 @@ export function MessageBubble({
                 {shouldRenderMessageBody && (
                     <div className={cn(
                         "w-full max-w-full overflow-x-hidden transition-all duration-300 ease-in-out relative break-words [overflow-wrap:anywhere]",
-                        isEmail ? "bg-white text-black" : "", // Force white background for emails
+                        isEmail ? "bg-form-surface text-black" : "", // Force white background for emails
                         isEmail && "p-4",
                         !isEmail && "whitespace-pre-wrap [word-break:break-word]"
                     )}
@@ -498,7 +498,7 @@ export function MessageBubble({
 
                 {/* Attachments */}
                 {attachments.length > 0 && (
-                    <div className={cn("space-y-1 mt-1.5", isEmail ? "bg-gray-50 px-4 pb-2 pt-2 border-t" : "pb-1")}>
+                    <div className={cn("space-y-1 mt-1.5", isEmail ? "bg-form-soft px-4 pb-2 pt-2 border-t" : "pb-1")}>
                         <MessageImageAttachments
                             imageAttachments={imageAttachments}
                             getDownloadUrl={getDownloadUrl}

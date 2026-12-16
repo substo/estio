@@ -98,6 +98,11 @@ export default function ContactView({
     const vocabulary = crmVocabulary(realm);
     const config = contactTypeConfigForApp(realm, contactType);
 
+    const latestConversation: { id: string; unreadCount: number; lastMessageAt?: string | Date | null; deletedAt?: string | Date | null; archivedAt?: string | Date | null } | undefined = Array.isArray(contact.conversations) ? contact.conversations[0] : undefined;
+    const conversationHref = latestConversation
+        ? `/admin/conversations?id=${encodeURIComponent(latestConversation.id)}${latestConversation.deletedAt ? "&view=trash" : latestConversation.archivedAt ? "&view=archived" : ""}`
+        : "/admin/conversations";
+
     return (
         <div className={variant === 'modal' ? "flex flex-col h-full overflow-hidden" : "grid gap-6 pb-12"}>
             {/* Header / Actions - Only show in Page variant */}
@@ -140,6 +145,21 @@ export default function ContactView({
                         <DisplayField label="Created" value={contact.createdAt ? <StudioTime value={contact.createdAt} timeZone={timeZone} style="date" /> : null} />
                         <DisplayField label="Last updated" value={contact.updatedAt ? <StudioTime value={contact.updatedAt} timeZone={timeZone} style="date" /> : null} />
                     </DisplaySection>
+
+                    {/* Conversation link: the page fetches the latest conversation with the contact. */}
+                    {latestConversation && (
+                        <section className="fm-panel" style={{ gap: "0.5rem", padding: "1.25rem" }} aria-label="Conversations">
+                            <div className="fm-split">
+                                <h2 className="fm-h3">Conversations</h2>
+                                <FormButtonLink variant="surface" size="sm" href={conversationHref}>Open in inbox</FormButtonLink>
+                            </div>
+                            <p className="fm-meta">
+                                {latestConversation.unreadCount > 0 ? `${latestConversation.unreadCount} unread. ` : ""}
+                                Last message {latestConversation.lastMessageAt ? <StudioTime value={latestConversation.lastMessageAt} timeZone={timeZone} /> : "not recorded"}
+                                {latestConversation.deletedAt ? ". In Trash." : latestConversation.archivedAt ? ". Archived." : "."}
+                            </p>
+                        </section>
+                    )}
 
                     {/* 2. LEAD DETAILS */}
                     {config.showLeadFields && (
